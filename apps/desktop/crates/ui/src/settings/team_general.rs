@@ -33,7 +33,7 @@ use super::{active_team, is_owner, team_delete_error_message};
 /// #EXP-1645: why a picked file never goes out (the server's own words,
 /// `team-icon-upload.ts`). The native picker has no type filter, so `upload.accept`
 /// runs on the result.
-fn team_image_refusal(content_type: &str, len: usize) -> Option<String> {
+pub(crate) fn team_image_refusal(content_type: &str, len: usize) -> Option<String> {
     let upload = &domain::team_image::TEAM_IMAGE.upload;
     if !upload.accept.iter().any(|accepted| accepted == content_type) {
         return Some("Team images must be PNG, JPEG, WebP, GIF or SVG".to_string());

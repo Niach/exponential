@@ -873,13 +873,28 @@ fn screenshot(backend: &dyn Backend, screen: &Screen, current: usize, frame: Fra
     let which = if screen.displays.len() > 1 { format!(" of display {current} ({} work displays)", screen.work.len()) } else { String::new() };
     // #EDE-162: an app whose GPU path failed in the space, said once.
     let notice = backend.take_notice().map(|n| format!(" {n}")).unwrap_or_default();
+    // #EXP-2357: NO `structuredContent` on a picture: codex replaces a tool's
+    // whole output with it when present, so the model never saw the image.
+    // The numbers ride as a JSON text item instead ([`shot_meta`]).
+    let meta = json!({ "width": frame.image.0, "height": frame.image.1, "display": current, "displays": screen.displays_json(current) });
     Ok(json!({
         "content": [
             { "type": "text", "text": format!("Screenshot {}x{}{} (its pixels are {}x{}); coordinates are in this image's pixels.{notice}", frame.image.0, frame.image.1, which, frame.screen.0, frame.screen.1) },
-            { "type": "image", "data": base64(&png), "mimeType": "image/png" }
-        ],
-        "structuredContent": { "width": frame.image.0, "height": frame.image.1, "display": current, "displays": screen.displays_json(current) }
+            { "type": "image", "data": base64(&png), "mimeType": "image/png" },
+            { "type": "text", "text": meta.to_string() }
+        ]
     }))
+}
+
+/// A screenshot result's numbers (`width`, `height`, `display`, `displays`):
+/// its last text item, JSON. `Null` for anything else.
+pub(crate) fn shot_meta(result: &Value) -> Value {
+    result["content"]
+        .as_array()
+        .and_then(|items| items.iter().rev().find(|item| item["type"] == "text"))
+        .and_then(|item| item["text"].as_str())
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or(Value::Null)
 }
 
 /// Fit `shot` to `size` and encode it.
@@ -1259,9 +1274,10 @@ pub(crate) mod tests {
     fn the_screenshot_is_a_fitted_png_and_windows_report_in_frame_pixels() {
         let backend = FakeBackend::default();
         let shot = one(&backend, "screenshot", json!({}));
-        assert_eq!(shot["structuredContent"]["width"], 1280);
-        assert_eq!(shot["structuredContent"]["height"], 640);
-        assert_eq!(shot["structuredContent"]["display"], 0);
+        assert_eq!(shot_meta(&shot)["width"], 1280);
+        assert_eq!(shot_meta(&shot)["height"], 640);
+        assert_eq!(shot_meta(&shot)["display"], 0);
+        assert!(shot.get("structuredContent").is_none(), "codex would replace the image with it: {shot}");
         let data = shot["content"][1]["data"].as_str().unwrap();
         assert!(data.starts_with("iVBORw0KGgo"), "a PNG");
         let windows = one(&backend, "list_windows", json!({}));
@@ -1277,8 +1293,8 @@ pub(crate) mod tests {
         let mut display = None;
         let mut ctx = CallContext { interrupted: &never, display: &mut display, copy_mark: &mut None, picked: None, engage: &engaged };
         let shot = call(&backend, "screenshot", &json!({ "display": 1 }), &mut ctx);
-        assert_eq!(shot["structuredContent"]["width"], 800);
-        assert_eq!(shot["structuredContent"]["display"], 1);
+        assert_eq!(shot_meta(&shot)["width"], 800);
+        assert_eq!(shot_meta(&shot)["display"], 1);
         call(&backend, "left_click", &json!({ "x": 0, "y": 0 }), &mut ctx);
         assert_eq!(display, Some(1));
         let mut ctx = CallContext { interrupted: &never, display: &mut display, copy_mark: &mut None, picked: None, engage: &engaged };
@@ -1575,7 +1591,7 @@ pub(crate) mod tests {
         assert_eq!(engaged.get(), 0, "a wait without a work screen locked the person out");
         let shot = run("screenshot", json!({}), Some("uuid-B"));
         assert_eq!(shot["isError"], Value::Null);
-        assert_eq!(shot["structuredContent"]["display"], 1);
+        assert_eq!(shot_meta(&shot)["display"], 1);
         assert_eq!(engaged.get(), 0);
     }
 

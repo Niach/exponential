@@ -46,6 +46,8 @@ import at.exponential.ui.extension.ExtensionContext
 import at.exponential.ui.extension.ExtensionLeaf
 import at.exponential.ui.extension.ExtensionPainter
 import at.exponential.ui.host.ExponentialHost
+import at.exponential.ui.host.ExpressActionPlan
+import at.exponential.ui.host.ExpressActionRequest
 import at.exponential.ui.host.FilePickRequest
 import at.exponential.ui.host.FunctionCallInfo
 import at.exponential.ui.host.FunctionPolicy
@@ -555,10 +557,15 @@ private suspend fun crossAppHref(link: AppLink, origin: String, sourceAppId: Str
     val team = db.teamDao().observeBySlug(teamSlug).first() ?: return null
     val app = db.appDao().observeByTeam(team.id).first().firstOrNull { it.slug == appSlug } ?: return null
     if (app.id == sourceAppId) return if (screen != null) origin + Apps.screenPath(teamSlug, appSlug, screen, params.orEmpty()) else origin + "/t/" + Uri.encode(teamSlug) + "/apps/" + Uri.encode(appSlug)
-    val published = app.packageJson?.takeIf { (app.publishedVersion ?: 0) > 0 } ?: return null
-    val target = Screens.crossAppTarget(JsonValue.parse(published), screen, params).getOrNull() ?: return null
+    // #VAPP-324: the target's published format 7 envelope, projected (never `package`).
+    val published = app.express?.takeIf { (app.publishedVersion ?: 0) > 0 && it.isNotBlank() && it != "null" } ?: return null
+    val view = AppExpress.project(published).getOrNull()?.viewJson ?: return null
+    val target = Screens.crossAppTarget(JsonValue.parse(view), screen, params).getOrNull() ?: return null
     return origin + Apps.screenPath(teamSlug, appSlug, target.first, target.second)
 }
+
+/** #VAPP-324: the engine's `device` on a phone (phones are no device rows). */
+private const val EXPRESS_DEVICE = "android"
 
 /**
  * A host over [packages] (package JSON texts), alive while the caller is composed.
@@ -574,8 +581,9 @@ fun rememberAppHost(
     teamId: String? = null,
     /** The viewer's user id (`mine=1`). */
     me: String? = null,
-    /** The package's `theme` (a built-in id); null = [APP_THEME_ID]. */
-    themeId: String? = null,
+    /** The package's `theme`: a built-in id or (#VAPP-316) a theme JSON over
+     *  a built-in; null = [APP_THEME_ID]. */
+    theme: JsonValue? = null,
     /** Release train 2026-10-25: the row's grants are about the HEAD package; false = an older version's preview, which runs with none. */
     grants: Boolean = true,
     /** VAPP-200: the viewer's app access is `read`: the app's own writing controls paint disabled. */
@@ -586,6 +594,8 @@ fun rememberAppHost(
     migrateFrom: String? = null,
     /** VAPP-218: `app_navigate` opens a screen (the preview's shell); null = no shell, refused. Kept stable by the caller. */
     navigate: ((NavigateTarget) -> Boolean)? = null,
+    /** #VAPP-324: the format 7 envelope [packages] projects (its marked view): the app's rows read under their format 7 kinds and the view's actions run through the engine. Null = an unmarked package. */
+    express: AppExpress.Projected? = null,
 ): ExponentialHost {
     val context = LocalContext.current
     val toaster = LocalToaster.current
@@ -610,7 +620,7 @@ fun rememberAppHost(
             if (request.multiple) pickMany.launch(types) else pickOne.launch(types)
         }
     }
-    val host = remember(packages, consent, themeId, links?.origin, links?.team, appId, teamId, me, grants, readOnly, upstreams, migrateFrom, navigate) {
+    val host = remember(packages, consent, theme, links?.origin, links?.team, appId, teamId, me, grants, readOnly, upstreams, migrateFrom, navigate, express) {
         val deps = EntryPointAccessors.fromApplication(context.applicationContext, AppHostEntryPoint::class.java)
         val auth = deps.authRepository()
         val db = accountDatabaseFlow(auth, deps.databaseHolder())
@@ -727,9 +737,12 @@ fun rememberAppHost(
             // VAPP-222 (R6): the hosting app's state machine + my team role (an owner takes every edge).
             val transitions = if (query.app == null) RecordsQuery.transitions(packageRecords, query.from) else JsonValue.Null
             val role: Flow<String?> = if (transitions == JsonValue.Null) flowOf(null) else teamRows { d, t -> d.teamMemberDao().observeByTeam(t) }.map { rows -> rows.firstOrNull { it.userId == me }?.role }
+            // #VAPP-324: a format 7 view reads its app's rows under their
+            // format 7 kind (stored lowercase until the cutover).
+            val kindOf: (String) -> String = if (express != null && query.app == null) AppExpress::kindName7 else { k -> k }
             fun stored(row: AppRecords.Row) = RecordRow(
                 id = row.id,
-                kind = row.kind,
+                kind = kindOf(row.kind),
                 data = JsonValue.Obj(row.data),
                 createdBy = row.createdBy,
                 authorId = row.authorId,
@@ -979,6 +992,42 @@ fun rememberAppHost(
             }
             fn
         }
+        // #VAPP-324: a marked view's press runs the engine over the app's
+        // synced rows; a commit's writes land through `records_batch` (the
+        // outbox above), then its sets, toasts and navigation.
+        val expressAction: (suspend (ExpressActionRequest) -> Result<ExpressActionPlan>)? = if (express == null) null else { request ->
+            val projected: AppExpress.Projected = express
+            val app = appId
+            if (app == null) {
+                Result.failure(IllegalStateException("No app to keep records for"))
+            } else {
+                val rows = recordsOf(app).first().map { AppExpress.row(it.id, it.kind, it.data) }
+                val args = kotlinx.serialization.json.Json.parseToJsonElement(JsonValue.Obj(request.args).json) as? kotlinx.serialization.json.JsonObject
+                val inputs = AppExpress.RunInputs(System.currentTimeMillis(), AppExpress.randHex(), EXPRESS_DEVICE)
+                withContext(Dispatchers.Default) {
+                    AppExpress.plan(app, projected, rows, request.action, args ?: kotlinx.serialization.json.JsonObject(emptyMap()), inputs)
+                }.map { p ->
+                    ExpressActionPlan(
+                        writes = p.writes.map { JsonValue.parse(it.toString()) },
+                        sets = p.sets.map { (path, value) -> path to JsonValue.parse(value.toString()) },
+                        after = {
+                            for ((message, tone) in p.toasts) {
+                                when (tone) {
+                                    "success" -> toaster.success(message)
+                                    "danger", "error" -> toaster.error(message)
+                                    else -> toaster.info(message)
+                                }
+                            }
+                            val nav = p.navigate
+                            if (nav != null && navigate != null) {
+                                val params = nav.second.mapValues { (_, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content ?: v.toString() }
+                                navigate(NavigateTarget(request.surfaceId, request.packageId, nav.first, params))
+                            }
+                        },
+                    )
+                }
+            }
+        }
         lateinit var built: ExponentialHost
         // VAPP-221: the picked files reach the FileUpload (`upload {files}`),
         // then upload one at a time in picked order; each answer's `url`
@@ -1084,7 +1133,7 @@ fun rememberAppHost(
                         allow = { src -> Apps.appMediaAllowed(src, origin.orEmpty()) },
                     ),
                 ),
-                theme = themeId?.let(ThemeHandle::builtin) ?: ThemeHandle.builtin(APP_THEME_ID),
+                theme = theme?.let { t -> t.string?.let(ThemeHandle::builtin) ?: ThemeHandle.loadOrDefault(t.json) } ?: ThemeHandle.builtin(APP_THEME_ID),
                 mode = Mode.Dark,
                 // VAPP-200: at app access `read` every surface is read-only.
                 settings = SurfaceSettings(readOnly = readOnly),
@@ -1099,6 +1148,7 @@ fun rememberAppHost(
                     if (!takeToasted(failure.message)) toaster.failedAction("save", "the record", failure.message)
                 },
                 navigate = navigate,
+                expressAction = expressAction,
             ),
             scope,
         )

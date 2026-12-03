@@ -3333,7 +3333,8 @@ mod tests {
             reply
         };
         let shot = ok(tool("screenshot", json!({})));
-        assert_eq!((shot["structuredContent"]["width"].as_u64(), shot["structuredContent"]["height"].as_u64()), (Some(1280), Some(800)));
+        let meta = crate::tools::shot_meta(&shot);
+        assert_eq!((meta["width"].as_u64(), meta["height"].as_u64()), (Some(1280), Some(800)));
         assert_eq!(ede.screenshot(&displays[0]).unwrap().rgba[..4], [0x10, 0x20, 0x30, 255], "the space shows the background, not the person's screen");
         ok(tool("mouse_move", json!({ "x": 300, "y": 200 })));
         assert_eq!(ok(tool("cursor_position", json!({})))["structuredContent"], json!({ "x": 300, "y": 200 }));

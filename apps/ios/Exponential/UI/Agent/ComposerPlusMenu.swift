@@ -12,7 +12,8 @@ import SwiftUI
 /// a back row on top; the value column names the pick. While the agent row
 /// (composer-home.json) picks an agent instead of Temporary session, the
 /// runner and work rows hide (`temporary` false): a message to an agent runs
-/// on that agent's definition, and Issue inserts `#IDENT` at the caret
+/// on that agent's definition (#FEED-316: but Computer use, that turn's
+/// pick off the agent's device), and Issue inserts `#IDENT` at the caret
 /// (there is no implement subject on a message). Effort and MCP servers hand
 /// off to their picker (a sheet cannot present while its sibling is still
 /// animating away, so the host opens it on this sheet's dismiss); a toggle
@@ -47,7 +48,10 @@ struct ComposerPlusMenu: View {
             mcp: !mcpServers.isEmpty,
             mcpPick: temporary,
             skills: !skills.isEmpty,
-            computerUse: model.device?.canToggleComputerUse == true,
+            // #FEED-316: a message to an agent picks its turn's Computer
+            // use, offered off the agent's own device.
+            computerUse: temporary ? model.device?.canToggleComputerUse == true : model.agentComputerUseOffered,
+            computerUsePick: temporary || model.agentComputerUse != nil,
             prompts: !model.prompts.isEmpty,
             // #EXP-1715: the agent row picks the viewer's own Assistant.
             assistant: model.teamsPick != nil,
@@ -243,9 +247,17 @@ struct ComposerPlusMenu: View {
 
     private func toggleBinding(_ id: ComposerMenu.RowId) -> Binding<Bool> {
         let launch = launch
-        // The one toggle row is Computer use. #EXP-1899: on until the person
-        // opts out (the row shows only where the device's switch is on); only
-        // an opt-out rides out.
+        // The one toggle row is Computer use. #FEED-316: a message to an
+        // agent = the conversation's pick.
+        if model.agentId != nil {
+            let model = model
+            return Binding(
+                get: { model.agentComputerUse?.on ?? false },
+                set: { model.setAgentComputerUse($0) }
+            )
+        }
+        // #EXP-1899: on until the person opts out (the row shows only where
+        // the device's switch is on); only an opt-out rides out.
         return Binding(
             get: { launch.computerUse ?? true },
             set: { launch.computerUse = $0 }

@@ -1,5 +1,5 @@
 {
-  "$comment": "VAPP-315 (epic VAPP-310, docs/spec/apps.md Part I): THE MECHANICAL CONVERTER 6 -> 7 (`convertPackage6({file | package, triggers?})` -> {envelope (unsigned), assets (path -> UTF-8 text), issues, warnings}); TS exponential-ui src/host/convert6to7.ts, Rust eui-core host::convert; inputs hand-written, `expect` filled by packages/eengine/scripts/generate-express-315.ts and REVIEWED. RULE: what has a format 7 form is rewritten (a rewrite worth reviewing is a coded WARNING, same shape); everything else is LEFT OUT and reported as an ISSUE {path (JSON pointer into the format 6 package; `/file/records/<i>` the file's seed rows, `/triggers/<i>` the app agent's triggers), code, detail?}; nothing is guessed. ENVELOPE: format exponential-app, version 7, kind app, engine 1; id = the format 6 id lower-cased, every run outside [a-z0-9-] one `-`, trimmed, `app-` prefixed unless it starts with a letter, at most 64; packageVersion = version (not SemVer: `packageVersion`); name, description from the package (else the file's `app`); icon = the package's, else {glyph: app.icon, color: app.color}; requires = the ports' kinds but app/seq, sorted; a file's sample `records` = the asset `seed.json` (application/json, JCS of [{kind, data}] in file order, Dec fields as Dec text; a row of an unknown kind = `seedRecord`). RECORDS: kind `a_b` -> `AB`; a schema property -> a field: integer Int, number Dec, boolean Bool, string Text (format date Date, date-time DateTime, attachment Text + `attachment`; enum of identifiers `enum(a, b)`, else Text + `enumValue`), array List<T> with `max` = maxLength (none: `listBound`, kept without max); anything else `fieldType` (left out); not required = `T?`; `default` kept (Dec as text); minimum/maximum on Int/Dec = invariants `<Kind>.<field>_min|_max` (`f >= n`, optional `f == null || f >= n`); computed = a field {type: its format 6 type (number Dec, string Text, bool Bool, date Date, timestamp DateTime, optional `?`), computed: the expression} (else `computedType`); title, description, policy kept; transitions = `transitions`. ACTIONS: params schema -> params (same field rule); CEL outside string literals: `has(params.x)` -> `(x != null)`, `params.x`/`results.x` -> `x`, reading `data` = `surfaceVar`, `me` = `actorVar`, `now()`/`today()` = `clock`, a call of a function engine 1 lacks = `celFunction` (detail = the name; the expression is kept); a JSON literal in a CEL slot = its CEL text (an object or array = `literal`, left out). Steps: require -> {op: require, expr, else: the message as a CEL string}; records_upsert without id -> insert; with id `params.x` -> update target x (x becomes `Ref<Kind>`), else `upsertId`; records_delete `params.x` -> delete target x when a write of the action made x a Ref, else `deleteKind`; set and calls of harness_*, app_*, set, bind, openUrl = `uiStep` (screens keep them); `<cap>_<tool>` -> a port step on port `<cap>` of kind ports.json `capabilityPorts.kinds[cap]`, op `<tool>`, scope {} (`result` -> `let`); `http_fetch` -> port `http` kind `net`, op https.post when the `method` arg is the literal POST, else https.get (another method = `httpMethod`), args url (+ body, contentType for post), any other arg = `httpArg`; `tools_<id>__<tool>` -> port `<id>` kind `mcp` op `<tool>`; `exponential_<noun>_<op>` -> port `exponential` kind `exponential` op `<noun>.<op>`; a capability in `capabilityPorts.unmapped` = `unmappedCapability`; any other call = `unknownCall`; an op outside the op pattern = `opName`. `uses` = the ports its steps use, in first order. PORTS: the capability manifest (`<cap>.<scope>` -> port `<cap>`, ops = that scope's tools in capabilities.json, `why` kept; http.fetch -> `net` ops https.get + https.post, scope {origins}; unmapped = `unmappedCapability`), `tools` (kind mcp, scope {url}, ops = the exact `tools_<id>__<tool>` functions), `upstreams` (kind mcp, scope {server}, ops = the tools of `upstream:<server>/<tool>` binding sources in the templates), `exponential_<noun>_<op>` functions, and every call above; a port without ops = `noOps`. EXPOSES -> exposed actions named after the expose (a clash = `nameClash`, the expose's gets `_mcp`): params = the input schema; expose {description, access}; run.records upsert = the write step above with `${input.x}` templates (id `${input.x}` -> update); run.records list/get = `exposeRead`; run.action = its call step; run.upstream = a port step on that upstream; run.agent = `agentHandoff`. TEMPLATES -> CEL: no `${…}` = a Text literal, exactly one = its path, else `fill(\"…{p0}…\", {p0: path})` with `{`/`}` doubled; roots: `input.` (exposes) -> bare, `record.` (record triggers) -> `record.`; any other (`event.*`, `firedAt`) = `templateVar`. TRIGGERS (the app agent's, §7.1): with `run` -> an action with `on` (schedule {cron} -> {schedule: cron}, a tz other than UTC = `scheduleTz`; event -> {event}; record create/update/delete -> {record: {kind, change: insert/update/delete}} with param `record: Ref<Kind>`; webhook -> {webhook: name} + port `<name>` kind webhook op receive), named after the trigger's name (record and schedule triggers) else `on_<i>`; without `run` = `agentWake` (stays an agent trigger); anything else `trigger`. UI (format 6 screens, unchanged but for): every string `records:<kind>…` -> `records:<Kind>…`, every `@call` `harness_x` -> `app_x`; queries' `from`, share's `kind` and `sources` renamed the same; catalogId, theme, sources, queries, share, templates, screens kept in the body. REPORTED AS A WHOLE: `migrations`, each `extensions` entry (`extension`: a catalog use needs a hash), an unknown package key (`unknownKey`), formatVersion not 6 (`formatVersion`). ROUND 2 (coordinator, 2026-12-02; WARNINGS unless said): `orElse`/`coalesce` are engine 1 stdlib (express-values.json); `string(` -> `text(` (`celRenamed`); a list without maxLength gets `max: listMax` (`listBound`); a non-SemVer version `N` or `N.M` is padded to `N.M.0` (`packageVersion`, else the issue); `now()`/`today()`/`me` in an action become the action INPUTS `now: DateTime`, `today: Date`, `me: Text` the host passes (params appended in first-use order, `inputParam`; when a param already has that name the input is `_now`/`_today`/`_me`), `${firedAt}` in a trigger run = `text(now)`; SURFACE READS: `data.<p>.rows` where `/p` is bound, in every template binding it, to the same `records:<kind>` source with at most sort, order, limit -> the let `_d_<p>` = query {kind, orderBy [{field: sort, desc: order != asc}] when sort is a field of the kind (else none, `surfaceOrder`), limit (default 100, at most 500)}, prepended to the action in first-use order (`surfaceQuery`); any other `data` read stays the issue `surfaceVar`; THE BUILTIN `ui` PORT (express-check.json `portKinds.ui`, all effects): `set {path, value}` -> ui.setSurface {path: the pointer as a CEL string, value: CEL when a string, else the JSON literal as CEL (`{\"k\": v}`, `[a]`)}, harness_toast/app_toast -> ui.toast {message}, harness_navigate/app_navigate -> ui.navigate {screen, params: a CEL map of the params}; other harness_*/app_* calls stay `uiStep`; an UPSERT whose id is no plain `params.x` -> let `_u<n>` = query {kind, where: `id == (<id>)`, limit 1}, then if size > 0 for `_r<n>` update else insert (`upsertQuery`; n counts per package); a DELETE of `params.x` that no write typed takes the kind named by x (`entry` -> Entry), else the package's only kind (`deleteKind` warning, x becomes Ref<K>); a delete of any other id expression -> the by-id query + for delete over the kind its surface reads name (one), else the only kind (`deleteQuery`); otherwise the issue `deleteKind`; an expose's run.records list/get stays a format 6 read expose in body `exposes` (kind renamed, `exposeRecords`); a trigger without `run` stays the agent's (`agentTrigger`). An enum whose values are not all identifiers = Text plus, on a record, the invariant `<Kind>.<field>_enum` (`f in [\"a\", \"b\"]`, optional: `f == null || …`) (`enumValue` warning; non-string values stay the issue). A call of a format 6 function engine 1 dropped that has a format 7 definition (`formatDuration(hours, format)`) adds that fn to the body's `fns` once (`fnAdded`, path /fns/<name>). TYPED REWRITES (VAPP-324, `celTyped`, detail = the rewrites `old → new` joined by \", \"; path = the action's, or /records/<kind>/computed/<name>): after an action is converted (its params final) and over every computed field (vars = its kind's fields), where engine 1's types make format 6's loose meaning certain and the expression could only fail the checker: an operand (a name or `name.field`; not called or indexed) of a string `+` typed Date, DateTime or enum -> `text(x)`, typed Int, Dec or Bool -> `text(x)` when the operand on the other side of that `+` is Text; `x == 'v'` (any comparison) with x an enum that has v -> the bare name v; a Text operand compared with a Date or DateTime name -> `text(date)`; in a slot that expects a type (insert/update fields: the field's; the `ui` toast `message` and navigate `screen`: Text), through parens, `?:` branches and `orElse(a, b)` arguments, a Text literal that is a value of an expected enum -> its bare name (`orElse(x, 'v')` -> `(x ?? v)`: orElse's arguments get no expected type) and a Date, DateTime, enum, Int, Dec or Bool name in a Text slot -> `text(x)`; `round(x)` -> `round(x, 0)`. Types: params (and inputs) by name; `name.field` on a Ref<K> param or a `for` variable over a query of K = K's field; on any other name = the field's type when every kind with that field agrees. A literal stays when a variable has the enum value's name. Never rewritten (left for the checker, reported by the caller's gates): a Text value in a Date slot (engine 1 has no Text -> Date), a Ref in a Text field, format 6 `sortBy(list, field, order)`, maps of different shapes in one list. TESTS (round 3): an `action` test -> a body `tests` entry {name, given: {state: {Kind: [rows sorted by id]}, inputs?}, run: {action, args, origin: gesture, now (the test's, else 2026-01-01T00:00:00.000Z), rand: 64 zeros, device: test}, expect} (express-package.json `test`): every seeded row id x becomes testRecordId(x) = hex(blake3(\"exp.test.id.v1\" || x))[0..32] and every string equal to a seeded id is mapped (rows, args, expectations); rows keep only the kind's stored fields (author, computed and row keys dropped), Dec as text, an id-less seeded row = testRecordId(\"<kind>/<index>\"), a seeded row of a kind whose policy reads `author` whose `author` is not the test member is left out (format 6 filtered it); the action's `data.<p>.rows` of a mapped surface binding become rows of that kind unless a seeded row of that kind has its id or equals it on every field it has (a view of that row) (an id-less row = testRecordId(\"<p>/<index>\")), other `data` = issue `testSurface`; `results.<name>` = given.inputs [{port, op, result}] of the call step naming it (unmappable = `testPortResult`); args = the params (Dec as text) plus the inputs: now, today = its date, me = \"member\"; expect: {error} that is a `require` message of the action = {outcome: rolledBack, code: require, message}, any other error = issue `testError`; else {outcome: committed, records?: {Kind: [partial rows]} (a new row's id dropped), effects?: [{port: ui, op: setSurface, args: {path, value}} per `sets`, {port: ui, op: toast|navigate, args} per `calls`]} (an empty `calls` = warning `testNoCalls`: engine 1 tests do not assert the absence of effects). A test with `as` or `role` = issue `testAccess` (record policies are the records service's, not the action's). An `expr` or `query` test checks the format 6 UI side: kept as is in body `queryTests` (kinds renamed, `queryTest` warning).",
+  "$comment": "VAPP-315 (epic VAPP-310, docs/spec/apps.md Part I): THE MECHANICAL CONVERTER 6 -> 7 (`convertPackage6({file | package, triggers?})` -> {envelope (unsigned), assets (path -> UTF-8 text), issues, warnings}); TS exponential-ui src/host/convert6to7.ts, Rust eui-core host::convert; inputs hand-written, `expect` filled by packages/eengine/scripts/generate-express-315.ts and REVIEWED. RULE: what has a format 7 form is rewritten (a rewrite worth reviewing is a coded WARNING, same shape); everything else is LEFT OUT and reported as an ISSUE {path (JSON pointer into the format 6 package; `/file/records/<i>` the file's seed rows, `/triggers/<i>` the app agent's triggers), code, detail?}; nothing is guessed. ENVELOPE: format exponential-app, version 7, kind app, engine 1; id = the format 6 id lower-cased, every run outside [a-z0-9-] one `-`, trimmed, `app-` prefixed unless it starts with a letter, at most 64; packageVersion = version (not SemVer: `packageVersion`); name, description from the package (else the file's `app`); icon = the package's, else {glyph: app.icon, color: app.color}; requires = the ports' kinds but app/seq, sorted; a file's sample `records` = the asset `seed.json` (application/json, JCS of [{kind, data}] in file order, Dec fields as Dec text; a row of an unknown kind = `seedRecord`). RECORDS: kind `a_b` -> `AB`; a schema property -> a field: integer Int, number Dec, boolean Bool, string Text (format date Date, date-time DateTime, attachment Text + `attachment`; enum of identifiers `enum(a, b)`, else Text + `enumValue`), array List<T> with `max` = maxLength (none: `listBound`, kept without max); anything else `fieldType` (left out); not required = `T?`; `default` kept (Dec as text); minimum/maximum on Int/Dec = invariants `<Kind>.<field>_min|_max` (`f >= n`, optional `f == null || f >= n`); computed = a field {type: its format 6 type (number Dec, string Text, bool Bool, date Date, timestamp DateTime, optional `?`), computed: the expression} (else `computedType`); title, description, policy kept; transitions = `transitions`. ACTIONS: params schema -> params (same field rule); CEL outside string literals: `has(params.x)` -> `(x != null)`, `params.x`/`results.x` -> `x`, reading `data` = `surfaceVar`, `me` = `actorVar`, `now()`/`today()` = `clock`, a call of a function engine 1 lacks = `celFunction` (detail = the name; the expression is kept); a JSON literal in a CEL slot = its CEL text (an object or array = `literal`, left out). Steps: require -> {op: require, expr, else: the message as a CEL string}; records_upsert without id -> insert; with id `params.x` -> update target x (x becomes `Ref<Kind>`), else `upsertId`; records_delete `params.x` -> delete target x when a write of the action made x a Ref, else `deleteKind`; set and calls of harness_*, app_*, set, bind, openUrl = `uiStep` (screens keep them); `<cap>_<tool>` -> a port step on port `<cap>` of kind ports.json `capabilityPorts.kinds[cap]`, op `<tool>`, scope {} (`result` -> `let`); `http_fetch` -> port `http` kind `net`, op https.post when the `method` arg is the literal POST, else https.get (another method = `httpMethod`), args url (+ body, contentType for post), any other arg = `httpArg`; `tools_<id>__<tool>` -> port `<id>` kind `mcp` op `<tool>`; `exponential_<noun>_<op>` -> port `exponential` kind `exponential` op `<noun>.<op>`; a capability in `capabilityPorts.unmapped` = `unmappedCapability`; any other call = `unknownCall`; an op outside the op pattern = `opName`. `uses` = the ports its steps use, in first order. PORTS: the capability manifest (`<cap>.<scope>` -> port `<cap>`, ops = that scope's tools in capabilities.json, `why` kept; http.fetch -> `net` ops https.get + https.post, scope {origins}; unmapped = `unmappedCapability`), `tools` (kind mcp, scope {url}, ops = the exact `tools_<id>__<tool>` functions), `upstreams` (kind mcp, scope {server}, ops = the tools of `upstream:<server>/<tool>` binding sources in the templates), `exponential_<noun>_<op>` functions, and every call above; a port without ops = `noOps`. EXPOSES -> exposed actions named after the expose (a clash = `nameClash`, the expose's gets `_mcp`): params = the input schema; expose {description, access}; run.records upsert = the write step above with `${input.x}` templates (id `${input.x}` -> update); run.records list/get = `exposeRead`; run.action = its call step; run.upstream = a port step on that upstream; run.agent = `agentHandoff`. TEMPLATES -> CEL: no `${…}` = a Text literal, exactly one = its path, else `fill(\"…{p0}…\", {p0: path})` with `{`/`}` doubled; roots: `input.` (exposes) -> bare, `record.` (record triggers) -> `record.`; any other (`event.*`, `firedAt`) = `templateVar`. TRIGGERS (the app agent's, §7.1): with `run` -> an action with `on` (schedule {cron} -> {schedule: cron}, a tz other than UTC = `scheduleTz`; event -> {event}; record create/update/delete -> {record: {kind, change: insert/update/delete}} with param `record: Ref<Kind>`; webhook -> {webhook: name} + port `<name>` kind webhook op receive), named after the trigger's name (record and schedule triggers) else `on_<i>`; without `run` = `agentWake` (stays an agent trigger); anything else `trigger`. UI (format 6 screens, unchanged but for): every string `records:<kind>…` -> `records:<Kind>…`, every `@call` `harness_x` -> `app_x`; a RecordForm's or RecordTable's `kind` naming a kind -> its format 7 name (the view's records are keyed so; #VAPP-328, else the renderer's `RecordTable reads records:<kind>: list it in sources`); queries' `from`, share's `kind` and `sources` renamed the same; catalogId, theme, sources, queries, share, templates, screens kept in the body. REPORTED AS A WHOLE: `migrations`, each `extensions` entry (`extension`: a catalog use needs a hash), an unknown package key (`unknownKey`), formatVersion not 6 (`formatVersion`). ROUND 2 (coordinator, 2026-12-02; WARNINGS unless said): `orElse`/`coalesce` are engine 1 stdlib (express-values.json); `string(` -> `text(` (`celRenamed`); a list without maxLength gets `max: listMax` (`listBound`); a non-SemVer version `N` or `N.M` is padded to `N.M.0` (`packageVersion`, else the issue); `now()`/`today()`/`me` in an action become the action INPUTS `now: DateTime`, `today: Date`, `me: Text` the host passes (params appended in first-use order, `inputParam`; when a param already has that name the input is `_now`/`_today`/`_me`), `${firedAt}` in a trigger run = `text(now)`; SURFACE READS: `data.<p>.rows` where `/p` is bound, in every template binding it, to the same `records:<kind>` source with at most sort, order, limit -> the let `_d_<p>` = query {kind, orderBy [{field: sort, desc: order != asc}] when sort is a field of the kind (else none, `surfaceOrder`), limit (default 100, at most 500)}, prepended to the action in first-use order (`surfaceQuery`); any other `data` read stays the issue `surfaceVar`; THE BUILTIN `ui` PORT (express-check.json `portKinds.ui`, all effects): `set {path, value}` -> ui.setSurface {path: the pointer as a CEL string, value: CEL when a string, else the JSON literal as CEL (`{\"k\": v}`, `[a]`)}, harness_toast/app_toast -> ui.toast {message}, harness_navigate/app_navigate -> ui.navigate {screen, params: a CEL map of the params}; other harness_*/app_* calls stay `uiStep`; an UPSERT whose id is no plain `params.x` -> let `_u<n>` = query {kind, where: `id == (<id>)`, limit 1}, then if size > 0 for `_r<n>` update else insert (`upsertQuery`; n counts per package); a DELETE of `params.x` that no write typed takes the kind named by x (`entry` -> Entry), else the package's only kind (`deleteKind` warning, x becomes Ref<K>); a delete of any other id expression -> the by-id query + for delete over the kind its surface reads name (one), else the only kind (`deleteQuery`); otherwise the issue `deleteKind`; an expose's run.records list/get stays a format 6 read expose in body `exposes` (kind renamed, `exposeRecords`); a trigger without `run` stays the agent's (`agentTrigger`). An enum whose values are not all identifiers = Text plus, on a record, the invariant `<Kind>.<field>_enum` (`f in [\"a\", \"b\"]`, optional: `f == null || …`) (`enumValue` warning; non-string values stay the issue). A call of a format 6 function engine 1 dropped that has a format 7 definition (`formatDuration(hours, format)`) adds that fn to the body's `fns` once (`fnAdded`, path /fns/<name>). TYPED REWRITES (VAPP-324, `celTyped`, detail = the rewrites `old → new` joined by \", \"; path = the action's, or /records/<kind>/computed/<name>): after an action is converted (its params final) and over every computed field (vars = its kind's fields), where engine 1's types make format 6's loose meaning certain and the expression could only fail the checker: an operand (a name or `name.field`; not called or indexed) of a string `+` typed Date, DateTime or enum -> `text(x)`, typed Int, Dec or Bool -> `text(x)` when the operand on the other side of that `+` is Text; `x == 'v'` (any comparison) with x an enum that has v -> the bare name v; a Text operand compared with a Date or DateTime name -> `text(date)`; in a slot that expects a type (insert/update fields: the field's; the `ui` toast `message` and navigate `screen`: Text), through parens, `?:` branches and `orElse(a, b)` arguments, a Text literal that is a value of an expected enum -> its bare name (`orElse(x, 'v')` -> `(x ?? v)`: orElse's arguments get no expected type) and a Date, DateTime, enum, Int, Dec or Bool name in a Text slot -> `text(x)`; `round(x)` -> `round(x, 0)`. Types: params (and inputs) by name; `name.field` on a Ref<K> param or a `for` variable over a query of K = K's field; on any other name = the field's type when every kind with that field agrees. A literal stays when a variable has the enum value's name. Never rewritten (left for the checker, reported by the caller's gates): a Text value in a Date slot (engine 1 has no Text -> Date), a Ref in a Text field, format 6 `sortBy(list, field, order)`, maps of different shapes in one list. TESTS (round 3): an `action` test -> a body `tests` entry {name, given: {state: {Kind: [rows sorted by id]}, inputs?}, run: {action, args, origin: gesture, now (the test's, else 2026-01-01T00:00:00.000Z), rand: 64 zeros, device: test}, expect} (express-package.json `test`): every seeded row id x becomes testRecordId(x) = hex(blake3(\"exp.test.id.v1\" || x))[0..32] and every string equal to a seeded id is mapped (rows, args, expectations); rows keep only the kind's stored fields (author, computed and row keys dropped), Dec as text, an id-less seeded row = testRecordId(\"<kind>/<index>\"), a seeded row of a kind whose policy reads `author` whose `author` is not the test member is left out (format 6 filtered it); the action's `data.<p>.rows` of a mapped surface binding become rows of that kind unless a seeded row of that kind has its id or equals it on every field it has (a view of that row) (an id-less row = testRecordId(\"<p>/<index>\")), other `data` = issue `testSurface`; `results.<name>` = given.inputs [{port, op, result}] of the call step naming it (unmappable = `testPortResult`); args = the params (Dec as text) plus the inputs: now, today = its date, me = \"member\"; expect: {error} that is a `require` message of the action = {outcome: rolledBack, code: require, message}, any other error = issue `testError`; else {outcome: committed, records?: {Kind: [partial rows]} (a new row's id dropped), effects?: [{port: ui, op: setSurface, args: {path, value}} per `sets`, {port: ui, op: toast|navigate, args} per `calls`]} (an empty `calls` = warning `testNoCalls`: engine 1 tests do not assert the absence of effects). A test with `as` or `role` = issue `testAccess` (record policies are the records service's, not the action's). An `expr` or `query` test checks the format 6 UI side: kept as is in body `queryTests` (kinds renamed, `queryTest` warning). #VAPP-316: `catalogs` (bundled macro-only catalogs) → catalog envelopes {format, version 7, kind catalog, id + major from the catalog id https://ui.exponential.at/catalogs/packages/<id>/v<major> (any other id: issue `catalogId` at /catalogs/<i>), packageVersion = version, engine 1, name, uses = its earlier bundled catalogs it uses (pins), body {components, macros?, enums?, defs?, instructions?}, hash = envelopeHash} in body.catalogs, in order; an `extensions` entry naming one becomes the app's `uses` pin {kind catalog, id, major, hash} (once), any other stays the issue `extension`.",
   "engine": 1,
   "cases": [
     {
@@ -2011,6 +2011,24 @@
                       }
                     }
                   }
+                },
+                {
+                  "id": "table",
+                  "component": "RecordTable",
+                  "kind": "time_entry",
+                  "editable": false
+                },
+                {
+                  "id": "form",
+                  "component": "RecordForm",
+                  "kind": "time_entry",
+                  "readOnly": true
+                },
+                {
+                  "id": "other",
+                  "component": "Text",
+                  "text": "x",
+                  "kind": "time_entry"
                 }
               ],
               "bindings": [
@@ -2115,6 +2133,24 @@
                         }
                       }
                     }
+                  },
+                  {
+                    "id": "table",
+                    "component": "RecordTable",
+                    "kind": "TimeEntry",
+                    "editable": false
+                  },
+                  {
+                    "id": "form",
+                    "component": "RecordForm",
+                    "kind": "TimeEntry",
+                    "readOnly": true
+                  },
+                  {
+                    "id": "other",
+                    "component": "Text",
+                    "text": "x",
+                    "kind": "time_entry"
                   }
                 ],
                 "bindings": [
@@ -4351,6 +4387,333 @@
             "detail": "'lost' → lost, today → text(today)"
           }
         ]
+      }
+    },
+    {
+      "id": "catalogs",
+      "input": {
+        "package": {
+          "formatVersion": 6,
+          "id": "acme.notes",
+          "name": "Notes app",
+          "version": "1.0.0",
+          "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+          "catalogs": [
+            {
+              "kind": "catalog",
+              "id": "https://ui.exponential.at/catalogs/packages/notes/v1",
+              "name": "Notes",
+              "version": "1.2.0",
+              "extends": "https://ui.exponential.at/catalogs/core/v1",
+              "components": {
+                "Callout": {
+                  "kind": "macro",
+                  "group": "feedback",
+                  "lite": false,
+                  "children": "none",
+                  "description": "A titled note in a card.",
+                  "props": {
+                    "title": {
+                      "type": "string",
+                      "required": true,
+                      "description": "The heading."
+                    }
+                  },
+                  "events": [
+                    "press"
+                  ]
+                }
+              },
+              "macros": {
+                "Callout": {
+                  "recipeProps": [],
+                  "root": {
+                    "part": "root",
+                    "component": "Card",
+                    "props": {
+                      "padded": true
+                    },
+                    "children": [
+                      {
+                        "part": "title",
+                        "component": "Text",
+                        "props": {
+                          "text": "{props.title}"
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+            },
+            {
+              "kind": "catalog",
+              "id": "https://ui.exponential.at/catalogs/packages/cards/v2",
+              "name": "Cards",
+              "version": "2.0.0",
+              "extends": "https://ui.exponential.at/catalogs/core/v1",
+              "uses": [
+                {
+                  "id": "https://ui.exponential.at/catalogs/packages/notes/v1",
+                  "version": "1.0.0"
+                }
+              ],
+              "components": {
+                "NoteCard": {
+                  "kind": "macro",
+                  "group": "feedback",
+                  "lite": false,
+                  "children": "none",
+                  "description": "A titled note in a card.",
+                  "props": {
+                    "title": {
+                      "type": "string",
+                      "required": true,
+                      "description": "The heading."
+                    }
+                  },
+                  "events": []
+                }
+              },
+              "macros": {
+                "NoteCard": {
+                  "recipeProps": [],
+                  "root": {
+                    "part": "root",
+                    "component": "Callout",
+                    "props": {
+                      "title": "{props.title}"
+                    }
+                  }
+                }
+              },
+              "hash": "blake3:2222222222222222222222222222222222222222222222222222222222222222"
+            },
+            {
+              "kind": "catalog",
+              "id": "https://acme.example/catalogs/notes/v1",
+              "name": "Notes",
+              "version": "1.2.0",
+              "extends": "https://ui.exponential.at/catalogs/core/v1",
+              "components": {
+                "Callout": {
+                  "kind": "macro",
+                  "group": "feedback",
+                  "lite": false,
+                  "children": "none",
+                  "description": "A titled note in a card.",
+                  "props": {
+                    "title": {
+                      "type": "string",
+                      "required": true,
+                      "description": "The heading."
+                    }
+                  },
+                  "events": [
+                    "press"
+                  ]
+                }
+              },
+              "macros": {
+                "Callout": {
+                  "recipeProps": [],
+                  "root": {
+                    "part": "root",
+                    "component": "Card",
+                    "props": {
+                      "padded": true
+                    },
+                    "children": [
+                      {
+                        "part": "title",
+                        "component": "Text",
+                        "props": {
+                          "text": "{props.title}"
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+            }
+          ],
+          "extensions": [
+            {
+              "id": "https://ui.exponential.at/catalogs/packages/cards/v2",
+              "version": "2.0.0",
+              "hash": "blake3:2222222222222222222222222222222222222222222222222222222222222222"
+            },
+            {
+              "id": "https://acme.example/catalogs/charts/v1",
+              "version": "1.0.0"
+            }
+          ],
+          "theme": "neutral",
+          "templates": {
+            "main": {
+              "components": [
+                {
+                  "id": "root",
+                  "component": "NoteCard",
+                  "@catalogId": "https://ui.exponential.at/catalogs/packages/cards/v2",
+                  "title": "Hi"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "envelope": {
+          "format": "exponential-app",
+          "version": 7,
+          "kind": "app",
+          "id": "acme-notes",
+          "packageVersion": "1.0.0",
+          "engine": 1,
+          "name": "Notes app",
+          "uses": [
+            {
+              "kind": "catalog",
+              "id": "cards",
+              "major": 2,
+              "hash": "blake3:b4a6aa07c9ef21c18a21a552dc630e09cc9741a8a847b3c3e7d8cd41623c4671"
+            }
+          ],
+          "body": {
+            "templates": {
+              "main": {
+                "components": [
+                  {
+                    "id": "root",
+                    "component": "NoteCard",
+                    "@catalogId": "https://ui.exponential.at/catalogs/packages/cards/v2",
+                    "title": "Hi"
+                  }
+                ]
+              }
+            },
+            "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+            "theme": "neutral",
+            "catalogs": [
+              {
+                "format": "exponential-app",
+                "version": 7,
+                "kind": "catalog",
+                "id": "notes",
+                "packageVersion": "1.2.0",
+                "engine": 1,
+                "name": "Notes",
+                "body": {
+                  "components": {
+                    "Callout": {
+                      "kind": "macro",
+                      "group": "feedback",
+                      "lite": false,
+                      "children": "none",
+                      "description": "A titled note in a card.",
+                      "props": {
+                        "title": {
+                          "type": "string",
+                          "required": true,
+                          "description": "The heading."
+                        }
+                      },
+                      "events": [
+                        "press"
+                      ]
+                    }
+                  },
+                  "macros": {
+                    "Callout": {
+                      "recipeProps": [],
+                      "root": {
+                        "part": "root",
+                        "component": "Card",
+                        "props": {
+                          "padded": true
+                        },
+                        "children": [
+                          {
+                            "part": "title",
+                            "component": "Text",
+                            "props": {
+                              "text": "{props.title}"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                "hash": "blake3:3b5986d63549cebdf8d2b4475d5811d2efb1bbd4708445a0d1a604d04f9046fd"
+              },
+              {
+                "format": "exponential-app",
+                "version": 7,
+                "kind": "catalog",
+                "id": "cards",
+                "packageVersion": "2.0.0",
+                "engine": 1,
+                "name": "Cards",
+                "uses": [
+                  {
+                    "kind": "catalog",
+                    "id": "notes",
+                    "major": 1,
+                    "hash": "blake3:3b5986d63549cebdf8d2b4475d5811d2efb1bbd4708445a0d1a604d04f9046fd"
+                  }
+                ],
+                "body": {
+                  "components": {
+                    "NoteCard": {
+                      "kind": "macro",
+                      "group": "feedback",
+                      "lite": false,
+                      "children": "none",
+                      "description": "A titled note in a card.",
+                      "props": {
+                        "title": {
+                          "type": "string",
+                          "required": true,
+                          "description": "The heading."
+                        }
+                      },
+                      "events": []
+                    }
+                  },
+                  "macros": {
+                    "NoteCard": {
+                      "recipeProps": [],
+                      "root": {
+                        "part": "root",
+                        "component": "Callout",
+                        "props": {
+                          "title": "{props.title}"
+                        }
+                      }
+                    }
+                  }
+                },
+                "hash": "blake3:b4a6aa07c9ef21c18a21a552dc630e09cc9741a8a847b3c3e7d8cd41623c4671"
+              }
+            ]
+          }
+        },
+        "assets": {},
+        "issues": [
+          {
+            "path": "/catalogs/2",
+            "code": "catalogId"
+          },
+          {
+            "path": "/extensions/1",
+            "code": "extension"
+          }
+        ],
+        "warnings": []
       }
     }
   ],

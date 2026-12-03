@@ -640,6 +640,7 @@ fn source_attachments(
             size_bytes: a.size_bytes.unwrap_or(0),
             width: a.width,
             height: a.height,
+            duration_ms: a.duration_ms,
             created_at: iso_of(a.created_at.as_deref()),
         })
         .collect()
@@ -1633,14 +1634,15 @@ pub(crate) struct IdeHost {
 impl IdeHost {
     /// VAPP-110: the host with `packages` installed (a team app's package,
     /// the editor's preview) and the package's
-    /// `theme` (the default theme when `None` or unknown). VAPP-122:
+    /// `theme` (a built-in id or a theme JSON; the default theme when
+    /// `None` or unusable). VAPP-122:
     /// `scope` = the app whose records `records:<kind>` reads and
     /// `records_*` write (`None` = no app: the binding reads no
     /// rows, a write fails).
     pub(crate) fn with_packages(
         mode: Mode,
         packages: &[Value],
-        theme_id: Option<&str>,
+        theme: Option<&Value>,
         scope: Option<HostScope>,
         cx: &mut App,
     ) -> Self {
@@ -1788,8 +1790,10 @@ impl IdeHost {
                 }),
                 ..Default::default()
             },
-            theme: theme_id
-                .and_then(eui_core::themes::builtin_theme)
+            // #VAPP-316: a built-in id or the package's own theme JSON over a
+            // built-in (an unusable one falls back to the default).
+            theme: theme
+                .map(|t| eui_core::themes::theme_or_default(t).0)
                 .or_else(|| eui_core::themes::builtin_theme(THEME_ID)),
             mode,
             plugin: Rc::new(IdePlugin { media_origin, uploads: uploads.clone() }),

@@ -6,7 +6,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it, vi } from "vitest"
 import { eq, sql } from "drizzle-orm"
-import { HostRouter, availableExtensions, CORE_CATALOG_ID, cardProblems, cardV10, reduceNested, reduceSurface, validatePackage, type AppPackage, type NestedNode } from "@exponential_app/eui"
+import { HostRouter, availableExtensions, CORE_CATALOG_ID, packageCatalogs, cardProblems, cardV10, reduceNested, reduceSurface, validatePackage, type AppPackage, type NestedNode } from "@exponential_app/eui"
 import { inRollback, probeRealDb, type RealDbTx } from "@/test/real-db"
 import { dataMigrations } from "@/db/schema"
 import fixture from "./fixture.json"
@@ -117,7 +117,8 @@ function expectPackageLoads(pkg: unknown) {
     expect(ops.filter((op) => op.op === `send`)).toEqual([])
     const painted = ops.find((op) => op.op === `components`)
     if (painted?.op !== `components`) throw new Error(`template ${templateId} paints nothing`)
-    expect(reduceSurface(painted.components, { catalogId: p.catalogId, extensions: [appExtension] }).issues).toEqual([])
+    // #VAPP-316: a package's bundled catalogs are extensions too.
+    expect(reduceSurface(painted.components, { catalogId: p.catalogId, extensions: [appExtension, ...packageCatalogs(p).defs] }).issues).toEqual([])
   }
 }
 function expectCardLoads(card: { surface?: unknown }) {

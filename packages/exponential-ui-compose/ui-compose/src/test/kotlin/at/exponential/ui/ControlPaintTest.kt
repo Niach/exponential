@@ -237,4 +237,34 @@ class ControlPaintTest {
         assertTrue("Side project after Acme's rows ($unraid < $side < ${builds[1]})", unraid < side && side < builds[1])
         capture("exp2161-sections-open")
     }
+
+    /**
+     * FEED-316: a Menu `switch` entry (a checkbox's behaviour) draws THE
+     * compact Switch at the row's end: the core's `track` part under the
+     * `Switch/track` recipe at `size: compact` (28×16 in neutral), its thumb
+     * at the end when on. Pictures: build/tmp/control-paint/feed316-menu-switch.png.
+     */
+    @Test
+    fun menuSwitchEntryPaintsTheCompactSwitch() {
+        val m = render("""{"id": "root", "component": "Stack", "style": {"height": 300}, "children": [
+            {"id": "m", "component": "Menu", "props": {"label": "Options", "items": [
+                {"label": "Computer use", "value": "computer_use", "kind": "switch", "icon": "nav-computer", "checked": true},
+                {"label": "Plan first", "value": "plan", "kind": "switch"}]},
+             "children": [{"id": "plus", "component": "Button", "props": {"icon": "ui-add", "label": "Options", "variant": "ghost", "size": "icon"}}]}]}""", theme = "neutral")
+        m.press("plus")
+        compose.waitForIdle()
+        val on = m.frame(m.indexOf("m.track.0")!!)
+        val off = m.frame(m.indexOf("m.track.1")!!)
+        assertEquals("compact width", 28f, on.width, 0.5f)
+        assertEquals("compact height", 16f, on.height, 0.5f)
+        val row = m.frame(m.indexOf("m.item.0")!!)
+        assertTrue("the track ends the row ($on in $row)", on.right > row.left + row.width * 0.6f)
+        val pixels = capture("feed316-menu-switch")
+        val d = RuntimeEnvironment.getApplication().resources.displayMetrics.density
+        fun px(r: Rect, f: Float) = pixels.getPixel(((r.left + r.width * f) * d).roundToInt().coerceIn(0, pixels.width - 1), (r.center.y * d).roundToInt().coerceIn(0, pixels.height - 1))
+        fun near(a: Int, b: Int) = listOf(16, 8, 0).all { kotlin.math.abs((a shr it and 255) - (b shr it and 255)) <= 8 }
+        val primary = m.color("primary")!!.toArgb()
+        assertTrue("on: the track's start is primary (#%06x)".format(px(on, 0.12f) and 0xffffff), near(px(on, 0.12f), primary))
+        assertTrue("off: the track's end is not primary (#%06x)".format(px(off, 0.88f) and 0xffffff), !near(px(off, 0.88f), primary))
+    }
 }

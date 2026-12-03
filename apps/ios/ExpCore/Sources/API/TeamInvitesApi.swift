@@ -2,8 +2,8 @@ import Foundation
 
 // Invite LINKS, both directions (EXP-725): the app mints one (`create` →
 // the raw token, wrapped into `<instance>/invite/<token>` by
-// `WebLinks.invite`) and accepts one. Link-only on purpose — emailed invites
-// stay a web surface. Members are unlimited (EXP-2259).
+// `WebLinks.invite`) and accepts one; #EXP-2277's team setup also mails
+// them (`create(email:)`). Members are unlimited (EXP-2259).
 
 public struct AcceptInviteInput: Encodable, Sendable {
     public let token: String
@@ -71,11 +71,33 @@ public struct InvitePreview: Decodable, Sendable, Equatable {
     public let acceptedAt: String?
     public let expiresAt: String?
     public let teamName: String
+    /// #EXP-2277 (team-setup.json JOIN): the team mark, who invited, the
+    /// members' avatars. Optional: an older server sends none.
+    public let teamIconUrl: String?
+    public let inviterName: String?
+    public let members: [InviteMember]?
+    /// Every member (the AvatarGroup's `+N` past `members`).
+    public let memberCount: Int?
+
+    public struct InviteMember: Decodable, Sendable, Equatable {
+        public let name: String
+        public let image: String?
+
+        public init(name: String, image: String? = nil) {
+            self.name = name
+            self.image = image
+        }
+    }
 
     public init(
         id: String, teamId: String, role: String,
-        acceptedAt: String? = nil, expiresAt: String? = nil, teamName: String
+        acceptedAt: String? = nil, expiresAt: String? = nil, teamName: String,
+        teamIconUrl: String? = nil, inviterName: String? = nil, members: [InviteMember]? = nil, memberCount: Int? = nil
     ) {
+        self.memberCount = memberCount
+        self.teamIconUrl = teamIconUrl
+        self.inviterName = inviterName
+        self.members = members
         self.id = id
         self.teamId = teamId
         self.role = role

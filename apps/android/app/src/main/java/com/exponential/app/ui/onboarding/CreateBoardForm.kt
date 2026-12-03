@@ -83,7 +83,7 @@ fun rememberCreateBoardFormState(): CreateBoardFormState = remember { CreateBoar
  * prefix, so symbol initials and leading digits are dropped; symbol/digit-only
  * names derive "" and the form requires a hand-typed prefix before submit.
  */
-private fun derivePrefix(name: String): String =
+internal fun derivePrefix(name: String): String =
     name.split(Regex("[\\s\\-_]+"))
         .mapNotNull { it.firstOrNull()?.toString() }
         .joinToString("")

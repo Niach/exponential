@@ -483,6 +483,21 @@ pub fn package_cases() -> Vec<Case> {
         let got = validate_package_with(&pkg, &catalog_ids, available.as_deref());
         out.push((format!("extensions: {}", c["name"].as_str().unwrap()), same(&to_value(&got), &c["expected"])));
     }
+    // #VAPP-316: bundled catalogs, pins and package themes.
+    for c in list(&f, "catalogs") {
+        let ids: Vec<String> = c.get("extensionIds").map(|v| serde_json::from_value(v.clone()).unwrap()).unwrap_or_default();
+        let available: Option<Vec<AvailableExtension>> = c.get("available").map(|a| serde_json::from_value(a.clone()).unwrap());
+        let catalog_ids = supported_catalog_ids(&ids);
+        let components = c.get("components").cloned().unwrap_or_else(|| serde_json::json!([{"id": "root", "component": "Text", "text": "Hi"}]));
+        let mut pkg = serde_json::json!({"formatVersion": 6, "id": "x", "name": "X", "version": "1.0.0", "catalogId": catalog_ids[0], "templates": {"t": {"components": components}}, "catalogs": c["catalogs"]});
+        for key in ["extensions", "theme"] {
+            if let Some(v) = c.get(key) {
+                pkg[key] = v.clone();
+            }
+        }
+        let got = validate_package_with(&pkg, &catalog_ids, available.as_deref());
+        out.push((format!("catalogs: {}", c["name"].as_str().unwrap()), same(&to_value(&got), &c["expected"])));
+    }
     for (i, c) in list(&f, "canonical").iter().enumerate() {
         let value: Value = serde_json::from_str(c["text"].as_str().unwrap()).unwrap();
         out.push((format!("canonical: {i}"), same_text(&canonical_json(&value), c["expected"].as_str().unwrap())));

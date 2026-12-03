@@ -74,7 +74,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - run: bun run --filter @exp/domain-contract generate
       - run: bun run --filter @exp/design-tokens generate
       # EXP-551 — the shared emoji dataset (all four clients).

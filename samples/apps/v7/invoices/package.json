@@ -1,0 +1,730 @@
+{
+  "format": "exponential-app",
+  "version": 7,
+  "kind": "app",
+  "id": "example-invoices",
+  "packageVersion": "1.0.0",
+  "engine": 1,
+  "name": "Invoices",
+  "description": "A sample of a package-shipped catalog: an invoice drawn as paper and a booking map, built from core components, in its own theme.",
+  "icon": {
+    "glyph": "file-text",
+    "color": "#0d5c58"
+  },
+  "uses": [
+    {
+      "kind": "catalog",
+      "id": "invoice",
+      "major": 1,
+      "hash": "blake3:4bc5d7caad2dca6ae4b00aa233991d1f99a99accedf7c11d9eca04a52f80daee"
+    }
+  ],
+  "body": {
+    "templates": {
+      "invoice": {
+        "components": [
+          {
+            "id": "root",
+            "component": "Page",
+            "title": "Invoices",
+            "children": [
+              "body"
+            ]
+          },
+          {
+            "id": "body",
+            "component": "Stack",
+            "gap": "lg",
+            "children": [
+              "paper",
+              "mapping"
+            ]
+          },
+          {
+            "id": "paper",
+            "component": "InvoicePaper",
+            "@catalogId": "https://ui.exponential.at/catalogs/packages/invoice/v1",
+            "number": "2026-0042",
+            "date": "2 Dec 2026",
+            "seller": "Acme Studio, Linz",
+            "buyer": "Northwind Ltd, Vienna",
+            "lines": {
+              "@path": "/lines"
+            },
+            "net": "€ 1,800.00",
+            "tax": "€ 360.00",
+            "gross": "€ 2,160.00",
+            "findings": [
+              {
+                "title": "Due date missing",
+                "message": "The invoice names no payment due date; 14 days are assumed.",
+                "type": "warning"
+              }
+            ]
+          },
+          {
+            "id": "mapping",
+            "component": "MappingTable",
+            "@catalogId": "https://ui.exponential.at/catalogs/packages/invoice/v1",
+            "title": "Booking",
+            "rows": {
+              "@path": "/mapping"
+            }
+          }
+        ],
+        "data": {
+          "lines": [
+            {
+              "description": "Design review, two sessions",
+              "quantity": "2",
+              "unitPrice": "€ 450.00",
+              "total": "€ 900.00"
+            },
+            {
+              "description": "Illustrations, cover set",
+              "quantity": "6",
+              "unitPrice": "€ 120.00",
+              "total": "€ 720.00"
+            },
+            {
+              "description": "Print proofing",
+              "quantity": "1",
+              "unitPrice": "€ 180.00",
+              "total": "€ 180.00"
+            }
+          ],
+          "mapping": [
+            {
+              "source": "Net 19 %",
+              "account": "8400",
+              "label": "Revenue 19 %",
+              "status": "Mapped"
+            },
+            {
+              "source": "Tax 19 %",
+              "account": "1776",
+              "label": "Output tax 19 %",
+              "status": "Mapped"
+            },
+            {
+              "source": "Discount",
+              "account": "—",
+              "label": "Not mapped yet",
+              "status": "Open"
+            }
+          ]
+        }
+      }
+    },
+    "catalogId": "https://ui.exponential.at/catalogs/core/v1",
+    "theme": {
+      "$schema": "https://ui.exponential.at/schemas/theme/v1.json",
+      "id": "paper",
+      "name": "Paper",
+      "extends": "neutral",
+      "modes": {
+        "light": {
+          "color": {
+            "background": "#f5f4ef",
+            "foreground": "#1b2129",
+            "card": "#ffffff",
+            "cardForeground": "#1b2129",
+            "primary": "#0d5c58",
+            "primaryForeground": "#ffffff",
+            "accent": "#e2efed",
+            "accentForeground": "#0d5c58",
+            "muted": "#ecebe4",
+            "mutedForeground": "#5d636b",
+            "border": "#e1ded6",
+            "input": "#e1ded6",
+            "ring": "#0d5c58",
+            "warning": "#a8650a",
+            "destructive": "#b42318",
+            "success": "#1e7a4c"
+          }
+        },
+        "dark": {
+          "color": {
+            "background": "#14181d",
+            "foreground": "#ecebe4",
+            "card": "#1c2229",
+            "cardForeground": "#ecebe4",
+            "primary": "#3fa79f",
+            "primaryForeground": "#0b1514",
+            "accent": "#1f3533",
+            "accentForeground": "#9ad5cf",
+            "muted": "#232a32",
+            "mutedForeground": "#9aa1a9",
+            "border": "#2e363f",
+            "input": "#2e363f",
+            "ring": "#3fa79f",
+            "warning": "#e0a040",
+            "destructive": "#f0645a",
+            "success": "#4cbf86"
+          }
+        }
+      },
+      "tokens": {
+        "radius": {
+          "sm": 4,
+          "md": 6,
+          "lg": 8,
+          "xl": 10
+        }
+      }
+    },
+    "sources": [],
+    "catalogs": [
+      {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "catalog",
+        "id": "invoice",
+        "packageVersion": "1.0.0",
+        "engine": 1,
+        "name": "Invoice",
+        "body": {
+          "components": {
+            "InvoicePaper": {
+              "kind": "macro",
+              "group": "data",
+              "lite": false,
+              "children": "none",
+              "description": "One invoice drawn as a paper page: number, date, parties, the lines, the totals and any findings.",
+              "props": {
+                "number": {
+                  "type": "string",
+                  "required": true,
+                  "bindable": true,
+                  "description": "The invoice number."
+                },
+                "date": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The issue date, formatted."
+                },
+                "seller": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "Who issues it."
+                },
+                "buyer": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "Who pays it."
+                },
+                "lines": {
+                  "type": "array",
+                  "required": true,
+                  "bindable": true,
+                  "items": {
+                    "type": "object",
+                    "description": "One invoice line: {description, quantity, unitPrice, total} as display strings."
+                  },
+                  "description": "The lines, top to bottom."
+                },
+                "net": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The net sum, formatted."
+                },
+                "tax": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The tax, formatted."
+                },
+                "gross": {
+                  "type": "string",
+                  "bindable": true,
+                  "description": "The total due, formatted."
+                },
+                "findings": {
+                  "type": "array",
+                  "bindable": true,
+                  "items": {
+                    "type": "object",
+                    "description": "{title?, message, type?: info|warning|error}"
+                  },
+                  "description": "Validation findings shown under the totals."
+                },
+                "density": {
+                  "type": "enum",
+                  "enum": "paperDensity",
+                  "default": "page",
+                  "description": "page = a full sheet, card = tighter, for a list."
+                }
+              },
+              "events": [
+                "select"
+              ],
+              "example": {
+                "number": "2026-0042",
+                "date": "2 Dec 2026",
+                "seller": "Acme Studio",
+                "buyer": "Northwind Ltd",
+                "lines": [
+                  {
+                    "description": "Design review",
+                    "quantity": "2",
+                    "unitPrice": "€ 450.00",
+                    "total": "€ 900.00"
+                  }
+                ],
+                "net": "€ 900.00",
+                "tax": "€ 180.00",
+                "gross": "€ 1,080.00"
+              }
+            },
+            "MappingTable": {
+              "kind": "macro",
+              "group": "data",
+              "lite": false,
+              "children": "none",
+              "description": "A titled table mapping document fields to booking accounts, with a status badge per row.",
+              "props": {
+                "title": {
+                  "type": "string",
+                  "required": true,
+                  "description": "The card title."
+                },
+                "rows": {
+                  "type": "array",
+                  "required": true,
+                  "bindable": true,
+                  "items": {
+                    "type": "object",
+                    "description": "{source, account, label, status}"
+                  },
+                  "description": "One row per mapped field."
+                }
+              },
+              "events": [
+                "select"
+              ],
+              "example": {
+                "title": "Mapping",
+                "rows": [
+                  {
+                    "source": "Net 19 %",
+                    "account": "8400",
+                    "label": "Revenue 19 %",
+                    "status": "Mapped"
+                  }
+                ]
+              }
+            }
+          },
+          "macros": {
+            "InvoicePaper": {
+              "recipeProps": [
+                "density"
+              ],
+              "root": {
+                "part": "root",
+                "component": "Box",
+                "$a11y": {
+                  "role": "group",
+                  "label": "{props.number}"
+                },
+                "style": {
+                  "display": "flex",
+                  "flexDirection": "column",
+                  "gap": "$spacing.lg",
+                  "padding": {
+                    "$map": {
+                      "from": "props.density",
+                      "cases": {
+                        "card": "$spacing.lg"
+                      },
+                      "default": "$spacing.xl2"
+                    }
+                  },
+                  "backgroundColor": "$color.card",
+                  "color": "$color.cardForeground",
+                  "borderRadius": "$radius.lg",
+                  "borderWidth": 1,
+                  "borderColor": "$color.border",
+                  "boxShadow": "$shadow.md",
+                  "width": "100%"
+                },
+                "children": [
+                  {
+                    "part": "header",
+                    "component": "Box",
+                    "style": {
+                      "display": "flex",
+                      "flexDirection": "row",
+                      "justifyContent": "space-between",
+                      "alignItems": "flex-start",
+                      "gap": "$spacing.lg"
+                    },
+                    "children": [
+                      {
+                        "part": "heading",
+                        "component": "Box",
+                        "style": {
+                          "display": "flex",
+                          "flexDirection": "column",
+                          "gap": "$spacing.xs"
+                        },
+                        "children": [
+                          {
+                            "part": "kind",
+                            "component": "Text",
+                            "props": {
+                              "text": "Invoice",
+                              "variant": "label"
+                            }
+                          },
+                          {
+                            "part": "number",
+                            "component": "Heading",
+                            "props": {
+                              "text": "{props.number}",
+                              "level": "h2"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "part": "meta",
+                        "component": "Box",
+                        "style": {
+                          "display": "flex",
+                          "flexDirection": "column",
+                          "alignItems": "flex-end",
+                          "gap": "$spacing.xs"
+                        },
+                        "children": [
+                          {
+                            "part": "dateLabel",
+                            "component": "Text",
+                            "props": {
+                              "text": "Date",
+                              "variant": "caption"
+                            }
+                          },
+                          {
+                            "part": "date",
+                            "component": "Text",
+                            "props": {
+                              "text": "{props.date}",
+                              "variant": "body"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "part": "parties",
+                    "component": "Box",
+                    "style": {
+                      "display": "flex",
+                      "flexDirection": "row",
+                      "gap": "$spacing.xl2",
+                      "flexWrap": "wrap"
+                    },
+                    "children": [
+                      {
+                        "part": "seller",
+                        "component": "Box",
+                        "style": {
+                          "display": "flex",
+                          "flexDirection": "column",
+                          "gap": "$spacing.xxs",
+                          "flexGrow": 1,
+                          "flexBasis": 0,
+                          "minWidth": 160
+                        },
+                        "children": [
+                          {
+                            "part": "sellerLabel",
+                            "component": "Text",
+                            "props": {
+                              "text": "From",
+                              "variant": "caption"
+                            }
+                          },
+                          {
+                            "part": "sellerName",
+                            "component": "Text",
+                            "props": {
+                              "text": "{props.seller}",
+                              "variant": "body"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "part": "buyer",
+                        "component": "Box",
+                        "style": {
+                          "display": "flex",
+                          "flexDirection": "column",
+                          "gap": "$spacing.xxs",
+                          "flexGrow": 1,
+                          "flexBasis": 0,
+                          "minWidth": 160
+                        },
+                        "children": [
+                          {
+                            "part": "buyerLabel",
+                            "component": "Text",
+                            "props": {
+                              "text": "Bill to",
+                              "variant": "caption"
+                            }
+                          },
+                          {
+                            "part": "buyerName",
+                            "component": "Text",
+                            "props": {
+                              "text": "{props.buyer}",
+                              "variant": "body"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "part": "rule",
+                    "component": "Separator"
+                  },
+                  {
+                    "part": "lines",
+                    "component": "Table",
+                    "props": {
+                      "rows": "{props.lines}",
+                      "density": "compact",
+                      "columns": [
+                        {
+                          "key": "description",
+                          "label": "Description"
+                        },
+                        {
+                          "key": "quantity",
+                          "label": "Qty",
+                          "type": "number",
+                          "align": "end"
+                        },
+                        {
+                          "key": "unitPrice",
+                          "label": "Unit price",
+                          "align": "end"
+                        },
+                        {
+                          "key": "total",
+                          "label": "Total",
+                          "align": "end"
+                        }
+                      ]
+                    },
+                    "$on": {
+                      "rowPress": "select"
+                    }
+                  },
+                  {
+                    "part": "totals",
+                    "component": "Box",
+                    "style": {
+                      "display": "flex",
+                      "flexDirection": "column",
+                      "alignItems": "flex-end",
+                      "gap": "$spacing.xs"
+                    },
+                    "children": [
+                      {
+                        "part": "net",
+                        "component": "Box",
+                        "style": {
+                          "display": "flex",
+                          "flexDirection": "row",
+                          "justifyContent": "space-between",
+                          "gap": "$spacing.xl",
+                          "minWidth": 220
+                        },
+                        "children": [
+                          {
+                            "part": "netLabel",
+                            "component": "Text",
+                            "props": {
+                              "text": "Net",
+                              "variant": "muted"
+                            }
+                          },
+                          {
+                            "part": "netValue",
+                            "component": "Text",
+                            "props": {
+                              "text": "{props.net}",
+                              "variant": "body"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "part": "tax",
+                        "component": "Box",
+                        "style": {
+                          "display": "flex",
+                          "flexDirection": "row",
+                          "justifyContent": "space-between",
+                          "gap": "$spacing.xl",
+                          "minWidth": 220
+                        },
+                        "children": [
+                          {
+                            "part": "taxLabel",
+                            "component": "Text",
+                            "props": {
+                              "text": "Tax",
+                              "variant": "muted"
+                            }
+                          },
+                          {
+                            "part": "taxValue",
+                            "component": "Text",
+                            "props": {
+                              "text": "{props.tax}",
+                              "variant": "body"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "part": "gross",
+                        "component": "Box",
+                        "style": {
+                          "display": "flex",
+                          "flexDirection": "row",
+                          "justifyContent": "space-between",
+                          "gap": "$spacing.xl",
+                          "minWidth": 220
+                        },
+                        "children": [
+                          {
+                            "part": "grossLabel",
+                            "component": "Text",
+                            "props": {
+                              "text": "Total due",
+                              "variant": "muted"
+                            }
+                          },
+                          {
+                            "part": "grossValue",
+                            "component": "Text",
+                            "props": {
+                              "text": "{props.gross}",
+                              "variant": "title"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "part": "findings",
+                    "component": "Box",
+                    "$if": "props.findings",
+                    "style": {
+                      "display": "flex",
+                      "flexDirection": "column",
+                      "gap": "$spacing.sm"
+                    },
+                    "$template": {
+                      "path": "{props.findings.@path}",
+                      "item": {
+                        "part": "finding",
+                        "component": "Alert",
+                        "props": {
+                          "title": "Note",
+                          "message": {
+                            "@path": "message"
+                          },
+                          "type": "warning"
+                        }
+                      }
+                    },
+                    "children": [
+                      {
+                        "part": "finding",
+                        "component": "Alert",
+                        "$each": "props.findings",
+                        "$as": "item",
+                        "props": {
+                          "title": "{item.title|Note}",
+                          "message": "{item.message}",
+                          "type": "{item.type|warning}"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "MappingTable": {
+              "recipeProps": [],
+              "root": {
+                "part": "root",
+                "component": "Card",
+                "props": {
+                  "title": "{props.title}",
+                  "padded": true
+                },
+                "children": [
+                  {
+                    "part": "table",
+                    "component": "Table",
+                    "props": {
+                      "rows": "{props.rows}",
+                      "rowKey": "source",
+                      "density": "compact",
+                      "columns": [
+                        {
+                          "key": "source",
+                          "label": "Field"
+                        },
+                        {
+                          "key": "account",
+                          "label": "Account"
+                        },
+                        {
+                          "key": "label",
+                          "label": "Booked as"
+                        },
+                        {
+                          "key": "status",
+                          "label": "Status",
+                          "type": "badge"
+                        }
+                      ]
+                    },
+                    "$on": {
+                      "rowPress": "select"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "enums": {
+            "paperDensity": [
+              "page",
+              "card"
+            ]
+          },
+          "instructions": "Paper documents built from core components: InvoicePaper shows one invoice as a printed page, MappingTable a field to account mapping."
+        },
+        "hash": "blake3:4bc5d7caad2dca6ae4b00aa233991d1f99a99accedf7c11d9eca04a52f80daee"
+      }
+    ]
+  },
+  "hash": "blake3:682752248b4aed8ccd08efd8b20a69718924b0336a111e5335819c46ce516f56",
+  "signature": {
+    "alg": "ed25519",
+    "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
+    "sig": "fl-LcGgWtKlNRwR3dbs2RuMHF3h60yZdmVzCBYMmFNZZPnkoRLaHGkGgEHu4EQyjBr5aWykVUA13f8pHexn2CQ"
+  }
+}

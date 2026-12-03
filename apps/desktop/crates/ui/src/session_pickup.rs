@@ -230,7 +230,13 @@ pub(crate) fn install(cx: &mut App) {
             // EXP-2099: a usage wall's reset passing moves no row: the pass
             // it waits for is scheduled here.
             let wall_due = cx.update(|cx| !live.wall_due(&coding_flow::coding_data_dir(cx)).is_empty());
-            if !released.is_empty() || wall_due {
+            // #FEED-229/#FEED-336: passes run on row changes; an engine
+            // sitting idle on an unread handed message moves no row, so
+            // the beat runs the pass that re-delivers it (#FEED-333: or
+            // retires the engine for a new run).
+            let unread = live.holds_unread_idle();
+            // #EXP-2354: nor does memory coming back for a held start.
+            if !released.is_empty() || wall_due || unread || pickup::memory_held() {
                 cx.update(schedule);
             }
             // #EXP-1514 (row 15): the adoption's second step, once the rows
@@ -259,6 +265,7 @@ pub(crate) fn install(cx: &mut App) {
             last_sweep = Some(std::time::Instant::now());
             let ask = ask_ended.clone();
             let (account, device) = cx.update(|cx| (queries::active_account(cx).map(|account| account.id), queries::own_device_id(cx)));
+            let trpc = cx.update(|cx| queries::trpc_client(cx));
             // Blocking for minutes at worst (docker): a thread of its own.
             let done = Arc::clone(&sweeping);
             let spawned = std::thread::Builder::new().name("exp-ended-sweep".to_string()).spawn(move || {
@@ -277,6 +284,15 @@ pub(crate) fn install(cx: &mut App) {
                 // #FEED-331: a leftover scope holding the slice over its
                 // limit no longer refuses every start.
                 coding::session_teardown::reap_scope_under_pressure(&data_dir, &live_ids);
+                // #EXP-2335: what an idle-released, stalled or failed run
+                // left in its scope goes once no run drove it for a while.
+                coding::session_teardown::sweep_leftover_scopes(&data_dir, &live_ids);
+                // #EXP-2351: a process a session started outside its run (a
+                // user service) is named in the doctor and told to it once.
+                coding::scope_escapes::sweep(&data_dir, &|session, text| match &trpc {
+                    Some(trpc) => coding::pickup::device_reply(trpc, session, text),
+                    None => Err("signed out".to_string()),
+                });
                 done.store(false, std::sync::atomic::Ordering::SeqCst);
             });
             if spawned.is_err() {
@@ -527,6 +543,8 @@ struct PlannedPass {
     /// (they only touch a live engine, or start their own thread).
     blocking: Vec<PickupAction>,
     quick: Vec<PickupAction>,
+    /// #EXP-2354: the sessions held for memory to tell (id, reason).
+    memory_told: Vec<(String, String)>,
 }
 
 /// Does `action` block (network + git)? Those run one per session on the
@@ -807,6 +825,8 @@ fn plan_pass(snapshot: PassSnapshot) -> PlannedPass {
     actions.extend(live.retry_launches(&device_id, &sessions, &in_flight));
     // #EXP-2144: an update's drain (`crate::update`).
     pickup::drop_held_turns(&mut actions);
+    // #EXP-2354: no new engine while the machine is short of memory.
+    let memory_told = pickup::drop_memory_held(&mut actions);
     let (blocking, quick): (Vec<PickupAction>, Vec<PickupAction>) = actions
         .into_iter()
         .filter(|action| !(is_blocking(action, &live) && stalled.contains_key(action_session_id(action))))
@@ -826,14 +846,14 @@ fn plan_pass(snapshot: PassSnapshot) -> PlannedPass {
         .filter(|(id, _)| acting.contains(id.as_str()) || stalled.contains_key(id))
         .collect();
     let checked: HashSet<String> = stalled.into_keys().collect();
-    PlannedPass { sessions, fingerprints, checked, reclaim, blocking, quick }
+    PlannedPass { sessions, fingerprints, checked, reclaim, blocking, quick, memory_told }
 }
 
 /// #PERF-21: back on the main thread: the stalls, the re-claim's reports,
 /// the blocking steps put in flight. Returns the quick steps (with their
 /// deps) for the background executor.
 fn dispatch_pass(planned: PlannedPass, cx: &mut App) -> Option<(Vec<PickupAction>, Arc<PickupDeps>)> {
-    let PlannedPass { sessions, fingerprints, checked, reclaim, blocking, quick } = planned;
+    let PlannedPass { sessions, fingerprints, checked, reclaim, blocking, quick, memory_told } = planned;
     // A stall lasts only while nothing about the session moved (one parked
     // since the snapshot waits for the next pass).
     cx.global_mut::<PickupHost>()
@@ -847,6 +867,11 @@ fn dispatch_pass(planned: PlannedPass, cx: &mut App) -> Option<(Vec<PickupAction
     }
     if dry() {
         return None;
+    }
+    if !memory_told.is_empty() {
+        if let Some(trpc) = queries::trpc_client(cx) {
+            pickup::tell_memory_held(Arc::new(trpc), memory_told);
+        }
     }
     let device_id = queries::own_device_id(cx);
     finish_reclaim(&device_id, &sessions, reclaim, &fingerprints, cx);

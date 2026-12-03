@@ -208,8 +208,8 @@ impl Builder<'_, '_> {
         }
     }
 
-    /// Menu entries (`menuItem.kind`): an action or checkbox ROW (check,
-    /// label, shortcut, submenu indicator), a separator, a group label; an
+    /// Menu entries (`menuItem.kind`): an action, checkbox or switch ROW
+    /// (check, label, shortcut, switch track, submenu indicator), a separator, a group label; an
     /// open submenu becomes its own layer beside its row.
     pub(crate) fn menu_items(&mut self, parent: u32, owner: &LNode, items: &[Value], prefix: &str, top: bool) {
         let open_sub = if top { self.ctx.local.submenu.get(&owner.id).copied() } else { None };
@@ -231,7 +231,7 @@ impl Builder<'_, '_> {
                     let checked = item.get("checked").and_then(Value::as_bool).unwrap_or(false);
                     let label = item.get("label").map(js).unwrap_or_default();
                     let mut props = json!({"text": label, "value": item.get("value").cloned().unwrap_or(Value::Null), "kind": kind, "disabled": disabled, "lines": 1});
-                    if kind == "checkbox" {
+                    if kind == "checkbox" || kind == "switch" {
                         props["checked"] = json!(checked);
                     }
                     let destructive = item.get("destructive").and_then(Value::as_bool) == Some(true);
@@ -270,6 +270,12 @@ impl Builder<'_, '_> {
                     if let Some(shortcut) = item.get("shortcut").map(js) {
                         self.text_part(row, owner, "shortcut", &shortcut, "muted", &suffix);
                     }
+                    if kind == "switch" {
+                        if checked {
+                            self.add_state(row, "checked");
+                        }
+                        self.menu_switch(row, owner, checked, disabled, &suffix);
+                    }
                     if let Some(surface) = preview.filter(|_| shown_preview.as_deref() == suffix.strip_prefix('.')) {
                         self.menu_preview_layer(row, owner, surface, &suffix);
                     }
@@ -304,6 +310,22 @@ impl Builder<'_, '_> {
                 }
             }
         }
+    }
+
+    /// FEED-316: a `switch` entry's control at the row's trailing end: THE
+    /// compact Switch track (its thumb painted inside, as the Switch
+    /// component's `track`), styled by the `Switch/track` recipe under
+    /// `size: compact`; the row takes the press, so the track is inert.
+    pub(crate) fn menu_switch(&mut self, row: u32, owner: &LNode, checked: bool, disabled: bool, suffix: &str) -> u32 {
+        let props = json!({"checked": checked, "disabled": disabled, "size": "compact"});
+        let t = self.part_in(row, owner, "track", "Switch", NodeKind::Leaf, json!({"flexShrink": 0}), props.clone(), suffix);
+        let query_props = self.ctx.recipes.native_recipe_props("Switch", props.as_object().unwrap_or(&serde_json::Map::new()));
+        self.nodes[t as usize].part_query = Some(RecipeQuery::new("Switch", "track", query_props, Vec::new()));
+        self.nodes[t as usize].macro_query = None;
+        if checked {
+            self.add_state(t, "checked");
+        }
+        t
     }
 
     /// #EXP-1629: a menu row's icon and mono `identifier` (a normal row and a

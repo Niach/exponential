@@ -1199,6 +1199,23 @@ const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
         children: [{ id: `composer_plus`, component: `Button`, props: { icon: `ui-add`, label: `Options`, variant: `ghost`, size: `icon` } }],
       },
     },
+    // FEED-316: switch entries (a checkbox's behaviour, a compact Switch at
+    // the row's end): one on, one off.
+    {
+      label: `items · switch`,
+      node: {
+        id: `switch_menu`,
+        component: `Menu`,
+        props: {
+          label: `Options`,
+          items: [
+            { label: `Computer use`, value: `computer_use`, kind: `switch`, icon: `nav-computer`, checked: true },
+            { label: `Plan first`, value: `plan`, kind: `switch` },
+          ],
+        },
+        children: [{ id: `switch_plus`, component: `Button`, props: { icon: `ui-add`, label: `Options`, variant: `ghost`, size: `icon` } }],
+      },
+    },
   ],
   // #EXP-1629 / #EXP-1754 (fixtures/avatar.json): no seed = the name keys the
   // hue, nothing at all = the muted fallback, an
@@ -1635,6 +1652,12 @@ const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
   AudioPlayer: [{
     label: `peaks · waveform`,
     node: { id: `voice`, component: `AudioPlayer`, props: { src: `https://example.com/note.mp3`, title: `Voice note`, durationMs: 42000, peaks: [0.2, 0.45, 0.8, 0.6, 0.3, 0.9, 1, 0.7, 0.4, 0.25, 0.5, 0.75, 0.6, 0.35, 0.2, 0.55, 0.85, 0.65, 0.4, 0.3, 0.15, 0.45, 0.7, 0.5, 0.3, 0.2, 0.6, 0.9, 0.55, 0.35, 0.25, 0.4] }, style: { width: 360 } },
+  }, {
+    label: `startMs · 0:07 into 17:40`,
+    node: { id: `event`, component: `AudioPlayer`, props: { src: `https://example.com/recording.m4a`, title: `Recording`, durationMs: 1060000, startMs: 7000 }, style: { width: 360 } },
+  }, {
+    label: `size · compact · in a Row`,
+    node: { id: `heard`, component: `Row`, props: { title: `Door bell`, subtitle: `0:07 into 17:40`, icon: `bell` }, slots: { trailing: { id: `heard_play`, component: `AudioPlayer`, props: { src: `https://example.com/recording.m4a`, size: `compact`, durationMs: 1060000, startMs: 7000 } } }, style: { width: 360 } },
   }],
   Meter: [{
     label: `range · normal band`,

@@ -959,6 +959,46 @@ fn a_context_menu_opens_at_the_point_and_a_submenu_opens_beside_its_row() {
     }
 }
 
+// FEED-316: a `switch` entry = a checkbox entry (same `select`, the menu
+// stays open) drawn as THE compact Switch track at the row's trailing end.
+#[test]
+fn a_switch_menu_entry_toggles_like_a_checkbox_with_a_compact_track_at_its_end() {
+    for dir in ["ltr", "rtl"] {
+        let mut s = surface(json!({"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%", "height": 600, "direction": dir},
+            "children": [{"id": "sm", "component": "Menu", "props": {"openOn": "contextmenu", "items": [
+                {"label": "Computer use", "value": "computer_use", "kind": "switch", "icon": "nav-computer", "checked": {"@path": "/cu"}},
+                {"label": "Plan first", "value": "plan", "kind": "switch"}]},
+                "on": {"select": {"event": {"name": "menu"}}},
+                "children": [{"id": "target", "component": "Box", "style": {"height": 200, "alignSelf": "stretch"}}]}]}));
+        s.set_viewport(800.0, 600.0, None);
+        let mut m = fixed();
+        s.layout(&mut m);
+        let target = s.index_of("target").unwrap();
+        s.event(target, "contextmenu", Some(json!({"x": 300, "y": 100})));
+        let out = s.layout(&mut m);
+        let nodes = s.nodes();
+        let track = nodes.iter().find(|n| n.id == "sm.track.1").expect("the switch row's track");
+        assert_eq!(track.component, "Switch");
+        assert_eq!(track.props["size"], json!("compact"));
+        assert!(nodes.iter().all(|n| n.id != "sm.check.0"), "no check glyph on a switch row");
+        let row = frame(&s, &out, "sm.item.0");
+        let t = frame(&s, &out, "sm.track.0");
+        assert_eq!((t.w, t.h), (28.0, 16.0), "the Switch/track recipe at size compact");
+        if dir == "ltr" {
+            assert!(t.x + t.w > row.x + row.w * 0.5, "the track sits at the row's end");
+        } else {
+            assert!(t.x < row.x + row.w * 0.5, "RTL: at the row's left end");
+        }
+        let events = press(&mut s, "sm.item.0");
+        assert_eq!(data_changed(&events, "/cu"), Some(json!(true)), "a switch entry writes its binding");
+        assert_eq!(action(&events, "menu").unwrap(), &json!({"value": "computer_use", "checked": true}));
+        let out = s.layout(&mut m);
+        assert!(!out.layers.is_empty(), "the menu stays open");
+        let on = s.nodes().into_iter().find(|n| n.id == "sm.track.0").unwrap();
+        assert!(on.states.iter().any(|x| x == "checked"));
+    }
+}
+
 #[test]
 fn hover_and_keyboard_focus_open_tooltips_and_hover_popovers() {
     let mut s = surface(json!({"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%"},

@@ -11,7 +11,7 @@ import { canonicalJson } from "./signature"
 import { recordRowType } from "./expressions"
 import { isOptional } from "../cel"
 import type { ExprType } from "../cel"
-import { BUILTIN_PORT_KINDS, assetEntry } from "./envelope"
+import { BUILTIN_PORT_KINDS, assetEntry, envelopeHash } from "./envelope"
 import { blake3, toHex } from "./blake3"
 
 export interface ConvertIssue {
@@ -754,13 +754,21 @@ function runSteps(ctx: Ctx, run: unknown, at: string, params: Param[], roots: Re
 }
 
 /** Every string of a template tree: `records:<kind>` → `records:<Kind>`;
- *  every `@call` name `harness_x` → `app_x`. */
+ *  every `@call` name `harness_x` → `app_x`; a RecordForm's or RecordTable's
+ *  `kind` naming a kind → its format 7 name (the view's records are keyed so). */
 function rewriteUi(ctx: Ctx, v: unknown): unknown {
   if (typeof v === `string`) return recordsSource(ctx, v)
   if (Array.isArray(v)) return v.map((x) => rewriteUi(ctx, x))
   if (isObject(v)) {
     const out: Record<string, unknown> = {}
-    for (const [k, x] of Object.entries(v)) out[k] = k === `@call` && typeof x === `string` && x.startsWith(`harness_`) ? `app_${x.slice(8)}` : rewriteUi(ctx, x)
+    const macro = v.component === `RecordForm` || v.component === `RecordTable`
+    for (const [k, x] of Object.entries(v))
+      out[k] =
+        k === `@call` && typeof x === `string` && x.startsWith(`harness_`)
+          ? `app_${x.slice(8)}`
+          : macro && k === `kind` && typeof x === `string` && own(ctx.kinds, x)
+            ? ctx.kinds[x]
+            : rewriteUi(ctx, x)
     return out
   }
   return v
@@ -967,6 +975,9 @@ function convertTests(ctx: Ctx, tests: unknown[], pkg: Record<string, unknown>, 
   return out
 }
 
+/** #VAPP-316: a bundled catalog's format 6 id that has a format 7 name. */
+const CATALOG_URL = /^https:\/\/ui\.exponential\.at\/catalogs\/packages\/([a-z][a-z0-9-]{0,63})\/v(0|[1-9][0-9]*)$/
+
 const HANDLED = new Set([
   `formatVersion`,
   `id`,
@@ -982,6 +993,7 @@ const HANDLED = new Set([
   `records`,
   `tools`,
   `extensions`,
+  `catalogs`,
   `exposes`,
   `upstreams`,
   `queries`,
@@ -1468,7 +1480,34 @@ export function convertPackage6(input: { file?: unknown; package?: unknown; trig
   if (pkg.migrations !== undefined) issue(ctx, `/migrations`, `migrations`)
   const queryTests: unknown[] = []
   const tests = Array.isArray(pkg.tests) ? convertTests(ctx, pkg.tests, pkg, records, actions, queryTests) : []
-  if (Array.isArray(pkg.extensions)) pkg.extensions.forEach((_, i) => issue(ctx, `/extensions/${i}`, `extension`))
+  // #VAPP-316: bundled catalogs → catalog envelopes (kind `catalog`) in
+  // `body.catalogs`, in order, each pinning the earlier ones it `uses`; an
+  // `extensions` entry naming one becomes the app's `uses` pin. A catalog
+  // id that is not `https://ui.exponential.at/catalogs/packages/<id>/v<major>`
+  // has no format 7 name (`catalogId`); any other extension stays an issue.
+  const catalogEnvs: Record<string, unknown>[] = []
+  const catalogPins = new Map<string, { kind: `catalog`; id: string; major: number; hash: string }>()
+  if (Array.isArray(pkg.catalogs))
+    pkg.catalogs.forEach((c, i) => {
+      const m = isObject(c) && typeof c.id === `string` ? CATALOG_URL.exec(c.id) : null
+      if (!m || !isObject(c)) return issue(ctx, `/catalogs/${i}`, `catalogId`)
+      const cenv: Record<string, unknown> = { format: `exponential-app`, version: 7, kind: `catalog`, id: m[1]!, packageVersion: typeof c.version === `string` ? c.version : `0.0.0`, engine: 1, name: typeof c.name === `string` && c.name ? c.name : m[1]! }
+      const uses = Array.isArray(c.uses) ? c.uses.flatMap((u) => (isObject(u) && typeof u.id === `string` && catalogPins.has(u.id) ? [catalogPins.get(u.id)!] : [])) : []
+      if (uses.length) cenv.uses = uses
+      const cbody: Record<string, unknown> = {}
+      for (const key of [`components`, `macros`, `enums`, `defs`, `instructions`]) if (c[key] !== undefined) cbody[key] = c[key]
+      cenv.body = cbody
+      cenv.hash = envelopeHash(cenv)
+      catalogEnvs.push(cenv)
+      catalogPins.set(c.id as string, { kind: `catalog`, id: m[1]!, major: Number(m[2]), hash: cenv.hash as string })
+    })
+  const appUses: { kind: `catalog`; id: string; major: number; hash: string }[] = []
+  if (Array.isArray(pkg.extensions))
+    pkg.extensions.forEach((e, i) => {
+      const pin = isObject(e) && typeof e.id === `string` ? catalogPins.get(e.id) : undefined
+      if (!pin) return issue(ctx, `/extensions/${i}`, `extension`)
+      if (!appUses.some((u) => u.id === pin.id)) appUses.push(pin)
+    })
   for (const name of ctx.portOrder) if (!ctx.ports[name].ops.length) issue(ctx, `/ports/${name}`, `noOps`)
 
   // The body.
@@ -1510,6 +1549,7 @@ export function convertPackage6(input: { file?: unknown; package?: unknown; trig
   if (readExposes.length) body.exposes = readExposes
   if (tests.length) body.tests = tests
   if (queryTests.length) body.queryTests = queryTests
+  if (catalogEnvs.length) body.catalogs = catalogEnvs
 
   // Seed records → the `seed.json` asset.
   const assets: Record<string, string> = {}
@@ -1558,6 +1598,7 @@ export function convertPackage6(input: { file?: unknown; package?: unknown; trig
   else if (typeof app.icon === `string`) env.icon = { glyph: app.icon, ...(typeof app.color === `string` ? { color: app.color } : {}) }
   const requires = [...new Set(ctx.portOrder.map((n) => ctx.ports[n].kind))].filter((k) => !BUILTIN_PORT_KINDS.includes(k)).sort()
   if (requires.length) env.requires = requires
+  if (appUses.length) env.uses = appUses
   if (assetEntries.length) env.assets = assetEntries
   env.body = body
   return { envelope: env, assets, issues: ctx.issues, warnings: ctx.warnings }

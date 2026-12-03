@@ -22,6 +22,9 @@ final class MediaPlayback {
     /// Seconds played and the item's length (nil until it is known).
     private(set) var time: Double = 0
     private(set) var duration: Double?
+    /// #FEED-323: the last open or playback failed (the leaf reads
+    /// `mediaFailed` instead of going silent; a press retries).
+    private(set) var failed = false
     /// The request playback opened (tests).
     @ObservationIgnored private(set) var openedKey: String?
     /// How many players this playback built (tests).
@@ -31,6 +34,7 @@ final class MediaPlayback {
     @ObservationIgnored private var source: MediaLoader.Playable?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var endObserver: NSObjectProtocol?
+    @ObservationIgnored private var statusObserver: NSKeyValueObservation?
     let kind: MediaKind
 
     init(kind: MediaKind = .video) {
@@ -40,10 +44,11 @@ final class MediaPlayback {
     /// Start playing `request` (muted for `autoplay`); a later request
     /// replaces the player. nil (a denied src) stops and loads nothing.
     /// `options` = the media policy a redirect passes.
-    func play(_ request: URLRequest?, muted: Bool = false, options: MediaOptions? = nil) async {
+    /// `startSeconds` (#FEED-324 `startMs`) = where the first play starts.
+    func play(_ request: URLRequest?, muted: Bool = false, options: MediaOptions? = nil, startSeconds: Double = 0) async {
         guard let request else { return stop() }
         let key = MediaLoader.key(request)
-        if key == openedKey {
+        if key == openedKey, !failed {
             if let player {
                 player.play()
                 playing = true
@@ -59,7 +64,7 @@ final class MediaPlayback {
         loading = true
         generation += 1
         let gen = generation
-        let task = Task { await self.open(request, generation: gen, muted: muted, options: options) }
+        let task = Task { await self.open(request, generation: gen, muted: muted, options: options, startSeconds: startSeconds) }
         opening = (gen, task)
         await task.value
         if opening?.generation == gen {
@@ -68,10 +73,11 @@ final class MediaPlayback {
         }
     }
 
-    private func open(_ request: URLRequest, generation gen: Int, muted: Bool, options: MediaOptions?) async {
+    private func open(_ request: URLRequest, generation gen: Int, muted: Bool, options: MediaOptions?, startSeconds: Double) async {
         let got = await MediaLoader.shared.playable(request, kind: kind, options: options)
         guard gen == generation, !Task.isCancelled, let got else {
             MediaLoader.shared.release(got)
+            if gen == generation, !Task.isCancelled { failed = true }
             return
         }
         detach()
@@ -79,6 +85,17 @@ final class MediaPlayback {
         let asset = got.headers.isEmpty ? AVURLAsset(url: got.url) : AVURLAsset(url: got.url, options: ["AVURLAssetHTTPHeaderFieldsKey": got.headers])
         let item = AVPlayerItem(asset: asset)
         let player = AVPlayer(playerItem: item)
+        if startSeconds > 0 {
+            item.seek(to: CMTime(seconds: startSeconds, preferredTimescale: 600), completionHandler: nil)
+            time = startSeconds
+        }
+        statusObserver = item.observe(\.status) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            Task { @MainActor in
+                self?.failed = true
+                self?.playing = false
+            }
+        }
         playersBuilt += 1
         player.isMuted = muted
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] t in
@@ -118,6 +135,7 @@ final class MediaPlayback {
         openedKey = nil
         loading = false
         playing = false
+        failed = false
         time = 0
         duration = nil
     }
@@ -127,6 +145,8 @@ final class MediaPlayback {
     private func detach() {
         if let timeObserver { player?.removeTimeObserver(timeObserver) }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        statusObserver?.invalidate()
+        statusObserver = nil
         timeObserver = nil
         endObserver = nil
         player?.pause()

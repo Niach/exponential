@@ -391,8 +391,10 @@ class SyncManager @Inject constructor(
     }
 
     /** Cancel [accountId]'s shape loops (waiting for them to stop, so no old
-     *  batch lands after) and launch fresh ones; the cursors stay. */
-    private suspend fun restartPipeline(accountId: String) {
+     *  batch lands after) and launch fresh ones; the cursors stay. Any
+     *  membership change (#EXP-2277: a team created or joined) rotates every
+     *  member-only shape's scope. A no-op for an account not syncing. */
+    suspend fun restartPipeline(accountId: String) {
         val old = synchronized(lock) { pipelines.remove(accountId) } ?: return
         old.jobs.forEach { it.cancelAndJoin() }
         synchronized(lock) {
@@ -400,7 +402,7 @@ class SyncManager @Inject constructor(
             if (accountId in pipelines) return
             if (auth.accounts.value.none { it.id == accountId && it.token != null }) return
             pipelines[accountId] = launchPipeline(accountId, databaseHolder.database(forAccountId = accountId))
-            android.util.Log.i("SyncManager", "Restarted shape pipeline for $accountId (team left)")
+            android.util.Log.i("SyncManager", "Restarted shape pipeline for $accountId")
         }
     }
 

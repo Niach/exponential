@@ -993,8 +993,12 @@ impl LaunchOptionsSection {
             account: self.account.clone(),
             // #EXP-1899: only an opt-out rides out; none = the run follows
             // the machine's switch.
-            computer_use: (self.computer_use_offered(cx) && self.computer_use == Some(false))
-                .then_some(false),
+            computer_use: computer_use_send_key(
+                ComputerUseTarget::Temporary,
+                self.computer_use_offered(cx),
+                computer_use_shown(self.computer_use),
+                None,
+            ),
             computer_place: Default::default(),
         }
     }
@@ -1243,6 +1247,102 @@ pub(crate) fn computer_use_offered(
     }
 }
 
+/// #FEED-316: whom a send's Computer use pick is for
+/// (composer-menu.json `computerUse.sendCases` `target`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ComputerUseTarget {
+    /// A Temporary session's start: the toggle only opts out.
+    Temporary,
+    /// A message to an agent: the turn's pick, against its conversation's seed.
+    Agent,
+}
+
+/// #FEED-316 (composer-menu.json `computerUse.sendCases`, web
+/// `computerUseSendKey`): the `computerUse` key a send carries. A Temporary
+/// start only ever opts out (`None` = follows the switch); a message to an
+/// agent carries its pick only where it differs from the conversation's
+/// `seed` (none yet = off); no row = no key.
+pub(crate) fn computer_use_send_key(
+    target: ComputerUseTarget,
+    offered: bool,
+    on: bool,
+    seed: Option<bool>,
+) -> Option<bool> {
+    if !offered {
+        return None;
+    }
+    match target {
+        ComputerUseTarget::Agent => (on != seed.unwrap_or(false)).then_some(on),
+        ComputerUseTarget::Temporary => (!on).then_some(false),
+    }
+}
+
+/// #FEED-316: a send to an agent's Computer use pick (the launch composer
+/// with an agent picked, an agent chat's composer): `None` = untouched (the
+/// seed shows); cleared back once the synced conversation holds the pick.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AgentComputerUse {
+    pub(crate) picked: Option<bool>,
+    /// Whose conversation the pick is for (a recipient change resets it).
+    pub(crate) for_key: u64,
+}
+
+impl AgentComputerUse {
+    /// The toggle's state over `seed` (the conversation's
+    /// `sessions.computer_use`, none yet = off) for `key` (the recipient):
+    /// a pick the seed now holds, or one made for another recipient, clears.
+    pub(crate) fn settle(&mut self, key: u64, seed: bool) -> bool {
+        if self.for_key != key || self.picked == Some(seed) {
+            self.picked = None;
+            self.for_key = key;
+        }
+        self.picked.unwrap_or(seed)
+    }
+
+    pub(crate) fn pick(&mut self, key: u64, on: bool) {
+        self.for_key = key;
+        self.picked = Some(on);
+    }
+}
+
+/// #FEED-316: a send to an agent's Computer use toggle, off its
+/// conversation (`None` = none yet): offered while THE agent's own device
+/// (the conversation's, else the agent's `defaults.deviceId`) offers it;
+/// seeded from the conversation's `computer_use` (none yet = off).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct AgentComputerUseSeed {
+    pub(crate) offered: bool,
+    pub(crate) seed: bool,
+}
+
+pub(crate) fn agent_computer_use_seed(
+    agent_id: &str,
+    conversation: Option<&domain::rows::SessionRow>,
+    cx: &App,
+) -> AgentComputerUseSeed {
+    let device = conversation
+        .and_then(|row| row.device_id.clone())
+        .filter(|id| !id.is_empty())
+        .or_else(|| {
+            sync::Store::try_global(cx).and_then(|store| {
+                store.collections().agents.read(cx).get(agent_id).and_then(|agent| agent.device_id.clone())
+            })
+        })
+        .unwrap_or_default();
+    AgentComputerUseSeed {
+        offered: crate::queries::device_computer_use_offered(&device, cx),
+        seed: conversation.is_some_and(|row| row.computer_use),
+    }
+}
+
+/// #FEED-316: a recipient's key for [`AgentComputerUse`].
+pub(crate) fn recipient_key(id: &str) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    id.hash(&mut hasher);
+    hasher.finish()
+}
+
 /// Write `value` into a model/effort select.
 fn set_choice(select: &ChoiceSelect, value: &str, window: &mut Window, cx: &mut App) {
     select.update(cx, |state, cx| {
@@ -1273,6 +1373,52 @@ mod tests {
         assert!(computer_use_shown(None));
         assert!(!computer_use_shown(Some(false)));
         assert!(computer_use_shown(Some(true)));
+    }
+
+    /// #FEED-316: composer-menu.json `computerUse.sendCases`, the table web
+    /// replays (`computerUseSendKey`).
+    #[test]
+    fn computer_use_send_key_per_the_fixture() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../packages/domain-contract/fixtures/composer-menu.json"
+        ))
+        .unwrap();
+        let cases = fixture["computerUse"]["sendCases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let target = match case["target"].as_str().unwrap() {
+                "temporary" => ComputerUseTarget::Temporary,
+                "agent" => ComputerUseTarget::Agent,
+                other => panic!("unknown target {other}"),
+            };
+            assert_eq!(
+                computer_use_send_key(
+                    target,
+                    case["offered"].as_bool().unwrap(),
+                    case["on"].as_bool().unwrap(),
+                    case["seed"].as_bool(),
+                ),
+                case["expected"].as_bool(),
+                "{}",
+                case["name"]
+            );
+        }
+    }
+
+    /// #FEED-316: an agent send's pick clears back to the seed once the
+    /// synced conversation holds it, and on a recipient change.
+    #[test]
+    fn the_agent_computer_use_pick_settles_on_the_seed() {
+        let mut pick = AgentComputerUse::default();
+        let a = recipient_key("agent-a");
+        assert!(!pick.settle(a, false), "no conversation yet = off");
+        pick.pick(a, true);
+        assert!(pick.settle(a, false), "the pick shows over the seed");
+        assert!(pick.settle(a, true), "the synced row now holds it");
+        assert_eq!(pick.picked, None, "the pick is the seed again");
+        pick.pick(a, false);
+        assert!(pick.settle(recipient_key("agent-b"), true), "another recipient shows its seed");
+        assert_eq!(pick.picked, None, "another recipient resets the pick");
     }
 
     /// #EXP-1899: composer-menu.json `computerUse.offered`, the same table

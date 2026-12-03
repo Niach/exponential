@@ -1095,6 +1095,14 @@ fn run_daemon(args: &[String]) -> CommandResult {
                 // #FEED-331: a leftover scope holding the slice over its
                 // limit no longer refuses every start.
                 coding::session_teardown::reap_scope_under_pressure(&data_dir, &live_ids);
+                // #EXP-2335: what an idle-released, stalled or failed run
+                // left in its scope goes once no run drove it for a while.
+                coding::session_teardown::sweep_leftover_scopes(&data_dir, &live_ids);
+                // #EXP-2351: a process a session started outside its run (a
+                // user service) is named in the doctor and told to it once.
+                coding::scope_escapes::sweep(&data_dir, &|session, text| {
+                    coding::pickup::device_reply(&trpc, session, text)
+                });
                 sweep_cargo_targets(&repos_root, &data_dir);
                 if let Some(open) = open {
                     sweep_stale_worktrees(&repos_root, &data_dir, live, open, &trpc);
@@ -3810,6 +3818,10 @@ impl DaemonHost {
         // launches `queued` ones.
         actions.extend(live.retry_launches(&self.pickup.device_id, rows, &excluded));
         coding::pickup::drop_held_turns(&mut actions);
+        // #EXP-2354: no new engine while the machine is short of memory;
+        // the beat plans the held ones again until there is room.
+        let memory_told = coding::pickup::drop_memory_held(&mut actions);
+        coding::pickup::tell_memory_held(Arc::clone(&self.pickup.ctx.trpc), memory_told);
         if actions.is_empty() {
             return;
         }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { LucideIcon } from "lucide-react"
 import { useRouter } from "@tanstack/react-router"
 import { A2UI_VERSION, DEFAULT_THEME_ID, navScreens, resolveScreen, screenData, type AppPackage, type ResolvedScreen } from "@exponential_app/eui"
-import { HostSurface } from "@exponential_app/eui-react"
+import { HostSurface, type ThemeInput } from "@exponential_app/eui-react"
 import { swipeBlocked } from "@exponential_app/eui/web"
 import { APPS_COPY, APPS_PREVIEW, APPS_SCREENS, APPS_TEST_IDS, previewTemplate, screenShell, surfaceState } from "@exp/domain-contract/apps"
 import { FAB_CLEARANCE_CLASS, FAB_FOOT_CLASS, appReactExtension, conceptIcon, EmptyState, PhoneTab, PhoneTabBar, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@exp/ui"
@@ -109,7 +109,7 @@ function PackageSurface({ pkg, express, templateId, screen, onNavigate, mode, ap
         surfaceId={surfaceId}
         plugin={plugin}
         extensions={EXTENSIONS}
-        theme={typeof pkg.theme === `string` ? pkg.theme : DEFAULT_THEME_ID}
+        theme={(pkg.theme as ThemeInput | undefined) ?? DEFAULT_THEME_ID}
         mode={mode}
         readOnly={readOnly}
       />

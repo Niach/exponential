@@ -1009,6 +1009,29 @@ pub fn live_host_runs(data_dir: &Path) -> Vec<(String, PathBuf)> {
     runs
 }
 
+/// #EXP-2351: the live host processes (the desktop app, the daemon) that
+/// record runs here, each once.
+pub fn live_host_pids(data_dir: &Path) -> Vec<u32> {
+    let _guard = locked(data_dir);
+    let registry = load_registry(data_dir);
+    let mut pids: Vec<u32> = registry
+        .records
+        .iter()
+        .filter_map(|record| record.host_pid)
+        .chain(
+            registry
+                .unknown
+                .iter()
+                .filter_map(|entry| entry.get("hostPid").and_then(serde_json::Value::as_u64))
+                .filter_map(|pid| u32::try_from(pid).ok()),
+        )
+        .filter(|pid| crate::process::is_alive(*pid))
+        .collect();
+    pids.sort_unstable();
+    pids.dedup();
+    pids
+}
+
 /// EXP-1292: the live session (its host process still alive) other than
 /// `except` recorded on `branch` of `repository_id` on this machine — a
 /// second chat on the same issue must not share its worktree.

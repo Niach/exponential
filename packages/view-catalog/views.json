@@ -3479,6 +3479,44 @@
       }
     },
     {
+      "id": "app-catalog",
+      "group": "coding",
+      "title": "App · package catalog",
+      "blurb": "#VAPP-316: the Invoices sample (samples/apps/invoices.app.json) running: its bundled macro-only catalog (InvoicePaper, MappingTable, built from core components) in its own `paper` theme over `neutral`.",
+      "order": 108,
+      "web": {
+        "route": "/t/$teamSlug/apps/invoices",
+        "anchor": {
+          "testId": "app-run",
+          "timeoutMs": 30000
+        },
+        "settleMs": 1500
+      },
+      "webMobile": "inherit",
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "run:invoices"
+        },
+        "anchorDelayMs": 1500
+      },
+      "ios": {
+        "shot": "sg_app-catalog",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_app-catalog",
+        "lane": "styleguide"
+      },
+      "notes": {
+        "web": "#VAPP-316: the seed's sample apps (scripts/lib/demo-sample-apps.ts).",
+        "web-mobile": "Inherits web at the phone's width.",
+        "desktop": "`EXP_DEV_SCREEN=run:invoices`.",
+        "ios": "The live walk in the styleguide screenshot suite.",
+        "android": "The live walk in the styleguide screenshot suite."
+      }
+    },
+    {
       "id": "app-connect",
       "group": "coding",
       "title": "App · Connect banner",

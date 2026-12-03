@@ -15,7 +15,7 @@
 // Pure and deterministic; the Rust twin in crate eengine-express replays the
 // same fixture for desktop, iOS and Android.
 
-import { blake3, kindName7, toHex } from "@exponential_app/eui/host/package7"
+import { blake3, kindName7, resolveCatalogUses, toHex } from "@exponential_app/eui/host/package7"
 
 export { kindName7 }
 
@@ -149,6 +149,12 @@ export function hostView(envelope: unknown): HostView {
   if (envelope.kind !== `app`) return { refused: `kind` }
   if (!isObject(envelope.body) || typeof envelope.id !== `string`) return { refused: `body` }
   const body = envelope.body
+  // #VAPP-316: the catalogs the app pins in `uses`, delivered in
+  // `body.catalogs` (catalog envelopes): checked by hash and major, then
+  // carried as the view's `catalogs` with their `extensions` pins (the
+  // renderers register them and expand their macros into core components).
+  const resolved = resolveCatalogUses(envelope, Array.isArray(body.catalogs) ? body.catalogs : [])
+  if (`refused` in resolved) return { refused: resolved.refused }
   const view: Record<string, unknown> = {
     formatVersion: 6,
     id: envelope.id,
@@ -157,6 +163,11 @@ export function hostView(envelope: unknown): HostView {
   }
   for (const key of [`description`, `icon`] as const) if (envelope[key] !== undefined) view[key] = envelope[key]
   for (const key of VIEW_KEYS) if (body[key] !== undefined) view[key] = body[key]
+  if (resolved.catalogs.length > 0) {
+    view.catalogs = resolved.catalogs
+    view.extensions = [...(Array.isArray(view.extensions) ? view.extensions : []), ...resolved.extensions]
+    if (view.theme === undefined && resolved.theme !== undefined) view.theme = resolved.theme
+  }
   if (view.templates === undefined) view.templates = {}
   if (view.sources === undefined) view.sources = []
   // A screen's own record writes (format 6 `records_upsert` / `records_delete`
@@ -176,7 +187,8 @@ export function hostView(envelope: unknown): HostView {
 /** An action's args from a screen (format 6 JSON: a NumberField's Dec is a
  *  JSON number) → the engine's JSON forms: each declared param by its type,
  *  with the same rules as `hostState`, and a Text param holding a uuid → its
- *  32 hex (a converted `id == (param)` query compares engine ids); undeclared args and an unknown action
+ *  32 hex (a converted `id == (param)` query compares engine ids); an
+ *  optional param holding "" → null (format 6's VAPP-206 rule); undeclared args and an unknown action
  *  pass unchanged (the engine refuses them). */
 export function hostArgs(request: { body: unknown; action: string; args: Record<string, unknown> }): Record<string, unknown> {
   const body = isObject(request.body) ? request.body : {}
@@ -186,6 +198,12 @@ export function hostArgs(request: { body: unknown; action: string; args: Record<
   for (const p of params) {
     if (typeof p.name !== `string` || typeof p.type !== `string` || !own(out, p.name)) continue
     const v = out[p.name]
+    // An optional param left "" (an unpicked Select, an emptied Input) is no
+    // value, as format 6 passed it (VAPP-206): never a stored "".
+    if (v === `` && p.type.endsWith(`?`)) {
+      out[p.name] = null
+      continue
+    }
     // A Text param holding a stored record id (a format 6 screen passes the
     // row's uuid): the engine's ids are 32 hex, so `id == (param)` matches.
     out[p.name] = bare(p.type) === `Text` && typeof v === `string` && UUID.test(v) ? refOf(v) : toEngine(p.type, v)
@@ -229,6 +247,11 @@ export type HostChange =
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 
+/** A post-state field value as it is written: an OPTIONAL field's "" is no
+ *  value (null), as format 6's records_upsert stored it (VAPP-206): an
+ *  insert leaves it out, an update clears it; a required field keeps "". */
+const written = (type: string, v: unknown): unknown => (v === undefined || (v === `` && type.trim().endsWith(`?`)) ? null : v)
+
 /** A committed run's post state against the stored rows it ran on → the
  *  writes, by kind (sorted), then id (sorted): deletes, updates, inserts. */
 export function hostChanges(request: { app: string; body: unknown; rows: readonly StoredRow[]; post: EngineState }): { changes: HostChange[] } {
@@ -258,11 +281,17 @@ export function hostChanges(request: { app: string; body: unknown; rows: readonl
       if (a && !b) deletes.push({ op: `delete`, kind, id: storedId(kind, id) })
       else if (!a && b) {
         const data: Record<string, unknown> = {}
-        for (const [name, f] of fields) if (b[name] !== null && b[name] !== undefined) data[name] = toStored(f.type, b[name])
+        for (const [name, f] of fields) {
+          const v = written(f.type, b[name])
+          if (v !== null) data[name] = toStored(f.type, v)
+        }
         inserts.push({ op: `insert`, kind, id: storedId(kind, id), data })
       } else if (a && b) {
         const data: Record<string, unknown> = {}
-        for (const [name, f] of fields) if (!same(a[name] ?? null, b[name] ?? null)) data[name] = toStored(f.type, b[name] ?? null)
+        for (const [name, f] of fields) {
+          const v = written(f.type, b[name])
+          if (!same(a[name] ?? null, v)) data[name] = toStored(f.type, v)
+        }
         if (Object.keys(data).length) updates.push({ op: `update`, kind, id: storedId(kind, id), data })
       }
     }

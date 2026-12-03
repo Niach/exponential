@@ -117,6 +117,16 @@ describe(`githubForge`, () => {
     expect(await githubForge.readPipeline(repo, `t2`, null)).toEqual({ outcome: null, finished: false })
   })
 
+  it(`#EXP-2334: releasing a train deletes its exp-train branch; one already gone is no error`, async () => {
+    on(`DELETE`, `/git/refs/heads/exp-train/t1`, 204)
+    await githubForge.releasePipeline!(repo, `t1`)
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([`DELETE https://api.github.com/repos/org/repo/git/refs/heads/exp-train/t1`])
+    calls = []
+    on(`DELETE`, `/git/refs/heads/exp-train/t2`, 422)
+    await githubForge.releasePipeline!(repo, `t2`)
+    expect(calls).toHaveLength(1)
+  })
+
   it(`fast-forwards only from the expected sha`, async () => {
     on(`GET`, `/git/ref/heads/master`, 200, { object: { sha: `b0` } })
     on(`PATCH`, `/git/refs/heads/master`, 200, {})
