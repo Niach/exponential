@@ -681,6 +681,16 @@ export async function restoreDeviceSessionsInTx(
   return clear.length + busyAgain.length
 }
 
+/** #ERR-39: a sign of life never WAITS on a session row: those of `ids`
+ *  another write holds are skipped (the next beat or touch stamps them).
+ *  Locking them in the beat's order (or the index's) while a tree write
+ *  (`lockSessionRows`) took them ancestors first deadlocked. */
+const unheld = (ids: readonly string[]) =>
+  sql`${sessions.id} IN (SELECT s.id FROM ${sessions} s WHERE s.id IN (${sql.join(
+    ids.map((id) => sql`${id}::uuid`),
+    sql`, `
+  )}) FOR NO KEY UPDATE SKIP LOCKED)`
+
 /** EXP-1374: the heartbeat's `sessionActivity` = each live session's
  *  latest engine activity (a tool call, terminal output): its sign of life
  *  for the stuck rule. Only the sender's hosted sessions, never forward of
@@ -712,7 +722,8 @@ export async function recordSessionActivityInTx(
         beatScope(device),
         sql`${sessions.id} = beat.id`,
         inArray(sessions.status, [...LIVE]),
-        sql`COALESCE(${sessions.lastActivityAt}, '-infinity'::timestamptz) < beat.at`
+        sql`COALESCE(${sessions.lastActivityAt}, '-infinity'::timestamptz) < beat.at`,
+        unheld([...latest.keys()])
       )
     )
     .returning({ id: sessions.id })
@@ -724,16 +735,15 @@ export async function recordSessionActivityInTx(
  *  write a minute per session. Never `updated_at` (no sync traffic). */
 export async function touchSessionActivity(where: SQL, now: Date = new Date()): Promise<void> {
   const step = new Date(now.getTime() - MIN)
+  const due = and(
+    where,
+    inArray(sessions.status, [...LIVE]),
+    sql`COALESCE(${sessions.lastActivityAt}, '-infinity'::timestamptz) < ${step}`
+  )!
   await db
     .update(sessions)
     .set({ lastActivityAt: now })
-    .where(
-      and(
-        where,
-        inArray(sessions.status, [...LIVE]),
-        sql`COALESCE(${sessions.lastActivityAt}, '-infinity'::timestamptz) < ${step}`
-      )
-    )
+    .where(and(due, sql`${sessions.id} IN (SELECT ${sessions.id} FROM ${sessions} WHERE ${due} FOR NO KEY UPDATE SKIP LOCKED)`))
 }
 
 /** FEED-145: a session the heartbeat lists in `liveSessionIds` is alive: a

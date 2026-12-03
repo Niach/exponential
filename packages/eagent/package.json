@@ -18,6 +18,7 @@
     "./reduce": "./src/reduce.ts",
     "./copy": "./src/copy.ts",
     "./overlap": "./src/overlap.ts",
+    "./spare": "./src/spare.ts",
     "./model": "./src/model.ts",
     "./fixtures/*": "./fixtures/*"
   },

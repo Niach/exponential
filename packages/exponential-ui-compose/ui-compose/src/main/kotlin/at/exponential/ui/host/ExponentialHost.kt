@@ -86,6 +86,8 @@ data class HostOptions(
     val zone: HostZone? = null,
     /** VAPP-194: a package action that landed nothing (a false `require`'s message, a refused write or host call): the host's failed-action toast. */
     val onActionFailed: ((ActionFailure) -> Unit)? = null,
+    /** #VAPP-324: runs a MARKED view's engine actions (a package with `express: {actions}`): a press `actions_<name>` or `Event(name)`, name one of them, asks this hook instead of the core's package actions. Null = such a press fails (`this host runs no engine`). */
+    val expressAction: (suspend (ExpressActionRequest) -> Result<ExpressActionPlan>)? = null,
     /** VAPP-218 (U1): open one of the surface's package screens (`app_navigate`, checked by [Screens.target]); the host's shell opens it. Null = no shell, so a navigate is refused. True when it navigated. */
     val navigate: ((NavigateTarget) -> Boolean)? = null,
     /** Round 9 §6.5: the transport's far end reads renderer → agent messages: a surface an untrusted `createSurface` made has an agent. */
@@ -94,6 +96,16 @@ data class HostOptions(
     val onText: ((String) -> Unit)? = null,
     /** #AXC-12: the inference formats this host advertises (`rendererCapabilities["1.0"].inferenceFormats`); default both. `listOf(Json)` = JSON only. */
     val inferenceFormats: List<InferenceFormat> = InferenceFormat.entries,
+)
+
+/** #VAPP-324: a press of a MARKED view's engine action: what the host's engine is asked to plan. [args] = the press's resolved args (format 6 JSON). */
+data class ExpressActionRequest(val surfaceId: String, val packageId: String, val action: String, val args: Map<String, JsonValue>)
+
+/** #VAPP-324: what a committed engine run lands, in order: [writes] as ONE `records_batch` (the format 6 batch writes), each `(path, value)` of [sets] into the surface's data, then [after] (toasts, navigation). */
+class ExpressActionPlan(
+    val writes: List<JsonValue> = emptyList(),
+    val sets: List<Pair<String, JsonValue?>> = emptyList(),
+    val after: (() -> Unit)? = null,
 )
 
 /** The A2UI protocol version the host's own messages carry (the catalog's). */
@@ -607,7 +619,11 @@ class ExponentialHost(
     suspend fun callFunction(call: FunctionCallInfo): FunctionOutcome {
         runBuiltIn(call)?.let { return it }
         if (call.name == Screens.NAVIGATE_FUNCTION) return navigate(call)
-        Actions.actionName(call.name)?.let { return runPackageAction(call, it) }
+        Actions.actionName(call.name)?.let { action ->
+            // #VAPP-324: a marked view's actions are the engine's.
+            expressActionsOf(call.surfaceId)?.let { return runExpressAction(call, action, it) }
+            return runPackageAction(call, action)
+        }
         // Round 9 §6.5: nothing local + an agent: the hub routes it (a built-in
         // answers `local`). No agent: the gate answers UNKNOWN_FUNCTION.
         if (call.name !in functions && calls.hasAgent(call.surfaceId)) return callAgent(call)
@@ -745,6 +761,52 @@ class ExponentialHost(
         return FunctionOutcome(FunctionDecision.Allow, result = committed)
     }
 
+    /** #VAPP-324: the engine actions of the surface's package when it is a MARKED view (`express: {actions}`), else null. */
+    fun expressActionsOf(surfaceId: String): List<String>? {
+        val pkg = packageOf[surfaceId]?.let { packages[it] } ?: return null
+        val marker = pkg["express"] as? JsonValue.Obj ?: return null
+        return marker["actions"]?.array.orEmpty().mapNotNull { it.string }
+    }
+
+    /**
+     * #VAPP-324: a marked view's press runs the host's engine
+     * ([HostOptions.expressAction]): the plan (or its failure: EXECUTION_ERROR
+     * + [HostOptions.onActionFailed]), then the writes as ONE `records_batch`,
+     * the surface sets, [ExpressActionPlan.after]. A press naming no engine
+     * action of the view fails like a missing package action.
+     */
+    private suspend fun runExpressAction(call: FunctionCallInfo, action: String, actions: List<String>): FunctionOutcome {
+        fun failed(message: String): FunctionOutcome {
+            sendError("EXECUTION_ERROR", call.surfaceId, message)
+            options.onActionFailed?.invoke(ActionFailure(call.surfaceId, action, message))
+            return FunctionOutcome(FunctionDecision.Allow, error = message)
+        }
+        val model = surfaces[call.surfaceId] ?: return failed("no action $action")
+        if (action !in actions) return failed("no action $action")
+        val hook = options.expressAction ?: return failed("this host runs no engine")
+        val request = ExpressActionRequest(call.surfaceId, packageOf[call.surfaceId].orEmpty(), action, call.args)
+        val plan = try {
+            hook(request).getOrElse { return failed(it.message ?: it.toString()) }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            return failed(e.message ?: e.toString())
+        }
+        var committed: Any? = mapOf("ids" to emptyList<String>())
+        if (plan.writes.isNotEmpty()) {
+            val fn = functions[Actions.BATCH_FUNCTION] ?: return failed("this host keeps no records")
+            val args = mapOf("writes" to JsonValue.Arr(plan.writes))
+            committed = try {
+                fn(args, call.copy(name = Actions.BATCH_FUNCTION, args = args))
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                return failed(e.message ?: e.toString())
+            }
+        }
+        for ((path, value) in plan.sets) model.assignData(path, value)
+        plan.after?.invoke()
+        return FunctionOutcome(FunctionDecision.Allow, result = committed)
+    }
+
     /**
      * VAPP-122: the `bind` action: re-follow `path` from `source` with
      * `params` appended ([sourceWithParams]), through the router like a
@@ -824,6 +886,14 @@ class ExponentialHost(
         override fun icon(name: String, size: Float): (@Composable () -> Unit)? = base.icon(name, size)
 
         override fun onAction(event: SurfaceActionEvent) {
+            // #VAPP-324: `Event(name)` on a marked view, name one of its engine
+            // actions = the press `actions_<name>` with the event's context.
+            if (expressActionsOf(event.surfaceId)?.contains(event.name) == true) {
+                val args = (event.context as? JsonValue.Obj)?.v ?: emptyMap()
+                val call = FunctionCallInfo(event.surfaceId, event.componentId, Actions.CALL_PREFIX + event.name, args)
+                scope.launch { callFunction(call) }
+                return
+            }
             action(event)
             base.onAction(event)
         }

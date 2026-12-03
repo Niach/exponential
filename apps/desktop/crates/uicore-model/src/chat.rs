@@ -182,6 +182,10 @@ pub struct ChatPlusRow {
     /// #EDE-65 lane T: a submenu parent's current value (`Model › Opus`).
     #[serde(default)]
     pub detail: String,
+    /// #FEED-316: a toggle row's state (composer-menu.json `computer-use`):
+    /// a check entry of the menu itself; absent = an action or submenu row.
+    #[serde(default)]
+    pub checked: Option<bool>,
 }
 
 /// A submenu entry: `checked` = a check entry (the picked model, a team),
@@ -348,7 +352,8 @@ pub struct ChatComposer {
 
 /// The "+" rows as genUI menuItems: a separator; an action row = its id as
 /// the value; a submenu row = its entries, each `<row id>:<value>` (a check
-/// entry a checkbox), `searchable` when it filters.
+/// entry a checkbox), `searchable` when it filters; a top-level row with
+/// `checked` a switch.
 pub fn plus_menu(rows: &[ChatPlusRow]) -> Vec<Value> {
     use serde_json::{json, Map};
     rows.iter()
@@ -364,6 +369,12 @@ pub fn plus_menu(rows: &[ChatPlusRow]) -> Vec<Value> {
             }
             if !row.detail.is_empty() {
                 item.insert("detail".into(), json!(row.detail));
+            }
+            // FEED-316: a top-level on/off row (Computer use) is a `switch`
+            // entry, the launch composer's switch; submenu picks stay checks.
+            if let Some(checked) = row.checked {
+                item.insert("kind".into(), json!("switch"));
+                item.insert("checked".into(), json!(checked));
             }
             if let Some(entries) = &row.items {
                 item.insert("kind".into(), json!("submenu"));

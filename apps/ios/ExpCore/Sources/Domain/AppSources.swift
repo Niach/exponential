@@ -170,11 +170,14 @@ public enum AppSources {
         public let sizeBytes: Double
         public let width: Double?
         public let height: Double?
+        /// FEED-324: audio/video length (finalize probes it); nil when unknown.
+        public let durationMs: Double?
         public let createdAt: String
 
         public init(
             id: String, issueId: String?, commentId: String?, uploaderId: String?, filename: String,
-            contentType: String, sizeBytes: Double, width: Double?, height: Double?, createdAt: String
+            contentType: String, sizeBytes: Double, width: Double?, height: Double?, durationMs: Double? = nil,
+            createdAt: String
         ) {
             self.id = id
             self.issueId = issueId
@@ -185,6 +188,7 @@ public enum AppSources {
             self.sizeBytes = sizeBytes
             self.width = width
             self.height = height
+            self.durationMs = durationMs
             self.createdAt = createdAt
         }
     }
@@ -585,6 +589,7 @@ public enum AppSources {
                 "url": .string("/api/attachments/\(a.id)"),
                 "width": number(a.width),
                 "height": number(a.height),
+                "durationMs": number(a.durationMs),
                 "uploader": str(a.uploaderId),
                 "uploaderName": .string(userName(store, a.uploaderId)),
                 "createdAt": .string(a.createdAt),

@@ -76,4 +76,20 @@ class AppEntityDecodeTest {
         assertEquals(0, bare.publishedVersion)
         assertEquals(null, bare.draftPackageJson)
     }
+
+    @Test
+    fun `express, express_draft and express_hash decode, absent = none`() {
+        // #VAPP-324: the format 7 envelopes (jsonb, kept as JSON text).
+        val app = decode(
+            """{ "id": "app-7", "express": {"formatVersion": 7, "id": "hours"},
+                 "express_draft": {"formatVersion": 7, "id": "hours", "hash": "blake3:b"}, "express_hash": "blake3:a" }""",
+        )
+        assertEquals("""{"formatVersion":7,"id":"hours"}""", app.express)
+        assertEquals("""{"formatVersion":7,"id":"hours","hash":"blake3:b"}""", app.expressDraft)
+        assertEquals("blake3:a", app.expressHash)
+        val bare = decode("""{ "id": "app-8", "express_draft": null }""")
+        assertEquals(null, bare.express)
+        assertEquals(null, bare.expressDraft)
+        assertEquals(null, bare.expressHash)
+    }
 }

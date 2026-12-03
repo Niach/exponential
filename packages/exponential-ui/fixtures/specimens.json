@@ -4519,12 +4519,68 @@
                 "id": "specimen_audio_player_case_1_label",
                 "component": "Text",
                 "props": {
+                  "text": "size · default",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c1_audio_player",
+                "component": "AudioPlayer",
+                "props": {
+                  "src": "https://example.com/track.mp3",
+                  "title": "Episode 12",
+                  "size": "default"
+                }
+              }
+            ]
+          },
+          {
+            "id": "specimen_audio_player_case_2",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_audio_player_case_2_label",
+                "component": "Text",
+                "props": {
+                  "text": "size · compact",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c2_audio_player",
+                "component": "AudioPlayer",
+                "props": {
+                  "src": "https://example.com/track.mp3",
+                  "title": "Episode 12",
+                  "size": "compact"
+                }
+              }
+            ]
+          },
+          {
+            "id": "specimen_audio_player_case_3",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_audio_player_case_3_label",
+                "component": "Text",
+                "props": {
                   "text": "peaks · waveform",
                   "variant": "caption"
                 }
               },
               {
-                "id": "c1_voice",
+                "id": "c3_voice",
                 "component": "AudioPlayer",
                 "props": {
                   "src": "https://example.com/note.mp3",
@@ -4564,6 +4620,81 @@
                     0.25,
                     0.4
                   ]
+                },
+                "style": {
+                  "width": 360
+                }
+              }
+            ]
+          },
+          {
+            "id": "specimen_audio_player_case_4",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_audio_player_case_4_label",
+                "component": "Text",
+                "props": {
+                  "text": "startMs · 0:07 into 17:40",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c4_event",
+                "component": "AudioPlayer",
+                "props": {
+                  "src": "https://example.com/recording.m4a",
+                  "title": "Recording",
+                  "durationMs": 1060000,
+                  "startMs": 7000
+                },
+                "style": {
+                  "width": 360
+                }
+              }
+            ]
+          },
+          {
+            "id": "specimen_audio_player_case_5",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_audio_player_case_5_label",
+                "component": "Text",
+                "props": {
+                  "text": "size · compact · in a Row",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c5_heard",
+                "component": "Row",
+                "props": {
+                  "title": "Door bell",
+                  "subtitle": "0:07 into 17:40",
+                  "icon": "bell"
+                },
+                "slots": {
+                  "trailing": {
+                    "id": "c5_heard_play",
+                    "component": "AudioPlayer",
+                    "props": {
+                      "src": "https://example.com/recording.m4a",
+                      "size": "compact",
+                      "durationMs": 1060000,
+                      "startMs": 7000
+                    }
+                  }
                 },
                 "style": {
                   "width": 360
@@ -8069,6 +8200,58 @@
                 "children": [
                   {
                     "id": "c4_composer_plus",
+                    "component": "Button",
+                    "props": {
+                      "icon": "ui-add",
+                      "label": "Options",
+                      "variant": "ghost",
+                      "size": "icon"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "specimen_menu_case_5",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "start"
+            },
+            "children": [
+              {
+                "id": "specimen_menu_case_5_label",
+                "component": "Text",
+                "props": {
+                  "text": "items · switch",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c5_switch_menu",
+                "component": "Menu",
+                "props": {
+                  "label": "Options",
+                  "items": [
+                    {
+                      "label": "Computer use",
+                      "value": "computer_use",
+                      "kind": "switch",
+                      "icon": "nav-computer",
+                      "checked": true
+                    },
+                    {
+                      "label": "Plan first",
+                      "value": "plan",
+                      "kind": "switch"
+                    }
+                  ]
+                },
+                "children": [
+                  {
+                    "id": "c5_switch_plus",
                     "component": "Button",
                     "props": {
                       "icon": "ui-add",

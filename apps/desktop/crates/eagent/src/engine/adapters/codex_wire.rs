@@ -175,6 +175,13 @@ impl AppServer {
         }
     }
 
+    /// #EXP-2312: whether this app-server talks to a custom Responses
+    /// backend through the proxy (its profile picks the model, not the
+    /// launch's OpenAI catalog).
+    pub(crate) fn proxied(&self) -> bool {
+        self._responses_proxy.lock().map(|slot| slot.is_some()).unwrap_or(false)
+    }
+
     /// Spawn `codex app-server --listen stdio://` and start routing its lines.
     /// Returns the connection plus the notification stream, the server-request
     /// stream and the child's exit.

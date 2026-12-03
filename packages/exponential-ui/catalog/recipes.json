@@ -20,7 +20,7 @@
     "Embed": { "parts": ["root"], "props": [] },
     "Icon": { "parts": ["root"], "props": ["size", "tone"] },
     "Video": { "parts": ["root", "controls", "poster"], "props": ["autoplay"] },
-    "AudioPlayer": { "parts": ["root", "controls", "track"], "props": [] },
+    "AudioPlayer": { "parts": ["root", "controls", "track"], "props": ["size"] },
     "Avatar": { "parts": ["root", "image", "fallback"], "props": ["size"] },
     "QrCode": { "parts": ["root", "plate", "module", "label"], "props": ["level"] },
     "ZoomableImage": { "parts": ["root", "image", "pill", "zoomOut", "percent", "zoomIn", "divider", "fit"], "props": ["controls"] },

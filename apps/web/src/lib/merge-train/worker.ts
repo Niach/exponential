@@ -52,7 +52,7 @@ import {
 import { db, pool } from "@/db/connection"
 import { ciJobs, ciRuns, mergeTrainEvents, mergeTrains, pullRequestChecks, pullRequests, repositories, sessions, teams, users } from "@/db/schema"
 import { forgeFor, type Forge, type ForgeRepo } from "@/lib/ecode/forge"
-import { readCommitChecks } from "@/lib/merge-train/commit-checks"
+import { readCommitChecks, TRAIN_REF_PREFIX } from "@/lib/merge-train/commit-checks"
 import { confirmLanding } from "@/lib/merge-train/confirm"
 import {
   closedIssueIdentifiers,
@@ -475,6 +475,10 @@ async function loadPrs(ids: string[]): Promise<Map<string, PrRow>> {
   return new Map(rows.map((row) => [row.id, row]))
 }
 
+/** #EXP-2334: runs finished in this pass, per repository: their refs go at
+ *  the pass's end (`releaseFinished`). */
+const finished = new Map<string, Set<string>>()
+
 async function finishRun(run: RunRow, state: string, extra: Partial<RunRow> = {}): Promise<void> {
   // #EXP-2191: a forge's or device's error never stores a URL's query.
   const error = extra.error ? { error: redactUrlQueries(extra.error) } : {}
@@ -482,6 +486,24 @@ async function finishRun(run: RunRow, state: string, extra: Partial<RunRow> = {}
     .update(mergeTrains)
     .set({ state, finishedAt: new Date(), ...extra, ...error })
     .where(eq(mergeTrains.id, run.id))
+  const ids = finished.get(run.repositoryId) ?? new Set<string>()
+  ids.add(run.id)
+  finished.set(run.repositoryId, ids)
+}
+
+/** #EXP-2334: a GitHub train's `exp-train/<id>` branch is deleted once its
+ *  run is over (landed, red, cancelled, an error); a run still live (a
+ *  bisect's next half is a NEW run) keeps its own. Best effort: a ref left
+ *  behind is the backlog sweep's (scripts/sweep-train-refs.ts). */
+async function releaseFinished(repo: RepoRow, forge: Forge): Promise<void> {
+  const ids = finished.get(repo.id)
+  finished.delete(repo.id)
+  if (!ids || !forge.releasePipeline) return
+  for (const id of ids) {
+    await forge.releasePipeline(forgeRepo(repo), id).catch((err: unknown) =>
+      console.error(`[merge-train] ${repo.fullName}: deleting ${TRAIN_REF_PREFIX}${id} failed`, err)
+    )
+  }
 }
 
 async function requeue(ids: string[], base: string, now: Date, wait?: `forge`): Promise<void> {
@@ -1164,75 +1186,79 @@ export async function advanceRepository(repositoryId: string, now: Date = new Da
     .limit(1)
   if (!repo) return
   const forge = await forgeFor(forgeRepo(repo))
-  await readiness(repo, await livePrs(repo.id), forge, now)
+  try {
+    await readiness(repo, await livePrs(repo.id), forge, now)
 
-  const [live] = await db
-    .select()
-    .from(mergeTrains)
-    .where(and(eq(mergeTrains.repositoryId, repo.id), inArray(mergeTrains.state, [...LIVE_RUN_STATES])))
-    .orderBy(asc(mergeTrains.createdAt))
-    .limit(1)
-  let busy = live ? await pollRun(repo, live, forge, now) : false
-  // #EXP-2192: a finished train (landed, red, cancelled, an error) leaves no ref.
-  if (forge.releasePipelines) await releaseTrains(repo, forge)
-  await landEarlierLandings(repo, await livePrs(repo.id), forge, now)
+    const [live] = await db
+      .select()
+      .from(mergeTrains)
+      .where(and(eq(mergeTrains.repositoryId, repo.id), inArray(mergeTrains.state, [...LIVE_RUN_STATES])))
+      .orderBy(asc(mergeTrains.createdAt))
+      .limit(1)
+    let busy = live ? await pollRun(repo, live, forge, now) : false
+    // #EXP-2192: a finished train (landed, red, cancelled, an error) leaves no ref.
+    if (forge.releasePipelines) await releaseTrains(repo, forge)
+    await landEarlierLandings(repo, await livePrs(repo.id), forge, now)
 
-  const until = backoff.get(repo.id)
-  if (!busy && (until === undefined || until <= now.getTime())) {
-    backoff.delete(repo.id)
-    const prs = await livePrs(repo.id)
-    const stranded = await repairStranded(repo, prs)
-    const all = unitsOf(prs)
-    const rides = all.units.map((unit) => !stranded.has(unit[0]!.id))
-    const units = all.units.filter((_, i) => rides[i])
-    const train = all.train.filter((_, i) => rides[i])
-    const queue = trainQueue(train)
-    const first = queue[0]
-    if (first) {
-      const byNumber = new Map(prs.map((pr) => [pr.number, pr]))
-      const bottom = byNumber.get(first.members[0]!.number)!
-      const base = bottom.base
-      const sameBase = train.filter((_, i) => units[i]![0]!.base === base)
-      const batch = composeBatch(sameBase, mergeTrainBatchMax())
-      if (batch.length > 0) {
-        const ids = batch.map((unit) => unit.map((n) => byNumber.get(n)!.id))
-        await startRun(repo, forge, { units: ids, attempt: 0, bisect: false, pending: [] }, {
-          base,
-          bisectOf: null,
-          now,
-          mergeNow: first.mergeNow === true,
-        })
-        busy = true
+    const until = backoff.get(repo.id)
+    if (!busy && (until === undefined || until <= now.getTime())) {
+      backoff.delete(repo.id)
+      const prs = await livePrs(repo.id)
+      const stranded = await repairStranded(repo, prs)
+      const all = unitsOf(prs)
+      const rides = all.units.map((unit) => !stranded.has(unit[0]!.id))
+      const units = all.units.filter((_, i) => rides[i])
+      const train = all.train.filter((_, i) => rides[i])
+      const queue = trainQueue(train)
+      const first = queue[0]
+      if (first) {
+        const byNumber = new Map(prs.map((pr) => [pr.number, pr]))
+        const bottom = byNumber.get(first.members[0]!.number)!
+        const base = bottom.base
+        const sameBase = train.filter((_, i) => units[i]![0]!.base === base)
+        const batch = composeBatch(sameBase, mergeTrainBatchMax())
+        if (batch.length > 0) {
+          const ids = batch.map((unit) => unit.map((n) => byNumber.get(n)!.id))
+          await startRun(repo, forge, { units: ids, attempt: 0, bisect: false, pending: [] }, {
+            base,
+            bisectOf: null,
+            now,
+            mergeNow: first.mergeNow === true,
+          })
+          busy = true
+        }
       }
     }
-  }
 
-  // Queue positions (the pill's `Queued · 2nd`), written only when changed.
-  const prs = await livePrs(repo.id)
-  // #FEED-221: the live run's units hold the first places, so a re-queued
-  // batch never pushes the PRs behind it back.
-  const { train } = unitsOf(prs, (pr) => pr.mergeState === `queued` || pr.mergeState === `testing`)
-  const byNumber = new Map(prs.map((pr) => [pr.number, pr]))
-  const queue = trainQueue(train).map((unit) => unit.members.map((m) => byNumber.get(m.number)!))
-  const testing = (unit: PrRow[]) => unit.some((pr) => pr.mergeState === `testing`)
-  const positions = queuePositions([...queue.filter(testing), ...queue.filter((unit) => !testing(unit))].map((unit) => unit.map((pr) => pr.id)))
-  for (const pr of prs) {
-    const position = pr.mergeState === `queued` ? (positions.get(pr.id) ?? null) : null
-    if (pr.mergePosition !== position) {
-      await db.update(pullRequests).set({ mergePosition: position }).where(eq(pullRequests.id, pr.id))
+    // Queue positions (the pill's `Queued · 2nd`), written only when changed.
+    const prs = await livePrs(repo.id)
+    // #FEED-221: the live run's units hold the first places, so a re-queued
+    // batch never pushes the PRs behind it back.
+    const { train } = unitsOf(prs, (pr) => pr.mergeState === `queued` || pr.mergeState === `testing`)
+    const byNumber = new Map(prs.map((pr) => [pr.number, pr]))
+    const queue = trainQueue(train).map((unit) => unit.members.map((m) => byNumber.get(m.number)!))
+    const testing = (unit: PrRow[]) => unit.some((pr) => pr.mergeState === `testing`)
+    const positions = queuePositions([...queue.filter(testing), ...queue.filter((unit) => !testing(unit))].map((unit) => unit.map((pr) => pr.id)))
+    for (const pr of prs) {
+      const position = pr.mergeState === `queued` ? (positions.get(pr.id) ?? null) : null
+      if (pr.mergePosition !== position) {
+        await db.update(pullRequests).set({ mergePosition: position }).where(eq(pullRequests.id, pr.id))
+      }
     }
-  }
-  // A PR closed in the queue keeps no place.
-  await db
-    .update(pullRequests)
-    .set({ mergePosition: null })
-    .where(
-      and(
-        eq(pullRequests.repositoryId, repo.id),
-        notInArray(pullRequests.state, [...LIVE_PR_STATES]),
-        isNotNull(pullRequests.mergePosition)
+    // A PR closed in the queue keeps no place.
+    await db
+      .update(pullRequests)
+      .set({ mergePosition: null })
+      .where(
+        and(
+          eq(pullRequests.repositoryId, repo.id),
+          notInArray(pullRequests.state, [...LIVE_PR_STATES]),
+          isNotNull(pullRequests.mergePosition)
+        )
       )
-    )
+  } finally {
+    await releaseFinished(repo, forge)
+  }
 }
 
 async function releaseTrains(repo: RepoRow, forge: Forge): Promise<void> {
@@ -1528,6 +1554,7 @@ export function resetMergeTrainForTests(): void {
   backoff.clear()
   holdsCache.clear()
   inFlight.clear()
+  finished.clear()
 }
 
 /** Tests: the direct landing of one run (its base landing meanwhile is a

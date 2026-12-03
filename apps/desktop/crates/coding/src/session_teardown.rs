@@ -26,8 +26,10 @@
 //!   WITH their volumes (a session stack's data is its own). A worktree another live run still works in keeps its
 //!   stacks; the main checkout never matches (it is not inside a session
 //!   worktree).
-//! - An idle session (suspended, released) keeps everything: only an END
-//!   tears down. Whatever the session created OUTSIDE its scope and listed in
+//! - An idle session (suspended, released) keeps its manifest and compose
+//!   stacks: only an END tears those down. #EXP-2335: its SCOPES go once no
+//!   run here has driven them for [`LEFTOVER_GRACE`] ([`leftover_picks`]):
+//!   an idle-released, stalled or failed run gives its memory back. Whatever the session created OUTSIDE its scope and listed in
 //!   its manifest (simulators, AVDs, build dirs, compose projects) goes too
 //!   ([`crate::session_manifest`]). Each host's sweep ([`sweep_ended`]: the
 //!   daemon and the desktop app) catches a session that ended while no run
@@ -313,13 +315,39 @@ fn sweep_each(
 // or daemon) of a session no run here drives. A live process's scope (this
 // one's starts and idle runs, the daemon beside the app) is never touched,
 // nor a session any process here runs.
+//
+// #FEED-330/#FEED-332/#EXP-2335, 2026-12-02/03 on mint: the owner was ALIVE
+// (the app, pid 649012) every time. A run the stall watchdog ended
+// (6377ebbf's `x88` scope, 10.4 GB at 00:26 UTC, 28 minutes after its run
+// ended), an idle-released run, a failed start and an account switch's
+// earlier run (1dad7222's `x74`: vite + a relay, 2 GB, beside its live
+// `x146`) all leave their scope behind: the agent's process went, its
+// builds, dev servers, gradle daemons and browsers stayed, and nothing but
+// the session's END stopped them. Every throttled start and every 20-minute
+// "silent mid-turn" stall that night ran in a slice those leftovers held
+// over its `memory.high`. Now:
+// - a scope of THIS process (or of a dead one) whose session no run here
+//   drives is stopped once it has been run-less for [`LEFTOVER_GRACE`]
+//   ([`leftover_picks`]), pressure or not: an idle session gives back
+//   everything it started once its agent is released (S-4, 30 quiet
+//   minutes), a stalled or failed run at once after the grace;
+// - under pressure, a LIVE session's earlier scopes (same owner, an older
+//   nonce than its newest) go too, heaviest first ([`reap_pick`]);
+// - weight = what reclaim cannot take back (anon + shmem): a cargo build's
+//   scope read 9.6 GB of which 8.2 GB was page cache.
+
+/// How long a scope must have had no run here before the sweep stops it:
+/// longer than a start's three attempts (a start in flight is a live
+/// registry entry anyway) and a host's restart.
+pub const LEFTOVER_GRACE: Duration = Duration::from_secs(15 * 60);
 
 /// One session scope as the reap reads it ([`reap_pick`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScopeSeen {
     pub unit: String,
     pub session: String,
-    /// The scope's `memory.current`.
+    /// What reclaim cannot free: the scope's `anon` + `shmem`
+    /// (`memory.stat`), else its `memory.current`.
     pub bytes: u64,
     /// Its parent slice is over its `memory.high` right now.
     pub over_high: bool,
@@ -328,15 +356,35 @@ pub struct ScopeSeen {
 /// The process that started a scope: its nonce's pid
 /// (`run-exp-<session>-<pid>x<n>.scope`, `eagent::run_scope`).
 pub fn scope_owner_pid(unit: &str) -> Option<u32> {
+    scope_nonce(unit).map(|(pid, _)| pid)
+}
+
+/// The scope's nonce: its owner pid and that process's spawn counter.
+pub fn scope_nonce(unit: &str) -> Option<(u32, u64)> {
     let rest = unit.strip_suffix(".scope")?;
     let (_, nonce) = rest.rsplit_once('-')?;
-    nonce.split_once('x')?.0.parse().ok()
+    let (pid, counter) = nonce.split_once('x')?;
+    Some((pid.parse().ok()?, counter.parse().ok()?))
+}
+
+/// A scope of `self_pid` that an older run of a session left beside its
+/// newer one (an account switch, a resume): not the newest of its session's
+/// own scopes.
+fn superseded(scope: &ScopeSeen, scopes: &[ScopeSeen], self_pid: u32) -> bool {
+    let Some((pid, counter)) = scope_nonce(&scope.unit) else { return false };
+    pid == self_pid
+        && scopes
+            .iter()
+            .filter(|other| other.session == scope.session)
+            .filter_map(|other| scope_nonce(&other.unit))
+            .any(|(other_pid, other_counter)| other_pid == self_pid && other_counter > counter)
 }
 
 /// #FEED-331 (pure): the scope the sweep stops, if any: under pressure, the
 /// heaviest one of a session neither in `live` nor in `live_elsewhere`,
 /// whose owner is no longer `alive` (never `self_pid`: a start in flight
-/// here is no run yet).
+/// here is no run yet), or (#EXP-2335) an older scope this process left
+/// beside a live session's newest ([`superseded`]).
 pub fn reap_pick<'a>(
     scopes: &'a [ScopeSeen],
     live: &HashSet<String>,
@@ -344,12 +392,50 @@ pub fn reap_pick<'a>(
     self_pid: u32,
     alive: &dyn Fn(u32) -> bool,
 ) -> Option<&'a ScopeSeen> {
+    let orphan = |scope: &ScopeSeen| {
+        !live.contains(&scope.session)
+            && scope_owner_pid(&scope.unit).is_some_and(|pid| pid != self_pid && !alive(pid))
+            && !live_elsewhere(&scope.session)
+    };
     scopes
         .iter()
-        .filter(|scope| scope.over_high && !live.contains(&scope.session))
-        .filter(|scope| scope_owner_pid(&scope.unit).is_some_and(|pid| pid != self_pid && !alive(pid)))
-        .filter(|scope| !live_elsewhere(&scope.session))
+        .filter(|scope| scope.over_high)
+        .filter(|scope| orphan(scope) || superseded(scope, scopes, self_pid))
         .max_by_key(|scope| scope.bytes)
+}
+
+/// #EXP-2335 (pure): the scopes the sweep stops whatever the pressure: each
+/// of a session no run here drives (not in `live`, not `live_elsewhere`),
+/// owned by this process (`self_pid`: its run ended, was released or failed
+/// to start) or by a dead one, and seen run-less for [`LEFTOVER_GRACE`]
+/// (`run_less_since`, updated here: a scope's first run-less sighting, gone
+/// once it is driven again or gone). A scope another LIVE process owns (the
+/// daemon beside the app) is that process's to sweep.
+pub fn leftover_picks(
+    scopes: &[ScopeSeen],
+    live: &HashSet<String>,
+    live_elsewhere: &dyn Fn(&str) -> bool,
+    self_pid: u32,
+    alive: &dyn Fn(u32) -> bool,
+    now: std::time::Instant,
+    run_less_since: &mut std::collections::HashMap<String, std::time::Instant>,
+) -> Vec<String> {
+    let run_less: Vec<&ScopeSeen> = scopes
+        .iter()
+        .filter(|scope| !live.contains(&scope.session))
+        .filter(|scope| scope_owner_pid(&scope.unit).is_some_and(|pid| pid == self_pid || !alive(pid)))
+        .filter(|scope| !live_elsewhere(&scope.session))
+        .collect();
+    run_less_since.retain(|unit, _| run_less.iter().any(|scope| &scope.unit == unit));
+    let mut picks = Vec::new();
+    for scope in run_less {
+        let since = *run_less_since.entry(scope.unit.clone()).or_insert(now);
+        if now.saturating_duration_since(since) >= LEFTOVER_GRACE {
+            picks.push(scope.unit.clone());
+        }
+    }
+    picks.sort_unstable();
+    picks
 }
 
 /// The scope's cgroup directory (`systemctl show -p ControlGroup`).
@@ -368,6 +454,52 @@ fn read_u64(path: &Path) -> Option<u64> {
     std::fs::read_to_string(path).ok()?.trim().parse().ok()
 }
 
+/// What reclaim cannot take back from a cgroup: `anon` + `shmem` of its
+/// `memory.stat` text ([`ScopeSeen::bytes`]); `None` when neither is there.
+pub fn unreclaimable(memory_stat: &str) -> Option<u64> {
+    let field = |name: &str| {
+        memory_stat
+            .lines()
+            .find_map(|line| line.strip_prefix(name)?.strip_prefix(' ')?.trim().parse::<u64>().ok())
+    };
+    match (field("anon"), field("shmem")) {
+        (None, None) => None,
+        (anon, shmem) => Some(anon.unwrap_or(0) + shmem.unwrap_or(0)),
+    }
+}
+
+/// One scope's [`ScopeSeen`] read off its cgroup `dir`.
+pub fn scope_seen(unit: &str, session: &str, dir: &Path) -> ScopeSeen {
+    let bytes = std::fs::read_to_string(dir.join("memory.stat"))
+        .ok()
+        .and_then(|stat| unreclaimable(&stat))
+        .or_else(|| read_u64(&dir.join("memory.current")))
+        .unwrap_or(0);
+    let over_high = dir.parent().is_some_and(|slice| {
+        matches!(
+            (read_u64(&slice.join("memory.current")), read_u64(&slice.join("memory.high"))),
+            (Some(current), Some(high)) if current > high
+        )
+    });
+    ScopeSeen { unit: unit.to_string(), session: session.to_string(), bytes, over_high }
+}
+
+/// Every session scope on this host whose session `keep` accepts, read
+/// once (the real-cgroup test reads only its own).
+pub fn scopes_on_host(keep: &dyn Fn(&str) -> bool) -> Vec<ScopeSeen> {
+    let mut scopes = Vec::new();
+    for session in eagent::run_scope::sessions_with_scopes() {
+        if !keep(&session) {
+            continue;
+        }
+        for unit in eagent::run_scope::session_scope_units(&session) {
+            let Some(dir) = scope_cgroup(&unit) else { continue };
+            scopes.push(scope_seen(&unit, &session, &dir));
+        }
+    }
+    scopes
+}
+
 /// #FEED-331: the hosts' sweep beat: under memory pressure, stops the
 /// heaviest leftover scope ([`reap_pick`]), one per beat. Linux only;
 /// blocking (systemctl). Returns the unit it stopped.
@@ -375,33 +507,49 @@ pub fn reap_scope_under_pressure(data_dir: &Path, live: &HashSet<String>) -> Opt
     if !cfg!(target_os = "linux") {
         return None;
     }
-    let mut scopes = Vec::new();
-    for session in eagent::run_scope::sessions_with_scopes() {
-        if live.contains(&session) {
-            continue;
-        }
-        for unit in eagent::run_scope::session_scope_units(&session) {
-            let Some(dir) = scope_cgroup(&unit) else { continue };
-            let bytes = read_u64(&dir.join("memory.current")).unwrap_or(0);
-            let over_high = dir.parent().is_some_and(|slice| {
-                matches!(
-                    (read_u64(&slice.join("memory.current")), read_u64(&slice.join("memory.high"))),
-                    (Some(current), Some(high)) if current > high
-                )
-            });
-            scopes.push(ScopeSeen { unit, session: session.clone(), bytes, over_high });
-        }
-    }
+    let scopes = scopes_on_host(&|_| true);
     let alive = |pid: u32| Path::new(&format!("/proc/{pid}")).exists();
     let elsewhere = |session: &str| live_on_host(data_dir, session);
     let pick = reap_pick(&scopes, live, &elsewhere, std::process::id(), &alive)?;
     log::warn!(
-        "session teardown [{}]: {} holds {:.1} GB of a slice over its limit and no run drives it: stopping it",
+        "session teardown [{}]: {} holds {:.1} GB (beyond page cache) of a slice over its limit and no run drives it: stopping it",
         pick.session,
         pick.unit,
         pick.bytes as f64 / (1u64 << 30) as f64
     );
     eagent::run_scope::stop_scope_units(std::slice::from_ref(&pick.unit)).then(|| pick.unit.clone())
+}
+
+/// #EXP-2335: the hosts' sweep beat: stops every scope run-less for
+/// [`LEFTOVER_GRACE`] ([`leftover_picks`]), pressure or not. Linux only;
+/// blocking (systemctl). Returns the units it stopped.
+pub fn sweep_leftover_scopes(data_dir: &Path, live: &HashSet<String>) -> Vec<String> {
+    if !cfg!(target_os = "linux") {
+        return Vec::new();
+    }
+    static RUN_LESS: std::sync::Mutex<Option<std::collections::HashMap<String, std::time::Instant>>> =
+        std::sync::Mutex::new(None);
+    let scopes = scopes_on_host(&|_| true);
+    let alive = |pid: u32| Path::new(&format!("/proc/{pid}")).exists();
+    let elsewhere = |session: &str| live_on_host(data_dir, session);
+    let picks = {
+        let mut seen = RUN_LESS.lock().unwrap_or_else(|p| p.into_inner());
+        let seen = seen.get_or_insert_with(Default::default);
+        leftover_picks(&scopes, live, &elsewhere, std::process::id(), &alive, std::time::Instant::now(), seen)
+    };
+    if picks.is_empty() {
+        return picks;
+    }
+    for unit in &picks {
+        let held = scopes.iter().find(|scope| &scope.unit == unit).map_or(0, |scope| scope.bytes);
+        log::info!(
+            "session teardown: {unit} has had no run here for {} min ({:.1} GB beyond page cache): stopping it",
+            LEFTOVER_GRACE.as_secs() / 60,
+            held as f64 / (1u64 << 30) as f64
+        );
+    }
+    eagent::run_scope::stop_scope_units(&picks);
+    picks
 }
 
 /// The sweep (pure): the sessions with a scope on this host whose
@@ -880,5 +1028,178 @@ sibling\t/repos/acme.worktrees/exp-session-c026c74a2\t/repos/acme.worktrees/exp-
         // No pressure: nothing goes.
         let calm: Vec<ScopeSeen> = scopes.iter().cloned().map(|scope| ScopeSeen { over_high: false, ..scope }).collect();
         assert_eq!(pick(&calm, &nobody), None);
+        // #EXP-2335: a live session's earlier scope of this process (the
+        // 1dad7222 case: vite + a relay in x74 beside the live x146) goes
+        // under pressure; its newest never does, nor a sibling process's.
+        let live_both: HashSet<String> = HashSet::from(["switched".to_string()]);
+        let switched = vec![
+            scope("run-exp-switched-10x74.scope", "switched", 2, true),
+            scope("run-exp-switched-10x146.scope", "switched", 3, true),
+            scope("run-exp-switched-2649x1.scope", "switched", 9, true),
+        ];
+        assert_eq!(
+            reap_pick(&switched, &live_both, &nobody, 10, &alive).map(|scope| scope.unit.as_str()),
+            Some("run-exp-switched-10x74.scope")
+        );
+        let calm_switch: Vec<ScopeSeen> = switched.iter().cloned().map(|scope| ScopeSeen { over_high: false, ..scope }).collect();
+        assert_eq!(reap_pick(&calm_switch, &live_both, &nobody, 10, &alive), None);
+    }
+
+    #[test]
+    fn a_scope_nonce_is_its_owner_and_counter() {
+        assert_eq!(scope_nonce("run-exp-1dad7222-74c8-4981-94bf-b823fe14f590-649012x146.scope"), Some((649012, 146)));
+        assert_eq!(scope_nonce("run-exp-x-649012.scope"), None);
+        assert_eq!(scope_nonce("run-exp-x-ax1.scope"), None);
+    }
+
+    /// #EXP-2335: what a scope weighs is what reclaim cannot take back. The
+    /// 2026-12-03 sample: a cargo build's scope read 9.6 GB, 8.2 of it cache.
+    #[test]
+    fn a_scope_weighs_its_anon_and_shmem_never_its_page_cache() {
+        let stat = "anon 1260322816\nfile 8657182720\nkernel 1\nshmem 169959424\nfile_mapped 606711808\n";
+        assert_eq!(unreclaimable(stat), Some(1260322816 + 169959424));
+        assert_eq!(unreclaimable("anon 5\n"), Some(5));
+        assert_eq!(unreclaimable("anon_thp 5\nfile 9\n"), None, "a prefix is no field");
+    }
+
+    /// #EXP-2335: a run-less scope of this process (or a dead one) goes
+    /// after the grace, pressure or not: the 6377ebbf case (its stalled
+    /// run's x88 kept 10.4 GB under the live app). A live run, a run of
+    /// another live process here, and a scope driven again keep theirs.
+    #[test]
+    fn a_run_less_scope_goes_after_the_grace() {
+        let scope = |unit: &str, session: &str| ScopeSeen {
+            unit: unit.to_string(),
+            session: session.to_string(),
+            bytes: 1 << 30,
+            over_high: false,
+        };
+        let alive = |pid: u32| pid == 10 || pid == 2649;
+        let nobody = |_: &str| false;
+        let live: HashSet<String> = HashSet::from(["working".to_string()]);
+        let scopes = vec![
+            scope("run-exp-stalled-10x88.scope", "stalled"),
+            scope("run-exp-working-10x90.scope", "working"),
+            scope("run-exp-daemons-2649x3.scope", "daemons"),
+            scope("run-exp-quit-3068217x9.scope", "quit"),
+        ];
+        let mut seen = std::collections::HashMap::new();
+        let t0 = std::time::Instant::now();
+        let picks = |at: std::time::Instant, seen: &mut std::collections::HashMap<String, std::time::Instant>, scopes: &[ScopeSeen], elsewhere: &dyn Fn(&str) -> bool| {
+            leftover_picks(scopes, &live, elsewhere, 10, &alive, at, seen)
+        };
+        assert!(picks(t0, &mut seen, &scopes, &nobody).is_empty(), "first sighting");
+        assert!(picks(t0 + LEFTOVER_GRACE / 2, &mut seen, &scopes, &nobody).is_empty());
+        assert_eq!(
+            picks(t0 + LEFTOVER_GRACE, &mut seen, &scopes, &nobody),
+            vec!["run-exp-quit-3068217x9.scope".to_string(), "run-exp-stalled-10x88.scope".to_string()]
+        );
+        // Driven again (a resume) before the grace: the clock starts over.
+        let mut seen = std::collections::HashMap::new();
+        assert!(picks(t0, &mut seen, &scopes, &nobody).is_empty());
+        let resumed = |session: &str| session == "stalled";
+        assert!(picks(t0 + LEFTOVER_GRACE / 2, &mut seen, &scopes, &resumed).is_empty());
+        assert_eq!(
+            picks(t0 + LEFTOVER_GRACE, &mut seen, &scopes, &nobody),
+            vec!["run-exp-quit-3068217x9.scope".to_string()],
+            "stalled was driven meanwhile"
+        );
+    }
+
+    /// #EXP-2335: the sweep on REAL cgroups, in a private slice whose
+    /// `memory.high` (192 MB) a 256 MB hog holds it over: the run-less hog
+    /// scope is read (its anon weight, the slice over its limit), picked by
+    /// the grace sweep and stopped (its cgroup gone); the live session's scope keeps running. The units are named
+    /// `exptest-…`, never `run-…`: the user manager's `run-.scope.d` drop-in
+    /// would put a `run-exp-` scope into expbg.slice. Opt-in (a systemd user
+    /// manager, python3): `EXP_REAL_CGROUP_TEST=1 cargo test -p coding
+    /// real_cgroup -- --ignored`. Touches only its own units.
+    #[test]
+    #[ignore]
+    fn real_cgroup_leftover_scope_is_stopped() {
+        if std::env::var("EXP_REAL_CGROUP_TEST").as_deref() != Ok("1") || !cfg!(target_os = "linux") {
+            return;
+        }
+        let pid = std::process::id();
+        let slice = format!("exp-cgtest-{pid}.slice");
+        let leftover = format!("00000000-0000-4000-8000-{pid:012}");
+        let working = format!("00000000-0000-4000-9000-{pid:012}");
+        let systemctl = |args: &[&str]| {
+            std::process::Command::new("systemctl").arg("--user").args(args).output().expect("systemctl")
+        };
+        let unit_of = |session: &str, n: u32| format!("exptest-{session}-{pid}x{n}.scope");
+        let start = |session: &str, n: u32, hog: bool| {
+            let script = if hog {
+                "exec python3 -c 'import time; b=bytearray(256<<20); [b.__setitem__(i,1) for i in range(0,len(b),4096)]; time.sleep(600)'"
+            } else {
+                "exec sleep 600"
+            };
+            std::process::Command::new("systemd-run")
+                .args(["--user", "--scope", "--quiet", "--collect", &format!("--unit={}", unit_of(session, n)), &format!("--slice={slice}")])
+                .args(["--", "sh", "-c", script])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .expect("systemd-run")
+        };
+        let (leftover_unit, working_unit) = (unit_of(&leftover, 1), unit_of(&working, 2));
+        let mut working_child = start(&working, 2, false);
+        // The slice exists once its first unit runs: cap it, then the hog.
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while std::time::Instant::now() < deadline && scope_cgroup(&working_unit).is_none_or(|dir| !dir.exists()) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(systemctl(&["set-property", "--runtime", &slice, "MemoryHigh=192M"]).status.success());
+        let mut leftover_child = start(&leftover, 1, true);
+        let cleanup = || {
+            let _ = systemctl(&["stop", &leftover_unit, &working_unit]);
+            let _ = systemctl(&["stop", &slice]);
+        };
+        let read = || -> Vec<ScopeSeen> {
+            [(&leftover_unit, &leftover), (&working_unit, &working)]
+                .into_iter()
+                .filter_map(|(unit, session)| Some(scope_seen(unit, session, &scope_cgroup(unit).filter(|dir| dir.exists())?)))
+                .collect()
+        };
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        let mut scopes = read();
+        while std::time::Instant::now() < deadline {
+            scopes = read();
+            if scopes.len() == 2 && scopes.iter().any(|scope| scope.unit == leftover_unit && scope.bytes >= 150 << 20 && scope.over_high) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        let cgroup = scope_cgroup(&leftover_unit);
+        let hogged = scopes.iter().any(|scope| scope.unit == leftover_unit && scope.bytes >= 150 << 20 && scope.over_high);
+        if !hogged || !cgroup.as_ref().is_some_and(|dir| dir.to_string_lossy().contains(&slice)) {
+            cleanup();
+            panic!("the hog never held its private slice over its limit: {scopes:?} in {cgroup:?}");
+        }
+        let cgroup = cgroup.unwrap();
+        let live: HashSet<String> = HashSet::from([working.clone()]);
+        let alive = |pid: u32| Path::new(&format!("/proc/{pid}")).exists();
+        let nobody = |_: &str| false;
+        let mut seen = std::collections::HashMap::new();
+        let t0 = std::time::Instant::now();
+        assert!(leftover_picks(&scopes, &live, &nobody, pid, &alive, t0, &mut seen).is_empty());
+        let picks = leftover_picks(&scopes, &live, &nobody, pid, &alive, t0 + LEFTOVER_GRACE, &mut seen);
+        assert_eq!(picks, vec![leftover_unit.clone()]);
+        let mut stop = vec!["stop".to_string(), "--no-block".to_string()];
+        stop.extend(picks);
+        let stop: Vec<&str> = stop.iter().map(String::as_str).collect();
+        assert!(systemctl(&stop).status.success());
+        let gone = std::time::Instant::now() + Duration::from_secs(20);
+        while std::time::Instant::now() < gone && cgroup.exists() {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        let stopped = !cgroup.exists();
+        let working_left = scope_cgroup(&working_unit).is_some_and(|dir| dir.exists());
+        let _ = leftover_child.wait();
+        cleanup();
+        let _ = working_child.wait();
+        assert!(stopped, "the leftover scope's cgroup is gone");
+        assert!(working_left, "the live session's scope kept running");
     }
 }

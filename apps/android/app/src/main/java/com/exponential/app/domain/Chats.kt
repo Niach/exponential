@@ -912,7 +912,7 @@ object Chats {
     fun deviceUtcOffsetMinutes(nowMs: Long = System.currentTimeMillis()): Int =
         java.util.TimeZone.getDefault().getOffset(nowMs) / 60_000
 
-    private fun unreadCount(rootId: String, messages: List<SessionTree.Message>, reads: List<SessionTree.SessionRead>): Int {
+    internal fun unreadCount(rootId: String, messages: List<SessionTree.Message>, reads: List<SessionTree.SessionRead>): Int {
         val read = ms(reads.firstOrNull { it.sessionId == rootId }?.readAt) ?: -1L
         return messages.count { it.sessionId == rootId && countsUnread(it) && (ms(it.createdAt) ?: 0L) > read }
     }
@@ -981,6 +981,13 @@ object Chats {
         val archivedIds = reads.filter { !it.archivedAt.isNullOrEmpty() }.map { it.sessionId }.toSet()
         fun isArchived(row: ChatRow) = !row.needsYou && row.sessionId in archivedIds
         val wantArchived = view == ChatListView.Archived
+        // #PERF-29 (iOS #PERF-25): each row reads only its own root's
+        // messages and read, grouped once (input order kept; a root's FIRST
+        // read counts, like [unreadCount]'s firstOrNull). Scanning every
+        // digest message per row was rows × messages on every sync emission.
+        val messagesBySession = messages.groupBy { it.sessionId }
+        val readBySession = HashMap<String, List<SessionTree.SessionRead>>(reads.size * 2)
+        for (read in reads) readBySession.putIfAbsent(read.sessionId, listOf(read))
         val rows = groups
             .flatMap { group -> group.rows.filter { it.depth == 0 }.map { it to group.key } }
             .map { (row, group) ->
@@ -1004,10 +1011,14 @@ object Chats {
                     deviceId = row.deviceId,
                     group = group,
                     lead = lead,
-                    preview = chatPreview(row.sessionId, messages, row.needsYou, row.busy, visible, me, members),
+                    preview = chatPreview(row.sessionId, messagesBySession[row.sessionId].orEmpty(), row.needsYou, row.busy, visible, me, members),
                     activityAt = row.activityAt,
                     time = chatTimeLabel(row.activityAt, now, utcOffsetMinutes),
-                    unreadCount = unreadCount(row.sessionId, messages, reads),
+                    unreadCount = unreadCount(
+                        row.sessionId,
+                        messagesBySession[row.sessionId].orEmpty(),
+                        readBySession[row.sessionId].orEmpty(),
+                    ),
                     needsYou = row.needsYou,
                     busy = row.busy,
                     word = words[row.sessionId],

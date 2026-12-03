@@ -99,14 +99,19 @@ describe(`deleteChatStoreFiles`, () => {
 
 class FakeWorker {
   static all: FakeWorker[] = []
+  /** Ops this worker never answers (still running when the store stops). */
+  static hold = new Set<string>()
   posted: { op: string; args?: unknown[] }[] = []
   terminated = false
   onmessage: ((event: MessageEvent) => void) | null = null
   constructor() {
     FakeWorker.all.push(this)
   }
+  lastId = 0
   postMessage(message: { id: number; op: string; args?: unknown[] }) {
+    this.lastId = message.id
     this.posted.push({ op: message.op, args: message.args })
+    if (FakeWorker.hold.has(message.op)) return
     queueMicrotask(() => this.onmessage?.({ data: { id: message.id, result: true } } as MessageEvent))
   }
   terminate() {
@@ -118,9 +123,39 @@ describe(`the sign-out broadcast`, () => {
   beforeEach(() => {
     vi.resetModules()
     FakeWorker.all = []
+    FakeWorker.hold.clear()
     vi.stubGlobal(`Worker`, FakeWorker)
   })
   afterEach(() => vi.unstubAllGlobals())
+
+  // #ERR-41 (GlitchTip WEB-A): the catch-up loop's `mayRun` was in flight
+  // when the store stopped (sign-out, unmount) and rejected `chat store
+  // stopped` unhandled. A stopped store answers undefined (= no store here).
+  it(`a call in flight when the store stops settles undefined, as does one after`, async () => {
+    const client = await import(`./client`)
+    client.startChatStore(`u1`)
+    await client.chatStoreCall(`meta`, `k`)
+    FakeWorker.hold.add(`mayRun`)
+    const inFlight = client.chatStoreCall(`mayRun`, `ac`, 0)
+    await flush()
+    client.stopChatStore()
+    await expect(inFlight).resolves.toBeUndefined()
+    await expect(client.chatStoreCall(`mayRun`, `ac`, 0)).resolves.toBeUndefined()
+  })
+
+  it(`a worker's own error still rejects`, async () => {
+    const client = await import(`./client`)
+    client.startChatStore(`u1`)
+    await client.chatStoreCall(`meta`, `k`)
+    const [worker] = FakeWorker.all
+    FakeWorker.hold.add(`page`)
+    const failing = client.chatStoreCall(`page`, `r1`)
+    await flush()
+    const id = worker!.lastId
+    worker!.onmessage?.({ data: { id, error: `disk full` } } as MessageEvent)
+    await expect(failing).rejects.toThrow(/disk full/)
+    client.stopChatStore()
+  })
 
   const otherTab = () => new BroadcastChannel(`exp-chat-store`)
   const flush = () => new Promise((resolve) => setTimeout(resolve, 20))

@@ -37,6 +37,11 @@ export const MENU_SUB_TRIGGER_CLASS = `${MENU_ROW_BASE} whitespace-nowrap data-[
 /** The checkbox / radio rows: the indicator sits in the `pl-8` inset. */
 export const MENU_CHECK_ITEM_CLASS = `relative flex min-h-(--menu-item-height) cursor-pointer items-center gap-(--menu-item-gap) rounded-sm py-1 pr-(--menu-item-padding-x) pl-8 text-sm text-foreground/90 outline-hidden select-none focus:bg-glass-active focus:text-foreground data-[disabled]:cursor-default data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-(--menu-icon-size)`
 
+/** FEED-316: a switch row (a checkbox's behaviour) keeps the action row's
+ *  insets on both sides (no `pl-8` indicator inset: nothing leads); THE
+ *  compact Switch sits at its end (`DROPDOWN_MENU_CLASSES.switchTrack`). */
+export const MENU_SWITCH_ITEM_CLASS = `${MENU_ITEM_CLASS} [&>[data-slot=switch]]:ml-auto`
+
 export const MENU_LABEL_CLASS = `px-(--menu-item-padding-x) py-1.5 text-sm font-medium data-[inset]:pl-8`
 
 export const MENU_SEPARATOR_CLASS = `-mx-(--menu-surface-padding) my-(--menu-surface-padding) h-px bg-glass-stroke`
