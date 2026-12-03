@@ -194,6 +194,7 @@ mod picker;
 mod plan_card;
 // #EXP-2329: THE THEMED RENDER (a genUI surface in a design system's theme).
 mod themed_surface;
+mod genui_page;
 // #EXP-2293: THE decision card over the composer (decision-card.json).
 mod decision_card;
 // #NEW-146: THE elicitation card (a third-party MCP server asks).

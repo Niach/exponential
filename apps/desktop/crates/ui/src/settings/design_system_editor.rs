@@ -717,7 +717,15 @@ pub struct DesignSystemChat {
 
 impl DesignSystemChat {
     fn new(system_id: String, team_id: String, first: Option<(StagedFile, String)>, window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
-        let (input, mention) = crate::composer::session_composer_field(spec::copy("/chatEmpty"), window, cx);
+        // The chat screen's composer field (two lines tall, so the long
+        // placeholder wraps in the narrow pane instead of being cut off),
+        // growing to ten before it scrolls.
+        let input = cx.new(|cx| crate::controls::web_textarea(2, 10, window, cx).submit_on_enter(true).placeholder(spec::copy("/chatEmpty")));
+        let mention = cx.new(|cx| {
+            let mut mention = crate::mention_input::MentionInput::new(input.clone(), cx);
+            mention.set_appearance(false);
+            mention
+        });
         let subscriptions = vec![cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| match event {
             InputEvent::PressEnter { shift: false, .. } => this.send_first(window, cx),
             InputEvent::Change => cx.notify(),

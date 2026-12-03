@@ -63,6 +63,12 @@ pub struct PlanCardCopy {
     pub decide: String,
     /// N-12: the footer's way back out of the feedback field.
     pub cancel: String,
+    /// #EXP-2331: the notice an older client reads under a genui page.
+    pub genui_fallback: String,
+    /// #EXP-2331: the draft frame's caption without a named system.
+    pub genui_draft: String,
+    /// #EXP-2331: `{name}` + `{version}` of the pinned system.
+    pub genui_draft_with: String,
 }
 
 impl PlanCardCopy {
@@ -102,6 +108,8 @@ pub struct PlanCardTestIds {
     pub step_back: String,
     pub step_next: String,
     pub decision: String,
+    /// #EXP-2331: a genui page's draft frame.
+    pub genui: String,
 }
 
 /// NEW-6 (N-1): a PENDING card with `min_questions`+ questions shows one
@@ -696,6 +704,97 @@ pub struct PlanPage {
     pub text: Option<String>,
     pub pictures: Vec<String>,
     pub question: Option<PlanPageQuestion>,
+    /// #EXP-2331: a genui page's `type` + `surface` + `designSystem`
+    /// (flattened; absent on a plain page, so it carries none of the keys).
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub genui: Option<GenuiPage>,
+}
+
+/// #EXP-2331: the `type` a genui page carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GenuiPageType {
+    #[serde(rename = "genui")]
+    Genui,
+}
+
+/// #EXP-2331 (plan-card.json GENUI PAGES): a page's inline genUI draft and
+/// the design system version it renders with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GenuiPage {
+    #[serde(rename = "type")]
+    pub kind: GenuiPageType,
+    pub surface: GenuiPageSurface,
+    #[serde(rename = "designSystem", default)]
+    pub design_system: Option<GenuiPagePin>,
+}
+
+/// #EXP-2331: a genui page's surface as `plan_pages` reads it (`version`
+/// `None` = unreadable: the inline marker).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GenuiPageSurface {
+    pub version: Option<String>,
+    pub root: Value,
+    pub data: Option<Map<String, Value>>,
+}
+
+/// #EXP-2331: the design system version a genui page renders with, pinned
+/// when the card was posted (`None` = the default theme).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GenuiPagePin {
+    pub id: String,
+    pub name: Option<String>,
+    pub version: u32,
+}
+
+/// #EXP-2331: a stored genui page's surface (`type` genui, an object
+/// `surface` with an object `root`), else `None` (a plain page).
+fn genui_surface(raw: &Value) -> Option<GenuiPageSurface> {
+    if str_field(raw, "type") != Some("genui") {
+        return None;
+    }
+    let surface = raw.get("surface").filter(|surface| surface.is_object())?;
+    let root = surface.get("root").filter(|root| root.is_object())?;
+    Some(GenuiPageSurface {
+        version: surface.get("version").and_then(Value::as_str).map(str::to_owned),
+        root: root.clone(),
+        data: surface.get("data").and_then(Value::as_object).cloned(),
+    })
+}
+
+/// #EXP-2331: a stored pin, else `None` (no id, or not an integer >= 1).
+pub fn genui_pin(value: Option<&Value>) -> Option<GenuiPagePin> {
+    let value = value?;
+    let id = str_field(value, "id").filter(|id| !id.is_empty())?;
+    let version = value.get("version").and_then(|version| {
+        version.as_u64().or_else(|| version.as_f64().filter(|v| v.fract() == 0.0 && *v >= 1.0).map(|v| v as u64))
+    })?;
+    if version < 1 || version > u64::from(u32::MAX) {
+        return None;
+    }
+    Some(GenuiPagePin { id: id.to_owned(), name: non_empty(value.get("name")), version: version as u32 })
+}
+
+/// #EXP-2331 (`fallbackCases`): the text without the older clients'
+/// `copy.genuiFallback` paragraphs (a genui page's text, a closed card's
+/// legacy `plan`).
+pub fn without_genui_fallback(text: &str) -> String {
+    let notice = &PLAN_CARD.copy.genui_fallback;
+    text.split("\n\n").filter(|part| part.trim() != notice).collect::<Vec<_>>().join("\n\n")
+}
+
+/// #EXP-2331: the stored text of a genui page: the text, then the notice.
+pub fn genui_stored_text(text: Option<&str>) -> String {
+    let notice = PLAN_CARD.copy.genui_fallback.as_str();
+    [text.unwrap_or_default(), notice].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n\n")
+}
+
+/// #EXP-2331 (`genuiLabelCases`): the draft frame's caption.
+pub fn genui_label(pin: Option<&GenuiPagePin>) -> String {
+    let copy = &PLAN_CARD.copy;
+    match pin.and_then(|pin| pin.name.as_deref().filter(|name| !name.is_empty()).map(|name| (name, pin.version))) {
+        Some((name, version)) => copy.genui_draft_with.replace("{name}", name).replace("{version}", &version.to_string()),
+        None => copy.genui_draft.clone(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -781,6 +880,7 @@ pub fn plan_pages(card: &Value) -> Vec<PlanPage> {
             text: trimmed_or_none(card.get("text")),
             pictures: strings(array_field(card, "textPictures")),
             question: Some(question),
+            genui: None,
         }];
     }
     let stored = array_field(card, "pages");
@@ -788,13 +888,27 @@ pub fn plan_pages(card: &Value) -> Vec<PlanPage> {
         return stored
             .iter()
             .filter(|raw| raw.is_object())
-            .map(|raw| PlanPage {
-                title: trimmed_or_none(raw.get("title")),
-                text: trimmed_or_none(raw.get("text")),
-                pictures: strings(array_field(raw, "pictures")),
-                question: raw.get("question").and_then(page_question),
+            .map(|raw| {
+                let surface = genui_surface(raw);
+                let text = trimmed_or_none(raw.get("text"));
+                PlanPage {
+                    title: trimmed_or_none(raw.get("title")),
+                    // #EXP-2331: a genui page's text loses the older clients' notice.
+                    text: match &surface {
+                        Some(_) => text.map(|text| without_genui_fallback(&text).trim().to_owned()).filter(|text| !text.is_empty()),
+                        None => text,
+                    },
+                    pictures: strings(array_field(raw, "pictures")),
+                    question: raw.get("question").and_then(page_question),
+                    genui: surface.map(|surface| GenuiPage {
+                        kind: GenuiPageType::Genui,
+                        surface,
+                        design_system: genui_pin(raw.get("designSystem")),
+                    }),
+                }
             })
-            .filter(|page| page.title.is_some() || page.text.is_some() || !page.pictures.is_empty() || page.question.is_some())
+            // A genui page is never dropped: the surface is content.
+            .filter(|page| page.genui.is_some() || page.title.is_some() || page.text.is_some() || !page.pictures.is_empty() || page.question.is_some())
             .collect();
     }
     let mut pages = Vec::new();
@@ -805,7 +919,7 @@ pub fn plan_pages(card: &Value) -> Vec<PlanPage> {
     let flush = |pages: &mut Vec<PlanPage>, title: &Option<String>, lines: &[&str], headed: bool| {
         let text = Some(lines.join("\n").trim().to_owned()).filter(|text| !text.is_empty());
         if headed || text.is_some() {
-            pages.push(PlanPage { title: title.clone(), text, pictures: Vec::new(), question: None });
+            pages.push(PlanPage { title: title.clone(), text, pictures: Vec::new(), question: None, genui: None });
         }
     };
     for line in str_field(card, "plan").unwrap_or_default().split('\n') {
@@ -824,7 +938,7 @@ pub fn plan_pages(card: &Value) -> Vec<PlanPage> {
     flush(&mut pages, &title, &lines, headed);
     for raw in array_field(card, "questions") {
         if let Some(question) = page_question(raw) {
-            pages.push(PlanPage { title: None, text: None, pictures: Vec::new(), question: Some(question) });
+            pages.push(PlanPage { title: None, text: None, pictures: Vec::new(), question: Some(question), genui: None });
         }
     }
     pages
@@ -845,6 +959,9 @@ pub fn legacy_plan(title: Option<&str>, pages: &[PlanPage]) -> (String, Vec<Plan
             }
             for label in &page.pictures {
                 blocks.push(format!("![{label}]({}{label})", PLAN_CARD.upload_scheme));
+            }
+            if page.genui.is_some() {
+                blocks.push(PLAN_CARD.copy.genui_fallback.clone());
             }
             (!blocks.is_empty()).then(|| blocks.join("\n\n"))
         })
@@ -1011,6 +1128,27 @@ mod tests {
             assert_eq!(plan, case["expected"]["plan"].as_str().unwrap(), "{}", case["name"]);
             assert_eq!(questions, expected, "{}", case["name"]);
         }
+    }
+
+    /// #EXP-2331: the notice leaves a text, paragraph by paragraph.
+    #[test]
+    fn fallback_cases() {
+        for case in cases("fallbackCases") {
+            assert_eq!(without_genui_fallback(case["text"].as_str().unwrap()), case["expected"].as_str().unwrap(), "{}", case["name"]);
+        }
+        assert_eq!(genui_stored_text(Some("The screen.")), format!("The screen.\n\n{}", copy().genui_fallback));
+        assert_eq!(genui_stored_text(None), copy().genui_fallback);
+        assert_eq!(without_genui_fallback(&genui_stored_text(Some("x"))), "x");
+    }
+
+    /// #EXP-2331: the draft frame's caption.
+    #[test]
+    fn genui_label_cases() {
+        for case in cases("genuiLabelCases") {
+            let pin: Option<GenuiPagePin> = serde_json::from_value(case["designSystem"].clone()).unwrap();
+            assert_eq!(genui_label(pin.as_ref()), case["expected"].as_str().unwrap(), "{}", case["name"]);
+        }
+        assert_eq!(test_ids().genui, "plan-card-genui");
     }
 
     #[test]

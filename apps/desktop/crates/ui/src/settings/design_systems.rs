@@ -359,7 +359,7 @@ pub(super) fn specimen_nodes(prefix: &str, visible: Value) -> Value {
 pub(super) fn sources_nodes(prefix: &str, unlink: bool) -> Value {
     let mut source = json!({"id": format!("{prefix}source_row"), "component": "Row", "visible": path("isSource"),
         "props": {"title": path("title"), "subtitle": path("subtitle"), "meta": path("meta"), "icon": "ui-file"},
-        "slots": {"trailing": {"id": format!("{prefix}source_trailing"), "component": "Stack", "props": {"direction": "horizontal", "gap": "sm", "align": "center"},
+        "slots": {"trailing": {"id": format!("{prefix}source_trailing"), "component": "Stack", "props": {"direction": "horizontal", "gap": "sm", "align": "center"}, "style": {"flexShrink": 0, "alignSelf": "center"},
             "children": [{"id": format!("{prefix}source_linked"), "component": "Badge", "visible": path("linked"), "props": {"text": spec::copy("/linked"), "variant": "secondary"}}]}}});
     if unlink {
         source["slots"]["trailing"]["children"].as_array_mut().expect("the trailing stack").push(json!({"id": format!("{prefix}source_unlink"), "component": "Button", "visible": path("linked"),
@@ -666,7 +666,8 @@ fn list_document(ink: &Ink, skeleton_fill: &str) -> Value {
     let row = json!({"id": spec::test_id("row"), "component": "Row",
         "props": {"title": path("title"), "subtitle": path("caption"), "meta": path("meta"), "icon": GLYPH, "pressable": true},
         "on": {"press": {"event": {"name": "open", "context": {"key": path("key")}}}},
-        "slots": {"trailing": {"id": "row_pill", "component": "Badge", "visible": path("hasPill"), "props": {"text": path("pill"), "variant": "secondary"}}}});
+        // The pill centred on the row like every list row's (repositories, branches).
+        "slots": {"trailing": {"id": "row_pill", "component": "Badge", "visible": path("hasPill"), "props": {"text": path("pill"), "variant": "secondary"}, "style": {"flexShrink": 0, "alignSelf": "center"}}}});
     let rows = json!({"id": "rows", "component": "List", "visible": path("/pane/ready"), "props": {"gap": "none"},
         "template": {"component": "row_wrap", "path": "/pane/rows", "key": "key"},
         "children": [{"id": "row_wrap", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%", "minWidth": 0}, "children": [row]}]});
@@ -878,7 +879,7 @@ fn page_document(ink: &Ink, skeleton_fill: &str) -> Value {
 pub(super) fn toolbar_nodes(prefix: &str, with_version: bool) -> Value {
     let mut children = Vec::new();
     if with_version {
-        children.push(json!({"id": format!("{prefix}{}", spec::test_id("version")), "component": "Select", "props": {"name": "version", "options": path("/pane/versions"), "value": path("/pane/version"), "triggerVariant": "pill"},
+        children.push(json!({"id": format!("{prefix}{}", spec::test_id("version")), "component": "Select", "props": {"name": "version", "options": path("/pane/versions"), "value": path("/pane/version"), "triggerVariant": "button"},
             "on": {"change": {"event": {"name": "version"}}}}));
     }
     children.push(json!({"id": format!("{prefix}{}", spec::test_id("mode")), "component": "Segmented", "props": {"items": mode_items(), "value": path("/pane/mode"), "size": "sm"},

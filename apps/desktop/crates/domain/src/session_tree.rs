@@ -1500,7 +1500,8 @@ pub fn ask_card_row(message: &MessageRow) -> Option<SessionChatRow> {
         Some(MESSAGE_CARD_KIND_PLAN) => SessionChatRow::Plan {
             id: message.id.clone(),
             session_id: message.session_id.clone(),
-            plan: js_string(card.get("plan")),
+            // #EXP-2331: the older clients' genui notice never shows here.
+            plan: crate::plan_card::without_genui_fallback(&js_string(card.get("plan"))),
             questions: plan_questions(card),
             surface: card_surface(card.get("surface")),
             decision: card_str(card, "decision").map(str::to_string),

@@ -489,6 +489,8 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                     content = content.child(crate::plan_card::surface_block(message_id, surface, cx));
                 }
             }
+            // #EXP-2331 GENUI STEP: a genui page's draft above its question.
+            content = content.children(crate::genui_page::genui_block(message_id, step, page, window, cx));
             if let Some(question) = crate::decision_card::page_question(&questions, page) {
                 let closed = decided.then(|| facts.answers.and_then(|answers| answers.get(&question.id).cloned()).unwrap_or_default());
                 content = content.child(crate::decision_card::question_block(

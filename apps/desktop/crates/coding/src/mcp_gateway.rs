@@ -457,7 +457,9 @@ impl SealingTransform {
 
     fn seal_show(&self, args: Value) -> Result<Value, String> {
         let input = ShowInput::parse(&args)?;
-        let card = build_show_card(&input)?;
+        let mut card = build_show_card(&input)?;
+        // #EXP-2331: a genui page's design system is pinned when posted.
+        pin_genui_pages(&mut card, |requested| self.genui_pin(requested))?;
         // Pictures still to upload ride the clear part as `{label}`: the
         // result's upload curls file each on that clear entry (addendum 4).
         let sealed = match self.seal_card(&self.root_id, &card) {
@@ -575,6 +577,26 @@ impl SealingTransform {
                     log::warn!("gateway: the end's closing message for {root} could not be sealed ({err}); its report goes alone");
                     return None;
                 }
+            }
+        }
+    }
+
+    /// #EXP-2331: tRPC `designSystems.pin {sessionId, designSystem?}` for a
+    /// genui page: the pin or null. The server's refusal (a system of
+    /// another team, an unknown version) refuses the card like the server
+    /// would; no tRPC or a failed call = null (the default theme).
+    fn genui_pin(&self, requested: Option<&Value>) -> Result<Value, String> {
+        let Some(trpc) = &self.trpc else { return Ok(Value::Null) };
+        let mut input = json!({ "sessionId": self.session_id });
+        if let Some(requested) = requested {
+            input["designSystem"] = requested.clone();
+        }
+        match trpc.query_with_input::<_, Value>("designSystems.pin", &input) {
+            Ok(answer) => Ok(answer.get("designSystem").filter(|pin| pin.is_object()).cloned().unwrap_or(Value::Null)),
+            Err(api::ApiError::Http { status: 400, message }) => Err(message),
+            Err(err) => {
+                log::warn!("gateway: designSystems.pin failed, the genui page renders with the default theme: {err}");
+                Ok(Value::Null)
             }
         }
     }
@@ -1308,6 +1330,8 @@ pub const PLAN_CARD_LABEL_MAX: usize = 500;
 pub const PLAN_CARD_LABEL_KEY_MAX: usize = 64;
 pub const PLAN_CARD_QUESTIONS_MAX: usize = 10;
 pub const PLAN_CARD_PAGES_MAX: usize = 20;
+/// #EXP-2331: contract.json planCard `genuiPagesMax`.
+pub const PLAN_CARD_GENUI_PAGES_MAX: usize = 4;
 pub const PLAN_CARD_OPTIONS_MAX: usize = 12;
 pub const QUESTION_CARD_OPTIONS_MAX: usize = 50;
 pub const MESSAGE_BODY_MAX: usize = 65536;
@@ -1360,6 +1384,60 @@ pub struct PageInput {
     pub text: Option<String>,
     pub pictures: Vec<String>,
     pub question: Option<QuestionInput>,
+    /// #EXP-2331 (plan-card.json GENUI PAGES): `type` "text" | "genui".
+    pub kind: Option<String>,
+    /// A genui page's draft `{version: "1.0", root, data?}`.
+    pub surface: Option<Value>,
+    /// The design system `{id, version?}` to render with (absent = the
+    /// session's pinned one).
+    pub design_system: Option<DesignSystemInput>,
+}
+
+/// #EXP-2331: a genui page's requested design system.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DesignSystemInput {
+    pub id: String,
+    /// `None` = its newest published version.
+    pub version: Option<u32>,
+}
+
+/// #EXP-2331: a page's `surface` (the zod `genuiSurfaceInput`).
+fn parse_page_surface(value: Option<&Value>, at: &str) -> Result<Option<Value>, String> {
+    let Some(surface) = value.filter(|v| !v.is_null()) else { return Ok(None) };
+    let s = strict(surface, at, &["version", "root", "data"])?;
+    if s.get("version").and_then(Value::as_str) != Some("1.0") {
+        return Err(format!("{at}.version: version is required: write \"version\": \"1.0\""));
+    }
+    if !s.get("root").is_some_and(Value::is_object) {
+        return Err(format!("{at}.root: expected an object"));
+    }
+    if s.get("data").is_some_and(|d| !d.is_object()) {
+        return Err(format!("{at}.data: expected an object"));
+    }
+    Ok(Some(surface.clone()))
+}
+
+/// #EXP-2331: a page's `designSystem` `{id (uuid), version? (int >= 1)}`.
+fn parse_design_system(value: Option<&Value>, at: &str) -> Result<Option<DesignSystemInput>, String> {
+    let Some(value) = value.filter(|v| !v.is_null()) else { return Ok(None) };
+    let d = strict(value, at, &["id", "version"])?;
+    let id = required(opt_str(d, "id", at)?, &format!("{at}.id"))?;
+    if !is_uuid(&id) {
+        return Err(format!("{at}.id: expected a uuid"));
+    }
+    let version = match d.get("version") {
+        None => None,
+        Some(v) => match v.as_u64().filter(|n| *n >= 1 && *n <= u64::from(u32::MAX)) {
+            Some(n) => Some(n as u32),
+            None => return Err(format!("{at}.version: expected an integer >= 1")),
+        },
+    };
+    Ok(Some(DesignSystemInput { id, version }))
+}
+
+fn is_uuid(id: &str) -> bool {
+    let parts: Vec<&str> = id.split('-').collect();
+    parts.iter().map(|p| p.len()).eq([8, 4, 4, 4, 12]) && parts.iter().all(|p| p.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
 /// Legacy `text` (+ `questions`) or `title` + `pages`.
@@ -1557,8 +1635,15 @@ impl ShowInput {
                             .enumerate()
                             .map(|(i, item)| {
                                 let at = format!("plan.pages[{i}]");
-                                let page = strict(item, &at, &["title", "text", "pictures", "question"])?;
+                                let page = strict(item, &at, &["title", "text", "pictures", "question", "type", "surface", "designSystem"])?;
+                                let kind = opt_str(page, "type", &at)?;
+                                if kind.as_deref().is_some_and(|kind| kind != "text" && kind != "genui") {
+                                    return Err(format!("{at}.type: expected \"text\" or \"genui\""));
+                                }
                                 Ok(PageInput {
+                                    kind,
+                                    surface: parse_page_surface(page.get("surface"), &format!("{at}.surface"))?,
+                                    design_system: parse_design_system(page.get("designSystem"), &format!("{at}.designSystem"))?,
                                     title: trimmed_optional(opt_str(page, "title", &at)?, &format!("{at}.title"), PLAN_CARD_PROMPT_MAX)?,
                                     text: trimmed_optional(opt_str(page, "text", &at)?, &format!("{at}.text"), MESSAGE_BODY_MAX)?,
                                     pictures: parse_labels(page.get("pictures"), &format!("{at}.pictures"))?,
@@ -1751,11 +1836,25 @@ pub fn build_plan_card(input: &PlanInput, pictures: Option<&[PictureInput]>, sur
         if pages.is_empty() {
             return Err("plan.pages: at least one page".into());
         }
+        // #EXP-2331 (plan-card.json GENUI PAGES): at most genuiPagesMax drafts.
+        if pages.iter().filter(|page| page.kind.as_deref() == Some("genui")).count() > PLAN_CARD_GENUI_PAGES_MAX {
+            return Err(format!("plan.pages: at most {PLAN_CARD_GENUI_PAGES_MAX} genui pages"));
+        }
         let mut built: Vec<domain::plan_card::PlanPage> = Vec::new();
         for (index, page) in pages.iter().enumerate() {
             let place = format!("plan.pages[{index}]");
             let text = page.text.as_deref().map(str::trim).filter(|t| !t.is_empty());
-            if text.is_none() && page.pictures.is_empty() && page.question.is_none() {
+            let genui = page.kind.as_deref() == Some("genui");
+            if genui && page.surface.is_none() {
+                return Err(format!("{place} is a genui page: give it a surface {{version: \"1.0\", root, data?}}"));
+            }
+            if !genui && page.surface.is_some() {
+                return Err(format!("{place}.surface: only a genui page has one: add type: \"genui\""));
+            }
+            if !genui && page.design_system.is_some() {
+                return Err(format!("{place}.designSystem: only a genui page has one: add type: \"genui\""));
+            }
+            if !genui && text.is_none() && page.pictures.is_empty() && page.question.is_none() {
                 return Err(format!("{place} is empty: give it text, pictures or a question"));
             }
             for label in text.map(upload_embeds).unwrap_or_default() {
@@ -1773,11 +1872,16 @@ pub fn build_plan_card(input: &PlanInput, pictures: Option<&[PictureInput]>, sur
                 ),
                 None => None,
             };
+            let genui = match &page.surface {
+                Some(surface) if genui => Some(genui_page(surface, page.design_system.as_ref(), &place)?),
+                _ => None,
+            };
             built.push(domain::plan_card::PlanPage {
                 title: page.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string),
                 text: text.map(str::to_string),
                 pictures: page.pictures.clone(),
                 question,
+                genui,
             });
         }
         let (plan, questions) = domain::plan_card::legacy_plan(title, &built);
@@ -1787,7 +1891,17 @@ pub fn build_plan_card(input: &PlanInput, pictures: Option<&[PictureInput]>, sur
         if plan.chars().count() > MESSAGE_BODY_MAX {
             return Err("plan.pages: the text of all pages together is too long".into());
         }
-        stored_pages = Some(serde_json::to_value(&built).map_err(|e| e.to_string())?);
+        // #EXP-2331: a genui page stores its text + the older clients' notice.
+        let stored: Vec<domain::plan_card::PlanPage> = built
+            .into_iter()
+            .map(|mut page| {
+                if page.genui.is_some() {
+                    page.text = Some(domain::plan_card::genui_stored_text(page.text.as_deref()));
+                }
+                page
+            })
+            .collect();
+        stored_pages = Some(serde_json::to_value(&stored).map_err(|e| e.to_string())?);
         (plan, questions.into_iter().map(|q| serde_json::to_value(q).unwrap_or(Value::Null)).collect::<Vec<_>>())
     } else {
         let plan = input.text.as_deref().unwrap_or_default().trim();
@@ -1827,6 +1941,55 @@ pub fn build_plan_card(input: &PlanInput, pictures: Option<&[PictureInput]>, sur
         card["pages"] = pages;
     }
     Ok(card)
+}
+
+/// #EXP-2331: a genui page's draft, checked like the card's surface (the
+/// caps, the catalog, no Card root); its pin rides as the request (`name`
+/// null, version 0 = the newest) until [`pin_genui_pages`] resolves it.
+fn genui_page(surface: &Value, requested: Option<&DesignSystemInput>, place: &str) -> Result<domain::plan_card::GenuiPage, String> {
+    let checked = validate_card_surface(Some(surface)).map_err(|e| format!("{place}.{e}"))?;
+    if let Some(problem) = show_surface_problem(&checked, false) {
+        return Err(format!("{place}.surface: {problem}"));
+    }
+    Ok(domain::plan_card::GenuiPage {
+        kind: domain::plan_card::GenuiPageType::Genui,
+        surface: domain::plan_card::GenuiPageSurface {
+            version: checked.get("version").and_then(Value::as_str).map(str::to_string),
+            root: checked.get("root").cloned().unwrap_or(Value::Null),
+            data: checked.get("data").and_then(Value::as_object).cloned(),
+        },
+        design_system: requested.map(|ds| domain::plan_card::GenuiPagePin { id: ds.id.clone(), name: None, version: ds.version.unwrap_or(0) }),
+    })
+}
+
+/// #EXP-2331 `pinGenuiPages`: fills every genui page's `designSystem` once,
+/// when the card is posted. `resolve(requested)` = tRPC `designSystems.pin`
+/// (`None` = the session's own pin, asked ONCE for all such pages): the pin
+/// `{id, name, version}` or null; an `Err` refuses the card.
+pub fn pin_genui_pages(card: &mut Value, mut resolve: impl FnMut(Option<&Value>) -> Result<Value, String>) -> Result<(), String> {
+    if card.get("kind").and_then(Value::as_str) != Some("plan") {
+        return Ok(());
+    }
+    let Some(pages) = card.get_mut("pages").and_then(Value::as_array_mut) else { return Ok(()) };
+    let mut own: Option<Value> = None;
+    for page in pages.iter_mut().filter(|page| page.get("type").and_then(Value::as_str) == Some("genui")) {
+        let requested = page.get("designSystem").filter(|ds| ds.is_object()).map(|ds| {
+            let mut asked = json!({ "id": ds["id"] });
+            if let Some(version) = ds.get("version").and_then(Value::as_u64).filter(|v| *v >= 1) {
+                asked["version"] = json!(version);
+            }
+            asked
+        });
+        let pin = match requested {
+            Some(asked) => resolve(Some(&asked))?,
+            None => match &own {
+                Some(pin) => pin.clone(),
+                None => own.insert(resolve(None)?).clone(),
+            },
+        };
+        page["designSystem"] = pin;
+    }
+    Ok(())
 }
 
 /// `buildQuestionCard`: the sidecars ride only when some option carries a
@@ -2906,6 +3069,78 @@ mod tests {
         let card = build_show_card(&ask).unwrap();
         assert_eq!(card["text"], json!("Two drafts."));
         assert_eq!(card["textPictures"], json!(["web-a"]));
+    }
+
+    /// #EXP-2331 (plan-card.json GENUI PAGES): a genui page stores its draft,
+    /// its text + the notice, the request as its pin until posted; the
+    /// legacy join ends its blocks with the notice; the refusals match the
+    /// server's.
+    #[test]
+    fn a_genui_page_stores_its_draft_and_the_notice() {
+        let ds = "0b0f2a4e-6a1c-4e43-9a39-5d3f6c1a2b7e";
+        let draft = json!({ "version": "1.0", "root": { "id": "s", "component": "Stack", "children": [
+            { "id": "b", "component": "Button", "props": { "label": "Ship" } }
+        ] }, "data": { "n": 1 } });
+        let input = ShowInput::parse(&json!({
+            "plan": { "title": "Drafts", "pages": [
+                { "type": "genui", "title": "Review screen", "text": " The proposed screen. ", "surface": draft },
+                { "type": "genui", "surface": draft, "designSystem": { "id": ds, "version": 2 } },
+                { "type": "text", "title": "Then", "text": "Ship it." },
+            ] },
+        }))
+        .unwrap();
+        let mut card = build_show_card(&input).unwrap();
+        let notice = domain::plan_card::copy().genui_fallback.clone();
+        assert_eq!(card["plan"], json!(format!("## Review screen\n\nThe proposed screen.\n\n{notice}\n\n{notice}\n\n## Then\n\nShip it.")));
+        assert_eq!(
+            card["pages"][0],
+            json!({ "title": "Review screen", "text": format!("The proposed screen.\n\n{notice}"), "pictures": [], "question": null,
+                "type": "genui", "surface": draft, "designSystem": null })
+        );
+        assert_eq!(card["pages"][1]["text"], json!(notice));
+        assert_eq!(card["pages"][1]["designSystem"], json!({ "id": ds, "name": null, "version": 2 }));
+        assert_eq!(card["pages"][2], json!({ "title": "Then", "text": "Ship it.", "pictures": [], "question": null }));
+
+        // Posting pins: the session's own pin asked ONCE, a requested one each.
+        let mut asked = Vec::new();
+        pin_genui_pages(&mut card, |requested| {
+            asked.push(requested.cloned());
+            Ok(match requested {
+                Some(r) => json!({ "id": r["id"], "name": "Acme", "version": r["version"] }),
+                None => json!({ "id": "own", "name": "Own", "version": 5 }),
+            })
+        })
+        .unwrap();
+        assert_eq!(asked, vec![None, Some(json!({ "id": ds, "version": 2 }))]);
+        assert_eq!(card["pages"][0]["designSystem"], json!({ "id": "own", "name": "Own", "version": 5 }));
+        assert_eq!(card["pages"][1]["designSystem"], json!({ "id": ds, "name": "Acme", "version": 2 }));
+        let pages = domain::plan_card::plan_pages(&card);
+        assert_eq!(pages[0].text.as_deref(), Some("The proposed screen."));
+        assert_eq!(pages[1].text, None);
+        assert!(pages[0].genui.is_some() && pages[2].genui.is_none());
+        let mut unpinned = build_show_card(&input).unwrap();
+        pin_genui_pages(&mut unpinned, |_| Ok(Value::Null)).unwrap();
+        assert_eq!(unpinned["pages"][1]["designSystem"], Value::Null);
+        assert_eq!(pin_genui_pages(&mut build_show_card(&input).unwrap(), |_| Err("no".into())).unwrap_err(), "no");
+
+        let refused = |plan: Value| build_show_card(&ShowInput::parse(&json!({ "plan": plan })).unwrap()).unwrap_err();
+        assert_eq!(refused(json!({ "pages": [{ "type": "genui", "text": "x" }] })), "plan.pages[0] is a genui page: give it a surface {version: \"1.0\", root, data?}");
+        assert_eq!(refused(json!({ "pages": [{ "text": "x", "surface": draft }] })), "plan.pages[0].surface: only a genui page has one: add type: \"genui\"");
+        assert_eq!(
+            refused(json!({ "pages": [{ "text": "x", "designSystem": { "id": ds } }] })),
+            "plan.pages[0].designSystem: only a genui page has one: add type: \"genui\""
+        );
+        let five: Vec<Value> = (0..5).map(|_| json!({ "type": "genui", "surface": draft })).collect();
+        assert_eq!(refused(json!({ "pages": five })), "plan.pages: at most 4 genui pages");
+        let card_root = json!({ "version": "1.0", "root": { "id": "c", "component": "Card", "children": [{ "id": "b", "component": "Button", "props": { "label": "x" } }] } });
+        assert_eq!(refused(json!({ "pages": [{ "type": "genui", "surface": card_root }] })), format!("plan.pages[0].surface: {SHOW_CARD_ROOT_ERROR}"));
+        let bad = json!({ "version": "1.0", "root": { "id": "a", "component": "Text", "props": { "text": { "@call": "no_such_fn", "args": {} } } } });
+        assert!(refused(json!({ "pages": [{ "type": "genui", "surface": bad }] })).starts_with("plan.pages[0].surface"));
+        assert!(ShowInput::parse(&json!({ "plan": { "pages": [{ "type": "genui", "surface": { "root": { "id": "s", "component": "Stack" } } }] } }))
+            .unwrap_err()
+            .contains("\"version\": \"1.0\""));
+        assert!(ShowInput::parse(&json!({ "plan": { "pages": [{ "type": "picture", "text": "x" }] } })).is_err());
+        assert!(ShowInput::parse(&json!({ "plan": { "pages": [{ "type": "genui", "surface": draft, "designSystem": { "id": "nope" } }] } })).is_err());
     }
 
     #[test]

@@ -885,6 +885,8 @@ pub(crate) fn decision_card(
                             body = body.child(card::surface_block(&message_id, surface, cx));
                         }
                     }
+                    // #EXP-2331 GENUI STEP: a genui page's draft above its question.
+                    body = body.children(crate::genui_page::genui_block(&message_id, step, page, window, cx));
                     if let Some(question) = page_question(&questions, page) {
                         body = body.child(question_block(
                             &message_id,

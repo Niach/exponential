@@ -142,6 +142,9 @@ pub struct DecisionPage {
     pub pictures: Vec<String>,
     #[serde(default)]
     pub question: Option<DecisionPageQuestion>,
+    /// #EXP-2331 GENUI STEP: a genui page's draft + pin (`None` = plain).
+    #[serde(skip)]
+    pub genui: Option<crate::plan_card::GenuiPage>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -352,6 +355,7 @@ impl From<&crate::plan_card::PlanPage> for DecisionPage {
             text: page.text.clone(),
             pictures: page.pictures.clone(),
             question: page.question.as_ref().map(|question| DecisionPageQuestion { id: question.id.clone(), prompt: question.prompt.clone() }),
+            genui: page.genui.clone(),
         }
     }
 }
