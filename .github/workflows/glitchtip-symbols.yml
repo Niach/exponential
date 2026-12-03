@@ -187,6 +187,7 @@ jobs:
   android:
     if: inputs.product == 'android'
     runs-on: ubuntu-24.04
+    environment: ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && 'release' || '' }}
     permissions:
       actions: read
       contents: read
