@@ -90,6 +90,7 @@
     "./settings-mcp": "./src/settings-mcp.ts",
     "./skills": "./src/skills.ts",
     "./design-systems": "./src/design-systems.ts",
+    "./design-systems-export": "./src/design-systems-export.ts",
     "./app-sources": "./src/app-sources.ts",
     "./app-actions": "./src/app-actions.ts",
     "./app-export": "./src/app-export.ts",

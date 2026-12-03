@@ -62,6 +62,10 @@ import com.exponential.app.ui.theme.TextEmphasis
 private val TileSize = 64.dp
 private val TileShape = RoundedCornerShape(8.dp)
 
+/** #EXP-2324: the strip's tile, for the answered card's read-only strip. */
+internal val AttachmentTileSize = TileSize
+internal val AttachmentTileShape = TileShape
+
 /** Reading-size comment images (EXP-723): full width, capped, softly rounded. */
 private val LargeImageMaxHeight = 480.dp
 private val LargeImageShape = RoundedCornerShape(DesignTokens.Radius.Lg)

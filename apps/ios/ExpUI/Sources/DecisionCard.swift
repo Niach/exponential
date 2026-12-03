@@ -358,6 +358,8 @@ public struct DecisionCardFrame<Content: View, Footer: View>: View {
     let footer: Footer
 
     @State private var contentHeight: CGFloat = 0
+    /// #EXP-2324: files hover the card: THE composer card's drop state.
+    @Environment(\.composerDropTargeted) private var dropTargeted
 
     public init(
         header: DecisionCardHeader,
@@ -399,7 +401,22 @@ public struct DecisionCardFrame<Content: View, Footer: View>: View {
             footer
         }
         .padding(CGFloat(DecisionCard.Layout.padding))
+        // #EXP-2324 (decision-card.json ATTACH): a drag carrying files paints
+        // THE composer card's drop state (the hairline in `ring` over the
+        // `accent` fill).
+        .background {
+            if dropTargeted {
+                RoundedRectangle(cornerRadius: CGFloat(DecisionCard.Layout.radius))
+                    .fill(DesignTokens.Palette.accent)
+            }
+        }
         .glassCard(cornerRadius: CGFloat(DecisionCard.Layout.radius))
+        .overlay {
+            if dropTargeted {
+                RoundedRectangle(cornerRadius: CGFloat(DecisionCard.Layout.radius))
+                    .strokeBorder(DesignTokens.Palette.ring, lineWidth: GlassTokens.hairline)
+            }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(DecisionCard.TestIds.card)
     }

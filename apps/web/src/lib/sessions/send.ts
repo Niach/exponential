@@ -115,7 +115,7 @@ import { attachmentLine } from "@/lib/sessions/attachment-lines"
 import { parseBodyEnvelope } from "@exp/domain-contract/sealed-content"
 import { composeIssueBrief } from "@exp/domain-contract/session-brief"
 import { isSealedBody, isSealedCard, startsClearTree, validSealedBody, validSealedCard } from "@/lib/sessions/sealed"
-import { forwardMessageFiles, retargetBody } from "@/lib/sessions/forward-attachments"
+import { claimFilesOnto, retargetBody } from "@/lib/sessions/forward-attachments"
 import { parseVersionTuple } from "@/lib/client-version"
 import { createTreeKeyInTx, dropNonReaderKeysInTx } from "@/lib/sessions/tree-keys"
 import { hidePrivateLinesInTx } from "@/lib/sessions/private-lines"
@@ -406,39 +406,8 @@ async function claimAttachments(
     body: string
   }
 ): Promise<void> {
-  const requested = [...new Set(args.ids)]
-  if (requested.length === 0) return
-  const claimed = await tx
-    .update(attachments)
-    .set({ messageId: args.messageId })
-    .where(
-      and(
-        inArray(attachments.id, requested),
-        eq(attachments.teamId, args.teamId),
-        isNull(attachments.issueId),
-        isNull(attachments.draftId),
-        isNull(attachments.messageId),
-        // VAPP-221: an app's record file is never a message's.
-        isNull(attachments.appId),
-        inArray(attachments.uploaderId, args.uploaderIds)
-      )
-    )
-    .returning({ id: attachments.id })
-  const claimedIds = new Set(claimed.map((row) => row.id))
-  const forwarded = await forwardMessageFiles(tx, {
-    ids: requested.filter((id) => !claimedIds.has(id)),
-    teamId: args.teamId,
-    readerIds: args.uploaderIds,
-    uploaderId: args.uploaderIds[0]!,
-    owner: { kind: `message`, messageId: args.messageId },
-  })
-  if (claimed.length + forwarded.size !== requested.length) {
-    throw new TRPCError({
-      code: `BAD_REQUEST`,
-      message: `Attach files you uploaded to this team, or files of messages you can read (each file once)`,
-    })
-  }
-  const ids = requested.map((id) => forwarded.get(id) ?? id)
+  if (args.ids.length === 0) return
+  const { ids, forwarded } = await claimFilesOnto(tx, args)
   await tx.update(messages).set({ attachmentIds: ids }).where(eq(messages.id, args.messageId))
   if (isSealedBody(args.body)) return
   const rows = await tx
@@ -1682,7 +1651,7 @@ async function messageSession(
         status = `queued`
       }
       // NEW-1: the answer to the target's open card (first answer wins).
-      if (input.answer) await answerSessionCardInTx(tx, target, input.answer, caller?.id ?? null, userId)
+      if (input.answer) await answerSessionCardInTx(tx, target, input.answer, caller?.id ?? null, userId, uploaderIds)
       // NEW-1: issues on a message = FORWARDED to that session (the rows
       // move onto it; it takes them). #EXP-1686: a conversation only reads them.
       if (input.issueIds?.length) {

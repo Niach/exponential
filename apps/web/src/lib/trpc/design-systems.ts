@@ -1,9 +1,11 @@
 import { z } from "zod"
 import { DESIGN_SYSTEM_LIMITS } from "@exp/domain-contract/design-systems"
+import { EXPORT_TARGETS, type ExportTarget } from "@exp/domain-contract/design-systems-export"
 import { router, authedProcedure, generateTxId } from "@/lib/trpc"
 import { resolveTeamAccess } from "@/lib/auth/access"
 import {
   createDesignSystem,
+  exportDesignSystemVersion,
   listDesignSystems,
   loadDesignSystem,
   publishDesignSystem,
@@ -72,6 +74,12 @@ export const designSystemRenderInputSchema = z.strictObject({
   data: z.unknown().optional(),
 })
 
+export const designSystemExportInputSchema = z.strictObject({
+  id: z.string().uuid(),
+  version: versionSchema.optional(),
+  target: z.enum(EXPORT_TARGETS as [ExportTarget, ...ExportTarget[]]),
+})
+
 export const designSystemsRouter = router({
   list: authedProcedure.input(z.object({ teamId: z.string().uuid() })).query(async ({ ctx, input }) => {
     await resolveTeamAccess(ctx.session.user.id, input.teamId, `read`)
@@ -130,5 +138,13 @@ export const designSystemsRouter = router({
     const row = await loadDesignSystem(input.id)
     await resolveTeamAccess(ctx.session.user.id, row.teamId, `read`)
     return await renderDraft(input)
+  }),
+
+  /** #EXP-2330: one version as a target's files (CSS, Tailwind, SwiftUI,
+   *  Compose, W3C tokens) + the loss report. A read. */
+  export: authedProcedure.input(designSystemExportInputSchema).query(async ({ ctx, input }) => {
+    const row = await loadDesignSystem(input.id)
+    await resolveTeamAccess(ctx.session.user.id, row.teamId, `read`)
+    return await exportDesignSystemVersion(input)
   }),
 })

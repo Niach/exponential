@@ -180,6 +180,10 @@ pub struct PlanCardAnswerText {
     pub dismissed_question: String,
     /// #EXP-1561: a dismissed plan.
     pub dismissed_plan: String,
+    /// #EXP-2324: one picture of the answer (`{id}`).
+    pub attachment_image: String,
+    /// #EXP-2324: one file of the answer (`{name}`, `{id}`).
+    pub attachment_file: String,
 }
 
 /// `fixtures/plan-card.json` minus its cases.
@@ -501,7 +505,31 @@ pub fn answer_text(card: &Value) -> String {
             parts.push(t.feedback.replace("{feedback}", feedback));
         }
     }
+    // #EXP-2324: the answer's pictures and files, localized by the device.
+    let block = answer_attachment_block(card);
+    if !block.is_empty() {
+        parts.push(block);
+    }
     parts.join("\n\n")
+}
+
+/// #EXP-2324 (`plan-card.json` ANSWER ATTACHMENTS): the card's
+/// `answerAttachments` as the steered message's attachment block: every
+/// image (in order) as `attachmentImage`, then every file as
+/// `attachmentFile` (`]` and `\\` backslash-escaped), one per line; empty
+/// for none.
+pub fn answer_attachment_block(card: &Value) -> String {
+    let t = &PLAN_CARD.answer_text;
+    let list = array_field(card, "answerAttachments");
+    let id_of = |entry: &Value| str_field(entry, "id").filter(|id| !id.is_empty()).map(str::to_owned);
+    let is_image = |entry: &Value| entry.get("image").and_then(Value::as_bool) == Some(true);
+    let images = list.iter().filter(|e| is_image(e)).filter_map(|e| id_of(e)).map(|id| t.attachment_image.replace("{id}", &id));
+    let files = list.iter().filter(|e| !is_image(e)).filter_map(|e| {
+        let id = id_of(e)?;
+        let name = crate::image_message::escape_file_name(str_field(e, "name").unwrap_or_default());
+        Some(t.attachment_file.replace("{id}", &id).replace("{name}", &name))
+    });
+    images.chain(files).collect::<Vec<_>>().join("\n")
 }
 
 /// #EXP-1561: a person dismissed the card (`dismissed: true`, or a plan's

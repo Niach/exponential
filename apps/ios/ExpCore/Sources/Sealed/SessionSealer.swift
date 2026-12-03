@@ -23,6 +23,8 @@ struct SealedAnswerInput: Encodable {
     let decision: PlanDecision?
     let fresh: Bool?
     let sealedCard: CardJSON
+    /// #EXP-2324: in clear beside the envelope (the server claims and stamps them).
+    var attachmentIds: [String]? = nil
 }
 
 /// Pure: the `@email` mentions of a text, lowercased, in order, once each
@@ -285,7 +287,10 @@ public final class SessionSealer: @unchecked Sendable {
               let envelope = try? crypto.sealCard(treePublicKey: key.publicKey, epoch: key.epoch, cardJson: json),
               let object = try? JSONSerialization.jsonObject(with: Data(envelope.utf8)),
               let sealedCard = CardJSON(any: object) else { throw SealedOnlyError() }
-        return SealedAnswerInput(messageId: input.messageId, decision: input.decision, fresh: input.fresh, sealedCard: sealedCard)
+        return SealedAnswerInput(
+            messageId: input.messageId, decision: input.decision, fresh: input.fresh, sealedCard: sealedCard,
+            attachmentIds: input.attachmentIds
+        )
     }
 
     /// The opened `sealedCard` of an `ask` mirror escalating `messageId`.

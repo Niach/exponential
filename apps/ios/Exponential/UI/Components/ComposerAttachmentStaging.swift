@@ -149,7 +149,11 @@ extension ComposerAttachmentHost {
         pendingImages.removeAll { $0.id == id }
         pendingFiles.removeAll { $0.id == id }
     }
+}
 
+/// The app's picks (photos, Files, a paste) into any strip of app
+/// attachments: a composer's, or a decision card's (#EXP-2324).
+extension ComposerAttachmentStaging where Attachment == PendingCommentAttachment {
     /// Photo picks: anything the server's inline-image pipeline does not
     /// accept (HEIC) transcodes to JPEG through the ONE normalizer every
     /// composer shares (EXP-554).

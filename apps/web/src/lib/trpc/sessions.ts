@@ -58,6 +58,7 @@ import { configureSession, mcpPicks, skillPicks } from "@/lib/sessions/configure
 import { unwatch as unwatchSession } from "@/lib/sessions/watches"
 import { sessionLaunchPick, sessionLaunchSkillIds } from "@/lib/agents/team-picks"
 import {
+  answerFiles,
   cardAnswerInput,
   dismissAskMirror,
   loadCardForAnswer,
@@ -578,7 +579,7 @@ export const sessionsRouter = router({
       }
       // The answer lives IN the card (answered_at flips): the device feeds it
       // to the agent off the messages shape, so no person message is posted.
-      const result = await stampAnsweredCard(ctx.db, message.id, session.id, card, ctx.session.user.id)
+      const result = await stampAnsweredCard(ctx.db, message.id, session.id, card, ctx.session.user.id, answerFiles(input, session, ctx.session.user.id))
       if (!result.claimed) {
         throw new TRPCError({ code: `CONFLICT`, message: `Already answered` })
       }
@@ -619,7 +620,7 @@ export const sessionsRouter = router({
         })
         return { ok: true, txid }
       }
-      const result = await stampAnsweredCard(ctx.db, message.id, session.id, card)
+      const result = await stampAnsweredCard(ctx.db, message.id, session.id, card, null, answerFiles(input, session, ctx.session.user.id))
       return result.claimed ? { ok: true, txid: result.txid } : { ok: true }
     }),
 

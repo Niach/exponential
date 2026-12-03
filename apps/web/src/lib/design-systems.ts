@@ -4,6 +4,7 @@ import {
   BUILTIN_THEMES,
   THEME_SCHEMA_ID,
   describeSurface,
+  loadTheme,
   validateTheme,
   type UiNode,
 } from "@exponential_app/eui"
@@ -25,6 +26,7 @@ import {
   type RenderDiagnostic,
   type RepositoryOverride,
 } from "@exp/domain-contract/design-systems"
+import { exportDesignSystem, type ExportResult, type ExportTarget } from "@exp/domain-contract/design-systems-export"
 import { db } from "@/db/connection"
 import {
   designSystemDefaults,
@@ -511,4 +513,39 @@ export async function renderDraft(input: {
     text,
     diagnostics,
   }
+}
+
+/** #EXP-2330 (fixtures/design-systems-export.json): one version (default:
+ *  the draft, else the newest published) as a target's files + losses. The
+ *  stamped theme `get` returns is resolved with eUI `loadTheme`, so the
+ *  export carries every token its `extends` chain supplies. */
+export async function exportDesignSystemVersion(input: {
+  id: string
+  version?: number | `draft`
+  target: ExportTarget
+}): Promise<ExportResult & { designSystem: { id: string; name: string; version: number | `draft` } }> {
+  const read = await readDesignSystem(input.id, input.version)
+  let resolved
+  try {
+    resolved = loadTheme(read.theme, { themes: BUILTIN_THEMES })
+  } catch (e) {
+    throw new TRPCError({ code: `BAD_REQUEST`, message: `${errorText(`invalidDocument`)}: ${e instanceof Error ? e.message : String(e)}` })
+  }
+  const system = { id: read.designSystem.id, name: read.designSystem.name, version: read.version }
+  const result = exportDesignSystem(
+    {
+      system,
+      document: read.document,
+      theme: {
+        id: resolved.id,
+        extends: read.document.theme?.extends,
+        modes: resolved.modes,
+        contrast: resolved.contrast,
+        tokens: resolved.tokens as unknown as Record<string, unknown>,
+        fonts: resolved.fonts,
+      },
+    },
+    input.target
+  )
+  return { designSystem: system, ...result }
 }

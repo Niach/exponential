@@ -15,6 +15,7 @@ import { TRPCError } from "@trpc/server"
 import { contract } from "@exp/domain-contract"
 import { RUNNER_DEFAULTS } from "@exp/domain-contract/ci-run"
 import { CARD_CLEAR_FIELDS } from "@exp/domain-contract/sealed-content"
+import { EXPORT_TARGETS, type ExportTarget } from "@exp/domain-contract/design-systems-export"
 import { validSealedCard } from "@/lib/sessions/sealed"
 import {
   CATEGORY_ANCHOR,
@@ -2651,7 +2652,7 @@ export function registerExponentialTools(
   server.registerTool(
     `exponential_sessions_send`,
     {
-      description: `sessionId = message it (idle or ended resumes, an ended child as a sibling; answer = its open question/plan {answer|answers|decision|dismissed}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.`,
+      description: `sessionId = message it (idle or ended resumes, an ended child as a sibling; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.`,
       _meta: ALWAYS_LOAD_META,
       inputSchema: strictInput({
         teamId: uuidString.optional(),
@@ -4833,6 +4834,23 @@ export function registerExponentialTools(
         }
         await designSystemTeam(target)
         return ok(await caller(user, request).designSystems.render({ id: target, version: at, mode, surface, data }))
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_design_systems_export`,
+    {
+      annotations: READ_ONLY,
+      description: `Export a design system version as files: target css, tailwind, swiftui, compose or tokens (W3C/Figma). Returns files [{path, content}] and losses (what the target can't express). version as in get.`,
+      inputSchema: strictInput({ id: uuidString, version: dsVersion.optional(), target: z.enum(EXPORT_TARGETS as [ExportTarget, ...ExportTarget[]]) }),
+    },
+    async (input) => {
+      try {
+        await designSystemTeam(input.id)
+        return ok(await caller(user, request).designSystems.export(input))
       } catch (e) {
         return err(e)
       }
