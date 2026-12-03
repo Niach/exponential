@@ -253,6 +253,7 @@ pub(crate) fn section_icon(section: &SettingsSection) -> &'static str {
         SettingsSection::App(_) => "nav-apps",
         SettingsSection::Prompts | SettingsSection::Prompt(_) | SettingsSection::NewPrompt => "nav-actions",
         SettingsSection::Skills | SettingsSection::Skill(_) | SettingsSection::NewSkill => "ui-docs",
+        SettingsSection::DesignSystems | SettingsSection::DesignSystem(_) | SettingsSection::DesignSystemEditor(_) => "settings-design-systems",
         SettingsSection::LocalRepos => "settings-local-repos",
         SettingsSection::Sessions => "settings-sessions",
         SettingsSection::Models => "settings-models",

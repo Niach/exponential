@@ -9707,6 +9707,7 @@ public object ExpIcons {
         "settings-api" -> `key`
         "settings-billing" -> `credit-card`
         "settings-boards" -> `square-kanban`
+        "settings-design-systems" -> `palette`
         "settings-general" -> `building-2`
         "settings-import" -> `download`
         "settings-issues" -> `list-checks`
@@ -10199,6 +10200,8 @@ public object ExpIcons {
     public val settingsBilling: ImageVector get() = `credit-card`
     /** Concept `settings-boards`. */
     public val settingsBoards: ImageVector get() = `square-kanban`
+    /** Concept `settings-design-systems`. */
+    public val settingsDesignSystems: ImageVector get() = `palette`
     /** Concept `settings-general`. */
     public val settingsGeneral: ImageVector get() = `building-2`
     /** Concept `settings-import`. */

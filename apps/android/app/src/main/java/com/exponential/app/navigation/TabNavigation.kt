@@ -96,6 +96,19 @@ fun NavHostController.resetToRoot() {
 }
 
 /**
+ * #FEED-328 (team-leave.json `landing.phone`): the viewer left a team. Every
+ * other tab's saved stack (which may hold that team's screens) is dropped and
+ * the Teams tab opens on its root, the team list.
+ */
+fun NavHostController.landAfterTeamLeave() {
+    val current = currentTab()
+    MainTabs.routes.forEach { if (it != MainTabs.CHATS && it != current) clearBackStack(it) }
+    selectTab(MainTabs.TEAMS, restore = false)
+    // The tab the viewer left from was saved by the switch: drop it too.
+    if (current != null && current != MainTabs.CHATS && current != MainTabs.TEAMS) clearBackStack(current)
+}
+
+/**
  * Switch to the tab [route]. Re-selecting the tab you are on pops back to its
  * root; otherwise pop to the Chats root saving the current tab's stack, then
  * open [route] restoring its own ([restore] = false lands on the bare root,
