@@ -256,6 +256,9 @@ fun DecisionCardView(
             step = step,
             onStep = { step = it },
             maxHeight = maxBody,
+            // #EXP-2376: header and footer pinned; short of room the BODY
+            // gives way (scrolling inside), never the band's composer.
+            modifier = Modifier.weight(1f, fill = false),
             surfaceHandle = surfaceHandle,
         )
         DecisionFooterRow(
@@ -852,9 +855,11 @@ fun DecisionDock(
         )
         if (open != null) {
             androidx.compose.runtime.key(open.id) {
+                // #EXP-2376: the pile keeps its rows; the card takes the rest.
                 DecisionCardView(
                     ask = open,
                     actions = actions,
+                    modifier = Modifier.weight(1f, fill = false),
                     onFold = { if (open.id !in state.folded) state.folded += open.id },
                 )
             }
