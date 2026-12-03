@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-03-audio-player-inline`,
+    date: `2026-12-03`,
+    title: `Audio plays inline in chats and apps`,
+    summary: `An audio player in a chat card or an app plays right where it is on desktop, Android, iOS and the web, and can start at a given moment.`,
+    body: `- **Plays inline**: an uploaded recording in a chat card or an app plays in place on the desktop app and Android too; a file that can't play says so instead of staying silent.
+- **Start at a moment**: an app can start a recording at the point a sound happened, and attachments carry their length, so the clock shows it before you press play.
+- **Compact player**: a small play control with its clock fits at the end of a list row.`,
+  },
+  {
     id: `2026-12-03-leave-team-lands`,
     date: `2026-12-03`,
     title: `Leaving a team takes you out of it`,

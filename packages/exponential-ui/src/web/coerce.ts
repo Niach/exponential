@@ -36,6 +36,15 @@ export function mediaClock(ms: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, `0`)}:${s}` : `${m}:${s}`
 }
 
+/** #FEED-324: a compact AudioPlayer's reserved clock text (the pill keeps
+ *  its width while the position ticks): the given length twice, else
+ *  `00:00 / 00:00` (gpui `audio_compact_clock`, Swift, Compose alike). */
+export function audioClockReserve(durationMs: number | undefined): string {
+  if (durationMs === undefined || !(durationMs > 0)) return `00:00 / 00:00`
+  const t = mediaClock(durationMs)
+  return `${t} / ${t}`
+}
+
 /** A byte count in the surface locale with a LOCALIZED unit (1024 steps,
  *  `Intl.NumberFormat` `style: "unit"`, e.g. `1,5 kB` / `١٫٥ ك.بايت`). */
 export function formatFileSize(bytes: number, locale: string): string {
