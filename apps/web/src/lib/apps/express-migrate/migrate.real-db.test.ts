@@ -149,6 +149,31 @@ describe.skipIf(!ready.ok)(`express-migrate on a real database`, () => {
     })
   })
 
+  // #VAPP-328: the staging dry run's two stoppers.
+  it(`holds an app the web renderer would refuse ("needs an update"), and skips a trashed pre-format-6 app with a note`, async () => {
+    await inRollback(async (tx) => {
+      const s = await seed(tx)
+      // A stored package a later rule refuses: its RecordTable reads a kind its sources leave out.
+      const unpainted = {
+        ...HELD,
+        id: `acme.unpainted`,
+        actions: {},
+        sources: [`exp:me`],
+        templates: { main: { components: [{ id: `root`, component: `RecordTable`, kind: `entry`, editable: false }] } },
+      }
+      const broken = await s.app(`broken-${id8()}`, unpainted)
+      const old = await s.app(`old-${id8()}`, { id: `acme.old`, name: `Old`, templates: {} })
+      await tx.execute(sql`UPDATE apps SET deleted_at = now() WHERE id = ${old}::uuid`)
+      const dry = await runExpress7Migration(tx as Client, { apply: false, teamId: s.teamId })
+      expect(dry.ok).toBe(true)
+      const b = dry.apps.find((a) => a.id === broken)!
+      expect(b.status).toBe(`held`)
+      expect(b.reason).toMatch(/the web renderer refuses it \(needs an update\): \/templates\/main\/components\/0 RecordTable reads records:Entry: list it in sources/)
+      expect(dry.apps.find((a) => a.id === old)).toMatchObject({ status: `skip`, trashed: true, reason: expect.stringMatching(/predates format 6/) })
+      expect(formatExpress7Report(dry)).toContain(`(trashed)`)
+    })
+  })
+
   it(`publishHeld publishes a held app`, async () => {
     await inRollback(async (tx) => {
       const s = await seed(tx)
