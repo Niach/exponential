@@ -4,7 +4,6 @@ import { CHATS_COPY } from "@exp/domain-contract/chats"
 import { phoneTeamsEmpty, SIDEBAR_TREE_COPY, sidebarTeamOpenKey } from "@exp/domain-contract/sidebar-tree"
 import { Button, conceptIcon, HeaderAction, Menu, SkeletonRows } from "@exp/ui"
 import type { Team } from "@/db/schema"
-import { CreateTeamDialog } from "@/components/create-team-dialog"
 import { Empty } from "@/components/empty"
 import { GettingStartedSection } from "@/components/getting-started/getting-started-section"
 import { useMemberTeams } from "@/components/home/use-member-teams"
@@ -49,7 +48,12 @@ export function PhoneTeams({ me, teamSlug }: { me: string; teamSlug?: string }) 
       setCounts((prev) => (prev.get(teamId) === count ? prev : new Map(prev).set(teamId, count))),
     []
   )
-  const [createOpen, setCreateOpen] = useState(false)
+  // #EXP-2277 (team-setup.json): New team = the setup flow, copying from the
+  // team last opened (the linked one, else the first).
+  const newTeam = () => {
+    const from = (teamSlug ? teams.find((team) => team.slug === teamSlug) : undefined) ?? teams[0]
+    void navigate({ to: `/onboarding`, search: { entry: `new`, ...(from ? { from: from.id } : {}) } })
+  }
   const [joinOpen, setJoinOpen] = useState(false)
 
   // A link to a team: unfolded and scrolled to, once.
@@ -75,7 +79,7 @@ export function PhoneTeams({ me, teamSlug }: { me: string; teamSlug?: string }) 
               aria-label={SIDEBAR_TREE_COPY.teams}
               title={SIDEBAR_TREE_COPY.teams}
               entries={sidebarMenuEntries(`teams`, {}, {
-                "new-team": () => setCreateOpen(true),
+                "new-team": newTeam,
                 "join-team": () => setJoinOpen(true),
               })}
               trigger={
@@ -106,7 +110,6 @@ export function PhoneTeams({ me, teamSlug }: { me: string; teamSlug?: string }) 
         )}
         {empty && <EmptyTeam team={empty} owner={owners.has(empty.id)} />}
       </div>
-      <CreateTeamDialog open={createOpen} onOpenChange={setCreateOpen} />
       <JoinTeamDialog open={joinOpen} onOpenChange={setJoinOpen} />
     </div>
   )

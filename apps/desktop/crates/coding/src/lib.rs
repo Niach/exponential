@@ -66,6 +66,9 @@ pub mod continue_attempts;
 pub mod memory_wait;
 // #EXP-2354: no new engine while the machine is short of memory.
 pub mod memory_guard;
+// #EXP-2351: the systemd-run shim on every run's PATH, and the units that escaped a run.
+pub mod run_shim;
+pub mod scope_escapes;
 pub mod wall_resume;
 pub mod device_doctor;
 pub mod direct_inbox;

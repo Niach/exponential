@@ -74,11 +74,24 @@ log() {
 warn() {
   log "WARN $1"
   [ "$MODE" = "dry-run" ] && return 0
-  local stamp="$LOG_DIR/disk-keeper.warned"
+  local stamp="$LOG_DIR/disk-keeper.warned${3:+.$3}"
   if [ -z "$(find "$stamp" -maxdepth 0 -mmin -60 2>/dev/null)" ]; then
     touch "$stamp"
-    notify-send -u critical "Disk low" "$1" >/dev/null 2>&1 || true
+    notify-send -u critical "${2:-Disk low}" "$1" >/dev/null 2>&1 || true
   fi
+}
+
+# #EXP-2352: the background slices must be capped, or one runaway (a CI
+# gradle, an agent's rig) takes the whole machine: 2026-12-03 08:31 UTC mint
+# ran out of memory everywhere with expci.slice still at `max` (its unit was
+# installed before the caps; README "Desktop first" has the install line).
+uncapped_slices() {
+  local dir name
+  for dir in /sys/fs/cgroup/expci.slice "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/expbg.slice"; do
+    [ -r "$dir/memory.max" ] || continue
+    name="$(basename "$dir")"
+    [ "$(cat "$dir/memory.max")" = max ] && [ "$(cat "$dir/memory.high")" = max ] && printf '%s ' "$name"
+  done
 }
 
 free_gb() { df -Pk "$HOME" | awk 'NR == 2 { printf "%d", $4 / 1048576 }'; }
@@ -279,6 +292,11 @@ fi
 if low && [ -d "$HOME/.cargo/git/checkouts" ]; then
   while IFS= read -r -d '' c; do remove "$c"; done \
     < <(find "$HOME/.cargo/git/checkouts" -mindepth 2 -maxdepth 2 -type d -mtime +3 -print0 2>/dev/null)
+fi
+
+uncapped="$(uncapped_slices)"
+if [ -n "$uncapped" ]; then
+  warn "no memory cap on ${uncapped% }: re-install the slice units (.github/runners/README.md, Desktop first)" "Memory caps missing" caps
 fi
 
 end="$(free_gb)"

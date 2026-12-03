@@ -9,8 +9,7 @@ import androidx.annotation.VisibleForTesting
  * a board, which the styleguide lane must not do — it runs against the shared
  * seed and every mutation it makes leaks into every other lane's shots. So the
  * instrumentation test presets the step instead: set [startStep] before the
- * wizard mounts and it opens on `"invite"` or `"devices"` as soon as a team
- * resolves.
+ * wizard mounts and it opens on that step as soon as its entry resolves.
  *
  * Nothing in the product reads or writes this — no route, no setting, no deep
  * link. It exists so `StyleguideScreenshotsTest` can photograph
@@ -19,7 +18,8 @@ import androidx.annotation.VisibleForTesting
  */
 @VisibleForTesting
 object OnboardingTestHooks {
-    /** `"invite"` or `"devices"`; anything else (and null) starts at step 0. */
+    /** A team-setup.json step (`"invite"` = the people step, the lanes'
+     *  older name) the wizard parks on once its entry resolved; null = none. */
     @Volatile
     var startStep: String? = null
 }

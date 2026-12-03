@@ -1090,6 +1090,11 @@ fn run_daemon(args: &[String]) -> CommandResult {
                 // #EXP-2335: what an idle-released, stalled or failed run
                 // left in its scope goes once no run drove it for a while.
                 coding::session_teardown::sweep_leftover_scopes(&data_dir, &live_ids);
+                // #EXP-2351: a process a session started outside its run (a
+                // user service) is named in the doctor and told to it once.
+                coding::scope_escapes::sweep(&data_dir, &|session, text| {
+                    coding::pickup::device_reply(&trpc, session, text)
+                });
                 sweep_cargo_targets(&repos_root, &data_dir);
                 if let Some(open) = open {
                     sweep_stale_worktrees(&repos_root, &data_dir, live, open, &trpc);

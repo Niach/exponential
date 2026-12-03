@@ -265,6 +265,7 @@ pub(crate) fn install(cx: &mut App) {
             last_sweep = Some(std::time::Instant::now());
             let ask = ask_ended.clone();
             let (account, device) = cx.update(|cx| (queries::active_account(cx).map(|account| account.id), queries::own_device_id(cx)));
+            let trpc = cx.update(|cx| queries::trpc_client(cx));
             // Blocking for minutes at worst (docker): a thread of its own.
             let done = Arc::clone(&sweeping);
             let spawned = std::thread::Builder::new().name("exp-ended-sweep".to_string()).spawn(move || {
@@ -286,6 +287,12 @@ pub(crate) fn install(cx: &mut App) {
                 // #EXP-2335: what an idle-released, stalled or failed run
                 // left in its scope goes once no run drove it for a while.
                 coding::session_teardown::sweep_leftover_scopes(&data_dir, &live_ids);
+                // #EXP-2351: a process a session started outside its run (a
+                // user service) is named in the doctor and told to it once.
+                coding::scope_escapes::sweep(&data_dir, &|session, text| match &trpc {
+                    Some(trpc) => coding::pickup::device_reply(trpc, session, text),
+                    None => Err("signed out".to_string()),
+                });
                 done.store(false, std::sync::atomic::Ordering::SeqCst);
             });
             if spawned.is_err() {
