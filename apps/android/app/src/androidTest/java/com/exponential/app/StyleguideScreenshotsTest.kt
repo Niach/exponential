@@ -1774,7 +1774,7 @@ class StyleguideScreenshotsTest {
 
         // --- sg_settings-design-systems / sg_settings-design-system /
         // sg_design-system-editor (#EXP-2329, design-system-pages.json): the
-        // Team page's Design systems row (THE LIST), the first seeded system's
+        // Team page's Design systems row (THE LIST), the seeded Invoice's
         // SPECIMEN PAGE (gated on its themed specimen), then Edit: THE EDITOR
         // on its Preview tab (the phone opens on Chat; the preview shows the
         // look). Nothing is saved.
@@ -1786,7 +1786,8 @@ class StyleguideScreenshotsTest {
                 flow.waitFor(hasTestTag(DesignSystemPages.TestIds.ROW), SYNC_TIMEOUT)
                 flow.settle()
                 flow.screenshot("sg_settings-design-systems")
-                composeRule.onAllNodes(hasTestTag(DesignSystemPages.TestIds.ROW)).onFirst().performClick()
+                // The seeded Invoice (its draft over v1, sources, extension), like web, desktop and iOS.
+                composeRule.onAllNodes(hasTestTag(DesignSystemPages.TestIds.ROW) and (hasText("Invoice") or hasAnyDescendant(hasText("Invoice")))).onFirst().performClick()
                 flow.waitFor(hasTestTag(DesignSystemPages.TestIds.SPECIMEN), NETWORK_TIMEOUT)
                 flow.settle(longer = true)
                 flow.screenshot("sg_settings-design-system")

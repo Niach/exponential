@@ -928,8 +928,11 @@ impl Render for DesignSystemChat {
     fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "DesignSystemChat").entered();
         self.sync_root(window, cx);
+        // The transcript in place, headerless (the editor's header names
+        // the system; session_chat's in-place pattern).
         if let Some((_, view)) = &self.root_view {
-            return div().id("ds-chat").size_full().min_h_0().child(view.clone()).into_any_element();
+            let inner = view.read(cx).inner().clone();
+            return div().id("ds-chat").size_full().min_h_0().child(inner).into_any_element();
         }
         v_flex()
             .id("ds-chat")
