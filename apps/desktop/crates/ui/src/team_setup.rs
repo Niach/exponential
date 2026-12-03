@@ -141,6 +141,8 @@ pub(crate) struct TeamSetupView {
     // team step
     name: String,
     image: Option<PickedImage>,
+    /// The uploaded image's url, until the team row syncs it.
+    uploaded_icon: Option<String>,
     copy_from: bool,
     // board step
     board_created: bool,
@@ -209,6 +211,7 @@ impl TeamSetupView {
             busy: false,
             name: String::new(),
             image: None,
+            uploaded_icon: None,
             copy_from: true,
             board_created: false,
             board_form: None,
@@ -520,16 +523,19 @@ impl TeamSetupView {
                         transport.upload_team_image(&upload_team, &image.filename, &image.content_type, &image.bytes)
                     })
                     .await;
-                if let Err(err) = uploaded {
-                    let _ = this.update(cx, |_, cx| {
-                        crate::action_error::failed_action(
-                            "upload",
-                            "the team image",
-                            crate::action_error::description_of(&err.to_string()),
-                            cx,
-                        );
-                    });
-                }
+                let _ = this.update(cx, |this, cx| match uploaded {
+                    // The done step's mark shows it before the row syncs.
+                    Ok(icon_url) => {
+                        this.uploaded_icon = Some(icon_url);
+                        cx.notify();
+                    }
+                    Err(err) => crate::action_error::failed_action(
+                        "upload",
+                        "the team image",
+                        crate::action_error::description_of(&err.to_string()),
+                        cx,
+                    ),
+                });
             }
         })
         .detach();
@@ -851,7 +857,8 @@ impl TeamSetupView {
 
     fn team_icon(&self, cx: &App) -> Option<String> {
         let team_id = self.team_id.as_deref()?;
-        Store::global(cx).collections().teams.read(cx).get(team_id)?.icon_url.clone()
+        let synced = Store::global(cx).collections().teams.read(cx).get(team_id).and_then(|team| team.icon_url.clone());
+        synced.or_else(|| self.uploaded_icon.clone())
     }
 
     fn shape(&self, cx: &mut App) -> Shape {
@@ -1127,9 +1134,9 @@ pub(crate) fn body_tree(shape: &Shape) -> Value {
             }
         }
         SetupStep::Team => {
-            children.push(json!({"id": "team_name", "component": "Input", "props": {"label": copy("team.name"), "name": "teamName", "placeholder": copy("team.namePlaceholder"), "value": path("name")},
-                "on": {"change": event("name"), "submit": event("next")}}));
-            children.push(text("team_slug", path("slug"), "muted"));
+            let name = json!({"id": "team_name", "component": "Input", "props": {"label": copy("team.name"), "name": "teamName", "placeholder": copy("team.namePlaceholder"), "value": path("name")},
+                "on": {"change": event("name"), "submit": event("next")}});
+            children.push(stack("team_name_block", "xs", vec![name, text("team_slug", path("slug"), "muted")]));
             // team-image.json's row: the mark (the picked image, else the
             // group glyph), Upload, then Remove once picked.
             let (side, mark_spec) = (spec::team_image_mark_size(), &domain::team_image::TEAM_IMAGE.mark);
@@ -1138,7 +1145,7 @@ pub(crate) fn body_tree(shape: &Shape) -> Value {
                     "style": {"width": side, "height": side, "borderRadius": side * mark_spec.radius_fraction}},
                 {"id": "team_image_glyph", "component": "Icon", "visible": path("noImage"), "props": {"name": mark_spec.glyph, "size": "xl"}, "style": {"width": side, "height": side}}
             ]});
-            children.push(json!({"id": "team_image", "component": "Row", "props": {"title": copy("team.image")},
+            children.push(json!({"id": "team_image", "component": "Row", "props": {"title": copy("team.image")}, "style": {"paddingLeft": 0, "paddingRight": 0},
                 "slots": {"trailing": {"id": "team_image_actions", "component": "Stack", "props": {"direction": "horizontal", "gap": "sm", "align": "center"}, "children": [
                     mark,
                     {"id": "team_image_upload", "component": "Button", "props": {"label": domain::team_image::TEAM_IMAGE.copy.upload, "variant": "outline", "size": "sm"}, "on": {"press": event("upload")}},
@@ -1262,12 +1269,13 @@ impl Render for TeamSetupView {
         let native: Option<gpui::AnyElement> = match self.step {
             SetupStep::Board => self.team_id.clone().map(|team_id| self.board_form(&team_id, window, cx).into_any_element()),
             SetupStep::Devices => {
-                let doctor = self.doctor.get_or_insert_with(|| cx.new(|cx| DoctorPanel::new(window, cx).without_recheck())).clone();
+                // New team: the person's devices alone (their device is set up).
+                let doctor = (self.entry != SetupEntry::NewTeam).then(|| self.doctor.get_or_insert_with(|| cx.new(|cx| DoctorPanel::new(window, cx).without_recheck())).clone());
                 let has_server = self.own_devices(cx).iter().any(|d| d.kind.as_deref() == Some("server"));
                 let card = (!has_server).then(|| {
                     self.server_card.get_or_insert_with(|| cx.new(|cx| crate::device_setup::ServerCard::new(window, cx))).clone()
                 });
-                Some(v_flex().w_full().gap_4().child(doctor).children(card).into_any_element())
+                Some(v_flex().w_full().gap_4().children(doctor).children(card).into_any_element())
             }
             _ => None,
         };
