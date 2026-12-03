@@ -157,9 +157,33 @@ pub fn validate_package_with<S: AsRef<str>>(pkg: &Value, catalog_ids: &[S], exte
 /// the core plus the extensions the host has definitions for; the TS
 /// `AvailableExtension.def`). A catalog the view does not know leaves its
 /// component names open.
-pub fn validate_package_in<S: AsRef<str>>(pkg: &Value, catalog_ids: &[S], extensions: Option<&[AvailableExtension]>, view: &std::sync::Arc<crate::catalog::CatalogView>) -> Vec<PackageIssue> {
+pub fn validate_package_in<S: AsRef<str>>(pkg: &Value, host_catalog_ids: &[S], host_extensions: Option<&[AvailableExtension]>, host_view: &std::sync::Arc<crate::catalog::CatalogView>) -> Vec<PackageIssue> {
     let mut issues = Vec::new();
     let Some(p) = pkg.as_object() else { return vec![issue("", "a package is an object")] };
+    // #VAPP-316: the package's own macro-only catalogs join what the host
+    // provides (ids, versions, definitions) for every check below.
+    let built_in = supported_catalog_ids::<&str>(&[]);
+    let open_ids: Vec<String> = host_catalog_ids
+        .iter()
+        .map(|c| c.as_ref().to_string())
+        .filter(|id| !built_in.contains(id) && !host_extensions.unwrap_or_default().iter().any(|e| &e.id == id))
+        .collect();
+    let (bundled, bundled_issues) = super::catalogs::package_catalogs(pkg, host_extensions.unwrap_or_default(), &open_ids);
+    let mut catalog_ids: Vec<String> = host_catalog_ids.iter().map(|c| c.as_ref().to_string()).collect();
+    catalog_ids.extend(bundled.iter().map(|d| d.id.clone()));
+    let merged: Option<Vec<AvailableExtension>> = if bundled.is_empty() {
+        host_extensions.map(<[AvailableExtension]>::to_vec)
+    } else {
+        let mut out: Vec<AvailableExtension> = match host_extensions {
+            Some(h) => h.to_vec(),
+            None => host_catalog_ids.iter().map(|c| c.as_ref().to_string()).filter(|id| !built_in.contains(id)).map(|id| AvailableExtension { id, ..Default::default() }).collect(),
+        };
+        out.extend(available_extensions(&bundled));
+        Some(out)
+    };
+    let extensions = merged.as_deref();
+    let catalog_ids = catalog_ids.as_slice();
+    let view = &host_view.extended(&bundled);
     match p.get("formatVersion").map(|version| version.as_f64().filter(|v| v.fract() == 0.0 && *v >= 1.0)) {
         None => issues.push(issue("/formatVersion", format!("formatVersion is required ({PACKAGE_FORMAT_VERSION})"))),
         Some(None) => issues.push(issue("/formatVersion", "formatVersion is a positive integer")),
@@ -177,7 +201,7 @@ pub fn validate_package_in<S: AsRef<str>>(pkg: &Value, catalog_ids: &[S], extens
         }
     }
     if let Some(catalog_id) = p.get("catalogId").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-        if !catalog_ids.iter().any(|c| c.as_ref() == catalog_id) {
+        if !catalog_ids.iter().any(|c| c.as_str() == catalog_id) {
             issues.push(issue("/catalogId", format!("unsupported catalog {catalog_id}")));
         }
     }
@@ -410,8 +434,17 @@ pub fn validate_package_in<S: AsRef<str>>(pkg: &Value, catalog_ids: &[S], extens
     if let Some(exposes) = p.get("exposes") {
         issues.extend(validate_package_exposes(exposes, p.get("records"), p.get("upstreams")));
     }
+    issues.extend(bundled_issues);
+    let bundled_hashes: Vec<(String, String)> = bundled
+        .iter()
+        .map(|d| {
+            let raw = p.get("catalogs").and_then(Value::as_array).and_then(|l| l.iter().find(|c| c.get("id").and_then(Value::as_str) == Some(d.id.as_str())));
+            (d.id.clone(), raw.and_then(|c| c.get("hash")).and_then(Value::as_str).unwrap_or_default().to_string())
+        })
+        .collect();
+    issues.extend(super::catalogs::package_theme_issues(p.get("theme"), view));
     if let Some(list) = p.get("extensions") {
-        issues.extend(validate_extensions(list, catalog_ids, extensions));
+        issues.extend(validate_extensions(list, catalog_ids, extensions, &bundled_hashes));
     }
     // VAPP-196: the package's tests: their shape, then (on an otherwise valid
     // package) every one run; a failing test is an issue like a type error.
@@ -422,8 +455,8 @@ pub fn validate_package_in<S: AsRef<str>>(pkg: &Value, catalog_ids: &[S], extens
     issues
 }
 
-fn validate_extensions<S: AsRef<str>>(list: &Value, catalog_ids: &[S], available: Option<&[AvailableExtension]>) -> Vec<PackageIssue> {
-    let Some(list) = list.as_array() else { return vec![issue("/extensions", "extensions is a list of {id, version, components?}")] };
+fn validate_extensions<S: AsRef<str>>(list: &Value, catalog_ids: &[S], available: Option<&[AvailableExtension]>, bundled: &[(String, String)]) -> Vec<PackageIssue> {
+    let Some(list) = list.as_array() else { return vec![issue("/extensions", "extensions is a list of {id, version, components?, hash?}")] };
     let mut issues = Vec::new();
     let mut seen: HashSet<&str> = HashSet::new();
     for (i, ext) in list.iter().enumerate() {
@@ -447,7 +480,19 @@ fn validate_extensions<S: AsRef<str>>(list: &Value, catalog_ids: &[S], available
         if components.is_none() {
             issues.push(issue(format!("{at}/components"), "components is a list of component names"));
         }
+        // #VAPP-316: `hash` pins a bundled catalog's exact content.
+        let hash = ext.get("hash");
+        if hash.is_some_and(|h| !h.is_string()) {
+            issues.push(issue(format!("{at}/hash"), "hash is blake3:<64 hex>"));
+        }
         let Some(id) = id else { continue };
+        if let Some(want) = hash.and_then(Value::as_str) {
+            match bundled.iter().find(|(b, _)| b == id) {
+                Some((_, have)) if have == want => {}
+                Some((_, have)) => issues.push(issue(format!("{at}/hash"), format!("catalog {id} is {have}, not {want}"))),
+                None => issues.push(issue(format!("{at}/hash"), format!("only a bundled catalog is pinned by hash: {id}"))),
+            }
+        }
         if !seen.insert(id) {
             issues.push(issue(format!("{at}/id"), format!("duplicate extension {id}")));
             continue;

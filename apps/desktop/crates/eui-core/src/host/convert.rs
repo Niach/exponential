@@ -9,7 +9,7 @@
 use serde_json::{json, Map, Value};
 
 use super::expressions::record_row_type;
-use super::package7::asset_entry;
+use super::package7::{asset_entry, envelope_hash};
 use super::signature::canonical_json;
 use crate::cel::is_optional;
 use crate::json::number_to_string;
@@ -1491,8 +1491,23 @@ impl Ctx {
     }
 }
 
+/// #VAPP-316: `https://ui.exponential.at/catalogs/packages/<id>/v<major>` →
+/// (id, major): a bundled catalog's format 7 name.
+fn catalog_url(url: &str) -> Option<(String, u64)> {
+    let rest = url.strip_prefix("https://ui.exponential.at/catalogs/packages/")?;
+    let (id, v) = rest.split_once("/v")?;
+    let mut chars = id.chars();
+    let id_ok = id.len() <= 64 && chars.next().is_some_and(|c| c.is_ascii_lowercase()) && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    let v_ok = !v.is_empty() && v.chars().all(|c| c.is_ascii_digit()) && (v == "0" || !v.starts_with('0'));
+    if id_ok && v_ok {
+        v.parse().ok().map(|m| (id.to_string(), m))
+    } else {
+        None
+    }
+}
+
 const HANDLED: &[&str] = &[
-    "formatVersion", "id", "name", "version", "catalogId", "templates", "functions", "sources", "theme", "icon", "description", "records", "tools", "extensions", "exposes", "upstreams", "queries", "migrations", "actions", "tests", "screens", "share", "capabilities",
+    "formatVersion", "id", "name", "version", "catalogId", "templates", "functions", "sources", "theme", "icon", "description", "records", "tools", "extensions", "catalogs", "exposes", "upstreams", "queries", "migrations", "actions", "tests", "screens", "share", "capabilities",
 ];
 
 /// What [`convert_package6`] answers: `{envelope, assets, issues}`.
@@ -1760,9 +1775,59 @@ pub fn convert_package6(input: &Value) -> Value {
         Some(t) => ctx.convert_tests(t, pkg, &records, &actions, &mut query_tests),
         None => vec![],
     };
+    // #VAPP-316: bundled catalogs → catalog envelopes in `body.catalogs`,
+    // each pinning the earlier ones it `uses`; an `extensions` entry naming
+    // one becomes the app's `uses` pin (TS `convertPackage6`).
+    let mut catalog_envs: Vec<Value> = vec![];
+    let mut catalog_pins: Vec<(String, Value)> = vec![];
+    if let Some(list) = pkg.get("catalogs").and_then(Value::as_array) {
+        for (i, c) in list.iter().enumerate() {
+            let parsed = c.as_object().and_then(|o| o.get("id")).and_then(Value::as_str).and_then(catalog_url);
+            let (Some(o), Some((cid, major))) = (c.as_object(), parsed) else {
+                ctx.issue(&format!("/catalogs/{i}"), "catalogId", None);
+                continue;
+            };
+            let mut cenv = Map::new();
+            cenv.insert("format".into(), json!("exponential-app"));
+            cenv.insert("version".into(), json!(7));
+            cenv.insert("kind".into(), json!("catalog"));
+            cenv.insert("id".into(), json!(cid));
+            cenv.insert("packageVersion".into(), json!(o.get("version").and_then(Value::as_str).unwrap_or("0.0.0")));
+            cenv.insert("engine".into(), json!(1));
+            cenv.insert("name".into(), json!(o.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()).unwrap_or(&cid)));
+            let uses: Vec<Value> = o
+                .get("uses")
+                .and_then(Value::as_array)
+                .map(|l| l.iter().filter_map(|u| u.get("id").and_then(Value::as_str)).filter_map(|id| catalog_pins.iter().find(|(k, _)| k == id).map(|(_, p)| p.clone())).collect())
+                .unwrap_or_default();
+            if !uses.is_empty() {
+                cenv.insert("uses".into(), Value::Array(uses));
+            }
+            let mut cbody = Map::new();
+            for key in ["components", "macros", "enums", "defs", "instructions"] {
+                if let Some(v) = o.get(key) {
+                    cbody.insert(key.into(), v.clone());
+                }
+            }
+            cenv.insert("body".into(), Value::Object(cbody));
+            let hash = envelope_hash(&Value::Object(cenv.clone()));
+            cenv.insert("hash".into(), json!(hash));
+            catalog_envs.push(Value::Object(cenv));
+            catalog_pins.push((o["id"].as_str().unwrap_or_default().to_string(), json!({ "kind": "catalog", "id": cid, "major": major, "hash": hash })));
+        }
+    }
+    let mut app_uses: Vec<Value> = vec![];
     if let Some(ext) = pkg.get("extensions").and_then(Value::as_array) {
-        for i in 0..ext.len() {
-            ctx.issue(&format!("/extensions/{i}"), "extension", None);
+        for (i, e) in ext.iter().enumerate() {
+            let pin = e.get("id").and_then(Value::as_str).and_then(|id| catalog_pins.iter().find(|(k, _)| k == id)).map(|(_, p)| p.clone());
+            match pin {
+                None => ctx.issue(&format!("/extensions/{i}"), "extension", None),
+                Some(p) => {
+                    if !app_uses.iter().any(|u| u["id"] == p["id"]) {
+                        app_uses.push(p);
+                    }
+                }
+            }
         }
     }
     let empty_ports: Vec<String> = ctx.ports.iter().filter(|(_, p)| p.ops.is_empty()).map(|(n, _)| n.clone()).collect();
@@ -1853,6 +1918,9 @@ pub fn convert_package6(input: &Value) -> Value {
     if !query_tests.is_empty() {
         body.insert("queryTests".into(), Value::Array(query_tests));
     }
+    if !catalog_envs.is_empty() {
+        body.insert("catalogs".into(), Value::Array(catalog_envs));
+    }
 
     // Seed records → `seed.json`.
     let mut assets = Map::new();
@@ -1928,6 +1996,9 @@ pub fn convert_package6(input: &Value) -> Value {
     requires.sort_by(|a, b| super::utf16_cmp(a, b));
     if !requires.is_empty() {
         env.insert("requires".into(), json!(requires));
+    }
+    if !app_uses.is_empty() {
+        env.insert("uses".into(), Value::Array(app_uses));
     }
     if !asset_entries.is_empty() {
         env.insert("assets".into(), Value::Array(asset_entries));
