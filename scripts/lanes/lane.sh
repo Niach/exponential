@@ -101,6 +101,38 @@ lane_orphaned() {
   [ "$lane_parent" -gt 1 ] 2>/dev/null || return 1
   [ "$(ps -o ppid= -p $$ 2>/dev/null | tr -d ' ')" != "$lane_parent" ]
 }
+# #EXP-2354: no heavy or emulator job starts while the machine is short of
+# memory (2026-12-03: mint ran out, swap full): before taking a slot, wait
+# while MemAvailable is under LANE_MIN_AVAILABLE_GB (8 GiB), saying why.
+# LANE_MEMORY_WAIT=0 skips the wait; no /proc/meminfo (macOS) = none.
+lane_mem_available_gb() {
+  LC_ALL=C awk '/^MemAvailable:/ { printf "%.1f", $2 / 1048576; exit }' "${LANE_MEMINFO:-/proc/meminfo}" 2>/dev/null
+}
+if [ "${LANE_MEMORY_WAIT:-1}" != 0 ] && { [ "$lane" = heavy ] || [ "$lane" = android ]; }; then
+  min_avail=${LANE_MIN_AVAILABLE_GB:-8}
+  mem_said=
+  mem_waited=0
+  while :; do
+    avail=$(lane_mem_available_gb)
+    [ -n "$avail" ] || break
+    LC_ALL=C awk -v a="$avail" -v m="$min_avail" 'BEGIN { exit !(a < m) }' || break
+    if lane_orphaned; then
+      echo "lane.sh: $lane: the caller (pid $lane_parent) is gone; not waiting any longer" >&2
+      exit 129
+    fi
+    # Said at once, then every 10 minutes of waiting.
+    if [ -z "$mem_said" ] || [ "$mem_waited" -ge 600 ]; then
+      echo "lane.sh: $lane: waiting for memory: $avail GB available, below $min_avail GB (LANE_MIN_AVAILABLE_GB; LANE_MEMORY_WAIT=0 skips)" >&2
+      [ -z "$mem_said" ] && lane_log "$(lane_lock_dir "$lane")" "wait-memory owner=$owner session=$(lane_session) available=${avail}GB"
+      mem_said=1
+      mem_waited=0
+    fi
+    poll=${LANE_MEMORY_POLL_SECONDS:-30}
+    sleep "$poll"
+    mem_waited=$((mem_waited + poll))
+  done
+  [ -n "$mem_said" ] && echo "lane.sh: $lane: $avail GB of memory available: going on" >&2
+fi
 slots=$(lane_slots "$lane")
 # Any free slot of the lane (lane_slots; slot 1 = lane_lock_dir); `dir`
 # names the one we hold, so the EXIT trap releases exactly that one.

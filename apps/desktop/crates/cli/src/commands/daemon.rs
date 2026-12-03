@@ -3818,6 +3818,10 @@ impl DaemonHost {
         // launches `queued` ones.
         actions.extend(live.retry_launches(&self.pickup.device_id, rows, &excluded));
         coding::pickup::drop_held_turns(&mut actions);
+        // #EXP-2354: no new engine while the machine is short of memory;
+        // the beat plans the held ones again until there is room.
+        let memory_told = coding::pickup::drop_memory_held(&mut actions);
+        coding::pickup::tell_memory_held(Arc::clone(&self.pickup.ctx.trpc), memory_told);
         if actions.is_empty() {
             return;
         }

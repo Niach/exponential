@@ -989,6 +989,82 @@ pub fn drop_held_turns(actions: &mut Vec<PickupAction>) {
     }
 }
 
+impl PickupAction {
+    /// #EXP-2354: would this start a new engine (an agent process)? A
+    /// delivery into a live one does not.
+    pub fn starts_engine(&self) -> bool {
+        matches!(
+            self,
+            Self::Launch { .. } | Self::Resume { .. } | Self::Revive { .. } | Self::Continue { .. } | Self::Switch { .. }
+        )
+    }
+}
+
+/// #EXP-2354 (`crate::memory_guard`): while `available` is under `floor`
+/// (with the hold's hysteresis), drop every action that starts an engine:
+/// the row stays queued, its messages pending, and the next pass starts it
+/// once there is room. Returns the held sessions to tell now (session id,
+/// [`crate::memory_guard::reason`]), each once per hold: the host posts
+/// them as device replies ([`tell_memory_held`]). Nothing is ended.
+pub fn hold_for_memory(
+    hold: &mut crate::memory_guard::MemoryHold,
+    actions: &mut Vec<PickupAction>,
+    available: Option<u64>,
+    floor: Option<u64>,
+) -> Vec<(String, String)> {
+    if !hold.update(available, floor) {
+        return Vec::new();
+    }
+    let (Some(available), Some(floor)) = (available, floor) else { return Vec::new() };
+    let mut tell = Vec::new();
+    actions.retain(|action| {
+        if !action.starts_engine() {
+            return true;
+        }
+        let session = action.session_id();
+        if hold.first_telling(session) {
+            log::info!("pickup: session {session} waits for memory");
+            tell.push((session.to_string(), crate::memory_guard::reason(available, floor)));
+        }
+        false
+    });
+    tell
+}
+
+static MEMORY_HOLD: std::sync::Mutex<Option<crate::memory_guard::MemoryHold>> = std::sync::Mutex::new(None);
+
+/// [`hold_for_memory`] against this machine's `MemAvailable` and floor,
+/// with this process's hold.
+pub fn drop_memory_held(actions: &mut Vec<PickupAction>) -> Vec<(String, String)> {
+    if !actions.iter().any(PickupAction::starts_engine) && !memory_held() {
+        return Vec::new();
+    }
+    let mut hold = locked(&MEMORY_HOLD);
+    let hold = hold.get_or_insert_with(Default::default);
+    hold_for_memory(hold, actions, crate::memory_guard::read_available(), crate::memory_guard::floor())
+}
+
+/// Whether the last pass held starts for memory (hosts run a pass on their
+/// beat meanwhile: memory coming back moves no row).
+pub fn memory_held() -> bool {
+    locked(&MEMORY_HOLD).as_ref().is_some_and(|hold| hold.short)
+}
+
+/// Post [`hold_for_memory`]'s reasons into their sessions, off the caller's
+/// thread (each reaches the session's parent through the bus).
+pub fn tell_memory_held(trpc: std::sync::Arc<api::TrpcClient>, tell: Vec<(String, String)>) {
+    if tell.is_empty() {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("exp-memory-hold".to_string()).spawn(move || {
+        for (session_id, reason) in tell {
+            if let Err(err) = device_reply(&trpc, &session_id, &reason) {
+                log::warn!("pickup: memory hold of session {session_id} not replied: {err}");
+            }
+        }
+    });
+}
+
 /// #FEED-321: [`launch_queued`]'s skip while [`turns_held`]: a host draining
 /// for an update claims nothing (the drop above runs at planning time; a
 /// step planned before the drain began reaches its claim after it). The row
@@ -4879,6 +4955,52 @@ mod tests {
         assert!(hold_turns(false));
         assert!(!hold_turns(false), "unchanged");
         assert_eq!(actions, vec![kill(), answer()]);
+    }
+
+    /// #EXP-2354: under the machine's memory floor no engine starts (a
+    /// queued launch, a resume, a revive, a continuation, a switch); the
+    /// rest of the pass goes on, each held session is told once with the
+    /// numbers, and the hold lifts only above the floor plus hysteresis.
+    #[test]
+    fn engine_starts_wait_for_memory_and_go_by_themselves() {
+        const GB: u64 = 1 << 30;
+        let floor = Some(8 * GB);
+        let deliver = || PickupAction::Deliver { session_id: "live".into(), messages: vec![message("m", "live", "1")] };
+        let kill = || PickupAction::Kill { session_id: "gone".into() };
+        let launch = || PickupAction::Launch { session: session("q", "queued", "d", "1") };
+        let resume = || PickupAction::Resume { session: session("r", "idle", "d", "1"), messages: vec![message("m2", "r", "2")] };
+        let revive = || PickupAction::Revive { session: agent("a", SESSION_STATUS_IDLE) };
+        let cont = || PickupAction::Continue { session: session("c", "running", "d", "1") };
+        let switch = || PickupAction::Switch { session: session("w", "running", "d", "1"), account: "acc".into(), messages: vec![] };
+        let all = || vec![kill(), launch(), resume(), revive(), cont(), switch(), deliver()];
+        let mut hold = crate::memory_guard::MemoryHold::default();
+        // Room: everything goes.
+        let mut actions = all();
+        assert!(hold_for_memory(&mut hold, &mut actions, Some(20 * GB), floor).is_empty());
+        assert_eq!(actions, all());
+        // 5.2 GB: only what starts no engine goes; each held one is told.
+        let mut actions = all();
+        let told = hold_for_memory(&mut hold, &mut actions, Some(5_583_457_484), floor);
+        assert_eq!(actions, vec![kill(), deliver()]);
+        let reason = "This device has 5.2 GB of memory available (needs 8 GB): this session starts by itself once there is room.";
+        assert_eq!(
+            told,
+            ["q", "r", "a", "c", "w"].iter().map(|id| (id.to_string(), reason.to_string())).collect::<Vec<_>>()
+        );
+        // The next pass plans them again: held, never told twice (also just
+        // above the floor: the hysteresis).
+        let mut actions = all();
+        assert!(hold_for_memory(&mut hold, &mut actions, Some(8 * GB + GB / 2), floor).is_empty());
+        assert_eq!(actions, vec![kill(), deliver()]);
+        // Room again: they start by themselves.
+        let mut actions = all();
+        assert!(hold_for_memory(&mut hold, &mut actions, Some(10 * GB), floor).is_empty());
+        assert_eq!(actions, all());
+        // No reading, or the guard off: never held.
+        let mut actions = all();
+        assert!(hold_for_memory(&mut hold, &mut actions, None, floor).is_empty());
+        assert!(hold_for_memory(&mut hold, &mut actions, Some(GB), None).is_empty());
+        assert_eq!(actions, all());
     }
 
     #[test]
