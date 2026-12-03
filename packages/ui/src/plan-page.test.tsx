@@ -47,6 +47,12 @@ describe(`PlanPage`, () => {
     expect(screen.getByText(`Drawn view`)).toBeTruthy()
   })
 
+  it(`#EXP-2374: a page holding only a surface keeps its step`, () => {
+    const view = { version: `1.0`, root: { id: `s`, component: `Stack`, children: [] } }
+    const row = pagedRow({ pages: [{ title: null, text: `One`, pictures: [], question: null }, { title: null, text: null, pictures: [], surface: view, question: null }] })
+    expect(decisionPagesOf(row).map((page) => !!page.surface)).toEqual([false, true])
+  })
+
   it(`#EXP-2374: a declared picture no page shows joins the first page (a legacy card reads paged)`, () => {
     const row = pagedRow({ plan: `## Architecture\n\nThe loop.`, pictures: [{ label: `architecture`, attachmentId: `a1`, width: null, height: null }] })
     expect(decisionPagesOf(row)[0]?.text).toBe(`The loop.\n\n![architecture](/api/attachments/a1)`)

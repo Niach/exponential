@@ -103,7 +103,7 @@ export function decisionPagesOf(row: DecisionRow): DecisionCardPage[] {
       pages[0] = { ...first, title: h1[1]!.trim(), text: text === `` ? null : text }
     }
   }
-  return pages.filter((page) => page.title || page.text || page.question)
+  return pages.filter((page) => page.title || page.text || page.surface || page.question)
 }
 
 /** The card's title: the plan's title, or the question's first line. */
