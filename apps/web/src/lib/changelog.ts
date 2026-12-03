@@ -25,6 +25,33 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-03-leave-team-lands`,
+    date: `2026-12-03`,
+    title: `Leaving a team takes you out of it`,
+    summary: `After Leave team the app goes back to Home or your team list, and the team disappears at once from the team list, the switcher, the sidebar and Needs you.`,
+    body: `- **No empty Members page**: once you leave, the app leaves the team's screens instead of staying on its member list.
+- **Gone at once**: the team and its boards, sessions and members leave your device straight away and stay gone after sync.
+- **On every app**: web, desktop, iOS and Android behave the same; if leaving fails you see why and nothing changes.`,
+  },
+  {
+    id: `2026-12-03-design-systems`,
+    date: `2026-12-03`,
+    title: `Design systems for your team`,
+    summary: `Settings › Design systems: your team's look as tokens, guidance and extensions, with a live specimen, an editor chat and imports from CSS, Tailwind, apps and screenshots.`,
+    body: `- **Specimen**: every design system shows its components and two sample screens in light and dark, painted with that version's tokens.
+- **Editor**: chat with an agent beside the live preview, or change colours, type, radius, spacing, motion and icons yourself; save a draft, publish a version, make it the team default.
+- **Imports**: paste CSS variables or a Tailwind config, pick an app or an App Express package, or attach a screenshot; each import lists what it could not map or had to guess.`,
+  },
+  {
+    id: `2026-12-03-apps-format-7-native`,
+    date: `2026-12-03`,
+    title: `Desktop and phones run apps on App Express`,
+    summary: `Desktop, iOS and Android read every app as its format 7 App Express package: its actions run in the engine on the device, one checked transaction each.`,
+    body: `- **Same engine everywhere**: a button in an app runs its action in the App Express engine on your device; a failed check changes nothing and its message shows as a toast.
+- **Format 7 only**: the app screens read each app's format 7 version; editors preview the draft, everyone else runs the published version.
+- **Offline**: records an action writes still queue while you are offline and land in one batch.`,
+  },
+  {
     id: `2026-12-03-answer-attachments`,
     date: `2026-12-03`,
     title: `Attach pictures and files when you answer`,

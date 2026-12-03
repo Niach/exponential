@@ -741,15 +741,15 @@
         "file": "shots/app-run/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 57012,
-        "sha256": "7e0eb2375d1338cc5429c5fc4ea3214ee1f3e34880b29b5cc7281ef685dc707f"
+        "bytes": 58044,
+        "sha256": "99f64649de0e3286ee28dbe17cd052ca6d1d526291515471490d536cf33c3964"
       },
       "ios": {
         "file": "shots/app-run/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 43622,
-        "sha256": "dd8e2a5c726b8fd3ffd08cbce34d70bf045bd0e40ab69dd2b64a9f32329ce581"
+        "bytes": 43502,
+        "sha256": "420fce22a2e8cf0659ce6efb8f6f3a22996d6c62536084a98ca9d7a16b102b50"
       },
       "web": {
         "file": "shots/app-run/web.webp",
@@ -2005,6 +2005,43 @@
         "height": 1800,
         "bytes": 8592,
         "sha256": "79ab4d4d236559547b6354d3a79a92074be8ceba22d24efe0fa54a15f4839f0d"
+      }
+    },
+    "design-system-editor": {
+      "android": {
+        "file": "shots/design-system-editor/android.webp",
+        "width": 810,
+        "height": 1800,
+        "bytes": 49350,
+        "sha256": "7323bc34ac50a87c735c0e5a3f2ae5c6bb432484424e1f5f8f2f126be79222ae"
+      },
+      "desktop": {
+        "file": "shots/design-system-editor/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 58976,
+        "sha256": "a013a80dce1307b5bda215b1220d26e44d9a21e1adc70de8f40019ab11313128"
+      },
+      "ios": {
+        "file": "shots/design-system-editor/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 47228,
+        "sha256": "56b743518e704d1c1bf0bf53077d4d2194564f3f19058998d181c2b11cc1eec7"
+      },
+      "web": {
+        "file": "shots/design-system-editor/web.webp",
+        "width": 1800,
+        "height": 1200,
+        "bytes": 81878,
+        "sha256": "b03efd66678e0c89dec43a5318b0a0889dda4b8f5c8916bb1fb097a7ac88b4fc"
+      },
+      "web-mobile": {
+        "file": "shots/design-system-editor/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 45452,
+        "sha256": "690502d97cfab588ac0b9d555e68d44d5a09c5cb0cada09e2f194f9441ba695c"
       }
     },
     "device": {
@@ -7716,6 +7753,80 @@
         "height": 1800,
         "bytes": 23608,
         "sha256": "388ba3abc474be9a6a0c77a2aa43cc5c057843977e7910ea52745ee8631bc72b"
+      }
+    },
+    "settings-design-system": {
+      "android": {
+        "file": "shots/settings-design-system/android.webp",
+        "width": 810,
+        "height": 1800,
+        "bytes": 47266,
+        "sha256": "0f8eeddf9ff7adb9b5eb3169d29639468c570fd8c7ef51442731687868ee263a"
+      },
+      "desktop": {
+        "file": "shots/settings-design-system/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 37448,
+        "sha256": "27d3235f8c74eec0a85a273c3b4c013fb55573b3ed640f08b06ffe24c5c46756"
+      },
+      "ios": {
+        "file": "shots/settings-design-system/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 47724,
+        "sha256": "629e869e546cddf84f770b34bbac5cd40a1cae124409ec46c4734e79f0e42c8d"
+      },
+      "web": {
+        "file": "shots/settings-design-system/web.webp",
+        "width": 1800,
+        "height": 1200,
+        "bytes": 44016,
+        "sha256": "9efc6b0483d559650eef8053bb76611dafb3ac98679d72ea8c8cdd995ef2d3ec"
+      },
+      "web-mobile": {
+        "file": "shots/settings-design-system/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 49388,
+        "sha256": "65f86e6fed7c15f0d5d2d3c2a44fa88c41d75ce5d3156d39e150868de464620e"
+      }
+    },
+    "settings-design-systems": {
+      "android": {
+        "file": "shots/settings-design-systems/android.webp",
+        "width": 810,
+        "height": 1800,
+        "bytes": 23494,
+        "sha256": "93cfd48d77035c710986ddfcb0dad60bae8317742c3bde19fb753e7f10dcc4cb"
+      },
+      "desktop": {
+        "file": "shots/settings-design-systems/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 21954,
+        "sha256": "d988e865cc1de56cdeb6cee2b48ba0c539af3503f4ef0bf89040f8fa7871908c"
+      },
+      "ios": {
+        "file": "shots/settings-design-systems/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 24706,
+        "sha256": "86d3f8ba7988f5ababed616a60a4b40886976f1fb2f7b8388ec04b1637c60e42"
+      },
+      "web": {
+        "file": "shots/settings-design-systems/web.webp",
+        "width": 1800,
+        "height": 1200,
+        "bytes": 27070,
+        "sha256": "daada0ed1dfcc43ffb40975375f179fdf6ad29e887e73d2404c09f9bc89e47c7"
+      },
+      "web-mobile": {
+        "file": "shots/settings-design-systems/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 21022,
+        "sha256": "d2f66fcfc62b53e4811fd216ade3f2d0f0e6a2efe73d9a8e2bea18a2752f0f98"
       }
     },
     "settings-general": {

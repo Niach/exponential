@@ -593,6 +593,7 @@ public enum AppIcons {
         "settings-api": "key",
         "settings-billing": "credit-card",
         "settings-boards": "square-kanban",
+        "settings-design-systems": "palette",
         "settings-general": "building-2",
         "settings-import": "download",
         "settings-issues": "list-checks",
@@ -1119,6 +1120,8 @@ public enum AppIcons {
     public static let settingsBilling: String = "credit-card"
     /// Concept `settings-boards`.
     public static let settingsBoards: String = "square-kanban"
+    /// Concept `settings-design-systems`.
+    public static let settingsDesignSystems: String = "palette"
     /// Concept `settings-general`.
     public static let settingsGeneral: String = "building-2"
     /// Concept `settings-import`.

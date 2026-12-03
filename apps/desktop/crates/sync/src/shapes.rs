@@ -1,4 +1,4 @@
-//! The 40 synced shapes (masterplan-v3 §5.9) — the registry the `SyncManager`
+//! The 43 synced shapes (masterplan-v3 §5.9) — the registry the `SyncManager`
 //! iterates and the store builds its schema from. gpui-free.
 //!
 //! Each [`ShapeSpec`] carries the SQLite table name, the kebab-case proxy URL
@@ -88,13 +88,13 @@ impl ShapeSpec {
     }
 }
 
-/// The 40 shapes, in §5.9 order (#EXP-1656 appended `skills`; #FEED-219
+/// The 43 shapes, in §5.9 order (#EXP-1656 appended `skills`; #FEED-219
 /// added `composer_drafts` after `issue_drafts`; #EXP-1804 appended
-/// `ci_runs` + `ci_jobs`; #EXP-1832 appended `sidebar_layout`; #EXP-2171 appended `repositories`; #EXP-2214 appended `merge_trains` + `merge_train_events`). Column sets mirror `packages/db-schema`
+/// `ci_runs` + `ci_jobs`; #EXP-1832 appended `sidebar_layout`; #EXP-2171 appended `repositories`; #EXP-2214 appended `merge_trains` + `merge_train_events`; #EXP-2329 appended `design_systems` + `design_system_versions` + `design_system_defaults`). Column sets mirror `packages/db-schema`
 /// (minus the §5.4 exclusions: no `email` on `issue_subscribers`, web-only
 /// billing fields dropped from `users`, no `body` on `actions`, no scoping
 /// mirrors on `device_worktrees`).
-pub const SHAPES: [ShapeSpec; 40] = [
+pub const SHAPES: [ShapeSpec; 43] = [
     ShapeSpec {
         name: "teams",
         path: "/api/shapes/teams",
@@ -937,6 +937,11 @@ pub const SHAPES: [ShapeSpec; 40] = [
             "granted_tools",
             // #EXP-1730: the app's agent (NULL = standalone).
             "agent_id",
+            // #VAPP-324: the format 7 envelopes (published, head while
+            // ahead) and the published one's content address.
+            "express",
+            "express_draft",
+            "express_hash",
             "deleted_at",
             "created_at",
             "updated_at",
@@ -1149,10 +1154,71 @@ pub const SHAPES: [ShapeSpec; 40] = [
         ],
         pk: PkKind::Id,
     },
+    ShapeSpec {
+        name: "design_systems",
+        path: "/api/shapes/design-systems",
+        // #EXP-2328/2329 (design-systems.json): the team's DESIGN SYSTEMS,
+        // member-only by `team_id`. The `draft` document rides along (the
+        // editor's live preview follows every edit); published documents
+        // stay behind `design_system_versions` (tRPC `designSystems.get`).
+        // Byte-matches DESIGN_SYSTEM_COLUMNS; an older server 404s it.
+        columns: &[
+            "id",
+            "team_id",
+            "name",
+            "description",
+            "draft",
+            "revision",
+            "published_version",
+            "created_by_id",
+            "updated_by_id",
+            "created_at",
+            "updated_at",
+        ],
+        pk: PkKind::Id,
+    },
+    ShapeSpec {
+        name: "design_system_versions",
+        path: "/api/shapes/design-system-versions",
+        // #EXP-2328: a design system's published versions (immutable).
+        // MUST NOT declare `document` (tRPC `designSystems.get` reads it).
+        // Byte-matches DESIGN_SYSTEM_VERSION_COLUMNS.
+        columns: &["id", "design_system_id", "team_id", "number", "note", "published_by_id", "created_at"],
+        pk: PkKind::Id,
+    },
+    ShapeSpec {
+        name: "design_system_defaults",
+        path: "/api/shapes/design-system-defaults",
+        // #EXP-2328: the team default (`repository_id` null) and each
+        // repository override. Byte-matches DESIGN_SYSTEM_DEFAULT_COLUMNS.
+        columns: &[
+            "id",
+            "team_id",
+            "repository_id",
+            "state",
+            "design_system_id",
+            "version_id",
+            "set_by_id",
+            "created_at",
+            "updated_at",
+        ],
+        pk: PkKind::Id,
+    },
 ];
 
 /// Shapes a server older than this build may not serve (#FEED-219).
-pub const MAY_BE_ABSENT: &[&str] = &["composer_drafts", "ci_runs", "ci_jobs", "sidebar_layout", "repositories", "merge_trains", "merge_train_events"];
+pub const MAY_BE_ABSENT: &[&str] = &[
+    "composer_drafts",
+    "ci_runs",
+    "ci_jobs",
+    "sidebar_layout",
+    "repositories",
+    "merge_trains",
+    "merge_train_events",
+    "design_systems",
+    "design_system_versions",
+    "design_system_defaults",
+];
 
 /// Look a shape up by its table name.
 pub fn shape_by_name(name: &str) -> Option<&'static ShapeSpec> {
@@ -1164,8 +1230,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn registry_has_40_shapes_with_kebab_paths() {
-        assert_eq!(SHAPES.len(), 40);
+    fn registry_has_43_shapes_with_kebab_paths() {
+        assert_eq!(SHAPES.len(), 43);
         for spec in &SHAPES {
             assert!(spec.path.starts_with("/api/shapes/"), "{}", spec.name);
             assert!(!spec.path.contains('_'), "paths are kebab-case: {}", spec.path);
@@ -1216,6 +1282,10 @@ mod tests {
             // #EXP-2214: the merge queue's runs and history.
             ("merge_trains", "merge-trains.ts", "MERGE_TRAIN_COLUMNS"),
             ("merge_train_events", "merge-train-events.ts", "MERGE_TRAIN_EVENT_COLUMNS"),
+            // #EXP-2329: the design system shapes.
+            ("design_systems", "design-systems.ts", "DESIGN_SYSTEM_COLUMNS"),
+            ("design_system_versions", "design-system-versions.ts", "DESIGN_SYSTEM_VERSION_COLUMNS"),
+            ("design_system_defaults", "design-system-defaults.ts", "DESIGN_SYSTEM_DEFAULT_COLUMNS"),
         ] {
             let spec = shape_by_name(name).unwrap();
             assert_eq!(spec.pk, PkKind::Id);
@@ -1400,7 +1470,7 @@ mod tests {
     fn the_apps_shapes_match_the_proxies() {
         assert_eq!(
             shape_by_name("apps").unwrap().columns,
-            &["id", "team_id", "slug", "name", "icon", "color", "description", "package", "head_version", "published_version", "draft_package", "created_by", "granted_tools", "agent_id", "deleted_at", "created_at", "updated_at"]
+            &["id", "team_id", "slug", "name", "icon", "color", "description", "package", "head_version", "published_version", "draft_package", "created_by", "granted_tools", "agent_id", "express", "express_draft", "express_hash", "deleted_at", "created_at", "updated_at"]
         );
         let versions = shape_by_name("app_versions").unwrap();
         assert_eq!(

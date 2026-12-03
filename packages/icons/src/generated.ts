@@ -627,6 +627,7 @@ export const SEMANTIC_ICONS = {
   "settings-api": `key`,
   "settings-billing": `credit-card`,
   "settings-boards": `square-kanban`,
+  "settings-design-systems": `palette`,
   "settings-general": `building-2`,
   "settings-import": `download`,
   "settings-issues": `list-checks`,

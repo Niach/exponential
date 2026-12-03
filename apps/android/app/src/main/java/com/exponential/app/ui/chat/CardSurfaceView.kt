@@ -180,6 +180,9 @@ private fun cardHost(
 @Composable
 internal fun rememberCardSurfaceModel(
     surface: CardSurface,
+    /** #EXP-2329: the options the model STARTS with (theme, mode, settings);
+     *  the themed render switches them in place afterwards ([ThemedSurface]). */
+    options: SurfaceOptions = SurfaceOptions(),
     onAction: ((name: String, context: JsonObject?, userMessage: String?) -> Unit)? = null,
 ): SurfaceModel? {
     val host = rememberCardHostFactory(onAction)
@@ -187,7 +190,7 @@ internal fun rememberCardSurfaceModel(
         runCatching {
             SurfaceModel(
                 id = "card-${surface.root.hashCode()}",
-                options = SurfaceOptions(),
+                options = options,
                 host = host(),
             ) { error("set by ExponentialSurface") }.also { m ->
                 m.setNested(surface.root.toString())
@@ -288,7 +291,7 @@ fun CardSurfaceView(
 }
 
 /** Swallows every pointer event before the surface sees it. */
-private fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {
+internal fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {
     awaitPointerEventScope {
         while (true) {
             awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }

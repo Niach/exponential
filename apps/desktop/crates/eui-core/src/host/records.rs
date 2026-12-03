@@ -14,6 +14,22 @@ pub fn is_record_kind(name: &str) -> bool {
     chars.next().is_some_and(|c| c.is_ascii_lowercase()) && name.len() <= 32 && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
+/// #VAPP-324: `^[A-Z][A-Za-z0-9]{0,63}$`: a format 7 kind (`TimeEntry`),
+/// allowed in a MARKED view ([`express_actions`]).
+pub fn is_express_kind(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_uppercase()) && name.len() <= 64 && chars.all(|c| c.is_ascii_alphanumeric())
+}
+
+/// #VAPP-324: a MARKED view's engine actions: a format 7 app's screens
+/// (`express: {actions: [names]}`, eengine-express `host::view`) carry the
+/// marker; its kinds are PascalCase and a press `actions_<name>` names one
+/// of these (run by the host's engine, no format 6 args). `None` = unmarked.
+pub fn express_actions(pkg: &serde_json::Map<String, Value>) -> Option<Vec<&str>> {
+    let list = pkg.get("express")?.as_object()?.get("actions")?.as_array()?;
+    Some(list.iter().filter_map(Value::as_str).collect())
+}
+
 /// The keys every record row carries; a schema may not declare them.
 pub const RECORD_RESERVED_KEYS: &[&str] = &["id", "createdAt", "updatedAt", "createdBy", "authorId", "author"];
 pub const RECORD_FIELD_TYPES: &[&str] = &["string", "number", "integer", "boolean", "array"];

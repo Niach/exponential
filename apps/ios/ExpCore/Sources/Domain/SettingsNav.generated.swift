@@ -28,6 +28,7 @@ public enum SettingsNav {
         case statuses = "statuses"
         case repositories = "repositories"
         case prompts = "prompts"
+        case designSystems = "design-systems"
         case widget = "widget"
         case boards = "boards"
         case agents = "agents"
@@ -44,6 +45,7 @@ public enum SettingsNav {
         Row(id: "statuses", label: "Statuses", icon: "settings-statuses", group: "team", visible: .all, phone: false, count: nil),
         Row(id: "repositories", label: "Repositories", icon: "settings-repositories", group: "team", visible: .all, phone: true, count: nil),
         Row(id: "prompts", label: "Prompts", icon: "nav-actions", group: "team", visible: .all, phone: true, count: nil),
+        Row(id: "design-systems", label: "Design systems", icon: "settings-design-systems", group: "team", visible: .all, phone: true, count: nil),
         Row(id: "widget", label: "Widget", icon: "settings-widget", group: "team", visible: .owner, phone: false, count: nil),
         Row(id: "boards", label: "Boards", icon: "settings-boards", group: "boards", visible: .all, phone: true, count: .boards),
         Row(id: "agents", label: "Agents", icon: "settings-agents", group: "agents", visible: .all, phone: true, count: .agents),
@@ -52,7 +54,7 @@ public enum SettingsNav {
         Row(id: "devices", label: "Devices", icon: "nav-devices", group: "devices", visible: .all, phone: true, count: nil),
     ]
 
-    public static let phoneRows: [Id] = [.general, .members, .labels, .repositories, .prompts, .boards, .agents, .mcp, .skills, .devices]
+    public static let phoneRows: [Id] = [.general, .members, .labels, .repositories, .prompts, .designSystems, .boards, .agents, .mcp, .skills, .devices]
 
     public static func row(_ id: Id) -> Row { rows.first { $0.id == id.rawValue }! }
 

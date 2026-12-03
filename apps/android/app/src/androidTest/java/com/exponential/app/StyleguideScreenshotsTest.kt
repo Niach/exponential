@@ -113,6 +113,7 @@ import com.exponential.app.ui.styleguide.DeviceReadinessSpecimenTestId
 import com.exponential.app.ui.styleguide.PhoneTabBarSpecimenScreen
 import com.exponential.app.domain.SettingsNav
 import com.exponential.app.domain.Skills
+import com.exponential.app.domain.DesignSystemPages
 import com.exponential.app.ui.styleguide.PhonePageHeaderSpecimenTestId
 import com.exponential.app.ui.styleguide.PhonePageHeaderSpecimenScreen
 import com.exponential.app.ui.styleguide.ChatHeaderSpecimenTestId
@@ -188,6 +189,7 @@ import tools.fastlane.screengrab.locale.LocaleTestRule
  *   sg_session · sg_trace · sg_code-block · sg_ask-dock · sg_dock-card · sg_record-form-field-states · sg_plan-card ·
  *   sg_settings-agents · sg_settings-team-agent · sg_settings-prompts · sg_settings-prompt ·
  *   sg_settings-skills · sg_settings-skill ·
+ *   sg_settings-design-systems · sg_settings-design-system · sg_design-system-editor (#EXP-2329) ·
  *   sg_app-record-table · sg_app-record-form · sg_app-calendar · sg_app-timeline · sg_app-connect ·
  *   sg_app-publish · sg_app-versions-sweep · sg_app-version-preview · sg_app-record-history ·
  *   sg_app-record-undo · sg_app-csv-import · sg_app-settings-links · sg_app-settings-automations ·
@@ -1768,6 +1770,43 @@ class StyleguideScreenshotsTest {
             Espresso.pressBack()
             flow.waitFor(hasTestTag(TeamsTestIds.TEAM_SETTINGS), NAV_TIMEOUT)
             flow.settle()
+        }
+
+        // --- sg_settings-design-systems / sg_settings-design-system /
+        // sg_design-system-editor (#EXP-2329, design-system-pages.json): the
+        // Team page's Design systems row (THE LIST), the seeded Invoice's
+        // SPECIMEN PAGE (gated on its themed specimen), then Edit: THE EDITOR
+        // on its Preview tab (the phone opens on Chat; the preview shows the
+        // look). Nothing is saved.
+        step("settings-design-systems") {
+            if (ScreenshotFlow.anyRequested("sg_settings-design-systems", "sg_settings-design-system", "sg_design-system-editor")) {
+                openTeamRoot()
+                tapClearOfBar(teamSettingsRow(DesignSystemPages.Copy.TITLE))
+                flow.waitFor(hasTestTag(DesignSystemPages.TestIds.LIST), NAV_TIMEOUT)
+                flow.waitFor(hasTestTag(DesignSystemPages.TestIds.ROW), SYNC_TIMEOUT)
+                flow.settle()
+                flow.screenshot("sg_settings-design-systems")
+                // The seeded Invoice (its draft over v1, sources, extension), like web, desktop and iOS.
+                composeRule.onAllNodes(hasTestTag(DesignSystemPages.TestIds.ROW) and (hasText("Invoice") or hasAnyDescendant(hasText("Invoice")))).onFirst().performClick()
+                flow.waitFor(hasTestTag(DesignSystemPages.TestIds.SPECIMEN), NETWORK_TIMEOUT)
+                flow.settle(longer = true)
+                flow.screenshot("sg_settings-design-system")
+                composeRule.onNode(hasTestTag(DesignSystemPages.TestIds.EDIT)).performClick()
+                flow.waitFor(hasTestTag(DesignSystemPages.TestIds.EDITOR), NAV_TIMEOUT)
+                flow.waitFor(hasTestTag("${DesignSystemPages.TestIds.TABS}-preview"), NAV_TIMEOUT)
+                composeRule.onNode(hasTestTag("${DesignSystemPages.TestIds.TABS}-preview")).performClick()
+                flow.waitFor(hasTestTag(DesignSystemPages.TestIds.SPECIMEN), NAV_TIMEOUT)
+                flow.settle(longer = true)
+                flow.screenshot("sg_design-system-editor")
+                Espresso.closeSoftKeyboard()
+                Espresso.pressBack()
+                flow.waitFor(hasTestTag(DesignSystemPages.TestIds.PAGE), NAV_TIMEOUT)
+                Espresso.pressBack()
+                flow.waitFor(hasTestTag(DesignSystemPages.TestIds.LIST), NAV_TIMEOUT)
+                Espresso.pressBack()
+                flow.waitFor(hasTestTag(TeamsTestIds.TEAM_SETTINGS), NAV_TIMEOUT)
+                flow.settle()
+            }
         }
 
         // --- Account settings: there is no separate profile screen (EXP-311) —

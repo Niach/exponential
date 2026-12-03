@@ -1591,6 +1591,94 @@ pub struct SkillRow {
     pub updated_at: Option<String>,
 }
 
+/// #EXP-2328/2329: `design_systems` shape row: a team DESIGN SYSTEM
+/// (design-systems.json). `draft` = THE one editable draft document (null =
+/// none); `revision` = the optimistic counter; `published_version` = the
+/// newest published number (0 = never published).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct DesignSystemRow {
+    pub id: String,
+    #[serde(default)]
+    pub team_id: Option<String>,
+    #[serde(default, deserialize_with = "null_as_empty")]
+    pub name: String,
+    #[serde(default, deserialize_with = "null_as_empty")]
+    pub description: String,
+    #[serde(default, deserialize_with = "tolerant_opt_json")]
+    pub draft: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "tolerant_opt_i64")]
+    pub revision: Option<i64>,
+    #[serde(default, deserialize_with = "tolerant_opt_i64")]
+    pub published_version: Option<i64>,
+    #[serde(default)]
+    pub created_by_id: Option<String>,
+    #[serde(default)]
+    pub updated_by_id: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+}
+
+impl DesignSystemRow {
+    /// The draft, when there is one (a JSON null, or anything but an
+    /// object, reads as none).
+    pub fn draft_document(&self) -> Option<&serde_json::Value> {
+        self.draft.as_ref().filter(|draft| draft.is_object())
+    }
+
+    pub fn has_draft(&self) -> bool {
+        self.draft_document().is_some()
+    }
+
+    pub fn published(&self) -> i64 {
+        self.published_version.unwrap_or(0).max(0)
+    }
+}
+
+/// #EXP-2328: `design_system_versions` shape row: one published version,
+/// document-less (tRPC `designSystems.get {id, version}` reads it).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct DesignSystemVersionRow {
+    pub id: String,
+    #[serde(default)]
+    pub design_system_id: String,
+    #[serde(default)]
+    pub team_id: Option<String>,
+    #[serde(default, deserialize_with = "tolerant_opt_i64")]
+    pub number: Option<i64>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub published_by_id: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+}
+
+/// #EXP-2328: `design_system_defaults` shape row: the team default
+/// (`repository_id` null) or one repository's override (`state` inherit |
+/// pinned | none).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct DesignSystemDefaultRow {
+    pub id: String,
+    #[serde(default)]
+    pub team_id: Option<String>,
+    #[serde(default)]
+    pub repository_id: Option<String>,
+    #[serde(default)]
+    pub state: Option<String>,
+    #[serde(default)]
+    pub design_system_id: Option<String>,
+    #[serde(default)]
+    pub version_id: Option<String>,
+    #[serde(default)]
+    pub set_by_id: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+}
+
 /// VAPP-110: `apps` shape row: a team's declarative Exponential UI app. The
 /// HEAD version's `package` rides along (the editor's live preview repaints
 /// from it); `deleted_at` is the trash mirror (clients hide trashed rows).
@@ -1630,6 +1718,16 @@ pub struct AppRow {
     /// (or a server older than #EXP-1730).
     #[serde(default)]
     pub agent_id: Option<String>,
+    /// #VAPP-324: the PUBLISHED format 7 envelope (App Express), the head's
+    /// while it is ahead, and the published one's `blake3:` address. A
+    /// format 7 host reads ONLY these (`package`/`draft_package` = the
+    /// frozen format 6 package for older clients).
+    #[serde(default, deserialize_with = "tolerant_opt_json")]
+    pub express: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "tolerant_opt_json")]
+    pub express_draft: Option<serde_json::Value>,
+    #[serde(default)]
+    pub express_hash: Option<String>,
     #[serde(default)]
     pub deleted_at: Option<String>,
     #[serde(default)]

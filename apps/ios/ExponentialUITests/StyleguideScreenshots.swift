@@ -1089,6 +1089,36 @@ final class StyleguideScreenshots: XCTestCase {
             goBack(app)
         }
 
+        // ── sg_settings-design-systems · sg_settings-design-system ·
+        // sg_design-system-editor (#EXP-2329): THE LIST, the seeded Invoice
+        // system's specimen page (its draft over v1), then its editor (the
+        // seeded editor chat). Nothing is saved.
+        let wantsDesignSystem = ScreenshotShots.isWanted("sg_settings-design-system")
+            || ScreenshotShots.isWanted("sg_design-system-editor")
+        if ScreenshotShots.isWanted("sg_settings-design-systems") || wantsDesignSystem {
+            let designRow = teamSettingsRow(app, "Design systems")
+            scrollUntilVisible(app, designRow, attempts: 4)
+            designRow.tap()
+            expect(anyElement(app, identified: "design-systems-list"), within: Wait.sync, "Settings › Design systems did not open")
+            expect(anyElement(app, containing: "Invoice"), within: Wait.network, "The design systems list never showed Invoice")
+            snapshot("sg_settings-design-systems", settle: 2)
+            if wantsDesignSystem {
+                anyElement(app, containing: "Invoice").tap()
+                expect(anyElement(app, identified: "design-system-page"), within: Wait.nav, "Invoice opened no specimen page")
+                expect(anyElement(app, identified: "design-system-specimen"), within: Wait.network, "The specimen never painted")
+                snapshot("sg_settings-design-system", settle: 3)
+                if ScreenshotShots.isWanted("sg_design-system-editor") {
+                    anyElement(app, identified: "design-system-edit").tap()
+                    expect(anyElement(app, identified: "design-system-editor"), within: Wait.nav, "Edit opened no editor")
+                    settle(4)
+                    snapshot("sg_design-system-editor", settle: 2)
+                    goBack(app)
+                }
+                goBack(app)
+            }
+            goBack(app)
+        }
+
         // ── sg_settings-account: the account / server detail ──────────────────
         // There is no separate profile screen (EXP-311): the signed-in
         // identity, sign out and delete account live on the server row's

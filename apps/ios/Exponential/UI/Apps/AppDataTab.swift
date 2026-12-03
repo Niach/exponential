@@ -43,9 +43,10 @@ struct AppDataTab: View {
     @State private var importing: AppCsvImportTarget?
 
     /// The head package (its manifest carries `records`; eApps V1: the
-    /// draft, else the published one); nil = a draft.
+    /// draft, else the published one); nil = a draft. #VAPP-324: the head
+    /// format 7 envelope's view (PascalCase kinds).
     private var manifest: CardJSON? {
-        guard let text = app.headPackage,
+        guard let text = AppExpressRuntime.view(envelope: app.headExpress),
               let parsed = try? JSONSerialization.jsonObject(with: Data(text.utf8))
         else { return nil }
         return CardJSON(any: parsed)
@@ -77,7 +78,7 @@ struct AppDataTab: View {
             model.bind(accountId: accountId, appId: next, userId: deps.auth.userId, db: deps.db)
             model.loadAccess(accountId: accountId, appId: next, trpc: deps.trpc)
         }
-        .onChange(of: app.headPackage) { _, _ in model.manifest = manifest }
+        .onChange(of: app.headExpress) { _, _ in model.manifest = manifest }
         .onDisappear { model.stop() }
         // Each presentation on its OWN node (EXP-240).
         .background {
@@ -866,7 +867,8 @@ final class AppDataModel {
             do {
                 for try await (entities, role, members, csvMembers) in observation.values(in: pool) {
                     guard let self else { return }
-                    self.rows = entities.map(AppRecords.Row.init)
+                    // #VAPP-324: stored kinds read as the view's (`entry` → `Entry`).
+                    self.rows = entities.map { AppRecords.Row($0).format7 }
                     self.role = role
                     self.members = members
                     self.csvMembers = csvMembers
