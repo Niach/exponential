@@ -2010,8 +2010,11 @@ impl LiveRegistry {
     /// EXP-2099: the sessions a usage wall's passed reset continues
     /// ([`crate::wall_resume::due`]), less the ones backing off. Its file IS
     /// the once, so a settled revive (an engine ran here) never holds it.
+    /// #EXP-2335: and the sessions whose start failed for memory once their
+    /// cgroup has room again ([`crate::memory_wait::due`]).
     pub fn wall_due(&self, data_dir: &std::path::Path) -> HashSet<String> {
         let mut due = crate::wall_resume::due(data_dir, eagent::wire::activity::now_unix_millis());
+        due.extend(crate::memory_wait::due(data_dir));
         if !due.is_empty() {
             let now = std::time::Instant::now();
             let revives = locked(&self.revives);
@@ -3458,6 +3461,12 @@ pub fn continue_interrupted(row: &SessionRow, deps: &PickupDeps) -> Result<(), W
     if crate::wall_resume::due(&deps.coding.data_dir, eagent::wire::activity::now_unix_millis()).contains(session_id) {
         return continue_walled(row, deps);
     }
+    // #EXP-2335: a start memory refused goes again once there is room.
+    if crate::memory_wait::get(&deps.coding.data_dir, session_id).is_some()
+        && crate::memory_wait::due(&deps.coding.data_dir).contains(session_id)
+    {
+        return continue_memory_waited(row, deps);
+    }
     let Some(kind) = row.continue_interruption() else {
         return Ok(());
     };
@@ -3532,6 +3541,48 @@ fn continue_walled(row: &SessionRow, deps: &PickupDeps) -> Result<(), WakeError>
         // Replied and idled: theirs to restart.
         Err(err) => {
             crate::wall_resume::set(data_dir, session_id, None);
+            Err(err.into())
+        }
+    }
+}
+
+/// #EXP-2335: the seed turn of a session whose start failed for memory and
+/// now starts by itself ([`crate::memory_wait`]).
+pub const MEMORY_RESUME_PROMPT: &str = "Your run could not start earlier: this device was short of memory. It has room again and your run starts now. Re-read the latest messages of this session and pick up where you left off.";
+
+/// #EXP-2335: continue a session whose start failed for memory, now that
+/// its cgroup has room ([`crate::memory_wait::due`]), from its run record
+/// with [`MEMORY_RESUME_PROMPT`]. The wait is dropped by the spawn; a start
+/// that fails for memory again notes it again (the engine's failed start).
+fn continue_memory_waited(row: &SessionRow, deps: &PickupDeps) -> Result<(), WakeError> {
+    let session_id = row.id.as_str();
+    let data_dir = &deps.coding.data_dir;
+    let Some(claim) = ClaimLock::try_acquire(data_dir, session_id)? else {
+        return contended(session_id, deps);
+    };
+    if crate::memory_wait::get(data_dir, session_id).is_none() {
+        return Ok(());
+    }
+    let Some(record) = crate::run_registry::get(data_dir, session_id) else {
+        crate::memory_wait::clear(data_dir, session_id);
+        log::info!("pickup: session {session_id} waited for memory but has no run record here — not continued");
+        return Ok(());
+    };
+    deps.live.note_revive(session_id);
+    let brief = fetch_brief(&deps.coding.trpc, session_id)
+        .map_err(|err| format!("brief of session {session_id}: {err}"))?;
+    if !crate::continue_attempts::note(data_dir, session_id) {
+        crate::memory_wait::clear(data_dir, session_id);
+        log::warn!("pickup: session {session_id} waited for memory and was continued too often lately — not continued");
+        return Ok(());
+    }
+    match spawn_continuation(row, record, claim, brief, MEMORY_RESUME_PROMPT.to_string(), deps) {
+        Ok(()) => {
+            log::info!("pickup: continued session {session_id}: its device has memory again");
+            Ok(())
+        }
+        Err(err) => {
+            crate::memory_wait::clear(data_dir, session_id);
             Err(err.into())
         }
     }
@@ -4458,6 +4509,9 @@ fn spawn(
             deps.live.set_options(session_id, options);
             report_running_account(deps, session_id, row_account.as_deref(), running.as_deref());
             deps.live.settle_refused(session_id);
+            // #EXP-2335: a run is up: nothing waits for memory any more (a
+            // start that fails for memory again notes it again).
+            crate::memory_wait::clear(&deps.coding.data_dir, session_id);
             Ok(engine)
         }
         Err(err) => {
@@ -4853,6 +4907,32 @@ mod tests {
         assert_eq!(spawned.len(), 1);
         assert!(spawned[0].prompt.as_deref().unwrap().ends_with(eagent::engine::wall_resume::WALL_RESUME_PROMPT));
         // Live now: nothing more.
+        continue_interrupted(&row, &host.deps).unwrap();
+        assert_eq!(host.spawned.lock().unwrap().len(), 1);
+    }
+
+    /// #EXP-2335: a start memory refused (6377ebbf, 2026-12-03 00:26 UTC,
+    /// then idle for four hours) goes again by itself with the memory
+    /// prompt once its cgroup has room; the spawn drops the wait, so a live
+    /// run is never continued twice.
+    #[test]
+    fn a_start_memory_refused_resumes_by_itself_once_there_is_room() {
+        let dir = temp_dir("pickup-memory-wait");
+        let base = canned_server(vec![
+            (200, BRIEF_OK.to_string()), (200, RESOLVE_NONE.to_string()), (200, SKILLS_NONE.to_string()),
+        ]);
+        let host = host(&base, &dir.0, |_| {});
+        crate::run_registry::record(&dir.0, record(&dir.0, "sess-1"));
+        let row = session("sess-1", SESSION_STATUS_IDLE, DEV, "t");
+        // A cgroup this host does not have never holds the wait (the
+        // pressure itself is `memory_wait::has_room`'s, tested there).
+        crate::memory_wait::set(&dir.0, "sess-1", "exp-test-no-such.slice");
+        assert!(host.deps.live.wall_due(&dir.0).contains("sess-1"));
+        continue_interrupted(&row, &host.deps).unwrap();
+        let spawned = host.spawned.lock().unwrap().clone();
+        assert_eq!(spawned.len(), 1);
+        assert!(spawned[0].prompt.as_deref().unwrap().ends_with(MEMORY_RESUME_PROMPT));
+        assert_eq!(crate::memory_wait::get(&dir.0, "sess-1"), None, "the spawn dropped the wait");
         continue_interrupted(&row, &host.deps).unwrap();
         assert_eq!(host.spawned.lock().unwrap().len(), 1);
     }
