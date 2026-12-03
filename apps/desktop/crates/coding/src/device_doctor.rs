@@ -47,6 +47,9 @@ pub const KEY_CARGO_SWEEP: &str = "cargo_sweep";
 /// #EXP-1868: the storage row of a memory-throttled slice (see
 /// [`add_memory`]).
 pub const KEY_MEMORY: &str = "memory";
+/// #EXP-2351: the storage row of a process that escaped its session's run
+/// (see [`add_escaped`]).
+pub const KEY_MEMORY_ESCAPED: &str = "memory_escaped";
 /// #EXP-1892: the storage row of writers a full disk refuses (see
 /// [`add_disk_writes`]).
 pub const KEY_DISK_WRITES: &str = "disk_writes";
@@ -637,6 +640,7 @@ pub fn current(settings: &Settings, data_dir: &Path, report: &DoctorReport) -> D
     add_store_conflicts(&mut doctor, crate::agent_profiles::claude_store_conflicts(data_dir));
     add_cargo_sweep(&mut doctor, crate::cargo_target_gc::last_sweep(data_dir).as_ref());
     add_memory(&mut doctor, crate::memory_pressure::throttled_slice().as_ref());
+    add_escaped(&mut doctor, &crate::scope_escapes::current());
     add_disk_writes(&mut doctor, eagent::disk_health::failing());
     add_app_update(&mut doctor, updater::pending::get().as_ref(), std::time::SystemTime::now());
     // NEW-59: the displays ride every doctor (register + heartbeat), so the
@@ -884,6 +888,31 @@ pub fn add_memory(doctor: &mut DeviceDoctor, throttled: Option<&crate::memory_pr
     ));
     row.label = Some(MEMORY_LABEL.to_string());
     doctor.items.push(row);
+}
+
+/// #EXP-2351: the row of the processes that escaped their session's run
+/// (`crate::scope_escapes`; a warning, no pill, never a blocker): the
+/// biggest one named, the others counted. None = no row.
+pub fn add_escaped(doctor: &mut DeviceDoctor, escapes: &[crate::scope_escapes::Escape]) {
+    let Some(biggest) = escapes.iter().max_by_key(|escape| escape.rss) else { return };
+    let session: String = biggest.session.chars().take(8).collect();
+    let mut detail = memory_escaped(&biggest.unit, &crate::worktree_lifecycle::format_free(biggest.rss), &session);
+    if escapes.len() > 1 {
+        detail = memory_escaped_more(&detail, escapes.len() - 1);
+    }
+    let mut row = item(KEY_MEMORY_ESCAPED, DoctorGroup::Storage, DoctorState::Action).detail(detail);
+    row.label = Some(MEMORY_LABEL.to_string());
+    doctor.items.push(row);
+}
+
+/// The fixture's `memoryEscaped` template.
+pub fn memory_escaped(unit: &str, used: &str, session: &str) -> String {
+    format!("{unit} holds {used} outside session {session}'s run")
+}
+
+/// The fixture's `memoryEscapedMore` template.
+pub fn memory_escaped_more(escaped: &str, count: usize) -> String {
+    format!("{escaped} · {count} more")
 }
 
 /// The fixture's `memoryLabel`.
@@ -1496,6 +1525,35 @@ mod tests {
                     .replace("{high}", "16 GB")
                     .as_str()
             )
+        );
+        // #EXP-2351: an escaped unit adds its row: the biggest named.
+        let mut doctor = DeviceDoctor { checked_at: String::new(), items: Vec::new(), displays: Vec::new(), desktop_audio: None };
+        add_escaped(&mut doctor, &[]);
+        assert!(doctor.items.is_empty(), "none escaped, no row");
+        let llama = crate::scope_escapes::Escape {
+            session: "4d96941c-1234-4bcd-8e0f-000000000000".into(),
+            unit: "exp2312-llama.service".into(),
+            cgroup: "/user.slice/user-1000.slice/user@1000.service/app.slice/exp2312-llama.service".into(),
+            pid: 700,
+            comm: "llama-server".into(),
+            pids: 1,
+            rss: 15_600_000_000,
+        };
+        let small = crate::scope_escapes::Escape { unit: "run-u12.scope".into(), rss: 5_000_000, ..llama.clone() };
+        add_escaped(&mut doctor, &[small, llama]);
+        let row = &doctor.items[0];
+        assert_eq!((row.key.as_str(), row.group, row.state), (KEY_MEMORY_ESCAPED, DoctorGroup::Storage, DoctorState::Action));
+        assert_eq!(row.action, None);
+        assert_eq!(row.label.as_deref(), copy["memoryLabel"].as_str());
+        let escaped = copy["memoryEscaped"]
+            .as_str()
+            .unwrap()
+            .replace("{unit}", "exp2312-llama.service")
+            .replace("{used}", "15 GB")
+            .replace("{session}", "4d96941c");
+        assert_eq!(
+            row.detail.as_deref(),
+            Some(copy["memoryEscapedMore"].as_str().unwrap().replace("{escaped}", &escaped).replace("{count}", "1").as_str())
         );
         // #EXP-1865: the Build cache row hangs off `disk`, grey.
         let last = crate::cargo_target_gc::SweepRecord {

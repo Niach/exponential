@@ -69,6 +69,55 @@ pub fn teams_create(
     trpc.mutation("teams.create", &Input { name, icon_url })
 }
 
+/// `teams.create` with the #EXP-2277 copy-from: `copy_from_team_id` links
+/// that team's GitHub repositories the caller's connection reaches.
+pub fn teams_create_from(
+    trpc: &TrpcClient,
+    name: &str,
+    copy_from_team_id: Option<&str>,
+) -> Result<TeamTxOutput, ApiError> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input<'a> {
+        name: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        copy_from_team_id: Option<&'a str>,
+    }
+    trpc.mutation("teams.create", &Input { name, copy_from_team_id })
+}
+
+/// One `teams.setupPeople` suggestion (#EXP-2277 PEOPLE).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupPerson {
+    pub user_id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub image: Option<String>,
+    #[serde(default)]
+    pub teams: Vec<String>,
+}
+
+/// `teams.setupPeople` — query: members of the caller's other teams who are
+/// neither members of nor invited to `team_id`, ranked server-side.
+pub fn teams_setup_people(trpc: &TrpcClient, team_id: &str) -> Result<Vec<SetupPerson>, ApiError> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input<'a> {
+        team_id: &'a str,
+    }
+    #[derive(Deserialize)]
+    struct Output {
+        #[serde(default)]
+        people: Vec<SetupPerson>,
+    }
+    let out: Output = trpc.query_with_input("teams.setupPeople", &Input { team_id })?;
+    Ok(out.people)
+}
+
 /// `teams.update` input (Settings → General and, since EXP-771, → Helpdesk;
 /// owner-only). Every field past `team_id` is a PATCH — an omitted one is not
 /// sent and the server leaves that column alone.
@@ -302,6 +351,26 @@ pub struct TeamInviteOut {
     /// Only on `getByToken` (joined for the preview card).
     #[serde(default)]
     pub team_name: Option<String>,
+    /// #EXP-2277 (team-setup.json JOIN), `getByToken` only: the team image,
+    /// who invited, how many are in and the first members.
+    #[serde(default)]
+    pub team_icon_url: Option<String>,
+    #[serde(default)]
+    pub inviter_name: Option<String>,
+    #[serde(default)]
+    pub member_count: Option<u32>,
+    #[serde(default)]
+    pub members: Vec<InvitePreviewMember>,
+}
+
+/// One member of the join preview's AvatarGroup.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvitePreviewMember {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub image: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -469,6 +538,31 @@ mod tests {
         let request = captured.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(request.starts_with("POST /api/trpc/teams.create HTTP/1.1"));
         assert!(request.ends_with(r#"{"name":"Acme"}"#));
+    }
+
+    /// #EXP-2298: New team's copy-from rides `teams.create`.
+    #[test]
+    fn create_from_posts_copy_from_team_id() {
+        let (base, captured) = one_shot_server(
+            200,
+            r#"{"result":{"data":{"team":{"id":"w-2","name":"Beta","slug":"beta"},"txId":12,"linkedRepositories":1}}}"#,
+        );
+        let out = teams_create_from(&client(&base), "Beta", Some("w-1")).unwrap();
+        assert_eq!(out.team.id, "w-2");
+        let request = captured.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(request.ends_with(r#"{"name":"Beta","copyFromTeamId":"w-1"}"#));
+    }
+
+    /// #EXP-2298: the join preview's fields decode.
+    #[test]
+    fn invite_preview_fields_decode() {
+        let invite: TeamInviteOut = serde_json::from_str(
+            r#"{"id":"i","teamName":"Acme","teamIconUrl":null,"inviterName":"Sam","memberCount":3,"members":[{"name":"Sam","image":null}]}"#,
+        )
+        .unwrap();
+        assert_eq!(invite.inviter_name.as_deref(), Some("Sam"));
+        assert_eq!(invite.member_count, Some(3));
+        assert_eq!(invite.members.len(), 1);
     }
 
     #[test]

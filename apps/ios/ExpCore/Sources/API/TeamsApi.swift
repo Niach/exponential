@@ -12,10 +12,37 @@ public struct GetDefaultResult: Decodable, Sendable {
 
 public struct CreateTeamResult: Decodable, Sendable {
     public let team: TeamResult
+    /// #EXP-2277: the source team's GitHub repositories `copyFromTeamId`
+    /// linked (0 without it; nil from an older server).
+    public let linkedRepositories: Int?
 
-    public init(team: TeamResult) {
+    public init(team: TeamResult, linkedRepositories: Int? = nil) {
         self.team = team
+        self.linkedRepositories = linkedRepositories
     }
+}
+
+/// #EXP-2277 (team-setup.json PEOPLE): `teams.setupPeople`, members of the
+/// caller's other teams who are not in (or invited to) this one.
+public struct SetupPerson: Decodable, Sendable, Equatable, Identifiable {
+    public let userId: String
+    public let name: String
+    public let email: String
+    public let image: String?
+    public let teams: [String]
+    public var id: String { userId }
+
+    public init(userId: String, name: String, email: String, image: String? = nil, teams: [String]) {
+        self.userId = userId
+        self.name = name
+        self.email = email
+        self.image = image
+        self.teams = teams
+    }
+}
+
+private struct SetupPeopleResult: Decodable {
+    let people: [SetupPerson]
 }
 
 public struct TeamResult: Decodable, Sendable {
@@ -33,10 +60,13 @@ public struct TeamResult: Decodable, Sendable {
 public struct CreateTeamInput: Encodable, Sendable {
     public let name: String
     public var iconUrl: String?
+    /// #EXP-2277: link that team's GitHub repositories to the new one.
+    public var copyFromTeamId: String?
 
-    public init(name: String, iconUrl: String? = nil) {
+    public init(name: String, iconUrl: String? = nil, copyFromTeamId: String? = nil) {
         self.name = name
         self.iconUrl = iconUrl
+        self.copyFromTeamId = copyFromTeamId
     }
 }
 
@@ -145,8 +175,18 @@ public final class TeamsApi: Sendable {
     }
 
     public func create(accountId: String, name: String, iconUrl: String? = nil) async throws -> TeamResult {
-        let result: CreateTeamResult = try await trpc.mutation(accountId: accountId, path: "teams.create", input: CreateTeamInput(name: name, iconUrl: iconUrl))
-        return result.team
+        try await create(accountId: accountId, CreateTeamInput(name: name, iconUrl: iconUrl)).team
+    }
+
+    /// #EXP-2277: the team setup flow's create (`copyFromTeamId`).
+    public func create(accountId: String, _ input: CreateTeamInput) async throws -> CreateTeamResult {
+        try await trpc.mutation(accountId: accountId, path: "teams.create", input: input)
+    }
+
+    /// #EXP-2277: the people step's suggestions.
+    public func setupPeople(accountId: String, teamId: String) async throws -> [SetupPerson] {
+        let result: SetupPeopleResult = try await trpc.query(accountId: accountId, path: "teams.setupPeople", input: TeamIdInput(teamId: teamId))
+        return result.people
     }
 
     /// Owner-only `teams.update` (General: Name, Yolo mode, Team prompt).

@@ -147,6 +147,9 @@ struct State {
     roots: HashSet<String>,
     asked: bool,
     decisions: VecDeque<TrustDecision>,
+    /// #PERF-19: bumped by every change the file must keep; written by
+    /// [`TrustKeeper::flush`] OUTSIDE this state's lock.
+    revision: u64,
 }
 
 /// One install's pin store and its rules, for one account. Cheap to share.
@@ -161,6 +164,10 @@ pub struct TrustKeeper {
     generation: AtomicU64,
     /// Serializes sync rounds (a press and a holder pass).
     syncing: Mutex<()>,
+    /// #PERF-19: serializes the file's writes (never held with `state`).
+    writing: Mutex<()>,
+    /// The store revision the file holds.
+    written: AtomicU64,
     /// #EXP-2161: whether a root is the member's own Assistant conversation
     /// (None = never: no space takes part).
     own_assistant: Mutex<Option<OwnAssistant>>,
@@ -253,9 +260,12 @@ impl TrustKeeper {
                 roots: HashSet::new(),
                 asked: false,
                 decisions: VecDeque::new(),
+                revision: 0,
             }),
             generation: AtomicU64::new(0),
             syncing: Mutex::new(()),
+            writing: Mutex::new(()),
+            written: AtomicU64::new(0),
             own_assistant: Mutex::new(None),
         }
     }
@@ -337,13 +347,34 @@ impl TrustKeeper {
         lock(&self.state).decisions.iter().cloned().collect()
     }
 
-    fn persist(&self, state: &State) {
-        if state.unreadable {
+    /// Marks the store for [`Self::flush`] (no IO: the state's lock is held).
+    fn persist(&self, state: &mut State) {
+        if !state.unreadable {
+            state.revision += 1;
+        }
+    }
+
+    /// #PERF-19: writes the store a [`Self::persist`] marked, with the
+    /// state's lock RELEASED: the write (an fsync on a full or slow disk)
+    /// stalled every reader of the state, the main thread's Needs you count
+    /// ([`Self::snapshot`]) among them. The latest revision wins; a write
+    /// in flight makes the next one wait on `writing`, never on `state`.
+    fn flush(&self) {
+        if lock(&self.state).revision == self.written.load(Ordering::SeqCst) {
             return;
         }
-        if let Err(err) = write_store(&self.path, &state.store) {
+        let _writing = lock(&self.writing);
+        let (store, revision) = {
+            let state = lock(&self.state);
+            if state.unreadable || state.revision == self.written.load(Ordering::SeqCst) {
+                return;
+            }
+            (state.store.clone(), state.revision)
+        };
+        if let Err(err) = write_store(&self.path, &store) {
             log::warn!("install-trust: writing the pin store failed: {err}");
         }
+        self.written.store(revision, Ordering::SeqCst);
     }
 
     fn set(&self, trust: TrustState, rows: Option<Vec<TrustRow>>) {
@@ -404,11 +435,12 @@ impl TrustKeeper {
                     .filter(|a| a.kind == ApprovalKind::Root && a.approver_endpoint_id == a.subject_endpoint_id)
                     .map(|a| a.subject_endpoint_id.clone())
                     .collect();
-                self.persist(&state);
+                self.persist(&mut state);
                 let me = state.served.get(&self.endpoint_id).cloned();
                 let rows = view.rows;
                 let status = view.status;
                 drop(state);
+                self.flush();
                 self.set(status.into(), Some(rows));
                 (status, me, view.approve_existing)
             };
@@ -539,7 +571,7 @@ impl TrustKeeper {
                 if !state.unreadable && state.store.record(wrap.root_id, wrap.epoch) != Some(*record) {
                     self.own_assistant(&mut state, wrap.root_id, see, true);
                     state.store.record_key(wrap.root_id, wrap.epoch, *record);
-                    self.persist(&state);
+                    self.persist(&mut state);
                 }
             }
             KeepVerdict::Refuse(reason) => {
@@ -547,6 +579,8 @@ impl TrustKeeper {
                 self.log(&mut state, "R1", subject, format!("refused:{}", reason.as_str()));
             }
         }
+        drop(state);
+        self.flush();
         verdict
     }
 
@@ -562,7 +596,9 @@ impl TrustKeeper {
             self.own_assistant(&mut state, root_id, see, true);
         }
         state.store.record_key(root_id, epoch, record);
-        self.persist(&state);
+        self.persist(&mut state);
+        drop(state);
+        self.flush();
     }
 
     /// Decision (c): every key held before the store knew it stays, `legacy`.
@@ -579,8 +615,10 @@ impl TrustKeeper {
             }
         }
         if changed {
-            self.persist(&state);
+            self.persist(&mut state);
         }
+        drop(state);
+        self.flush();
     }
 
     /// What this install recorded about a key it holds (none = `legacy`).
@@ -600,6 +638,8 @@ impl TrustKeeper {
             SealVerdict::Refuse(reason) => format!("refused:{}", reason.as_str()),
         };
         self.log(&mut state, "R3", format!("{root_id}#{epoch}"), text);
+        drop(state);
+        self.flush();
         verdict
     }
 
@@ -617,6 +657,8 @@ impl TrustKeeper {
         let mut state = lock(&self.state);
         let own_assistant = see.is_some_and(|(root_id, see)| self.own_assistant(&mut state, root_id, see, false));
         if install_id == self.install_id {
+            drop(state);
+            self.flush();
             return TargetVerdict::Wrap(KeyRecord::Verified);
         }
         let verdict = if state.trust == TrustState::Unavailable {
@@ -654,6 +696,8 @@ impl TrustKeeper {
             log::info!("install-trust: no wrap for install {install_id}: {text}");
         }
         self.log(&mut state, "R4", install_id.to_string(), text);
+        drop(state);
+        self.flush();
         verdict
     }
 

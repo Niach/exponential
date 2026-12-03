@@ -46,6 +46,52 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-web-chats-faster",
+    date: "2026-12-03",
+    title: "The web Chats list builds faster",
+    summary: "On accounts with many chats, the web app builds the Chats list without re-reading every message for every row, and the Android home-screen widget no longer re-reads every chat on each refresh.",
+    body: r#"- **Chats list (web)**: each row reads only its own chat's messages and read mark.
+- **Android widget**: only a chat that changed is read again when the widget refreshes."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_WEB_CHATS_FASTER: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-ios-chats-no-freeze",
+    date: "2026-12-03",
+    title: "The iPhone Chats list no longer freezes",
+    summary: "On accounts with many chats, the iPhone app no longer freezes for seconds while it syncs or when you come back to it.",
+    body: r#"- **Chats list**: each row reads only its own chat's messages, so the list builds in milliseconds instead of seconds on a busy account.
+- **Coming back**: returning to the app after a while no longer stalls it while the changes since then arrive."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_IOS_CHATS_NO_FREEZE: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-needs-you-no-freeze",
+    date: "2026-12-03",
+    title: "No more freezes from the sidebar's Needs you count",
+    summary: "The desktop app no longer stalls while it saves which devices may read your chats, on a full or busy disk.",
+    body: r#"- **Needs you stays live**: the sidebar and the app icon count Needs you without waiting for this device's trust file to reach the disk.
+- **Full disks**: a disk that is full or slow no longer freezes the window for seconds."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_NEEDS_YOU_NO_FREEZE: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-team-setup",
+    date: "2026-12-03",
+    title: "Setting up a team, step by step",
+    summary: "A new team now gets the same guided setup as your first one: name and image, board, people and devices, with anything optional skippable.",
+    body: r#"- **New team**: start it from the team switcher; take your linked GitHub repositories and shared servers over from the team you came from.
+- **People**: invite by email, by link, or pick people from your other teams.
+- **Devices**: choose which of your servers to share, with the sandbox shown before you share.
+- **Joining**: an invite shows the team, who invited you and its members, then walks you through your devices; the same steps on web, desktop, iOS and Android."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_TEAM_SETUP: ChangelogEntry = ChangelogEntry {
     id: "2026-12-03-desktop-cli-0-14-194",
     date: "2026-12-03",
     title: "Desktop and CLI 0.14.194: steadier sessions",

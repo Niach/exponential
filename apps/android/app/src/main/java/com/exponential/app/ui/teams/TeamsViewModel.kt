@@ -149,10 +149,11 @@ data class TeamsState(
 class TeamsViewModel @Inject constructor(
     private val auth: AuthRepository,
     multiAccountTeams: MultiAccountTeamRepository,
-    holder: DatabaseHolder,
+    private val holder: DatabaseHolder,
     private val store: SidebarFoldersStore,
     private val appsApi: AppsApi,
     private val boardsApi: BoardsApi,
+    private val shell: com.exponential.app.data.ShellState,
 ) : ViewModel() {
     private val dbFlow = accountDatabaseFlow(auth, holder)
 
@@ -331,6 +332,22 @@ class TeamsViewModel @Inject constructor(
     }
 
     fun openTeam(teamId: String) = store.openTeam(teamId)
+
+    /** #EXP-2277: New team's copy-from source = the team last opened (the
+     *  last board's team), else the first of the viewer's teams. */
+    fun lastOpenedTeam(then: (String?) -> Unit) {
+        viewModelScope.launch {
+            val accountId = auth.activeAccountId.value
+            val board = accountId?.let(shell::lastBoard)
+            val fromBoard = if (accountId != null && board != null) {
+                runCatching { holder.database(forAccountId = accountId).boardDao().getActiveById(board)?.teamId }.getOrNull()
+            } else {
+                null
+            }
+            val mine = state.value.rows.map { it.team.id }.distinct()
+            then(fromBoard?.takeIf { it in mine } ?: mine.firstOrNull())
+        }
+    }
 
     fun toggle(row: TeamTreeRow) {
         if (row.row.kind == SidebarTree.ROW_TEAM) store.toggleTeam(row.team.id) else store.toggle(row.team.id, row.row.id)
