@@ -3560,6 +3560,7 @@ dependencies = [
  "blake3",
  "eengine",
  "eengine-core",
+ "eengine-express",
  "eui-core",
  "ring",
  "serde_json",
