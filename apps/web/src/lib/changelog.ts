@@ -34,6 +34,15 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Own theme**: an app's or catalog's theme builds on a built-in one and changes its colours, corners and spacing everywhere the app runs.`,
   },
   {
+    id: `2026-12-03-apps-format-7-native`,
+    date: `2026-12-03`,
+    title: `Desktop and phones run apps on App Express`,
+    summary: `Desktop, iOS and Android read every app as its format 7 App Express package: its actions run in the engine on the device, one checked transaction each.`,
+    body: `- **Same engine everywhere**: a button in an app runs its action in the App Express engine on your device; a failed check changes nothing and its message shows as a toast.
+- **Format 7 only**: the app screens read each app's format 7 version; editors preview the draft, everyone else runs the published version.
+- **Offline**: records an action writes still queue while you are offline and land in one batch.`,
+  },
+  {
     id: `2026-12-03-answer-attachments`,
     date: `2026-12-03`,
     title: `Attach pictures and files when you answer`,

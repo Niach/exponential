@@ -197,6 +197,10 @@ pub(crate) struct HostScope {
     /// package's migrations (copies, nothing written). `None` = as stored.
     /// `(from, {"migrations": [...]})`.
     pub(crate) migrate_from: Option<(String, Value)>,
+    /// #VAPP-324: the package is a format 7 app's marked view: its kinds are
+    /// format 7 names, so the app's rows read under `kindName7(kind)` (stored
+    /// lowercase until the cutover).
+    pub(crate) express: bool,
 }
 
 /// VAPP-198 (apps.json `runAs`): who the preview runs as: `me` is them,
@@ -853,6 +857,12 @@ fn refresh_records(feeds: &Rc<RefCell<Feeds>>, cx: &App) {
         let entries = crate::app_outbox::active_entries(cx);
         if !entries.is_empty() {
             records = overlay_records(records, &entries, me.as_deref());
+        }
+    }
+    // #VAPP-324: a format 7 view reads its app's rows under their format 7 kind.
+    if let Some(app) = feeds.borrow().records.scope.as_ref().filter(|s| s.express).map(|s| s.app_id.clone()) {
+        for r in records.iter_mut().filter(|r| r.app_id == app) {
+            r.kind = eengine_express::host::kind_name7(&r.kind);
         }
     }
     // VAPP-198: Run as: their `me`, and only the rows they may read.
@@ -1837,7 +1847,7 @@ mod tests {
     /// as, at access `read` or with no app nothing does.
     #[test]
     fn app_uploads_follow_the_scope() {
-        let scope = HostScope { app_id: "a1".into(), team_id: Some("t1".into()), grants: true, run_as: None, read_only: false, records: None, migrate_from: None };
+        let scope = HostScope { app_id: "a1".into(), team_id: Some("t1".into()), grants: true, run_as: None, read_only: false, records: None, migrate_from: None, express: false };
         assert_eq!(app_uploads(Some(&scope)).map(|u| u.app_id.clone()).as_deref(), Some("a1"));
         assert!(app_uploads(None).is_none());
         assert!(app_uploads(Some(&HostScope { read_only: true, ..scope.clone() })).is_none());
@@ -1973,7 +1983,7 @@ mod tests {
 
     fn records_feed() -> RecordsFeed {
         RecordsFeed {
-            scope: Some(HostScope { app_id: "a1".into(), team_id: Some("t1".into()), grants: true, run_as: None, read_only: false, records: None, migrate_from: None }),
+            scope: Some(HostScope { app_id: "a1".into(), team_id: Some("t1".into()), grants: true, run_as: None, read_only: false, records: None, migrate_from: None, express: false }),
             me: Some("u1".into()),
             records: vec![record("r1", "a1", 3, "u1"), record("r2", "a2", 4, "u2"), record("r3", "a3", 5, "u2")],
             apps: vec![
@@ -2167,7 +2177,7 @@ mod tests {
             ]), cx);
         });
         let ide = cx.update(|cx| {
-            let scope = HostScope { app_id: "a1".into(), team_id: Some("t1".into()), grants: true, run_as: None, read_only: false, records: None, migrate_from: None };
+            let scope = HostScope { app_id: "a1".into(), team_id: Some("t1".into()), grants: true, run_as: None, read_only: false, records: None, migrate_from: None, express: false };
             IdeHost::with_packages(Mode::Dark, &[], None, Some(scope), cx)
         });
         let feeds = ide.feeds.clone();

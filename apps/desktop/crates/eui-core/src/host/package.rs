@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 use super::policy::matches_pattern;
 use super::query::parse_records_json;
 use super::record_store::RECORDS_SCHEME;
-use super::records::{is_record_kind, validate_record_schema};
+use super::records::{express_actions, is_express_kind, is_record_kind, validate_record_schema};
 use super::sources::parse_source;
 use super::exposes::{validate_package_exposes, validate_upstreams};
 use super::tools::validate_tools;
@@ -281,7 +281,8 @@ pub fn validate_package_in<S: AsRef<str>>(pkg: &Value, host_catalog_ids: &[S], h
                 for kind in names {
                     let def = &kinds[kind];
                     let at = format!("/records/{kind}");
-                    if !is_record_kind(kind) {
+                    // #VAPP-324: a marked view's kinds are format 7 names.
+                    if !is_record_kind(kind) && !(express_actions(p).is_some() && is_express_kind(kind)) {
                         issues.push(issue(&at, "a kind is lowercase letters, digits and underscores"));
                     }
                     match def.as_object() {

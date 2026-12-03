@@ -199,6 +199,29 @@ fun main(args: Array<String>) {
     }
     for (c in list(log["entryCases"]).map(::obj)) check(expressEntryHash(Json.write(c["entry"])) == obj(c["entry"])["hash"]) { "${c["id"]}: entry hash" }
 
+    // #VAPP-324 express-host: a synced format 7 app's boundary (view, state, changes, stored kinds)
+    val host = fixture(dir, "express-host.json")
+    for (c in list(host["viewCases"]).map(::obj)) {
+        val got = parse(expressHostView(Json.write(c["envelope"])))
+        check(got == c["expect"]) { "${c["id"]}: view ${Json.write(got)}" }
+    }
+    for (c in list(host["stateCases"]).map(::obj)) {
+        val got = parse(expressHostState(Json.write(mapOf("body" to host["body"], "rows" to c["rows"]))))
+        check(got == c["expect"]) { "${c["id"]}: state ${Json.write(got)}" }
+    }
+    for (c in list(host["changeCases"]).map(::obj)) {
+        val got = parse(expressHostChanges(Json.write(mapOf("app" to host["app"], "body" to host["body"], "rows" to c["rows"], "post" to c["post"]))))
+        check(got == c["expect"]) { "${c["id"]}: changes ${Json.write(got)}" }
+    }
+    for (c in list(host["argsCases"]).map(::obj)) {
+        val got = parse(expressHostArgs(Json.write(mapOf("body" to host["body"], "action" to c["action"], "args" to c["args"]))))
+        check(got == c["expect"]) { "${c["id"]}: args ${Json.write(got)}" }
+    }
+    for (c in list(host["storedKindCases"]).map(::obj)) {
+        check(expressHostStoredKind(c["kind"] as String, list(c["stored"]).map { it as String }) == c["expect"]) { "storedKind ${c["kind"]}" }
+    }
+    check(runCatching { expressHostState("{\"rows\": 1}") }.exceptionOrNull() is EngineException.Invalid) { "malformed host state" }
+
     // A malformed request is an EngineError, never a crash.
     check(runCatching { expressCheck("{}") }.exceptionOrNull() is EngineException.Invalid) { "malformed check" }
 

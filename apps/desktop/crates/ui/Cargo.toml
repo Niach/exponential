@@ -27,6 +27,8 @@ domain = { path = "../domain" }
 eengine = { path = "../eengine" }
 # #VAPP-318: local format 7 apps (the core's State and Invocation).
 eengine-core = { path = "../eengine-core" }
+# #VAPP-324: the format 7 host boundary + the engine as JSON (synced apps).
+eengine-express = { path = "../eengine-express" }
 erechner-sample = { path = "../erechner-sample", optional = true }
 # Ed25519 for the format 7 envelope check (the curve is the host's).
 ring = "0.17"

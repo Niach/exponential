@@ -280,6 +280,42 @@ final class ActionsTests: XCTestCase {
         XCTAssertEqual(s.toasts, ["Logged 2:00"])
     }
 
+    // #VAPP-324: `runAction` answers a press `actions_<name>` (a format 7
+    // app's engine) before the package's action; nil falls back to it.
+    @MainActor
+    func testRunActionAnswersAPressBeforeThePackage() async throws {
+        let f = try Fixtures.json("actions.json")
+        let pkg = f["package"] ?? .null
+        var ran: [String] = []
+        var batches = 0
+        var answer: FunctionOutcome? = FunctionOutcome(decision: .allow, error: "engine said no")
+        let host = ExponentialHost(HostOptions(
+            functions: [
+                Actions.batchFunction: { _, _ in batches += 1; return ["ids": [String]()] },
+                // The package's `log` toasts after its write (the fallback below).
+                "harness_toast": { _, _ in nil },
+            ],
+            packages: [pkg.json],
+            runAction: { call, action in
+                ran.append("\(action):\(call.args["hours"]?.number ?? -1)")
+                return answer
+            }
+        ))
+        host.receive(JSONValue.object([
+            "version": .string("1.0"),
+            "applyTemplate": .object(["surfaceId": .string("s"), "packageId": pkg["id"] ?? .null, "templateId": .string("month")]),
+        ]), trusted: true)
+        let press = SurfaceFunctionCall(surfaceId: "s", componentId: "log", name: "actions_log", args: ["date": .string("2026-11-03"), "hours": .number(2)])
+        let out = await host.callFunction(press)
+        XCTAssertEqual(out.error, "engine said no")
+        XCTAssertEqual(ran, ["log:2.0"])
+        XCTAssertEqual(batches, 0, "the package's action never ran")
+        answer = nil
+        let fallback = await host.callFunction(press)
+        XCTAssertNil(fallback.error)
+        XCTAssertEqual(batches, 1, "nil = the package's action")
+    }
+
     func testAFalseRequireLandsNothingAndIsTheFailuresMessage() async throws {
         let s = Surface(try Fixtures.json("actions.json"))
         let before = s.rows

@@ -21,6 +21,12 @@ struct AppListEntry: Identifiable, Equatable, Sendable {
     let package: String?
     /// eApps V1: the head's package while it is ahead of the published one.
     let draftPackage: String?
+    /// #VAPP-324: the PUBLISHED format 7 envelope (nil = never published),
+    /// the head's while ahead, the published one's content address. Hosts
+    /// read ONLY these (`package` / `draftPackage` are the frozen format 6).
+    let express: String?
+    let expressDraft: String?
+    let expressHash: String?
     /// VAPP-120: the typed actions granted (the synced row, as stored).
     let grantedTools: [String]
     /// #EXP-1730: the app's agent (`apps.agent_id`); #FEED-239: the sidebar
@@ -40,6 +46,9 @@ struct AppListEntry: Identifiable, Equatable, Sendable {
         teamId = row.teamId
         package = row.package
         draftPackage = row.draftPackage
+        express = row.express
+        expressDraft = row.expressDraft
+        expressHash = row.expressHash
         grantedTools = row.grantedTools
         agentId = row.agentId
     }
@@ -52,11 +61,18 @@ struct AppListEntry: Identifiable, Equatable, Sendable {
     /// eApps V1: the HEAD's package (the draft, else the published one).
     var headPackage: String? { draftPackage ?? package }
 
+    /// #VAPP-324: the HEAD's format 7 envelope (the draft, else the published one).
+    var headExpress: String? { expressDraft ?? express }
+
+    /// #VAPP-324: the RUNNING app's screens package (the published
+    /// envelope's view, else the head's); nil = none or refused.
+    var runningView: String? { AppExpressRuntime.view(envelope: express ?? expressDraft) }
+
     /// VAPP-120: the typed actions the RUNNING package's `functions` declare
     /// (eApps V1: the published one, else the head's; `AppActions.declaredActions`,
-    /// the fixture's order).
+    /// the fixture's order). #VAPP-324: a format 7 view declares none.
     var declaredActions: [String] {
-        guard let text = package ?? draftPackage,
+        guard let text = runningView,
               let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
               let functions = object["functions"] as? [Any]
         else { return [] }

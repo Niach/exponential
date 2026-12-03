@@ -88,6 +88,31 @@ pub struct HostNavigate {
 /// navigated.
 pub type NavigateHook = Rc<dyn Fn(&HostNavigate, &mut App) -> bool>;
 
+/// #VAPP-324: a press of a MARKED view's engine action (`actions_<name>` or
+/// `Event(name)`, name in the view's `express.actions`): what the host's
+/// engine is asked to plan.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExpressActionRequest {
+    pub surface_id: String,
+    pub package_id: String,
+    pub action: String,
+    /// The press's resolved args (format 6 JSON).
+    pub args: Value,
+}
+
+/// #VAPP-324: what a committed engine run lands, in order: `writes` as ONE
+/// `records_batch` (the format 6 batch writes), then each `(path, value)`
+/// written into the surface's data, then `after` (toasts, navigation).
+pub struct ExpressActionPlan {
+    pub writes: Vec<Value>,
+    pub sets: Vec<(String, Value)>,
+    pub after: Option<Box<dyn FnOnce(&mut App)>>,
+}
+
+/// #VAPP-324: the host's engine for a marked view: `Ok(plan)` = committed,
+/// `Err(message)` = refused or rolled back (the failed-action toast).
+pub type ExpressActionHook = Rc<dyn Fn(&ExpressActionRequest, &mut App) -> Task<Result<ExpressActionPlan, String>>>;
+
 /// VAPP-194: why a package action landed nothing (`onActionFailed`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActionFailure {
@@ -236,6 +261,9 @@ pub struct HostOptions {
     /// `navigate_target`). `None` = the host draws no screens, so a
     /// navigate is refused.
     pub navigate: Option<NavigateHook>,
+    /// #VAPP-324: runs a marked view's engine actions ([`ExpressActionHook`]).
+    /// `None` = such a press fails (`no engine`).
+    pub express_action: Option<ExpressActionHook>,
     /// #VAPP-252: every surface's modal layers hang from the window
     /// ([`SurfaceViewOptions::lift_layers`]). Default off.
     pub lift_layers: bool,
@@ -282,6 +310,7 @@ impl Default for HostOptions {
             on_action_failed: None,
             read_only: false,
             navigate: None,
+            express_action: None,
             lift_layers: false,
         }
     }
@@ -386,6 +415,7 @@ pub struct ExponentialHost {
     zone: Option<ZoneFn>,
     on_action_failed: Option<ActionFailedHook>,
     navigate: Option<NavigateHook>,
+    express_action: Option<ExpressActionHook>,
     issues: Vec<HostIssue>,
     status: TransportStatus,
     status_detail: Option<String>,
@@ -447,6 +477,7 @@ impl ExponentialHost {
             zone: options.zone,
             on_action_failed: options.on_action_failed,
             navigate: options.navigate,
+            express_action: options.express_action,
             issues: Vec::new(),
             calls,
             agent_waiters: HashMap::new(),
@@ -1153,6 +1184,10 @@ impl ExponentialHost {
             return Task::ready(self.navigate(&call, cx));
         }
         if let Some(action) = action_call_name(&call.name).map(str::to_string) {
+            // #VAPP-324: a marked view's actions are the engine's.
+            if let Some(actions) = self.express_actions_of(&call.surface_id) {
+                return self.run_express_action(call, action, actions, cx);
+            }
             return self.run_package_action(call, action, cx);
         }
         // Round 9 §6.5: allowed, nothing local: the surface's agent.
@@ -1208,6 +1243,68 @@ impl ExponentialHost {
     /// host exists ([`HostOptions::navigate`]).
     pub fn set_navigate(&mut self, navigate: Option<NavigateHook>) {
         self.navigate = navigate;
+    }
+
+    /// #VAPP-324: set (or clear) the engine of marked views after the host
+    /// exists ([`HostOptions::express_action`]).
+    pub fn set_express_action(&mut self, hook: Option<ExpressActionHook>) {
+        self.express_action = hook;
+    }
+
+    /// #VAPP-324: the engine actions of the surface's package when it is a
+    /// MARKED view (`express: {actions}`), else `None`.
+    pub fn express_actions_of(&self, surface_id: &str) -> Option<Vec<String>> {
+        let pkg = self.package_id_of(surface_id).and_then(|id| self.router.package(id))?;
+        eui_core::host::express_actions(pkg.as_object()?).map(|a| a.into_iter().map(str::to_string).collect())
+    }
+
+    /// #VAPP-324: a marked view's press runs the host's engine: the plan
+    /// (or the failure: the failed-action toast), then the writes as ONE
+    /// `records_batch`, the surface sets, `after`. A press naming no engine
+    /// action of the view fails like a missing package action.
+    fn run_express_action(&mut self, call: FunctionCallInfo, action: String, actions: Vec<String>, cx: &mut Context<Self>) -> Task<FunctionOutcome> {
+        let view = self.entry(&call.surface_id).map(|s| s.view.clone());
+        let package_id = self.package_id_of(&call.surface_id).unwrap_or_default().to_string();
+        let (true, Some(view), Some(hook)) = (actions.contains(&action), view, self.express_action.clone()) else {
+            let message = if actions.contains(&action) { "this host runs no engine".to_string() } else { format!("no action {action}") };
+            return Task::ready(self.action_failed(&call.surface_id, &action, message, cx));
+        };
+        let request = ExpressActionRequest { surface_id: call.surface_id.clone(), package_id, action: action.clone(), args: call.args.clone() };
+        let planned = hook(&request, cx);
+        cx.spawn(async move |this, cx| {
+            let fail = |message: String, cx: &mut gpui::AsyncApp| {
+                this.update(cx, |host, cx| host.action_failed(&call.surface_id, &action, message.clone(), cx))
+                    .unwrap_or(FunctionOutcome { decision: FunctionDecision::Allow, result: None, error: Some(message) })
+            };
+            let plan = match planned.await {
+                Ok(plan) => plan,
+                Err(message) => return fail(message, cx),
+            };
+            let mut committed = serde_json::json!({"ids": []});
+            if !plan.writes.is_empty() {
+                let batch = FunctionCallInfo { surface_id: call.surface_id.clone(), component_id: call.component_id.clone(), name: RECORDS_BATCH_FUNCTION.into(), args: serde_json::json!({"writes": plan.writes}) };
+                let task = this.update(cx, |host, cx| host.functions.get(RECORDS_BATCH_FUNCTION).cloned().map(|f| f(batch.args.clone(), &batch, cx)));
+                let Ok(Some(task)) = task else { return fail("this host keeps no records".into(), cx) };
+                match task.await {
+                    Ok(result) => committed = result,
+                    Err(e) => return fail(e, cx),
+                }
+            }
+            let sets = plan.sets;
+            let after = plan.after;
+            let _ = this.update(cx, |host, cx| {
+                for (path, value) in sets {
+                    if let Err(error) = view.update(cx, |v, cx| v.assign_data(&path, Some(value), cx)) {
+                        let at = if path.is_empty() { "/".to_string() } else { path.clone() };
+                        host.send(error_message(VALIDATION_FAILED, &call.surface_id, &error, Some(&at)));
+                    }
+                }
+                if let Some(after) = after {
+                    after(cx);
+                }
+            });
+            FunctionOutcome { decision: FunctionDecision::Allow, result: Some(committed), error: None }
+        })
     }
 
     /// VAPP-218: `app_navigate {screen, params?}` → the host's shell, when
@@ -1478,6 +1575,20 @@ impl HostPlugin for HostAdapter {
     }
 
     fn on_action(&self, event: &ActionEvent, cx: &mut App) {
+        // #VAPP-324: `Event(name)` on a marked view, name one of its engine
+        // actions = the press `actions_<name>` with the event's context.
+        if let Some(host) = self.host.upgrade() {
+            if host.read(cx).express_actions_of(&event.surface_id).is_some_and(|a| a.contains(&event.name)) {
+                let call = FunctionCallInfo {
+                    surface_id: event.surface_id.clone(),
+                    component_id: event.component_id.clone(),
+                    name: format!("{}{}", eui_core::host::ACTION_CALL_PREFIX, event.name),
+                    args: if event.context.is_object() { event.context.clone() } else { Value::Object(Default::default()) },
+                };
+                cx.defer(move |cx| host.update(cx, |h, cx| h.call_function(call, cx)).detach());
+                return;
+            }
+        }
         if let Some(host) = self.host.upgrade() {
             // §1.3: a `sendDataModel` message reads the view, which is being
             // updated while a press arrives: it leaves right after.
