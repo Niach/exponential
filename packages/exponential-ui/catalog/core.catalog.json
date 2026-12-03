@@ -564,7 +564,7 @@
           "type": "enum",
           "enum": "menuItemKind",
           "default": "item",
-          "description": "What the entry is (switch = a checkbox)."
+          "description": "What the entry is."
         },
         "icon": {
           "type": "icon",

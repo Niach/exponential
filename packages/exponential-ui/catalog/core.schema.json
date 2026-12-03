@@ -26527,7 +26527,7 @@
             "submenu",
             "switch"
           ],
-          "description": "What the entry is (switch = a checkbox).",
+          "description": "What the entry is.",
           "default": "item"
         },
         "icon": {
