@@ -13,22 +13,32 @@ import s0f8 from "./exponential-apps/references/package.md?raw"
 import s0f9 from "./exponential-apps/references/records.md?raw"
 import s0f10 from "./exponential-apps/references/tests.md?raw"
 import s0f11 from "./exponential-apps/references/tools-and-exposes.md?raw"
-import s1 from "./exponential-genui/SKILL.md?raw"
-import s1f0 from "./exponential-genui/references/functions.md?raw"
-import s1f1 from "./exponential-genui/references/style.md?raw"
-import s1f2 from "./exponential-genui/references/themes.md?raw"
-import s2 from "./exponential-motion/SKILL.md?raw"
-import s2f0 from "./exponential-motion/examples/equalizer.json?raw"
-import s2f1 from "./exponential-motion/examples/error-x.json?raw"
-import s2f2 from "./exponential-motion/examples/heartbeat.json?raw"
-import s2f3 from "./exponential-motion/examples/progress-ring.json?raw"
-import s2f4 from "./exponential-motion/examples/pulse-dot.json?raw"
-import s2f5 from "./exponential-motion/examples/sun.json?raw"
-import s2f6 from "./exponential-motion/examples/typing-dots.json?raw"
-import s2f7 from "./exponential-motion/examples/wifi.json?raw"
-import s2f8 from "./exponential-motion/references/lottie.md?raw"
-import s2f9 from "./exponential-motion/references/spec.md?raw"
-import s3 from "./exponential-workflow/SKILL.md?raw"
+import s1 from "./exponential-express/SKILL.md?raw"
+import s1f0 from "./exponential-express/examples/rechnungen.md?raw"
+import s1f1 from "./exponential-express/examples/shopify-rechnungen.md?raw"
+import s1f2 from "./exponential-express/references/actions.md?raw"
+import s1f3 from "./exponential-express/references/gates.md?raw"
+import s1f4 from "./exponential-express/references/language.md?raw"
+import s1f5 from "./exponential-express/references/package.md?raw"
+import s1f6 from "./exponential-express/references/ports.md?raw"
+import s1f7 from "./exponential-express/references/security.md?raw"
+import s1f8 from "./exponential-express/references/values-and-cel.md?raw"
+import s2 from "./exponential-genui/SKILL.md?raw"
+import s2f0 from "./exponential-genui/references/functions.md?raw"
+import s2f1 from "./exponential-genui/references/style.md?raw"
+import s2f2 from "./exponential-genui/references/themes.md?raw"
+import s3 from "./exponential-motion/SKILL.md?raw"
+import s3f0 from "./exponential-motion/examples/equalizer.json?raw"
+import s3f1 from "./exponential-motion/examples/error-x.json?raw"
+import s3f2 from "./exponential-motion/examples/heartbeat.json?raw"
+import s3f3 from "./exponential-motion/examples/progress-ring.json?raw"
+import s3f4 from "./exponential-motion/examples/pulse-dot.json?raw"
+import s3f5 from "./exponential-motion/examples/sun.json?raw"
+import s3f6 from "./exponential-motion/examples/typing-dots.json?raw"
+import s3f7 from "./exponential-motion/examples/wifi.json?raw"
+import s3f8 from "./exponential-motion/references/lottie.md?raw"
+import s3f9 from "./exponential-motion/references/spec.md?raw"
+import s4 from "./exponential-workflow/SKILL.md?raw"
 
 export interface BuiltinSkillFile {
   path: string
@@ -66,36 +76,52 @@ export const BUILTIN_SKILL_SOURCES: BuiltinSkillSource[] = [
     ],
   },
   {
-    name: "exponential-genui",
-    description: "Write genUI (A2UI 1.0) surfaces: the component model, bindings and calls, actions, layout and responsive rules, the client functions, style keys, tokens and the built-in themes. Use when composing an exponential_show card, an app template or any genUI surface; exponential_apps {op: \"catalog\"} lists the components and their props.",
+    name: "exponential-express",
+    description: "Build, test, sign and install an App Express app (format 7): one .express source with records, fn, invariants, ports, actions with steps, tests and genUI screens; the CEL subset with exact decimals; ports as the only permissions (op classes read, reserve, effect; grants; the outbox); the signed, content-addressed package envelope and uses-app; determinism, labels and the transition log; with erechner's invoicing app as the worked example. Use when writing or changing an app (format 7: a .express file or the envelope sent through exponential_apps_write upsert), or registering native ports for one.",
     skillMd: s1,
     files: [
-      { path: "references/functions.md", content: s1f0 },
-      { path: "references/style.md", content: s1f1 },
-      { path: "references/themes.md", content: s1f2 },
+      { path: "examples/rechnungen.md", content: s1f0 },
+      { path: "examples/shopify-rechnungen.md", content: s1f1 },
+      { path: "references/actions.md", content: s1f2 },
+      { path: "references/gates.md", content: s1f3 },
+      { path: "references/language.md", content: s1f4 },
+      { path: "references/package.md", content: s1f5 },
+      { path: "references/ports.md", content: s1f6 },
+      { path: "references/security.md", content: s1f7 },
+      { path: "references/values-and-cel.md", content: s1f8 },
+    ],
+  },
+  {
+    name: "exponential-genui",
+    description: "Write genUI (A2UI 1.0) surfaces: the component model, bindings and calls, actions, layout and responsive rules, the client functions, style keys, tokens and the built-in themes. Use when composing an exponential_show card, an app template or any genUI surface; exponential_apps {op: \"catalog\"} lists the components and their props.",
+    skillMd: s2,
+    files: [
+      { path: "references/functions.md", content: s2f0 },
+      { path: "references/style.md", content: s2f1 },
+      { path: "references/themes.md", content: s2f2 },
     ],
   },
   {
     name: "exponential-motion",
     description: "Animate with Motion: the readable Motion dialect that compiles 1:1 to Lottie, Lottie and dotLottie (.lottie) sources, playback, dotLottie state machines with inputs and events, the exponential motion import/compile/decompile/check/render CLI, and eight worked examples. Use when adding a Motion component to a surface or an app, or converting a Lottie file.",
-    skillMd: s2,
+    skillMd: s3,
     files: [
-      { path: "examples/equalizer.json", content: s2f0 },
-      { path: "examples/error-x.json", content: s2f1 },
-      { path: "examples/heartbeat.json", content: s2f2 },
-      { path: "examples/progress-ring.json", content: s2f3 },
-      { path: "examples/pulse-dot.json", content: s2f4 },
-      { path: "examples/sun.json", content: s2f5 },
-      { path: "examples/typing-dots.json", content: s2f6 },
-      { path: "examples/wifi.json", content: s2f7 },
-      { path: "references/lottie.md", content: s2f8 },
-      { path: "references/spec.md", content: s2f9 },
+      { path: "examples/equalizer.json", content: s3f0 },
+      { path: "examples/error-x.json", content: s3f1 },
+      { path: "examples/heartbeat.json", content: s3f2 },
+      { path: "examples/progress-ring.json", content: s3f3 },
+      { path: "examples/pulse-dot.json", content: s3f4 },
+      { path: "examples/sun.json", content: s3f5 },
+      { path: "examples/typing-dots.json", content: s3f6 },
+      { path: "examples/wifi.json", content: s3f7 },
+      { path: "references/lottie.md", content: s3f8 },
+      { path: "references/spec.md", content: s3f9 },
     ],
   },
   {
     name: "exponential-workflow",
     description: "Work in Exponential the way its sessions do: the noun tools and their _write twins, a coding session from issue to pull request, the session tree and wake-ups (never poll), ending and reporting, showing results and asking through one card, and the same UI on every platform. Use when acting on Exponential issues, sessions or pull requests over MCP.",
-    skillMd: s3,
+    skillMd: s4,
     files: [
     ],
   },

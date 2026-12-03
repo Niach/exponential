@@ -87,6 +87,8 @@ data class AskAnswer(
     val answer: String,
     val answers: List<String>? = null,
     val surfaceData: JsonObject? = null,
+    /** #EXP-2324: the answer's uploaded pictures and files, strip order. */
+    val attachmentIds: List<String>? = null,
 )
 
 /** EXP-1280: a plan card's decision (ask-dock.json `planOptions`) + the
@@ -97,11 +99,13 @@ data class PlanAnswer(
     val feedback: String?,
     val answers: Map<String, List<String>>? = null,
     val surfaceData: JsonObject? = null,
+    /** #EXP-2324: the answer's uploaded pictures and files, strip order. */
+    val attachmentIds: List<String>? = null,
 )
 
 /** One choice question in the card's form (a plan question, or the
  *  question card's own options under the id [QUESTION_CARD_ID]). */
-private data class ChoiceBlock(
+internal data class ChoiceBlock(
     val id: String,
     val prompt: String?,
     val multi: Boolean,
@@ -473,6 +477,11 @@ internal fun ColumnScope.PlanAskCard(
                 // Nothing recorded to highlight: the bare resolution line.
                 Box(Modifier.padding(top = 4.dp)) { AnsweredRow(question!!.answer) }
             }
+            // #EXP-2324: the answer's pictures and files, read-only.
+            com.exponential.app.ui.components.AnswerAttachmentsView(
+                plan?.answerAttachments ?: question?.answerAttachments.orEmpty(),
+                Modifier.padding(top = 4.dp),
+            )
         } else if (plan != null) {
             // FEED-140 (chats.json TRANSCRIPT): a WAITING plan is always
             // visible inline WITH its actions, besides the dock: THE decision
@@ -666,11 +675,15 @@ internal fun PlanSheetFooter(
 /** "Yes" as the small primary button, joined to its chevron that opens the
  *  menu holding [fresh] (web `rounded-r-none` + the `-ml-px` chevron). */
 @Composable
-private fun ApproveSplitButton(
+internal fun ApproveSplitButton(
     approve: AskDock.PlanOption,
     fresh: AskDock.PlanOption?,
     enabled: Boolean,
     onDecide: (AskDock.PlanOption) -> Unit,
+    /** #EXP-2293: the decision card's words (`Approve`, `Approve with a fresh context`). */
+    approveLabel: String = approve.label,
+    freshLabel: String? = fresh?.label,
+    testTag: String = PlanCard.TestIds.DECISION,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val radius = PlanCard.Look.ROW_RADIUS.dp
@@ -681,7 +694,7 @@ private fun ApproveSplitButton(
             .clip(shape)
             .background(MaterialTheme.colorScheme.primary, shape)
             .heightIn(min = PlanCard.Look.ROW_MIN_HEIGHT.dp)
-            .testTag(PlanCard.TestIds.DECISION),
+            .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -692,7 +705,7 @@ private fun ApproveSplitButton(
                 .testTag("plan-card-decide"),
             contentAlignment = Alignment.Center,
         ) {
-            Text(approve.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimary)
+            Text(approveLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimary)
         }
         if (fresh != null) {
             Box(
@@ -706,7 +719,7 @@ private fun ApproveSplitButton(
                         .then(if (enabled) Modifier.clickable(role = Role.Button) { menuOpen = !menuOpen } else Modifier)
                         .heightIn(min = PlanCard.Look.ROW_MIN_HEIGHT.dp)
                         .padding(horizontal = 6.dp)
-                        .semantics { contentDescription = fresh.label },
+                        .semantics { contentDescription = freshLabel ?: fresh.label },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -720,7 +733,7 @@ private fun ApproveSplitButton(
                 // the footer's row; in the Conversation it is the popup.
                 GlassHostMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     GlassMenuItem(
-                        text = { Text(fresh.label) },
+                        text = { Text(freshLabel ?: fresh.label) },
                         onClick = {
                             menuOpen = false
                             onDecide(fresh)
@@ -832,7 +845,7 @@ private fun ChoiceBlockView(
  *  in the SDK field chrome at [minHeight]; the `Other…` field is single
  *  line at `rowMinHeight`, the feedback multi-line at `fieldMinHeight`. */
 @Composable
-private fun CardTextField(
+internal fun CardTextField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
@@ -874,6 +887,63 @@ private fun CardTextField(
                     Text(placeholder, style = textStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 inner()
+            }
+        },
+    )
+}
+
+/**
+ * #EXP-2324 (decision-card.json ATTACH): [CardTextField] over a caret-aware
+ * value, so an `[Image #N]` marker lands at the caret; [trailing] sits
+ * inside the field's row at its end (the ghost paperclip).
+ */
+@Composable
+internal fun CardTextField(
+    value: androidx.compose.ui.text.input.TextFieldValue,
+    onValueChange: (androidx.compose.ui.text.input.TextFieldValue) -> Unit,
+    placeholder: String,
+    enabled: Boolean,
+    singleLine: Boolean,
+    minHeight: Dp,
+    textStyle: TextStyle,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val color = MaterialTheme.colorScheme.onSurface
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        enabled = enabled,
+        singleLine = singleLine,
+        maxLines = if (singleLine) 1 else 6,
+        textStyle = textStyle.copy(color = color),
+        cursorBrush = SolidColor(color),
+        interactionSource = interaction,
+        modifier = modifier
+            .fillMaxWidth()
+            .fieldChrome(
+                AppPrimitiveTokens,
+                focused = focused,
+                radius = PlanCard.Look.ROW_RADIUS.dp,
+                fill = GlassTokens.CardFill,
+                stroke = GlassTokens.StrokeCard,
+                focusedStroke = GlassTokens.StrokeActive,
+                strokeWidth = GlassTokens.Hairline,
+            ),
+        decorationBox = { inner ->
+            Row(
+                Modifier.heightIn(min = minHeight).padding(start = 12.dp, end = if (trailing != null) 4.dp else 12.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
+            ) {
+                Box(Modifier.weight(1f), contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart) {
+                    if (value.text.isEmpty()) {
+                        Text(placeholder, style = textStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    inner()
+                }
+                trailing?.invoke()
             }
         },
     )
@@ -932,7 +1002,7 @@ internal fun CardButton(
  *  recipe on the app's theme tokens) at the plan-card.json `tiles` numbers
  *  (phones: `tiles.phoneColumns`). */
 @Composable
-private fun PlanCardTiles(
+internal fun PlanCardTiles(
     block: ChoiceBlock,
     picked: Set<String>,
     answered: Boolean,

@@ -1,0 +1,285 @@
+---
+title: "Tutorial: an invoicing app"
+description: "Build Rechnungen, erechner's invoicing app, in App Express, from records and invariants to number ranges, e-invoice ports, mail, backups, a screen and a store extension, then compile, test, sign and install it."
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components"
+
+This tutorial walks through **Rechnungen**, the invoicing app of the erechner sample: German e-invoices (XRechnung, ZUGFeRD) with gap-free numbers, validation, a GoBD archive, a DATEV export, mail in and out, backups to a NAS, and a Shopify extension that bills paid orders. The complete sources are `samples/apps/erechner/rechnungen.express` and `shopify-rechnungen.express`; the test host is the crate `apps/desktop/crates/erechner-sample`.
+
+![Rechnungen running in the desktop app: issued, sent and draft invoices, and an incoming e-invoice fetched over IMAP](/eapps/express/rechnungen-running.webp)
+
+## 1. The manifest
+
+```text
+app "rechnungen" { name: "Rechnungen", version: "1.0.0", requires: [seq, invoice, pdf, archive, mail, storage, files] }
+```
+
+`requires` lists the port kinds a host must offer. `invoice`, `pdf`, `archive`, `mail` and `storage` are erechner's own kinds: its host registers them through the [port SDK](/docs/sdk/apps/express/host-ports/), so the package installs only where they exist.
+
+## 2. Records
+
+```text
+record Contact { name: Text, vatId: Text?, email: Text? @unique?, leitwegId: Text?, isPublic: Bool = false,
+                 datevAccount: Int?, country: Text = "DE" }
+record Line { text: Text, qty: Dec, unit: Text = "C62", price: Money, vat: Dec }
+record Invoice {
+  number: Text? @unique?, issued: Date?, due: Date, buyer: Ref<Contact>, lines: List<Line> @max(500),
+  format: enum(xrechnung_cii, xrechnung_ubl, zugferd_en16931, ebinterface_61, peppol_bis3),
+  status: enum(draft, issued, sent, paid) = draft, archived: File?, currency: Text = "EUR",
+  total: Money?   // gross, frozen at issue
+}
+record BackupState @singleton { cursor: Text?, lastRun: DateTime? }
+```
+
+`Line` is never stored on its own: `List<Line> @max(500)` embeds up to 500 lines in an invoice. Every list needs a bound, which is what lets the engine prove an action finishes. `number` is unique among invoices that have one (`@unique?`). `Money` and `Dec` are exact decimals.
+
+## 3. Functions
+
+```text
+fn lineNet(l: Line): Money = round(l.qty * l.price, 2)
+fn net(i: Invoice): Money = sum(i.lines.map(l, lineNet(l)))
+fn vatOf(i: Invoice, rate: Dec): Money = round(sum(i.lines.filter(l, l.vat == rate).map(l, lineNet(l))) * rate / 100, 2)
+fn vat(i: Invoice): Money = sum(distinct(i.lines.map(l, l.vat)).map(r, vatOf(i, r)))
+fn gross(i: Invoice): Money = net(i) + vat(i)
+```
+
+Pure, typed and without doubles: `2 × 100.00` at 19 % is exactly `238.00` on every device.
+
+## 4. Invariants
+
+```text
+invariant Invoice.flow: transition(draft -> issued, issued -> sent, sent -> paid, issued -> paid)
+invariant Invoice.numbered: status == draft || number != null
+invariant Invoice.leitweg: status == draft || !(buyer.isPublic) || buyer.leitwegId != null || format == ebinterface_61
+invariant Invoice.lines: status == draft || size(lines) > 0
+invariant Invoice.total: status == draft || total != null
+```
+
+These hold after **every** action, whoever runs it: a button, a schedule, an agent or another app. An issued invoice to a public buyer without a Leitweg-ID cannot exist, and a paid invoice can never go back to draft.
+
+## 5. Issue: one transaction
+
+```text
+port seq: seq(next)
+port codec: invoice(encode, validate, detect, decode) why "Schreibt und prüft E-Rechnungen (XRechnung, ZUGFeRD)"
+port pdf: pdf(render, extract) why "PDF/A-3 mit eingebetteter Rechnung"
+port archive: archive(put, since) why "GoBD-Archiv, 8 Jahre aufbewahrt"
+
+action issue(inv: Ref<Invoice>)
+  requires inv.status == draft
+  uses [codec, pdf, archive, seq]
+{
+  let today = date(now, 60)
+  let no = seq.next("invoice", prefix: fill("RE-{y}-", {y: year(today)}))
+  set inv.number = no
+  set inv.issued = today
+  set inv.status = issued
+  set inv.total = gross(inv)
+  let data = {number: no, issued: today, due: inv.due, currency: inv.currency,
+              buyer: {name: inv.buyer.name, email: inv.buyer.email ?? "", leitwegId: inv.buyer.leitwegId ?? "", isPublic: inv.buyer.isPublic},
+              lines: inv.lines, net: net(inv), vat: vat(inv), gross: gross(inv)}
+  let xml = codec.encode(data, format: text(inv.format))
+  let rep = codec.validate(xml)
+  require size(rep.errors) == 0 else rep.errors[0].message
+  let file = if inv.format == zugferd_en16931 { pdf.render("invoice.typ", data: data, embed: xml) } else { xml }
+  let ref = archive.put(file, kind: "outgoing", retainYears: 8)
+  set inv.archived = ref
+}
+ensures inv.archived != null
+```
+
+Everything here is one transaction:
+
+- `seq.next` draws the next number from this device's range. `now` is the invocation's time, an input; `date(now, 60)` is the date at UTC+1.
+- `codec.encode` and `codec.validate` are `read` ops: their results are logged inputs.
+- `archive.put` is a `reserve` op: the archive prepares the object and keeps it only if the action commits.
+- If validation fails, the `require` rolls everything back. The number is not consumed, the archive put is aborted and the draft is unchanged.
+
+![Issuing a public buyer's XRechnung without a Leitweg-ID: the validator's message as a toast, the draft unchanged](/eapps/express/rechnungen-rollback.webp)
+
+## 6. Import and export
+
+```text
+action importFile(f: File) uses [pdf, codec, archive] {
+  let xml = if f.mime == "application/pdf" { pdf.extract(f, names: ["factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml"]) } else { f }
+  require xml != null else "PDF ohne eingebettete E-Rechnung"
+  let fmt = codec.detect(xml)
+  let doc = codec.decode(xml, format: fmt)
+  let rep = codec.validate(xml)
+  let ref = archive.put(f, kind: "incoming", retainYears: 8)
+  insert Incoming { supplier: doc.seller.name, number: doc.number, issued: doc.issued, gross: doc.totals.gross,
+                    format: fmt, file: ref, findings: rep.errors.map(e, e.message) + rep.warnings.map(w, w.message),
+                    status: size(rep.errors) == 0 ? checked : invalid }
+}
+
+port out: files(write, scope: "picked-folder") why "Speichert den DATEV-Export"
+
+action datevExport(from: Date, to: Date) uses [out] {
+  let rows = query(Invoice, where: status != draft && issued != null && issued >= from && issued <= to, orderBy: number, limit: 10000)
+  …
+  out.write(fill("EXTF_Buchungsstapel_{a}_{b}.csv", {a: formatDate(from, "yyyyMMdd"), b: formatDate(to, "yyyyMMdd")}),
+            encode(csv, "windows-1252"))
+}
+```
+
+`query` needs a `limit`. `encode` turns text into a `File` blob in the encoding DATEV expects. `files.write` is an `effect`: it is queued in the outbox and only written after the action commits, into the one folder the person picked at install.
+
+## 7. Mail and triggers
+
+```text
+port inbox: mail(imap.fetch, imap.move, account: "Rechnungseingang") why "Holt eingehende E-Rechnungen ab"
+port outbox: mail(smtp.send, account: "Versand") why "Versendet Rechnungen an Kunden"
+
+action pollInbox() on schedule("*/10 * * * *") uses [inbox] {
+  for m in inbox.imap.fetch(folder: "INBOX", unseen: true, limit: 50) {
+    for a in m.attachments where a.mime == "application/pdf" || a.mime == "application/xml" || endsWith(a.name, ".xml") {
+      call importFile(a.file)
+    }
+    inbox.imap.move(m.id, to: "Verarbeitet")
+  }
+}
+
+action sendInvoice(inv: Ref<Invoice>)
+  requires inv.status == issued && inv.buyer.email != null && inv.archived != null
+  uses [outbox]
+{
+  set inv.status = sent
+  outbox.smtp.send(to: inv.buyer.email ?? "", subject: fill("Rechnung {n}", {n: inv.number ?? ""}),
+                   body: …, attachments: [inv.archived])
+}
+```
+
+`on schedule(…)` runs the action every ten minutes with origin `trigger`. `limit: 50` bounds the loop. `call importFile(…)` runs inside the same transaction, so one bad attachment rolls back the whole poll and the mail is not moved. `smtp.send` is an effect: the mail is sent once, after commit, with an idempotency key.
+
+## 8. Backup with a singleton
+
+```text
+port nas: storage(put, target: "webdav") why "Tägliche Sicherung des Archivs"
+
+action backup() on schedule("0 18 * * *") on event("archive.put", debounce: "10m") uses [nas, archive] {
+  let st = singleton(BackupState)
+  let batch = archive.since(st.cursor, limit: 1000)
+  for o in batch.items { nas.put(o.path, o.file) }
+  set st.cursor = batch.next ?? st.cursor
+  set st.lastRun = now
+}
+```
+
+`singleton(BackupState)` reads the one record of that kind, creating it on first use. The cursor moves only if the batch commits.
+
+## 9. The screen
+
+```text
+port ui: ui(setSurface)
+
+action refresh()
+  on event("screen.open") on record(Invoice, insert) on record(Invoice, update)
+  on record(Incoming, insert) on record(Contact, insert)
+  uses [ui]
+{
+  let invs = query(Invoice, orderBy: due desc, limit: 200)
+  ui.setSurface(path: "/invoices", value: invs.map(i, {id: i.id, title: row(i), status: statusText(i),
+    canIssue: i.status == draft, canSend: i.status == issued && i.buyer.email != null}))
+  …
+}
+
+root = Page(title="Rechnungen", children=[
+  Toolbar(children=[
+    Button(label="Posteingang abrufen", variant="outline", icon="mail", on={press: Event("pollInbox")}),
+    Button(label="DATEV-Export", variant="outline", icon="download", on={press: Event("datevExport", {from: $/period/from, to: $/period/to})})]),
+  Card(title="Ausgang", children=[List(divided=true, children=_template($/invoices, invoiceRow))])])
+invoiceRow = Row(title=$title, meta=$total, slots={trailing: Stack(direction="horizontal", gap="xs", children=[
+  Badge(text=$status, variant="secondary"),
+  Button(label="Ausstellen", size="sm", variant="outline", visible=$canIssue, on={press: Event("issue", {inv: $id})})])})
+$/invoices = []
+```
+
+The screen is genUI Express, painted natively on every platform. `Event("issue", {inv: $id})` runs the `issue` action as a gesture. `refresh` writes the screen's data through the engine's `ui` port when the screen opens and after every commit that changes invoices, incoming invoices or contacts.
+
+## 10. Tests
+
+```text
+test "issue numbers, validates, renders and archives" {
+  given Contact { name: "Ada GmbH", email: "ada@example.org" }
+  given Invoice { buyer: "00000000000000000000000000000001", due: "2026-12-16", format: "zugferd_en16931",
+                  lines: [{text: "Beratung", qty: "2", price: "100.00", vat: "19", unit: "C62"}] }
+  run issue(inv: "00000000000000000000000000000002") at "2026-12-02T10:00:00.000Z"
+  port codec.encode -> {hash: "1111…", name: "invoice.xml", mime: "application/xml", size: 4096}
+  port codec.validate -> {errors: [], warnings: []}
+  port pdf.render -> {hash: "2222…", name: "RE-2026-1.pdf", mime: "application/pdf", size: 52000}
+  port archive.put -> {hash: "2222…", name: "RE-2026-1.pdf", mime: "application/pdf", size: 52000}
+  expect inv.number == "RE-2026-1"
+  expect inv.status == issued
+  expect gross(inv) == 238.00
+}
+
+test "a failed validation rolls back" {
+  …
+  port codec.validate -> {errors: [{code: "BR-DE-15", message: "Leitweg-ID fehlt"}], warnings: []}
+  expect rollback "require"
+}
+
+test "sendInvoice queues the mail" {
+  …
+  run sendInvoice(inv: "00000000000000000000000000000002")
+  expect inv.status == sent
+  expect effect outbox.smtp.send {to: "ada@example.org", subject: "Rechnung RE-2026-1"}
+}
+```
+
+Tests need no ports: each `port p.op -> JSON` line answers the next call of that op, `at` pins `now`, and `expect effect` checks what the outbox will send. Rows without an `id` get `…0001`, `…0002` in order. The sample's tests cover every action and its rollbacks; they run at install and in CI.
+
+## 11. A store extension
+
+`shopify-rechnungen.express` is a second package that bills paid Shopify orders through Rechnungen:
+
+```text
+app "shopify-rechnungen" { name: "Shopify-Bestellungen", version: "0.6.0", requires: [net, webhook] }
+
+port hook: webhook(path: "shopify/orders-paid", hmac: "shopify") why "Hört bezahlte Bestellungen"
+uses-app "rechnungen" @1 (invoiceOrder)
+
+action onPaid(order: ShopOrder) on hook uses [rechnungen] {
+  let st = singleton(ShopSettings)
+  require st.auto else "Automatische Abrechnung ist aus"
+  insert Order { ref: order.name, total: sum(order.lineItems.map(li, money(li.price) * li.quantity)), paidAt: now }
+  call rechnungen.invoiceOrder(order.customer.name, order.customer.email,
+    order.lineItems.map(li, {text: li.title, qty: dec(li.quantity), unit: "C62", price: money(li.price), vat: li.taxRate * 100}),
+    dateAdd(date(now, 60), 14, "day"))
+}
+```
+
+The webhook triggers `onPaid`. `invoiceOrder` in Rechnungen upserts the contact, inserts the invoice, issues it and sends it, all inside the extension's transaction: if issuing fails, the extension's `Order` is rolled back too. The import is pinned to Rechnungen's hash, so a changed Rechnungen needs a rebuilt extension.
+
+## 12. Compile, test, sign, install
+
+<Steps>
+
+1. **Compile** against the host's port kinds with `a2ui_express::app::compile_app`. Positional port arguments are named from the kinds, and a dependant needs its dependency's hash and action params (`AppOptions::resolved`).
+
+2. **Check and test** with the whole-app gates. `eengine-gates` compiles the file, runs the checker, the package's tests and property runs against the invariants and `ensures`, and checks that every declared port, op and `requires` is used:
+
+   ```sh
+   cargo run -p eengine-gates -- check rechnungen.express --profile host.json --fixtures ports.json
+   ```
+
+   `host.json` is `{portKinds}`, the target host's registered kinds; `ports.json` holds recorded port answers for the property runs. The report is JSON, one verdict per gate with `{code, path}` reasons; exit code 0 means nothing failed. The same steps as a library are in `apps/desktop/crates/erechner-sample/tests/package.rs` (`cargo test -p erechner-sample`).
+
+3. **Sign** the envelope: BLAKE3 content address, Ed25519 over the hash. The sample's packer writes `samples/apps/v7/<id>/package.json`:
+
+   ```sh
+   EXP_APP_TEMPLATES_SEED=<32 bytes, base64url> cargo run -p erechner-sample --bin erechner-pack
+   ```
+
+4. **Install** in the desktop app with **New › App › Install from file…**. It checks the envelope, the signature and the pinned dependencies, then shows the consent sheet generated from the ports.
+
+</Steps>
+
+![New › App: Install from file… and the installed local app](/eapps/express/install-from-file.webp)
+
+![The consent sheet generated from the package's ports, with the signer, hash and version](/eapps/express/rechnungen-consent.webp)
+
+<Aside>
+The erechner test ports are deterministic stubs (invoice, pdf, archive), a local IMAP/SMTP server and a folder standing in for WebDAV. erechner ships its real ports itself; none of them is part of the Engine. A desktop build with `--features erechner-sample` registers the test ports, so the signed samples run end to end.
+</Aside>

@@ -62,7 +62,6 @@ import {
   agentSeed,
   agentSupportsAccountRotation,
   type AgentLaunchDefaults,
-  agentSupportsUltracode,
 } from "@/lib/coding-launch-prefs"
 import {
   deviceRowIsOnline,
@@ -78,6 +77,7 @@ import {
 import { requestAgentLogin } from "@/components/agent-login-dialog"
 import { MemberSpaceMembers, MemberSpaceOptInRow } from "@/components/devices/member-spaces"
 import { RunnerSection } from "@/components/ci/runner-section"
+import { DeviceModelsSection } from "@/components/devices/device-models-section"
 import {
   DeviceSandboxSection,
   SandboxShareConfirm,
@@ -108,7 +108,6 @@ const DEFAULTS_DEBOUNCE_MS = 1_000
 interface AgentDraft {
   model: string
   effort: string
-  ultracode: boolean
   /** EXP-1005: claude only; absent on the row = ON (the device default). */
   autoRotateAccounts: boolean
 }
@@ -538,7 +537,6 @@ export function DeviceSettingsBody({
       {
         model?: string
         effort?: string
-        ultracode?: boolean
         autoRotateAccounts?: boolean
       }
     > = {}
@@ -546,7 +544,6 @@ export function DeviceSettingsBody({
       agents[agent] = {
         model: value.model,
         effort: value.effort,
-        ...(agentSupportsUltracode(agent) ? { ultracode: value.ultracode } : {}),
         // S-3: no per-device plan default (a save drops a stored one).
         // EXP-1005: claude only.
         ...(agentSupportsAccountRotation(agent)
@@ -856,8 +853,8 @@ export function DeviceSettingsBody({
               />
             </GlassGroup>
 
-            {/* ── Sharing (server devices only, EXP-432/FEED-33) ───────── */}
-            {kind === `server` && (
+            {/* ── Sharing (EXP-432/FEED-33; #EXP-2305: desktop apps too) ── */}
+            {kind && (
               <>
                 <GlassSectionHeader label="Sharing" />
                 {teams.length > 0 ? (
@@ -1008,8 +1005,6 @@ export function DeviceSettingsBody({
                   effort: value === CLI_DEFAULT_EFFORT ? `` : value,
                 })
               }
-              ultracode={draft.ultracode}
-              onUltracodeChange={(value) => patchDraft({ ultracode: value })}
               autoRotateAccounts={draft.autoRotateAccounts}
               onAutoRotateAccountsChange={(value) =>
                 patchDraft({ autoRotateAccounts: value })
@@ -1022,6 +1017,16 @@ export function DeviceSettingsBody({
               <RunnerSection
                 device={{ id: row.id, deviceId: row.deviceId, kind: row.kind ?? null, platform: row.platform ?? null, caps: row.caps ?? null, runner: row.runner ?? null }}
                 owner
+              />
+            )}
+            {/* ── Models (#EXP-2248, device-models.json): what the machine's
+                models report says; actions queue device commands. Nothing
+                while it never reported. */}
+            {row && (
+              <DeviceModelsSection
+                device={{ deviceId: row.deviceId, label, caps: row.caps ?? null, models: row.models ?? null }}
+                owner
+                online={online}
               />
             )}
             {/* ── Update: the daemon row (server devices only — desktop apps

@@ -53,7 +53,6 @@ pub fn run_options(options: &coding::LaunchOptions) -> RunOptions {
     RunOptions {
         model: options.model.clone(),
         effort: options.effort.clone(),
-        ultracode: options.ultracode,
         plan_mode: options.plan_mode,
         account_profile: coding::profile_id(options.account.as_deref()),
     }
@@ -95,7 +94,6 @@ mod tests {
             agent: coding::CodingAgent::Claude,
             model: "opus".into(),
             effort: "high".into(),
-            ultracode: true,
             plan_mode: true,
             subagent_model: String::new(),
             mcp_server_ids: Vec::new(),
@@ -109,7 +107,6 @@ mod tests {
             RunOptions {
                 model: "opus".into(),
                 effort: "high".into(),
-                ultracode: true,
                 plan_mode: true,
                 account_profile: coding::profile_id(Some(" work ")),
             }

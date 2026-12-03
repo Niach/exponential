@@ -23,6 +23,8 @@ struct SealedAnswerInput: Encodable {
     let decision: PlanDecision?
     let fresh: Bool?
     let sealedCard: CardJSON
+    /// #EXP-2324: in clear beside the envelope (the server claims and stamps them).
+    var attachmentIds: [String]? = nil
 }
 
 /// Pure: the `@email` mentions of a text, lowercased, in order, once each
@@ -122,7 +124,7 @@ public final class SessionSealer: @unchecked Sendable {
                     SELECT * FROM "sessions" WHERE "app_id" = ? AND "user_id" = ? AND "parent_id" IS NULL
                     ORDER BY "created_at" DESC LIMIT 1
                     """, arguments: [appId, me])
-            case .newChat, .switchAccount, .moveDevice:
+            case .newChat, .designSystem, .switchAccount, .moveDevice:
                 return nil
             }
             guard let root else { return nil }
@@ -174,6 +176,7 @@ public final class SessionSealer: @unchecked Sendable {
                     own = try String.fetchOne(db, sql: #"SELECT "team_id" FROM "agents" WHERE "id" = ?"#, arguments: [agentId])
                 case let .app(appId, _, _, _, _, _, _):
                     own = try String.fetchOne(db, sql: #"SELECT "team_id" FROM "apps" WHERE "id" = ?"#, arguments: [appId])
+                case let .designSystem(_, teamId, _, _, _): own = teamId
                 default: break
                 }
             }
@@ -285,7 +288,10 @@ public final class SessionSealer: @unchecked Sendable {
               let envelope = try? crypto.sealCard(treePublicKey: key.publicKey, epoch: key.epoch, cardJson: json),
               let object = try? JSONSerialization.jsonObject(with: Data(envelope.utf8)),
               let sealedCard = CardJSON(any: object) else { throw SealedOnlyError() }
-        return SealedAnswerInput(messageId: input.messageId, decision: input.decision, fresh: input.fresh, sealedCard: sealedCard)
+        return SealedAnswerInput(
+            messageId: input.messageId, decision: input.decision, fresh: input.fresh, sealedCard: sealedCard,
+            attachmentIds: input.attachmentIds
+        )
     }
 
     /// The opened `sealedCard` of an `ask` mirror escalating `messageId`.

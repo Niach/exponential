@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100">
+  <ram:GuidelineID>xrechnung_cii</ram:GuidelineID>
+  <ram:ID>L-77</ram:ID>
+  <ram:IssueDate>2026-11-30</ram:IssueDate>
+  <ram:DueDate>2026-12-14</ram:DueDate>
+  <ram:SellerTradeParty><ram:Name>Lieferant AG</ram:Name></ram:SellerTradeParty>
+  <ram:BuyerTradeParty><ram:Name>erechner Test GmbH</ram:Name><ram:Public>false</ram:Public><ram:BuyerReference></ram:BuyerReference></ram:BuyerTradeParty>
+  <ram:LineItem><ram:ItemName>Druckerpapier A4</ram:ItemName><ram:Quantity>10</ram:Quantity><ram:Price>10.00</ram:Price><ram:VAT>19</ram:VAT></ram:LineItem>
+  <ram:Totals><ram:Net>100.00</ram:Net><ram:Tax>19.00</ram:Tax><ram:Gross>119.00</ram:Gross><ram:Currency>EUR</ram:Currency></ram:Totals>
+</rsm:CrossIndustryInvoice>

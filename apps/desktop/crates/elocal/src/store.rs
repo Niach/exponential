@@ -53,6 +53,7 @@ const COLUMN_TYPES: &[(&str, ColumnType)] = &[
     ("clear_tree", ColumnType::Bool),
     ("plan_mode", ColumnType::Bool),
     ("computer_use", ColumnType::Bool),
+    // Kept until #EXP-2307 (the synced column; nothing reads it).
     ("ultracode", ColumnType::Bool),
     ("pr_opened_automation", ColumnType::Bool),
     ("pr_merged_automation", ColumnType::Bool),
@@ -79,6 +80,9 @@ const COLUMN_TYPES: &[(&str, ColumnType)] = &[
     ("label_ids", ColumnType::Json),
     ("package", ColumnType::Json),
     ("draft_package", ColumnType::Json),
+    // #VAPP-324: the format 7 envelopes (published, head while ahead).
+    ("express", ColumnType::Json),
+    ("express_draft", ColumnType::Json),
     ("granted_tools", ColumnType::Json),
     ("payload", ColumnType::Json),
     ("caps", ColumnType::Json),

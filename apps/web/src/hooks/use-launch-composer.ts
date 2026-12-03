@@ -182,8 +182,6 @@ export function buildSendInput(args: {
     ...(options.account ? { account: options.account } : {}),
     ...(options.model ? { model: options.model } : {}),
     ...(options.effort ? { effort: options.effort } : {}),
-    // EXP-1583: claude only (buildOptions clamps it).
-    ultracode: options.ultracode,
     ...(options.computerUse !== undefined ? { computerUse: options.computerUse } : {}),
     ...(options.mcpServerIds && options.mcpServerIds.length > 0
       ? { mcpServerIds: [...options.mcpServerIds] }
@@ -457,7 +455,7 @@ export function useLaunchComposer({
   const effectiveTeamRef = useRef(effectiveTeamId)
   effectiveTeamRef.current = effectiveTeamId
   const teams: ComposerTeamsBinding | null = toAssistant
-    ? { teams: pickTeams, picked: teamsPicked, onChange: setTeamsPicked, owner: { kind: `assistant` } }
+    ? { teams: pickTeams, picked: teamsPicked, onChange: setTeamsPicked, owner: { kind: `assistant` }, current: teamId }
     : homeTeams && recipient === null
       ? {
           teams: homePickTeams,

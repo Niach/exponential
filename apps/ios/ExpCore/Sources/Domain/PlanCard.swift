@@ -6,7 +6,8 @@ import Foundation
 /// `domain/PlanCard.kt`). The render rules live in the fixture's `$comment`;
 /// `PlanCardTests` replays `answerIssueCases`, `pictureForCases` and
 /// `optionRowsCases` and pins the constants below to the fixture.
-/// (`answerText` / `resolveUpload` are the server's and the device's.)
+/// (`resolveUpload` is the server's and the device's; `answerText` is
+/// mirrored for #EXP-2324's attachment block.)
 public enum PlanCard {
     // MARK: - Fixture constants
 
@@ -37,6 +38,8 @@ public enum PlanCard {
         public static let decide = "Your decision"
         /// N-12 `copy.cancel`: takes the reject's feedback field back.
         public static let cancel = "Cancel"
+        /// #EXP-2324: the server's refusal over the answer strip's caps.
+        public static let answerAttachmentsLimit = "Attach at most four pictures and four files"
 
         public static func stepLabel(step: Int, count: Int) -> String {
             stepLabel
@@ -276,15 +279,231 @@ public enum PlanCard {
         answers.joined(separator: ", ")
     }
 
+    // MARK: - #EXP-2324 ANSWER ATTACHMENTS
+
+    /// One picture or file an answer carries (server-stamped in the card as
+    /// `answerAttachments`; `image` = an inline image type).
+    public struct AnswerAttachment: Equatable, Sendable, Identifiable {
+        public let id: String
+        public let name: String
+        public let image: Bool
+
+        public init(id: String, name: String, image: Bool) {
+            self.id = id
+            self.name = name
+            self.image = image
+        }
+
+        /// The card's raw `answerAttachments` (entries without an id drop).
+        public static func list(_ raw: Any?) -> [AnswerAttachment] {
+            (raw as? [Any] ?? []).compactMap { entry in
+                guard let object = entry as? [String: Any],
+                      let id = object["id"] as? String, !id.isEmpty else { return nil }
+                return AnswerAttachment(
+                    id: id, name: object["name"] as? String ?? "", image: CardJSON.isTrue(object["image"])
+                )
+            }
+        }
+    }
+
+    /// The answer strip's caps (composer-attachments.json's).
+    public enum AnswerAttachmentsCaps {
+        public static let images = 4
+        public static let files = 4
+    }
+
+    /// plan-card.json `answerText`: the steered message an answer becomes.
+    public enum AnswerText {
+        public static let approved = "Plan approved. Go ahead."
+        public static let approvedFresh = "Plan approved. Implement the following plan:\n\n{plan}"
+        public static let rejected = "Plan not approved. Keep planning."
+        public static let answers = "Answers:"
+        public static let answerLine = "- {prompt}: {answer}"
+        public static let feedback = "Feedback: {feedback}"
+        public static let surfaceData = "Form data: {json}"
+        public static let question = "Answer to \"{question}\": {answer}"
+        public static let joiner = ", "
+        public static let dismissedQuestion = "Dismissed: \"{question}\" no longer needs an answer. Don't wait for it; carry on."
+        public static let dismissedPlan = "Plan dismissed: it no longer needs a decision. Don't wait for it; carry on."
+        public static let attachmentImage = "![image](/api/attachments/{id})"
+        public static let attachmentFile = "[{name}](/api/attachments/{id})"
+    }
+
+    /// The steered message's attachment block of an answer: every image (in
+    /// order) as `attachmentImage`, then every file as `attachmentFile`
+    /// (`]` and `\` backslash-escaped), one per line; "" for none.
+    public static func answerAttachmentBlock(_ attachments: [AnswerAttachment]) -> String {
+        let t = AnswerText.self
+        let images = attachments.filter(\.image).map { t.attachmentImage.replacingOccurrences(of: "{id}", with: $0.id) }
+        let files = attachments.filter { !$0.image }.map { file -> String in
+            var name = ""
+            for ch in file.name {
+                if ch == "\\" || ch == "]" { name.append("\\") }
+                name.append(ch)
+            }
+            return t.attachmentFile.replacingOccurrences(of: "{id}", with: file.id)
+                .replacingOccurrences(of: "{name}", with: name)
+        }
+        return (images + files).joined(separator: "\n")
+    }
+
+    /// The answer as the steered message (TS `answerText`, desktop
+    /// `domain::plan_card::answer_text`) over the answered card's JSON.
+    public static func answerText(_ card: [String: Any]) -> String {
+        let t = AnswerText.self
+        let kind = card["kind"] as? String
+        let isPlan = kind == "plan"
+        func string(_ key: String) -> String { card[key] as? String ?? "" }
+        if CardJSON.isTrue(card["dismissed"]) || (isPlan && card["decision"] as? String == "dismissed") {
+            return isPlan ? t.dismissedPlan : t.dismissedQuestion.replacingOccurrences(of: "{question}", with: string("question"))
+        }
+        var parts: [String] = []
+        if isPlan {
+            if card["decision"] as? String == "approved" {
+                parts.append(CardJSON.isTrue(card["fresh"])
+                    ? t.approvedFresh.replacingOccurrences(of: "{plan}", with: string("plan"))
+                    : t.approved)
+            } else {
+                parts.append(t.rejected)
+            }
+            let answers = card["answers"] as? [String: Any] ?? [:]
+            let lines = (card["questions"] as? [Any] ?? []).compactMap { raw -> String? in
+                guard let question = raw as? [String: Any], let id = question["id"] as? String else { return nil }
+                let picked = (answers[id] as? [Any] ?? []).compactMap { $0 as? String }
+                guard !picked.isEmpty else { return nil }
+                return t.answerLine
+                    .replacingOccurrences(of: "{prompt}", with: question["prompt"] as? String ?? "")
+                    .replacingOccurrences(of: "{answer}", with: picked.joined(separator: t.joiner))
+            }
+            if !lines.isEmpty { parts.append(([t.answers] + lines).joined(separator: "\n")) }
+        } else {
+            let labels = (card["answers"] as? [Any] ?? []).compactMap { $0 as? String }
+            let picked = labels.isEmpty ? string("answer") : labels.joined(separator: t.joiner)
+            parts.append(t.question
+                .replacingOccurrences(of: "{question}", with: string("question"))
+                .replacingOccurrences(of: "{answer}", with: picked))
+        }
+        if let data = card["surfaceData"] as? [String: Any], let json = CardJSON(any: data)?.compactString {
+            parts.append(t.surfaceData.replacingOccurrences(of: "{json}", with: json))
+        }
+        if isPlan {
+            let feedback = string("feedback").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !feedback.isEmpty { parts.append(t.feedback.replacingOccurrences(of: "{feedback}", with: feedback)) }
+        }
+        let block = answerAttachmentBlock(AnswerAttachment.list(card["answerAttachments"]))
+        if !block.isEmpty { parts.append(block) }
+        return parts.joined(separator: "\n\n")
+    }
+
     /// The markdown a client renders: an embed still pointing at
-    /// `upload:<label>` renders NOTHING until its upload lands.
+    /// `upload:<label>` shows the bold pending marker until its upload lands
+    /// (#EXP-2322: never silently nothing).
     public static func renderableMarkdown(_ markdown: String) -> String {
         guard markdown.contains("](\(uploadScheme)") else { return markdown }
-        let pattern = #"!\[[^\]]*\]\(upload:[^)]*\)"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return markdown }
-        return regex.stringByReplacingMatches(
-            in: markdown, range: NSRange(markdown.startIndex..., in: markdown), withTemplate: ""
-        ).trimmingCharacters(in: .whitespacesAndNewlines)
+        let pending = markdown.replacing(#/!\[([^\]]*)\]\(\s*upload:[^)]*\)/#) { match in
+            let alt = String(match.1).trimmingCharacters(in: .whitespaces)
+            return "**\(PlanPage.Copy.picturePending): \(alt.isEmpty ? "unnamed" : alt)**"
+        }
+        return pending.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// #EXP-2294 (plan-card.json `pages`): one page of a plan as `PlanCard.pages`
+/// reads it; `pictures` = labels in the card's `pictures` (`pictureFor`).
+public struct PlanCardPage: Equatable, Sendable {
+    public let title: String?
+    public let text: String?
+    public let pictures: [String]
+    public let question: ChatPlanQuestion?
+
+    public init(title: String? = nil, text: String? = nil, pictures: [String] = [], question: ChatPlanQuestion? = nil) {
+        self.title = title
+        self.text = text
+        self.pictures = pictures
+        self.question = question
+    }
+}
+
+extension PlanCard {
+    /// `pages.questionId`: the id of a question card's one page question.
+    public static let pageQuestionId = "question"
+
+    private static func trimmedOrNil(_ value: Any?) -> String? {
+        guard let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return text
+    }
+
+    private static func labels(_ value: Any?) -> [String] {
+        ((value as? [Any]) ?? []).compactMap { $0 as? String }
+    }
+
+    private static func isFence(_ line: String) -> Bool {
+        let rest = line.drop(while: { $0 == " " })
+        return line.count - rest.count <= 3 && (rest.hasPrefix("```") || rest.hasPrefix("~~~"))
+    }
+
+    /// The card as pages (web `planPages`): stored `pages`, else the legacy
+    /// `plan` split at its `## ` headings then one page per question; a
+    /// question card = one page with its text, pictures and the question.
+    public static func pages(_ card: [String: Any]) -> [PlanCardPage] {
+        let pictures = PlanCardPicture.list(card["pictures"])
+        if card["kind"] as? String == "question" {
+            let descriptions = (card["optionDescriptions"] as? [Any]) ?? []
+            let optionPictures = (card["optionPictures"] as? [Any]) ?? []
+            let options = ((card["options"] as? [Any]) ?? []).enumerated().compactMap { index, raw -> TreeQuestionOption? in
+                guard let label = raw as? String else { return nil }
+                let description = index < descriptions.count ? (descriptions[index] as? String).flatMap { $0.isEmpty ? nil : $0 } : nil
+                let picture = index < optionPictures.count ? optionPictures[index] as? String : nil
+                return TreeQuestionOption(label: label, description: description, attachmentId: pictureFor(pictures, label: picture))
+            }
+            let question = ChatPlanQuestion(
+                id: pageQuestionId,
+                prompt: (card["question"] as? String) ?? "",
+                multi: CardJSON.isTrue(card["multi"]),
+                custom: !CardJSON.isFalse(card["custom"]),
+                options: options
+            )
+            return [PlanCardPage(text: trimmedOrNil(card["text"]), pictures: labels(card["textPictures"]), question: question)]
+        }
+        if let stored = card["pages"] as? [Any], !stored.isEmpty {
+            return stored.compactMap { raw -> PlanCardPage? in
+                guard let page = raw as? [String: Any] else { return nil }
+                let question = page["question"].flatMap { ChatPlanQuestion.list([$0], pictures: pictures).first }
+                let built = PlanCardPage(
+                    title: trimmedOrNil(page["title"]),
+                    text: trimmedOrNil(page["text"]),
+                    pictures: labels(page["pictures"]),
+                    question: question
+                )
+                let empty = built.title == nil && built.text == nil && built.pictures.isEmpty && built.question == nil
+                return empty ? nil : built
+            }
+        }
+        var pages: [PlanCardPage] = []
+        var title: String?
+        var lines: [String] = []
+        var headed = false
+        var fenced = false
+        func flush() {
+            let text = trimmedOrNil(lines.joined(separator: "\n"))
+            if headed || text != nil { pages.append(PlanCardPage(title: title, text: text)) }
+        }
+        for line in ((card["plan"] as? String) ?? "").components(separatedBy: "\n") {
+            if isFence(line) { fenced.toggle() }
+            if !fenced && line.hasPrefix("## ") {
+                flush()
+                title = trimmedOrNil(String(line.dropFirst(3)))
+                lines = []
+                headed = true
+                continue
+            }
+            lines.append(line)
+        }
+        flush()
+        for question in ChatPlanQuestion.list(card["questions"], pictures: pictures) {
+            pages.append(PlanCardPage(question: question))
+        }
+        return pages
     }
 }
 

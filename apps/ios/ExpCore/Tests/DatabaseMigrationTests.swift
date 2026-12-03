@@ -151,7 +151,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "v111_session_clear_tree", "v112_session_voice_call",
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
-             "v120_device_sandbox"]
+             "v120_device_sandbox", "v121_device_models", "v122_apps_express",
+             "v123_design_systems"]
         )
     }
 
@@ -224,7 +225,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "v111_session_clear_tree", "v112_session_voice_call",
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
-             "v120_device_sandbox"]
+             "v120_device_sandbox", "v121_device_models", "v122_apps_express",
+             "v123_design_systems"]
         )
     }
 
@@ -769,7 +771,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "v111_session_clear_tree", "v112_session_voice_call",
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
-             "v120_device_sandbox"]
+             "v120_device_sandbox", "v121_device_models", "v122_apps_express",
+             "v123_design_systems"]
         )
         let teamIdColumn = try pool.read { db in
             try db.columns(in: "notifications").first { $0.name == "team_id" }
@@ -890,7 +893,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "v111_session_clear_tree", "v112_session_voice_call",
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
-             "v120_device_sandbox"]
+             "v120_device_sandbox", "v121_device_models", "v122_apps_express",
+             "v123_design_systems"]
         )
         let emailColumn = try pool.read { db in
             try db.columns(in: "team_invites").first { $0.name == "email" }
@@ -1838,7 +1842,8 @@ final class DatabaseMigrationTests: XCTestCase {
                       "issue_events", "issue_statuses",
                       "issue_drafts", "sessions", "session_issues", "messages",
                       "pull_requests", "pull_request_issues", "pull_request_checks", "ci_runs", "ci_jobs",
-                      "sidebar_layout", "repositories", "merge_trains", "merge_train_events", "electric_offsets"] {
+                      "sidebar_layout", "repositories", "merge_trains", "merge_train_events",
+                      "design_systems", "design_system_versions", "design_system_defaults", "electric_offsets"] {
             let exists = try pool.read { db in try db.tableExists(table) }
             XCTAssertTrue(exists, "missing table \(table)")
         }
@@ -2008,6 +2013,21 @@ final class DatabaseMigrationTests: XCTestCase {
             try columnNames(pool, "repositories"),
             ["id", "team_id", "provider", "full_name", "slug", "description", "sync", "default_branch",
              "default_branch_override", "private", "inaccessible_at", "shared_by_user_id", "sort_order",
+             "created_at", "updated_at"]
+        )
+        // #EXP-2329: the design system allowlists, column for column.
+        XCTAssertEqual(
+            try columnNames(pool, "design_systems"),
+            ["id", "team_id", "name", "description", "draft", "revision", "published_version", "created_by_id",
+             "updated_by_id", "created_at", "updated_at"]
+        )
+        XCTAssertEqual(
+            try columnNames(pool, "design_system_versions"),
+            ["id", "design_system_id", "team_id", "number", "note", "published_by_id", "created_at"]
+        )
+        XCTAssertEqual(
+            try columnNames(pool, "design_system_defaults"),
+            ["id", "team_id", "repository_id", "state", "design_system_id", "version_id", "set_by_id",
              "created_at", "updated_at"]
         )
         // #EXP-2214: the merge-trains / merge-train-events allowlists, column for column.
@@ -3291,7 +3311,8 @@ final class DatabaseMigrationTests: XCTestCase {
             try columnNames(pool, "apps"),
             ["id", "team_id", "slug", "name", "icon", "color", "description", "package",
              "head_version", "created_by", "deleted_at", "created_at", "updated_at",
-             "granted_tools", "published_version", "draft_package", "agent_id"]
+             "granted_tools", "published_version", "draft_package", "agent_id",
+             "express", "express_draft", "express_hash"]
         )
         XCTAssertEqual(
             try columnNames(pool, "app_versions"),
@@ -4256,6 +4277,79 @@ final class DatabaseMigrationTests: XCTestCase {
             {"id":"s1","team_id":"t","user_id":"u","device_id":"d","root_id":"s1","depth":"0","status":"running","sandboxed":"t","created_at":"x","updated_at":"x"}
             """.utf8))
         XCTAssertTrue(session.sandboxed)
+    }
+
+    // #EXP-2248: v121 adds `devices.models`, resetting ONLY the devices
+    // cursor; a stored row round-trips the report.
+    func testDeviceModelsAdded() throws {
+        let pool = try makePool("exp2248-device-models")
+        let migrator = DatabaseManager.makeMigrator()
+        try migrator.migrate(pool, upTo: "v120_device_sandbox")
+        try pool.write { db in
+            for shape in ["devices", "sessions"] {
+                try db.execute(sql: """
+                    INSERT OR REPLACE INTO "electric_offsets" ("shape", "handle", "offset", "needs_refetch", "is_live")
+                    VALUES (?, 'h', '5_0', 0, 1)
+                    """, arguments: [shape])
+            }
+        }
+        XCTAssertFalse(try columnNames(pool, "devices").contains("models"))
+        XCTAssertNoThrow(try migrator.migrate(pool, upTo: "v121_device_models"))
+        XCTAssertTrue(try columnNames(pool, "devices").contains("models"))
+        try pool.read { db in
+            let reset = try String.fetchAll(
+                db,
+                sql: "SELECT \"shape\" FROM \"electric_offsets\" WHERE \"offset\" = '-1' ORDER BY \"shape\""
+            )
+            XCTAssertEqual(reset, ["devices"])
+        }
+        let wire = try JSONDecoder().decode(DeviceEntity.self, from: Data(#"{"id":"r","user_id":"u","device_id":"d","label":"mint","models":{"dir":"/m","items":[]}}"#.utf8))
+        try pool.write { db in try wire.insert(db) }
+        let stored = try XCTUnwrap(try pool.read { db in try DeviceEntity.fetchOne(db, key: "r") })
+        XCTAssertEqual(DeviceModels.Report.decode(json: stored.models)?.dir, "/m")
+    }
+
+    // #VAPP-324: v122 adds `apps.express` / `express_draft` / `express_hash`,
+    // resetting ONLY the apps cursor; a wire row (jsonb envelopes) round-trips
+    // and the head envelope is the draft, else the published one.
+    func testAppsExpressColumnsAdded() throws {
+        let pool = try makePool("vapp324-apps-express")
+        let migrator = DatabaseManager.makeMigrator()
+        try migrator.migrate(pool, upTo: "v121_device_models")
+        try pool.write { db in
+            for shape in ["apps", "app-records"] {
+                try db.execute(sql: """
+                    INSERT OR REPLACE INTO "electric_offsets" ("shape", "handle", "offset", "needs_refetch", "is_live")
+                    VALUES (?, 'h', '5_0', 0, 1)
+                    """, arguments: [shape])
+            }
+        }
+        XCTAssertFalse(try columnNames(pool, "apps").contains("express"))
+        XCTAssertNoThrow(try migrator.migrate(pool, upTo: "v122_apps_express"))
+        XCTAssertTrue(try columnNames(pool, "apps").isSuperset(of: ["express", "express_draft", "express_hash"]))
+        try pool.read { db in
+            let reset = try String.fetchAll(
+                db,
+                sql: "SELECT \"shape\" FROM \"electric_offsets\" WHERE \"offset\" = '-1' ORDER BY \"shape\""
+            )
+            XCTAssertEqual(reset, ["apps"])
+        }
+        let row = try JSONDecoder().decode(AppEntity.self, from: Data(#"""
+            {"id":"a1","team_id":"t1","head_version":"2","published_version":"1",
+             "express":{"format":"exponential-app","version":7,"id":"x"},"express_draft":null,
+             "express_hash":"blake3:ab","created_at":"x","updated_at":"x"}
+            """#.utf8))
+        XCTAssertEqual(row.expressHash, "blake3:ab")
+        XCTAssertNil(row.expressDraft)
+        XCTAssertEqual(row.headExpress, row.express)
+        let envelope = try JSONSerialization.jsonObject(with: Data((row.express ?? "").utf8)) as? [String: Any]
+        XCTAssertEqual(envelope?["version"] as? Int, 7)
+        try pool.write { db in try row.save(db) }
+        XCTAssertEqual(try pool.read { db in try AppEntity.fetchOne(db, key: "a1") }, row)
+        // An older server's row (no express columns) reads as never published in format 7.
+        let old = try JSONDecoder().decode(AppEntity.self, from: Data(#"{"id":"a2","team_id":"t1","package":{"id":"x"},"created_at":"x","updated_at":"x"}"#.utf8))
+        XCTAssertNil(old.express)
+        XCTAssertNil(old.headExpress)
     }
 
     // #EXP-2214: v119 adds `ci_runs.merge_train_id` (resetting ONLY the

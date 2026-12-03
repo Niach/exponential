@@ -306,7 +306,9 @@ struct SliderTrackLeaf: View {
                 .offset(x: thumbX)
         }
         .frame(width: w, height: cx.size.height)
-        .contentShape(Rectangle().inset(by: -8))
+        // #EXP-2303: 8 pt around the track, or the phone's touch target
+        // where that reaches further (a 16 pt track is hit over 44).
+        .contentShape(Self.hitShape(cx, size: CGSize(width: w, height: cx.size.height)))
         .gesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { g in
@@ -315,6 +317,13 @@ struct SliderTrackLeaf: View {
                 .onEnded { _ in cx.model.sliderRelease(cx.index) }
         )
         .disabled(disabled)
+    }
+
+    /// #EXP-2303: the track's hit area: 8 pt past every edge (wide), at
+    /// least the touch target's outsets on a phone.
+    static func hitShape(_ cx: LeafContext, size: CGSize) -> TouchTargetShape<Rectangle> {
+        let o = touchHitArea(width: size.width, height: size.height, formFactor: cx.model.formFactor)
+        return TouchTargetShape(base: Rectangle(), outsets: TouchOutsets(horizontal: max(8, o?.horizontal ?? 0), vertical: max(8, o?.vertical ?? 0)))
     }
 }
 
@@ -353,6 +362,9 @@ struct SegmentedLeaf: View {
         let disabledAll = cx.model.isDisabled(cx.index)
         let roving = cx.model.focusVisible(cx.node.id) ? cx.model.segmentedFocusIndex(cx.index) : nil
         let layout = vertical ? AnyLayout(VStackLayout(spacing: bar ? 0 : cx.style.gap)) : AnyLayout(HStackLayout(spacing: cx.style.gap))
+        // #EXP-2303: on a phone an item is hit over the touch target ACROSS
+        // the row only (along it the next item is the direct hit).
+        let across = touchHitArea(width: vertical ? cx.inner.width : touchTargetSize, height: vertical ? touchTargetSize : h, formFactor: cx.model.formFactor)
         let row = layout {
             ForEach(Array(items.enumerated()), id: \.offset) { k, it in
                 let value = it["value"] ?? .string(it["label"]?.displayText ?? "")
@@ -395,7 +407,7 @@ struct SegmentedLeaf: View {
                             RoundedRectangle(cornerRadius: st.style.radius).strokeBorder(cx.themeColor("ring") ?? cx.ink.opacity(0.5), lineWidth: 2)
                         }
                     }
-                    .contentShape(Rectangle())
+                    .contentShape(TouchTargetShape(base: Rectangle(), outsets: across))
                 }
                 .buttonStyle(.plain)
                 .disabled(disabled)

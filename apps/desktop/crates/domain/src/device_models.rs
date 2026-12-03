@@ -1,0 +1,489 @@
+//! #EXP-2248 — THE MODELS BLOCK of a device, the pure half ×4
+//! (`packages/domain-contract/fixtures/device-models.json`; TS reference
+//! `packages/domain-contract/src/device-models.ts`): which local models the
+//! machine holds, their size, state and the owner's actions. The fixture's
+//! `$comment` holds the rules; the copy is read off the fixture itself.
+//! Replayed over `cases` below, byte for byte.
+
+use std::sync::LazyLock;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+const DEVICE_MODELS_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/device-models.json");
+
+/// device-models.json as parsed once.
+pub static DEVICE_MODELS: LazyLock<Value> =
+    LazyLock::new(|| serde_json::from_str(DEVICE_MODELS_JSON).expect("device-models.json parses"));
+
+fn text_at(root: &'static Value, path: &str) -> &'static str {
+    path.split('.').fold(root, |value, key| &value[key]).as_str().unwrap_or_default()
+}
+
+/// device-models.json `copy.<path>`.
+pub fn copy(path: &str) -> &'static str {
+    text_at(&DEVICE_MODELS["copy"], path)
+}
+
+/// device-models.json `testIds.<key>` with `{id}` filled.
+pub fn test_id(key: &str, id: &str) -> String {
+    text_at(&DEVICE_MODELS["testIds"], key).replace("{id}", id)
+}
+
+/// The device cap of a build that runs the model commands.
+pub fn cap() -> &'static str {
+    DEVICE_MODELS["cap"].as_str().unwrap_or("models")
+}
+
+/// `device_commands.kind` per remote action.
+pub fn command_of(action: &str) -> Option<&'static str> {
+    DEVICE_MODELS["commands"][action].as_str()
+}
+
+/// One model as the device reports it (`devices.models.items[]`).
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelItem {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub role: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub quant: Option<String>,
+    #[serde(default)]
+    pub bytes: i64,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub received: Option<i64>,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub active: Option<bool>,
+    #[serde(default)]
+    pub needs: Option<Needs>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Needs {
+    #[serde(default)]
+    pub vram_mb: Option<i64>,
+    #[serde(default)]
+    pub ram_mb: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hardware {
+    #[serde(default)]
+    pub gpu: Option<String>,
+    #[serde(default)]
+    pub vram_mb: Option<i64>,
+    #[serde(default)]
+    pub ram_mb: Option<i64>,
+}
+
+/// `devices.models`: the device's report.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceModels {
+    #[serde(default)]
+    pub dir: String,
+    #[serde(default)]
+    pub free_bytes: Option<i64>,
+    #[serde(default)]
+    pub hardware: Option<Hardware>,
+    #[serde(default)]
+    pub items: Vec<ModelItem>,
+}
+
+impl DeviceModels {
+    /// A synced `devices.models` (null / unreadable = never reported).
+    pub fn parse(value: Option<&Value>) -> Option<DeviceModels> {
+        let value = value.filter(|value| value.is_object())?;
+        serde_json::from_value(value.clone()).ok()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct Context {
+    /// The client IS this device (its own IDE): actions run in-process.
+    pub local: bool,
+    /// The viewer owns the device.
+    pub owner: bool,
+    pub online: bool,
+    /// The device's caps carry [`cap`].
+    pub capable: bool,
+    /// The device's label, for the notices.
+    pub device: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct MenuItem {
+    pub action: String,
+    pub label: String,
+    pub icon: String,
+    pub destructive: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Badge {
+    pub text: String,
+    pub variant: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RowButton {
+    pub action: String,
+    pub label: String,
+    pub icon: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RowProgress {
+    pub value: i64,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RowAlert {
+    pub title: String,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Row {
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub icon: String,
+    pub badge: Option<Badge>,
+    pub button: Option<RowButton>,
+    pub progress: Option<RowProgress>,
+    pub alert: Option<RowAlert>,
+    pub menu: Vec<MenuItem>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Group {
+    pub kind: String,
+    pub title: String,
+    pub icon: String,
+    pub rows: Vec<Row>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Segment {
+    pub kind: String,
+    pub label: String,
+    pub value: i64,
+    pub tone: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Meter {
+    pub label: String,
+    pub value: String,
+    pub max: i64,
+    pub segments: Vec<Segment>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Notice {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub title: String,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct View {
+    pub hardware: Option<String>,
+    pub meter: Option<Meter>,
+    pub notice: Option<Notice>,
+    pub groups: Vec<Group>,
+}
+
+struct Kind {
+    kind: &'static str,
+    icon: &'static str,
+    tone: &'static str,
+    managed: bool,
+}
+
+fn kinds() -> Vec<Kind> {
+    DEVICE_MODELS["kinds"]
+        .as_array()
+        .map(|kinds| {
+            kinds
+                .iter()
+                .map(|kind| Kind {
+                    kind: kind["kind"].as_str().unwrap_or_default(),
+                    icon: kind["icon"].as_str().unwrap_or_default(),
+                    tone: kind["tone"].as_str().unwrap_or_default(),
+                    managed: kind["managed"].as_bool().unwrap_or(false),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn role_icon(key: &str) -> Option<&'static str> {
+    DEVICE_MODELS["roleIcons"][key].as_str()
+}
+
+fn action(name: &str) -> MenuItem {
+    let spec = &DEVICE_MODELS["actions"][name];
+    MenuItem {
+        action: name.to_string(),
+        label: spec["label"].as_str().unwrap_or_default().to_string(),
+        icon: spec["icon"].as_str().unwrap_or_default().to_string(),
+        destructive: spec["destructive"].as_bool().unwrap_or(false),
+    }
+}
+
+fn button(name: &str) -> RowButton {
+    let item = action(name);
+    RowButton { action: item.action, label: item.label, icon: item.icon }
+}
+
+const GB: i64 = 1_000_000_000;
+const MB: i64 = 1_000_000;
+
+fn round_half_up(value: f64) -> i64 {
+    (value + 0.5).floor() as i64
+}
+
+/// MB below 1 GB, else GB with one decimal; `down` rounds down (voice.json's
+/// download sizes, the same rule).
+pub fn model_size(bytes: i64, down: bool) -> String {
+    let round = |value: f64| if down { value.floor() as i64 } else { round_half_up(value) };
+    if bytes < GB {
+        return format!("{} MB", round(bytes as f64 / MB as f64));
+    }
+    let tenths = round(bytes as f64 / (GB / 10) as f64);
+    format!("{}.{} GB", tenths.div_euclid(10), tenths.rem_euclid(10))
+}
+
+/// Mebibytes as whole GB, or one decimal when not whole.
+fn gib(mb: i64) -> String {
+    let tenths = round_half_up(mb as f64 / 1024.0 * 10.0);
+    if tenths % 10 == 0 {
+        format!("{}", tenths / 10)
+    } else {
+        format!("{}.{}", tenths.div_euclid(10), tenths.rem_euclid(10))
+    }
+}
+
+fn needs_text(item: &ModelItem) -> Option<String> {
+    let needs = item.needs.as_ref()?;
+    if let Some(vram) = needs.vram_mb.filter(|mb| *mb != 0) {
+        return Some(copy("needsGpu").replace("{gb}", &gib(vram)));
+    }
+    if let Some(ram) = needs.ram_mb.filter(|mb| *mb != 0) {
+        return Some(copy("needsRam").replace("{gb}", &gib(ram)));
+    }
+    None
+}
+
+fn badge(key: &str, variant: &str) -> Option<Badge> {
+    Some(Badge { text: copy(&format!("badges.{key}")).to_string(), variant: variant.to_string() })
+}
+
+fn row(item: &ModelItem, kind: &Kind, ctx: &Context) -> Row {
+    let role_title = DEVICE_MODELS["copy"]["roles"][item.role.as_str()].as_str();
+    let title = role_title.map_or_else(|| item.name.clone(), str::to_string);
+    let size = model_size(item.bytes, false);
+    let needs = needs_text(item);
+    let subtitle = [
+        role_title.map(|_| item.name.as_str()),
+        item.version.as_deref(),
+        item.quant.as_deref(),
+        Some(size.as_str()),
+        needs.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|part| !part.is_empty())
+    .collect::<Vec<_>>()
+    .join(" · ");
+    let act = ctx.local || (ctx.owner && ctx.online && ctx.capable);
+    let mut out = Row {
+        id: item.id.clone(),
+        title,
+        subtitle,
+        icon: role_icon(&item.role).or_else(|| role_icon(kind.kind)).unwrap_or_default().to_string(),
+        badge: None,
+        button: None,
+        progress: None,
+        alert: None,
+        menu: Vec::new(),
+    };
+    match item.state.as_str() {
+        "installed" => {
+            out.badge = if item.active == Some(true) { badge("active", "default") } else { badge("installed", "secondary") };
+            if act && !kind.managed && item.active != Some(true) {
+                out.menu.push(action("activate"));
+            }
+            if ctx.local {
+                out.menu.push(action("reveal"));
+            }
+            if act && !kind.managed {
+                out.menu.push(action("remove"));
+            }
+        }
+        "bundled" => out.badge = badge("bundled", "outline"),
+        "downloading" => {
+            let received = item.received.unwrap_or(0).min(item.bytes).max(0);
+            let value = if item.bytes > 0 { (received as i128 * 100 / item.bytes as i128) as i64 } else { 0 };
+            out.progress = Some(RowProgress {
+                value,
+                text: copy("progress").replace("{received}", &model_size(received, true)).replace("{total}", &model_size(item.bytes, false)),
+            });
+        }
+        "queued" => out.badge = badge("queued", "secondary"),
+        "failed" => {
+            let message = item.error.as_deref().filter(|error| !error.is_empty()).unwrap_or(copy("failedUnknown"));
+            out.alert = Some(RowAlert { title: copy("failed").to_string(), message: message.to_string() });
+            if act {
+                out.button = Some(button("retry"));
+            }
+        }
+        "absent" => {
+            if kind.managed || !act {
+                out.badge = badge("absent", "ghost");
+            } else {
+                out.button = Some(button("download"));
+            }
+        }
+        "unsupported" => {
+            let gpu = item.needs.as_ref().and_then(|needs| needs.vram_mb).is_some_and(|mb| mb != 0);
+            out.badge = badge(if gpu { "unsupportedGpu" } else { "unsupported" }, "outline");
+        }
+        _ => out.badge = badge("unknown", "ghost"),
+    }
+    out
+}
+
+fn hardware_line(models: &DeviceModels) -> Option<String> {
+    let hardware = models.hardware.as_ref()?;
+    let mut parts = Vec::new();
+    if let Some(gpu) = hardware.gpu.as_deref().filter(|gpu| !gpu.is_empty()) {
+        parts.push(match hardware.vram_mb.filter(|mb| *mb != 0) {
+            Some(vram) => format!("{gpu} {} GB", gib(vram)),
+            None => gpu.to_string(),
+        });
+    }
+    if let Some(ram) = hardware.ram_mb.filter(|mb| *mb != 0) {
+        parts.push(copy("ram").replace("{gb}", &gib(ram)));
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+fn notice(ctx: &Context) -> Option<Notice> {
+    if ctx.local || !ctx.owner {
+        return None;
+    }
+    let key = if !ctx.capable {
+        "update"
+    } else if !ctx.online {
+        "offline"
+    } else {
+        return None;
+    };
+    let fill = |field: &str| copy(&format!("notices.{key}.{field}")).replace("{device}", &ctx.device);
+    Some(Notice { kind: fill("type"), title: fill("title"), message: fill("message") })
+}
+
+/// THE Models block for one device report; `None` models (never reported)
+/// = no block at all.
+pub fn device_models_view(models: Option<&DeviceModels>, ctx: &Context) -> Option<View> {
+    let models = models?;
+    let kinds = kinds();
+    let groups = kinds
+        .iter()
+        .filter_map(|kind| {
+            let rows: Vec<Row> =
+                models.items.iter().filter(|item| item.kind == kind.kind).map(|item| row(item, kind, ctx)).collect();
+            (!rows.is_empty()).then(|| Group {
+                kind: kind.kind.to_string(),
+                title: copy(&format!("groups.{}", kind.kind)).to_string(),
+                icon: kind.icon.to_string(),
+                rows,
+            })
+        })
+        .collect();
+    let segments: Vec<Segment> = kinds
+        .iter()
+        .map(|kind| Segment {
+            kind: kind.kind.to_string(),
+            label: copy(&format!("groups.{}", kind.kind)).to_string(),
+            value: models.items.iter().filter(|item| item.kind == kind.kind && item.state == "installed").map(|item| item.bytes).sum(),
+            tone: kind.tone.to_string(),
+        })
+        .filter(|segment| segment.value > 0)
+        .collect();
+    let used: i64 = segments.iter().map(|segment| segment.value).sum();
+    Some(View {
+        hardware: hardware_line(models),
+        meter: (used > 0).then(|| Meter {
+            label: copy("used").replace("{size}", &model_size(used, false)),
+            value: models.dir.clone(),
+            max: used + models.free_bytes.unwrap_or(0).max(0),
+            segments,
+        }),
+        notice: notice(ctx),
+        groups,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn normalized(value: &Value) -> Value {
+        match value {
+            Value::Number(number) => serde_json::json!(number.as_f64().unwrap_or_default()),
+            Value::Array(items) => Value::Array(items.iter().map(normalized).collect()),
+            Value::Object(map) => Value::Object(map.iter().map(|(key, value)| (key.clone(), normalized(value))).collect()),
+            other => other.clone(),
+        }
+    }
+
+    /// Every fixture case, byte for byte with the TS reference.
+    #[test]
+    fn replays_the_fixture_cases() {
+        let cases = DEVICE_MODELS["cases"].as_array().expect("cases");
+        assert!(cases.len() >= 10);
+        for case in cases {
+            let name = case["name"].as_str().unwrap_or_default();
+            let models = DeviceModels::parse(Some(&case["models"]));
+            let ctx: Context = serde_json::from_value(case["ctx"].clone()).expect("ctx");
+            let got = serde_json::to_value(device_models_view(models.as_ref(), &ctx)).unwrap();
+            assert_eq!(normalized(&got), normalized(&case["expect"]), "{name}");
+        }
+    }
+
+    #[test]
+    fn sizes_follow_the_voice_rule() {
+        assert_eq!(model_size(674_342_336, false), "674 MB");
+        assert_eq!(model_size(1_299_999_999, true), "1.2 GB");
+        assert_eq!(model_size(1_250_000_000, false), "1.3 GB");
+    }
+
+    #[test]
+    fn copy_and_ids_come_off_the_fixture() {
+        assert_eq!(cap(), "models");
+        assert_eq!(command_of("retry"), Some("model_retry"));
+        assert_eq!(command_of("reveal"), None);
+        assert_eq!(test_id("row", "voice.stt"), "device-model-voice.stt");
+        assert_eq!(copy("title"), "Models");
+    }
+}

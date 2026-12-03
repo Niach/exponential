@@ -558,6 +558,13 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
   // #EXP-1617: the repo's own required checks gate the train too.
   const required = withRepoRequired(repo.ciConfig, forgeRequired)
   const verdict = trainVerdict({ outcome, checks, required })
+  // #FEED-340: no required names = every check of the run gates: green only
+  // once the forge says every started suite finished (a job waiting on
+  // `needs` has no check yet).
+  if (verdict.state === `green` && dispatched && required.length === 0 && forge.checksSettled) {
+    const settled = await forge.checksSettled(fr, outcome.head!).catch(() => null)
+    if (settled !== true) verdict.state = `pending`
+  }
   if (verdict.state === `pending`) {
     if (now.getTime() - run.createdAt.getTime() <= RUN_TIMEOUT_MS) return true
     verdict.state = `error`

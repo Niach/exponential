@@ -54,6 +54,12 @@ public enum AppRecords {
                 updatedAt: AppRecords.isoTimestamp(entity.updatedAt)
             )
         }
+
+        /// #VAPP-324: the row under its format 7 kind (`entry` → `Entry`,
+        /// `AppExpressHost.kindName7`): a format 7 view's kinds match it.
+        public var format7: Row {
+            Row(id: id, kind: AppExpressHost.kindName7(kind), data: data, createdBy: createdBy, authorId: authorId, createdAt: createdAt, updatedAt: updatedAt)
+        }
     }
 
     // MARK: - Ownership (VAPP-187)

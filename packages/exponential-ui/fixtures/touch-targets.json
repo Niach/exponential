@@ -1,0 +1,110 @@
+{
+  "$comment": "#EXP-2303 (catalog/layout.json `touchTarget`): the invisible hit area every painter gives an interactive control on the PHONE form factor. `cases`: a control's painted box (px) and form factor \u2192 `expected` = how far its hit area reaches past each edge (horizontal = left and right, vertical = top and bottom), null = none. The painted box never changes (no shot moves); a direct hit on another control wins over the grown area; `exempt` = components whose text field is its own target. Replayed by src/touch-target.test.ts (TS + the web painters' CSS), the SwiftUI and Compose painters' tests.",
+  "target": 44,
+  "exempt": [
+    "Input",
+    "Textarea",
+    "NumberField",
+    "ChipInput"
+  ],
+  "cases": [
+    {
+      "name": "Button default on a phone",
+      "formFactor": "phone",
+      "width": 72,
+      "height": 32,
+      "expected": {
+        "horizontal": 0,
+        "vertical": 6
+      }
+    },
+    {
+      "name": "Button icon-xs on a phone",
+      "formFactor": "phone",
+      "width": 24,
+      "height": 24,
+      "expected": {
+        "horizontal": 10,
+        "vertical": 10
+      }
+    },
+    {
+      "name": "Checkbox box on a phone",
+      "formFactor": "phone",
+      "width": 16,
+      "height": 16,
+      "expected": {
+        "horizontal": 14,
+        "vertical": 14
+      }
+    },
+    {
+      "name": "Switch track on a phone",
+      "formFactor": "phone",
+      "width": 36,
+      "height": 20,
+      "expected": {
+        "horizontal": 4,
+        "vertical": 12
+      }
+    },
+    {
+      "name": "Chip pill on a phone",
+      "formFactor": "phone",
+      "width": 64,
+      "height": 24,
+      "expected": {
+        "horizontal": 0,
+        "vertical": 10
+      }
+    },
+    {
+      "name": "Row on a phone",
+      "formFactor": "phone",
+      "width": 360,
+      "height": 32,
+      "expected": {
+        "horizontal": 0,
+        "vertical": 6
+      }
+    },
+    {
+      "name": "Row compact on a phone",
+      "formFactor": "phone",
+      "width": 360,
+      "height": 28,
+      "expected": {
+        "horizontal": 0,
+        "vertical": 8
+      }
+    },
+    {
+      "name": "FAB already large",
+      "formFactor": "phone",
+      "width": 52,
+      "height": 52,
+      "expected": null
+    },
+    {
+      "name": "exactly the target",
+      "formFactor": "phone",
+      "width": 44,
+      "height": 44,
+      "expected": null
+    },
+    {
+      "name": "Button default on a wide surface",
+      "formFactor": "wide",
+      "width": 72,
+      "height": 32,
+      "expected": null
+    },
+    {
+      "name": "Checkbox on a wide surface",
+      "formFactor": "wide",
+      "width": 16,
+      "height": 16,
+      "expected": null
+    }
+  ]
+}

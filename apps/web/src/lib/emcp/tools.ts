@@ -1,4 +1,5 @@
 import { AGENT_MCP_ROW } from "@exp/domain-contract/agent-settings"
+import { expressView } from "@/lib/apps/express"
 import { listTrashedIssues } from "@/lib/issue-trash"
 import { insertMcpServer, secretValuesFor } from "@/lib/trpc/mcp-servers"
 import { storeSecret } from "@/lib/emcp/upstream/credentials"
@@ -12,7 +13,9 @@ import { z } from "zod"
 import { boardIconSchema } from "@exp/db-schema/domain"
 import { TRPCError } from "@trpc/server"
 import { contract } from "@exp/domain-contract"
+import { RUNNER_DEFAULTS } from "@exp/domain-contract/ci-run"
 import { CARD_CLEAR_FIELDS } from "@exp/domain-contract/sealed-content"
+import { EXPORT_TARGETS, type ExportTarget } from "@exp/domain-contract/design-systems-export"
 import { validSealedCard } from "@/lib/sessions/sealed"
 import {
   CATEGORY_ANCHOR,
@@ -36,6 +39,7 @@ import {
   PLAN_CARD_PICTURES_MAX,
   PLAN_CARD_PROMPT_MAX,
   PLAN_CARD_QUESTIONS_MAX,
+  PLAN_CARD_PAGES_MAX,
   pictureLabelSchema,
   QUESTION_CARD_OPTIONS_MAX,
   sessionsSendInputSchema,
@@ -78,6 +82,7 @@ import {
   apps,
   prompts,
   skills,
+  designSystems,
   attachments,
   comments,
   events,
@@ -93,6 +98,7 @@ import {
   boards,
   ciJobs,
   ciRuns,
+  devices,
   repositories,
   sessions,
   users,
@@ -254,6 +260,7 @@ import { inlineShowResult } from "@exp/mcp-apps/genui-result"
 import { ALL_MCP_TOOL_GATES, watchedByLiveSession, type McpToolGates } from "./gates"
 import type { McpUser } from "./server"
 import { trainEdge } from "@/lib/merge-train/edge"
+import { sessionDesignSystem } from "@/lib/design-systems"
 import { loadIssuePullRequests, loadIssueSessions } from "@/lib/emcp/issue-pull-requests"
 import {
   assertFullAccess,
@@ -272,6 +279,10 @@ import {
 import { messageSessionId } from "@/lib/sessions/messages"
 import { RENDER_FORM_FACTORS, renderAppScreen, resolveAppScreen } from "@/lib/apps/render"
 import { takeAppScreenshot } from "@/lib/apps/screenshot"
+
+/** #VAPP-324: a converted format 6 write's reviewable rewrites (code at path), or nothing. */
+const convertWarnings = (warnings: readonly { code: string; path: string }[] | undefined) =>
+  warnings?.length ? { format7Warnings: warnings.slice(0, 20).map((w) => `${w.code} at ${w.path}`) } : {}
 
 // EXP-496: per-user bound on agent bug reports. In-process like the widget
 // buckets (rate-limit.ts documents why that is fine for this deploy).
@@ -459,6 +470,30 @@ const cardOptionInput = z.strictObject({
   description: z.string().max(PLAN_CARD_DESCRIPTION_MAX).optional(),
   picture: pictureLabelSchema.optional(),
 })
+const planQuestionInput = z.strictObject({
+  id: z.string().trim().min(1).max(PLAN_CARD_LABEL_KEY_MAX),
+  prompt: z.string().trim().min(1).max(PLAN_CARD_PROMPT_MAX),
+  multi: z.boolean().optional(),
+  custom: z.boolean().optional(),
+  options: z.array(cardOptionInput).max(PLAN_CARD_OPTIONS_MAX),
+})
+const pictureLabelsInput = z.array(pictureLabelSchema).max(PLAN_CARD_PICTURES_MAX).optional()
+const planPageInput = z.strictObject({
+  title: z.string().trim().max(PLAN_CARD_PROMPT_MAX).optional(),
+  text: z.string().trim().max(MESSAGE_BODY_MAX).optional(),
+  pictures: pictureLabelsInput,
+  question: planQuestionInput.optional(),
+})
+// The strict half of show's loosely typed plan.questions / plan.pages.
+const showPlanInput = z.object({
+  questions: z.array(planQuestionInput).max(PLAN_CARD_QUESTIONS_MAX).optional(),
+  pages: z.array(planPageInput).max(PLAN_CARD_PAGES_MAX).optional(),
+})
+function strictPlan(questions: unknown, pages: unknown) {
+  const parsed = showPlanInput.safeParse({ questions, pages })
+  if (!parsed.success) throw new Error(`plan: ${z.prettifyError(parsed.error)}`)
+  return parsed.data
+}
 const cardSurfaceInput = z
   .strictObject({
     version: z.literal(A2UI_VERSION, { error: `version is required: write "version": "${A2UI_VERSION}"` }),
@@ -470,7 +505,7 @@ const cardSurfaceInput = z
 // S-3: the show tool's description (always-loaded bytes; its own per-tool
 // cap in context-budget.test.ts): the nested node syntax, one example, the
 // reply rule and the component names; props come from the apps catalog.
-const SHOW_TOOL_DESCRIPTION = `ONE chat card a turn; replace: true edits it. surface = {version:"1.0", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {"@path":"/x"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:"1.0",root:{id:"s",component:"Stack",children:[{id:"r",component:"Row",props:{title:"Tests"},slots:{trailing:{id:"g",component:"Badge",props:{text:"Green"}}}},{id:"b",component:"Button",props:{label:"Ship"},on:{press:{event:{name:"reply",context:{text:"Ship"}}}}}]}}: a reply event = the answer. Components: Box Stack Grid Card Separator List Row Section Text Heading Markdown CodeBlock Label Image Icon Avatar Carousel Tabs Accordion Stepper Badge Alert Chip Progress Meter Ring EmptyState Table Chart Sparkline StatTile Button Link Toggle Form Input Textarea Checkbox Radio ChoiceTiles Switch Select Slider; props: exponential_apps {op:"catalog", only:[…]}. ask = one question (options; multi; custom free text, default on). plan = text (GFM) + questions [{id, prompt, options}]. pictures = labels (screenshots, platform first: 'web chats'; options; ![a](upload:label) in plan.text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.`
+const SHOW_TOOL_DESCRIPTION = `ONE chat card a turn; replace: true edits it. surface = {version:"1.0", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {"@path":"/x"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:"1.0",root:{id:"s",component:"Stack",children:[{id:"r",component:"Row",props:{title:"Tests"},slots:{trailing:{id:"g",component:"Badge",props:{text:"Green"}}}},{id:"b",component:"Button",props:{label:"Ship"},on:{press:{event:{name:"reply",context:{text:"Ship"}}}}}]}}: a reply event = the answer. Components: Box Stack Grid Card Separator List Row Section Text Heading Markdown CodeBlock Label Image Icon Avatar Carousel Tabs Accordion Stepper Badge Alert Chip Progress Meter Ring EmptyState Table Chart Sparkline StatTile Button Link Toggle Form Input Textarea Checkbox Radio ChoiceTiles Switch Select Slider; props: exponential_apps {op:"catalog", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, question {id, prompt, options}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.`
 
 // EXP-1445: the chat already draws every surface in a card, so a Card root
 // is a card in a card; a surface of text alone adds nothing over a plain
@@ -2617,7 +2652,7 @@ export function registerExponentialTools(
   server.registerTool(
     `exponential_sessions_send`,
     {
-      description: `sessionId = message it (idle or ended resumes, an ended child as a sibling; answer = its open question/plan {answer|answers|decision|dismissed}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.`,
+      description: `sessionId = message it (idle or ended resumes, an ended child as a sibling; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId = a saved prompt, repositoryId); it and wakeOn (sessions, pr:N CI, pr:N:closed, issue:X[:status], at:<ISO>) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.`,
       _meta: ALWAYS_LOAD_META,
       inputSchema: strictInput({
         teamId: uuidString.optional(),
@@ -2631,6 +2666,7 @@ export function registerExponentialTools(
         model: z.string().optional(),
         effort: z.string().optional(),
         computerUse: z.boolean().optional(),
+        // #EXP-2306: undocumented, accepted and ignored until #EXP-2307 (strict input).
         ultracode: z.boolean().optional(),
         // Caps live in sessionsSendInputSchema (a sealed text runs longer).
         mcpServerIds: z.array(uuidString).optional(),
@@ -2880,13 +2916,14 @@ export function registerExponentialTools(
   server.registerTool(
     `exponential_sessions_configure`,
     {
-      description: `Change a session's model, account (its login), effort, ultracode or computer use (only off; on = a new session, exponential_sessions_send {computerUse: true}), no message (no sessionId = your own). Also on a blocked session: a new account, or a new model on a model wall, unblocks it and runs its queued messages; a pick that cannot lift the wall errors.`,
+      description: `Change a session's model, account (its login), effort or computer use (only off; on = a new session, exponential_sessions_send {computerUse: true}), no message (no sessionId = your own). Also on a blocked session: a new account, or a new model on a model wall, unblocks it and runs its queued messages; a pick that cannot lift the wall errors.`,
       inputSchema: strictInput({
         sessionId: uuidString.optional(),
         model: z.string().min(1).max(64).optional(),
         account: z.string().min(1).max(64).optional(),
         effort: z.string().max(32).optional(),
         computerUse: z.boolean().optional(),
+        // #EXP-2306: undocumented, accepted and ignored until #EXP-2307 (strict input).
         ultracode: z.boolean().optional(),
       }),
     },
@@ -2897,7 +2934,7 @@ export function registerExponentialTools(
         if (!target) throw new Error(noSessionMessage(`exponential_sessions_configure`, `sessionId`))
         if (!access.full) await loadGrantedSession(target)
         if (Object.values(picks).every((value) => value === undefined)) {
-          throw new Error(`Nothing to configure: pass model, account, effort, computerUse or ultracode.`)
+          throw new Error(`Nothing to configure: pass model, account, effort or computerUse.`)
         }
         const { sessionId, status } = await sendSession({
           userId: user.id,
@@ -3052,23 +3089,21 @@ export function registerExponentialTools(
         options: z.array(cardOptionInput).max(QUESTION_CARD_OPTIONS_MAX),
         multi: z.boolean().optional(),
         custom: z.boolean().optional(),
+        // #EXP-2294: GFM above the question + picture labels.
+        text: z.string().trim().max(MESSAGE_BODY_MAX).optional(),
+        // Labels: buildQuestionCard checks each is a declared picture.
+        pictures: z.array(z.string()).max(PLAN_CARD_PICTURES_MAX).optional(),
       })
       .optional(),
     plan: z
       .strictObject({
-        text: z.string().trim().min(1).max(MESSAGE_BODY_MAX),
-        questions: z
-          .array(
-            z.strictObject({
-              id: z.string().trim().min(1).max(PLAN_CARD_LABEL_KEY_MAX),
-              prompt: z.string().trim().min(1).max(PLAN_CARD_PROMPT_MAX),
-              multi: z.boolean().optional(),
-              custom: z.boolean().optional(),
-              options: z.array(cardOptionInput).max(PLAN_CARD_OPTIONS_MAX),
-            })
-          )
-          .max(PLAN_CARD_QUESTIONS_MAX)
-          .optional(),
+        // Legacy: text (+ questions). #EXP-2294: or title + pages.
+        text: z.string().trim().min(1).max(MESSAGE_BODY_MAX).optional(),
+        // questions + pages: typed loosely here (show is always loaded:
+        // the context budget), strictly in the handler (showPlanInput).
+        questions: z.array(z.object({}).passthrough()).optional(),
+        title: z.string().trim().max(PLAN_CARD_PROMPT_MAX).optional(),
+        pages: z.array(z.object({}).passthrough()).optional(),
       })
       .optional(),
     pictures: cardPicturesInput,
@@ -3119,9 +3154,15 @@ export function registerExponentialTools(
           // card whose surface is the title over the pictures as they land.
           const shown = surface ?? picturesOnlySurface(title, pictures ?? [])
           const card = plan
-            ? buildPlanCard({ plan: plan.text, questions: plan.questions, pictures, surface })
+            ? buildPlanCard({
+                ...strictPlan(plan.questions, plan.pages),
+                plan: plan.text,
+                title: plan.title,
+                pictures,
+                surface,
+              })
             : ask
-              ? buildQuestionCard({ ...ask, pictures, surface })
+              ? buildQuestionCard({ ...ask, pictures, textPictures: ask.pictures, surface })
               : buildSurfaceCard({
                   surface: shown,
                   title,
@@ -3563,7 +3604,7 @@ export function registerExponentialTools(
     `exponential_devices_list`,
     {
       annotations: READ_ONLY,
-      description: `List the machines teamId (default: your session's team) may use: your own personal ones or those shared with it, plus servers teammates shared with it; a machine shared only with other teams is never listed. Pick an online device whose agents includes the agent you want. agentUsage.<agent> = its last used login: windows[] (percent + resetsAt), fetchedAt = when those numbers were read, stale: true = not current (over 1 h old, past a resetsAt or the refresh failed): never read it as a full account; agentUsageAt = when the device last reported. Each account's own row: agentAccounts.<agent>.profiles[].usage; one email reads its newest fetch on every device. A live session refreshes only the account it runs on, per turn; else it is polled, at least every 30 min. doctor = its readiness report: items[] {key, state ok|action|missing|off|error, detail, action} (null = not reported yet). Its computer_use item ok or action = the Computer use switch is on: exponential_sessions_send {computerUse: true} starts a session with it on your person's own device.`,
+      description: `List the machines teamId (default: your session's team) may use: all your own, plus machines teammates shared with it. sharedTeamIds = the teams a device is shared with (yours: all; a teammate's: this team); runnerEnabled = your device runs CI jobs. Pick an online device whose agents includes the agent you want. agentUsage.<agent> = its last used login: windows[] (percent + resetsAt), fetchedAt = when those numbers were read, stale: true = not current (over 1 h old, past a resetsAt or the refresh failed): never read it as a full account; agentUsageAt = when the device last reported. Each account's own row: agentAccounts.<agent>.profiles[].usage; one email reads its newest fetch on every device. A live session refreshes only the account it runs on, per turn; else it is polled, at least every 30 min. doctor = its readiness report: items[] {key, state ok|action|missing|off|error, detail, action} (null = not reported yet). Its computer_use item ok or action = the Computer use switch is on: exponential_sessions_send {computerUse: true} starts a session with it on your person's own device.`,
       // EXP-1183: the MCP Apps devices view (lib/emcp/apps.ts).
       _meta: appMeta(`devices`),
       inputSchema: strictInput({
@@ -3616,6 +3657,7 @@ export function registerExponentialTools(
           teamId
         )
 
+        const runnerOf = new Map(rows.map((row) => [row.id, row.runner]))
         return ok(
           page(list, limit, offset).map((device) => ({
             deviceId: device.deviceId,
@@ -3628,10 +3670,14 @@ export function registerExponentialTools(
             unauthedAgents: device.unauthedAgents,
             caps: device.caps,
             version: device.version,
-            // #EXP-1440: other teams' ids never leave their team.
-            sharedTeamIds: teamId
+            // #EXP-1440: other teams' ids never leave their team. #EXP-2305:
+            // your OWN device lists every team you shared it with (that this
+            // connection may see), so share/unshare can be decided here.
+            sharedTeamIds: device.owner
               ? (device.sharedTeamIds ?? []).filter((id) => id === teamId)
-              : device.sharedTeamIds,
+              : (device.sharedTeamIds ?? []).filter((id) => access.full || isTeamFullyGranted(access, id)),
+            // #EXP-2305: the CI runner switch (null = never set up).
+            runnerEnabled: device.owner ? null : (runnerOf.get(device.rowId ?? ``)?.enabled ?? false),
             isDefault: device.isDefault,
             // EXP-484: per-agent sign-in status and usage windows as the
             // machine last probed them (absent on builds without the
@@ -3676,6 +3722,78 @@ export function registerExponentialTools(
             getCommand: (commandId) => trpc.devices.getCommand({ commandId }),
           })
         )
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  // #EXP-2305 / #FEED-339 (device-sharing.json `tools`): the device
+  // settings' Teams switches and its CI runner switch, for the agent: the
+  // same procedures (devices.setShared, ci.setRunner), so the same rights:
+  // the device's OWNER only, a share into a team they belong to.
+  // A confined connection (an agent of one team) changes only a device whose
+  // every shared team it is granted: never a machine of another team.
+  const ownDeviceInGrant = async (deviceId: string) => {
+    const [row] = await db
+      .select({ sharedTeamIds: devices.sharedTeamIds, runner: devices.runner })
+      .from(devices)
+      .where(and(eq(devices.userId, user.id), eq(devices.deviceId, deviceId), isNull(devices.spaceHostId)))
+      .limit(1)
+    if (!row) throw new Error(`Device not found: only your own devices`)
+    for (const id of row.sharedTeamIds ?? []) assertTeamFullyGranted(access, id)
+    return row
+  }
+  const shareDevice = (shared: boolean) => async ({ deviceId, teamId }: { deviceId: string; teamId: string }) => {
+    try {
+      assertTeamFullyGranted(access, teamId)
+      await ownDeviceInGrant(deviceId)
+      await caller(user, request).devices.setShared({ deviceId, teamId, shared })
+      const [row] = await db
+        .select({ sharedTeamIds: devices.sharedTeamIds, sandbox: devices.sandbox })
+        .from(devices)
+        .where(and(eq(devices.userId, user.id), eq(devices.deviceId, deviceId), isNull(devices.spaceHostId)))
+        .limit(1)
+      return ok({
+        deviceId,
+        teamId,
+        shared,
+        sharedTeamIds: (row?.sharedTeamIds ?? []).filter((id) => access.full || isTeamFullyGranted(access, id)),
+        sandbox: row?.sandbox ?? false,
+      })
+    } catch (e) {
+      return err(e)
+    }
+  }
+  const shareInput = strictInput({ deviceId: z.string().min(1).max(128), teamId: uuidString })
+  server.registerTool(
+    `exponential_devices_share`,
+    {
+      description: `Share one of YOUR devices (desktop app or server) with a team you belong to (the device settings' Teams switch): its members may start sessions on it. The first share turns the sandbox on.`,
+      inputSchema: shareInput,
+    },
+    shareDevice(true)
+  )
+  server.registerTool(
+    `exponential_devices_unshare`,
+    {
+      description: `Stop sharing one of YOUR devices with a team: teammates' sessions on it end.`,
+      inputSchema: shareInput,
+    },
+    shareDevice(false)
+  )
+  server.registerTool(
+    `exponential_devices_runner`,
+    {
+      description: `Switch one of YOUR devices' CI runner on or off (Run CI jobs): it runs the pipelines of every team you belong to; its other runner settings stay.`,
+      inputSchema: strictInput({ deviceId: z.string().min(1).max(128), enabled: z.boolean() }),
+    },
+    async ({ deviceId, enabled }) => {
+      try {
+        const row = await ownDeviceInGrant(deviceId)
+        const settings = { ...RUNNER_DEFAULTS, ...(row.runner ?? {}), enabled }
+        const { runner } = await caller(user, request).ci.setRunner({ deviceId, ...settings })
+        return ok({ deviceId, runner })
       } catch (e) {
         return err(e)
       }
@@ -4628,6 +4746,213 @@ export function registerExponentialTools(
   )
 
   // -----------------------------------------------------------------------
+  // Design systems (#EXP-2328, fixtures/design-systems.json: the team's
+  // genUI theme objects; members read and write like boards)
+  // -----------------------------------------------------------------------
+  // Every op goes through the tRPC router (`resolveTeamAccess`, the
+  // reference's validation and revisions); a confined grant needs the team.
+
+  const dsVersion = z.union([z.number().int().min(1), z.literal(`draft`)])
+  const dsDocument = z.record(z.string(), z.unknown())
+  async function designSystemTeam(id: string): Promise<string> {
+    const [row] = await db.select({ teamId: designSystems.teamId }).from(designSystems).where(eq(designSystems.id, id)).limit(1)
+    if (!row) throw new Error(`Design system not found`)
+    if (!access.full) assertTeamFullyGranted(access, row.teamId)
+    return row.teamId
+  }
+
+  server.registerTool(
+    `exponential_design_systems_list`,
+    {
+      annotations: READ_ONLY,
+      description: `List a team's design systems (no teamId = your session's team, else every team you reach) with the team default and repository overrides.`,
+      inputSchema: strictInput({ teamId: uuidString.optional(), ...pageInput }),
+    },
+    async ({ teamId, limit, offset }) => {
+      try {
+        const own = teamId ? null : await loadCallerSession()
+        const teamIds = teamId
+          ? [teamId]
+          : own
+            ? [own.teamId]
+            : (await getUserTeamIds(user.id)).filter((id) => isTeamFullyGranted(access, id))
+        for (const id of teamIds) if (!access.full) assertTeamFullyGranted(access, id)
+        const trpc = caller(user, request)
+        const teams = await Promise.all(
+          teamIds.map(async (id) => {
+            const listed = await trpc.designSystems.list({ teamId: id })
+            return { teamId: id, ...listed, designSystems: page(listed.designSystems, limit, offset) }
+          })
+        )
+        return ok(teamIds.length === 1 ? teams[0] : { teams })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_design_systems_get`,
+    {
+      annotations: READ_ONLY,
+      description: `Read a design system's document (tokens, guidance, extensions, sources), its eUI theme and versions. version = a number or "draft"; default the draft, else the newest published.`,
+      inputSchema: strictInput({ id: uuidString, version: dsVersion.optional() }),
+    },
+    async ({ id, version }) => {
+      try {
+        await designSystemTeam(id)
+        return ok(await caller(user, request).designSystems.get({ id, version }))
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_design_systems_render_draft`,
+    {
+      annotations: READ_ONLY,
+      description: `Preview a genUI surface ({root, data?}, exponential_show's form) with a design system: the theme to render with, an outline and diagnostics. id defaults to your session's design system.`,
+      inputSchema: strictInput({
+        surface: z.object({ version: z.string().optional(), root: dsDocument, data: z.unknown().optional() }),
+        id: uuidString.optional(),
+        version: dsVersion.optional(),
+        mode: z.enum([`light`, `dark`]).optional(),
+        data: dsDocument.optional(),
+      }),
+    },
+    async ({ surface, id, version, mode, data }) => {
+      try {
+        let target = id
+        let at = version
+        if (!target) {
+          const own = await loadCallerSession()
+          const pinned = own ? await sessionDesignSystem(own.id) : null
+          if (!pinned) throw new Error(`This session has no design system: pass id`)
+          target = pinned.id
+          at ??= pinned.version
+        }
+        await designSystemTeam(target)
+        return ok(await caller(user, request).designSystems.render({ id: target, version: at, mode, surface, data }))
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_design_systems_export`,
+    {
+      annotations: READ_ONLY,
+      description: `Export a design system version as files: target css, tailwind, swiftui, compose or tokens (W3C/Figma). Returns files [{path, content}] and losses (what the target can't express). version as in get.`,
+      inputSchema: strictInput({ id: uuidString, version: dsVersion.optional(), target: z.enum(EXPORT_TARGETS as [ExportTarget, ...ExportTarget[]]) }),
+    },
+    async (input) => {
+      try {
+        await designSystemTeam(input.id)
+        return ok(await caller(user, request).designSystems.export(input))
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_design_systems_create`,
+    {
+      description: `Create a design system in a team; its draft = document (format 1: theme {extends, modes, tokens, fonts}, density, icons, guidance, extensions, sources) or the default.`,
+      inputSchema: strictInput({
+        teamId: uuidString,
+        name: z.string().min(1).max(64),
+        description: z.string().max(1024).optional(),
+        document: dsDocument.optional(),
+      }),
+    },
+    async (input) => {
+      try {
+        if (!access.full) assertTeamFullyGranted(access, input.teamId)
+        return ok((await caller(user, request).designSystems.create(input)).designSystem)
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_design_systems_update`,
+    {
+      description: `Edit a design system's draft: document replaces it, patch (JSON merge patch) merges into it or the newest published one. expectedRevision must be current. unlink = refs of linked sources to drop.`,
+      inputSchema: strictInput({
+        id: uuidString,
+        expectedRevision: z.number().int().min(1),
+        name: z.string().min(1).max(64).optional(),
+        description: z.string().max(1024).optional(),
+        document: dsDocument.optional(),
+        patch: dsDocument.optional(),
+        unlink: z.array(z.string().min(1).max(512)).max(16).optional(),
+      }),
+    },
+    async (input) => {
+      try {
+        await designSystemTeam(input.id)
+        return ok((await caller(user, request).designSystems.update(input)).designSystem)
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_design_systems_publish`,
+    {
+      description: `Publish a design system's draft as its next immutable version (expectedRevision must be current).`,
+      inputSchema: strictInput({ id: uuidString, expectedRevision: z.number().int().min(1), note: z.string().max(1024).optional() }),
+    },
+    async (input) => {
+      try {
+        await designSystemTeam(input.id)
+        const result = await caller(user, request).designSystems.publish(input)
+        return ok({ designSystem: result.designSystem, version: result.version.number })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_design_systems_set_default`,
+    {
+      description: `Set a team's default design system (no repositoryId; designSystemId null clears it) or a repository's override: state inherit, none, or pinned (designSystemId + published version).`,
+      inputSchema: strictInput({
+        teamId: uuidString,
+        repositoryId: uuidString.optional(),
+        designSystemId: uuidString.nullable().optional(),
+        state: z.enum([`inherit`, `none`, `pinned`]).optional(),
+        version: z.number().int().min(1).optional(),
+      }),
+    },
+    async ({ teamId, repositoryId, designSystemId, state, version }) => {
+      try {
+        if (!access.full) assertTeamFullyGranted(access, teamId)
+        const trpc = caller(user, request)
+        const result = repositoryId
+          ? await trpc.designSystems.setDefault({
+              teamId,
+              scope: `repository`,
+              repositoryId,
+              state: state ?? (designSystemId ? `pinned` : `inherit`),
+              designSystemId: designSystemId ?? null,
+              version: version ?? null,
+            })
+          : await trpc.designSystems.setDefault({ teamId, scope: `team`, designSystemId: designSystemId ?? null })
+        return ok({ default: result.default })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  // -----------------------------------------------------------------------
   // Apps (VAPP-110: a team's declarative genUI packages; an app's
   // editor session publishes versions here)
   // -----------------------------------------------------------------------
@@ -4675,7 +5000,7 @@ export function registerExponentialTools(
     async ({ slug, teamId, version }) => {
       try {
         const result = await caller(user, request).apps.get({ slug, teamId: await appsTeam(teamId), version })
-        const { package: _omit, draftPackage: _draft, ...app } = result.app
+        const { package: _omit, draftPackage: _draft, express: _express, expressDraft: _expressDraft, ...app } = result.app
         // #VAPP-292: who reads it (the genUI view runs the package as them).
         const mine = await caller(user, request)
           .appAccess.mine({ appId: app.id })
@@ -4685,7 +5010,7 @@ export function registerExponentialTools(
           .appAccess.levels({ appId: app.id })
           .catch(() => null)
         const accessView = levels ? { access: { default: levels.default, members: levels.levels } } : {}
-        return ok({ ...app, url: await teamPageUrl(app.teamId, `apps/${app.slug}`), version: result.version, package: result.package, linkableScreens: linkableScreens(app.slug, result.package), viewer: { id: user.id, access: mine.level }, ...accessView })
+        return ok({ ...app, url: await teamPageUrl(app.teamId, `apps/${app.slug}`), version: result.version, package: result.package, linkableScreens: linkableScreens(app.slug, expressView(result.package) ?? result.package), viewer: { id: user.id, access: mine.level }, ...accessView })
       } catch (e) {
         return err(e)
       }
@@ -4695,7 +5020,7 @@ export function registerExponentialTools(
   server.registerTool(
     `exponential_apps_upsert`,
     {
-      description: `Write a NEW DRAFT VERSION of an app's package (the editor previews it live; members keep the published version until op publish); a new slug creates the app (name required); on a draft (no version yet) name/icon/color/description rename it and the slug follows (use the returned slug). package = the format exponential_apps {op: "catalog"} describes; note = one line on what changed.`,
+      description: `Write a NEW DRAFT VERSION of an app's package (the editor previews it live; members keep the published version until op publish); a new slug creates the app (name required); on a draft (no version yet) name/icon/color/description rename it and the slug follows (use the returned slug). package = a format 7 App Express envelope, or a format 6 package (converted server-side until the cutover: an issue refuses, warnings come back); note = one line on what changed.`,
       inputSchema: strictInput({
         slug: appSlug,
         teamId: uuidString.optional(),
@@ -4726,7 +5051,7 @@ export function registerExponentialTools(
             package: pkg,
             note,
           })
-          return ok({ ok: true, id: created.app.id, slug, version: created.app.headVersion, published: 0, created: true, ...testsPassed(pkg) })
+          return ok({ ok: true, id: created.app.id, slug, version: created.app.headVersion, published: 0, created: true, ...convertWarnings(created.warnings), ...testsPassed(pkg) })
         }
         // VAPP-176: a DRAFT takes its identity from the agent's first
         // upsert; the slug follows the name.
@@ -4743,7 +5068,7 @@ export function registerExponentialTools(
           current = renamed.app.slug
         }
         const result = await api.upsertPackage({ id: existing.app.id, package: pkg, note, sessionId })
-        return ok({ ok: true, id: existing.app.id, slug: current, version: result.version, published: existing.app.publishedVersion, created: false, ...testsPassed(pkg) })
+        return ok({ ok: true, id: existing.app.id, slug: current, version: result.version, published: existing.app.publishedVersion, created: false, ...convertWarnings(result.warnings), ...testsPassed(pkg) })
       } catch (e) {
         return err(e)
       }

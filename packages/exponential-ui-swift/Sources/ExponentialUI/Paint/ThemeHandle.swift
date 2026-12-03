@@ -15,6 +15,7 @@ public final class ThemeHandle: @unchecked Sendable {
     private var motionTokens: [String: Double]?
     private var scaleTokens: [String: Double]?
     private var weightTokens: [String: Int]?
+    private var breakpointTokens: [String: Double]?
     private let lock = NSLock()
 
     public init(_ theme: Theme) {
@@ -140,6 +141,22 @@ public final class ThemeHandle: @unchecked Sendable {
         }
         defer { lock.unlock() }
         return scaleTokens?[name]
+    }
+
+    /// #EXP-2303: a `$breakpoint.<name>` token in px (`md` = where the
+    /// derived form factor turns `wide`, `formFactorOf`).
+    public func breakpoint(_ name: String) -> Double? {
+        lock.lock()
+        if breakpointTokens == nil {
+            lock.unlock()
+            let parsed = JSONValue.parse(theme.resolvedJson())["tokens"]?["breakpoint"]?.object ?? [:]
+            var m: [String: Double] = [:]
+            for (k, v) in parsed { if let n = v.number { m[k] = n } }
+            lock.lock()
+            breakpointTokens = m
+        }
+        defer { lock.unlock() }
+        return breakpointTokens?[name]
     }
 
     /// Round 4 (fixtures/text-runs.json): a `$type.weight.<name>` token

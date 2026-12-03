@@ -15,7 +15,9 @@ use gpui::{
     IntoElement as _, ObjectFit, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, Window,
 };
-use gpui_component::{h_flex, v_flex, ActiveTheme as _};
+use gpui_component::{h_flex, v_flex, ActiveTheme as _, Icon};
+
+use crate::icons::registry;
 
 use domain::plan_page::{mosaic_tiles, MosaicTile, MosaicTileSize, PlanPicture, PLAN_PAGE};
 
@@ -111,6 +113,33 @@ fn mosaic_tile(
         .bg(cx.theme().muted)
         .cursor_pointer()
         .children(picture)
+        .when(src.starts_with("upload:"), |tile| {
+            tile.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap_2()
+                    .px_3()
+                    .bg(cx.theme().muted)
+                    .text_xs()
+                    .text_center()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(
+                        Icon::new(registry::EDITOR_IMAGE)
+                            .size(px(domain::plan_card::PLAN_CARD.tiles.placeholder_glyph))
+                            .text_color(cx.theme().muted_foreground.opacity(0.6)),
+                    )
+                    .child(SharedString::from(format!(
+                        "{}: {}",
+                        PLAN_PAGE.copy.picture_pending,
+                        src.trim_start_matches("upload:")
+                    ))),
+            )
+        })
         .when(entry.more > 0, |tile| {
             tile.child(
                 div()

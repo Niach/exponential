@@ -1,0 +1,3981 @@
+{
+  "$comment": "VAPP-311 (epic VAPP-310, docs/spec/apps.md Part I A6, decisions 1 and 6): AN ACTION IS ONE TRANSACTION. A CASE: the package is express-check.json `base` plus `extraPorts` and `extraActions` here, with the case's `body` merged the same way (records, fns, ports, actions by name; invariants appended); the package id is `package` (the state root's leaves use it). `state` is the store before (kind -> records in the JSON form with `id`, sorted by id; kind `$seq` holds the number ranges, A6.4); `invocation` = `{action, args, origin, now, rand, device, fuel?}`; `inputs` are the port results the host answers, IN CALL ORDER (`{port, op, args, result}` or `{port, op, args, error}`: a replay checks `port`, `op` and `args` and fails the case on a mismatch). THE RUN (`run(package, store, invocation, host) -> outcome`): (1) ORIGIN: `gesture` may run any action, `trigger` only one with `on`, `agent` only one with `expose`, `call` only from a step; else REFUSED `origin`. ARGS are checked against the params (`args`, path = the JSON pointer into args). (2) `requires` (CEL over the params and the snapshot): false = REFUSED `requires`; an evaluation error (e.g. `dangling`, `fuel`) = REFUSED with that code. A refusal writes nothing and appends no log entry. (3) The steps run on a working copy. Any failure ROLLS BACK: `{outcome: rolledBack, code, message?, path?}` with path = the failing step or its expression; the working copy, outbox entries, blobs and prepared reservations are dropped (the host aborts every `reserve` op it prepared). Codes: `require` (message = the `else` text, default \"requirement failed\"), `overflow`, `divisionByZero`, `dangling`, `null`, `listBound` (a value or a port result above its bound), `textBound`, `fuel`, `portFailed` (message = the host's error), `seqExhausted`, `encode`, `blobBound`, `requires` (a NESTED call's requires: only the top-level one refuses). TRANSITIONS are checked AT EACH WRITE of their field (so one transaction may walk several edges, e.g. insert draft, then issue, then send): a `set`/`update` from old -> new must be an edge or unchanged, an `insert` must hold the field's default; else `transition` with the invariant's name and the writing step as `path` (VAPP-318 finding, 2026-12-02). COMPUTED FIELDS (#VAPP-324, spec A4) are never stored (a host sends none; one sent is ignored) and are evaluated ON EVERY READ against the record's CURRENT fields in the working copy (so after an insert or update in the same transaction): through a `Ref` (`e.minutes`), bare or `self.f` in a `where`, invariant or another computed field (a DAG), as a query `where` or `orderBy` key; each read evaluates the expression again, its nodes cost fuel like any CEL; an Int result in a Dec field is a Dec; a failing one (e.g. `null`, `divisionByZero`) fails the reading expression with that code and path (never a silent null). (4) AFTER THE STEPS, per touched stored record (inserted or updated, not deleted) in (kind, id) order: the kind's expression invariants in declaration order = `invariant`; then `unique` over the whole kind (`unique` with `field` = Kind.field; `nonNull` ignores nulls); then the action's `ensures` (`ensures`). The first failure rolls back, naming `invariant` where one applies. (5) COMMIT: `state` (the whole store after, sorted), `outbox`, `blobs`, `inputs` (`{port, op, hash}`, hash = blake3(CVE(result)) hex, express-log.json `cve`), `preRoot`/`postRoot` (express-log.json `stateRoot`), `argsHash` = blake3(CVE(args as a record value)) hex. Nested `call`s run inside the same transaction: their `requires` at the call, their steps inline, their `ensures` at their end; invariants once, at the outer end. IDS: the n-th real insert of the transaction (n from 0, nested calls included, an upsert that finds its record draws none) gets id = hex(blake3(\"exp.id.v1\" || rand (32 bytes) || u32 BE n))[0..32]; a singleton's id is \"singleton\" and it is inserted with its defaults on first use. SEQ (`seq.next(name, prefix = \"\", width = 1)`, built in, class reserve but pure state): the row of (name, prefix, device) has id = hex(blake3(\"exp.seq.v1\" || text(name) || text(prefix) || text(device)))[0..32] (text = u32 BE length + UTF-8) and fields {name, prefix, device, next, end}; missing = created as {next: 1, end: 9223372036854775807} when no record kind of the package is `coordinated`, else `seqExhausted` (in a coordinated app the host installs ranges per device, Danny 2026-12-02); `next == end` = `seqExhausted`; the value is prefix + next zero-padded to width; next += 1. A rollback drops the row change, so no number is consumed. OUTBOX: every `effect` op call appends `{port, op, args, key}` in step order; args are the evaluated values in the JSON form with every param of the op present (defaults filled); key = hex(blake3(\"exp.outbox.v1\" || preRoot (32 bytes) || argsHash (32 bytes) || u32 BE index))[0..32]. The host's outbox runner (VAPP-313) releases them only after the commit and retries with the key. READ ops run now and their results are inputs (logged as hashes, replayed from the values); RESERVE ops of host kinds are `prepare`d now (their result is an input like a read) and committed or aborted with the transaction. BLOBS: `encode(text, charset)` returns a File {hash: blake3 of the bytes, name: \"\", mime: \"text/plain;charset=<charset>\", size}; its bytes (hex here) are handed to the host at commit (`blobs`, sorted by hash, de-duplicated). FUEL (default 10 000 000, a host may lower it per invocation): starting a step costs 1, every CEL node evaluated costs 1 (a literal, a name, a field access, an operator, a call; a macro body once per element; a fn call its body's nodes), from `requires` through `ensures`; the unit that would exceed the fuel fails with `fuel`. `state: \"unchanged\"` = the store is byte-for-byte the input. CROSS-APP CALLS (`crossAppCases`, decision 2): the invoked package's `app` port binding `b` maps to an IMPORT (another installed package: its id, body and own state; `body: \"base\"` = this fixture's package); `{op: call, port: b, action}` runs the import's action against the import's state inside the SAME transaction (its requires at the call, its steps, its ensures; the caller's now, rand, device and fuel; ONE insert counter for ids). Every package's invariants are checked at the end, the caller's first. A failure rolls back every side. A commit returns the caller's side plus `imported` per binding: {package, state, preRoot, postRoot, outbox (keys from the IMPORT's pre root, indexes per package), inputs}. The host's PortHost.call names the package. A binding without an import, or an import calling its own imports (engine 1 wires one level), answers `crossAppUnavailable`. The log entry carries `imports: [{package, pre, post}]` when there are any.",
+  "engine": 1,
+  "package": "fixture",
+  "base": "express-check.json `base` + `extraPorts` + `extraActions` (a case's `body` merges like express-check.json)",
+  "extraPorts": {
+    "mail": {
+      "kind": "test.mail",
+      "ops": [
+        "fetch",
+        "move",
+        "send"
+      ],
+      "scope": {
+        "account": "Versand"
+      }
+    },
+    "out": {
+      "kind": "test.files",
+      "ops": [
+        "write"
+      ],
+      "scope": {}
+    }
+  },
+  "extraActions": {
+    "send": {
+      "params": [
+        {
+          "name": "inv",
+          "type": "Ref<Invoice>"
+        }
+      ],
+      "uses": [
+        "mail"
+      ],
+      "steps": [
+        {
+          "op": "set",
+          "target": "inv",
+          "field": "status",
+          "expr": "sent"
+        },
+        {
+          "op": "port",
+          "port": "mail",
+          "call": "send",
+          "args": {
+            "to": "inv.buyer.email ?? \"\"",
+            "subject": "fill(\"Rechnung {n}\", {n: inv.number})"
+          }
+        }
+      ],
+      "requires": "inv.status == issued"
+    }
+  },
+  "cases": [
+    {
+      "id": "issue-commits",
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ],
+        "Invoice": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "number": null,
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "draft"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "issue",
+        "args": {
+          "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "committed",
+        "state": {
+          "$seq": [
+            {
+              "id": "d3b3ecd06dd4bdbf47fbb41e20234f73",
+              "name": "invoice",
+              "prefix": "RE-",
+              "device": "dev-a",
+              "next": 2,
+              "end": 9223372036854775807
+            }
+          ],
+          "Contact": [
+            {
+              "id": "cccccccccccccccccccccccccccccccc",
+              "name": "Ada GmbH",
+              "email": "ada@example.org",
+              "isPublic": false,
+              "leitwegId": null
+            }
+          ],
+          "Invoice": [
+            {
+              "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "number": "RE-1",
+              "issued": null,
+              "buyer": "cccccccccccccccccccccccccccccccc",
+              "lines": [
+                {
+                  "text": "Beratung",
+                  "qty": "2",
+                  "price": "100.00",
+                  "vat": "19"
+                }
+              ],
+              "status": "issued"
+            }
+          ]
+        },
+        "outbox": [],
+        "preRoot": "6b8939f79a38690315670b75bc8303254b1c50ae3c0227b7ab39d92cb0d02803",
+        "postRoot": "73d0c7b7ef217f3dca3428a0f981339996c337bc1de365f3327f2d04ead90eee",
+        "argsHash": "4aaad4349602c6f5da382498feab32c027b4618ab3e99d843efc4714bbbd4fff"
+      }
+    },
+    {
+      "id": "requires-refuses",
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ],
+        "Invoice": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "number": "RE-1",
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "issued"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "issue",
+        "args": {
+          "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "refused",
+        "code": "requires",
+        "state": "unchanged"
+      }
+    },
+    {
+      "id": "require-rolls-back-number-not-consumed",
+      "body": {
+        "actions": {
+          "issueChecked": {
+            "params": [
+              {
+                "name": "inv",
+                "type": "Ref<Invoice>"
+              }
+            ],
+            "uses": [
+              "seq"
+            ],
+            "steps": [
+              {
+                "op": "port",
+                "port": "seq",
+                "call": "next",
+                "args": {
+                  "name": "\"invoice\"",
+                  "prefix": "\"RE-\""
+                },
+                "let": "no"
+              },
+              {
+                "op": "set",
+                "target": "inv",
+                "field": "number",
+                "expr": "no"
+              },
+              {
+                "op": "set",
+                "target": "inv",
+                "field": "status",
+                "expr": "issued"
+              },
+              {
+                "op": "require",
+                "expr": "inv.buyer.leitwegId != null",
+                "else": "\"Leitweg-ID fehlt\""
+              }
+            ]
+          }
+        }
+      },
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ],
+        "Invoice": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "number": null,
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "draft"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "issueChecked",
+        "args": {
+          "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "rolledBack",
+        "code": "require",
+        "message": "Leitweg-ID fehlt",
+        "path": "/actions/issueChecked/steps/3",
+        "state": "unchanged"
+      }
+    },
+    {
+      "id": "seq-continues-and-pads",
+      "body": {
+        "actions": {
+          "issueYear": {
+            "params": [
+              {
+                "name": "inv",
+                "type": "Ref<Invoice>"
+              },
+              {
+                "name": "today",
+                "type": "Date"
+              }
+            ],
+            "uses": [
+              "seq"
+            ],
+            "steps": [
+              {
+                "op": "port",
+                "port": "seq",
+                "call": "next",
+                "args": {
+                  "name": "\"invoice\"",
+                  "prefix": "fill(\"RE-{y}-\", {y: year(today)})",
+                  "width": "4"
+                },
+                "let": "no"
+              },
+              {
+                "op": "update",
+                "target": "inv",
+                "fields": {
+                  "number": "no",
+                  "issued": "today",
+                  "status": "issued"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "state": {
+        "$seq": [
+          {
+            "id": "acf257ceee0695adcd898c516cd32c3d",
+            "name": "invoice",
+            "prefix": "RE-2026-",
+            "device": "dev-a",
+            "next": 41,
+            "end": 9223372036854775807
+          }
+        ],
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ],
+        "Invoice": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "number": null,
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "draft"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "issueYear",
+        "args": {
+          "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "today": "2026-12-02"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "committed",
+        "state": {
+          "$seq": [
+            {
+              "id": "acf257ceee0695adcd898c516cd32c3d",
+              "name": "invoice",
+              "prefix": "RE-2026-",
+              "device": "dev-a",
+              "next": 42,
+              "end": 9223372036854775807
+            }
+          ],
+          "Contact": [
+            {
+              "id": "cccccccccccccccccccccccccccccccc",
+              "name": "Ada GmbH",
+              "email": "ada@example.org",
+              "isPublic": false,
+              "leitwegId": null
+            }
+          ],
+          "Invoice": [
+            {
+              "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "number": "RE-2026-0041",
+              "issued": "2026-12-02",
+              "buyer": "cccccccccccccccccccccccccccccccc",
+              "lines": [
+                {
+                  "text": "Beratung",
+                  "qty": "2",
+                  "price": "100.00",
+                  "vat": "19"
+                }
+              ],
+              "status": "issued"
+            }
+          ]
+        },
+        "outbox": [],
+        "preRoot": "52ed6fd54adca24fed5c8df40a108e8659d9b6db978a9556127c37827b7c3a25",
+        "postRoot": "6daa3a195765094b4043175a917d8e271b7aa98988f4fdde88b0ff5c42116bf6",
+        "argsHash": "012eab462c5bff0fbb33c283fc716b28c008815293203c57c929b6bb2cfd08b6"
+      }
+    },
+    {
+      "id": "seq-range-exhausted",
+      "state": {
+        "$seq": [
+          {
+            "id": "d3b3ecd06dd4bdbf47fbb41e20234f73",
+            "name": "invoice",
+            "prefix": "RE-",
+            "device": "dev-a",
+            "next": 100,
+            "end": 100
+          }
+        ],
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ],
+        "Invoice": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "number": null,
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "draft"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "issue",
+        "args": {
+          "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "rolledBack",
+        "code": "seqExhausted",
+        "path": "/actions/issue/steps/0",
+        "state": "unchanged"
+      }
+    },
+    {
+      "id": "nested-calls-share-one-transaction",
+      "body": {
+        "actions": {
+          "issueBoth": {
+            "params": [
+              {
+                "name": "a",
+                "type": "Ref<Invoice>"
+              },
+              {
+                "name": "b",
+                "type": "Ref<Invoice>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "call",
+                "action": "issue",
+                "args": {
+                  "inv": "a"
+                }
+              },
+              {
+                "op": "call",
+                "action": "issue",
+                "args": {
+                  "inv": "b"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ],
+        "Invoice": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "number": null,
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "draft"
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "number": null,
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "draft"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "issueBoth",
+        "args": {
+          "a": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "b": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "committed",
+        "state": {
+          "$seq": [
+            {
+              "id": "d3b3ecd06dd4bdbf47fbb41e20234f73",
+              "name": "invoice",
+              "prefix": "RE-",
+              "device": "dev-a",
+              "next": 3,
+              "end": 9223372036854775807
+            }
+          ],
+          "Contact": [
+            {
+              "id": "cccccccccccccccccccccccccccccccc",
+              "name": "Ada GmbH",
+              "email": "ada@example.org",
+              "isPublic": false,
+              "leitwegId": null
+            }
+          ],
+          "Invoice": [
+            {
+              "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "number": "RE-1",
+              "issued": null,
+              "buyer": "cccccccccccccccccccccccccccccccc",
+              "lines": [
+                {
+                  "text": "Beratung",
+                  "qty": "2",
+                  "price": "100.00",
+                  "vat": "19"
+                }
+              ],
+              "status": "issued"
+            },
+            {
+              "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "number": "RE-2",
+              "issued": null,
+              "buyer": "cccccccccccccccccccccccccccccccc",
+              "lines": [
+                {
+                  "text": "Beratung",
+                  "qty": "2",
+                  "price": "100.00",
+                  "vat": "19"
+                }
+              ],
+              "status": "issued"
+            }
+          ]
+        },
+        "outbox": [],
+        "preRoot": "7f4f64b993a621f07bc4a87b6850a04e435a6e77ca4ad6b5cb462933cfb3e0b4",
+        "postRoot": "c5f061b8b6c4d82f5d61c01663097d589dc1260000ba7aa5e4f1355ab3008354",
+        "argsHash": "b74e003715c896014fb9f3b4139d70afa20f8eee11cf3d85e9c79d762e15e312"
+      }
+    },
+    {
+      "id": "nested-requires-rolls-back-all",
+      "body": {
+        "actions": {
+          "issueBoth": {
+            "params": [
+              {
+                "name": "a",
+                "type": "Ref<Invoice>"
+              },
+              {
+                "name": "b",
+                "type": "Ref<Invoice>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "call",
+                "action": "issue",
+                "args": {
+                  "inv": "a"
+                }
+              },
+              {
+                "op": "call",
+                "action": "issue",
+                "args": {
+                  "inv": "b"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ],
+        "Invoice": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "number": null,
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "draft"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "issueBoth",
+        "args": {
+          "a": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "b": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "rolledBack",
+        "code": "requires",
+        "path": "/actions/issueBoth/steps/1",
+        "state": "unchanged"
+      }
+    },
+    {
+      "id": "transition-invariant",
+      "body": {
+        "actions": {
+          "payNow": {
+            "params": [
+              {
+                "name": "inv",
+                "type": "Ref<Invoice>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "set",
+                "target": "inv",
+                "field": "status",
+                "expr": "paid"
+              },
+              {
+                "op": "set",
+                "target": "inv",
+                "field": "number",
+                "expr": "\"X\""
+              }
+            ]
+          }
+        }
+      },
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ],
+        "Invoice": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "number": null,
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "draft"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "payNow",
+        "args": {
+          "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "rolledBack",
+        "code": "transition",
+        "invariant": "Invoice.flow",
+        "state": "unchanged",
+        "path": "/actions/payNow/steps/0"
+      }
+    },
+    {
+      "id": "expr-invariant",
+      "body": {
+        "actions": {
+          "markIssued": {
+            "params": [
+              {
+                "name": "inv",
+                "type": "Ref<Invoice>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "set",
+                "target": "inv",
+                "field": "status",
+                "expr": "issued"
+              }
+            ]
+          }
+        }
+      },
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ],
+        "Invoice": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "number": null,
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "draft"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "markIssued",
+        "args": {
+          "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "rolledBack",
+        "code": "invariant",
+        "invariant": "Invoice.numbered",
+        "state": "unchanged"
+      }
+    },
+    {
+      "id": "insert-must-hold-initial-state",
+      "body": {
+        "actions": {
+          "importPaid": {
+            "params": [
+              {
+                "name": "c",
+                "type": "Ref<Contact>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "insert",
+                "kind": "Invoice",
+                "fields": {
+                  "buyer": "c",
+                  "lines": "[]",
+                  "status": "paid",
+                  "number": "\"EXT-1\""
+                }
+              }
+            ]
+          }
+        }
+      },
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ]
+      },
+      "invocation": {
+        "action": "importPaid",
+        "args": {
+          "c": "cccccccccccccccccccccccccccccccc"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "rolledBack",
+        "code": "transition",
+        "invariant": "Invoice.flow",
+        "state": "unchanged",
+        "path": "/actions/importPaid/steps/0"
+      }
+    },
+    {
+      "id": "unique-non-null",
+      "body": {
+        "actions": {
+          "number": {
+            "params": [
+              {
+                "name": "inv",
+                "type": "Ref<Invoice>"
+              },
+              {
+                "name": "n",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "update",
+                "target": "inv",
+                "fields": {
+                  "number": "n",
+                  "status": "issued"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ],
+        "Invoice": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "number": "RE-1",
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "issued"
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "number": null,
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "draft"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "number",
+        "args": {
+          "inv": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "n": "RE-1"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "rolledBack",
+        "code": "unique",
+        "field": "Invoice.number",
+        "state": "unchanged"
+      }
+    },
+    {
+      "id": "unique-allows-many-nulls",
+      "body": {
+        "actions": {
+          "dup": {
+            "params": [
+              {
+                "name": "c",
+                "type": "Ref<Contact>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "insert",
+                "kind": "Invoice",
+                "fields": {
+                  "buyer": "c",
+                  "lines": "[]"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ],
+        "Invoice": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "number": null,
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "draft"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "dup",
+        "args": {
+          "c": "cccccccccccccccccccccccccccccccc"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "committed",
+        "state": {
+          "Contact": [
+            {
+              "id": "cccccccccccccccccccccccccccccccc",
+              "name": "Ada GmbH",
+              "email": "ada@example.org",
+              "isPublic": false,
+              "leitwegId": null
+            }
+          ],
+          "Invoice": [
+            {
+              "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "number": null,
+              "issued": null,
+              "buyer": "cccccccccccccccccccccccccccccccc",
+              "lines": [
+                {
+                  "text": "Beratung",
+                  "qty": "2",
+                  "price": "100.00",
+                  "vat": "19"
+                }
+              ],
+              "status": "draft"
+            },
+            {
+              "id": "d3727d39a9b084bb7f48fcb5ffcf1ea1",
+              "number": null,
+              "issued": null,
+              "buyer": "cccccccccccccccccccccccccccccccc",
+              "lines": [],
+              "status": "draft"
+            }
+          ]
+        },
+        "outbox": [],
+        "preRoot": "6b8939f79a38690315670b75bc8303254b1c50ae3c0227b7ab39d92cb0d02803",
+        "postRoot": "544c284eee3fa7657bc4c7e8c7ec62ce23304ec1bfa7e30585d86a2d78e2af44",
+        "argsHash": "4d33a59de59a974ce0ecc12eb9977b13f8b398be0825dab8e3dc7cf1bbde5a48"
+      }
+    },
+    {
+      "id": "insert-ids-from-rand",
+      "body": {
+        "actions": {
+          "addTwo": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "insert",
+                "kind": "Contact",
+                "fields": {
+                  "name": "\"A\""
+                }
+              },
+              {
+                "op": "insert",
+                "kind": "Contact",
+                "fields": {
+                  "name": "\"B\"",
+                  "isPublic": "true"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "state": {},
+      "invocation": {
+        "action": "addTwo",
+        "args": {},
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0101010101010101010101010101010101010101010101010101010101010101",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "committed",
+        "state": {
+          "Contact": [
+            {
+              "id": "3ae04d8cf102580b7d09030852de38bc",
+              "name": "B",
+              "email": null,
+              "isPublic": true,
+              "leitwegId": null
+            },
+            {
+              "id": "f5ab1386a984efe5aa3bde9b6aa7d1aa",
+              "name": "A",
+              "email": null,
+              "isPublic": false,
+              "leitwegId": null
+            }
+          ]
+        },
+        "outbox": [],
+        "preRoot": "03faa3d71ad36ff8b0c8172cf08009d17d54bae7c1627346b13d466f7613bc9b",
+        "postRoot": "fa9b719856b959336742a085408404287a3ff2d0e1b2a0696f43cf4aefd2e514",
+        "argsHash": "f1394138d442f55c6adb2b20a1d265a6df6869091961eee4170543c95c527f02"
+      }
+    },
+    {
+      "id": "upsert-updates-existing",
+      "note": "`by` found the record: its fields are updated, `let` binds it, no id is drawn (the insert counter n still advances only on a real insert: the Invoice gets n = 0)",
+      "body": {
+        "actions": {
+          "up": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "insert",
+                "kind": "Contact",
+                "by": [
+                  "email"
+                ],
+                "fields": {
+                  "name": "\"Ada AG\"",
+                  "email": "\"ada@example.org\""
+                },
+                "let": "c"
+              },
+              {
+                "op": "insert",
+                "kind": "Invoice",
+                "fields": {
+                  "buyer": "c",
+                  "lines": "[]"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ]
+      },
+      "invocation": {
+        "action": "up",
+        "args": {},
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "committed",
+        "state": {
+          "Contact": [
+            {
+              "id": "cccccccccccccccccccccccccccccccc",
+              "name": "Ada AG",
+              "email": "ada@example.org",
+              "isPublic": false,
+              "leitwegId": null
+            }
+          ],
+          "Invoice": [
+            {
+              "id": "d3727d39a9b084bb7f48fcb5ffcf1ea1",
+              "number": null,
+              "issued": null,
+              "buyer": "cccccccccccccccccccccccccccccccc",
+              "lines": [],
+              "status": "draft"
+            }
+          ]
+        },
+        "outbox": [],
+        "preRoot": "1cb74a913f9fe9a9b74c99b8c07c77eb1badeabb08abc4a69b4a4cbe8220d702",
+        "postRoot": "33383ab98f29f561a5959b5688d270db8dfdf7d15037275857f3af83c4de8e3b",
+        "argsHash": "f1394138d442f55c6adb2b20a1d265a6df6869091961eee4170543c95c527f02"
+      }
+    },
+    {
+      "id": "delete-skips-invariants",
+      "body": {
+        "actions": {
+          "drop": {
+            "params": [
+              {
+                "name": "inv",
+                "type": "Ref<Invoice>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "set",
+                "target": "inv",
+                "field": "status",
+                "expr": "issued"
+              },
+              {
+                "op": "delete",
+                "target": "inv"
+              }
+            ]
+          }
+        }
+      },
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ],
+        "Invoice": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "number": null,
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "draft"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "drop",
+        "args": {
+          "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "committed",
+        "state": {
+          "Contact": [
+            {
+              "id": "cccccccccccccccccccccccccccccccc",
+              "name": "Ada GmbH",
+              "email": "ada@example.org",
+              "isPublic": false,
+              "leitwegId": null
+            }
+          ]
+        },
+        "outbox": [],
+        "preRoot": "6b8939f79a38690315670b75bc8303254b1c50ae3c0227b7ab39d92cb0d02803",
+        "postRoot": "1cb74a913f9fe9a9b74c99b8c07c77eb1badeabb08abc4a69b4a4cbe8220d702",
+        "argsHash": "4aaad4349602c6f5da382498feab32c027b4618ab3e99d843efc4714bbbd4fff"
+      },
+      "note": "issued without a number breaks Invoice.numbered, but the record is deleted in the same transaction, so no invariant is checked for it"
+    },
+    {
+      "id": "dangling-ref",
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ]
+      },
+      "invocation": {
+        "action": "issue",
+        "args": {
+          "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "refused",
+        "code": "dangling",
+        "state": "unchanged"
+      }
+    },
+    {
+      "id": "ensures",
+      "body": {
+        "actions": {
+          "touch": {
+            "params": [
+              {
+                "name": "inv",
+                "type": "Ref<Invoice>"
+              },
+              {
+                "name": "issued0",
+                "type": "Date"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "set",
+                "target": "inv",
+                "field": "issued",
+                "expr": "dateAdd(issued0, 1, \"day\")"
+              }
+            ],
+            "ensures": "inv.issued == issued0"
+          }
+        }
+      },
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ],
+        "Invoice": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "number": null,
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "draft"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "touch",
+        "args": {
+          "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "issued0": "2026-12-01"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "rolledBack",
+        "code": "ensures",
+        "path": "/actions/touch/ensures",
+        "state": "unchanged"
+      }
+    },
+    {
+      "id": "effect-goes-to-outbox",
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ],
+        "Invoice": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "number": "RE-1",
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "issued"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "send",
+        "args": {
+          "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "committed",
+        "state": {
+          "Contact": [
+            {
+              "id": "cccccccccccccccccccccccccccccccc",
+              "name": "Ada GmbH",
+              "email": "ada@example.org",
+              "isPublic": false,
+              "leitwegId": null
+            }
+          ],
+          "Invoice": [
+            {
+              "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "number": "RE-1",
+              "issued": null,
+              "buyer": "cccccccccccccccccccccccccccccccc",
+              "lines": [
+                {
+                  "text": "Beratung",
+                  "qty": "2",
+                  "price": "100.00",
+                  "vat": "19"
+                }
+              ],
+              "status": "sent"
+            }
+          ]
+        },
+        "outbox": [
+          {
+            "port": "mail",
+            "op": "send",
+            "args": {
+              "to": "ada@example.org",
+              "subject": "Rechnung RE-1",
+              "attachments": []
+            },
+            "key": "766a8904d40a893a1d552a6ffdb680ce"
+          }
+        ],
+        "preRoot": "1d46ac700ef406e7bdcc63aa229d7f9a2ad767811a2041aaeea3093f81cbdcd3",
+        "postRoot": "1d669e43d61f0f86d83faea37f8563a997e135ee313cc53622314beaeb182a0c",
+        "argsHash": "4aaad4349602c6f5da382498feab32c027b4618ab3e99d843efc4714bbbd4fff"
+      }
+    },
+    {
+      "id": "rollback-drops-outbox",
+      "body": {
+        "actions": {
+          "sendTwice": {
+            "params": [
+              {
+                "name": "inv",
+                "type": "Ref<Invoice>"
+              }
+            ],
+            "uses": [
+              "mail"
+            ],
+            "steps": [
+              {
+                "op": "port",
+                "port": "mail",
+                "call": "send",
+                "args": {
+                  "to": "\"x@y.z\"",
+                  "subject": "\"1\""
+                }
+              },
+              {
+                "op": "require",
+                "expr": "false"
+              }
+            ]
+          }
+        }
+      },
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ],
+        "Invoice": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "number": "RE-1",
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "issued"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "sendTwice",
+        "args": {
+          "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "rolledBack",
+        "code": "require",
+        "message": "requirement failed",
+        "path": "/actions/sendTwice/steps/1",
+        "state": "unchanged"
+      }
+    },
+    {
+      "id": "read-input-then-effects",
+      "body": {
+        "actions": {
+          "poll": {
+            "params": [],
+            "uses": [
+              "mail"
+            ],
+            "steps": [
+              {
+                "op": "port",
+                "port": "mail",
+                "call": "fetch",
+                "args": {
+                  "folder": "\"INBOX\"",
+                  "limit": "50"
+                },
+                "let": "_0"
+              },
+              {
+                "op": "let",
+                "name": "st",
+                "singleton": "Counter"
+              },
+              {
+                "op": "for",
+                "var": "m",
+                "in": "_0",
+                "where": "m.unseen",
+                "steps": [
+                  {
+                    "op": "port",
+                    "port": "mail",
+                    "call": "move",
+                    "args": {
+                      "id": "m.id",
+                      "to": "\"Verarbeitet\""
+                    }
+                  }
+                ]
+              },
+              {
+                "op": "set",
+                "target": "st",
+                "field": "n",
+                "expr": "st.n + size(_0.filter(m, m.unseen))"
+              }
+            ],
+            "on": [
+              {
+                "schedule": "*/10 * * * *"
+              }
+            ]
+          }
+        }
+      },
+      "state": {},
+      "invocation": {
+        "action": "poll",
+        "args": {},
+        "origin": "trigger",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "inputs": [
+        {
+          "port": "mail",
+          "op": "fetch",
+          "args": {
+            "folder": "INBOX",
+            "limit": 50
+          },
+          "result": [
+            {
+              "id": "m1",
+              "from": "a@x.de",
+              "subject": "R1",
+              "unseen": true,
+              "attachments": [
+                {
+                  "name": "r1.xml",
+                  "mime": "application/xml",
+                  "file": {
+                    "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111",
+                    "name": "r1.xml",
+                    "mime": "application/xml",
+                    "size": 10
+                  }
+                }
+              ]
+            },
+            {
+              "id": "m2",
+              "from": "b@x.de",
+              "subject": "Hi",
+              "unseen": false,
+              "attachments": []
+            },
+            {
+              "id": "m3",
+              "from": "c@x.de",
+              "subject": "R3",
+              "unseen": true,
+              "attachments": []
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "outcome": "committed",
+        "state": {
+          "Counter": [
+            {
+              "id": "singleton",
+              "n": 2,
+              "note": null
+            }
+          ]
+        },
+        "inputs": [
+          {
+            "port": "mail",
+            "op": "fetch",
+            "hash": "f4f867242d3e4588a6452209959c2e1cd5945d69f862b3de9f2be89578c65d7c"
+          }
+        ],
+        "outbox": [
+          {
+            "port": "mail",
+            "op": "move",
+            "args": {
+              "id": "m1",
+              "to": "Verarbeitet"
+            },
+            "key": "d68f3e3d8bea7da3152e13203b4906b9"
+          },
+          {
+            "port": "mail",
+            "op": "move",
+            "args": {
+              "id": "m3",
+              "to": "Verarbeitet"
+            },
+            "key": "a72a1541e70d4443782247e46f46663d"
+          }
+        ],
+        "preRoot": "03faa3d71ad36ff8b0c8172cf08009d17d54bae7c1627346b13d466f7613bc9b",
+        "postRoot": "8b995837cf83187967c5ce6786ad6f295812ea624b255cd50e73afde6a2718dd",
+        "argsHash": "f1394138d442f55c6adb2b20a1d265a6df6869091961eee4170543c95c527f02"
+      }
+    },
+    {
+      "id": "read-failure-rolls-back",
+      "body": {
+        "actions": {
+          "poll": {
+            "params": [],
+            "uses": [
+              "mail"
+            ],
+            "steps": [
+              {
+                "op": "port",
+                "port": "mail",
+                "call": "fetch",
+                "args": {
+                  "folder": "\"INBOX\"",
+                  "limit": "50"
+                },
+                "let": "_0"
+              },
+              {
+                "op": "let",
+                "name": "st",
+                "singleton": "Counter"
+              },
+              {
+                "op": "for",
+                "var": "m",
+                "in": "_0",
+                "where": "m.unseen",
+                "steps": [
+                  {
+                    "op": "port",
+                    "port": "mail",
+                    "call": "move",
+                    "args": {
+                      "id": "m.id",
+                      "to": "\"Verarbeitet\""
+                    }
+                  }
+                ]
+              },
+              {
+                "op": "set",
+                "target": "st",
+                "field": "n",
+                "expr": "st.n + size(_0.filter(m, m.unseen))"
+              }
+            ],
+            "on": [
+              {
+                "schedule": "*/10 * * * *"
+              }
+            ]
+          }
+        }
+      },
+      "state": {},
+      "invocation": {
+        "action": "poll",
+        "args": {},
+        "origin": "trigger",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "inputs": [
+        {
+          "port": "mail",
+          "op": "fetch",
+          "args": {
+            "folder": "INBOX",
+            "limit": 50
+          },
+          "error": "imap: connection refused"
+        }
+      ],
+      "expect": {
+        "outcome": "rolledBack",
+        "code": "portFailed",
+        "message": "imap: connection refused",
+        "path": "/actions/poll/steps/0",
+        "state": "unchanged"
+      }
+    },
+    {
+      "id": "read-result-over-bound",
+      "note": "a host answering more items than the literal limit is refused like a failed read",
+      "body": {
+        "actions": {
+          "poll": {
+            "params": [],
+            "uses": [
+              "mail"
+            ],
+            "steps": [
+              {
+                "op": "port",
+                "port": "mail",
+                "call": "fetch",
+                "args": {
+                  "folder": "\"INBOX\"",
+                  "limit": "2"
+                },
+                "let": "_0"
+              }
+            ],
+            "on": [
+              {
+                "schedule": "*/10 * * * *"
+              }
+            ]
+          }
+        }
+      },
+      "state": {},
+      "invocation": {
+        "action": "poll",
+        "args": {},
+        "origin": "trigger",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "inputs": [
+        {
+          "port": "mail",
+          "op": "fetch",
+          "args": {
+            "folder": "INBOX",
+            "limit": 2
+          },
+          "result": [
+            {
+              "id": "m1",
+              "from": "a@x.de",
+              "subject": "R1",
+              "unseen": true,
+              "attachments": [
+                {
+                  "name": "r1.xml",
+                  "mime": "application/xml",
+                  "file": {
+                    "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111",
+                    "name": "r1.xml",
+                    "mime": "application/xml",
+                    "size": 10
+                  }
+                }
+              ]
+            },
+            {
+              "id": "m2",
+              "from": "b@x.de",
+              "subject": "Hi",
+              "unseen": false,
+              "attachments": []
+            },
+            {
+              "id": "m3",
+              "from": "c@x.de",
+              "subject": "R3",
+              "unseen": true,
+              "attachments": []
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "outcome": "rolledBack",
+        "code": "listBound",
+        "path": "/actions/poll/steps/0",
+        "state": "unchanged"
+      }
+    },
+    {
+      "id": "singleton-first-use",
+      "body": {
+        "actions": {
+          "bump": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "c",
+                "singleton": "Counter"
+              },
+              {
+                "op": "set",
+                "target": "c",
+                "field": "n",
+                "expr": "c.n + 1"
+              }
+            ]
+          }
+        }
+      },
+      "state": {},
+      "invocation": {
+        "action": "bump",
+        "args": {},
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "committed",
+        "state": {
+          "Counter": [
+            {
+              "id": "singleton",
+              "n": 1,
+              "note": null
+            }
+          ]
+        },
+        "outbox": [],
+        "preRoot": "03faa3d71ad36ff8b0c8172cf08009d17d54bae7c1627346b13d466f7613bc9b",
+        "postRoot": "cad20a3aa573211d7672377378aea6bc02166c02324179353057bb00b8fc3101",
+        "argsHash": "f1394138d442f55c6adb2b20a1d265a6df6869091961eee4170543c95c527f02"
+      }
+    },
+    {
+      "id": "overflow-rolls-back",
+      "body": {
+        "actions": {
+          "bump": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "c",
+                "singleton": "Counter"
+              },
+              {
+                "op": "set",
+                "target": "c",
+                "field": "n",
+                "expr": "c.n + 1"
+              }
+            ]
+          }
+        }
+      },
+      "state": {
+        "Counter": [
+          {
+            "id": "singleton",
+            "n": 9223372036854775807,
+            "note": null
+          }
+        ]
+      },
+      "invocation": {
+        "action": "bump",
+        "args": {},
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "rolledBack",
+        "code": "overflow",
+        "path": "/actions/bump/steps/1/expr",
+        "state": "unchanged"
+      }
+    },
+    {
+      "id": "fuel-backstop",
+      "note": "requires 4 (inv, .status, draft, ==), steps/0 3 (start, two literals), steps/1 2, steps/2 starts at 10 and its first node would be the 11th unit",
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ],
+        "Invoice": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "number": null,
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "draft"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "issue",
+        "args": {
+          "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a",
+        "fuel": 10
+      },
+      "expect": {
+        "outcome": "rolledBack",
+        "code": "fuel",
+        "path": "/actions/issue/steps/2/expr",
+        "state": "unchanged"
+      }
+    },
+    {
+      "id": "origin-agent-needs-expose",
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ],
+        "Invoice": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "number": null,
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "draft"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "issue",
+        "args": {
+          "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "origin": "agent",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "refused",
+        "code": "origin",
+        "state": "unchanged"
+      }
+    },
+    {
+      "id": "origin-trigger-needs-on",
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ],
+        "Invoice": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "number": null,
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "draft"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "issue",
+        "args": {
+          "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "origin": "trigger",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "refused",
+        "code": "origin",
+        "state": "unchanged"
+      }
+    },
+    {
+      "id": "arg-type-refused",
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ],
+        "Invoice": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "number": null,
+            "issued": null,
+            "buyer": "cccccccccccccccccccccccccccccccc",
+            "lines": [
+              {
+                "text": "Beratung",
+                "qty": "2",
+                "price": "100.00",
+                "vat": "19"
+              }
+            ],
+            "status": "draft"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "issue",
+        "args": {
+          "inv": 7
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "refused",
+        "code": "args",
+        "path": "/inv",
+        "state": "unchanged"
+      }
+    },
+    {
+      "id": "encode-makes-a-blob",
+      "body": {
+        "actions": {
+          "export": {
+            "params": [],
+            "uses": [
+              "out"
+            ],
+            "steps": [
+              {
+                "op": "let",
+                "name": "csv",
+                "expr": "join([\"a;b\", \"ä\"], \"\\r\\n\")"
+              },
+              {
+                "op": "port",
+                "port": "out",
+                "call": "write",
+                "args": {
+                  "path": "\"EXTF.csv\"",
+                  "file": "encode(csv, \"windows-1252\")"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "state": {},
+      "invocation": {
+        "action": "export",
+        "args": {},
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "committed",
+        "state": {},
+        "blobs": [
+          {
+            "hash": "blake3:7c3a54da9207b0fb370a54917674dec31cd754c45ae28003d55b1c02e29cb956",
+            "size": 6,
+            "bytes": "613b620d0ae4"
+          }
+        ],
+        "outbox": [
+          {
+            "port": "out",
+            "op": "write",
+            "args": {
+              "path": "EXTF.csv",
+              "file": {
+                "hash": "blake3:7c3a54da9207b0fb370a54917674dec31cd754c45ae28003d55b1c02e29cb956",
+                "name": "",
+                "mime": "text/plain;charset=windows-1252",
+                "size": 6
+              }
+            },
+            "key": "d68f3e3d8bea7da3152e13203b4906b9"
+          }
+        ],
+        "preRoot": "03faa3d71ad36ff8b0c8172cf08009d17d54bae7c1627346b13d466f7613bc9b",
+        "postRoot": "03faa3d71ad36ff8b0c8172cf08009d17d54bae7c1627346b13d466f7613bc9b",
+        "argsHash": "f1394138d442f55c6adb2b20a1d265a6df6869091961eee4170543c95c527f02"
+      }
+    },
+    {
+      "id": "encode-unmappable",
+      "body": {
+        "actions": {
+          "export": {
+            "params": [],
+            "uses": [
+              "out"
+            ],
+            "steps": [
+              {
+                "op": "port",
+                "port": "out",
+                "call": "write",
+                "args": {
+                  "path": "\"x.csv\"",
+                  "file": "encode(\"€ ✓\", \"iso-8859-1\")"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "state": {},
+      "invocation": {
+        "action": "export",
+        "args": {},
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "rolledBack",
+        "code": "encode",
+        "path": "/actions/export/steps/0/args/file",
+        "state": "unchanged"
+      }
+    },
+    {
+      "id": "insert-then-two-edges-commits",
+      "note": "transitions are checked at each write, so one transaction walks draft -> issued -> sent; the insert holds the default (draft)",
+      "body": {
+        "actions": {
+          "invoiceAndSend": {
+            "params": [
+              {
+                "name": "c",
+                "type": "Ref<Contact>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "insert",
+                "kind": "Invoice",
+                "fields": {
+                  "buyer": "c",
+                  "lines": "[]"
+                },
+                "let": "i"
+              },
+              {
+                "op": "call",
+                "action": "issue",
+                "args": {
+                  "inv": "i"
+                }
+              },
+              {
+                "op": "call",
+                "action": "send",
+                "args": {
+                  "inv": "i"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "state": {
+        "Contact": [
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "name": "Ada GmbH",
+            "email": "ada@example.org",
+            "isPublic": false,
+            "leitwegId": null
+          }
+        ]
+      },
+      "invocation": {
+        "action": "invoiceAndSend",
+        "args": {
+          "c": "cccccccccccccccccccccccccccccccc"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "committed",
+        "state": {
+          "$seq": [
+            {
+              "id": "d3b3ecd06dd4bdbf47fbb41e20234f73",
+              "name": "invoice",
+              "prefix": "RE-",
+              "device": "dev-a",
+              "next": 2,
+              "end": 9223372036854775807
+            }
+          ],
+          "Contact": [
+            {
+              "id": "cccccccccccccccccccccccccccccccc",
+              "name": "Ada GmbH",
+              "email": "ada@example.org",
+              "isPublic": false,
+              "leitwegId": null
+            }
+          ],
+          "Invoice": [
+            {
+              "id": "d3727d39a9b084bb7f48fcb5ffcf1ea1",
+              "number": "RE-1",
+              "issued": null,
+              "buyer": "cccccccccccccccccccccccccccccccc",
+              "lines": [],
+              "status": "sent"
+            }
+          ]
+        },
+        "outbox": [
+          {
+            "port": "mail",
+            "op": "send",
+            "args": {
+              "to": "ada@example.org",
+              "subject": "Rechnung RE-1",
+              "attachments": []
+            },
+            "key": "c1755b16a0886a250e53a27dbcf94629"
+          }
+        ],
+        "preRoot": "1cb74a913f9fe9a9b74c99b8c07c77eb1badeabb08abc4a69b4a4cbe8220d702",
+        "postRoot": "1f84b8103bb47e7b8e41798c3611f3a5805f983596b61238aacdc50043eab433",
+        "argsHash": "4d33a59de59a974ce0ecc12eb9977b13f8b398be0825dab8e3dc7cf1bbde5a48"
+      }
+    },
+    {
+      "id": "computed-read-stored",
+      "body": {
+        "records": {
+          "Entry": {
+            "fields": {
+              "hours": {
+                "type": "Dec"
+              },
+              "rate": {
+                "type": "Money?"
+              },
+              "billed": {
+                "type": "Money?"
+              },
+              "minutes": {
+                "type": "Dec",
+                "computed": "round(hours * 60, 0)"
+              },
+              "pay": {
+                "type": "Money",
+                "computed": "round(minutes * rate / 60, 2)"
+              }
+            }
+          }
+        },
+        "invariants": [
+          {
+            "name": "Entry.day",
+            "kind": "Entry",
+            "expr": "self.minutes <= 600"
+          }
+        ],
+        "actions": {
+          "bill": {
+            "params": [
+              {
+                "name": "e",
+                "type": "Ref<Entry>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "set",
+                "target": "e",
+                "field": "billed",
+                "expr": "e.pay"
+              }
+            ]
+          },
+          "rebill": {
+            "params": [
+              {
+                "name": "e",
+                "type": "Ref<Entry>"
+              },
+              {
+                "name": "hours",
+                "type": "Dec"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "update",
+                "target": "e",
+                "fields": {
+                  "hours": "hours"
+                }
+              },
+              {
+                "op": "set",
+                "target": "e",
+                "field": "billed",
+                "expr": "e.pay"
+              }
+            ]
+          },
+          "log": {
+            "params": [
+              {
+                "name": "hours",
+                "type": "Dec"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "insert",
+                "kind": "Entry",
+                "fields": {
+                  "hours": "hours",
+                  "rate": "80.00"
+                },
+                "let": "x"
+              },
+              {
+                "op": "require",
+                "expr": "x.minutes > 0",
+                "else": "\"empty\""
+              },
+              {
+                "op": "set",
+                "target": "x",
+                "field": "billed",
+                "expr": "x.pay"
+              }
+            ]
+          },
+          "top": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "r",
+                "query": {
+                  "kind": "Entry",
+                  "where": "minutes >= 90",
+                  "orderBy": [
+                    {
+                      "field": "minutes",
+                      "desc": true
+                    }
+                  ],
+                  "limit": 10
+                }
+              },
+              {
+                "op": "let",
+                "name": "c",
+                "singleton": "Counter"
+              },
+              {
+                "op": "set",
+                "target": "c",
+                "field": "note",
+                "expr": "join(r.map(e, text(e.minutes)), \",\")"
+              }
+            ]
+          }
+        }
+      },
+      "state": {
+        "Entry": [
+          {
+            "id": "11111111111111111111111111111111",
+            "billed": null,
+            "hours": "1.5",
+            "rate": "80.00"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "bill",
+        "args": {
+          "e": "11111111111111111111111111111111"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "committed",
+        "state": {
+          "Entry": [
+            {
+              "id": "11111111111111111111111111111111",
+              "billed": "120.00",
+              "hours": "1.5",
+              "rate": "80.00"
+            }
+          ]
+        },
+        "outbox": [],
+        "preRoot": "87c60f6ccb3a5a970d946081c0aa7b4f163cd0d38814ca88a304bd7ffbdcee4e",
+        "postRoot": "a1403828d550d757856b2c52319a22ff7284a63ad5acaa1868409741168b1b77",
+        "argsHash": "948e169900530c95359aae1f4cfa183f6abc8eabe64f4b3ea87be82cdffba4bc"
+      }
+    },
+    {
+      "id": "computed-reads-updated-fields",
+      "body": {
+        "records": {
+          "Entry": {
+            "fields": {
+              "hours": {
+                "type": "Dec"
+              },
+              "rate": {
+                "type": "Money?"
+              },
+              "billed": {
+                "type": "Money?"
+              },
+              "minutes": {
+                "type": "Dec",
+                "computed": "round(hours * 60, 0)"
+              },
+              "pay": {
+                "type": "Money",
+                "computed": "round(minutes * rate / 60, 2)"
+              }
+            }
+          }
+        },
+        "invariants": [
+          {
+            "name": "Entry.day",
+            "kind": "Entry",
+            "expr": "self.minutes <= 600"
+          }
+        ],
+        "actions": {
+          "bill": {
+            "params": [
+              {
+                "name": "e",
+                "type": "Ref<Entry>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "set",
+                "target": "e",
+                "field": "billed",
+                "expr": "e.pay"
+              }
+            ]
+          },
+          "rebill": {
+            "params": [
+              {
+                "name": "e",
+                "type": "Ref<Entry>"
+              },
+              {
+                "name": "hours",
+                "type": "Dec"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "update",
+                "target": "e",
+                "fields": {
+                  "hours": "hours"
+                }
+              },
+              {
+                "op": "set",
+                "target": "e",
+                "field": "billed",
+                "expr": "e.pay"
+              }
+            ]
+          },
+          "log": {
+            "params": [
+              {
+                "name": "hours",
+                "type": "Dec"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "insert",
+                "kind": "Entry",
+                "fields": {
+                  "hours": "hours",
+                  "rate": "80.00"
+                },
+                "let": "x"
+              },
+              {
+                "op": "require",
+                "expr": "x.minutes > 0",
+                "else": "\"empty\""
+              },
+              {
+                "op": "set",
+                "target": "x",
+                "field": "billed",
+                "expr": "x.pay"
+              }
+            ]
+          },
+          "top": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "r",
+                "query": {
+                  "kind": "Entry",
+                  "where": "minutes >= 90",
+                  "orderBy": [
+                    {
+                      "field": "minutes",
+                      "desc": true
+                    }
+                  ],
+                  "limit": 10
+                }
+              },
+              {
+                "op": "let",
+                "name": "c",
+                "singleton": "Counter"
+              },
+              {
+                "op": "set",
+                "target": "c",
+                "field": "note",
+                "expr": "join(r.map(e, text(e.minutes)), \",\")"
+              }
+            ]
+          }
+        }
+      },
+      "state": {
+        "Entry": [
+          {
+            "id": "11111111111111111111111111111111",
+            "billed": null,
+            "hours": "1.5",
+            "rate": "80.00"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "rebill",
+        "args": {
+          "e": "11111111111111111111111111111111",
+          "hours": "2"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "committed",
+        "state": {
+          "Entry": [
+            {
+              "id": "11111111111111111111111111111111",
+              "billed": "160.00",
+              "hours": "2",
+              "rate": "80.00"
+            }
+          ]
+        },
+        "outbox": [],
+        "preRoot": "87c60f6ccb3a5a970d946081c0aa7b4f163cd0d38814ca88a304bd7ffbdcee4e",
+        "postRoot": "11ae7030350de5f2ae7735876b067187ff9688749f933b4c53d46bb337ba15d2",
+        "argsHash": "8833dc911a8597b442677538eb07aa072aae51e4874cf2f396c46c62eb7b95aa"
+      }
+    },
+    {
+      "id": "computed-reads-inserted-record",
+      "body": {
+        "records": {
+          "Entry": {
+            "fields": {
+              "hours": {
+                "type": "Dec"
+              },
+              "rate": {
+                "type": "Money?"
+              },
+              "billed": {
+                "type": "Money?"
+              },
+              "minutes": {
+                "type": "Dec",
+                "computed": "round(hours * 60, 0)"
+              },
+              "pay": {
+                "type": "Money",
+                "computed": "round(minutes * rate / 60, 2)"
+              }
+            }
+          }
+        },
+        "invariants": [
+          {
+            "name": "Entry.day",
+            "kind": "Entry",
+            "expr": "self.minutes <= 600"
+          }
+        ],
+        "actions": {
+          "bill": {
+            "params": [
+              {
+                "name": "e",
+                "type": "Ref<Entry>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "set",
+                "target": "e",
+                "field": "billed",
+                "expr": "e.pay"
+              }
+            ]
+          },
+          "rebill": {
+            "params": [
+              {
+                "name": "e",
+                "type": "Ref<Entry>"
+              },
+              {
+                "name": "hours",
+                "type": "Dec"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "update",
+                "target": "e",
+                "fields": {
+                  "hours": "hours"
+                }
+              },
+              {
+                "op": "set",
+                "target": "e",
+                "field": "billed",
+                "expr": "e.pay"
+              }
+            ]
+          },
+          "log": {
+            "params": [
+              {
+                "name": "hours",
+                "type": "Dec"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "insert",
+                "kind": "Entry",
+                "fields": {
+                  "hours": "hours",
+                  "rate": "80.00"
+                },
+                "let": "x"
+              },
+              {
+                "op": "require",
+                "expr": "x.minutes > 0",
+                "else": "\"empty\""
+              },
+              {
+                "op": "set",
+                "target": "x",
+                "field": "billed",
+                "expr": "x.pay"
+              }
+            ]
+          },
+          "top": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "r",
+                "query": {
+                  "kind": "Entry",
+                  "where": "minutes >= 90",
+                  "orderBy": [
+                    {
+                      "field": "minutes",
+                      "desc": true
+                    }
+                  ],
+                  "limit": 10
+                }
+              },
+              {
+                "op": "let",
+                "name": "c",
+                "singleton": "Counter"
+              },
+              {
+                "op": "set",
+                "target": "c",
+                "field": "note",
+                "expr": "join(r.map(e, text(e.minutes)), \",\")"
+              }
+            ]
+          }
+        }
+      },
+      "state": {},
+      "invocation": {
+        "action": "log",
+        "args": {
+          "hours": "2.25"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "committed",
+        "state": {
+          "Entry": [
+            {
+              "id": "d3727d39a9b084bb7f48fcb5ffcf1ea1",
+              "billed": "180.00",
+              "hours": "2.25",
+              "rate": "80.00"
+            }
+          ]
+        },
+        "outbox": [],
+        "preRoot": "03faa3d71ad36ff8b0c8172cf08009d17d54bae7c1627346b13d466f7613bc9b",
+        "postRoot": "07a773b56b07c6dbac8b47f08bec61ec95520fafc84fade7db333921f088a806",
+        "argsHash": "fc219b11328e3957ea855f9bb2da5b78f779894620c7a7c76a28fa7123796e23"
+      }
+    },
+    {
+      "id": "computed-invariant",
+      "body": {
+        "records": {
+          "Entry": {
+            "fields": {
+              "hours": {
+                "type": "Dec"
+              },
+              "rate": {
+                "type": "Money?"
+              },
+              "billed": {
+                "type": "Money?"
+              },
+              "minutes": {
+                "type": "Dec",
+                "computed": "round(hours * 60, 0)"
+              },
+              "pay": {
+                "type": "Money",
+                "computed": "round(minutes * rate / 60, 2)"
+              }
+            }
+          }
+        },
+        "invariants": [
+          {
+            "name": "Entry.day",
+            "kind": "Entry",
+            "expr": "self.minutes <= 600"
+          }
+        ],
+        "actions": {
+          "bill": {
+            "params": [
+              {
+                "name": "e",
+                "type": "Ref<Entry>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "set",
+                "target": "e",
+                "field": "billed",
+                "expr": "e.pay"
+              }
+            ]
+          },
+          "rebill": {
+            "params": [
+              {
+                "name": "e",
+                "type": "Ref<Entry>"
+              },
+              {
+                "name": "hours",
+                "type": "Dec"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "update",
+                "target": "e",
+                "fields": {
+                  "hours": "hours"
+                }
+              },
+              {
+                "op": "set",
+                "target": "e",
+                "field": "billed",
+                "expr": "e.pay"
+              }
+            ]
+          },
+          "log": {
+            "params": [
+              {
+                "name": "hours",
+                "type": "Dec"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "insert",
+                "kind": "Entry",
+                "fields": {
+                  "hours": "hours",
+                  "rate": "80.00"
+                },
+                "let": "x"
+              },
+              {
+                "op": "require",
+                "expr": "x.minutes > 0",
+                "else": "\"empty\""
+              },
+              {
+                "op": "set",
+                "target": "x",
+                "field": "billed",
+                "expr": "x.pay"
+              }
+            ]
+          },
+          "top": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "r",
+                "query": {
+                  "kind": "Entry",
+                  "where": "minutes >= 90",
+                  "orderBy": [
+                    {
+                      "field": "minutes",
+                      "desc": true
+                    }
+                  ],
+                  "limit": 10
+                }
+              },
+              {
+                "op": "let",
+                "name": "c",
+                "singleton": "Counter"
+              },
+              {
+                "op": "set",
+                "target": "c",
+                "field": "note",
+                "expr": "join(r.map(e, text(e.minutes)), \",\")"
+              }
+            ]
+          }
+        }
+      },
+      "state": {
+        "Entry": [
+          {
+            "id": "11111111111111111111111111111111",
+            "billed": null,
+            "hours": "1.5",
+            "rate": "80.00"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "rebill",
+        "args": {
+          "e": "11111111111111111111111111111111",
+          "hours": "10.5"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "rolledBack",
+        "code": "invariant",
+        "invariant": "Entry.day",
+        "state": "unchanged"
+      }
+    },
+    {
+      "id": "computed-failure-rolls-back",
+      "body": {
+        "records": {
+          "Entry": {
+            "fields": {
+              "hours": {
+                "type": "Dec"
+              },
+              "rate": {
+                "type": "Money?"
+              },
+              "billed": {
+                "type": "Money?"
+              },
+              "minutes": {
+                "type": "Dec",
+                "computed": "round(hours * 60, 0)"
+              },
+              "pay": {
+                "type": "Money",
+                "computed": "round(minutes * rate / 60, 2)"
+              }
+            }
+          }
+        },
+        "invariants": [
+          {
+            "name": "Entry.day",
+            "kind": "Entry",
+            "expr": "self.minutes <= 600"
+          }
+        ],
+        "actions": {
+          "bill": {
+            "params": [
+              {
+                "name": "e",
+                "type": "Ref<Entry>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "set",
+                "target": "e",
+                "field": "billed",
+                "expr": "e.pay"
+              }
+            ]
+          },
+          "rebill": {
+            "params": [
+              {
+                "name": "e",
+                "type": "Ref<Entry>"
+              },
+              {
+                "name": "hours",
+                "type": "Dec"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "update",
+                "target": "e",
+                "fields": {
+                  "hours": "hours"
+                }
+              },
+              {
+                "op": "set",
+                "target": "e",
+                "field": "billed",
+                "expr": "e.pay"
+              }
+            ]
+          },
+          "log": {
+            "params": [
+              {
+                "name": "hours",
+                "type": "Dec"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "insert",
+                "kind": "Entry",
+                "fields": {
+                  "hours": "hours",
+                  "rate": "80.00"
+                },
+                "let": "x"
+              },
+              {
+                "op": "require",
+                "expr": "x.minutes > 0",
+                "else": "\"empty\""
+              },
+              {
+                "op": "set",
+                "target": "x",
+                "field": "billed",
+                "expr": "x.pay"
+              }
+            ]
+          },
+          "top": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "r",
+                "query": {
+                  "kind": "Entry",
+                  "where": "minutes >= 90",
+                  "orderBy": [
+                    {
+                      "field": "minutes",
+                      "desc": true
+                    }
+                  ],
+                  "limit": 10
+                }
+              },
+              {
+                "op": "let",
+                "name": "c",
+                "singleton": "Counter"
+              },
+              {
+                "op": "set",
+                "target": "c",
+                "field": "note",
+                "expr": "join(r.map(e, text(e.minutes)), \",\")"
+              }
+            ]
+          }
+        }
+      },
+      "state": {
+        "Entry": [
+          {
+            "id": "11111111111111111111111111111111",
+            "billed": null,
+            "hours": "1",
+            "rate": null
+          }
+        ]
+      },
+      "invocation": {
+        "action": "bill",
+        "args": {
+          "e": "11111111111111111111111111111111"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "rolledBack",
+        "code": "null",
+        "path": "/actions/bill/steps/0/expr",
+        "state": "unchanged"
+      }
+    },
+    {
+      "id": "computed-query-where-and-order",
+      "body": {
+        "records": {
+          "Entry": {
+            "fields": {
+              "hours": {
+                "type": "Dec"
+              },
+              "rate": {
+                "type": "Money?"
+              },
+              "billed": {
+                "type": "Money?"
+              },
+              "minutes": {
+                "type": "Dec",
+                "computed": "round(hours * 60, 0)"
+              },
+              "pay": {
+                "type": "Money",
+                "computed": "round(minutes * rate / 60, 2)"
+              }
+            }
+          }
+        },
+        "invariants": [
+          {
+            "name": "Entry.day",
+            "kind": "Entry",
+            "expr": "self.minutes <= 600"
+          }
+        ],
+        "actions": {
+          "bill": {
+            "params": [
+              {
+                "name": "e",
+                "type": "Ref<Entry>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "set",
+                "target": "e",
+                "field": "billed",
+                "expr": "e.pay"
+              }
+            ]
+          },
+          "rebill": {
+            "params": [
+              {
+                "name": "e",
+                "type": "Ref<Entry>"
+              },
+              {
+                "name": "hours",
+                "type": "Dec"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "update",
+                "target": "e",
+                "fields": {
+                  "hours": "hours"
+                }
+              },
+              {
+                "op": "set",
+                "target": "e",
+                "field": "billed",
+                "expr": "e.pay"
+              }
+            ]
+          },
+          "log": {
+            "params": [
+              {
+                "name": "hours",
+                "type": "Dec"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "insert",
+                "kind": "Entry",
+                "fields": {
+                  "hours": "hours",
+                  "rate": "80.00"
+                },
+                "let": "x"
+              },
+              {
+                "op": "require",
+                "expr": "x.minutes > 0",
+                "else": "\"empty\""
+              },
+              {
+                "op": "set",
+                "target": "x",
+                "field": "billed",
+                "expr": "x.pay"
+              }
+            ]
+          },
+          "top": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "r",
+                "query": {
+                  "kind": "Entry",
+                  "where": "minutes >= 90",
+                  "orderBy": [
+                    {
+                      "field": "minutes",
+                      "desc": true
+                    }
+                  ],
+                  "limit": 10
+                }
+              },
+              {
+                "op": "let",
+                "name": "c",
+                "singleton": "Counter"
+              },
+              {
+                "op": "set",
+                "target": "c",
+                "field": "note",
+                "expr": "join(r.map(e, text(e.minutes)), \",\")"
+              }
+            ]
+          }
+        }
+      },
+      "state": {
+        "Entry": [
+          {
+            "id": "11111111111111111111111111111111",
+            "billed": null,
+            "hours": "1",
+            "rate": "80.00"
+          },
+          {
+            "id": "22222222222222222222222222222222",
+            "billed": null,
+            "hours": "2",
+            "rate": "80.00"
+          },
+          {
+            "id": "33333333333333333333333333333333",
+            "billed": null,
+            "hours": "3",
+            "rate": "80.00"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "top",
+        "args": {},
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "committed",
+        "state": {
+          "Counter": [
+            {
+              "id": "singleton",
+              "n": 0,
+              "note": "180,120"
+            }
+          ],
+          "Entry": [
+            {
+              "id": "11111111111111111111111111111111",
+              "billed": null,
+              "hours": "1",
+              "rate": "80.00"
+            },
+            {
+              "id": "22222222222222222222222222222222",
+              "billed": null,
+              "hours": "2",
+              "rate": "80.00"
+            },
+            {
+              "id": "33333333333333333333333333333333",
+              "billed": null,
+              "hours": "3",
+              "rate": "80.00"
+            }
+          ]
+        },
+        "outbox": [],
+        "preRoot": "8763b23c648dde43a542bb621d0da4f4d50ae1476eab875875ee7e3e087f485b",
+        "postRoot": "5c1e9dbab611d1d7feaa1fb7d00c43c0c685cfd36129f4e53f09ebf87c66f2c2",
+        "argsHash": "f1394138d442f55c6adb2b20a1d265a6df6869091961eee4170543c95c527f02"
+      }
+    },
+    {
+      "id": "computed-costs-fuel",
+      "body": {
+        "records": {
+          "Entry": {
+            "fields": {
+              "hours": {
+                "type": "Dec"
+              },
+              "rate": {
+                "type": "Money?"
+              },
+              "billed": {
+                "type": "Money?"
+              },
+              "minutes": {
+                "type": "Dec",
+                "computed": "round(hours * 60, 0)"
+              },
+              "pay": {
+                "type": "Money",
+                "computed": "round(minutes * rate / 60, 2)"
+              }
+            }
+          }
+        },
+        "invariants": [
+          {
+            "name": "Entry.day",
+            "kind": "Entry",
+            "expr": "self.minutes <= 600"
+          }
+        ],
+        "actions": {
+          "bill": {
+            "params": [
+              {
+                "name": "e",
+                "type": "Ref<Entry>"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "set",
+                "target": "e",
+                "field": "billed",
+                "expr": "e.pay"
+              }
+            ]
+          },
+          "rebill": {
+            "params": [
+              {
+                "name": "e",
+                "type": "Ref<Entry>"
+              },
+              {
+                "name": "hours",
+                "type": "Dec"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "update",
+                "target": "e",
+                "fields": {
+                  "hours": "hours"
+                }
+              },
+              {
+                "op": "set",
+                "target": "e",
+                "field": "billed",
+                "expr": "e.pay"
+              }
+            ]
+          },
+          "log": {
+            "params": [
+              {
+                "name": "hours",
+                "type": "Dec"
+              }
+            ],
+            "uses": [],
+            "steps": [
+              {
+                "op": "insert",
+                "kind": "Entry",
+                "fields": {
+                  "hours": "hours",
+                  "rate": "80.00"
+                },
+                "let": "x"
+              },
+              {
+                "op": "require",
+                "expr": "x.minutes > 0",
+                "else": "\"empty\""
+              },
+              {
+                "op": "set",
+                "target": "x",
+                "field": "billed",
+                "expr": "x.pay"
+              }
+            ]
+          },
+          "top": {
+            "params": [],
+            "uses": [],
+            "steps": [
+              {
+                "op": "let",
+                "name": "r",
+                "query": {
+                  "kind": "Entry",
+                  "where": "minutes >= 90",
+                  "orderBy": [
+                    {
+                      "field": "minutes",
+                      "desc": true
+                    }
+                  ],
+                  "limit": 10
+                }
+              },
+              {
+                "op": "let",
+                "name": "c",
+                "singleton": "Counter"
+              },
+              {
+                "op": "set",
+                "target": "c",
+                "field": "note",
+                "expr": "join(r.map(e, text(e.minutes)), \",\")"
+              }
+            ]
+          }
+        }
+      },
+      "state": {
+        "Entry": [
+          {
+            "id": "11111111111111111111111111111111",
+            "billed": null,
+            "hours": "1.5",
+            "rate": "80.00"
+          }
+        ]
+      },
+      "invocation": {
+        "action": "bill",
+        "args": {
+          "e": "11111111111111111111111111111111"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a",
+        "fuel": 10
+      },
+      "expect": {
+        "outcome": "rolledBack",
+        "code": "fuel",
+        "path": "/actions/bill/steps/0/expr",
+        "state": "unchanged"
+      }
+    }
+  ],
+  "crossAppBody": {
+    "records": {
+      "Order": {
+        "fields": {
+          "ref": {
+            "type": "Text"
+          },
+          "invoice": {
+            "type": "Ref<Invoice>"
+          }
+        }
+      }
+    },
+    "ports": {
+      "rechnungen": {
+        "kind": "app",
+        "ops": [],
+        "target": {
+          "id": "fixture",
+          "major": 1,
+          "hash": "blake3:3333333333333333333333333333333333333333333333333333333333333333"
+        },
+        "imports": {
+          "records": [
+            "Invoice"
+          ],
+          "actions": [
+            "issue"
+          ]
+        }
+      }
+    },
+    "actions": {
+      "onPaid": {
+        "params": [
+          {
+            "name": "inv",
+            "type": "Ref<Invoice>"
+          },
+          {
+            "name": "ref",
+            "type": "Text"
+          }
+        ],
+        "uses": [
+          "rechnungen"
+        ],
+        "steps": [
+          {
+            "op": "insert",
+            "kind": "Order",
+            "fields": {
+              "ref": "ref",
+              "invoice": "inv"
+            }
+          },
+          {
+            "op": "call",
+            "port": "rechnungen",
+            "action": "issue",
+            "args": {
+              "inv": "inv"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "crossAppCases": [
+    {
+      "id": "call-commits-both-sides",
+      "callerPackage": "shop",
+      "uses": [
+        {
+          "kind": "app",
+          "id": "fixture",
+          "major": 1,
+          "hash": "blake3:3333333333333333333333333333333333333333333333333333333333333333"
+        }
+      ],
+      "imports": {
+        "rechnungen": {
+          "package": "fixture",
+          "body": "base",
+          "state": {
+            "Contact": [
+              {
+                "id": "cccccccccccccccccccccccccccccccc",
+                "name": "Ada GmbH",
+                "email": "ada@example.org",
+                "isPublic": false,
+                "leitwegId": null
+              }
+            ],
+            "Invoice": [
+              {
+                "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "number": null,
+                "issued": null,
+                "buyer": "cccccccccccccccccccccccccccccccc",
+                "lines": [
+                  {
+                    "text": "Beratung",
+                    "qty": "2",
+                    "price": "100.00",
+                    "vat": "19"
+                  }
+                ],
+                "status": "draft"
+              }
+            ]
+          }
+        }
+      },
+      "state": {},
+      "invocation": {
+        "action": "onPaid",
+        "args": {
+          "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "ref": "#1001"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "committed",
+        "state": {
+          "Order": [
+            {
+              "id": "d3727d39a9b084bb7f48fcb5ffcf1ea1",
+              "ref": "#1001",
+              "invoice": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          ]
+        },
+        "outbox": [],
+        "preRoot": "03faa3d71ad36ff8b0c8172cf08009d17d54bae7c1627346b13d466f7613bc9b",
+        "postRoot": "7e372fe79a4b3f0a156fc59dc7a00078b9d7f6b534dae95404d02f2dbda1d306",
+        "argsHash": "ee9e42662ee993eec3417d2b039a06b9cad8701458e95991bc0d15e876cd1b82",
+        "imported": {
+          "rechnungen": {
+            "package": "fixture",
+            "state": {
+              "$seq": [
+                {
+                  "id": "d3b3ecd06dd4bdbf47fbb41e20234f73",
+                  "name": "invoice",
+                  "prefix": "RE-",
+                  "device": "dev-a",
+                  "next": 2,
+                  "end": 9223372036854775807
+                }
+              ],
+              "Contact": [
+                {
+                  "id": "cccccccccccccccccccccccccccccccc",
+                  "name": "Ada GmbH",
+                  "email": "ada@example.org",
+                  "isPublic": false,
+                  "leitwegId": null
+                }
+              ],
+              "Invoice": [
+                {
+                  "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "number": "RE-1",
+                  "issued": null,
+                  "buyer": "cccccccccccccccccccccccccccccccc",
+                  "lines": [
+                    {
+                      "text": "Beratung",
+                      "qty": "2",
+                      "price": "100.00",
+                      "vat": "19"
+                    }
+                  ],
+                  "status": "issued"
+                }
+              ]
+            },
+            "outbox": [],
+            "preRoot": "6b8939f79a38690315670b75bc8303254b1c50ae3c0227b7ab39d92cb0d02803",
+            "postRoot": "73d0c7b7ef217f3dca3428a0f981339996c337bc1de365f3327f2d04ead90eee"
+          }
+        }
+      }
+    },
+    {
+      "id": "callee-requires-rolls-back-both",
+      "callerPackage": "shop",
+      "uses": [
+        {
+          "kind": "app",
+          "id": "fixture",
+          "major": 1,
+          "hash": "blake3:3333333333333333333333333333333333333333333333333333333333333333"
+        }
+      ],
+      "imports": {
+        "rechnungen": {
+          "package": "fixture",
+          "body": "base",
+          "state": {
+            "Contact": [
+              {
+                "id": "cccccccccccccccccccccccccccccccc",
+                "name": "Ada GmbH",
+                "email": "ada@example.org",
+                "isPublic": false,
+                "leitwegId": null
+              }
+            ],
+            "Invoice": [
+              {
+                "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "number": "RE-9",
+                "issued": null,
+                "buyer": "cccccccccccccccccccccccccccccccc",
+                "lines": [
+                  {
+                    "text": "Beratung",
+                    "qty": "2",
+                    "price": "100.00",
+                    "vat": "19"
+                  }
+                ],
+                "status": "issued"
+              }
+            ]
+          }
+        }
+      },
+      "state": {},
+      "invocation": {
+        "action": "onPaid",
+        "args": {
+          "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "ref": "#1001"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "rolledBack",
+        "code": "requires",
+        "path": "/actions/onPaid/steps/1",
+        "state": "unchanged"
+      }
+    },
+    {
+      "id": "missing-binding-unavailable",
+      "callerPackage": "shop",
+      "uses": [
+        {
+          "kind": "app",
+          "id": "fixture",
+          "major": 1,
+          "hash": "blake3:3333333333333333333333333333333333333333333333333333333333333333"
+        }
+      ],
+      "imports": {},
+      "state": {},
+      "invocation": {
+        "action": "onPaid",
+        "args": {
+          "inv": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "ref": "#1001"
+        },
+        "origin": "gesture",
+        "now": "2026-12-02T10:00:00.000Z",
+        "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+        "device": "dev-a"
+      },
+      "expect": {
+        "outcome": "rolledBack",
+        "code": "crossAppUnavailable",
+        "path": "/actions/onPaid/steps/1",
+        "state": "unchanged"
+      }
+    }
+  ]
+}

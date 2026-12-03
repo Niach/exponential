@@ -22,7 +22,7 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 const PLAN_CARD_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/plan-card.json");
@@ -180,6 +180,10 @@ pub struct PlanCardAnswerText {
     pub dismissed_question: String,
     /// #EXP-1561: a dismissed plan.
     pub dismissed_plan: String,
+    /// #EXP-2324: one picture of the answer (`{id}`).
+    pub attachment_image: String,
+    /// #EXP-2324: one file of the answer (`{name}`, `{id}`).
+    pub attachment_file: String,
 }
 
 /// `fixtures/plan-card.json` minus its cases.
@@ -501,7 +505,31 @@ pub fn answer_text(card: &Value) -> String {
             parts.push(t.feedback.replace("{feedback}", feedback));
         }
     }
+    // #EXP-2324: the answer's pictures and files, localized by the device.
+    let block = answer_attachment_block(card);
+    if !block.is_empty() {
+        parts.push(block);
+    }
     parts.join("\n\n")
+}
+
+/// #EXP-2324 (`plan-card.json` ANSWER ATTACHMENTS): the card's
+/// `answerAttachments` as the steered message's attachment block: every
+/// image (in order) as `attachmentImage`, then every file as
+/// `attachmentFile` (`]` and `\\` backslash-escaped), one per line; empty
+/// for none.
+pub fn answer_attachment_block(card: &Value) -> String {
+    let t = &PLAN_CARD.answer_text;
+    let list = array_field(card, "answerAttachments");
+    let id_of = |entry: &Value| str_field(entry, "id").filter(|id| !id.is_empty()).map(str::to_owned);
+    let is_image = |entry: &Value| entry.get("image").and_then(Value::as_bool) == Some(true);
+    let images = list.iter().filter(|e| is_image(e)).filter_map(|e| id_of(e)).map(|id| t.attachment_image.replace("{id}", &id));
+    let files = list.iter().filter(|e| !is_image(e)).filter_map(|e| {
+        let id = id_of(e)?;
+        let name = crate::image_message::escape_file_name(str_field(e, "name").unwrap_or_default());
+        Some(t.attachment_file.replace("{id}", &id).replace("{name}", &name))
+    });
+    images.chain(files).collect::<Vec<_>>().join("\n")
 }
 
 /// #EXP-1561: a person dismissed the card (`dismissed: true`, or a plan's
@@ -577,13 +605,23 @@ pub fn resolve_upload(card: &Value, upload: &ResolvedUpload) -> Value {
         .collect();
     if let Some(object) = next.as_object_mut() {
         object.insert("pictures".into(), Value::Array(filled));
+        let from = format!("]({}{})", PLAN_CARD.upload_scheme, upload.label);
+        let to = format!("](/api/attachments/{})", upload.attachment_id);
+        let embed = |text: &Value| text.as_str().map(|text| Value::String(text.replace(&from, &to)));
         if object.get("kind").and_then(Value::as_str) == Some("plan") {
-            if let Some(plan) = object.get("plan").and_then(Value::as_str) {
-                let from = format!("]({}{})", PLAN_CARD.upload_scheme, upload.label);
-                let to = format!("](/api/attachments/{})", upload.attachment_id);
-                let rewritten = plan.replace(&from, &to);
-                object.insert("plan".into(), Value::String(rewritten));
+            if let Some(plan) = object.get("plan").and_then(embed) {
+                object.insert("plan".into(), plan);
             }
+            // #EXP-2294: every page's text too.
+            if let Some(Value::Array(pages)) = object.get_mut("pages") {
+                for page in pages.iter_mut().filter_map(Value::as_object_mut) {
+                    if let Some(text) = page.get("text").and_then(embed) {
+                        page.insert("text".into(), text);
+                    }
+                }
+            }
+        } else if let Some(text) = object.get("text").and_then(embed) {
+            object.insert("text".into(), text);
         }
     }
     next
@@ -629,6 +667,193 @@ pub fn option_rows(attachment_ids: &[Option<String>]) -> OptionRows {
     } else {
         OptionRows::List
     }
+}
+
+// --- #EXP-2294: paged plans (plan-card.json `pages`) ----------------------
+
+/// A page's question, normalized (`multi`/`custom` and every option field set).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanPageQuestion {
+    pub id: String,
+    pub prompt: String,
+    pub multi: bool,
+    pub custom: bool,
+    pub options: Vec<PlanPageOption>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanPageOption {
+    pub label: String,
+    pub description: Option<String>,
+    /// The picture's LABEL in the card's `pictures`.
+    pub picture: Option<String>,
+}
+
+/// One page of a plan as `plan_pages` reads it (`pictures` = labels).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanPage {
+    pub title: Option<String>,
+    pub text: Option<String>,
+    pub pictures: Vec<String>,
+    pub question: Option<PlanPageQuestion>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PlanPagesSpec {
+    question_id: String,
+}
+
+#[derive(Deserialize)]
+struct PlanPagesFixture {
+    pages: PlanPagesSpec,
+}
+
+static PLAN_PAGES: LazyLock<PlanPagesSpec> =
+    LazyLock::new(|| serde_json::from_str::<PlanPagesFixture>(PLAN_CARD_JSON).expect("plan-card.json pages").pages);
+
+/// The question id a question card's one page carries (`pages.questionId`).
+pub fn page_question_id() -> &'static str {
+    &PLAN_PAGES.question_id
+}
+
+fn trimmed_or_none(value: Option<&Value>) -> Option<String> {
+    value.and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned)
+}
+
+fn non_empty(value: Option<&Value>) -> Option<String> {
+    value.and_then(Value::as_str).filter(|text| !text.is_empty()).map(str::to_owned)
+}
+
+/// A question in the page form; one without a string id/prompt = `None`.
+pub fn page_question(raw: &Value) -> Option<PlanPageQuestion> {
+    let id = str_field(raw, "id")?;
+    let prompt = str_field(raw, "prompt")?;
+    Some(PlanPageQuestion {
+        id: id.to_owned(),
+        prompt: prompt.to_owned(),
+        multi: raw.get("multi").and_then(Value::as_bool) == Some(true),
+        custom: raw.get("custom").and_then(Value::as_bool) != Some(false),
+        options: array_field(raw, "options")
+            .iter()
+            .filter_map(|option| {
+                Some(PlanPageOption {
+                    label: str_field(option, "label")?.to_owned(),
+                    description: non_empty(option.get("description")),
+                    picture: non_empty(option.get("picture")),
+                })
+            })
+            .collect(),
+    })
+}
+
+fn is_fence(line: &str) -> bool {
+    let rest = line.trim_start_matches(' ');
+    line.len() - rest.len() <= 3 && (rest.starts_with("```") || rest.starts_with("~~~"))
+}
+
+/// The card as pages: stored `pages`, else the legacy `plan` split at its
+/// `## ` headings then one page per question; a question card = one page.
+pub fn plan_pages(card: &Value) -> Vec<PlanPage> {
+    if str_field(card, "kind") == Some("question") {
+        let descriptions = array_field(card, "optionDescriptions");
+        let pictures = array_field(card, "optionPictures");
+        let options = array_field(card, "options")
+            .iter()
+            .enumerate()
+            .filter_map(|(index, label)| {
+                Some(PlanPageOption {
+                    label: label.as_str()?.to_owned(),
+                    description: non_empty(descriptions.get(index)),
+                    picture: non_empty(pictures.get(index)),
+                })
+            })
+            .collect();
+        let question = PlanPageQuestion {
+            id: page_question_id().to_owned(),
+            prompt: str_field(card, "question").unwrap_or_default().to_owned(),
+            multi: card.get("multi").and_then(Value::as_bool) == Some(true),
+            custom: card.get("custom").and_then(Value::as_bool) != Some(false),
+            options,
+        };
+        return vec![PlanPage {
+            title: None,
+            text: trimmed_or_none(card.get("text")),
+            pictures: strings(array_field(card, "textPictures")),
+            question: Some(question),
+        }];
+    }
+    let stored = array_field(card, "pages");
+    if !stored.is_empty() {
+        return stored
+            .iter()
+            .filter(|raw| raw.is_object())
+            .map(|raw| PlanPage {
+                title: trimmed_or_none(raw.get("title")),
+                text: trimmed_or_none(raw.get("text")),
+                pictures: strings(array_field(raw, "pictures")),
+                question: raw.get("question").and_then(page_question),
+            })
+            .filter(|page| page.title.is_some() || page.text.is_some() || !page.pictures.is_empty() || page.question.is_some())
+            .collect();
+    }
+    let mut pages = Vec::new();
+    let mut title: Option<String> = None;
+    let mut lines: Vec<&str> = Vec::new();
+    let mut headed = false;
+    let mut fenced = false;
+    let flush = |pages: &mut Vec<PlanPage>, title: &Option<String>, lines: &[&str], headed: bool| {
+        let text = Some(lines.join("\n").trim().to_owned()).filter(|text| !text.is_empty());
+        if headed || text.is_some() {
+            pages.push(PlanPage { title: title.clone(), text, pictures: Vec::new(), question: None });
+        }
+    };
+    for line in str_field(card, "plan").unwrap_or_default().split('\n') {
+        if is_fence(line) {
+            fenced = !fenced;
+        }
+        if !fenced && line.starts_with("## ") {
+            flush(&mut pages, &title, &lines, headed);
+            title = Some(line[3..].trim().to_owned()).filter(|title| !title.is_empty());
+            lines.clear();
+            headed = true;
+            continue;
+        }
+        lines.push(line);
+    }
+    flush(&mut pages, &title, &lines, headed);
+    for raw in array_field(card, "questions") {
+        if let Some(question) = page_question(raw) {
+            pages.push(PlanPage { title: None, text: None, pictures: Vec::new(), question: Some(question) });
+        }
+    }
+    pages
+}
+
+/// The legacy fields a paged plan keeps writing for old clients (server +
+/// desktop gateway): the joined markdown and the questions in page order.
+pub fn legacy_plan(title: Option<&str>, pages: &[PlanPage]) -> (String, Vec<PlanPageQuestion>) {
+    let texts: Vec<String> = pages
+        .iter()
+        .filter_map(|page| {
+            let mut blocks: Vec<String> = Vec::new();
+            if let Some(title) = &page.title {
+                blocks.push(format!("## {title}"));
+            }
+            if let Some(text) = &page.text {
+                blocks.push(text.clone());
+            }
+            for label in &page.pictures {
+                blocks.push(format!("![{label}]({}{label})", PLAN_CARD.upload_scheme));
+            }
+            (!blocks.is_empty()).then(|| blocks.join("\n\n"))
+        })
+        .collect();
+    let mut plan = texts.join("\n\n");
+    if plan.is_empty() {
+        plan = title.map(str::trim).unwrap_or_default().to_owned();
+    }
+    (plan, pages.iter().filter_map(|page| page.question.clone()).collect())
 }
 
 #[cfg(test)]
@@ -766,6 +991,25 @@ mod tests {
                 },
             );
             assert_eq!(resolved, case["expected"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn plan_pages_cases() {
+        for case in cases("planPagesCases") {
+            let expected: Vec<PlanPage> = serde_json::from_value(case["expected"].clone()).unwrap();
+            assert_eq!(plan_pages(&case["card"]), expected, "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn legacy_plan_cases() {
+        for case in cases("legacyPlanCases") {
+            let pages: Vec<PlanPage> = serde_json::from_value(case["pages"].clone()).unwrap();
+            let (plan, questions) = legacy_plan(case["title"].as_str(), &pages);
+            let expected: Vec<PlanPageQuestion> = serde_json::from_value(case["expected"]["questions"].clone()).unwrap();
+            assert_eq!(plan, case["expected"]["plan"].as_str().unwrap(), "{}", case["name"]);
+            assert_eq!(questions, expected, "{}", case["name"]);
         }
     }
 

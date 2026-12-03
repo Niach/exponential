@@ -20,6 +20,10 @@ pub use crate::express::ExpressDecoder;
 pub mod exposes;
 pub mod expressions;
 pub mod package;
+/// VAPP-315: the format 7 envelope (kinds, content address, signature, uses).
+pub mod package7;
+/// VAPP-315: the mechanical format 6 → 7 converter.
+pub mod convert;
 pub mod policy;
 pub mod calendar;
 pub mod capabilities;
@@ -72,7 +76,7 @@ pub use record_policy::{
 };
 pub use record_store::{MemoryRecordStore, RecordsDelta, RECORDS_FUNCTIONS};
 pub use host_params::{fill_host_params, host_params, with_host_params};
-pub use records::{is_record_kind, record_attachment_fields, record_attachment_id, record_attachment_ids, validate_record, validate_record_refs, validate_params_schema, validate_record_schema, without_nulls, RECORD_FIELD_TYPES, RECORD_FORMATS, RECORD_RESERVED_KEYS};
+pub use records::{express_actions, is_express_kind, is_record_kind, record_attachment_fields, record_attachment_id, record_attachment_ids, validate_record, validate_record_refs, validate_params_schema, validate_record_schema, without_nulls, RECORD_FIELD_TYPES, RECORD_FORMATS, RECORD_RESERVED_KEYS};
 pub use signature::{canonical_json, package_file_signed_bytes, AUTHOR_KEY_PREFIX, AUTHOR_NAME_MAX, PACKAGE_FILE_SIGNATURE_ALG, PACKAGE_FILE_SIGNATURE_CONTEXT};
 pub use sources::{parse_source, source_with_params, ParsedSource};
 pub use tests::{

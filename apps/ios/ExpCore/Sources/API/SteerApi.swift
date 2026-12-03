@@ -19,7 +19,7 @@ public struct DeviceOwner: Decodable, Sendable {
 /// EXP-437: one agent's saved launch options on a machine, as reported in
 /// the device row's `launch_defaults`. `model`/`effort` are always sent — `""` means "CLI
 /// default / omit the flag", which is a real choice, not an absence — while
-/// `ultracode`/`planMode` are serialized only when true (absent = false).
+/// `planMode` is serialized only when true (absent = false).
 /// Everything is optional here anyway: the sender is a desktop of unknown
 /// vintage, and an older one may still send the EXP-690-removed skip-
 /// permissions key — Codable ignores unknown keys.
@@ -28,7 +28,6 @@ public struct DeviceOwner: Decodable, Sendable {
 public struct AgentLaunchDefaults: Decodable, Equatable, Sendable {
     public let model: String?
     public let effort: String?
-    public let ultracode: Bool?
     public let planMode: Bool?
     /// EXP-1082 §6 / EXP-1005: rotate to another logged-in account of this
     /// agent when the active one hits its usage wall. The desktop owns the
@@ -39,13 +38,11 @@ public struct AgentLaunchDefaults: Decodable, Equatable, Sendable {
     public init(
         model: String? = nil,
         effort: String? = nil,
-        ultracode: Bool? = nil,
         planMode: Bool? = nil,
         autoRotateAccounts: Bool? = nil
     ) {
         self.model = model
         self.effort = effort
-        self.ultracode = ultracode
         self.planMode = planMode
         self.autoRotateAccounts = autoRotateAccounts
     }
@@ -426,6 +423,9 @@ public struct SteerDevice: Sendable, Identifiable {
     /// #EXP-1804: the CI runner settings (the synced `runner` column, the
     /// fixture's `defaults` filling a NULL one).
     public let runner: RunnerSettings.Settings
+    /// #EXP-2248: the device's model report (the synced `models` column);
+    /// nil = never reported = no Models block.
+    public let models: DeviceModels.Report?
 
     public var id: String { deviceId }
 
@@ -457,7 +457,8 @@ public struct SteerDevice: Sendable, Identifiable {
         launchDefaults: DeviceLaunchDefaults? = nil,
         doctor: DeviceDoctor? = nil,
         rowId: String? = nil,
-        runner: RunnerSettings.Settings = .defaults
+        runner: RunnerSettings.Settings = .defaults,
+        models: DeviceModels.Report? = nil
     ) {
         self.deviceId = deviceId
         self.deviceLabel = deviceLabel
@@ -487,6 +488,7 @@ public struct SteerDevice: Sendable, Identifiable {
         self.doctor = doctor
         self.rowId = rowId
         self.runner = runner
+        self.models = models
     }
 
     /// EXP-432: whether this is one of the caller's OWN machines. A teammate's

@@ -505,7 +505,8 @@ describe(`icon call sites`, () => {
     // #EXP-1987: + Assistant (Personal, the Agents group's `@assistant` entry
     // moved there).
     // #EXP-2251: − Plan & Billing (nothing is sold).
-    expect(webNav.size).toBe(17)
+    // #EXP-2329: + Design systems (Team), on both clients.
+    expect(webNav.size).toBe(18)
     // EXP-262: + About (desktop-only in the settings nav, like Tools/Agents).
     // EXP-500: + Archived boards (EXP-862: on both clients' navs now).
     // EXP-771: + Feedback widget (SLOP-4: labelled Widget; Helpdesk gone).
@@ -519,7 +520,9 @@ describe(`icon call sites`, () => {
     // Agents).
     // NEW-67: + Voice (Personal), on both clients.
     // #EXP-1660: + Skills (Agents), on both clients.
-    expect(desktopNav.size).toBe(23)
+    // #EXP-2248: + Models (desktop-only, the This device group).
+    // #EXP-2329: + Design systems (Team), on both clients.
+    expect(desktopNav.size).toBe(25)
 
     // The sections both clients render, web label → desktop variant.
     const shared: [string, string][] = [
@@ -535,6 +538,7 @@ describe(`icon call sites`, () => {
       [`All boards`, `AllBoards`],
       [`Repositories`, `Repositories`],
       [`Prompts`, `Prompts`],
+      [`Design systems`, `DesignSystems`],
       [`Widget`, `Widget`],
       // EXP-807: member-visible on both clients, so the pair belongs in the
       // SHARED list — without the row here the gate never bites on it.

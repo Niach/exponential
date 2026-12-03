@@ -15,6 +15,13 @@ private struct DeviceIdInput: Encodable {
     let deviceId: String
 }
 
+/// #EXP-2248: `devices.modelCommand` (device-models.json `commands`).
+private struct ModelCommandInput: Encodable {
+    let deviceId: String
+    let action: String
+    let modelId: String
+}
+
 private struct RenameDeviceInput: Encodable {
     let deviceId: String
     let label: String
@@ -72,7 +79,6 @@ private struct DropShareInput: Encodable {
 public struct AgentLaunchDefaultsInput: Encodable, Sendable {
     public let model: String?
     public let effort: String?
-    public let ultracode: Bool?
     public let planMode: Bool?
     /// EXP-1082 §6: the desktop's auto-rotate toggle, ECHOED from the synced
     /// row on every whole-object save. The server keeps no key a save
@@ -83,13 +89,11 @@ public struct AgentLaunchDefaultsInput: Encodable, Sendable {
     public init(
         model: String? = nil,
         effort: String? = nil,
-        ultracode: Bool? = nil,
         planMode: Bool? = nil,
         autoRotateAccounts: Bool? = nil
     ) {
         self.model = model
         self.effort = effort
-        self.ultracode = ultracode
         self.planMode = planMode
         self.autoRotateAccounts = autoRotateAccounts
     }
@@ -396,6 +400,17 @@ public final class DevicesApi: Sendable {
             accountId: accountId,
             path: "devices.setDefault",
             input: SetDefaultInput(deviceId: deviceId, isDefault: isDefault)
+        )
+    }
+
+    /// #EXP-2248: queue a model action (`download | retry | remove |
+    /// activate`) on one of the caller's own devices; the device runs it and
+    /// re-reports `models` through the devices shape.
+    public func modelCommand(accountId: String, deviceId: String, action: String, modelId: String) async throws {
+        try await trpc.mutationVoid(
+            accountId: accountId,
+            path: "devices.modelCommand",
+            input: ModelCommandInput(deviceId: deviceId, action: action, modelId: modelId)
         )
     }
 

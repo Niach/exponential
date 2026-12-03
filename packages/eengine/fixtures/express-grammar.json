@@ -1,0 +1,247 @@
+{
+  "$comment": "VAPP-311 (epic VAPP-310, docs/spec/apps.md Part I A4): THE `.express` SOURCE AND ITS LOWERING TO THE FORMAT 7 IR. An app is ONE file: genUI Express screen statements (`root = Page(...)`, unchanged, a2ui-express) plus the declaration forms `app`, `record`, `fn`, `invariant`, `port` (and `uses-app`), `action`, `test`. `grammar` is the EBNF of the declarations and steps (CEL and Express keep their own grammars; `CEL` below is a CEL expression up to the token that closes it). `typeGrammar` is the one type syntax, shared by the source and the IR (IR types are these strings). THE LOWERING RULES (`lowering`) are what the compiler (VAPP-314, outside the TCB) must do; the checker (express-check.json) never sees source. `cases` are source -> IR pairs (`ir` is the app `body` plus, for `app`, the envelope keys it sets); the decompiler is their inverse (ir -> source must re-lower to the same ir). `errorCases` are sources the compiler refuses: `{source, error: {code, line, column}}` (1-based). Positional port arguments become named ones through the port kind's param order (the host profile); the cases use the built-in `seq` kind and the test kind `test.mail` from express-check.json `portKinds`.",
+  "engine": 1,
+  "grammar": [
+    "file        = { decl | screen } ;",
+    "decl        = app | record | fn | invariant | port | usesApp | action | test ;",
+    "app         = 'app' STRING '{' props '}' ;                              (* name, version, requires, description, icon *)",
+    "record      = 'record' KIND [ '@' 'sync' '(' ('local'|'mergeable'|'coordinated') ')' ] [ '@singleton' ] [ labels ] '{' field { ',' field } '}' ;",
+    "field       = IDENT ':' TYPE [ '@unique' [ '?' ] ] [ '@max' '(' INT ')' ] [ labels ] [ '=' ( LITERAL | 'computed' CEL ) ] ;",
+    "labels      = '@labels' '(' STRING { ',' STRING } ')' ;",
+    "fn          = 'fn' IDENT '(' [ param { ',' param } ] ')' ':' TYPE '=' CEL ;",
+    "param       = IDENT ':' TYPE [ '@max' '(' INT ')' ] ;",
+    "invariant   = 'invariant' KIND '.' IDENT ':' ( CEL | 'transition' '(' edge { ',' edge } ')' ) ;",
+    "edge        = IDENT '->' IDENT ;",
+    "port        = 'port' IDENT [ '?' ] ':' PORTKIND '(' [ portItem { ',' portItem } ] ')' [ 'why' STRING ] ;",
+    "portItem    = OPNAME | IDENT ':' LITERAL ;                              (* ops, then scope keys *)",
+    "usesApp     = 'uses-app' STRING [ '@' INT ] '(' IDENT { ',' IDENT } ')' ; (* records (KIND) and actions (IDENT) of the pinned package *)",
+    "action      = 'action' IDENT '(' [ param { ',' param } ] ')' { clause } block [ 'ensures' CEL ] ;",
+    "clause      = 'requires' CEL | 'uses' '[' IDENT { ',' IDENT } ']' | 'on' trigger | 'expose' [ STRING ] ;",
+    "trigger     = 'schedule' '(' STRING ')' | 'event' '(' STRING [ ',' 'debounce' ':' STRING ] ')' | 'record' '(' KIND ',' ('insert'|'update'|'delete') ')' | IDENT ;  (* IDENT = a webhook port *)",
+    "block       = '{' { step } '}' ;",
+    "step        = 'let' IDENT [ ':' TYPE ] '=' rhs",
+    "            | 'require' CEL [ 'else' CEL ]",
+    "            | 'set' IDENT '.' IDENT '=' CEL",
+    "            | [ 'let' IDENT '=' ] ( 'insert' KIND | 'upsert' KIND 'by' IDENT { ',' IDENT } ) '{' [ IDENT ':' CEL { ',' IDENT ':' CEL } ] '}'",
+    "            | 'update' IDENT 'with' '{' IDENT ':' CEL { ',' IDENT ':' CEL } '}'",
+    "            | 'delete' IDENT",
+    "            | portCall",
+    "            | 'call' [ IDENT '.' ] IDENT '(' [ arg { ',' arg } ] ')'",
+    "            | 'for' IDENT 'in' ( CEL | portCall ) [ 'where' CEL ] block",
+    "            | 'if' CEL block [ 'else' ( block | step ) ]",
+    "            | 'declassify' IDENT '=' CEL 'drop' '(' STRING { ',' STRING } ')' ;",
+    "rhs         = CEL | portCall | 'query' '(' KIND ',' [ 'where' ':' CEL ',' ] [ 'orderBy' ':' IDENT [ 'desc' ] ',' ] 'limit' ':' INT ')' | 'singleton' '(' KIND ')' | 'if' CEL '{' { step } CEL '}' 'else' '{' { step } CEL '}' ;",
+    "portCall    = IDENT '.' OPNAME '(' [ arg { ',' arg } ] ')' ;",
+    "arg         = CEL | IDENT ':' CEL ;",
+    "test        = 'test' STRING '{' { 'given' KIND '{' ... '}' | 'run' IDENT '(' ... ')' | 'port' IDENT '.' OPNAME '->' JSON | 'expect' CEL | 'expect' 'rollback' STRING } '}' ;",
+    "KIND        = /[A-Z][A-Za-z0-9_]*/ ;  IDENT = /[a-z][A-Za-z0-9_]*/ ;  OPNAME = IDENT { '.' IDENT } ;  PORTKIND = /[a-z][a-z0-9_.]*/ ;"
+  ],
+  "typeGrammar": [
+    "type   = base [ '?' ] ;",
+    "base   = 'Int' | 'Dec' | 'Money' | 'Text' | 'Bool' | 'Date' | 'DateTime' | 'File'",
+    "       | 'enum' '(' IDENT { ',' IDENT } ')'",
+    "       | 'Ref' '<' KIND '>' | 'List' '<' type '>' | KIND ;",
+    "(* no spaces are significant; the IR writes `enum(a,b)` without spaces, `List<T>`, `T?`. `T??` and `List<T>?` inside `Ref` are refused (`typeSyntax`). *)"
+  ],
+  "lowering": [
+    "`app \"x\" { name, version, requires }` -> envelope `id` = x, `name`, `packageVersion` = version, `requires`; `format`, `version: 7`, `kind: app`, `engine: 1` are set by the compiler.",
+    "`T?` keeps its spelling; `@unique` -> `unique: all`, `@unique?` -> `unique: nonNull`; `@max(n)` -> `max: n`; `= LITERAL` -> `default` in the JSON form (express-values.json `jsonForms`; an enum default is its name as a string); `= computed CEL` -> `computed`.",
+    "`invariant K.n: CEL` -> `{name: \"K.n\", kind: K, expr}`; `transition(a -> b, ...)` -> `{name, kind, transition: {field, edges}}` where `field` is the kind's ONLY enum field containing every named state (none or several = compile error `transitionField`).",
+    "`port p: kind(op1, op2, key: v)` -> `ports.p = {kind, ops: [op1, op2], scope: {key: v}}`; `port p?:` sets `optional: true`; `why \"...\"` -> `why`.",
+    "`uses-app \"a\" @1 (K1, act1)` -> `ports.a = {kind: \"app\", ops: [], target: {id: \"a\", major: 1, hash}, imports: {records: [K1], actions: [act1]}}` + an envelope `uses` entry; the hash comes from the installed or resolved dependency at compile time. Its actions are called `call a.act1(...)` -> `{op: call, port: \"a\", action: \"act1\"}`.",
+    "Positional args of a port call or an action call are named by the callee's param order; named args keep their name.",
+    "A port call in an expression position that is not a whole `let` right-hand side (e.g. `for m in inbox.fetch(...)`) is hoisted to a `port` step with `let: \"_<n>\"` (n counts from 0 per action, in source order) right before the step.",
+    "`let x = if c { steps; v } else { steps; w }` -> `{op: let, name: x, if: {cond: c, then: {steps, value: v}, else: {steps, value: w}}}`; a port call as a branch's value is hoisted inside that branch.",
+    "`let x = port.op(...)` -> `{op: port, port, call, args, let: x}`; a bare `port.op(...)` -> the same without `let`.",
+    "`upsert K by f { ... }` -> `{op: insert, kind: K, by: [f], fields}`; `let c = insert ...` sets `let`.",
+    "`set r.f = e` -> `{op: set, target: r, field: f, expr: e}`; `update r with {f: e}` -> `{op: update, target: r, fields: {f: e}}`.",
+    "`if c { ... } else if d { ... }` -> nested `if` in `else`.",
+    "Every CEL expression is copied verbatim (whitespace trimmed); the compiler does not rewrite CEL.",
+    "`record K @sync(c) @singleton @labels(\"l\")` -> `sync: c`, `singleton: true`, `labels: [l]`; a field's `@labels(...)` -> its `labels`. `uses` absent -> `uses: []`.",
+    "`on schedule(\"cron\")` -> `{schedule}`; `on event(\"e\", debounce: \"5m\")` -> `{event, debounce}`; `on record(K, insert)` -> `{record: {kind: K, change: insert}}`; `on hook` -> `{webhook: hook}`; every `on` clause appends one trigger. `expose \"d\"` -> `expose: {description: d}`, a bare `expose` -> `expose: {}`.",
+    "`test \"n\" { ... }` -> `{name: n, given?, run, expect}`: `given K {f: v}` appends the JSON object to `given.state.K` (values are JSON literals; a bare name is a string; a row without `id` gets the next 32-hex-digit id of the test, counting from 1 across its given rows); `run act(args) [at \"<DateTime>\"] [as gesture|trigger|agent] [rand \"<64 hex>\"]` -> `run: {action, args, now?, origin?, rand?}` (JSON values, positional args named by the action's params); `port p.op -> JSON` appends `{port, op, result}` to `run.inputs` (call order); `expect rollback \"code\"` -> `expect: {outcome: rolledBack, code}`, `expect refused \"code\"` -> `{outcome: refused, code}`, else `outcome: committed`; `expect effect port.op {json}` appends `{port, op, args}` (partial args) to `expect.effects`; each `expect CEL` appends to `expect.checks`.",
+    "Positional args whose callee's params are unknown (an undeclared port, a host profile without that kind) = compile error `portArgs`; an `uses-app` the compiler cannot resolve to a hash = `unresolvedApp`."
+  ],
+  "cases": [
+    {
+      "id": "manifest",
+      "source": "app \"notes\" { name: \"Notes\", version: \"1.0.0\", requires: [seq] }",
+      "ir": { "id": "notes", "name": "Notes", "packageVersion": "1.0.0", "requires": ["seq"], "body": {} }
+    },
+    {
+      "id": "records-shared-data",
+      "source": "record Contact { name: Text, vatId: Text?, email: Text?, leitwegId: Text?, isPublic: Bool = false, datevAccount: Int?, country: Text = \"DE\" }\nrecord Line { text: Text, qty: Dec, unit: Text = \"C62\", price: Money, vat: Dec }\nrecord Invoice {\n  number: Text? @unique?, issued: Date?, due: Date, buyer: Ref<Contact>, lines: List<Line> @max(500),\n  status: enum(draft, issued, sent, paid) = draft, currency: Text = \"EUR\"\n}",
+      "ir": {
+        "body": {
+          "records": {
+            "Contact": { "fields": {
+              "name": { "type": "Text" }, "vatId": { "type": "Text?" }, "email": { "type": "Text?" }, "leitwegId": { "type": "Text?" },
+              "isPublic": { "type": "Bool", "default": false }, "datevAccount": { "type": "Int?" }, "country": { "type": "Text", "default": "DE" }
+            } },
+            "Line": { "fields": {
+              "text": { "type": "Text" }, "qty": { "type": "Dec" }, "unit": { "type": "Text", "default": "C62" }, "price": { "type": "Money" }, "vat": { "type": "Dec" }
+            } },
+            "Invoice": { "fields": {
+              "number": { "type": "Text?", "unique": "nonNull" }, "issued": { "type": "Date?" }, "due": { "type": "Date" }, "buyer": { "type": "Ref<Contact>" },
+              "lines": { "type": "List<Line>", "max": 500 }, "status": { "type": "enum(draft,issued,sent,paid)", "default": "draft" }, "currency": { "type": "Text", "default": "EUR" }
+            } }
+          }
+        }
+      }
+    },
+    {
+      "id": "fns",
+      "source": "fn lineNet(l: Line): Money = round(l.qty * l.price, 2)\nfn net(i: Invoice): Money = sum(i.lines.map(l, lineNet(l)))",
+      "ir": {
+        "body": {
+          "fns": {
+            "lineNet": { "params": [{ "name": "l", "type": "Line" }], "result": "Money", "expr": "round(l.qty * l.price, 2)" },
+            "net": { "params": [{ "name": "i", "type": "Invoice" }], "result": "Money", "expr": "sum(i.lines.map(l, lineNet(l)))" }
+          }
+        }
+      }
+    },
+    {
+      "id": "invariants",
+      "source": "record Invoice { number: Text?, status: enum(draft, issued, sent, paid) = draft }\ninvariant Invoice.flow: transition(draft -> issued, issued -> sent, sent -> paid, issued -> paid)\ninvariant Invoice.numbered: status == draft || number != null",
+      "ir": {
+        "body": {
+          "records": { "Invoice": { "fields": { "number": { "type": "Text?" }, "status": { "type": "enum(draft,issued,sent,paid)", "default": "draft" } } } },
+          "invariants": [
+            { "name": "Invoice.flow", "kind": "Invoice", "transition": { "field": "status", "edges": [["draft", "issued"], ["issued", "sent"], ["sent", "paid"], ["issued", "paid"]] } },
+            { "name": "Invoice.numbered", "kind": "Invoice", "expr": "status == draft || number != null" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ports",
+      "source": "port seq: seq(next)\nport outbox?: test.mail(send, account: \"Versand\") why \"Sends invoices\"",
+      "ir": {
+        "body": {
+          "ports": {
+            "seq": { "kind": "seq", "ops": ["next"], "scope": {} },
+            "outbox": { "kind": "test.mail", "ops": ["send"], "scope": { "account": "Versand" }, "optional": true, "why": "Sends invoices" }
+          }
+        }
+      }
+    },
+    {
+      "id": "action-issue",
+      "source": "port seq: seq(next)\naction issue(inv: Ref<Invoice>, today: Date)\n  requires inv.status == draft\n  uses [seq]\n{\n  let no = seq.next(\"invoice\", prefix: fill(\"RE-{y}-\", {y: year(today)}))\n  set inv.number = no\n  set inv.issued = today\n  set inv.status = issued\n  require size(inv.lines) > 0 else \"Keine Positionen\"\n}\nensures inv.number != null",
+      "ir": {
+        "body": {
+          "ports": { "seq": { "kind": "seq", "ops": ["next"], "scope": {} } },
+          "actions": {
+            "issue": {
+              "params": [{ "name": "inv", "type": "Ref<Invoice>" }, { "name": "today", "type": "Date" }],
+              "requires": "inv.status == draft",
+              "uses": ["seq"],
+              "steps": [
+                { "op": "port", "port": "seq", "call": "next", "args": { "name": "\"invoice\"", "prefix": "fill(\"RE-{y}-\", {y: year(today)})" }, "let": "no" },
+                { "op": "set", "target": "inv", "field": "number", "expr": "no" },
+                { "op": "set", "target": "inv", "field": "issued", "expr": "today" },
+                { "op": "set", "target": "inv", "field": "status", "expr": "issued" },
+                { "op": "require", "expr": "size(inv.lines) > 0", "else": "\"Keine Positionen\"" }
+              ],
+              "ensures": "inv.number != null"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "for-over-port-hoists",
+      "source": "port inbox: test.mail(fetch, move, account: \"Posteingang\")\naction poll() on schedule(\"*/10 * * * *\") uses [inbox] {\n  for m in inbox.fetch(folder: \"INBOX\", limit: 50) where m.unseen {\n    inbox.move(m.id, to: \"Done\")\n  }\n}",
+      "ir": {
+        "body": {
+          "ports": { "inbox": { "kind": "test.mail", "ops": ["fetch", "move"], "scope": { "account": "Posteingang" } } },
+          "actions": {
+            "poll": {
+              "params": [],
+              "uses": ["inbox"],
+              "on": [{ "schedule": "*/10 * * * *" }],
+              "steps": [
+                { "op": "port", "port": "inbox", "call": "fetch", "args": { "folder": "\"INBOX\"", "limit": "50" }, "let": "_0" },
+                { "op": "for", "var": "m", "in": "_0", "where": "m.unseen", "steps": [
+                  { "op": "port", "port": "inbox", "call": "move", "args": { "id": "m.id", "to": "\"Done\"" } }
+                ] }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "let-if-upsert-query-singleton",
+      "source": "action sync(today: Date) uses [] {\n  let c = upsert Contact by email { name: \"Ada\", email: \"ada@example.org\" }\n  let open = query(Invoice, where: status != paid, orderBy: due desc, limit: 100)\n  let st = singleton(BackupState)\n  let label = if size(open) > 0 { text(size(open)) } else { \"none\" }\n  update st with { lastLabel: label }\n  delete c\n}",
+      "ir": {
+        "body": {
+          "actions": {
+            "sync": {
+              "params": [{ "name": "today", "type": "Date" }],
+              "uses": [],
+              "steps": [
+                { "op": "insert", "kind": "Contact", "by": ["email"], "fields": { "name": "\"Ada\"", "email": "\"ada@example.org\"" }, "let": "c" },
+                { "op": "let", "name": "open", "query": { "kind": "Invoice", "where": "status != paid", "orderBy": [{ "field": "due", "desc": true }], "limit": 100 } },
+                { "op": "let", "name": "st", "singleton": "BackupState" },
+                { "op": "let", "name": "label", "if": { "cond": "size(open) > 0", "then": { "steps": [], "value": "text(size(open))" }, "else": { "steps": [], "value": "\"none\"" } } },
+                { "op": "update", "target": "st", "fields": { "lastLabel": "label" } },
+                { "op": "delete", "target": "c" }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "uses-app-and-call",
+      "source": "uses-app \"rechnungen\" @1 (Invoice, issue)\naction onPaid(i: Ref<Invoice>, today: Date) uses [rechnungen] {\n  call rechnungen.issue(i, today)\n}",
+      "resolved": { "rechnungen": { "major": 1, "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111", "actionParams": { "issue": ["inv", "today"] } } },
+      "ir": {
+        "uses": [{ "kind": "app", "id": "rechnungen", "major": 1, "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111" }],
+        "body": {
+          "ports": {
+            "rechnungen": { "kind": "app", "ops": [], "target": { "id": "rechnungen", "major": 1, "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111" }, "imports": { "records": ["Invoice"], "actions": ["issue"] } }
+          },
+          "actions": {
+            "onPaid": {
+              "params": [{ "name": "i", "type": "Ref<Invoice>" }, { "name": "today", "type": "Date" }],
+              "uses": ["rechnungen"],
+              "steps": [{ "op": "call", "port": "rechnungen", "action": "issue", "args": { "inv": "i", "today": "today" } }]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "tests",
+      "source": "record Counter { n: Int }\naction add(n: Int) uses [] {\n  require n > 0 else \"positive\"\n  insert Counter { n: n }\n}\ntest \"adds one\" {\n  given Counter { n: 1 }\n  run add(2)\n  expect n == 2\n}\ntest \"refuses zero\" {\n  run add(n: 0)\n  expect rollback \"require\"\n}",
+      "ir": {
+        "body": {
+          "records": { "Counter": { "fields": { "n": { "type": "Int" } } } },
+          "actions": {
+            "add": {
+              "params": [{ "name": "n", "type": "Int" }],
+              "uses": [],
+              "steps": [
+                { "op": "require", "expr": "n > 0", "else": "\"positive\"" },
+                { "op": "insert", "kind": "Counter", "fields": { "n": "n" } }
+              ]
+            }
+          },
+          "tests": [
+            { "name": "adds one", "given": { "state": { "Counter": [{ "n": 1, "id": "00000000000000000000000000000001" }] } }, "run": { "action": "add", "args": { "n": 2 } }, "expect": { "outcome": "committed", "checks": ["n == 2"] } },
+            { "name": "refuses zero", "run": { "action": "add", "args": { "n": 0 } }, "expect": { "outcome": "rolledBack", "code": "require" } }
+          ]
+        }
+      }
+    }
+  ],
+  "errorCases": [
+    { "id": "while-is-not-a-step", "source": "action a() uses [] {\n  while true { }\n}", "error": { "code": "syntax", "line": 2, "column": 3 } },
+    { "id": "incomplete-expression", "source": "fn f(x: Int): Int = x +", "error": { "code": "syntax", "line": 1, "column": 24 } },
+    { "id": "transition-field-ambiguous", "source": "record T { a: enum(x, y), b: enum(x, y) }\ninvariant T.flow: transition(x -> y)", "error": { "code": "transitionField", "line": 2, "column": 19 } },
+    { "id": "bad-type", "source": "record T { a: Map<Text> }", "error": { "code": "typeSyntax", "line": 1, "column": 15 } }
+  ]
+}

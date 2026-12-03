@@ -1,25 +1,26 @@
-import { useCallback, useState, useEffect, useRef } from "react"
+import { useState, useEffect, useRef } from "react"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { useSession } from "@/hooks/use-session"
 import { trpc } from "@/lib/trpc-client"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
+import { TEAM_SETUP, TEAM_SETUP_COPY } from "@exp/domain-contract/team-setup"
 import {
   Button,
   GlassCard,
   IconDisc,
   SkeletonRows,
 } from "@exp/ui"
-import { Users, CircleAlert, CircleCheck } from "lucide-react"
+import { Users } from "lucide-react"
 import { pageTitle } from "@/lib/page-title"
 import {
   clearPendingInviteFor,
   readPendingInvite,
   rememberPendingInvite,
 } from "@/lib/pending-invite"
-import { JOIN_DEVICE_WAIT_MS, joinDeviceStep } from "@/lib/join-device-step"
-import { useOwnDevices } from "@/components/device-setup"
-import { DevicesStep } from "@/components/onboarding/devices-step"
-import { WizardFrame } from "@/components/onboarding/wizard"
+import { fillPromptTemplate } from "@/lib/prompts"
+import { OnboardingWizard, WizardFrame, type WizardTeam } from "@/components/onboarding/wizard"
+import { SetupStepper } from "@/components/onboarding/setup-surface"
+import { InvitePreviewCard } from "@/components/onboarding/join-step"
 
 export const Route = createFileRoute(`/invite/$token`)({
   head: () => ({ meta: [{ title: pageTitle(`Team invite`) }] }),
@@ -52,6 +53,10 @@ function InviteAcceptPage() {
 
   const [invite, setInvite] = useState<{
     teamName: string
+    teamIconUrl: string | null
+    inviterName: string | null
+    memberCount: number
+    members: Array<{ name: string; image: string | null }>
     role: string
     acceptedAt: Date | null
     expiresAt: Date
@@ -85,7 +90,7 @@ function InviteAcceptPage() {
         SKIP_ERROR_TOAST
       )
       clearPendingInviteFor(token)
-      setJoined({ id: team.id, slug: team.slug })
+      setJoined({ id: team.id, slug: team.slug, name: team.name })
     } catch (err: unknown) {
       // An accept is idempotent (a member answers alreadyMember): Retry.
       failedAction(`accept`, `the invite`, err, {
@@ -106,7 +111,7 @@ function InviteAcceptPage() {
         if (cancelled) return
         clearPendingInviteFor(token)
         setUsedForViewer(false)
-        setJoined({ id: team.id, slug: team.slug })
+        setJoined({ id: team.id, slug: team.slug, name: team.name })
       })
       .catch(() => {
         if (cancelled) return
@@ -156,74 +161,23 @@ function InviteAcceptPage() {
     )
   }
 
-  if (joined) return <JoinedGate team={joined} />
+  // #EXP-2277 (team-setup.json JOIN): after the accept the flow goes on in
+  // the same frame: devices (default unticked), then done.
+  if (joined) return <OnboardingWizard entry="join" initialStep="devices" team={joined} />
 
-  const isExpired = invite && invite.expiresAt < new Date()
+  const isExpired = !!invite && invite.expiresAt < new Date()
   const isUsed = inviteUsed && (!viewerLoggedIn || usedForViewer === true)
-  const isLoggedIn = viewerLoggedIn
 
-  return (
-    <div className="flex min-h-screen items-center justify-center p-4">
-      <GlassCard className="flex flex-col gap-6 py-6 backdrop-blur-md w-full max-w-md">
-        <div className="grid gap-2 px-6 text-center">
-          <IconDisc icon={Users} className="mx-auto mb-4" />
-          <div className="leading-none font-semibold">
-            {error && !invite ? `Invalid invite` : `Team invite`}
+  if (!invite) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-4">
+        <GlassCard className="flex flex-col gap-6 py-6 backdrop-blur-md w-full max-w-md">
+          <div className="grid gap-2 px-6 text-center">
+            <IconDisc icon={Users} className="mx-auto mb-4" />
+            <div className="leading-none font-semibold">Invalid invite</div>
+            <div className="text-sm text-muted-foreground">{error}</div>
           </div>
-          <div className="text-sm text-muted-foreground">
-            {error && !invite
-              ? error
-              : invite
-                ? `You've been invited to join`
-                : ``}
-          </div>
-        </div>
-        <div className="px-6 space-y-4">
-          {invite && (
-            <>
-              <div className="rounded-lg border p-4 text-center">
-                <div className="text-lg font-semibold">
-                  {invite.teamName}
-                </div>
-                <div className="mt-1 text-sm text-muted-foreground">
-                  Role: {invite.role}
-                </div>
-              </div>
-
-              {isExpired ? (
-                <div className="flex items-center gap-2 text-sm text-destructive">
-                  <CircleAlert className="h-4 w-4" />
-                  This invite has expired
-                </div>
-              ) : isUsed ? (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <CircleAlert className="h-4 w-4" />
-                  This invite has already been used
-                </div>
-              ) : isLoggedIn ? (
-                <Button
-                  className="w-full"
-                  onClick={handleAccept}
-                  pending={accepting}
-                >
-                  Accept invite
-                </Button>
-              ) : (
-                /* Signup and login are one merged page (EXP-188), so a
-                   single button covers both. */
-                <Button className="w-full" asChild>
-                  <Link
-                    to="/auth/login"
-                    search={{ redirect: `/invite/${token}` }}
-                  >
-                    Sign in or create account
-                  </Link>
-                </Button>
-              )}
-            </>
-          )}
-
-          {!invite && error && (
+          <div className="px-6">
             <Button
               variant="outline"
               className="w-full"
@@ -236,66 +190,40 @@ function InviteAcceptPage() {
             >
               Go to your team
             </Button>
-          )}
-        </div>
-      </GlassCard>
-    </div>
-  )
-}
-
-type JoinedTeam = { id: string; slug: string }
-
-// EXP-1169: after the accept. A joiner who owns no device gets the wizard's
-// devices step (the creator's last step, skippable) before the team; one who
-// has a machine goes straight in, as before. The decision is made ONCE: a
-// device that registers while the step is open must not yank the page away,
-// the step's own button turns into "Continue" instead.
-function JoinedGate({ team }: { team: JoinedTeam }) {
-  const navigate = useNavigate()
-  const devices = useOwnDevices(team.id)
-  const [timedOut, setTimedOut] = useState(false)
-  const [decision, setDecision] = useState<`step` | `enter` | null>(null)
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setTimedOut(true), JOIN_DEVICE_WAIT_MS)
-    return () => window.clearTimeout(timer)
-  }, [])
-  useEffect(() => {
-    if (decision) return
-    const next = joinDeviceStep(devices, timedOut)
-    if (next !== `wait`) setDecision(next)
-  }, [decision, devices, timedOut])
-
-  const enter = useCallback(() => {
-    void navigate({ to: `/t/$teamSlug`, params: { teamSlug: team.slug } })
-  }, [navigate, team.slug])
-  useEffect(() => {
-    if (decision === `enter`) enter()
-  }, [decision, enter])
-
-  if (decision === `step`) {
-    return (
-      <WizardFrame>
-        <DevicesStep teamId={team.id} onNext={enter} />
-      </WizardFrame>
+          </div>
+        </GlassCard>
+      </div>
     )
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-4">
-      <GlassCard className="flex flex-col gap-6 py-6 backdrop-blur-md w-full max-w-md">
-        <div className="grid gap-2 px-6 text-center">
-          <IconDisc icon={Users} className="mx-auto mb-4" />
-          <div className="leading-none font-semibold">Welcome!</div>
-          <div className="text-sm text-muted-foreground">You&apos;ve joined the team.</div>
-        </div>
-        <div className="px-6">
-          <div className="flex items-center justify-center gap-2 text-sm text-green-500">
-            <CircleCheck className="h-4 w-4" />
-            Successfully joined team
-          </div>
-        </div>
-      </GlassCard>
-    </div>
+    <WizardFrame top={<SetupStepper entry="join" step="join" />}>
+      <InvitePreviewCard
+        invite={invite}
+        state={isExpired ? `expired` : isUsed ? `used` : `open`}
+        action={
+          viewerLoggedIn ? (
+            <Button
+              className="w-full"
+              onClick={handleAccept}
+              pending={accepting}
+              data-testid={TEAM_SETUP.testIds.advance}
+            >
+              {fillPromptTemplate(TEAM_SETUP_COPY.join.accept, { team: invite.teamName })}
+            </Button>
+          ) : (
+            /* Signup and login are one merged page (EXP-188), so a
+               single button covers both. */
+            <Button className="w-full" asChild>
+              <Link to="/auth/login" search={{ redirect: `/invite/${token}` }}>
+                Sign in or create account
+              </Link>
+            </Button>
+          )
+        }
+      />
+    </WizardFrame>
   )
 }
+
+type JoinedTeam = WizardTeam

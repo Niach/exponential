@@ -49,7 +49,7 @@ public extension SettingsNav {
 
     static let groups: [Group] = [
         Group(id: "team", label: "Team", platforms: nil, items: [
-            "general", "members", "issues", "repositories", "prompts", "widget", "storage", "import",
+            "general", "members", "issues", "repositories", "prompts", "design-systems", "widget", "storage", "import",
         ]),
         Group(id: "boards", label: "Boards", platforms: nil, items: [List.boards, List.newBoard, "all-boards"]),
         Group(id: "agents", label: "Agents", platforms: nil, items: [
@@ -57,7 +57,7 @@ public extension SettingsNav {
         ]),
         Group(id: "apps", label: "Apps", platforms: nil, items: [List.apps, List.newApp]),
         Group(id: "device", label: "This device", platforms: [.desktop], items: [
-            "tools", "coding-clis", "worktrees", "sessions",
+            "tools", "coding-clis", "worktrees", "sessions", "models",
         ]),
         Group(id: "personal", label: "Personal", platforms: nil, items: [
             "account", "assistant", "notifications", "security", "about",
@@ -75,6 +75,8 @@ public extension SettingsNav {
         "coding-clis": Page(label: "Coding CLIs", icon: "settings-agents", visible: .all, platforms: [.desktop]),
         "worktrees": Page(label: "Worktrees", icon: "settings-local-repos", visible: .all, platforms: [.desktop]),
         "sessions": Page(label: "Sessions", icon: "settings-sessions", visible: .all, platforms: [.desktop]),
+        // #EXP-2248: the IDE's own models (device-models.json).
+        "models": Page(label: "Models", icon: "settings-models", visible: .all, platforms: [.desktop]),
         "account": Page(label: "Account", icon: "settings-account", visible: .all, platforms: nil),
         // #EXP-1987: the viewer's ONE Assistant, an account page (drawn
         // with the brand mark; `icon` only names the concept).
@@ -89,7 +91,7 @@ public extension SettingsNav {
 
     /// #EXP-2109 (`nav.phone.team`): a team's settings page on a phone.
     static let phoneTeam: [Id] = [
-        .general, .members, .labels, .repositories, .prompts, .boards, .agents, .mcp, .skills,
+        .general, .members, .labels, .repositories, .prompts, .designSystems, .boards, .agents, .mcp, .skills,
     ]
 
     /// The team settings page's rows for a viewer, in `phone.team` order.

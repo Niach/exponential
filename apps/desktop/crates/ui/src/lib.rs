@@ -27,6 +27,7 @@ mod call_view;
 // #EXP-1958: taps on sealed replies / suggestions cards.
 mod card_taps;
 mod action_error;
+mod answer_attachments;
 // EXP-1252: moving a live session to another device (the session composer's Device pin).
 mod device_move;
 mod agent_login;
@@ -104,6 +105,8 @@ mod app_csv_import_dialog;
 mod app_data_tab;
 mod app_import_dialog;
 mod app_screen;
+// #VAPP-324: a synced app read as format 7 (projection + engine runs).
+mod app_express;
 // The phone bottom bar's capsule + tab cell (the app preview's Phone frame).
 mod phone_bar;
 mod apps_view;
@@ -190,6 +193,10 @@ mod pickers;
 // EXP-1029: the shared picker API (primitive + typed pickers, EXP-1021).
 mod picker;
 mod plan_card;
+// #EXP-2329: THE THEMED RENDER (a genUI surface in a design system's theme).
+mod themed_surface;
+// #EXP-2293: THE decision card over the composer (decision-card.json).
+mod decision_card;
 // #NEW-146: THE elicitation card (a third-party MCP server asks).
 mod elicitation_card;
 mod plan_page;
@@ -212,6 +219,9 @@ mod pr_checks;
 // #EXP-1804: the CI run page and a device's CI runner section (genUI documents).
 mod ci_page;
 mod ci_run;
+// #EXP-2248: a device's Models block (device-models.json; the pure view is
+// `domain::device_models`).
+pub mod device_models;
 // EXP-1248: THE pull-request row + the stack rail (web pr-row.tsx).
 mod pr_rows;
 mod queries;
@@ -288,6 +298,8 @@ pub mod steer_wiring;
 pub mod enet_wiring;
 // #EXP-1950: install approval (Needs you's rows, the waiting state).
 mod install_approval;
+mod local_app_screen;
+mod local_apps;
 // EXP-1459: sealed session content (open at ingest, seal sends + answers).
 pub mod sealing;
 // EXP-1259 / #EXP-1779: the dev-only specimen screens behind the desktop
@@ -412,6 +424,8 @@ pub fn init(cx: &mut App) {
     // EXP-284: native dialog windows — Escape/Enter bindings + the
     // dialog-window → opener registry every dialog opens through.
     native_dialog::init(cx);
+    // #VAPP-318: format 7 apps installed on this device from a file.
+    local_apps::LocalApps::init(cx);
     // §4.5 seam: the issue-detail description edits through the vendored
     // WYSIWYG editor (EXP-261; factory installed before any window can
     // render a detail). The block editor stays for the comment composer.

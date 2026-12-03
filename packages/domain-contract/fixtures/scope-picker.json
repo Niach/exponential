@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-2249 / #EXP-2254 (owner 2026-12-01, plan approved; decisions in #EXP-2249's comments): ONE ScopePicker ×4 for every place a team, or a team › board, is chosen or implied: the chat composer (a pill in the composer's controls row, OUT of the + menu: composer-menu.json `teamsPick`), new chat, new issue, the share sheet's new issue (share-targets.json STEP 2), quick create, the issue move (#EXP-2255, cross-team) and the Assistant's scope. NOT a new genUI primitive: genUI `Select` (pill trigger `triggerVariant: pill`, `searchable`, sectioned options with icon + hint) driven by the pure model here (TS reference src/scope-picker.ts; iOS ExpCore `ScopePicker.swift`, Android `domain/ScopePicker.kt`, desktop `domain::scope_picker`), every mirror replays the `*Cases` against `world` (a case's `input` is merged over `world`, key by key). It REPLACES (phase 2/3, one PR per phase ×4): web launch-dialog/team-pick.tsx + packages/ui picker/board-picker.tsx, desktop teams_pick.rs + picker/board_picker.rs, iOS TeamsPickPage + the share Picker, Android TeamPick.kt + the share board chip. MODES: `team` (chats: a root's team; `multi` = the Assistant: checkboxes over every team, value `teamIds`, null = every team, unchanged server semantics `scopeTeamIds`) and `teamBoard` (an issue's home: new issue, share, move; a team with no board cannot host one and is never offered). THE PILL always shows its value (`scopePillLabel`): team mode the team's name, teamBoard `copy.pair`, multi `copy.all` for null or every team, one team = its name, several = the first in sidebar order `copy.more`; teams the viewer left never count; no value = `copy.chooseTeam` / `copy.chooseBoard` and the surface's submit stays disabled until a pick. #EXP-2267 (coordinator 2026-12-01): New issue with NO default (null) opens UNBOARDED on every platform, exactly like the share page: the pill `copy.chooseBoard`, the submit disabled, no draft row written until the pick (a row needs a board); never the first board. When the default came from a cue or a recent use, the pill carries `reasonHints[reason]` as its hint (tooltip on a pointer, the sheet's caption on phones) and flashes once when a later cue CHANGES the pick (only while the viewer has not picked by hand: a hand pick is final for that draft). THE DEFAULT (`resolveScopeDefault`, input mode, surface chat|issue|share, the viewer's teams in sidebar order with `lastActivityAt`, boards, repositories, synced issues, `context`, `cues`, the surface's `recents`), first hit wins, each step skipping anything the viewer no longer sees and, in teamBoard, any team without boards: 1 `context` = the route's board (an issue route = its board), else the route's / chat root's / play subject's team (teamBoard: that team's board from the recents, else its first board by sortOrder); 2 `cue:issue` = the first `cues.issueRefs` (#IDENT in the text, a picked issue) that resolves: a synced issue by identifier (case-insensitive), else the ONE board with that prefix (a prefix two teams share is no cue); 3 `cue:repo` = `cues.repositoryId` (the chat's device / worktree repository): the first board (sidebar order, then sortOrder) whose `repositoryId` it is, else the repository's own team; 4 `cue:url` = `cues.url`, a github.com link (`www.` and a trailing `.git` ignored, owner/repo case-insensitive) to a team repository's `fullName`, resolved like cue:repo; 5 `recent` = the first usable entry of the surface's recents (teamBoard: a vanished board falls back to that team's recent / first board); 6 `activity` = the team with the latest `lastActivityAt` (the viewer's own issue/session/message activity, ISO-8601 UTC; ties in sidebar order); 7 `only` = exactly one usable team; else NO default (null, reason null): NEVER silently the first team. Multi (Assistant): the conversation's stored `context.teamIds` filtered to visible teams, in sidebar order, reason `context`; none left, nothing stored or every team = null, reason `all`. The result is {teamId, boardId (team mode: null), teamIds (multi only), reason}. THE POPUP (`scopeOptions`): md+ = a popover at the pill, phones = a bottom sheet of the same rows (picker-presentation.json); a search field on top (search-list.json behaviour: ↑↓ move across sections, Enter picks, Escape closes, ⌘1–9 picks the nth visible row; `shortcut` opens the focused surface's picker). Sections: `suggested` (`copy.suggested`, query empty, not multi): the resolved default when its reason is `context` or a `cue:*`, then the surface's recents, usable ones only, no repeats, at most `recentMax`; then teamBoard one section per team (id = team id, title = its name, sidebar order) of its boards in sortOrder; team mode ONE `teams` section (`copy.teams`) of every team. Option = {id (board id, team mode the team id), team, board, label (board or team name), prefix (the board's, team mode null), icon (the board's icon, null = the client's repo-presence fallback; team rows lead with THE team avatar), hint (a Suggested board row: its team's name, else null)}; the selected row's check trails (multi: checkboxes, composer-menu.json `teamsPick` toggle rules: the last checked team cannot be unchecked, all checked = null). Search (trimmed, case-insensitive substring) over the team name (a hit keeps every board of that team), the board name and the prefix; empty sections drop; no hit = the search list's empty row. LAST USED (`recordScopeUse`): a SUCCESSFUL create (an issue created, a share submitted, a chat sent) writes the destination {teamId, boardId|null} first into the surface's recents, an earlier copy removed, capped at `recentMax`; stored PER ACCOUNT per surface under `storage.key` (web localStorage, desktop settings, iOS the app-group defaults the share extension reads too, Android SharedPreferences); the Assistant's multi pick is the conversation's `scope_team_ids`, never a recent. The share flow WRITES its recents like the app (Android's share mode did not). `storage.legacy` keys seed the `issue` recents once when the new key is absent (iOS `picker_last_used_board_v1` is account-less: it seeds only the account active when the app first reads the new key, then is deleted). LIVE CUES (#EXP-2273, phase 5): while a NEW chat's plain composer or a FRESH New issue (its title and description; never a reopened draft) is written, its `cues` are read again on every change: `scopeTextCues(text)` (`textCueCases`: `#IDENT` as the issue refs read it (`(?<![\\w#])#([A-Za-z][A-Za-z0-9]*-\\d+)(?![\\w-])`), or an `/issues/IDENT` link, in text order without repeats; `url` = the first http(s) github.com link, its trailing punctuation dropped) and, chat only, `scopeRepositoryCue` (`repositoryCueCases`: the repository PICKED by hand in the + menu, a preselected one is no cue; else the one repository every worktree of the device PICKED by hand belongs to). `resolveScopeDefault` runs with them, then `scopeFollow({opened, held, fresh, picked})` (`followCases`) says what shows: `picked` = a hand pick (final for that draft), a picked subject (issues, a prompt) or a send in flight: `held` stays; a `cue:*` result shows, `flash` when its destination is not the one on show; no cue (any more) = `opened`, the default the surface opened with, so activity or a use that syncs later never moves it, and no flash; `opened` with no default keeps `held` (a draft once placed is never unplaced). Moving the pick moves nothing but the destination: the text, the caret, the device stay. A FLASH (`flash.durationMs`): the pill wears the accent fill and, on a pointer, shows its reason hint as a tooltip for that long; then both go. THE SHORTCUT (`shortcut`, web md+ and desktop; a phone layout has none): opens the picker of the focused surface = the enabled pill that shares the nearest ancestor with the focus (the last mounted one on a tie); a focus inside a modal without a pill opens none, Escape gives the focus back. The plan's ⌘⇧T is `rejected`: browsers reserve it (reopen closed tab, never delivered to a page) and the desktop terminal's new tab is Ctrl+Shift+T; ⌘⇧E (Ctrl+Shift+E) is bound by nothing here (TipTap takes ⌘⇧ B, S, 7, 8, 9).",
+  "$comment": "#EXP-2249 / #EXP-2254 (owner 2026-12-01, plan approved; decisions in #EXP-2249's comments): ONE ScopePicker ×4 for every place a team, or a team › board, is chosen or implied: the chat composer (a pill in the composer's controls row, OUT of the + menu: composer-menu.json `teamsPick`), new chat, new issue, the share sheet's new issue (share-targets.json STEP 2), quick create, the issue move (#EXP-2255, cross-team) and the Assistant's scope. NOT a new genUI primitive: genUI `Select` (pill trigger `triggerVariant: pill`, `searchable`, sectioned options with icon + hint) driven by the pure model here (TS reference src/scope-picker.ts; iOS ExpCore `ScopePicker.swift`, Android `domain/ScopePicker.kt`, desktop `domain::scope_picker`), every mirror replays the `*Cases` against `world` (a case's `input` is merged over `world`, key by key). It REPLACES (phase 2/3, one PR per phase ×4): web launch-dialog/team-pick.tsx + packages/ui picker/board-picker.tsx, desktop teams_pick.rs + picker/board_picker.rs, iOS TeamsPickPage + the share Picker, Android TeamPick.kt + the share board chip. MODES: `team` (chats: a root's team; `multi` = the Assistant: checkboxes over every team, value `teamIds`, null = every team, unchanged server semantics `scopeTeamIds`) and `teamBoard` (an issue's home: new issue, share, move; a team with no board cannot host one and is never offered). THE PILL always shows its value (`scopePillLabel`): team mode the team's name, teamBoard `copy.pair`, multi `copy.all` for null or every team, one team = its name, several = the first in sidebar order `copy.more`; teams the viewer left never count; no value = `copy.chooseTeam` / `copy.chooseBoard` and the surface's submit stays disabled until a pick. #EXP-2267 (coordinator 2026-12-01): New issue with NO default (null) opens UNBOARDED on every platform, exactly like the share page: the pill `copy.chooseBoard`, the submit disabled, no draft row written until the pick (a row needs a board); never the first board. When the default came from a cue or a recent use, the pill carries `reasonHints[reason]` as its hint (tooltip on a pointer, the sheet's caption on phones) and flashes once when a later cue CHANGES the pick (only while the viewer has not picked by hand: a hand pick is final for that draft). THE DEFAULT (`resolveScopeDefault`, input mode, surface chat|issue|share, the viewer's teams in sidebar order with `lastActivityAt`, boards, repositories, synced issues, `context`, `cues`, the surface's `recents`), first hit wins, each step skipping anything the viewer no longer sees and, in teamBoard, any team without boards: 1 `context` = the route's board (an issue route = its board), else the route's / chat root's / play subject's team (teamBoard: that team's board from the recents, else its first board by sortOrder); 2 `cue:issue` = the first `cues.issueRefs` (#IDENT in the text, a picked issue) that resolves: a synced issue by identifier (case-insensitive), else the ONE board with that prefix (a prefix two teams share is no cue); 3 `cue:repo` = `cues.repositoryId` (the chat's device / worktree repository): the first board (sidebar order, then sortOrder) whose `repositoryId` it is, else the repository's own team; 4 `cue:url` = `cues.url`, a github.com link (`www.` and a trailing `.git` ignored, owner/repo case-insensitive) to a team repository's `fullName`, resolved like cue:repo; 5 `recent` = the first usable entry of the surface's recents (teamBoard: a vanished board falls back to that team's recent / first board); 6 `activity` = the team with the latest `lastActivityAt` (the viewer's own issue/session/message activity, ISO-8601 UTC; ties in sidebar order); 7 `only` = exactly one usable team; else NO default (null, reason null): NEVER silently the first team. Multi (Assistant): the conversation's stored `context.teamIds` filtered to visible teams, in sidebar order, reason `context`; none left, nothing stored or every team = null, reason `all`. The result is {teamId, boardId (team mode: null), teamIds (multi only), reason}. THE POPUP (`scopeOptions`): md+ = a popover at the pill, phones = a bottom sheet of the same rows (picker-presentation.json); a search field on top (search-list.json behaviour: ↑↓ move across sections, Enter picks, Escape closes, ⌘1–9 picks the nth visible row; `shortcut` opens the focused surface's picker). Sections: `suggested` (`copy.suggested`, query empty, not multi): the resolved default when its reason is `context` or a `cue:*`, then the surface's recents, usable ones only, no repeats, at most `recentMax`; then teamBoard one section per team (id = team id, title = its name, sidebar order) of its boards in sortOrder; team mode ONE `teams` section (`copy.teams`) of every team. Option = {id (board id, team mode the team id), team, board, label (board or team name), prefix (the board's, team mode null), icon (the board's icon, null = the client's repo-presence fallback; team rows lead with THE team avatar), hint (a Suggested board row: its team's name, else null)}; the selected row's check trails (multi: `multiPick`, #EXP-2321: stays open while toggling, shortcuts, keys, Done on phones). Search (trimmed, case-insensitive substring) over the team name (a hit keeps every board of that team), the board name and the prefix; empty sections drop; no hit = the search list's empty row. LAST USED (`recordScopeUse`): a SUCCESSFUL create (an issue created, a share submitted, a chat sent) writes the destination {teamId, boardId|null} first into the surface's recents, an earlier copy removed, capped at `recentMax`; stored PER ACCOUNT per surface under `storage.key` (web localStorage, desktop settings, iOS the app-group defaults the share extension reads too, Android SharedPreferences); the Assistant's multi pick is the conversation's `scope_team_ids`, never a recent. The share flow WRITES its recents like the app (Android's share mode did not). `storage.legacy` keys seed the `issue` recents once when the new key is absent (iOS `picker_last_used_board_v1` is account-less: it seeds only the account active when the app first reads the new key, then is deleted). LIVE CUES (#EXP-2273, phase 5): while a NEW chat's plain composer or a FRESH New issue (its title and description; never a reopened draft) is written, its `cues` are read again on every change: `scopeTextCues(text)` (`textCueCases`: `#IDENT` as the issue refs read it (`(?<![\\w#])#([A-Za-z][A-Za-z0-9]*-\\d+)(?![\\w-])`), or an `/issues/IDENT` link, in text order without repeats; `url` = the first http(s) github.com link, its trailing punctuation dropped) and, chat only, `scopeRepositoryCue` (`repositoryCueCases`: the repository PICKED by hand in the + menu, a preselected one is no cue; else the one repository every worktree of the device PICKED by hand belongs to). `resolveScopeDefault` runs with them, then `scopeFollow({opened, held, fresh, picked})` (`followCases`) says what shows: `picked` = a hand pick (final for that draft), a picked subject (issues, a prompt) or a send in flight: `held` stays; a `cue:*` result shows, `flash` when its destination is not the one on show; no cue (any more) = `opened`, the default the surface opened with, so activity or a use that syncs later never moves it, and no flash; `opened` with no default keeps `held` (a draft once placed is never unplaced). Moving the pick moves nothing but the destination: the text, the caret, the device stay. A FLASH (`flash.durationMs`): the pill wears the accent fill and, on a pointer, shows its reason hint as a tooltip for that long; then both go. THE SHORTCUT (`shortcut`, web md+ and desktop; a phone layout has none): opens the picker of the focused surface = the enabled pill that shares the nearest ancestor with the focus (the last mounted one on a tie); a focus inside a modal without a pill opens none, Escape gives the focus back. The plan's ⌘⇧T is `rejected`: browsers reserve it (reopen closed tab, never delivered to a page) and the desktop terminal's new tab is Ctrl+Shift+T; ⌘⇧E (Ctrl+Shift+E) is bound by nothing here (TipTap takes ⌘⇧ B, S, 7, 8, 9).",
   "testIds": {
     "pill": "scope-pill",
     "option": "scope-option-{id}",
@@ -2065,5 +2065,370 @@
         "flash": false
       }
     }
-  ]
+  ],
+  "multiPick": {
+    "$comment": "#EXP-2321 (owner 2026-12-02, plan approved, design session d16efc57): THE multi arm of the ScopePicker (the Assistant's teams, a plain chat's teams; `team` mode, `multi`), x4 the same. It STAYS OPEN while rows toggle: every toggle applies at once (the composer's pick changes live; nothing to commit), the surface closes only by Escape, Enter on an empty search, an outside press, a drag down or Done. md+ = the popover at the pill; phones = the bottom sheet (picker-presentation.json): the search field and the shortcuts at the top, the rows, `copy.done` pinned at the bottom (closes; no Done on a pointer). ROWS: every team in sidebar order (scope-picker `optionCases` multi), the team avatar + name, a checked row wears the multi selection language (picker.tsx: the row's highlight) plus the trailing check. `scopeMultiToggle` (`toggleCases`, input merged over `world`): a row press = the new checked set over the viewer's teams (teamIds null = every team checked): unchecking narrows, the last checked team and a `locked` one (a plain chat's own team, plainCases) never uncheck, checking every team = null, ids the viewer left drop, the rest in sidebar order. SHORTCUTS (`scopeMultiShortcuts`, `shortcutCases`): two pill chips over the rows, `all` (`copy.all`) then `only` (`copy.only`); `active` = the chip wears the selected state, `teamIds` = what a press sets (null = every team); `only` targets `current`: a plain chat's own team, the Assistant's = the team the viewer is in (the route's team on web, the selected team on desktop and the phones); no current team, or one the viewer left = `only` disabled (sets nothing, teamIds null). Shortcuts stay shown while searching. KEYS (pointer; `scopeMultiKey`, `keyCases`, the search field focused, a row highlighted by up/down): Space on an empty search toggles the highlighted row (a typed search takes the space as text), Enter on a typed search toggles the highlighted row and clears the search, Enter on an empty one closes, Escape closes; cmd1-9 toggles the nth row (scope-picker `shortcut`). THE PILL is the ONE place the pick shows (the composer's team chip row is GONE x4, composer-menu.json `teamsPick`): its label `scopePillLabel` (`All teams`, a name, `{name} +{n}`), its tooltip on a pointer and accessibility label on phones = `scopeMultiNames` (`namesCases`: the checked teams' names in sidebar order, none left = every team) joined by `, `; tapping it opens the list with the checked teams. Single-team composers (Home's new chat, issues, share) keep the single arm: a pick closes. The #EXP-2249 default/cue resolver is unchanged; a hand pick holds (scopeFollow).",
+    "copy": {
+      "all": "All teams",
+      "only": "Only this team",
+      "done": "Done"
+    },
+    "testIds": {
+      "all": "scope-shortcut-all",
+      "only": "scope-shortcut-only",
+      "done": "scope-done"
+    },
+    "toggleCases": [
+      {
+        "name": "every team checked: unchecking one narrows",
+        "input": {
+          "teamIds": null,
+          "toggle": "t2"
+        },
+        "expected": [
+          "t1",
+          "t3"
+        ]
+      },
+      {
+        "name": "a checked team off",
+        "input": {
+          "teamIds": [
+            "t1",
+            "t3"
+          ],
+          "toggle": "t1"
+        },
+        "expected": [
+          "t3"
+        ]
+      },
+      {
+        "name": "the last checked team stays",
+        "input": {
+          "teamIds": [
+            "t3"
+          ],
+          "toggle": "t3"
+        },
+        "expected": [
+          "t3"
+        ]
+      },
+      {
+        "name": "checking the rest = every team",
+        "input": {
+          "teamIds": [
+            "t1",
+            "t3"
+          ],
+          "toggle": "t2"
+        },
+        "expected": null
+      },
+      {
+        "name": "a checked team joins in sidebar order",
+        "input": {
+          "teamIds": [
+            "t3"
+          ],
+          "toggle": "t1"
+        },
+        "expected": [
+          "t1",
+          "t3"
+        ]
+      },
+      {
+        "name": "a locked team (a plain chat's own) never unchecks",
+        "input": {
+          "teamIds": [
+            "t1",
+            "t2"
+          ],
+          "toggle": "t1",
+          "locked": "t1"
+        },
+        "expected": [
+          "t1",
+          "t2"
+        ]
+      },
+      {
+        "name": "teams the viewer left drop",
+        "input": {
+          "teamIds": [
+            "t9",
+            "t2"
+          ],
+          "toggle": "t1"
+        },
+        "expected": [
+          "t1",
+          "t2"
+        ]
+      }
+    ],
+    "shortcutCases": [
+      {
+        "name": "every team: All is on",
+        "input": {
+          "teamIds": null,
+          "current": "t2"
+        },
+        "expected": [
+          {
+            "id": "all",
+            "label": "All teams",
+            "enabled": true,
+            "active": true,
+            "teamIds": null
+          },
+          {
+            "id": "only",
+            "label": "Only this team",
+            "enabled": true,
+            "active": false,
+            "teamIds": [
+              "t2"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "every id listed reads as every team",
+        "input": {
+          "teamIds": [
+            "t3",
+            "t2",
+            "t1"
+          ],
+          "current": "t2"
+        },
+        "expected": [
+          {
+            "id": "all",
+            "label": "All teams",
+            "enabled": true,
+            "active": true,
+            "teamIds": null
+          },
+          {
+            "id": "only",
+            "label": "Only this team",
+            "enabled": true,
+            "active": false,
+            "teamIds": [
+              "t2"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "only the current team: Only is on",
+        "input": {
+          "teamIds": [
+            "t2"
+          ],
+          "current": "t2"
+        },
+        "expected": [
+          {
+            "id": "all",
+            "label": "All teams",
+            "enabled": true,
+            "active": false,
+            "teamIds": null
+          },
+          {
+            "id": "only",
+            "label": "Only this team",
+            "enabled": true,
+            "active": true,
+            "teamIds": [
+              "t2"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a subset: neither is on",
+        "input": {
+          "teamIds": [
+            "t1",
+            "t2"
+          ],
+          "current": "t2"
+        },
+        "expected": [
+          {
+            "id": "all",
+            "label": "All teams",
+            "enabled": true,
+            "active": false,
+            "teamIds": null
+          },
+          {
+            "id": "only",
+            "label": "Only this team",
+            "enabled": true,
+            "active": false,
+            "teamIds": [
+              "t2"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "no current team: Only is disabled",
+        "input": {
+          "teamIds": [
+            "t1",
+            "t2"
+          ],
+          "current": null
+        },
+        "expected": [
+          {
+            "id": "all",
+            "label": "All teams",
+            "enabled": true,
+            "active": false,
+            "teamIds": null
+          },
+          {
+            "id": "only",
+            "label": "Only this team",
+            "enabled": false,
+            "active": false,
+            "teamIds": null
+          }
+        ]
+      },
+      {
+        "name": "a current team the viewer left: disabled",
+        "input": {
+          "teamIds": null,
+          "current": "t9"
+        },
+        "expected": [
+          {
+            "id": "all",
+            "label": "All teams",
+            "enabled": true,
+            "active": true,
+            "teamIds": null
+          },
+          {
+            "id": "only",
+            "label": "Only this team",
+            "enabled": false,
+            "active": false,
+            "teamIds": null
+          }
+        ]
+      }
+    ],
+    "keyCases": [
+      {
+        "name": "Space on an empty search toggles",
+        "input": {
+          "key": " ",
+          "query": ""
+        },
+        "expected": "toggle"
+      },
+      {
+        "name": "Space in a typed search is text",
+        "input": {
+          "key": " ",
+          "query": "me"
+        },
+        "expected": null
+      },
+      {
+        "name": "Enter on an empty search closes",
+        "input": {
+          "key": "Enter",
+          "query": ""
+        },
+        "expected": "close"
+      },
+      {
+        "name": "Enter on a typed search toggles and clears it",
+        "input": {
+          "key": "Enter",
+          "query": "fee"
+        },
+        "expected": "toggleClear"
+      },
+      {
+        "name": "Escape closes",
+        "input": {
+          "key": "Escape",
+          "query": "fee"
+        },
+        "expected": "close"
+      },
+      {
+        "name": "other keys are the search's",
+        "input": {
+          "key": "a",
+          "query": ""
+        },
+        "expected": null
+      }
+    ],
+    "namesCases": [
+      {
+        "name": "every team",
+        "input": {
+          "teamIds": null
+        },
+        "expected": [
+          "Exponential",
+          "Feedback",
+          "Ops"
+        ]
+      },
+      {
+        "name": "a subset in sidebar order",
+        "input": {
+          "teamIds": [
+            "t3",
+            "t1"
+          ]
+        },
+        "expected": [
+          "Exponential",
+          "Ops"
+        ]
+      },
+      {
+        "name": "teams the viewer left do not count",
+        "input": {
+          "teamIds": [
+            "t9",
+            "t2"
+          ]
+        },
+        "expected": [
+          "Feedback"
+        ]
+      },
+      {
+        "name": "none left = every team",
+        "input": {
+          "teamIds": [
+            "t9"
+          ]
+        },
+        "expected": [
+          "Exponential",
+          "Feedback",
+          "Ops"
+        ]
+      }
+    ]
+  }
 }

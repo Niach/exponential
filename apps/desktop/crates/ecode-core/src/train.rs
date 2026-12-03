@@ -596,6 +596,61 @@ pub fn prepend_union(base: &str, ours: &str, theirs: &str) -> Option<String> {
     (unique.len() == names.len()).then_some(text)
 }
 
+/// #FEED-340 (`pipeline.lockfileDuplicates`, strategies.ts
+/// `lockfileDuplicates`): a lockfile git merged textually can read clean and
+/// still be broken: two units that each added the same crate leave it listed
+/// twice (`package einvoice-bigint is specified twice`). → the entries listed
+/// more than once, sorted (`name version`); empty = none or not a lockfile
+/// this knows (Cargo.lock: a `[[package]]` by name + version + source).
+pub fn lockfile_duplicates(path: &str, text: &str) -> Vec<String> {
+    if path.rsplit('/').next() != Some("Cargo.lock") {
+        return vec![];
+    }
+    #[derive(Default)]
+    struct Entry {
+        name: Option<String>,
+        version: Option<String>,
+        source: Option<String>,
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut twice = std::collections::BTreeSet::new();
+    let mut close = |entry: &Option<Entry>| {
+        let Some(Entry { name: Some(name), version, source }) = entry else { return };
+        let mut key = format!("{name} {}", version.as_deref().unwrap_or(""));
+        if let Some(source) = source {
+            key = format!("{key} ({source})");
+        }
+        let key = key.trim().to_string();
+        if !seen.insert(key.clone()) {
+            twice.insert(key);
+        }
+    };
+    let mut entry: Option<Entry> = None;
+    for raw in text.split('\n') {
+        let line = raw.trim();
+        if line.starts_with('[') {
+            close(&entry);
+            entry = (line == "[[package]]").then(Entry::default);
+            continue;
+        }
+        let Some(e) = entry.as_mut() else { continue };
+        let Some((key, value)) = line.split_once('=') else { continue };
+        let value = value.trim();
+        if value.len() < 2 || !value.starts_with('"') || !value.ends_with('"') || value[1..value.len() - 1].contains('"') {
+            continue;
+        }
+        let value = Some(value[1..value.len() - 1].to_string());
+        match key.trim() {
+            "name" => e.name = value,
+            "version" => e.version = value,
+            "source" => e.source = value,
+            _ => {}
+        }
+    }
+    close(&entry);
+    twice.into_iter().collect()
+}
+
 /// The test shapes of a repo's two changelog files (#LOGS-2,
 /// `scripts/merge-train/changelog-shapes.ts`): the web `CHANGELOG` array and
 /// the desktop mirror's `LATEST` + `PREVIOUS_<N>`. Shared by both crates'

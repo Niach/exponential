@@ -5,8 +5,8 @@ import SwiftUI
 /// #EXP-1715 (composer-menu.json `teamsPick`): the viewer's Assistant's (and
 /// #EXP-2122 a plain chat's) Teams pick, which teams a turn may touch,
 /// made in THE scope pill (#EXP-2263, `ComposerScopePill`); nothing picked =
-/// every team (nil). While the pick is a subset of more than one team, the
-/// picked teams ride as the composer's removable chips (`TeamsPickChips`).
+/// every team (nil). #EXP-2321: the pill is the ONE place the pick shows (no
+/// chip row); its multi sheet stays open while toggling (`multiPick`).
 struct ComposerTeamsBinding {
     /// The viewer's teams, in `ComposerMenu.pickTeams` order.
     let teams: [ComposerMenu.PickTeam]
@@ -17,13 +17,17 @@ struct ComposerTeamsBinding {
     /// chat's unchanged pick).
     let scope: TeamsScope?
     let owner: ComposerMenu.TeamPickOwner
+    /// #EXP-2321: the `Only this team` shortcut's team (the Assistant's =
+    /// the screen's team, a plain root's = its own); nil = disabled.
+    let current: String?
 
     /// The Assistant's (and Home's) pick: every send carries it.
     init(
         owner: ComposerMenu.TeamPickOwner, teams: [ComposerMenu.PickTeam], picked: [String]?,
-        onChange: @escaping ([String]?) -> Void
+        current: String? = nil, onChange: @escaping ([String]?) -> Void
     ) {
         self.owner = owner
+        self.current = current
         self.teams = teams
         self.picked = picked
         self.onChange = onChange
@@ -45,6 +49,7 @@ struct ComposerTeamsBinding {
             own: own, stored: root.scopeTeamIds, picked: draft.picked(stored: root.scopeTeamIds), teams: teams
         )
         owner = .root(own: own)
+        current = own
         self.teams = teams
         picked = pick.shown
         scope = pick.scope
@@ -113,6 +118,7 @@ struct ComposerScopePill: View {
                     uniquingKeysWith: { first, _ in first }
                 ),
                 lockedTeamId: lockedTeamId,
+                currentTeamId: single ? nil : binding.current,
                 disabled: disabled,
                 flash: single ? flash : 0,
                 flashUntil: single ? flashUntil : nil
@@ -124,62 +130,5 @@ struct ComposerScopePill: View {
                 }
             }
         }
-    }
-}
-
-/// The picked teams as the composer's removable chips (a subset only): THE
-/// pill chip the prompt subject wears, the team mark + name + ✕.
-struct TeamsPickChips: View {
-    let binding: ComposerTeamsBinding
-    var disabled = false
-
-    var body: some View {
-        // #EXP-2263: one picked team = the scope pill's own label, no chip.
-        let picked = ComposerMenu.teamsPickChips(binding.picked, teams: binding.teams)
-        let chips = picked.count > 1 ? picked : []
-        let removable = ComposerMenu.removableTeamChips(owner: binding.owner, chips: chips.map(\.id))
-        if !chips.isEmpty {
-            FlowLayout(spacing: 8, lineSpacing: 6) {
-                ForEach(chips) { team in chip(team, removable: removable.contains(team.id)) }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("agent-composer-team-chips")
-        }
-    }
-
-    private func chip(_ team: ComposerMenu.PickTeam, removable: Bool) -> some View {
-        GlassPill(
-            team.name,
-            mode: .readonly,
-            leading: {
-                TeamAvatar(iconUrl: team.iconUrl, size: 12)
-                    .foregroundStyle(.white)
-            },
-            trailing: {
-                if removable {
-                    AppIcon(AppIcons.uiClose, size: 10)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
-                }
-            }
-        )
-        .overlay(alignment: .trailing) {
-            // A readonly pill takes no hits: the ✕'s 28pt button sits over it.
-            if removable {
-                Button {
-                    binding.onChange(ComposerMenu.removingTeamChip(team.id, picked: binding.picked, teams: binding.teams))
-                } label: {
-                    Color.clear
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(disabled)
-                .accessibilityLabel("Remove \(team.name)")
-                .accessibilityIdentifier("agent-composer-chip-team-\(team.id)-remove")
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("agent-composer-chip-team-\(team.id)")
     }
 }

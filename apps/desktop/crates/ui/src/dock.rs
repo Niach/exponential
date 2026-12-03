@@ -164,6 +164,9 @@ impl DockState {
     /// first frame the host's state is `loaded` (a relay feed replays its
     /// history after the first frame) and keeps seeding over [`SETTLE`].
     /// Returns whether a sheet opened.
+    // #EXP-2293 (decision-card.json): an arriving ask is THE decision card,
+    // unfolded in the band; no sheet opens any more.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn auto_open(&mut self, rows: &[DockRow], in_front: bool, loaded: bool) -> bool {
         let settling = match self.primed {
             None if loaded => {
@@ -261,13 +264,19 @@ pub(crate) struct Band {
     pub actions: Vec<(String, AnyElement)>,
     /// THE composer card, under the cards.
     pub composer: Option<AnyElement>,
+    /// #EXP-2293: THE decision card (the front ask, OPEN), directly above
+    /// the composer; its row is not in `rows`.
+    pub decision: Option<AnyElement>,
+    /// #EXP-2293: a folded ask's press (unfolds it as the front card; never
+    /// a sheet).
+    pub on_ask: Option<Rc<dyn Fn(&str, &mut App)>>,
 }
 
 /// THE band, a flow child under its host's transcript (#EXP-1782: the
 /// transcript's scroll region ends at its top edge; nothing paints behind
 /// it, no fade): the pile, then the composer, in the composer column.
 pub(crate) fn band(state: &Entity<DockState>, band: Band, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
-    let Band { id, rows, mut actions, composer } = band;
+    let Band { id, rows, mut actions, composer, decision, on_ask } = band;
     let (expanded, open) = {
         let state = state.read(cx);
         (state.expanded, state.open.clone())
@@ -276,11 +285,11 @@ pub(crate) fn band(state: &Entity<DockState>, band: Band, window: &mut Window, c
     if open.is_some() && view.open_id.is_none() {
         state.update(cx, |state, _| state.forget_vanished(view.open_id.as_deref()));
     }
-    if view.mode == DockMode::None && composer.is_none() {
+    if view.mode == DockMode::None && composer.is_none() && decision.is_none() {
         state.read(cx).band_height.set(0.);
         return None;
     }
-    let pile = (view.mode != DockMode::None).then(|| pile(state, &id, &view.rows, view.mode, &mut actions, window, cx));
+    let pile = (view.mode != DockMode::None).then(|| pile(state, &id, &view.rows, view.mode, &mut actions, on_ask, window, cx));
     let (band_height, column) = {
         let state = state.read(cx);
         (state.band_height.clone(), state.column.clone())
@@ -323,6 +332,7 @@ pub(crate) fn band(state: &Entity<DockState>, band: Band, window: &mut Window, c
                         .pr(right)
                         .gap(px(DOCK.stack.gap))
                         .children(pile)
+                        .children(decision)
                         .children(composer)
                         .child(column_probe),
                 ),
@@ -341,6 +351,7 @@ pub(crate) fn pile(
     rows: &[DockRow],
     mode: DockMode,
     actions: &mut Vec<(String, AnyElement)>,
+    on_ask: Option<Rc<dyn Fn(&str, &mut App)>>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -390,6 +401,8 @@ pub(crate) fn pile(
         let action = actions.iter().position(|(row_id, _)| *row_id == row.id).map(|ix| actions.remove(ix).1);
         let (row_id, expandable) = (row.id.clone(), row.expandable);
         let opener = state.clone();
+        // #EXP-2293: a folded ask unfolds in the band, never a sheet.
+        let ask = matches!(row.kind, domain::dock::DockKind::Plan | domain::dock::DockKind::Question).then(|| on_ask.clone()).flatten();
         let heights = measured.clone();
         let measure_id = row.id.clone();
         cards.push(
@@ -406,6 +419,10 @@ pub(crate) fn pile(
                 .child(dock_card(row, hidden, action, cx).when(expandable && item.visible, |card| {
                     card.role(gpui::Role::Button).aria_label(format!("{}: {}", row.label, row.title)).on_click(move |_, _, cx| {
                         cx.stop_propagation();
+                        if let Some(ask) = &ask {
+                            ask(&row_id, cx);
+                            return;
+                        }
                         opener.update(cx, |state, _| state.open(row_id.clone()));
                         cx.refresh_windows();
                     })

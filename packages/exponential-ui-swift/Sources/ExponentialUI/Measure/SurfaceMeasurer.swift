@@ -416,8 +416,11 @@ final class SurfaceMeasurer: Measurer, @unchecked Sendable {
             // The dots row: the recipe sizes each DOT, the row is one dot tall.
             let recipe = part("Carousel", "indicator", props)
             let dot = recipe.width ?? 8
+            // #EXP-2293: the selected dot may be wider (a capsule).
+            let current = part("Carousel", "indicator", props, ["selected"]).width ?? dot
             let gap = spacing("xs")
-            content = MeasuredContent(n * dot + max(n - 1, 0) * gap, recipe.height ?? dot)
+            let dots = n > 0 ? (n - 1) * dot + current : 0
+            content = MeasuredContent(dots + max(n - 1, 0) * gap, recipe.height ?? dot)
         case ("Input", "field") where InputRow.isRow(props):
             // #EXP-1629: a `row` field leads with its `label` part, the
             // recipe `gap` before the 160 px value.

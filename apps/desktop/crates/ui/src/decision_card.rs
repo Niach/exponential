@@ -1,0 +1,1023 @@
+//! #EXP-2293 THE DECISION CARD ×desktop (`fixtures/decision-card.json`, its
+//! `$comment` is the spec; web `packages/ui decision-card.tsx`, iOS ExpUI
+//! `DecisionCard.swift`, Android `ui/components/DecisionCard.kt`; model
+//! [`domain::decision_card`]): the band's FRONT waiting plan or question,
+//! pinned OPEN directly above the composer ([`crate::dock::band`]), paged
+//! (one step per plan page, then Review), quiet (the card surface, a hairline
+//! stroke; the ONLY colour = the amber status dot). Its fold glyph folds it
+//! to THE one-row DockCard ([`fold_row`]); pressing that row unfolds it as
+//! the front card ([`bring_front`]).
+//!
+//! The answers in progress (picks, free text, notes) and the step are THE
+//! card draft of [`crate::plan_card`] keyed by the message id, shared with
+//! THE plan page ([`crate::plan_page`]) on this client; the decision goes
+//! through THE answer path (`sessions.answer`) unchanged.
+
+use std::collections::{BTreeMap, HashSet};
+use std::rc::Rc;
+
+use domain::decision_card::{
+    decision_counter, decision_counts_line, decision_footer, decision_headline, decision_steps, plan_title, review_rows, DecisionKind, DecisionPage, DecisionPrimary, DecisionSecondary, DecisionStepKind, DECISION_CARD,
+};
+use domain::dock::{DockKind, DockRow, DockTint};
+use domain::session_tree::{PlanQuestion, QuestionOption, SessionChatRow};
+use gpui::{
+    div, prelude::FluentBuilder as _, px, AnyElement, App, Entity, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+};
+use gpui_component::{
+    button::{Button, ButtonVariants as _},
+    input::Textarea,
+    h_flex, v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _,
+};
+use serde_json::{json, Value};
+
+use crate::icons::registry;
+use crate::markdown::ImageCache;
+use crate::plan_card as card;
+use domain::plan_card::OptionRows;
+use crate::session_chat::ChatText;
+
+// ---------------------------------------------------------------------------
+// Fold state (host view state per card id, never synced)
+// ---------------------------------------------------------------------------
+
+#[derive(Default)]
+struct DecisionBand {
+    folded: HashSet<String>,
+    /// A folded ask the person pressed: the band's front while it waits.
+    front: Option<String>,
+}
+
+impl gpui::Global for DecisionBand {}
+
+/// Whether the card `id` is folded.
+pub(crate) fn is_folded(id: &str, cx: &App) -> bool {
+    cx.try_global::<DecisionBand>().is_some_and(|band| band.folded.contains(id))
+}
+
+/// The fold glyph: the card folds to its one-row DockCard.
+pub(crate) fn fold(id: &str, cx: &mut App) {
+    let band = cx.default_global::<DecisionBand>();
+    band.folded.insert(id.to_string());
+    if band.front.as_deref() == Some(id) {
+        band.front = None;
+    }
+    cx.refresh_windows();
+}
+
+/// A folded ask pressed (or a waiting target reaching it): THE front card,
+/// unfolded.
+pub(crate) fn bring_front(id: &str, cx: &mut App) {
+    let band = cx.default_global::<DecisionBand>();
+    band.folded.remove(id);
+    band.front = Some(id.to_string());
+    cx.refresh_windows();
+}
+
+/// The band's front ask among `asks` (dock order, oldest first): the one the
+/// person brought to the front while it waits, else the newest; `None` when
+/// that one is folded (every ask then shows as a folded DockCard).
+pub(crate) fn open_front(asks: &[&str], cx: &App) -> Option<String> {
+    let band = cx.try_global::<DecisionBand>();
+    let front = band
+        .and_then(|band| band.front.as_deref())
+        .filter(|front| asks.contains(front))
+        .or_else(|| asks.last().copied())?;
+    (!is_folded(front, cx)).then(|| front.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// The model off a row
+// ---------------------------------------------------------------------------
+
+/// A waiting `plan` / `question` row the band holds (an elicitation, a
+/// dismissed or a decided card never).
+pub(crate) fn is_band_ask(row: &SessionChatRow) -> bool {
+    match row {
+        SessionChatRow::Plan { decision, .. } => decision.is_none(),
+        SessionChatRow::Question { answered, dismissed, elicitation, .. } => {
+            !answered && *dismissed != Some(true) && elicitation.is_none()
+        }
+        _ => false,
+    }
+}
+
+/// A card's model: its kind, its pages (#EXP-2294 `plan_pages`; a
+/// question card = ONE page) and the questions they ask, in the row form.
+pub(crate) struct DecisionModel {
+    pub kind: DecisionKind,
+    pub pages: Vec<DecisionPage>,
+    pub questions: Vec<PlanQuestion>,
+}
+
+/// The synced card (stored `pages` included), else the card rebuilt from
+/// the row (the legacy `{plan, questions}` / question).
+fn card_json(row: &SessionChatRow, cx: &App) -> Value {
+    let synced = sync::Store::try_global(cx)
+        .and_then(|store| store.collections().messages.read(cx).get(row.id()).and_then(|message| message.card.clone()))
+        .filter(Value::is_object);
+    if let Some(card) = synced {
+        return card;
+    }
+    match row {
+        SessionChatRow::Plan { plan, questions, .. } => json!({
+            "kind": "plan",
+            "plan": plan,
+            "questions": questions.iter().map(|question| json!({
+                "id": question.id,
+                "prompt": question.prompt,
+                "multi": question.multi,
+                "custom": question.custom,
+                "options": question.options.iter().map(|option| json!({"label": option.label, "description": option.description})).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+        }),
+        SessionChatRow::Question { question, options, multi, custom, .. } => json!({
+            "kind": "question",
+            "question": question,
+            "options": options.iter().map(|option| option.label.clone()).collect::<Vec<_>>(),
+            "optionDescriptions": options.iter().map(|option| option.description.clone()).collect::<Vec<_>>(),
+            "multi": multi,
+            "custom": custom,
+        }),
+        _ => json!({}),
+    }
+}
+
+pub(crate) fn model_of(row: &SessionChatRow, cx: &App) -> DecisionModel {
+    let card = card_json(row, cx);
+    let raw = domain::plan_card::plan_pages(&card);
+    let pictures = card.get("pictures");
+    let pages = domain::decision_card::titled_pages(raw.iter().map(|page| {
+        let mut page = DecisionPage::from(page);
+        let images = page.pictures.iter().map(|label| {
+            match domain::plan_card::picture_for(pictures, Some(label)) {
+                Some(id) => format!("![{label}](/api/attachments/{id})"),
+                None => format!("![{label}](upload:{label})"),
+            }
+        }).collect::<Vec<_>>();
+        if !images.is_empty() {
+            let mut blocks = page.text.take().into_iter().collect::<Vec<_>>();
+            blocks.extend(images);
+            page.text = Some(blocks.join("\n\n"));
+        }
+        page
+    }).collect());
+    let (kind, questions) = match row {
+        // Stored pages carry their own questions; a legacy card's are the row's.
+        SessionChatRow::Plan { questions, .. } if card.get("pages").and_then(Value::as_array).is_none_or(Vec::is_empty) => {
+            (DecisionKind::Plan, questions.clone())
+        }
+        SessionChatRow::Plan { .. } => {
+            let pictures = card.get("pictures");
+            let questions = raw
+                .iter()
+                .filter_map(|page| page.question.as_ref())
+                .map(|question| PlanQuestion {
+                    id: question.id.clone(),
+                    prompt: question.prompt.clone(),
+                    multi: question.multi,
+                    custom: question.custom,
+                    options: question
+                        .options
+                        .iter()
+                        .map(|option| QuestionOption {
+                            label: option.label.clone(),
+                            description: option.description.clone(),
+                            attachment_id: domain::plan_card::picture_for(pictures, option.picture.as_deref()),
+                        })
+                        .collect(),
+                })
+                .collect();
+            (DecisionKind::Plan, questions)
+        }
+        _ => (DecisionKind::Question, Vec::new()),
+    };
+    DecisionModel { kind, pages, questions }
+}
+
+/// The card's title: `planTitle` for a plan, the question's WHOLE prompt
+/// (#EXP-2326; [`decision_headline`] makes it the open or folded headline).
+pub(crate) fn card_title(row: &SessionChatRow, pages: &[DecisionPage]) -> String {
+    match row {
+        SessionChatRow::Plan { plan, .. } => domain::decision_card::plan_h1(plan).unwrap_or_else(|| plan_title(pages, plan)),
+        SessionChatRow::Question { question, .. } => question.trim().to_string(),
+        _ => String::new(),
+    }
+}
+
+/// The muted caption: `Needs you · Plan` (`· <session>` for a child's ask).
+fn caption_line(kind: DecisionKind, session_name: Option<&str>) -> String {
+    let copy = &DECISION_CARD.copy;
+    let what = match kind {
+        DecisionKind::Plan => &copy.plan,
+        DecisionKind::Question => &copy.question,
+    };
+    let mut line = format!("{}{}{what}", copy.needs_you, copy.separator);
+    if let Some(name) = session_name.filter(|name| !name.trim().is_empty()) {
+        line.push_str(&copy.separator);
+        line.push_str(name);
+    }
+    line
+}
+
+/// THE FOLDED decision card (dock.json #EXP-2293): `dock_rows`' ask row
+/// repainted: no tint, the `Needs you · Plan` label, the plan's title, the
+/// counts line as its meta.
+pub(crate) fn fold_row(dock: &mut DockRow, row: &SessionChatRow, session_name: Option<&str>, cx: &App) {
+    if !matches!(dock.kind, DockKind::Plan | DockKind::Question) {
+        return;
+    }
+    let DecisionModel { kind, pages, .. } = model_of(row, cx);
+    dock.tint = DockTint::Muted;
+    dock.label = caption_line(kind, session_name);
+    dock.caption = None;
+    let title = decision_headline(kind, &card_title(row, &pages), true).text;
+    if !title.is_empty() {
+        dock.title = title;
+    }
+    let counts = decision_counts_line(&pages);
+    dock.meta = (!counts.is_empty()).then_some(counts);
+}
+
+// ---------------------------------------------------------------------------
+// Pieces shared with THE plan page
+// ---------------------------------------------------------------------------
+
+fn quiet_text(text: &str, cx: &App) -> gpui::Div {
+    div().text_xs().text_color(cx.theme().muted_foreground).child(SharedString::from(text.to_string()))
+}
+
+/// THE radio (`layout.radio`, a `$border.thick` ring; picked = the
+/// foreground ring around the SOLID `layout.radioDot` dot) or THE checkbox.
+fn leading_control(picked: bool, multi: bool, cx: &App) -> AnyElement {
+    if multi {
+        // a11y: named by the caller
+        return crate::controls::checkbox("decision-check", picked.into(), false, cx).into_any_element();
+    }
+    let layout = &DECISION_CARD.layout;
+    let theme = cx.theme();
+    let ring = if picked { theme.foreground } else { theme.muted_foreground };
+    div()
+        .flex_shrink_0()
+        .size(px(layout.radio))
+        .rounded_full()
+        .border_2()
+        .border_color(ring)
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(picked, |radio| radio.child(div().size(px(layout.radio_dot)).rounded_full().bg(theme.foreground)))
+        .into_any_element()
+}
+
+/// One quiet option row (decision-card.json): the leading radio / checkbox,
+/// the label, the description muted under it; the picked row fills
+/// `$color.muted`. `on_pick` = `None` reads inert.
+fn option_row(
+    id: SharedString,
+    label: &str,
+    description: Option<&str>,
+    picked: bool,
+    multi: bool,
+    on_pick: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+    cx: &App,
+) -> AnyElement {
+    let layout = &DECISION_CARD.layout;
+    let theme = cx.theme();
+    let (muted_fill, foreground, hover) = (theme.muted, theme.foreground, theme.list_hover);
+    h_flex()
+        .id(id)
+        .role(if multi { gpui::Role::CheckBox } else { gpui::Role::RadioButton })
+        .aria_label(label.to_string())
+        .w_full()
+        .min_w_0()
+        .gap_2()
+        .items_center()
+        .py(px(layout.option_row_padding[0]))
+        .px(px(layout.option_row_padding[1]))
+        .rounded(px(layout.option_row_radius))
+        .when(picked, |row| row.bg(muted_fill))
+        .child(leading_control(picked, multi, cx))
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .child(div().text_sm().text_color(foreground).child(SharedString::from(label.to_string())))
+                .when_some(description.filter(|text| !text.trim().is_empty()), |column, text| column.child(quiet_text(text, cx))),
+        )
+        .when_some(on_pick, |row, on_pick| {
+            row.cursor_pointer().when(!picked, |row| row.hover(move |style| style.bg(hover))).on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                on_pick(window, cx);
+            })
+        })
+        .into_any_element()
+}
+
+/// A page's question block: the prompt (caption semibold), the quiet option
+/// rows (plan-card's TILES once an option has a picture), the free-text row.
+/// `key` = the draft key (the question id; [`card::QUESTION_KEY`] on a
+/// question card); `picked` = the closed picks when `interactive` is false.
+#[allow(clippy::too_many_arguments)] // one question's facts
+pub(crate) fn question_block(
+    message_id: &str,
+    key: &str,
+    prompt: Option<&str>,
+    options: &[domain::session_tree::QuestionOption],
+    multi: bool,
+    custom: bool,
+    interactive: bool,
+    closed: Option<&[String]>,
+    images: &Entity<ImageCache>,
+    window: &Window,
+    cx: &mut App,
+) -> AnyElement {
+    let layout = &DECISION_CARD.layout;
+    let picked: Vec<String> = match closed {
+        Some(closed) => closed.to_vec(),
+        None => card::picks(message_id, key, cx),
+    };
+    let mut block = v_flex().w_full().min_w_0().gap(px(layout.option_gap));
+    if let Some(prompt) = prompt.filter(|prompt| !prompt.trim().is_empty()) {
+        block = block.child(
+            div()
+                .pb_1()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(cx.theme().foreground)
+                .child(SharedString::from(prompt.to_string())),
+        );
+    }
+    if card::option_rows(options) == OptionRows::Tiles {
+        block = block.child(card::options_block(message_id, key, options, multi, &picked, interactive, images, cx));
+    } else {
+        let order: Rc<Vec<String>> = Rc::new(options.iter().map(|option| option.label.clone()).collect());
+        for (index, option) in options.iter().enumerate() {
+            let on_pick = interactive.then(|| {
+                let (id, key, label, order) = (message_id.to_string(), key.to_string(), option.label.clone(), order.clone());
+                Rc::new(move |window: &mut Window, cx: &mut App| card::pick(&id, &key, &label, multi, &order, window, cx))
+                    as Rc<dyn Fn(&mut Window, &mut App)>
+            });
+            block = block.child(option_row(
+                SharedString::from(format!("{}-{message_id}-{key}-{index}", DECISION_CARD.test_ids.option)),
+                &option.label,
+                option.description.as_deref(),
+                picked.contains(&option.label),
+                multi,
+                on_pick,
+                cx,
+            ));
+        }
+    }
+    if interactive && custom {
+        block = block.children(card::custom_field(message_id, key, window, cx));
+    }
+    // A closed card's free-text answer (not an option) reads as a line.
+    if !interactive {
+        let free: Vec<&str> = picked
+            .iter()
+            .filter(|pick| !options.iter().any(|option| option.label == **pick))
+            .map(String::as_str)
+            .collect();
+        if !free.is_empty() {
+            block = block.child(crate::steer_viewer::ask_resolved_line(Some(&free.join(&domain::plan_card::PLAN_CARD.answer_text.joiner)), false, cx));
+        }
+    }
+    block.into_any_element()
+}
+
+/// The REVIEW step (plans only): `copy.review`, one compact row per question
+/// (check / minus, the prompt over the answer or `copy.notAnswered`; a press
+/// jumps to that page), then `copy.notes` = THE notes field (the decision's
+/// feedback). `answers` = the draft's, or a decided card's.
+pub(crate) fn review_block(
+    message_id: &str,
+    pages: &[DecisionPage],
+    answers: &BTreeMap<String, Vec<String>>,
+    notes: bool,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let _ = window;
+    let copy = &DECISION_CARD.copy;
+    let theme = cx.theme();
+    let (foreground, muted, border, hover) = (theme.foreground, theme.muted_foreground, theme.border, theme.list_hover);
+    let rows = review_rows(pages, answers);
+    let count = rows.len();
+    let mut list = v_flex().w_full().min_w_0();
+    for (index, row) in rows.into_iter().enumerate() {
+        let answered = row.answer.is_some();
+        let (id, step) = (message_id.to_string(), row.step);
+        list = list.child(
+            h_flex()
+                .id(SharedString::from(format!("{}-{message_id}-{}", DECISION_CARD.test_ids.review_row, row.question_id)))
+                .role(gpui::Role::Button)
+                .aria_label(row.prompt.clone())
+                .w_full()
+                .min_w_0()
+                .gap_3()
+                .items_center()
+                .px_2()
+                .py_1p5()
+                .rounded(px(DECISION_CARD.layout.option_row_radius))
+                .cursor_pointer()
+                .hover(move |style| style.bg(hover))
+                .when(index + 1 < count, |row| row.border_b_1().border_color(border))
+                .child(
+                    Icon::new(if answered { registry::UI_CHECK } else { registry::UI_MINUS })
+                        .xsmall()
+                        .flex_shrink_0()
+                        .text_color(if answered { foreground } else { muted }),
+                )
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().truncate().text_sm().text_color(foreground).child(SharedString::from(row.prompt.clone())))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(SharedString::from(row.answer.unwrap_or_else(|| copy.not_answered.clone()))),
+                        ),
+                )
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    card::set_step(&id, step, cx);
+                }),
+        );
+    }
+    let notes = notes.then(|| card::draft(message_id, cx).and_then(|draft| draft.feedback.clone())).flatten().map(|state| {
+        v_flex()
+            .id(SharedString::from(format!("{}-{message_id}", DECISION_CARD.test_ids.notes)))
+            .w_full()
+            .min_w_0()
+            .gap_1p5()
+            .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(foreground).child(SharedString::from(copy.notes.clone())))
+            .child(crate::answer_attachments::pastes_files(
+                // #EXP-2324 ATTACH: the trailing attach button in its row.
+                h_flex()
+                    .id(SharedString::from(format!("{}-{message_id}-field", DECISION_CARD.test_ids.notes)))
+                    .w_full()
+                    .min_w_0()
+                    .items_end()
+                    .gap_1()
+                    .pl_2()
+                    .pr_1()
+                    .py_1p5()
+                    .rounded(px(DECISION_CARD.layout.option_row_radius))
+                    .border_1()
+                    .border_color(border)
+                    .child(div().flex_1().min_w_0().child(Textarea::new(&state).appearance(false).w_full().text_sm()))
+                    .child(crate::answer_attachments::attach_button(message_id, crate::answer_attachments::NOTES_KEY, cx)),
+                message_id,
+                crate::answer_attachments::NOTES_KEY,
+            ))
+    });
+    v_flex()
+        .w_full()
+        .min_w_0()
+        .gap(px(DECISION_CARD.layout.gap))
+        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(foreground).child(SharedString::from(copy.review.clone())))
+        .when(count > 0, |column| column.child(list))
+        .children(notes)
+        .into_any_element()
+}
+
+/// THE page dots (`steps` > 1): `pageDot` circles `pageDotGap` apart in the
+/// border colour, the current one a `pageDotCurrent` capsule in the
+/// foreground; a press jumps to that step.
+pub(crate) fn page_dots(message_id: &str, step: usize, steps: usize, cx: &App) -> Option<AnyElement> {
+    if steps <= 1 {
+        return None;
+    }
+    let layout = &DECISION_CARD.layout;
+    let (border, foreground) = (cx.theme().border, cx.theme().foreground);
+    let mut row = h_flex()
+        .id(SharedString::from(format!("{}-{message_id}", DECISION_CARD.test_ids.dots)))
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(layout.page_dot_gap));
+    for at in 0..steps {
+        let current = at == step;
+        let id = message_id.to_string();
+        row = row.child(
+            div()
+                .id(SharedString::from(format!("{}-{message_id}-{at}", DECISION_CARD.test_ids.dots)))
+                .role(gpui::Role::Button)
+                .aria_label(format!("Page {} of {steps}", at + 1))
+                .h(px(layout.page_dot))
+                .w(px(if current { layout.page_dot_current } else { layout.page_dot }))
+                .rounded_full()
+                .bg(if current { foreground } else { border })
+                .cursor_pointer()
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    card::set_step(&id, at, cx);
+                }),
+        );
+    }
+    Some(row.into_any_element())
+}
+
+fn ghost_small(id: String, label: &str) -> Button {
+    let selector = id.clone();
+    Button::new(SharedString::from(id)).debug_selector(move || selector).ghost().small().cursor_pointer().label(label.to_string())
+}
+
+/// What a footer decides with.
+pub(crate) struct FooterFacts<'a> {
+    pub row: &'a SessionChatRow,
+    /// The questions the pages ask (the model's).
+    pub questions: &'a [PlanQuestion],
+    pub kind: DecisionKind,
+    pub step: usize,
+    pub steps: usize,
+    /// The reader may decide (else Back / dots / Next only).
+    pub interactive: bool,
+    /// #FEED-191: a decision taken on the plan page returns to the chat.
+    pub on_tab: bool,
+}
+
+/// THE footer (`decisionFooter`): Back + the secondary (ghost sm) leading,
+/// the page dots centred, the primary trailing (Next, Approve ▾ fresh,
+/// Send answer); `Answering…` while the answer is on its way.
+pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
+    let row = facts.row;
+    let message_id = row.id().to_string();
+    let copy = &DECISION_CARD.copy;
+    let ids = &DECISION_CARD.test_ids;
+    if crate::session_chat::answering(&message_id, cx) {
+        return crate::session_chat::card_answering(cx);
+    }
+    let model = decision_footer(facts.kind, facts.step as i64, facts.steps.max(1));
+    let mut leading = h_flex().flex_1().min_w_0().gap_1().items_center();
+    if model.back {
+        let (id, to) = (message_id.clone(), facts.step.saturating_sub(1));
+        leading = leading.child(ghost_small(format!("{}-{message_id}", ids.back), &copy.back).on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            card::set_step(&id, to, cx);
+        }));
+    }
+    let mut trailing = h_flex().flex_1().min_w_0().justify_end().items_center();
+    match model.primary {
+        DecisionPrimary::Next => {
+            let (id, to) = (message_id.clone(), facts.step + 1);
+            trailing = trailing.child(
+                Button::new(SharedString::from(format!("{}-{message_id}", ids.next)))
+                    .primary()
+                    .small()
+                    .cursor_pointer()
+                    .label(copy.next.clone())
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        card::set_step(&id, to, cx);
+                    }),
+            );
+        }
+        _ if !facts.interactive => {}
+        DecisionPrimary::Approve => {
+            let SessionChatRow::Plan { surface, session_id, .. } = row else {
+                return div().into_any_element();
+            };
+            let questions: Rc<Vec<PlanQuestion>> = Rc::new(facts.questions.to_vec());
+            let surface = surface.clone();
+            let on_tab = facts.on_tab.then(|| session_id.clone());
+            let decide = {
+                let id = message_id.clone();
+                Rc::new(move |decision: &str, fresh: bool, cx: &mut App| {
+                    if let Some(session_id) = &on_tab {
+                        crate::session_chat::decide_on_plan_tab(&id, session_id, cx);
+                    }
+                    card::send_plan(&id, decision, fresh, &questions, surface.as_ref(), cx);
+                })
+            };
+            if model.secondary == Some(DecisionSecondary::RequestChanges) {
+                let decide = decide.clone();
+                leading = leading.child(ghost_small(format!("{}-{message_id}", ids.request_changes), &copy.request_changes).on_click(
+                    move |_, _, cx| {
+                        cx.stop_propagation();
+                        decide("rejected", false, cx);
+                    },
+                ));
+            }
+            let answers = card::plan_answers(&message_id, facts.questions, cx);
+            let blocked = card::approve_issue(facts.questions, &answers);
+            let approve = decide.clone();
+            let mut main = Button::new(SharedString::from(format!("{}-{message_id}", ids.approve)))
+                .primary()
+                .small()
+                .cursor_pointer()
+                .rounded_r_none()
+                .icon(Icon::new(registry::UI_CHECK).xsmall())
+                .label(copy.approve.clone())
+                .disabled(blocked.is_some())
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    approve("approved", false, cx);
+                });
+            if let Some(issue) = blocked {
+                main = main.tooltip(issue.copy().to_string());
+            }
+            use crate::controls::PointerMenuButtonExt as _;
+            let fresh_label = copy.approve_fresh.clone();
+            let fresh = decide.clone();
+            let menu = Button::new(SharedString::from(format!("{}-{message_id}-fresh", ids.approve)))
+                .primary()
+                .small()
+                .cursor_pointer()
+                .rounded_l_none()
+                .border_l_1()
+                .border_color(cx.theme().primary_foreground.opacity(0.2))
+                .icon(Icon::new(registry::UI_CHEVRON_DOWN).with_size(px(14.)))
+                .tooltip(fresh_label.clone())
+                .disabled(blocked.is_some())
+                .pointer_menu(move |menu, _, _| {
+                    let fresh = fresh.clone();
+                    menu.item(crate::controls::pointer_label_item(fresh_label.clone(), false).on_click(move |_, _, cx| {
+                        fresh("approved", true, cx);
+                    }))
+                })
+                .anchor(gpui::Anchor::BottomRight);
+            trailing = trailing.child(h_flex().items_center().child(main).child(menu));
+        }
+        DecisionPrimary::Answer => {
+            let SessionChatRow::Question { options, multi, custom, surface, .. } = row else {
+                return div().into_any_element();
+            };
+            if model.secondary == Some(DecisionSecondary::Dismiss) {
+                let id = message_id.clone();
+                leading = leading.child(ghost_small(format!("{}-{message_id}", ids.dismiss), &copy.dismiss).on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    crate::session_chat::dismiss_card(id.clone(), cx);
+                }));
+            }
+            let (options, multi, custom, surface) = (options.clone(), *multi, *custom, surface.clone());
+            let labels = card::question_answer(
+                &card::picks(&message_id, card::QUESTION_KEY, cx),
+                &card::custom_text(&message_id, card::QUESTION_KEY, cx),
+                multi,
+            );
+            let blocked = card::question_issue(&options, multi, custom, &labels).is_some();
+            let id = message_id.clone();
+            trailing = trailing.child(
+                Button::new(SharedString::from(format!("{}-{message_id}", ids.answer)))
+                    .primary()
+                    .small()
+                    .cursor_pointer()
+                    .label(copy.answer.clone())
+                    .disabled(blocked)
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        let labels = card::question_answer(&card::picks(&id, card::QUESTION_KEY, cx), &card::custom_text(&id, card::QUESTION_KEY, cx), multi);
+                        if card::question_issue(&options, multi, custom, &labels).is_some() {
+                            return;
+                        }
+                        let input = api::sessions::AnswerInput {
+                            message_id: id.clone(),
+                            answer: Some(labels.join(&domain::plan_card::PLAN_CARD.answer_text.joiner)),
+                            answers: Some(json!(labels)),
+                            surface_data: card::surface_data(&id, surface.as_ref(), cx),
+                            ..Default::default()
+                        };
+                        crate::answer_attachments::answer(input, cx);
+                    }),
+            );
+        }
+    }
+    h_flex()
+        .w_full()
+        .min_w_0()
+        .items_center()
+        .gap_2()
+        .child(leading)
+        .children(page_dots(&message_id, facts.step, facts.steps, cx))
+        .child(trailing)
+        .into_any_element()
+}
+
+/// Builds what the card's form needs (the free-text fields, the notes, the
+/// surface view).
+pub(crate) fn prepare(row: &SessionChatRow, questions: &[PlanQuestion], window: &Window, cx: &mut App) {
+    match row {
+        SessionChatRow::Plan { id, surface, decision: None, .. } => card::ensure(
+            id,
+            card::Needs {
+                custom: questions.iter().filter(|q| q.custom).map(|q| (q.id.clone(), !q.multi)).collect(),
+                feedback: true,
+                surface: surface.clone(),
+            },
+            window,
+            cx,
+        ),
+        SessionChatRow::Question { id, custom, multi, surface, answered: false, .. } => card::ensure(
+            id,
+            card::Needs {
+                custom: if *custom { vec![(card::QUESTION_KEY.to_string(), !multi)] } else { Vec::new() },
+                feedback: false,
+                surface: surface.clone(),
+            },
+            window,
+            cx,
+        ),
+        _ => {}
+    }
+}
+
+/// One page's question, off the row (the page names it by id).
+pub(crate) fn page_question<'a>(questions: &'a [PlanQuestion], page: &DecisionPage) -> Option<&'a PlanQuestion> {
+    let id = &page.question.as_ref()?.id;
+    questions.iter().find(|question| question.id == *id)
+}
+
+/// The draft's answers of a plan (the decided card's own once decided).
+pub(crate) fn plan_answers(row: &SessionChatRow, questions: &[PlanQuestion], cx: &App) -> BTreeMap<String, Vec<String>> {
+    match row {
+        SessionChatRow::Plan { decision: Some(_), answers, .. } => answers.clone().unwrap_or_default(),
+        SessionChatRow::Plan { id, .. } => card::plan_answers(id, questions, cx),
+        _ => BTreeMap::new(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// THE card
+// ---------------------------------------------------------------------------
+
+fn glyph_button(id: String, icon: crate::icons::ExpIcon, tooltip: &str, cx: &App) -> Button {
+    crate::controls::ghost_icon_button(SharedString::from(id), Icon::new(icon).xsmall(), cx)
+        .size(px(24.))
+        .tooltip(tooltip.to_string())
+        .accessibility_label(tooltip.to_string())
+}
+
+fn status_dot() -> gpui::Div {
+    let warning: Hsla = theme::tokens::YELLOW.to_hsla();
+    div().flex_shrink_0().size(px(DECISION_CARD.layout.status_dot)).rounded_full().bg(warning)
+}
+
+/// THE decision card, open: header (the status dot, the caption, the
+/// counter, the open-full and fold glyphs; the title), the current step's
+/// body (scrolling past `maxBodyFraction` of the window), the footer.
+/// `answer` = the reader may decide (else it steps through, inert).
+pub(crate) fn decision_card(
+    row: &SessionChatRow,
+    session_name: Option<&str>,
+    text: &ChatText,
+    answer: bool,
+    images: &Entity<ImageCache>,
+    window: &Window,
+    cx: &mut App,
+) -> AnyElement {
+    let message_id = row.id().to_string();
+    let layout = &DECISION_CARD.layout;
+    let copy = &DECISION_CARD.copy;
+    let ids = &DECISION_CARD.test_ids;
+    let DecisionModel { kind, pages, questions } = model_of(row, cx);
+    let steps = decision_steps(kind, &pages);
+    let step = card::current_step(&message_id, cx).min(steps.len().saturating_sub(1));
+    let interactive = answer && !crate::session_chat::answering(&message_id, cx);
+    prepare(row, &questions, window, cx);
+    let title = card_title(row, &pages);
+    let theme = cx.theme();
+    let (foreground, muted, border) = (theme.foreground, theme.muted_foreground, theme.border);
+
+    // ── header ──
+    let counter = decision_counter(step as i64, steps.len()).map(|counter| {
+        div()
+            .id(SharedString::from(format!("{}-{message_id}", ids.counter)))
+            .flex_shrink_0()
+            .text_xs()
+            .text_color(muted)
+            .child(SharedString::from(counter))
+    });
+    let open_full = matches!(row, SessionChatRow::Plan { .. }).then(|| {
+        let session_id = match row {
+            SessionChatRow::Plan { session_id, .. } => session_id.clone(),
+            _ => String::new(),
+        };
+        let id = message_id.clone();
+        glyph_button(format!("{}-{message_id}", ids.open_full), registry::UI_FULLSCREEN, &copy.open_full, cx).on_click(
+            move |_, window, cx| {
+                cx.stop_propagation();
+                crate::plan_page::open(&session_id, &id, window, cx);
+            },
+        )
+    });
+    let fold_id = message_id.clone();
+    let fold_glyph = glyph_button(format!("{}-{message_id}", ids.fold), registry::UI_CHEVRON_DOWN, &copy.fold, cx).on_click(
+        move |_, _, cx| {
+            cx.stop_propagation();
+            fold(&fold_id, cx);
+        },
+    );
+    let header = v_flex()
+        .w_full()
+        .min_w_0()
+        .gap_0p5()
+        .child(
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .h(px(24.))
+                .gap(px(layout.header_gap))
+                .items_center()
+                .child(status_dot())
+                .child(div().flex_1().min_w_0().truncate().text_xs().text_color(muted).child(SharedString::from(caption_line(kind, session_name))))
+                .children(counter)
+                .children(open_full)
+                .child(fold_glyph),
+        )
+        .child({
+            // #EXP-2326 THE HEADLINE, open: the whole title wrapped (a
+            // question's prompt as markdown) in its own scroll region capped
+            // at `layout.maxTitleHeight`, so the body stays in the card.
+            let headline = decision_headline(kind, &title, false);
+            let content = if headline.markdown {
+                let view = crate::session_chat::message_markdown(
+                    SharedString::from(format!("decision-{message_id}-headline")),
+                    &headline.text,
+                    text,
+                    images,
+                );
+                crate::steer_viewer::ask_body_text(cx).text_color(foreground).child(view).into_any_element()
+            } else {
+                div().w_full().min_w_0().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(foreground).child(SharedString::from(headline.text)).into_any_element()
+            };
+            div()
+                .id(SharedString::from(format!("decision-headline-{message_id}")))
+                .w_full()
+                .min_w_0()
+                .when_some(headline.max_height, |this, max| this.max_h(px(max)))
+                .overflow_y_scroll()
+                .child(content)
+        });
+
+    // ── body: the current step ──
+    let current = steps.get(step);
+    let mut body = v_flex().w_full().min_w_0().gap(px(layout.gap));
+    match current.map(|step| step.kind) {
+        Some(DecisionStepKind::Review) => {
+            let answers = plan_answers(row, &questions, cx);
+            body = body.child(review_block(&message_id, &pages, &answers, interactive, window, cx));
+        }
+        Some(DecisionStepKind::Page) => {
+            let page = &pages[step];
+            if let Some(page_title) = page.title.as_deref().filter(|page_title| page_title.trim() != title.trim()) {
+                body = body.child(
+                    div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(foreground).child(SharedString::from(page_title.to_string())),
+                );
+            }
+            match row {
+                SessionChatRow::Plan { surface, .. } => {
+                    if let Some(page_text) = page.text.as_deref() {
+                        let view = crate::session_chat::message_markdown(
+                            SharedString::from(format!("decision-{message_id}-{step}")),
+                            &card::strip_pending_uploads(page_text),
+                            text,
+                            images,
+                        );
+                        body = body.child(crate::steer_viewer::ask_body_text(cx).text_color(muted).child(view));
+                    }
+                    if step == 0 {
+                        if let Some(surface) = surface {
+                            body = body.child(card::surface_block(&message_id, surface, cx));
+                        }
+                    }
+                    if let Some(question) = page_question(&questions, page) {
+                        body = body.child(question_block(
+                            &message_id,
+                            &question.id,
+                            Some(&question.prompt),
+                            &question.options,
+                            question.multi,
+                            question.custom,
+                            interactive,
+                            None,
+                            images,
+                            window,
+                            cx,
+                        ));
+                    }
+                }
+                SessionChatRow::Question { options, multi, custom, surface, .. } => {
+                    // The headline IS the whole question (#EXP-2326): never
+                    // repeated here.
+                    if let Some(page_text) = page.text.as_deref() {
+                        let view = crate::session_chat::message_markdown(
+                            SharedString::from(format!("decision-{message_id}-text")),
+                            &card::strip_pending_uploads(page_text),
+                            text,
+                            images,
+                        );
+                        body = body.child(crate::steer_viewer::ask_body_text(cx).text_color(muted).child(view));
+                    }
+                    if let Some(surface) = surface {
+                        body = body.child(card::surface_block(&message_id, surface, cx));
+                    }
+                    body = body.child(question_block(&message_id, card::QUESTION_KEY, None, options, *multi, *custom, interactive, None, images, window, cx));
+                }
+                _ => {}
+            }
+        }
+        None => {}
+    }
+    let max_body = f32::from(window.viewport_size().height) * layout.max_body_fraction;
+    let body = div()
+        .id(SharedString::from(format!("{}-{message_id}", ids.step)))
+        .w_full()
+        .min_w_0()
+        .max_h(px(max_body))
+        .overflow_y_scroll()
+        .child(body);
+
+    let footer = footer(FooterFacts { row, questions: &questions, kind, step, steps: steps.len(), interactive, on_tab: false }, cx);
+    // #EXP-2324 ATTACH: THE strip between the body and the footer; a drop
+    // on the card stages into the current step's field.
+    let strip = crate::answer_attachments::strip(&message_id, cx);
+    let drop_field = interactive
+        .then(|| {
+            let current = current.map(|step| step.kind);
+            let question = match (row, current) {
+                (SessionChatRow::Question { .. }, _) => Some(card::QUESTION_KEY.to_string()),
+                (_, Some(DecisionStepKind::Page)) => pages.get(step).and_then(|page| page_question(&questions, page)).map(|q| q.id.clone()),
+                _ => None,
+            };
+            crate::answer_attachments::step_field(&message_id, question.as_deref(), current == Some(DecisionStepKind::Review), cx)
+        });
+    let fill = crate::dock::card_fill();
+    let card = v_flex()
+        .id(SharedString::from(format!("{}-{message_id}", ids.card)))
+        .occlude()
+        .w_full()
+        .min_w_0()
+        .p(px(layout.padding))
+        .gap(px(layout.gap))
+        .rounded(px(layout.radius))
+        .border_1()
+        .border_color(border)
+        .bg(fill)
+        .child(header)
+        .child(body)
+        .children(strip)
+        .child(footer);
+    match drop_field {
+        Some(field) => crate::answer_attachments::drop_target(card, &message_id, field).into_any_element(),
+        None => card.into_any_element(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plan(id: &str, decision: Option<&str>) -> SessionChatRow {
+        SessionChatRow::Plan {
+            id: id.into(),
+            session_id: "s".into(),
+            plan: "# Reduce cold start\n\n## Where we are\n740 ms.\n\n## The editor\nEager.".into(),
+            questions: vec![PlanQuestion { id: "q1".into(), prompt: "Lazy-load it?".into(), multi: false, custom: true, options: Vec::new() }],
+            surface: None,
+            decision: decision.map(str::to_string),
+            fresh: false,
+            answers: None,
+            feedback: None,
+            surface_data: None,
+        }
+    }
+
+    #[gpui::test]
+    fn a_waiting_plan_is_the_bands_and_folds_quiet(cx: &mut gpui::TestAppContext) {
+        assert!(is_band_ask(&plan("p", None)));
+        assert!(!is_band_ask(&plan("p", Some("approved"))));
+        let mut dock = domain::dock::dock_rows(&[domain::dock::DockSource::Plan {
+            id: "p".into(),
+            text: "# Reduce cold start".into(),
+            session_name: None,
+            questions: 1,
+            created_at: 0,
+        }])
+        .remove(0);
+        cx.update(|cx| fold_row(&mut dock, &plan("p", None), Some("Child"), cx));
+        assert_eq!(dock.tint, DockTint::Muted);
+        assert_eq!(dock.label, "Needs you · Plan · Child");
+        assert_eq!(dock.title, "Reduce cold start");
+        assert_eq!(dock.meta.as_deref(), Some("4 pages · 1 question"), "the h1 intro, two sections, the question");
+    }
+
+    #[gpui::test]
+    fn the_front_is_the_newest_unless_one_was_pressed(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            assert_eq!(open_front(&["a", "b"], cx).as_deref(), Some("b"));
+            bring_front("a", cx);
+            assert_eq!(open_front(&["a", "b"], cx).as_deref(), Some("a"));
+            fold("a", cx);
+            assert_eq!(open_front(&["a", "b"], cx).as_deref(), Some("b"), "folding the pressed one hands the front back");
+            fold("b", cx);
+            assert_eq!(open_front(&["a", "b"], cx), None, "a folded front = every ask folded");
+            bring_front("b", cx);
+            assert_eq!(open_front(&["a", "b"], cx).as_deref(), Some("b"));
+        });
+    }
+}

@@ -25,6 +25,7 @@ export const SESSION_COLUMNS = [
   `model`,
   `effort`,
   `computer_use`,
+  // #EXP-2306: kept for old clients until #EXP-2307 (always false).
   `ultracode`,
   // EXP-1583: the daemon reads it at launch.
   `subagent_model`,

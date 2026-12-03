@@ -4,5 +4,6 @@ export const BUILD = {
     { label: `MCP tools`, link: `/docs/build/mcp/` },
     { label: `CLI`, link: `/docs/build/cli/` },
     { label: `Prompts`, link: `/docs/build/prompts/` },
+    { label: `Design system exports`, link: `/docs/build/design-system-exports/` },
   ],
 }

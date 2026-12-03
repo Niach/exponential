@@ -4,7 +4,7 @@ import { backSearch } from "@/lib/session-back"
 // #EXP-1732 (session-screen.json): THE session screen's route search (the
 // chat's `/sessions/$id` and an agent's `/agents/$id`): `tab` = the active
 // tab, `open` = the item opened over it (an issue, a session, a plan,
-// settings) with its id. Legacy `?tab=` values keep working.
+// settings, #EXP-2295 the session details) with its id. Legacy `?tab=` values keep working.
 
 export type ChatSearch = {
   /** The tab (`sessionScreen` maps the legacy ids through `legacyTabs`). */
@@ -32,7 +32,7 @@ export type ChatSearch = {
 }
 
 const SCREEN_TABS: readonly string[] = [`chat`, `issues`, `sessions`, `results`, `preview`, `data`, `versions`, `settings`]
-const SCREEN_OPENS: readonly string[] = [`issue`, `session`, `plan`, `settings`]
+const SCREEN_OPENS: readonly string[] = [`issue`, `session`, `plan`, `settings`, `details`]
 
 /** The search THE session screen reads (the chat's, an agent's). Legacy
  *  `?tab=` values land on their successor: `issue&issue=` = Issues with

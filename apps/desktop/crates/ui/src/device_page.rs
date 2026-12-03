@@ -7,7 +7,8 @@
 //! bars (`Accounts`), every session running on it across the member's teams
 //! with each row's team mark on its lead (`Running`); on THIS device also the four
 //! This-device blocks that left Settings (settings-nav.json
-//! `nav.desktopNavs.device`: Tools, Coding CLIs, Worktrees, Sessions),
+//! `nav.desktopNavs.device`: Tools, Coding CLIs, Worktrees, Sessions,
+//! Models),
 //! stacked under the sections.
 //!
 //! [`DeviceSettingsPage`] = `Screen::DeviceSettings`: the old Device settings
@@ -241,6 +242,8 @@ struct ThisDevicePanes {
     clis: Entity<crate::settings::agents::AgentsPane>,
     worktrees: Entity<crate::settings::local_repos::LocalReposPane>,
     sessions: Entity<crate::settings::sessions::SessionsPane>,
+    /// #EXP-2248: This device › Models (device-models.json).
+    models: Entity<crate::device_models::ModelsSection>,
 }
 
 /// `Screen::Device` (#EXP-2027).
@@ -396,6 +399,7 @@ impl DevicePageView {
             clis: cx.new(|cx| crate::settings::agents::AgentsPane::new(window, cx)),
             worktrees: cx.new(|cx| crate::settings::local_repos::LocalReposPane::new(window, cx)),
             sessions: cx.new(|cx| crate::settings::sessions::SessionsPane::new(window, cx)),
+            models: cx.new(|cx| crate::device_models::ModelsSection::new_local("device-page-models", window, cx)),
         });
     }
 
@@ -732,7 +736,8 @@ impl Render for DevicePageView {
                         .child(panes.clis.clone()),
                 )
                 .child(panes.worktrees.clone())
-                .child(panes.sessions.clone());
+                .child(panes.sessions.clone())
+                .child(panes.models.clone());
         }
         crate::scroll_pane::page_scaffold(
             "device-page-scroll",

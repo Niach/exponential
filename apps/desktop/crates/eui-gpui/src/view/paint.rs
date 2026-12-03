@@ -2188,11 +2188,14 @@ impl SurfaceView {
             let states: Vec<String> = if i == page { vec!["selected".into()] } else { vec![] };
             let s = lcx.part("Carousel", "indicator", &states);
             let props = lcx.part_props("Carousel", "indicator", &states);
-            let size = px_prop(&props, "width").unwrap_or(8.0).min(lcx.h.max(1.0));
+            // #EXP-2293: a dot is `height` tall and `width` wide (the
+            // selected one may be a capsule), rounded to a pill.
+            let h = px_prop(&props, "height").or_else(|| px_prop(&props, "width")).unwrap_or(8.0).min(lcx.h.max(1.0));
+            let w = px_prop(&props, "width").unwrap_or(h).max(h);
             let fallback = if i == page { lcx.theme_color("primary") } else { lcx.theme_color("border") };
-            let s = PaintStyle { bg: s.bg.or(fallback), radii: [size / 2.0; 4], ..s };
+            let s = PaintStyle { bg: s.bg.or(fallback), radii: [h / 2.0; 4], ..s };
             row = row.child(
-                styled_box(div().id(SharedString::from(format!("{}.dot.{i}", lcx.node.id))).flex_none().size(px(size)), &s, size, size)
+                styled_box(div().id(SharedString::from(format!("{}.dot.{i}", lcx.node.id))).flex_none().w(px(w)).h(px(h)), &s, w, h)
                     .cursor_pointer()
                     .role(gpui::Role::Tab)
                     .aria_label(SharedString::from(self.carousel_dot_label(i, count)))

@@ -202,6 +202,7 @@ fun DeviceEntity.toSteerDevice(
     rowId = id,
     doctor = parseDeviceDoctor(doctor),
     runner = RunnerSettings.parse(runner),
+    models = DeviceModels.parse(models),
 )
 
 /**

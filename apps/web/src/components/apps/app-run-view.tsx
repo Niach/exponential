@@ -13,7 +13,7 @@ import { appCollection } from "@/lib/collections"
 import { trpc } from "@/lib/trpc-client"
 
 // VAPP-242 (fixtures/apps.json THE RUN VIEW): the app as a member uses it,
-// FULL SCREEN: the PUBLISHED package through THE SAME preview pieces and app
+// FULL SCREEN: the PUBLISHED format 7 envelope (#VAPP-324) through THE SAME preview pieces and app
 // host as the editor (records as the viewer, the published grants, the access
 // level's read-only paint, the HostBanner, the consent card), with the
 // `screens` shell; no toolbar. A screen tap or `app_navigate` REPLACES the
@@ -49,7 +49,8 @@ export function AppRunView({
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
-  const published = app.publishedVersion > 0 ? ((app.row?.package as Record<string, unknown> | null) ?? null) : null
+  // #VAPP-324: members run the PUBLISHED format 7 envelope, never `package`.
+  const published = (app.row?.express as Record<string, unknown> | null | undefined) ?? null
   const openScreen = (request: ScreenRequest) =>
     void navigate({ href: screenPath(teamSlug, app.slug, request.screen, request.params), replace: true })
   const edit = () => void navigate({ to: `/t/$teamSlug/app-editor/$appSlug`, params: { teamSlug, appSlug: app.slug } })
@@ -73,7 +74,7 @@ export function AppRunView({
   const surface = published ? (
     <AppPreview
       variant="run"
-      pkg={published}
+      envelope={published}
       phone={isMobile}
       screen={requestedScreen}
       onScreen={openScreen}

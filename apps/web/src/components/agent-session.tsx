@@ -395,7 +395,14 @@ export function AgentSessionView({
   dockChildren,
   suggestions,
   renderIssueRef,
+  bandAsks,
+  frontRequest = null,
 }: {
+  /** #EXP-2293 (decision-card.json): the waiting plans/questions THE band
+   *  holds (the chat: the tree's); absent = this session's own. */
+  bandAsks?: readonly Extract<SessionChatRow, { type: `plan` | `question` }>[]
+  /** #EXP-2293: bring this card to the band's front, unfolded. */
+  frontRequest?: { id: string; nonce: number } | null
   /** #EXP-1732 (the Chat tab = the ROOT's session view): every session of
    *  the tree (the suggested-tasks card's started children). */
   tree?: readonly SessionRow[]
@@ -530,6 +537,18 @@ export function AgentSessionView({
   const [findWiden, setFindWiden] = useState<{ sessionId: string; id: string } | null>(null)
   const widenFrom = findWiden?.sessionId === session.id ? findWiden.id : null
   const toolCards = useMemo(() => toolCardRows(session, sessionMessages), [session, sessionMessages])
+  // #EXP-2293: a WAITING card is THE band's (the decision card), never the
+  // transcript's; answered, it comes back in place.
+  const askRows = useMemo(
+    () =>
+      bandAsks ??
+      toolCards.filter(
+        (row): row is Extract<SessionChatRow, { type: `plan` | `question` }> =>
+          (row.type === `plan` && row.decision === null) || (row.type === `question` && !row.answered && !row.dismissed)
+      ),
+    [bandAsks, toolCards]
+  )
+  const bandIds = useMemo(() => new Set(askRows.map((row) => row.id)), [askRows])
   // #NEW-146: the posted elicitation cards, drawn for their live frames.
   // Keyed by the cards themselves: another message never re-renders the rows.
   const elicitationMessages = useMemo(() => elicitationCardMessages(sessionMessages), [sessionMessages])
@@ -730,6 +749,7 @@ export function AgentSessionView({
   const renderToolCards = (ids: readonly string[], keyPrefix: string): ReactNode =>
     ids
       .map((id) => {
+        if (bandIds.has(id)) return null
         const row = toolCards.find((r) => r.id === id) ?? surfaceCards.find((r) => r.id === id)
         if (!row) return null
         return (
@@ -1442,9 +1462,8 @@ export function AgentSessionView({
   // #EXP-1785 (waiting-cards.json NO FEED): a placeholder has no transcript
   // to hold the cards; the session's WAITING ones draw under it, so a header
   // chip or a Needs-you row always reaches an answerable card.
-  const waitingCardIds = toolCards
-    .filter((row) => (row.type === `plan` && row.decision === null) || (row.type === `question` && !row.answered))
-    .map((row) => row.id)
+  // #EXP-2293: the band holds them whatever the transcript shows.
+  const waitingCardIds: string[] = []
   const placeholderShown =
     noFeedAway ||
     noFeedWaiting ||
@@ -1911,7 +1930,11 @@ export function AgentSessionView({
               queued messages and the status banners, then the composer (a
               phone's floats in the work bar instead). */}
           <ChatDock
-            rows={suggestions ? suggestionRows : NO_ROWS}
+            rows={suggestions ? [...suggestionRows, ...askRows] : askRows}
+            asks
+            frontRequest={frontRequest}
+            onDismiss={canAnswerCards ? (rowId) => void answerCard(rowId, { dismissed: true }) : undefined}
+            onOpenPlan={(plan) => openPlan(plan.sessionId, plan.id)}
             suggestions={suggestions}
             onOpenSession={onOpenSession}
             renderIssueRef={renderIssueRef}
@@ -1919,8 +1942,8 @@ export function AgentSessionView({
             renderText={renderChatText}
             attachmentSrc={attachmentUrl}
             pending={cardsPending}
-            onAnswer={(rowId, input) => void answerCard(rowId, input)}
-            onDecide={(rowId, input) => void answerCard(rowId, input)}
+            onAnswer={(rowId, input) => (canAnswerCards ? void answerCard(rowId, input) : undefined)}
+            onDecide={(rowId, input) => (canAnswerCards ? void answerCard(rowId, input) : undefined)}
             sources={sessionDock.sources}
             renderSheet={sessionDock.renderSheet}
             renderAction={sessionDock.renderAction}

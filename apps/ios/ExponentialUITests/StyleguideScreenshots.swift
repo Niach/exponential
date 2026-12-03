@@ -837,6 +837,16 @@ final class StyleguideScreenshots: XCTestCase {
             settle(1)
         }
 
+        // ── sg_session-details: APP-14's chat › … › Session details ────
+        // #EXP-2295 (session-screen.json DETAILS): THE session details page,
+        // a pushed settings-style page (its device, model, branch, PR and
+        // the chat's issues).
+        if ScreenshotShots.isWanted("sg_session-details") {
+            walkSessionDetails(app)
+            showBoard(app)
+            settle(1)
+        }
+
         // ── sg_session-synced-tail: FB-9's chat, its device away ───────
         // #EXP-2075 (steer-enet.json SYNCED TAIL): a NOT-live transcript
         // drawing the session's synced messages, a teammate's presses among
@@ -1079,6 +1089,36 @@ final class StyleguideScreenshots: XCTestCase {
             goBack(app)
         }
 
+        // ── sg_settings-design-systems · sg_settings-design-system ·
+        // sg_design-system-editor (#EXP-2329): THE LIST, the seeded Invoice
+        // system's specimen page (its draft over v1), then its editor (the
+        // seeded editor chat). Nothing is saved.
+        let wantsDesignSystem = ScreenshotShots.isWanted("sg_settings-design-system")
+            || ScreenshotShots.isWanted("sg_design-system-editor")
+        if ScreenshotShots.isWanted("sg_settings-design-systems") || wantsDesignSystem {
+            let designRow = teamSettingsRow(app, "Design systems")
+            scrollUntilVisible(app, designRow, attempts: 4)
+            designRow.tap()
+            expect(anyElement(app, identified: "design-systems-list"), within: Wait.sync, "Settings › Design systems did not open")
+            expect(anyElement(app, containing: "Invoice"), within: Wait.network, "The design systems list never showed Invoice")
+            snapshot("sg_settings-design-systems", settle: 2)
+            if wantsDesignSystem {
+                anyElement(app, containing: "Invoice").tap()
+                expect(anyElement(app, identified: "design-system-page"), within: Wait.nav, "Invoice opened no specimen page")
+                expect(anyElement(app, identified: "design-system-specimen"), within: Wait.network, "The specimen never painted")
+                snapshot("sg_settings-design-system", settle: 3)
+                if ScreenshotShots.isWanted("sg_design-system-editor") {
+                    anyElement(app, identified: "design-system-edit").tap()
+                    expect(anyElement(app, identified: "design-system-editor"), within: Wait.nav, "Edit opened no editor")
+                    settle(4)
+                    snapshot("sg_design-system-editor", settle: 2)
+                    goBack(app)
+                }
+                goBack(app)
+            }
+            goBack(app)
+        }
+
         // ── sg_settings-account: the account / server detail ──────────────────
         // There is no separate profile screen (EXP-311): the signed-in
         // identity, sign out and delete account live on the server row's
@@ -1229,10 +1269,6 @@ final class StyleguideScreenshots: XCTestCase {
         snapshot("sg_trace", settle: 2)
         openChatCards(app, "code-block")
         snapshot("sg_code-block", settle: 2)
-        // ── sg_ask-dock: THE Dock (fixtures/dock.json + ask-dock.json): one
-        // plan card, the pile, the pile fanned, the plan's sheet.
-        openChatCards(app, "ask-dock")
-        snapshot("sg_ask-dock", settle: 2)
         // ── sg_dock-card: THE DockCard primitive (fixtures/dock.json): one
         // card, a banner with its action, the pile, the fan, the sheet frame.
         openChatCards(app, "dock-card")
@@ -1339,7 +1375,7 @@ final class StyleguideScreenshots: XCTestCase {
         "sealed-locked", "plan-page", "pr-row", "pr-checks", "ci-run", "ci", "runner-settings", "device-sandbox", "repo-runs", "repo-ci", "session-row",
         "team-avatar", "device-attention", "share-targets", "share-composer", "composer-add-file",
         "needs-you", "results-tab", "install-approval", "install-waiting", "record-form-field-states", "elicitation-card",
-        "os-live-activity", "os-live-activity-island", "os-notification-actions",
+        "os-live-activity", "os-live-activity-island", "os-notification-actions", "ask-dock",
     ]
 
     /// EXP-1635: the entries whose capture-only screen has another name.
@@ -1372,6 +1408,21 @@ final class StyleguideScreenshots: XCTestCase {
             case "chat-menus": snapshot("sg_chat-menus", settle: 2)
             case "chat-selection": snapshot("sg_chat-selection", settle: 2)
             case "mention-pill": snapshot("sg_mention-pill", settle: 2)
+            case "ask-dock":
+                // THE decision card (fixtures/decision-card.json): a plan's
+                // second page, Review, a question, the folded pile; slow
+                // drags (no fling) bring the question card up (#EXP-2326:
+                // its whole prompt wraps in the header). The drags run in
+                // the page's left padding, outside the cards' own scrolls.
+                let question = app.staticTexts["A question"]
+                expect(question, within: Wait.nav, "The ask-dock specimen drew no question card")
+                for _ in 0..<3 {
+                    let lift = min(question.frame.minY - app.windows.firstMatch.frame.minY - 120, 600)
+                    guard lift > 8 else { break }
+                    let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.015, dy: 0.85))
+                    from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -lift)), withVelocity: .slow, thenHoldForDuration: 0.4)
+                }
+                snapshot("sg_ask-dock", settle: 2)
             case "voice-call":
                 // FEED-272: the shot shows the last frame, the call's "Chat
                 // tab" (the tabs and the docked row over the chat): slow
@@ -1919,6 +1970,36 @@ final class StyleguideScreenshots: XCTestCase {
         )
         expect(anyElement(app, identified: "result-section"), within: Wait.sync, "The Results tab drew no result")
         snapshot("sg_chat-results", settle: 3)
+        goBack(app)
+        settle(1)
+    }
+
+    /// #EXP-2295: from Chats, APP-14's chat → its `…` › Session details →
+    /// gated on the Session band's pull request row and an issue row; ends
+    /// back on the Chats list.
+    @MainActor
+    private func walkSessionDetails(_ app: XCUIApplication) {
+        let chatsTab = app.buttons["tab-chats"]
+        expect(chatsTab, within: Wait.nav, "Chats tab missing")
+        chatsTab.tap()
+        let row = chatRow(app, containing: Self.guideTitle)
+        expect(row, within: Wait.sync, "The Chats list has no \"\(Self.guideTitle)\" chat — reseed with `bun run seed:screenshots`")
+        row.tap()
+        let menu = anyElement(app, identified: "session-menu")
+        expect(menu, within: Wait.sync, "\(Self.guideTitle)'s chat has no … menu")
+        menu.tap()
+        let item = anyElement(app, identified: "chat-menu-details")
+        expect(item, within: Wait.nav, "The chat's … menu has no Session details")
+        item.tap()
+        expect(anyElement(app, identified: "session-details"), within: Wait.sync, "Session details opened no page")
+        expect(
+            anyElement(app, identified: "session-details-pullRequest"),
+            within: Wait.sync,
+            "The session details drew no Pull request row — reseed with `bun run seed:screenshots`"
+        )
+        snapshot("sg_session-details", settle: 2)
+        goBack(app)
+        settle(1)
         goBack(app)
         settle(1)
     }

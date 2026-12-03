@@ -135,12 +135,16 @@ private struct NodeBody: View {
         // Round 2: the core marks nodes that restyle under the pointer
         // (`hoverStyled`: a `:hover` block or a recipe `hover` rule).
         let hovers = interactive && (node.pressable || node.isFocusable || node.triggerFor != nil || node.hoverStyled || style.transition != nil)
+        // #EXP-2303: on a phone a pressable smaller than the touch target
+        // is hit over 44 pt, centred (the content shape only: the painted
+        // box and the layout stay); wide = the box's own shape.
+        let hit = pressable ? model.touchShape(index, size: size, base: style.shape(size)) : TouchTargetShape(base: style.shape(size), outsets: nil)
         Group {
             if pressable, model.isHoldButton(node) {
                 // VAPP-162: a hold Button never presses; the gesture drives
                 // the core's hold (it owns `pressed` and the label).
                 painted(style: style, size: size, animation: animation)
-                    .contentShape(style.shape(size))
+                    .contentShape(hit)
                     .scaleEffect(!model.reducedMotion && model.isHeld(id: node.id) ? CGFloat(model.theme?.scale("press") ?? 1) : 1)
                     .modifier(HoldGesture(index: index, model: model))
             } else if pressable {
@@ -148,7 +152,7 @@ private struct NodeBody: View {
                     model.press(index)
                 } label: {
                     painted(style: style, size: size, animation: animation)
-                        .contentShape(style.shape(size))
+                        .contentShape(hit)
                 }
                 .buttonStyle(PressReportingStyle(id: node.id, model: model, pressScale: node.component == "Button" && !model.reducedMotion ? CGFloat(model.theme?.scale("press") ?? 1) : 1))
                 .disabled(model.isDisabled(index))

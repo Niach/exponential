@@ -24,7 +24,6 @@ enum class ComposerMenuRowId(val wire: String) {
     Model("model"),
     Repository("repository"),
     Effort("effort"),
-    Ultracode("ultracode"),
     McpServers("mcp-servers"),
     /** #EXP-1661: the team's skills (skills.json `menuRow`), multi pick. */
     Skills("skills"),
@@ -43,7 +42,6 @@ enum class ComposerMenuCondition(val wire: String) {
     Account("account"),
     Model("model"),
     Repositories("repositories"),
-    Ultracode("ultracode"),
     Mcp("mcp"),
     /** #EXP-1793: the MCP servers pick can change here (launch while
      *  temporary; an agent chat, always). */
@@ -66,7 +64,6 @@ data class ComposerMenuConditions(
     val model: Boolean = false,
     /** The team has more than one repository. */
     val repositories: Boolean = false,
-    val ultracode: Boolean = false,
     val mcp: Boolean = false,
     /** #EXP-1793: the MCP servers pick can change here (launch while
      *  temporary; an agent chat, always). */
@@ -87,7 +84,6 @@ data class ComposerMenuConditions(
         ComposerMenuCondition.Account -> account
         ComposerMenuCondition.Model -> model
         ComposerMenuCondition.Repositories -> repositories
-        ComposerMenuCondition.Ultracode -> ultracode
         ComposerMenuCondition.Mcp -> mcp
         ComposerMenuCondition.McpPick -> mcpPick
         ComposerMenuCondition.Skills -> skills
@@ -216,11 +212,6 @@ object ComposerMenu {
             ComposerMenuRowId.Effort, ComposerMenuRowKind.Submenu, "Effort", codexLabel = "Reasoning",
             icon = "ui-estimate", surfaces = LAUNCH, conditions = listOf(ComposerMenuCondition.Temporary),
         ),
-        ComposerMenuEntry.Row(
-            ComposerMenuRowId.Ultracode, ComposerMenuRowKind.Toggle, "Ultracode",
-            icon = "action-default", surfaces = LAUNCH,
-            conditions = listOf(ComposerMenuCondition.Temporary, ComposerMenuCondition.Ultracode),
-        ),
         ComposerMenuEntry.Separator,
         ComposerMenuEntry.Row(
             ComposerMenuRowId.McpServers, ComposerMenuRowKind.Submenu, "MCP servers",
@@ -290,7 +281,7 @@ object TeamsPick {
     }
 
     /** #EXP-2122 (`plainCases`): a plain root's pick. [shown] = what the picker
-     *  and the chips hold; [scope] = the next send's `scopeTeamIds` (null =
+     *  holds; [scope] = the next send's `scopeTeamIds` (null =
      *  its own team only), sent only when [changed]. */
     data class Plain(val shown: List<String>, val changed: Boolean, val scope: List<String>?)
 
@@ -306,7 +297,8 @@ object TeamsPick {
         )
     }
 
-    /** Whose pick it is (`removableCases`). */
+    /** Whose pick it is: the Assistant's (null = every team), a plain root's
+     *  (its own team locked, #EXP-2321) or Home's single-team pick. */
     sealed interface Owner {
         data object Assistant : Owner
 
@@ -317,40 +309,7 @@ object TeamsPick {
         data object Home : Owner
     }
 
-    /** The chips with an ×: never one that could only widen a plain chat's pick. */
-    fun removable(owner: Owner, chips: List<String>): List<String> = when (owner) {
-        Owner.Assistant -> chips
-        is Owner.Root -> chips - owner.own
-        Owner.Home -> if (chips.size == 1) emptyList() else chips
-    }
-
-    /** A tap in a plain root's picker or on a chip: the new set (null = every
+    /** A tap in a plain root's picker: the new set (null = every
      *  team, each id stored) minus its own team. */
     fun plainPicked(own: String, next: List<String>?, teamIds: List<String>): List<String> = (next ?: teamIds) - own
-
-    /** The teams a pick holds (null = every team), in the teams' order. */
-    fun pickedIds(picked: List<String>?, teamIds: List<String>): List<String> =
-        teamIds.filter { picked == null || it in picked }
-
-    /** A changed set back to the stored pick: every team = null; none = no
-     *  change (the caller keeps the last team checked). */
-    fun next(next: Collection<String>, teamIds: List<String>): List<String>? {
-        val kept = teamIds.filter { it in next }
-        if (kept.isEmpty() || kept.size == teamIds.size) return null
-        return kept
-    }
-
-    /** The chips: the picked teams while the pick is a SUBSET, else none. */
-    fun <T> chips(picked: List<String>?, teams: List<T>, id: (T) -> String): List<T> {
-        if (picked == null) return emptyList()
-        val chosen = teams.filter { id(it) in picked }
-        return if (chosen.isEmpty() || chosen.size == teams.size) emptyList() else chosen
-    }
-
-    /** A chip's remove: the last one goes = every team again. */
-    fun remove(picked: List<String>?, teamIds: List<String>, removed: String): List<String>? {
-        val chosen = pickedIds(picked, teamIds)
-        if (chosen.size <= 1) return null
-        return next(chosen - removed, teamIds)
-    }
 }

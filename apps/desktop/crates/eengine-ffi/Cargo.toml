@@ -32,6 +32,8 @@ hub = ["eengine/hub", "dep:emcp"]
 [dependencies]
 # The same lib (tag `eengine-v*`), so a path dependency.
 eengine = { path = "../eengine", default-features = false }
+# #VAPP-317: App Express's engine (eengine-core) as JSON, the same surface the web's wasm wraps.
+eengine-express = { path = "../eengine-express" }
 # genUI's record row and delta (the store's JSON), at the tag eengine names.
 eui-core = { git = "https://github.com/Niach/exponential", tag = "eui-v0.19.0", default-features = false }
 emcp = { git = "https://github.com/Niach/exponential", tag = "emcp-v0.2.0", optional = true }

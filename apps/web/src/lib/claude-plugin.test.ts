@@ -19,7 +19,7 @@ function repoRoot(): string {
 const ROOT = repoRoot()
 const PLUGIN = join(ROOT, `integrations`, `claude`)
 const GENERATED = join(ROOT, `packages`, `exponential-ui`, `skills`)
-const SYNCED_SKILLS = [`exponential-genui`, `exponential-apps`, `exponential-motion`]
+const SYNCED_SKILLS = [`exponential-genui`, `exponential-apps`, `exponential-motion`, `exponential-express`]
 
 /** Every entry under `dir`, relative, sorted (symlinks reported, not followed). */
 function walk(dir: string): string[] {
@@ -131,7 +131,7 @@ describe(`Claude plugin bundle`, () => {
       `exponential_show`,
     ])
     // = MCP_WIRE_TOOLS (lib/emcp/context-budget.ts; #FEED-295: + transfers).
-    expect(known.size).toBe(43)
+    expect(known.size).toBe(45)
     const skill = readFileSync(join(PLUGIN, `skills`, `exponential`, `SKILL.md`), `utf8`)
     const named = new Set(skill.match(/\bexponential_[a-z_]+/g) ?? [])
     expect(named.size).toBeGreaterThan(10)

@@ -15,10 +15,12 @@
 // one is signed, `--check` names it unsigned on stderr and does not fail; a
 // sample signed by any other key, or one that does not verify, fails.
 
-import { readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import fixture from "../fixtures/app-templates.json" with { type: "json" }
 import { base64UrlDecode, signPackageFile, verifyPackageFile } from "../../exponential-ui/src/host/signature"
+import { signEnvelope, verifyEnvelope } from "../../exponential-ui/src/host/envelope"
+import { convertPackage6 } from "../../exponential-ui/src/host/convert6to7"
 
 const root = join(import.meta.dir, `..`, `..`, `..`)
 const pathOf = (id: string) => join(root, fixture.dir, `${id}${fixture.fileSuffix}`)
@@ -56,9 +58,37 @@ export async function checkSignedSamples(): Promise<{ problems: string[]; unsign
   return { problems, unsigned }
 }
 
+// VAPP-315: every template and signed sample also ships as FORMAT 7, the
+// converter's output (packages/eengine/fixtures/express-convert.json) signed by
+// the same pinned key: `<dir>/v7/<id>/package.json` + its assets beside it
+// (`seed.json`). Hosts read them after the flag day (#VAPP-197); until then the
+// format 6 files above stay the ones served.
+const v7Dir = (id: string) => join(root, fixture.dir, `v7`, id)
+const pinnedKey = fixture.signer.key.replace(/^ed25519:/, ``)
+
+/** Every format 7 sample's problems: missing, unsigned, not the pinned key, or not verifying with its assets. */
+export async function checkFormat7Samples(): Promise<string[]> {
+  const problems: string[] = []
+  for (const id of [...fixture.templates.map((t) => t.id), ...SIGNED_SAMPLES]) {
+    let env: Record<string, unknown>
+    try {
+      env = JSON.parse(readFileSync(join(v7Dir(id), `package.json`), `utf8`))
+    } catch {
+      problems.push(`v7/${id}: missing`)
+      continue
+    }
+    const assets: Record<string, Uint8Array> = {}
+    for (const a of (env.assets ?? []) as { path: string }[]) assets[a.path] = new Uint8Array(readFileSync(join(v7Dir(id), a.path)))
+    const verified = await verifyEnvelope(env, { assets })
+    if (verified.status !== `valid`) problems.push(`v7/${id}: ${verified.status === `invalid` ? verified.code : verified.status}`)
+    else if (verified.key !== pinnedKey) problems.push(`v7/${id}: signed by ${verified.key}, not the pinned signer`)
+  }
+  return problems
+}
+
 if (import.meta.main) {
   if (process.argv.includes(`--check`)) {
-    const problems = await checkAppTemplates()
+    const problems = [...(await checkAppTemplates()), ...(await checkFormat7Samples())]
     const samples = await checkSignedSamples()
     for (const p of [...problems, ...samples.problems]) console.error(p)
     for (const id of samples.unsigned) console.error(`${id}: unsigned (sign it with EXP_APP_TEMPLATES_SEED)`)
@@ -72,5 +102,12 @@ if (import.meta.main) {
     if (signed.author.key !== fixture.signer.key) throw new Error(`the seed's key ${signed.author.key} is not the pinned ${fixture.signer.key}`)
     writeFileSync(pathOf(id), `${JSON.stringify(signed, null, 2)}\n`)
     console.log(`signed ${fixture.dir}/${id}${fixture.fileSuffix}`)
+    const converted = convertPackage6({ file })
+    mkdirSync(v7Dir(id), { recursive: true })
+    for (const [path, text] of Object.entries(converted.assets)) writeFileSync(join(v7Dir(id), path), text)
+    const env = await signEnvelope(converted.envelope, seed)
+    if (env.signature.key !== pinnedKey) throw new Error(`the seed's key is not the pinned one`)
+    writeFileSync(join(v7Dir(id), `package.json`), `${JSON.stringify(env, null, 2)}\n`)
+    console.log(`signed ${fixture.dir}/v7/${id}/package.json (${converted.issues.length} conversion issues)`)
   }
 }

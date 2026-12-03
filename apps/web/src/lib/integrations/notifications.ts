@@ -65,6 +65,8 @@ import { isSealedBody, isSealedCard, isSealedMessage } from "@/lib/sessions/seal
 import { askText as busAskText } from "@/lib/sessions/bus"
 import { NOTIFICATION_ACTIONS } from "@exp/domain-contract/notification-actions"
 import { kickLiveActivities } from "@/lib/integrations/live-activities"
+import { readCardNotificationsInTx } from "@/lib/notification-dismiss"
+import { planPages, type AskCardLike } from "@exp/domain-contract/plan-card"
 import { reporterFacingText } from "@/lib/reporter/report-text"
 import type { CodingSessionBlocked, MessageCard } from "@exp/db-schema/domain"
 import type { NotificationType } from "@/lib/domain"
@@ -824,6 +826,8 @@ async function deliverToTeam(args: {
    *  columns then fill from the issue trigger (trash-scoped like any issue
    *  row); callers check the issue belongs to `teamId`. */
   issueId?: string | null
+  /** #EXP-2292: the question/plan card the row is about (answering it reads the row). */
+  messageId?: string
 }): Promise<TeamDelivery> {
   const recipients = await deliverableRecipients(args.teamId, [
     ...new Set(args.recipientIds),
@@ -850,12 +854,13 @@ async function deliverToTeam(args: {
     : []
 
   const inserted = await db.execute(sql`
-    insert into notifications (user_id, issue_id, team_id, session_id, type, title, body, pushed_at, emailed_at)
+    insert into notifications (user_id, issue_id, team_id, session_id, message_id, type, title, body, pushed_at, emailed_at)
     select
       r.user_id,
       ${args.issueId ?? null}::uuid,
       ${args.teamId}::uuid,
       ${args.sessionId ?? null}::uuid,
+      ${args.messageId ?? null}::uuid,
       ${args.type}::notification_type,
       ${args.title},
       ${args.body},
@@ -1116,7 +1121,19 @@ export function notificationActionData(
   const keys = NOTIFICATION_ACTIONS.dataKeys
   const data: Record<string, string> = { [keys.messageId]: messageId, [keys.cardKind]: card.kind }
   if (sealed) return { ...data, [keys.sealed]: `1` }
-  if (card.kind === `plan`) return { ...data, [keys.planQuestions]: String(card.questions?.length ?? 0) }
+  if (card.kind === `plan`) {
+    // #EXP-2292: a paged plan's questions; exactly one single-pick question
+    // rides along so its options answer and approve from the push.
+    const questions = planPages(card as AskCardLike).flatMap((page) => (page.question ? [page.question] : []))
+    const one = questions.length === 1 && !questions[0]!.multi ? questions[0]! : null
+    return {
+      ...data,
+      [keys.planQuestions]: String(questions.length),
+      ...(one
+        ? { [keys.questionId]: one.id, [keys.options]: JSON.stringify(one.options.map((option) => option.label)) }
+        : {}),
+    }
+  }
   const options = (card.options ?? []).filter((option): option is string => typeof option === `string`)
   return { ...data, [keys.options]: JSON.stringify(options), [keys.custom]: card.custom === false ? `0` : `1` }
 }
@@ -1180,7 +1197,15 @@ export async function notifySessionAsk(args: {
         ...notificationActionData(args.messageId, args.card, sealed),
       },
       sessionId: session.id,
+      messageId: args.messageId,
     })
+    // #EXP-2292: answered before its push went out: pull it right back.
+    const [card] = await db
+      .select({ answeredAt: messages.answeredAt })
+      .from(messages)
+      .where(eq(messages.id, args.messageId))
+      .limit(1)
+    if (card?.answeredAt) await readCardNotificationsInTx(db, [args.messageId], new Date())
     // #EXP-1639: the Live Activity says "Needs you" now, not on the next tick.
     kickLiveActivities(recipientIds)
   } catch (err) {

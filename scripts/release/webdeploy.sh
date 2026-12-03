@@ -4,9 +4,11 @@
 # tag) unless staging verifiably runs <sha> and is healthy (#EXP-1838).
 #   STAGING_ONLY=1   stop after staging (a soak); prod's tag is not touched
 #   PRE_PROD_HOOK=…  a shell command that must pass before prod
-# exit 0 = both run <sha> · 1 = duplicates / staging unhealthy / deploy failed · 2 = shares check
+# exit 0 = both run <sha> · 1 = exposure (exposure.sh) / duplicates / staging unhealthy / deploy failed · 2 = shares check
 # could not run · 3 = REVISION MISMATCH (Coolify said done, the old image runs)
-. "$(dirname "$0")/env.sh"; . "$REL/tagkeep.sh"; . "$REL/verify.sh"; need EXP_SSH EXP_APP_PROD EXP_APP_STAGING
+. "$(dirname "$0")/env.sh"; . "$REL/tagkeep.sh"; . "$REL/verify.sh"
+"$REL/exposure.sh" || { echo "EXPOSURE CHECK FAILED (exposure.sh): nothing deployed"; exit 1; }
+need EXP_SSH EXP_APP_PROD EXP_APP_STAGING
 SHA=$1; U=$EXP_APP_PROD; S=$EXP_APP_STAGING
 [[ $SHA =~ ^[0-9a-f]{7,40}$ ]] || { echo "usage: webdeploy.sh <sha7>"; exit 1; }
 "$REL/shares.sh"; rc=$?

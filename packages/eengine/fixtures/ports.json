@@ -1,0 +1,3241 @@
+{
+  "$comment": "#VAPP-313 (epic #VAPP-310 App Express v1; plan v3 §2.9, app-express-stack §2.1 + §6 decisions 2 and 6): PORTS ARE THE ONLY PERMISSION MODEL. A package's authority is exactly its declared ports (`port name: kind(ops…, scope…)`) and `app` imports (`uses-app`), intersected with the grants the person gave; nothing is ambient (no network, files, clock, random or other app's records). THE HOST PORT SDK: a host registers ONE `Port` per kind in a `PortRegistry` (kind = `kindPattern`, not a `reservedKinds` entry, unique; ops = `opPattern`, unique). Each op has a CLASS (`opClasses`, docs/spec/apps.md A6.2): `read` = no outside change, its result is a logged input of the action; `reserve` = runs now as a prepare that joins the action's transaction (the port sees commit or abort, e.g. an archive put); `effect` = an outside change that NEVER runs inside the action: the outbox releases it after commit. Kinds may be namespaced (`test.mail`, `erechner.invoice`); `engineKinds` (`app`, `seq`, `ui`) are the engine's own and never registered; `ui` (`toast`, `navigate`, `setSurface`, all effects) never enters the outbox: the host applies it to this device's surface right after commit, `setSurface` for every origin, `toast` and `navigate` only for a gesture. An op also carries the checker's signature (docs/spec/apps.md A7: named `params` in positional order with optional `default`, `result` = a type or null, optional `maxItems`/`maxItemsArg`/`source`/`clearance`), a kind its `types` and its `scope` keys `{key: {type, required}}`; the registry hands the core its `portKinds` in exactly express-check.json's shape (`testPorts` = express-check.json `portKinds` `test.mail` and `test.codec`, plus a label and verbs). Anything domain-specific (invoice codecs, PDF, archive, mail, storage) is registered by its app (erechner) through the SDK; `builtins` are the generic first-party ports (files = one folder the person picks per install (a package may only say `scope: \"picked-folder\"`; `read` answers a File `{hash, name, mime, size}` whose `hash` is the lowercase hex BLAKE3 of the bytes, which is also the id of the content-addressed blob store (`BlobStore::put_content`), `write` takes one (a `blake3:` prefix allowed)), net = https to declared origins where `{name}` is one DNS label (an optional `auth` names the app's Vault secret sent as a bearer token; `get` answers `{status, body}`), webhook = an inbound path with no ops that only triggers, kv = small state in the Vault, its writes `reserve` ops staged per transaction, vault = the declared secrets the person stored). HOST PROFILES: `profiles` are the baseline kinds per host class; a host's own profile = its registry's kinds + `engineKinds`; a package whose `requires` a profile lacks is not installable there (`profileCases`, missing in requires order). THE PORTS of a package are the IR's `body.ports` map `{name: {kind, ops, scope, optional?, why?, target?, imports?}}`, read in name order; an `app` port has kind `app`, no ops, `target {id, major, hash}` and `imports {records, actions}`. The type-level load check (uses, declared ⊆ kind ops, scope keys, grants, disabled actions) is the core's (express-check.json `portCases`). HOST CHECK (`hostCheckCases`, ports in name order, `path` = a pointer into the body): a non-engine kind is registered on this host (`portKindUnknown`, detail = the kind), each op exists (`opUnknown`, detail = the op), the port accepts the scope's VALUES (`scopeInvalid` at `/scope`, detail = the port's message); an `app` port targets another app (`selfImport`), installed (`appNotInstalled`, detail = the id) with the pinned hash (`appHash`, detail = the installed hash), exporting every import (`importUnknown`, detail = the name) and closing no cycle over installed app ports (`importCycle`). GRANTS are `{binding: {ops, scope}}` (absent = not granted), attenuation only (`withinCases`: granted ops ⊆ declared ops; every granted scope key is declared and equal, a list a subset); a call runs under the EFFECTIVE scope = the declared scope overlaid with the grant's keys. CALL CHECK (`decideCases`, at every call and again when the outbox runs an effect): undeclared binding = unknown `undeclaredPort`; an op the binding does not declare (an `app` port: does not import) = denied `undeclaredOp`; no grant = denied `portNotGranted`; an `app` port with a grant = call; an op outside the grant = denied `opNotGranted`; `seq` = call; a kind this host lacks = unavailable; the port refuses the args under the effective scope = denied `outOfScope: <message>`; else call. CONSENT (`consentCases`): ONE sheet at install generated from the ports: a bottom Drawer titled `copy.sheetTitle`, one Switch per port in name order except `silentKinds` (`seq` and `ui` reach nothing outside the app: always granted, no line); label = the kind's label, then `: ` + the declared ops' verbs when it has ops, then ` (` + the port's scope description + `)` when it has one; an `app` port = `copy.appLine` with the target id and its imported actions; description = the why, + ` ` + `copy.optional` for an optional port; checked bound to /grants/<binding>, all true; the footer Button `copy.confirm` answers `ports.consent {grants}`, dismissing = `ports.consent {dismissed: true}`; only existing genUI components. The answer: true = the FULL grant (declared ops and scope), anything else = none, undeclared names ignored; a required port left without a grant refuses the install (`missing`, name order). UPDATE (`updateCases`): a grant survives a package update where the binding asks for no more than was granted (same kind, ops ⊆ the granted ops, scope within the old effective scope; an `app` port: the same target and imports ⊆ before) and is renewed as the new declaration's full grant (never above the old one, never above the new declaration); everything else is asked again, gone bindings drop. OUTBOX RUNNER (`backoffCases`, `effectCases`): a committed transaction's outbox entries `{key, port, op, args}` (the core's, A6.3: `key` is stable across replays) are released in step order; the key is the entry's id and is passed to the port (net sends it as `Idempotency-Key`); releasing a key already queued queues nothing. `run_due(now)` runs entries oldest first; one waits while an earlier entry of the same app and binding is not done or dead (order per port). `unavailable`/`transient` retry after `backoff.baseMs × factor^(failures−1)` capped at `capMs`, up to `maxAttempts` attempts; any other error, a refusal at run time (the grant is re-checked) or the last attempt = `dead`. The UI shows `copy.dead(One)` while any is dead, else `copy.waiting(One)` while any waits, with Retry (a fresh set of attempts, due now) and Dismiss (dropped, never sent). TRIGGERS (`cronCases`, `cronInvalid`, `durationCases`, `triggerCases`, `triggerInvalid`, `hmacCases`) come from the IR's `actions.<name>.on` (actions in name order, each one's triggers in order; one key of `schedule` · `event` (+ `debounce`) · `record {kind, change}` (+ `debounce`) · `webhook` (a webhook port's binding), else `badTrigger`): `schedule` = five-field cron (`*`, `a-b`, `a,b`, `*/n`, `a/n`, `a-b/n`; day-of-week 0–7 with 0 and 7 Sunday; both day fields restricted = either matches) read in the runner's wall-clock offset, the next fire strictly after; missed runs coalesce into ONE fire; `event`/`record` fire at once or, with `debounce` (`^[0-9]+(s|m|h)$`; `0s` = none), once the source was quiet that long (each hit restarts the wait, the last payload wins); events never cross apps; `webhook` fires when the host verified the request: HMAC-SHA256 over the raw body, signature as `sha256=<hex>`, bare hex or base64, compared in constant time. A fire's time is the tick's or the hit's time (the action's `now`, an input). JOBS (`jobCases`): a long job runs as batches, each one transaction under `jobs.fuelPerBatch` fuel that consumes the cursor and answers the next; the cursor persists after each committed batch (restart = resume from it); progress = processed against a known total (per mille); a retryable batch failure keeps the job running with the error shown, any other fails it; Cancel takes effect before the next batch. The interpreter that makes the calls is #VAPP-312; the IR that carries `ports`/`uses`/`on` is #VAPP-311. MIGRATION (`capabilityPorts`): a format 6 capability becomes the port kind `kinds[<capability>]` (`device.<name>`; `http` is the builtin `net`); its ops are the capability's tools in catalog order with `classes[<capability>.<tool>]`, the scope's verb, and signatures generated from the v1 tools' app-facing JSON Schemas (string Text, integer Int, number Dec, boolean Bool, array `List<T>`, object = a named type `<Tool>_<field>` in PascalCase with its `maxItems` as `max`; an optional param without a default becomes `T?` defaulting to null and is left out of the native call; an effect has no result, other ops return their output shape `<Tool>Result`); a host registers its existing native through `CapabilityPort`, which calls through the same bridge as format 6 (invalid params = `invalid`, isError = `failed`, unreachable or timeout = `transient`). `unmapped` lists the capabilities that do not migrate yet, with why. `snapshot` locks the generated kind of one capability.",
+  "$portKindsFrom": "express-check.json portKinds: the test ports' kind_json() equals these entries (the shape the core's checker reads)",
+  "kindPattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)?$",
+  "kindMaxLength": 32,
+  "opPattern": "^[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*)?$",
+  "reservedKinds": [
+    "app",
+    "bind",
+    "consent",
+    "engine",
+    "records",
+    "seq",
+    "ui"
+  ],
+  "engineKinds": [
+    "app",
+    "seq",
+    "ui"
+  ],
+  "silentKinds": [
+    "seq",
+    "ui"
+  ],
+  "opClasses": [
+    "read",
+    "reserve",
+    "effect"
+  ],
+  "errorCodes": [
+    "invalid",
+    "denied",
+    "unavailable",
+    "transient",
+    "failed",
+    "cancelled"
+  ],
+  "retryableCodes": [
+    "unavailable",
+    "transient"
+  ],
+  "profiles": {
+    "desktop": [
+      "app",
+      "files",
+      "kv",
+      "net",
+      "seq",
+      "ui",
+      "vault",
+      "webhook"
+    ],
+    "phone": [
+      "app",
+      "files",
+      "kv",
+      "net",
+      "seq",
+      "ui",
+      "vault"
+    ],
+    "web": [
+      "app",
+      "kv",
+      "net",
+      "seq",
+      "ui"
+    ],
+    "server": [
+      "app",
+      "kv",
+      "net",
+      "seq",
+      "ui",
+      "vault",
+      "webhook"
+    ]
+  },
+  "backoff": {
+    "baseMs": 2000,
+    "factor": 2,
+    "capMs": 3600000,
+    "maxAttempts": 8
+  },
+  "jobs": {
+    "fuelPerBatch": 1000000
+  },
+  "copy": {
+    "sheetTitle": "{app} wants to",
+    "confirm": "Allow",
+    "appLine": "{app}: run {actions}",
+    "pickedFolder": "a folder you pick",
+    "waitingOne": "1 action waiting to send",
+    "waiting": "{n} actions waiting to send",
+    "deadOne": "1 action failed",
+    "dead": "{n} actions failed",
+    "optional": "(optional)",
+    "signed": "signed requests only"
+  },
+  "builtins": [
+    {
+      "kind": "files",
+      "label": "Files",
+      "ops": [
+        {
+          "name": "list",
+          "class": "read",
+          "verb": "see files",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text",
+              "default": ""
+            }
+          ],
+          "result": "List<Entry>",
+          "maxItems": 1000
+        },
+        {
+          "name": "read",
+          "class": "read",
+          "verb": "read files",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            }
+          ],
+          "result": "File"
+        },
+        {
+          "name": "write",
+          "class": "effect",
+          "verb": "save files",
+          "params": [
+            {
+              "name": "path",
+              "type": "Text"
+            },
+            {
+              "name": "file",
+              "type": "File"
+            }
+          ],
+          "result": null
+        }
+      ],
+      "types": {
+        "Entry": {
+          "fields": {
+            "name": {
+              "type": "Text"
+            },
+            "size": {
+              "type": "Int"
+            },
+            "dir": {
+              "type": "Bool"
+            }
+          }
+        }
+      },
+      "scope": {
+        "scope": {
+          "type": "Text",
+          "required": false
+        }
+      }
+    },
+    {
+      "kind": "net",
+      "label": "Network",
+      "ops": [
+        {
+          "name": "https.get",
+          "class": "read",
+          "verb": "read from",
+          "params": [
+            {
+              "name": "url",
+              "type": "Text"
+            }
+          ],
+          "result": "Response"
+        },
+        {
+          "name": "https.post",
+          "class": "effect",
+          "verb": "send to",
+          "params": [
+            {
+              "name": "url",
+              "type": "Text"
+            },
+            {
+              "name": "body",
+              "type": "Text",
+              "default": ""
+            },
+            {
+              "name": "contentType",
+              "type": "Text",
+              "default": "application/json"
+            }
+          ],
+          "result": null
+        }
+      ],
+      "types": {
+        "Response": {
+          "fields": {
+            "status": {
+              "type": "Int"
+            },
+            "body": {
+              "type": "Text"
+            }
+          }
+        }
+      },
+      "scope": {
+        "origins": {
+          "type": "List<Text>",
+          "required": true
+        },
+        "auth": {
+          "type": "Text",
+          "required": false
+        }
+      }
+    },
+    {
+      "kind": "webhook",
+      "label": "Webhooks",
+      "ops": [],
+      "scope": {
+        "path": {
+          "type": "Text",
+          "required": true
+        },
+        "hmac": {
+          "type": "Text",
+          "required": false
+        }
+      }
+    },
+    {
+      "kind": "kv",
+      "label": "Storage",
+      "ops": [
+        {
+          "name": "get",
+          "class": "read",
+          "verb": "read its saved state",
+          "params": [
+            {
+              "name": "key",
+              "type": "Text"
+            }
+          ],
+          "result": "Text?"
+        },
+        {
+          "name": "set",
+          "class": "reserve",
+          "verb": "save state",
+          "params": [
+            {
+              "name": "key",
+              "type": "Text"
+            },
+            {
+              "name": "value",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        {
+          "name": "delete",
+          "class": "reserve",
+          "verb": "delete state",
+          "params": [
+            {
+              "name": "key",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        }
+      ],
+      "scope": {}
+    },
+    {
+      "kind": "vault",
+      "label": "Secrets",
+      "ops": [
+        {
+          "name": "read",
+          "class": "read",
+          "verb": "use your saved secrets",
+          "params": [
+            {
+              "name": "name",
+              "type": "Text"
+            }
+          ],
+          "result": "Text?"
+        }
+      ],
+      "scope": {
+        "keys": {
+          "type": "List<Text>",
+          "required": true
+        }
+      }
+    }
+  ],
+  "testPorts": [
+    {
+      "kind": "test.mail",
+      "label": "Mail",
+      "ops": [
+        {
+          "name": "fetch",
+          "verb": "read mail",
+          "class": "read",
+          "params": [
+            {
+              "name": "folder",
+              "type": "Text"
+            },
+            {
+              "name": "limit",
+              "type": "Int"
+            }
+          ],
+          "result": "List<Message>",
+          "maxItems": 500,
+          "maxItemsArg": "limit",
+          "source": [
+            "pii"
+          ]
+        },
+        {
+          "name": "move",
+          "verb": "file mail",
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            },
+            {
+              "name": "to",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        {
+          "name": "send",
+          "verb": "send mail",
+          "class": "effect",
+          "params": [
+            {
+              "name": "to",
+              "type": "Text"
+            },
+            {
+              "name": "subject",
+              "type": "Text"
+            },
+            {
+              "name": "attachments",
+              "type": "List<File>",
+              "default": [],
+              "max": 10
+            }
+          ],
+          "result": null,
+          "clearance": [
+            "pii",
+            "finance"
+          ]
+        }
+      ],
+      "scope": {
+        "account": {
+          "type": "Text",
+          "required": true
+        }
+      },
+      "types": {
+        "Message": {
+          "fields": {
+            "id": {
+              "type": "Text"
+            },
+            "from": {
+              "type": "Text"
+            },
+            "subject": {
+              "type": "Text"
+            },
+            "unseen": {
+              "type": "Bool"
+            },
+            "attachments": {
+              "type": "List<Attachment>",
+              "max": 20
+            }
+          }
+        },
+        "Attachment": {
+          "fields": {
+            "name": {
+              "type": "Text"
+            },
+            "mime": {
+              "type": "Text"
+            },
+            "file": {
+              "type": "File"
+            }
+          }
+        }
+      }
+    },
+    {
+      "kind": "test.codec",
+      "label": "Invoices",
+      "ops": [
+        {
+          "name": "validate",
+          "verb": "check invoices",
+          "class": "read",
+          "params": [
+            {
+              "name": "file",
+              "type": "File"
+            }
+          ],
+          "result": "Report"
+        }
+      ],
+      "scope": {},
+      "types": {
+        "Report": {
+          "fields": {
+            "errors": {
+              "type": "List<Finding>",
+              "max": 1000
+            }
+          }
+        },
+        "Finding": {
+          "fields": {
+            "code": {
+              "type": "Text"
+            },
+            "message": {
+              "type": "Text"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "registerCases": [
+    {
+      "spec": {
+        "kind": "invoice",
+        "label": "Invoices",
+        "ops": [
+          {
+            "name": "encode",
+            "class": "read",
+            "verb": "write invoices"
+          },
+          {
+            "name": "validate",
+            "class": "read",
+            "verb": "check invoices"
+          }
+        ]
+      },
+      "expect": null
+    },
+    {
+      "spec": {
+        "kind": "app",
+        "label": "App",
+        "ops": []
+      },
+      "expect": "reservedKind"
+    },
+    {
+      "spec": {
+        "kind": "seq",
+        "label": "Numbers",
+        "ops": []
+      },
+      "expect": "reservedKind"
+    },
+    {
+      "spec": {
+        "kind": "erechner.invoice",
+        "label": "E-invoices",
+        "ops": [
+          {
+            "name": "validate",
+            "class": "read",
+            "verb": "check invoices"
+          }
+        ]
+      },
+      "expect": null
+    },
+    {
+      "spec": {
+        "kind": "a.b.c",
+        "label": "Deep",
+        "ops": []
+      },
+      "expect": "badKind"
+    },
+    {
+      "spec": {
+        "kind": "Mail",
+        "label": "Mail",
+        "ops": []
+      },
+      "expect": "badKind"
+    },
+    {
+      "spec": {
+        "kind": "test.mail",
+        "label": "Mail again",
+        "ops": []
+      },
+      "expect": "duplicateKind"
+    },
+    {
+      "spec": {
+        "kind": "pdf",
+        "label": "PDF",
+        "ops": [
+          {
+            "name": "render.a3.embed",
+            "class": "read",
+            "verb": "x"
+          }
+        ]
+      },
+      "expect": "badOp"
+    },
+    {
+      "spec": {
+        "kind": "pdf",
+        "label": "PDF",
+        "ops": [
+          {
+            "name": "render",
+            "class": "read",
+            "verb": "x"
+          },
+          {
+            "name": "render",
+            "class": "read",
+            "verb": "y"
+          }
+        ]
+      },
+      "expect": "badOp"
+    },
+    {
+      "spec": {
+        "kind": "archive-2",
+        "label": "Archive",
+        "ops": [
+          {
+            "name": "put",
+            "class": "reserve",
+            "verb": "archive"
+          },
+          {
+            "name": "since",
+            "class": "read",
+            "verb": "read the archive"
+          }
+        ]
+      },
+      "expect": null
+    }
+  ],
+  "profileCases": [
+    {
+      "profile": "desktop",
+      "requires": [
+        "invoice",
+        "pdf",
+        "archive",
+        "seq"
+      ],
+      "missing": [
+        "invoice",
+        "pdf",
+        "archive"
+      ]
+    },
+    {
+      "profile": "phone",
+      "requires": [
+        "net",
+        "webhook"
+      ],
+      "missing": [
+        "webhook"
+      ]
+    },
+    {
+      "profile": "server",
+      "requires": [
+        "net",
+        "webhook",
+        "app"
+      ],
+      "missing": []
+    },
+    {
+      "profile": "web",
+      "requires": [
+        "files",
+        "kv"
+      ],
+      "missing": [
+        "files"
+      ]
+    }
+  ],
+  "installed": [
+    {
+      "id": "rechnungen",
+      "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111",
+      "records": [
+        "Invoice",
+        "Contact"
+      ],
+      "actions": [
+        "issue",
+        "sendInvoice"
+      ],
+      "imports": []
+    },
+    {
+      "id": "loop-a",
+      "hash": "blake3:2222222222222222222222222222222222222222222222222222222222222222",
+      "records": [],
+      "actions": [
+        "run"
+      ],
+      "imports": [
+        "loop-b"
+      ]
+    },
+    {
+      "id": "loop-b",
+      "hash": "blake3:2222222222222222222222222222222222222222222222222222222222222222",
+      "records": [],
+      "actions": [
+        "run"
+      ],
+      "imports": [
+        "shopify-rechnungen"
+      ]
+    }
+  ],
+  "hostCheckCases": [
+    {
+      "name": "declared host and engine ports load",
+      "app": "rechnungen-x",
+      "ports": {
+        "seq": {
+          "kind": "seq",
+          "ops": [
+            "next"
+          ],
+          "scope": {}
+        },
+        "outbox": {
+          "kind": "test.mail",
+          "ops": [
+            "send"
+          ],
+          "scope": {
+            "account": "Versand"
+          },
+          "why": "Sends invoices"
+        },
+        "out": {
+          "kind": "files",
+          "ops": [
+            "write"
+          ],
+          "scope": {
+            "scope": "picked-folder"
+          }
+        }
+      },
+      "issues": []
+    },
+    {
+      "name": "a kind this host lacks, an op the kind lacks",
+      "app": "x",
+      "ports": {
+        "codec": {
+          "kind": "erechner.invoice",
+          "ops": [
+            "encode"
+          ],
+          "scope": {}
+        },
+        "outbox": {
+          "kind": "test.mail",
+          "ops": [
+            "send",
+            "pop"
+          ],
+          "scope": {
+            "account": "x"
+          }
+        }
+      },
+      "issues": [
+        {
+          "code": "portKindUnknown",
+          "path": "/ports/codec/kind",
+          "detail": "erechner.invoice"
+        },
+        {
+          "code": "opUnknown",
+          "path": "/ports/outbox/ops/1",
+          "detail": "pop"
+        }
+      ]
+    },
+    {
+      "name": "scope values the port refuses",
+      "app": "x",
+      "ports": {
+        "hook": {
+          "kind": "webhook",
+          "ops": [],
+          "scope": {
+            "path": "Shopify/Orders"
+          }
+        },
+        "keys": {
+          "kind": "vault",
+          "ops": [
+            "read"
+          ],
+          "scope": {
+            "keys": []
+          }
+        },
+        "out": {
+          "kind": "files",
+          "ops": [
+            "write"
+          ],
+          "scope": {
+            "scope": "home"
+          }
+        },
+        "shop": {
+          "kind": "net",
+          "ops": [
+            "https.get"
+          ],
+          "scope": {
+            "origins": [
+              "http://shop.example.com"
+            ]
+          }
+        }
+      },
+      "issues": [
+        {
+          "code": "scopeInvalid",
+          "path": "/ports/hook/scope",
+          "detail": "webhook needs a path"
+        },
+        {
+          "code": "scopeInvalid",
+          "path": "/ports/keys/scope",
+          "detail": "vault needs the secret names it reads"
+        },
+        {
+          "code": "scopeInvalid",
+          "path": "/ports/out/scope",
+          "detail": "files needs scope picked-folder"
+        },
+        {
+          "code": "scopeInvalid",
+          "path": "/ports/shop/scope",
+          "detail": "net needs https origins"
+        }
+      ]
+    },
+    {
+      "name": "a pinned app port loads",
+      "app": "shopify-rechnungen",
+      "ports": {
+        "rechnungen": {
+          "kind": "app",
+          "ops": [],
+          "scope": {},
+          "target": {
+            "id": "rechnungen",
+            "major": 1,
+            "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          "imports": {
+            "records": [
+              "Invoice",
+              "Contact"
+            ],
+            "actions": [
+              "issue",
+              "sendInvoice"
+            ]
+          }
+        }
+      },
+      "issues": []
+    },
+    {
+      "name": "app ports that do not hold",
+      "app": "shopify-rechnungen",
+      "ports": {
+        "a1": {
+          "kind": "app",
+          "ops": [],
+          "scope": {},
+          "target": {
+            "id": "rechnungen",
+            "major": 1,
+            "hash": "blake3:2222222222222222222222222222222222222222222222222222222222222222"
+          },
+          "imports": {
+            "records": [],
+            "actions": [
+              "issue"
+            ]
+          }
+        },
+        "a2": {
+          "kind": "app",
+          "ops": [],
+          "scope": {},
+          "target": {
+            "id": "rechnungen",
+            "major": 1,
+            "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          "imports": {
+            "records": [
+              "Payment"
+            ],
+            "actions": [
+              "refund"
+            ]
+          }
+        },
+        "a3": {
+          "kind": "app",
+          "ops": [],
+          "scope": {},
+          "target": {
+            "id": "kasse",
+            "major": 1,
+            "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          "imports": {
+            "records": [],
+            "actions": [
+              "book"
+            ]
+          }
+        },
+        "a4": {
+          "kind": "app",
+          "ops": [],
+          "scope": {},
+          "target": {
+            "id": "shopify-rechnungen",
+            "major": 1,
+            "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          "imports": {
+            "records": [],
+            "actions": [
+              "onPaid"
+            ]
+          }
+        },
+        "a5": {
+          "kind": "app",
+          "ops": [],
+          "scope": {},
+          "target": {
+            "id": "loop-a",
+            "major": 1,
+            "hash": "blake3:2222222222222222222222222222222222222222222222222222222222222222"
+          },
+          "imports": {
+            "records": [],
+            "actions": [
+              "run"
+            ]
+          }
+        }
+      },
+      "issues": [
+        {
+          "code": "appHash",
+          "path": "/ports/a1/target/hash",
+          "detail": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        {
+          "code": "importUnknown",
+          "path": "/ports/a2/imports/records/0",
+          "detail": "Payment"
+        },
+        {
+          "code": "importUnknown",
+          "path": "/ports/a2/imports/actions/0",
+          "detail": "refund"
+        },
+        {
+          "code": "appNotInstalled",
+          "path": "/ports/a3/target/id",
+          "detail": "kasse"
+        },
+        {
+          "code": "selfImport",
+          "path": "/ports/a4/target/id"
+        },
+        {
+          "code": "importCycle",
+          "path": "/ports/a5/target/id",
+          "detail": "loop-a"
+        }
+      ]
+    }
+  ],
+  "decideBindings": {
+    "ports": {
+      "shop": {
+        "kind": "net",
+        "ops": [
+          "https.get"
+        ],
+        "scope": {
+          "origins": [
+            "https://{shop}.myshopify.com",
+            "https://api.example.com"
+          ]
+        },
+        "why": "Reads your orders"
+      },
+      "out": {
+        "kind": "files",
+        "ops": [
+          "write"
+        ],
+        "scope": {
+          "scope": "picked-folder"
+        },
+        "why": "Saves the DATEV export"
+      },
+      "mail": {
+        "kind": "test.mail",
+        "ops": [
+          "fetch",
+          "move"
+        ],
+        "scope": {
+          "account": "In"
+        },
+        "why": "Reads invoices"
+      },
+      "codec": {
+        "kind": "erechner.invoice",
+        "ops": [
+          "encode"
+        ],
+        "scope": {},
+        "why": "Writes e-invoices"
+      },
+      "keys": {
+        "kind": "vault",
+        "ops": [
+          "read"
+        ],
+        "scope": {
+          "keys": [
+            "shopify-token"
+          ]
+        },
+        "why": "Signs in to Shopify"
+      },
+      "seq": {
+        "kind": "seq",
+        "ops": [
+          "next"
+        ],
+        "scope": {}
+      },
+      "rechnungen": {
+        "kind": "app",
+        "ops": [],
+        "scope": {},
+        "target": {
+          "id": "rechnungen",
+          "major": 1,
+          "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        "imports": {
+          "records": [
+            "Invoice"
+          ],
+          "actions": [
+            "issue"
+          ]
+        }
+      }
+    }
+  },
+  "decideCases": [
+    {
+      "port": "shop",
+      "op": "https.get",
+      "args": {
+        "url": "https://acme.myshopify.com/admin/orders.json"
+      },
+      "grants": {
+        "shop": {
+          "ops": [
+            "https.get"
+          ],
+          "scope": {
+            "origins": [
+              "https://{shop}.myshopify.com",
+              "https://api.example.com"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "verdict": "call",
+        "reason": null
+      }
+    },
+    {
+      "port": "shop",
+      "op": "https.get",
+      "args": {
+        "url": "https://api.example.com/v1"
+      },
+      "grants": {
+        "shop": {
+          "ops": [
+            "https.get"
+          ],
+          "scope": {
+            "origins": [
+              "https://{shop}.myshopify.com"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "verdict": "denied",
+        "reason": "outOfScope: originNotDeclared"
+      }
+    },
+    {
+      "port": "shop",
+      "op": "https.get",
+      "args": {
+        "url": "https://evil.example.com/x"
+      },
+      "grants": {
+        "shop": {
+          "ops": [
+            "https.get"
+          ],
+          "scope": {
+            "origins": [
+              "https://{shop}.myshopify.com",
+              "https://api.example.com"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "verdict": "denied",
+        "reason": "outOfScope: originNotDeclared"
+      }
+    },
+    {
+      "port": "shop",
+      "op": "https.get",
+      "args": {
+        "url": "http://acme.myshopify.com/"
+      },
+      "grants": {
+        "shop": {
+          "ops": [
+            "https.get"
+          ],
+          "scope": {
+            "origins": [
+              "https://{shop}.myshopify.com",
+              "https://api.example.com"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "verdict": "denied",
+        "reason": "outOfScope: originNotDeclared"
+      }
+    },
+    {
+      "port": "shop",
+      "op": "https.get",
+      "args": {
+        "url": "https://a.b.myshopify.com/"
+      },
+      "grants": {
+        "shop": {
+          "ops": [
+            "https.get"
+          ],
+          "scope": {
+            "origins": [
+              "https://{shop}.myshopify.com",
+              "https://api.example.com"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "verdict": "denied",
+        "reason": "outOfScope: originNotDeclared"
+      }
+    },
+    {
+      "port": "shop",
+      "op": "https.post",
+      "args": {
+        "url": "https://acme.myshopify.com/"
+      },
+      "grants": {
+        "shop": {
+          "ops": [
+            "https.get"
+          ],
+          "scope": {
+            "origins": [
+              "https://{shop}.myshopify.com",
+              "https://api.example.com"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "verdict": "denied",
+        "reason": "undeclaredOp"
+      }
+    },
+    {
+      "port": "out",
+      "op": "write",
+      "args": {
+        "path": "../.ssh/id_ed25519"
+      },
+      "grants": {
+        "out": {
+          "ops": [
+            "write"
+          ],
+          "scope": {
+            "scope": "picked-folder"
+          }
+        }
+      },
+      "expect": {
+        "verdict": "denied",
+        "reason": "outOfScope: pathOutsideFolder"
+      }
+    },
+    {
+      "port": "out",
+      "op": "write",
+      "args": {
+        "path": "datev/EXTF_Buchungsstapel.csv"
+      },
+      "grants": {
+        "out": {
+          "ops": [
+            "write"
+          ],
+          "scope": {
+            "scope": "picked-folder"
+          }
+        }
+      },
+      "expect": {
+        "verdict": "call",
+        "reason": null
+      }
+    },
+    {
+      "port": "out",
+      "op": "write",
+      "args": {
+        "path": "datev/EXTF_Buchungsstapel.csv"
+      },
+      "grants": {},
+      "expect": {
+        "verdict": "denied",
+        "reason": "portNotGranted"
+      }
+    },
+    {
+      "port": "mail",
+      "op": "move",
+      "args": {
+        "id": "1",
+        "to": "Done"
+      },
+      "grants": {
+        "mail": {
+          "ops": [
+            "fetch"
+          ],
+          "scope": {
+            "account": "In"
+          }
+        }
+      },
+      "expect": {
+        "verdict": "denied",
+        "reason": "opNotGranted"
+      }
+    },
+    {
+      "port": "mail",
+      "op": "fetch",
+      "args": {
+        "folder": "INBOX",
+        "limit": 10
+      },
+      "grants": {
+        "mail": {
+          "ops": [
+            "fetch"
+          ],
+          "scope": {
+            "account": "In"
+          }
+        }
+      },
+      "expect": {
+        "verdict": "call",
+        "reason": null
+      }
+    },
+    {
+      "port": "codec",
+      "op": "encode",
+      "args": {},
+      "grants": {
+        "codec": {
+          "ops": [
+            "encode"
+          ],
+          "scope": {}
+        }
+      },
+      "expect": {
+        "verdict": "unavailable",
+        "reason": "unavailable"
+      }
+    },
+    {
+      "port": "keys",
+      "op": "read",
+      "args": {
+        "name": "imap-password"
+      },
+      "grants": {
+        "keys": {
+          "ops": [
+            "read"
+          ],
+          "scope": {
+            "keys": [
+              "shopify-token"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "verdict": "denied",
+        "reason": "outOfScope: secretNotDeclared"
+      }
+    },
+    {
+      "port": "keys",
+      "op": "read",
+      "args": {
+        "name": "shopify-token"
+      },
+      "grants": {
+        "keys": {
+          "ops": [
+            "read"
+          ],
+          "scope": {
+            "keys": [
+              "shopify-token"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "verdict": "call",
+        "reason": null
+      }
+    },
+    {
+      "port": "seq",
+      "op": "next",
+      "args": {
+        "name": "invoice"
+      },
+      "grants": {
+        "seq": {
+          "ops": [
+            "next"
+          ],
+          "scope": {}
+        }
+      },
+      "expect": {
+        "verdict": "call",
+        "reason": null
+      }
+    },
+    {
+      "port": "nas",
+      "op": "put",
+      "args": {},
+      "grants": {},
+      "expect": {
+        "verdict": "unknown",
+        "reason": "undeclaredPort"
+      }
+    },
+    {
+      "port": "rechnungen",
+      "op": "issue",
+      "args": {},
+      "grants": {
+        "rechnungen": {
+          "ops": [],
+          "scope": {}
+        }
+      },
+      "expect": {
+        "verdict": "call",
+        "reason": null
+      }
+    },
+    {
+      "port": "rechnungen",
+      "op": "issue",
+      "args": {},
+      "grants": {},
+      "expect": {
+        "verdict": "denied",
+        "reason": "portNotGranted"
+      }
+    },
+    {
+      "port": "rechnungen",
+      "op": "delete",
+      "args": {},
+      "grants": {
+        "rechnungen": {
+          "ops": [],
+          "scope": {}
+        }
+      },
+      "expect": {
+        "verdict": "denied",
+        "reason": "undeclaredOp"
+      }
+    }
+  ],
+  "withinCases": [
+    {
+      "declared": {
+        "kind": "net",
+        "ops": [
+          "https.get",
+          "https.post"
+        ],
+        "scope": {
+          "origins": [
+            "https://a.example.com",
+            "https://b.example.com"
+          ]
+        }
+      },
+      "grant": {
+        "ops": [
+          "https.get"
+        ],
+        "scope": {
+          "origins": [
+            "https://a.example.com"
+          ]
+        }
+      },
+      "within": true
+    },
+    {
+      "declared": {
+        "kind": "net",
+        "ops": [
+          "https.get"
+        ],
+        "scope": {
+          "origins": [
+            "https://a.example.com"
+          ]
+        }
+      },
+      "grant": {
+        "ops": [
+          "https.get"
+        ],
+        "scope": {
+          "origins": [
+            "https://a.example.com",
+            "https://c.example.com"
+          ]
+        }
+      },
+      "within": false
+    },
+    {
+      "declared": {
+        "kind": "seq",
+        "ops": [
+          "next"
+        ],
+        "scope": {}
+      },
+      "grant": {
+        "ops": [
+          "next",
+          "reset"
+        ],
+        "scope": {}
+      },
+      "within": false
+    },
+    {
+      "declared": {
+        "kind": "test.mail",
+        "ops": [
+          "fetch"
+        ],
+        "scope": {
+          "account": "In"
+        }
+      },
+      "grant": {
+        "ops": [
+          "fetch"
+        ],
+        "scope": {
+          "account": "Out"
+        }
+      },
+      "within": false
+    },
+    {
+      "declared": {
+        "kind": "test.mail",
+        "ops": [
+          "fetch"
+        ],
+        "scope": {
+          "account": "In"
+        }
+      },
+      "grant": {
+        "ops": [],
+        "scope": {}
+      },
+      "within": true
+    },
+    {
+      "declared": {
+        "kind": "test.mail",
+        "ops": [
+          "fetch"
+        ],
+        "scope": {}
+      },
+      "grant": {
+        "ops": [
+          "fetch"
+        ],
+        "scope": {
+          "account": "In"
+        }
+      },
+      "within": false
+    }
+  ],
+  "filesPathCases": [
+    {
+      "path": "EXTF_Buchungsstapel.csv",
+      "ok": true
+    },
+    {
+      "path": "2026/12/export.csv",
+      "ok": true
+    },
+    {
+      "path": ".hidden",
+      "ok": true
+    },
+    {
+      "path": "",
+      "ok": false
+    },
+    {
+      "path": "/etc/passwd",
+      "ok": false
+    },
+    {
+      "path": "../up.csv",
+      "ok": false
+    },
+    {
+      "path": "a/../../b",
+      "ok": false
+    },
+    {
+      "path": "a//b",
+      "ok": false
+    },
+    {
+      "path": "./a",
+      "ok": false
+    },
+    {
+      "path": "a\\b",
+      "ok": false
+    }
+  ],
+  "netOriginCases": [
+    {
+      "pattern": "https://api.example.com",
+      "origin": "https://api.example.com",
+      "ok": true
+    },
+    {
+      "pattern": "https://api.example.com",
+      "origin": "https://API.example.com",
+      "ok": true
+    },
+    {
+      "pattern": "https://api.example.com",
+      "origin": "https://api.example.com:8443",
+      "ok": false
+    },
+    {
+      "pattern": "https://api.example.com:8443",
+      "origin": "https://api.example.com:8443",
+      "ok": true
+    },
+    {
+      "pattern": "https://{shop}.myshopify.com",
+      "origin": "https://acme-store.myshopify.com",
+      "ok": true
+    },
+    {
+      "pattern": "https://{shop}.myshopify.com",
+      "origin": "https://myshopify.com",
+      "ok": false
+    },
+    {
+      "pattern": "https://{shop}.myshopify.com",
+      "origin": "http://acme.myshopify.com",
+      "ok": false
+    }
+  ],
+  "originPatternCases": [
+    {
+      "pattern": "https://api.example.com",
+      "ok": true
+    },
+    {
+      "pattern": "https://{shop}.myshopify.com",
+      "ok": true
+    },
+    {
+      "pattern": "https://api.example.com:8443",
+      "ok": true
+    },
+    {
+      "pattern": "http://api.example.com",
+      "ok": false
+    },
+    {
+      "pattern": "https://{tld}.com",
+      "ok": false
+    },
+    {
+      "pattern": "https://example.{tld}",
+      "ok": false
+    },
+    {
+      "pattern": "https://localhost",
+      "ok": false
+    },
+    {
+      "pattern": "https://api.example.com/path",
+      "ok": false
+    }
+  ],
+  "consentCases": [
+    {
+      "app": "Shopify-Bestellungen",
+      "ports": {
+        "out": {
+          "kind": "files",
+          "ops": [
+            "write"
+          ],
+          "scope": {
+            "scope": "picked-folder"
+          },
+          "why": "Saves the DATEV export"
+        },
+        "shop": {
+          "kind": "net",
+          "ops": [
+            "https.get"
+          ],
+          "scope": {
+            "origins": [
+              "https://{shop}.myshopify.com"
+            ]
+          },
+          "why": "Reads your orders"
+        },
+        "hook": {
+          "kind": "webhook",
+          "ops": [],
+          "scope": {
+            "path": "shopify/orders-paid",
+            "hmac": "shopify-hmac"
+          },
+          "why": "Hears paid orders"
+        },
+        "mail": {
+          "kind": "test.mail",
+          "ops": [
+            "send"
+          ],
+          "scope": {
+            "account": "Versand"
+          },
+          "optional": true,
+          "why": "Sends invoices"
+        },
+        "seq": {
+          "kind": "seq",
+          "ops": [
+            "next"
+          ],
+          "scope": {}
+        },
+        "rechnungen": {
+          "kind": "app",
+          "ops": [],
+          "scope": {},
+          "target": {
+            "id": "rechnungen",
+            "major": 1,
+            "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          "imports": {
+            "records": [
+              "Invoice",
+              "Contact"
+            ],
+            "actions": [
+              "issue",
+              "sendInvoice"
+            ]
+          },
+          "why": "Issues invoices"
+        }
+      },
+      "components": [
+        {
+          "id": "root",
+          "component": "Drawer",
+          "title": "Shopify-Bestellungen wants to",
+          "open": true,
+          "side": "bottom",
+          "children": [
+            "port_0",
+            "port_1",
+            "port_2",
+            "port_3",
+            "port_4"
+          ],
+          "slots": {
+            "footer": "confirm"
+          },
+          "on": {
+            "change": {
+              "event": {
+                "name": "ports.consent",
+                "context": {
+                  "dismissed": true
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "port_0",
+          "component": "Switch",
+          "name": "hook",
+          "label": "Webhooks (/shopify/orders-paid, signed requests only)",
+          "description": "Hears paid orders",
+          "checked": {
+            "@path": "/grants/hook"
+          }
+        },
+        {
+          "id": "port_1",
+          "component": "Switch",
+          "name": "mail",
+          "label": "Mail: send mail",
+          "description": "Sends invoices (optional)",
+          "checked": {
+            "@path": "/grants/mail"
+          }
+        },
+        {
+          "id": "port_2",
+          "component": "Switch",
+          "name": "out",
+          "label": "Files: save files (a folder you pick)",
+          "description": "Saves the DATEV export",
+          "checked": {
+            "@path": "/grants/out"
+          }
+        },
+        {
+          "id": "port_3",
+          "component": "Switch",
+          "name": "rechnungen",
+          "label": "rechnungen: run issue, sendInvoice",
+          "description": "Issues invoices",
+          "checked": {
+            "@path": "/grants/rechnungen"
+          }
+        },
+        {
+          "id": "port_4",
+          "component": "Switch",
+          "name": "shop",
+          "label": "Network: read from (https://{shop}.myshopify.com)",
+          "description": "Reads your orders",
+          "checked": {
+            "@path": "/grants/shop"
+          }
+        },
+        {
+          "id": "confirm",
+          "component": "Button",
+          "label": "Allow",
+          "on": {
+            "press": {
+              "event": {
+                "name": "ports.consent",
+                "context": {
+                  "grants": {
+                    "@path": "/grants"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "data": {
+        "grants": {
+          "hook": true,
+          "mail": true,
+          "out": true,
+          "rechnungen": true,
+          "shop": true
+        }
+      },
+      "answer": {
+        "out": true,
+        "shop": false,
+        "hook": true,
+        "rechnungen": true,
+        "evil": true
+      },
+      "grants": {
+        "out": {
+          "ops": [
+            "write"
+          ],
+          "scope": {
+            "scope": "picked-folder"
+          }
+        },
+        "hook": {
+          "ops": [],
+          "scope": {
+            "path": "shopify/orders-paid",
+            "hmac": "shopify-hmac"
+          }
+        },
+        "rechnungen": {
+          "ops": [],
+          "scope": {}
+        },
+        "seq": {
+          "ops": [
+            "next"
+          ],
+          "scope": {}
+        }
+      },
+      "missing": [
+        "shop"
+      ]
+    }
+  ],
+  "updateCases": [
+    {
+      "name": "no more than granted keeps (renewed to the new declaration); wider, rescoped, retargeted or gone asks again",
+      "old": {
+        "a": {
+          "kind": "test.mail",
+          "ops": [
+            "send",
+            "fetch"
+          ],
+          "scope": {
+            "account": "x"
+          }
+        },
+        "b": {
+          "kind": "test.mail",
+          "ops": [
+            "send"
+          ],
+          "scope": {
+            "account": "x"
+          }
+        },
+        "c": {
+          "kind": "net",
+          "ops": [
+            "https.get"
+          ],
+          "scope": {
+            "origins": [
+              "https://a.example.com",
+              "https://b.example.com"
+            ]
+          }
+        },
+        "d": {
+          "kind": "net",
+          "ops": [
+            "https.get"
+          ],
+          "scope": {
+            "origins": [
+              "https://a.example.com"
+            ]
+          }
+        },
+        "gone": {
+          "kind": "kv",
+          "ops": [
+            "get"
+          ],
+          "scope": {}
+        },
+        "r": {
+          "kind": "app",
+          "ops": [],
+          "scope": {},
+          "target": {
+            "id": "rechnungen",
+            "major": 1,
+            "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          "imports": {
+            "records": [],
+            "actions": [
+              "issue",
+              "sendInvoice"
+            ]
+          }
+        },
+        "r2": {
+          "kind": "app",
+          "ops": [],
+          "scope": {},
+          "target": {
+            "id": "rechnungen",
+            "major": 1,
+            "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          "imports": {
+            "records": [],
+            "actions": [
+              "issue"
+            ]
+          }
+        }
+      },
+      "new": {
+        "a": {
+          "kind": "test.mail",
+          "ops": [
+            "send"
+          ],
+          "scope": {
+            "account": "x"
+          }
+        },
+        "b": {
+          "kind": "test.mail",
+          "ops": [
+            "send",
+            "move"
+          ],
+          "scope": {
+            "account": "x"
+          }
+        },
+        "c": {
+          "kind": "net",
+          "ops": [
+            "https.get"
+          ],
+          "scope": {
+            "origins": [
+              "https://a.example.com"
+            ]
+          }
+        },
+        "d": {
+          "kind": "net",
+          "ops": [
+            "https.get"
+          ],
+          "scope": {
+            "origins": [
+              "https://a.example.com",
+              "https://b.example.com"
+            ]
+          }
+        },
+        "r": {
+          "kind": "app",
+          "ops": [],
+          "scope": {},
+          "target": {
+            "id": "rechnungen",
+            "major": 1,
+            "hash": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          "imports": {
+            "records": [],
+            "actions": [
+              "issue"
+            ]
+          }
+        },
+        "r2": {
+          "kind": "app",
+          "ops": [],
+          "scope": {},
+          "target": {
+            "id": "rechnungen",
+            "major": 1,
+            "hash": "blake3:2222222222222222222222222222222222222222222222222222222222222222"
+          },
+          "imports": {
+            "records": [],
+            "actions": [
+              "issue"
+            ]
+          }
+        }
+      },
+      "grants": {
+        "a": {
+          "ops": [
+            "send",
+            "fetch"
+          ],
+          "scope": {
+            "account": "x"
+          }
+        },
+        "b": {
+          "ops": [
+            "send"
+          ],
+          "scope": {
+            "account": "x"
+          }
+        },
+        "c": {
+          "ops": [
+            "https.get"
+          ],
+          "scope": {
+            "origins": [
+              "https://a.example.com"
+            ]
+          }
+        },
+        "d": {
+          "ops": [
+            "https.get"
+          ],
+          "scope": {
+            "origins": [
+              "https://a.example.com"
+            ]
+          }
+        },
+        "gone": {
+          "ops": [
+            "get"
+          ],
+          "scope": {}
+        },
+        "r": {
+          "ops": [],
+          "scope": {}
+        },
+        "r2": {
+          "ops": [],
+          "scope": {}
+        }
+      },
+      "expect": {
+        "a": {
+          "ops": [
+            "send"
+          ],
+          "scope": {
+            "account": "x"
+          }
+        },
+        "c": {
+          "ops": [
+            "https.get"
+          ],
+          "scope": {
+            "origins": [
+              "https://a.example.com"
+            ]
+          }
+        },
+        "r": {
+          "ops": [],
+          "scope": {}
+        }
+      }
+    }
+  ],
+  "backoffCases": [
+    {
+      "failures": 1,
+      "ms": 2000
+    },
+    {
+      "failures": 2,
+      "ms": 4000
+    },
+    {
+      "failures": 3,
+      "ms": 8000
+    },
+    {
+      "failures": 8,
+      "ms": 256000
+    },
+    {
+      "failures": 11,
+      "ms": 2048000
+    },
+    {
+      "failures": 12,
+      "ms": 3600000
+    },
+    {
+      "failures": 40,
+      "ms": 3600000
+    }
+  ],
+  "effectCases": [
+    {
+      "name": "order per port, retry with backoff, dead, Retry, idempotent release",
+      "app": "a",
+      "answers": {
+        "outbox": [
+          "transient",
+          "ok",
+          "failed",
+          "ok"
+        ],
+        "inbox": [
+          "ok"
+        ]
+      },
+      "steps": [
+        {
+          "do": "release",
+          "commit": "c1",
+          "at": 0,
+          "effects": [
+            {
+              "key": "k1",
+              "port": "outbox",
+              "op": "smtp.send",
+              "args": {
+                "to": "x@example.com"
+              }
+            },
+            {
+              "key": "k2",
+              "port": "inbox",
+              "op": "imap.move",
+              "args": {
+                "m": 1
+              }
+            }
+          ]
+        },
+        {
+          "do": "release",
+          "commit": "c2",
+          "at": 0,
+          "effects": [
+            {
+              "key": "k3",
+              "port": "outbox",
+              "op": "smtp.send",
+              "args": {
+                "to": "y@example.com"
+              }
+            }
+          ]
+        },
+        {
+          "do": "run",
+          "at": 0,
+          "ran": [
+            0,
+            1
+          ],
+          "status": [
+            "retrying",
+            "done",
+            "pending"
+          ],
+          "attempts": [
+            1,
+            1,
+            0
+          ],
+          "label": "2 actions waiting to send",
+          "nextWake": 2000
+        },
+        {
+          "do": "run",
+          "at": 1000,
+          "ran": [],
+          "status": [
+            "retrying",
+            "done",
+            "pending"
+          ],
+          "attempts": [
+            1,
+            1,
+            0
+          ],
+          "label": "2 actions waiting to send",
+          "nextWake": 2000
+        },
+        {
+          "do": "run",
+          "at": 2000,
+          "ran": [
+            0,
+            2
+          ],
+          "status": [
+            "done",
+            "done",
+            "dead"
+          ],
+          "attempts": [
+            2,
+            1,
+            1
+          ],
+          "label": "1 action failed",
+          "nextWake": null
+        },
+        {
+          "do": "release",
+          "commit": "c1",
+          "at": 3000,
+          "effects": [
+            {
+              "key": "k1",
+              "port": "outbox",
+              "op": "smtp.send",
+              "args": {
+                "to": "x@example.com"
+              }
+            },
+            {
+              "key": "k2",
+              "port": "inbox",
+              "op": "imap.move",
+              "args": {
+                "m": 1
+              }
+            }
+          ]
+        },
+        {
+          "do": "retry",
+          "entry": 2,
+          "at": 5000
+        },
+        {
+          "do": "run",
+          "at": 5000,
+          "ran": [
+            2
+          ],
+          "status": [
+            "done",
+            "done",
+            "done"
+          ],
+          "attempts": [
+            2,
+            1,
+            1
+          ],
+          "label": null,
+          "nextWake": null
+        }
+      ]
+    },
+    {
+      "name": "the last attempt makes it dead; Dismiss drops it",
+      "app": "a",
+      "answers": {
+        "outbox": [
+          "unavailable",
+          "unavailable",
+          "unavailable",
+          "unavailable",
+          "unavailable",
+          "unavailable",
+          "unavailable",
+          "unavailable"
+        ]
+      },
+      "steps": [
+        {
+          "do": "release",
+          "commit": "c9",
+          "at": 0,
+          "effects": [
+            {
+              "key": "k9",
+              "port": "outbox",
+              "op": "smtp.send",
+              "args": {}
+            }
+          ]
+        },
+        {
+          "do": "run",
+          "at": 0,
+          "ran": [
+            0
+          ],
+          "status": [
+            "retrying"
+          ],
+          "attempts": [
+            1
+          ],
+          "label": "1 action waiting to send",
+          "nextWake": 2000
+        },
+        {
+          "do": "run",
+          "at": 2000,
+          "ran": [
+            0
+          ],
+          "status": [
+            "retrying"
+          ],
+          "attempts": [
+            2
+          ],
+          "label": "1 action waiting to send",
+          "nextWake": 6000
+        },
+        {
+          "do": "run",
+          "at": 6000,
+          "ran": [
+            0
+          ],
+          "status": [
+            "retrying"
+          ],
+          "attempts": [
+            3
+          ],
+          "label": "1 action waiting to send",
+          "nextWake": 14000
+        },
+        {
+          "do": "run",
+          "at": 14000,
+          "ran": [
+            0
+          ],
+          "status": [
+            "retrying"
+          ],
+          "attempts": [
+            4
+          ],
+          "label": "1 action waiting to send",
+          "nextWake": 30000
+        },
+        {
+          "do": "run",
+          "at": 30000,
+          "ran": [
+            0
+          ],
+          "status": [
+            "retrying"
+          ],
+          "attempts": [
+            5
+          ],
+          "label": "1 action waiting to send",
+          "nextWake": 62000
+        },
+        {
+          "do": "run",
+          "at": 62000,
+          "ran": [
+            0
+          ],
+          "status": [
+            "retrying"
+          ],
+          "attempts": [
+            6
+          ],
+          "label": "1 action waiting to send",
+          "nextWake": 126000
+        },
+        {
+          "do": "run",
+          "at": 126000,
+          "ran": [
+            0
+          ],
+          "status": [
+            "retrying"
+          ],
+          "attempts": [
+            7
+          ],
+          "label": "1 action waiting to send",
+          "nextWake": 254000
+        },
+        {
+          "do": "run",
+          "at": 254000,
+          "ran": [
+            0
+          ],
+          "status": [
+            "dead"
+          ],
+          "attempts": [
+            8
+          ],
+          "label": "1 action failed",
+          "nextWake": null
+        },
+        {
+          "do": "dismiss",
+          "entry": 0
+        },
+        {
+          "do": "run",
+          "at": 300000,
+          "ran": [],
+          "status": [],
+          "attempts": [],
+          "label": null,
+          "nextWake": null
+        }
+      ]
+    }
+  ],
+  "cronCases": [
+    {
+      "cron": "*/10 * * * *",
+      "after": "2026-12-02T10:03:00",
+      "next": "2026-12-02T10:10:00"
+    },
+    {
+      "cron": "*/10 * * * *",
+      "after": "2026-12-02T10:10:00",
+      "next": "2026-12-02T10:20:00"
+    },
+    {
+      "cron": "*/10 * * * *",
+      "after": "2026-12-02T23:55:12",
+      "next": "2026-12-03T00:00:00"
+    },
+    {
+      "cron": "0 18 * * *",
+      "after": "2026-12-02T18:00:30",
+      "next": "2026-12-03T18:00:00"
+    },
+    {
+      "cron": "30 9 * * 1-5",
+      "after": "2026-12-05T10:00:00",
+      "next": "2026-12-07T09:30:00"
+    },
+    {
+      "cron": "0 0 1 * *",
+      "after": "2026-12-15T00:00:00",
+      "next": "2027-01-01T00:00:00"
+    },
+    {
+      "cron": "0 12 13 * 5",
+      "after": "2026-12-02T13:00:00",
+      "next": "2026-12-04T12:00:00"
+    },
+    {
+      "cron": "0 0 29 2 *",
+      "after": "2026-03-01T00:00:00",
+      "next": "2028-02-29T00:00:00"
+    },
+    {
+      "cron": "15 */6 * * 0",
+      "after": "2026-12-02T00:00:00",
+      "next": "2026-12-06T00:15:00"
+    },
+    {
+      "cron": "0 0 * * 7",
+      "after": "2026-12-02T00:00:00",
+      "next": "2026-12-06T00:00:00"
+    },
+    {
+      "cron": "5,35 8-10/2 * 1,6 *",
+      "after": "2026-12-02T00:00:00",
+      "next": "2027-01-01T08:05:00"
+    },
+    {
+      "cron": "45/5 * * * *",
+      "after": "2026-12-02T10:56:00",
+      "next": "2026-12-02T11:45:00"
+    }
+  ],
+  "cronInvalid": [
+    "* * * *",
+    "* * * * * *",
+    "60 * * * *",
+    "* 24 * * *",
+    "*/0 * * * *",
+    "5-1 * * * *",
+    "a * * * *",
+    "0 0 0 * *",
+    "0 0 * 13 *",
+    "0 0 * * 8",
+    ""
+  ],
+  "durationCases": [
+    {
+      "text": "30s",
+      "ms": 30000
+    },
+    {
+      "text": "10m",
+      "ms": 600000
+    },
+    {
+      "text": "2h",
+      "ms": 7200000
+    },
+    {
+      "text": "0m",
+      "ms": 0
+    },
+    {
+      "text": "1d",
+      "ms": null
+    },
+    {
+      "text": "-5m",
+      "ms": null
+    },
+    {
+      "text": "10",
+      "ms": null
+    },
+    {
+      "text": "m",
+      "ms": null
+    },
+    {
+      "text": "+5m",
+      "ms": null
+    },
+    {
+      "text": "",
+      "ms": null
+    }
+  ],
+  "triggerCases": [
+    {
+      "name": "schedules coalesce, debounce restarts, events stay in their app",
+      "offsetMinutes": 0,
+      "app": "a",
+      "installAt": "2026-12-02T10:03:00Z",
+      "steps": [
+        {
+          "do": "wake",
+          "expect": "2026-12-02T10:10:00Z"
+        },
+        {
+          "do": "tick",
+          "at": "2026-12-02T10:05:00Z",
+          "fires": []
+        },
+        {
+          "do": "event",
+          "app": "a",
+          "name": "archive.put",
+          "payload": {
+            "n": 1
+          },
+          "at": "2026-12-02T10:06:00Z",
+          "fires": []
+        },
+        {
+          "do": "event",
+          "app": "a",
+          "name": "archive.put",
+          "payload": {
+            "n": 2
+          },
+          "at": "2026-12-02T10:12:00Z",
+          "fires": []
+        },
+        {
+          "do": "event",
+          "app": "b",
+          "name": "archive.put",
+          "payload": {
+            "n": 3
+          },
+          "at": "2026-12-02T10:13:00Z",
+          "fires": []
+        },
+        {
+          "do": "tick",
+          "at": "2026-12-02T10:31:00Z",
+          "fires": [
+            {
+              "action": "backup",
+              "kind": "event",
+              "at": "2026-12-02T10:31:00Z",
+              "payload": {
+                "n": 2
+              }
+            },
+            {
+              "action": "pollInbox",
+              "kind": "schedule",
+              "at": "2026-12-02T10:31:00Z",
+              "payload": null
+            }
+          ]
+        },
+        {
+          "do": "wake",
+          "expect": "2026-12-02T10:40:00Z"
+        },
+        {
+          "do": "record",
+          "app": "a",
+          "record": "Invoice",
+          "op": "insert",
+          "payload": {
+            "id": "i1"
+          },
+          "at": "2026-12-02T10:32:00Z",
+          "fires": []
+        },
+        {
+          "do": "record",
+          "app": "a",
+          "record": "Invoice",
+          "op": "update",
+          "payload": {
+            "id": "i1"
+          },
+          "at": "2026-12-02T10:33:00Z",
+          "fires": [
+            {
+              "action": "reindex",
+              "kind": "record",
+              "at": "2026-12-02T10:33:00Z",
+              "payload": {
+                "id": "i1"
+              }
+            }
+          ]
+        },
+        {
+          "do": "webhook",
+          "app": "a",
+          "port": "hook",
+          "payload": {
+            "order": 7
+          },
+          "at": "2026-12-02T10:34:00Z",
+          "fires": [
+            {
+              "action": "onPaid",
+              "kind": "webhook",
+              "at": "2026-12-02T10:34:00Z",
+              "payload": {
+                "order": 7
+              }
+            }
+          ]
+        },
+        {
+          "do": "tick",
+          "at": "2026-12-02T18:00:00Z",
+          "fires": [
+            {
+              "action": "backup",
+              "kind": "schedule",
+              "at": "2026-12-02T18:00:00Z",
+              "payload": null
+            },
+            {
+              "action": "pollInbox",
+              "kind": "schedule",
+              "at": "2026-12-02T18:00:00Z",
+              "payload": null
+            }
+          ]
+        },
+        {
+          "do": "wake",
+          "expect": "2026-12-02T18:10:00Z"
+        }
+      ],
+      "body": {
+        "actions": {
+          "backup": {
+            "params": [],
+            "uses": [],
+            "steps": [],
+            "on": [
+              {
+                "event": "archive.put",
+                "debounce": "10m"
+              },
+              {
+                "schedule": "0 18 * * *"
+              }
+            ]
+          },
+          "onPaid": {
+            "params": [],
+            "uses": [],
+            "steps": [],
+            "on": [
+              {
+                "webhook": "hook"
+              }
+            ]
+          },
+          "pollInbox": {
+            "params": [],
+            "uses": [],
+            "steps": [],
+            "on": [
+              {
+                "schedule": "*/10 * * * *"
+              }
+            ]
+          },
+          "reindex": {
+            "params": [],
+            "uses": [],
+            "steps": [],
+            "on": [
+              {
+                "record": {
+                  "kind": "Invoice",
+                  "change": "update"
+                }
+              }
+            ]
+          },
+          "show": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          }
+        }
+      }
+    },
+    {
+      "name": "cron reads the wall clock",
+      "offsetMinutes": 60,
+      "app": "a",
+      "installAt": "2026-12-02T10:03:00Z",
+      "steps": [
+        {
+          "do": "wake",
+          "expect": "2026-12-02T17:00:00Z"
+        }
+      ],
+      "body": {
+        "actions": {
+          "backup": {
+            "params": [],
+            "uses": [],
+            "steps": [],
+            "on": [
+              {
+                "schedule": "0 18 * * *"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "triggerInvalid": [
+    {
+      "body": {
+        "actions": {
+          "x": {
+            "on": [
+              {
+                "schedule": "every day"
+              }
+            ]
+          }
+        }
+      },
+      "error": "badCron"
+    },
+    {
+      "body": {
+        "actions": {
+          "x": {
+            "on": [
+              {
+                "event": "e",
+                "debounce": "soon"
+              }
+            ]
+          }
+        }
+      },
+      "error": "badDebounce"
+    },
+    {
+      "body": {
+        "actions": {
+          "x": {
+            "on": [
+              {
+                "schedule": "* * * * *",
+                "event": "e"
+              }
+            ]
+          }
+        }
+      },
+      "error": "badTrigger"
+    },
+    {
+      "body": {
+        "actions": {
+          "x": {
+            "on": [
+              {
+                "record": {
+                  "kind": "Invoice",
+                  "change": "upsert"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "error": "badTrigger"
+    },
+    {
+      "body": {
+        "actions": {
+          "x": {
+            "on": [
+              {
+                "webhook": "hook",
+                "debounce": "1m"
+              }
+            ]
+          }
+        }
+      },
+      "error": "badTrigger"
+    }
+  ],
+  "hmacCases": [
+    {
+      "secret": "s3cret",
+      "body": "{\"id\":1}",
+      "signature": "sha256=63ddab34da5838e383545e9c90b40f74a4e3daabc5dd9a8d49a51875ad4b2418",
+      "ok": true
+    },
+    {
+      "secret": "s3cret",
+      "body": "{\"id\":1}",
+      "signature": "63ddab34da5838e383545e9c90b40f74a4e3daabc5dd9a8d49a51875ad4b2418",
+      "ok": true
+    },
+    {
+      "secret": "s3cret",
+      "body": "{\"id\":2}",
+      "signature": "sha256=63ddab34da5838e383545e9c90b40f74a4e3daabc5dd9a8d49a51875ad4b2418",
+      "ok": false
+    },
+    {
+      "secret": "shpss_abc",
+      "body": "order-paid",
+      "signature": "++bRrvg+DzzjbCvRBnzL7KAbdjzeLtyHOs5Sg3HdqV8=",
+      "ok": true
+    },
+    {
+      "secret": "shpss_abd",
+      "body": "order-paid",
+      "signature": "++bRrvg+DzzjbCvRBnzL7KAbdjzeLtyHOs5Sg3HdqV8=",
+      "ok": false
+    },
+    {
+      "secret": "s3cret",
+      "body": "{\"id\":1}",
+      "signature": "",
+      "ok": false
+    },
+    {
+      "secret": "s3cret",
+      "body": "{\"id\":1}",
+      "signature": "sha256=zz",
+      "ok": false
+    }
+  ],
+  "jobCases": [
+    {
+      "name": "batches advance the cursor; a transient failure keeps it running; Cancel stops before the next batch",
+      "batches": [
+        {
+          "next": "c1",
+          "processed": 1000,
+          "total": 2500,
+          "finished": false
+        },
+        {
+          "error": "transient"
+        },
+        {
+          "next": "c2",
+          "processed": 1000,
+          "finished": false
+        },
+        {
+          "cancel": true
+        },
+        {
+          "next": "c3",
+          "processed": 500,
+          "finished": true
+        }
+      ],
+      "expect": [
+        {
+          "state": "running",
+          "cursor": "c1",
+          "processed": 1000,
+          "permille": 400,
+          "error": null
+        },
+        {
+          "state": "running",
+          "cursor": "c1",
+          "processed": 1000,
+          "permille": 400,
+          "error": "transient"
+        },
+        {
+          "state": "running",
+          "cursor": "c2",
+          "processed": 2000,
+          "permille": 800,
+          "error": null
+        },
+        {
+          "state": "cancelled",
+          "cursor": "c2",
+          "processed": 2000,
+          "permille": 800,
+          "error": null
+        },
+        {
+          "state": "cancelled",
+          "cursor": "c2",
+          "processed": 2000,
+          "permille": 800,
+          "error": null
+        }
+      ]
+    },
+    {
+      "name": "finished = done; a permanent failure = failed",
+      "batches": [
+        {
+          "next": "c1",
+          "processed": 3,
+          "finished": false
+        },
+        {
+          "next": null,
+          "processed": 2,
+          "finished": true
+        },
+        {
+          "next": "never",
+          "processed": 9,
+          "finished": false
+        }
+      ],
+      "expect": [
+        {
+          "state": "running",
+          "cursor": "c1",
+          "processed": 3,
+          "permille": null,
+          "error": null
+        },
+        {
+          "state": "done",
+          "cursor": null,
+          "processed": 5,
+          "permille": null,
+          "error": null
+        },
+        {
+          "state": "done",
+          "cursor": null,
+          "processed": 5,
+          "permille": null,
+          "error": null
+        }
+      ]
+    },
+    {
+      "name": "a permanent failure fails the job",
+      "batches": [
+        {
+          "error": "failed"
+        },
+        {
+          "next": "c1",
+          "processed": 1,
+          "finished": false
+        }
+      ],
+      "expect": [
+        {
+          "state": "failed",
+          "cursor": null,
+          "processed": 0,
+          "permille": null,
+          "error": "failed"
+        },
+        {
+          "state": "failed",
+          "cursor": null,
+          "processed": 0,
+          "permille": null,
+          "error": "failed"
+        }
+      ]
+    }
+  ],
+  "capabilityPorts": {
+    "kinds": {
+      "files": "device.files",
+      "focus": "device.focus",
+      "http": "net",
+      "launch": "device.launch",
+      "notifications": "device.notifications",
+      "photos": "device.photos",
+      "print": "device.print",
+      "share": "device.share",
+      "windows": "device.windows"
+    },
+    "unmapped": {
+      "camera": "no v1 tool definition",
+      "clipboard": "no v1 tool definition",
+      "location": "no v1 tool definition",
+      "shell": "host only"
+    },
+    "classes": {
+      "files.open": "read",
+      "files.save": "effect",
+      "focus.window": "effect",
+      "launch.app": "effect",
+      "notifications.cancel": "effect",
+      "notifications.post": "effect",
+      "photos.get": "read",
+      "photos.list": "read",
+      "photos.pick": "read",
+      "print.pdf": "read",
+      "print.print": "effect",
+      "share.send": "effect",
+      "windows.list": "read"
+    },
+    "snapshot": {
+      "capability": "photos",
+      "portKind": {
+        "ops": {
+          "get": {
+            "class": "read",
+            "params": [
+              {
+                "name": "id",
+                "type": "Text"
+              }
+            ],
+            "result": "GetResult"
+          },
+          "list": {
+            "class": "read",
+            "params": [
+              {
+                "name": "limit",
+                "type": "Int",
+                "default": 50
+              },
+              {
+                "name": "cursor",
+                "type": "Text?",
+                "default": null
+              }
+            ],
+            "result": "ListResult"
+          },
+          "pick": {
+            "class": "read",
+            "params": [
+              {
+                "name": "limit",
+                "type": "Int",
+                "default": 1
+              }
+            ],
+            "result": "PickResult"
+          }
+        },
+        "types": {
+          "GetResultPhoto": {
+            "fields": {
+              "id": {
+                "type": "Text"
+              },
+              "name": {
+                "type": "Text"
+              },
+              "mimeType": {
+                "type": "Text"
+              },
+              "takenAt": {
+                "type": "Text"
+              },
+              "size": {
+                "type": "Int"
+              },
+              "fileId": {
+                "type": "Text"
+              }
+            }
+          },
+          "GetResult": {
+            "fields": {
+              "photo": {
+                "type": "GetResultPhoto"
+              }
+            }
+          },
+          "ListResultPhotos": {
+            "fields": {
+              "id": {
+                "type": "Text"
+              },
+              "name": {
+                "type": "Text"
+              },
+              "mimeType": {
+                "type": "Text"
+              },
+              "takenAt": {
+                "type": "Text"
+              }
+            }
+          },
+          "ListResult": {
+            "fields": {
+              "photos": {
+                "type": "List<ListResultPhotos>",
+                "max": 100
+              },
+              "cursor": {
+                "type": "Text"
+              }
+            }
+          },
+          "PickResultPhotos": {
+            "fields": {
+              "id": {
+                "type": "Text"
+              },
+              "name": {
+                "type": "Text"
+              },
+              "mimeType": {
+                "type": "Text"
+              },
+              "takenAt": {
+                "type": "Text"
+              },
+              "size": {
+                "type": "Int"
+              },
+              "fileId": {
+                "type": "Text"
+              }
+            }
+          },
+          "PickResult": {
+            "fields": {
+              "photos": {
+                "type": "List<PickResultPhotos>",
+                "max": 50
+              }
+            }
+          }
+        },
+        "scope": {}
+      }
+    }
+  }
+}

@@ -107,7 +107,7 @@ jobs:
           # (runbook.md, the editor's test.md), so it stays.
           rfiles="$(grep -vE '^packages/.*\.md$|^packages/exponential-ui/skills/' <<<"$files" || true)"
           # #EXP-1905: + packages/emcp, whose fixtures the emcp crate compiles in and replays.
-          desktop='^(apps/desktop/|samples/apps/photobook|packages/(domain-contract|ecode|ecore|eengine|emcp|etalk|exponential-ui|icons|design-tokens|emoji|electric-protocol)/|packages/ui/exponential-ui/|\.github/actions/cargo-fetch/|\.github/workflows/test\.yml$)'
+          desktop='^(apps/desktop/|samples/apps/(photobook|erechner/|v7/rechnungen/|v7/shopify-rechnungen/)|packages/(domain-contract|ecode|ecore|eengine|emcp|etalk|exponential-ui|icons|design-tokens|emoji|electric-protocol)/|packages/ui/exponential-ui/|\.github/actions/cargo-fetch/|\.github/workflows/test\.yml$)'
           echo "desktop=$(grep -qE "$desktop" <<<"$rfiles" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # The catalog, the six renderers, the facade, what they bundle (tokens, icons), the desktop lockfile (gpui revs).
           # #EXP-1870: + the vendored gpui crates eui-gpui links on Linux (#2875's text system).
@@ -189,7 +189,7 @@ jobs:
           plugins='^(integrations/|packages/plugin-kit/|packages/design-tokens/tokens\.json$|\.github/workflows/test\.yml$)'
           echo "plugins=$(grep -qE "$plugins" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # #VAPP-269: the Engine's TS twin and the web runner, with what they import.
-          engine_ts='^(packages/(eengine|emcp|domain-contract|exponential-ui|exponential-ui-react|icons)/|apps/runner/|package\.json$|bun\.lock$|\.github/workflows/test\.yml$)'
+          engine_ts='^(packages/(eengine|emcp|domain-contract|exponential-ui|exponential-ui-react|icons)/|apps/desktop/crates/eengine-(core|express|express-wasm)/|apps/desktop/Cargo\.lock$|scripts/build-eengine-express-wasm\.sh$|apps/runner/|package\.json$|bun\.lock$|\.github/workflows/test\.yml$)'
           echo "engine_ts=$(grep -qE "$engine_ts" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # #EDE-65: the shared contract's fixtures and TS references (every
           # client replays them; their own suite ran only on release tags).
@@ -390,11 +390,16 @@ jobs:
           EXP_REQUIRE_GPU: ${{ runner.environment == 'self-hosted' && '1' || '' }}
         run: >-
           cargo nextest run --locked --no-fail-fast
-          -p ecore -p ecode-core -p ecode -p eengine -p eengine-ffi -p eengine-desktop -p eengine-runner -p eengine-bundle
+          -p ecore -p ecode-core -p ecode -p eengine -p eengine-core -p eengine-express -p eengine-gates -p eengine-ffi -p eengine-desktop -p eengine-runner -p eengine-bundle -p erechner-sample
           -p eagent -p coding -p ui -p engine -p elocal -p api -p exp-http -p exp-cli -p git-remote-exp -p eui-shot -p updater
           -p epilot -p epilot-screen -p emcp -p enet-core -p exponential-net-ffi -p steer -p etalk -p ci-runner
           --features eengine/sqlite,eengine/hub,eengine-ffi/hub,eagent/local-model,ecode/github,ecode/exponential,ecode/workflows,emcp/codemode
           -E 'kind(lib) | not (package(eagent) | package(coding) | package(ui) | package(enet-core) | package(steer) | (package(exponential-net-ffi) & binary(facade)) | test(the_sweep_skips_a_download_in_progress_elsewhere))'
+      # #VAPP-312: eengine-core is no_std (wasm, UniFFI, a zkVM guest): it
+      # must build for a bare-metal target with no std at all.
+      - name: eengine-core builds without std
+        working-directory: apps/desktop
+        run: rustup target add thumbv7em-none-eabihf && cargo build --locked -p eengine-core -p eengine-express --target thumbv7em-none-eabihf
       # #EXP-1950: the push-only facade (the iOS Notification Service
       # Extension's): sealed content replays, the wrap signature fails closed.
       - name: P2P push-only facade tests

@@ -148,7 +148,7 @@ public extension MemberSpace {
             icon: space.icon, platform: space.platform, version: space.version, agents: host.agents, caps: space.caps,
             unauthedAgents: host.unauthedAgents, acpAgents: host.acpAgents, launchDefaults: space.launchDefaults,
             launchDefaultsUpdatedAt: space.launchDefaultsUpdatedAt, agentAccounts: host.agentAccounts,
-            agentUsage: host.agentUsage, agentUsageAt: host.agentUsageAt, doctor: space.doctor, runner: space.runner,
+            agentUsage: host.agentUsage, agentUsageAt: host.agentUsageAt, doctor: space.doctor, runner: space.runner, models: space.models,
             activeSessions: space.activeSessions, lastSeenAt: space.lastSeenAt, sharedTeamIds: [],
             spaceHostId: space.spaceHostId, spaceTeamId: space.spaceTeamId, sandbox: space.sandbox,
             sandboxHosts: space.sandboxHosts, isDefault: false,

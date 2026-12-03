@@ -33,6 +33,9 @@ url = "2.5"
 # nothing; the Engine never installs one).
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 chrono = { version = "0.4.38", default-features = false, features = ["std", "clock"] }
+# App Express engine 1 (#VAPP-312): the pure interpreter the `express` host
+# driver wraps (no_std, serde_json + blake3 only).
+eengine-core = { git = "https://github.com/Niach/exponential", tag = "eengine-core-v0.2.0" }
 # `sqlite`: SqliteRecordStore (VAPP-261), the app-records table elocal owns (#EDE-55).
 rusqlite = { workspace = true, optional = true }
 # `hub` (E2, VAPP-262): capabilities as MCP tools on an in-process MCP Proxy hub.

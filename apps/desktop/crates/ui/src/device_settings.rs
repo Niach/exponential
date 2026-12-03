@@ -363,7 +363,6 @@ pub struct DeviceSettingsView {
     effort_select: ChoiceSelect,
     codex_model_select: ChoiceSelect,
     codex_effort_select: ChoiceSelect,
-    claude_ultracode: bool,
     /// EXP-1005: `Settings.auto_rotate_accounts` (claude-only).
     claude_auto_rotate: bool,
     /// EXP-1196: `Settings.computer_use` — the DEVICE's switch (no agent
@@ -436,6 +435,9 @@ pub struct DeviceSettingsView {
     readiness: Entity<crate::settings::readiness::ReadinessBlock>,
     /// #EXP-1804: the machine's CI runner section (runner-settings.json).
     runner: Entity<crate::ci_run::RunnerSection>,
+    /// #EXP-2248: the machine's Models block (device-models.json), after the
+    /// runner section.
+    models: Entity<crate::device_models::ModelsSection>,
     /// #EXP-2231 (device-sandbox.json): the Sandbox group under Sharing.
     sandbox: Entity<crate::device_sandbox::SandboxSection>,
     /// #EXP-2161: a `devices.setAssistantTeam` in flight, and the members
@@ -499,6 +501,7 @@ impl DeviceSettingsView {
                 is_default: None,
                 update_requested_at: None,
                 runner: None,
+                models: None,
                 sandbox: false,
                 sandbox_hosts: Vec::new(),
                 created_at: None,
@@ -614,7 +617,6 @@ impl DeviceSettingsView {
             effort_select,
             codex_model_select,
             codex_effort_select,
-            claude_ultracode: seeded.claude_ultracode,
             claude_auto_rotate: seeded.auto_rotate_accounts,
             computer_use: seeded.computer_use,
             computer_use_model_select,
@@ -640,6 +642,7 @@ impl DeviceSettingsView {
             remove_busy: false,
             readiness: cx.new(|cx| crate::settings::readiness::ReadinessBlock::new("device-readiness", window, cx)),
             runner: cx.new(|cx| crate::ci_run::RunnerSection::new("device-runner", window, cx)),
+            models: cx.new(|cx| crate::device_models::ModelsSection::new("device-models", window, cx)),
             sandbox: cx.new(|cx| crate::device_sandbox::SandboxSection::new("device-sandbox-hosts", window, cx)),
             assistants_busy: false,
             members: cx.new(|cx| crate::member_spaces::MemberSpacesList::new(window, cx)),
@@ -877,7 +880,6 @@ impl DeviceSettingsView {
                 select.set_selected_value(&SharedString::from(value), window, cx)
             });
         }
-        self.claude_ultracode = baseline.claude_ultracode;
         self.claude_auto_rotate = baseline.auto_rotate_accounts;
         self.computer_use = baseline.computer_use;
         self.refresh_work_screen(Some(&row), baseline.computer_use_display_id.as_deref(), window, cx);
@@ -898,7 +900,6 @@ impl DeviceSettingsView {
         drafted.claude_effort = selected(&self.effort_select, cx);
         drafted.codex_model = selected(&self.codex_model_select, cx);
         drafted.codex_effort = selected(&self.codex_effort_select, cx);
-        drafted.claude_ultracode = self.claude_ultracode;
         drafted.auto_rotate_accounts = self.claude_auto_rotate;
         drafted.computer_use = self.computer_use;
         drafted.computer_use_model = selected(&self.computer_use_model_select, cx);
@@ -1647,19 +1648,9 @@ impl DeviceSettingsView {
             },
             model,
             effort,
-        )
-        .effort_disabled(agent_tab == CodingAgent::Claude && self.claude_ultracode);
+        );
         if agent_tab == CodingAgent::Claude {
             group = group
-                .toggle(DefaultsToggle::new(
-                    "device-claude-ultracode",
-                    "Ultracode",
-                    self.claude_ultracode,
-                    |this: &mut Self, on, cx| {
-                        this.claude_ultracode = on;
-                        this.save_defaults(cx);
-                    },
-                ))
                 // EXP-1005: start on the login with the most headroom and
                 // move a rate-limited run to another one between turns.
                 .toggle(DefaultsToggle::new(
@@ -2254,6 +2245,8 @@ impl Render for DeviceSettingsView {
         // #EXP-1804: the CI runner section (runner-settings.json): the owner
         // writes `ci.setRunner`; a teammate's shared machine reads it.
         if let Some(row) = row.clone() {
+            // #EXP-2248: the Models section's source (drawn after the runner).
+            let models_source = crate::device_models::ModelsSource::Remote { row: row.clone(), owner: mine, online };
             let input = crate::ci_run::RunnerInput {
                 jobs: crate::ci_run::runner_jobs(&row.id, window, cx),
                 device: row,
@@ -2263,6 +2256,17 @@ impl Render for DeviceSettingsView {
             };
             self.runner.update(cx, |runner, cx| runner.set_input(input, cx));
             body = body.child(self.runner.clone());
+            // #EXP-2248 (device-models.json LAYOUT): the Models section right
+            // after the runner's, from the synced `devices.models` (NULL =
+            // never reported = no section); the owner's actions queue
+            // `devices.modelCommand`.
+            let shows = self.models.update(cx, |models, cx| {
+                models.set_source(models_source, cx);
+                models.shows()
+            });
+            if shows {
+                body = body.child(self.models.clone());
+            }
         }
         // EXP-909: Update and Remove are the LAST two sections ×4 — the
         // device row carries one control now (the gear that opened this), so

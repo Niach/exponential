@@ -3621,7 +3621,93 @@ public final class DatabaseManager: @unchecked Sendable {
             }
         }
 
+        // v121 (#EXP-2248, device-models.json): `devices.models` (jsonb as
+        // JSON text, like `doctor`); the devices cursor resets only when the
+        // column was added, so synced rows re-arrive carrying it.
+        migrator.registerMigration("v121_device_models") { db in
+            guard try db.tableExists("devices") else { return }
+            guard try db.columns(in: "devices").contains(where: { $0.name == "models" }) == false else { return }
+            try db.alter(table: "devices") { t in
+                t.add(column: "models", .text)
+            }
+            if try db.tableExists("electric_offsets") {
+                try db.execute(sql: """
+                    UPDATE "electric_offsets"
+                    SET "handle" = '', "offset" = '-1', "needs_refetch" = 1, "is_live" = 0
+                    WHERE "shape" = 'devices'
+                    """)
+            }
+        }
+
+        // v122 (#VAPP-324, express-host.json): `apps.express` /
+        // `apps.express_draft` (the format 7 envelopes, jsonb as JSON text)
+        // and `apps.express_hash`; the apps cursor resets only when a column
+        // was added, so synced rows re-arrive carrying them.
+        migrator.registerMigration("v122_apps_express") { db in
+            guard try db.tableExists("apps") else { return }
+            let existing = Set(try db.columns(in: "apps").map(\.name))
+            let added = ["express", "express_draft", "express_hash"].filter { !existing.contains($0) }
+            guard !added.isEmpty else { return }
+            try db.alter(table: "apps") { t in
+                for column in added { t.add(column: column, .text) }
+            }
+            if try db.tableExists("electric_offsets") {
+                try db.execute(sql: """
+                    UPDATE "electric_offsets"
+                    SET "handle" = '', "offset" = '-1', "needs_refetch" = 1, "is_live" = 0
+                    WHERE "shape" = 'apps'
+                    """)
+            }
+        }
+
+        // v123 (#EXP-2329, design-system-pages.json): the team's design
+        // systems, their published versions and the defaults (brand-new
+        // synced tables, no cursor yet).
+        migrator.registerMigration("v123_design_systems") { db in
+            try createDesignSystemTables(db)
+        }
+
         return migrator
+    }
+
+    /// #EXP-2329: the `design_systems` / `design_system_versions` /
+    /// `design_system_defaults` tables, mirroring the shape allowlists
+    /// (`/api/shapes/design-systems`, …); the draft as JSON text, published
+    /// documents never sync.
+    static func createDesignSystemTables(_ db: Database) throws {
+        try db.create(table: "design_systems", ifNotExists: true) { t in
+            t.primaryKey("id", .text)
+            t.column("team_id", .text).notNull().indexed()
+            t.column("name", .text).notNull().defaults(to: "")
+            t.column("description", .text).notNull().defaults(to: "")
+            t.column("draft", .text)
+            t.column("revision", .integer).notNull().defaults(to: 1)
+            t.column("published_version", .integer).notNull().defaults(to: 0)
+            t.column("created_by_id", .text)
+            t.column("updated_by_id", .text)
+            t.column("created_at", .text).notNull().defaults(to: "")
+            t.column("updated_at", .text).notNull().defaults(to: "")
+        }
+        try db.create(table: "design_system_versions", ifNotExists: true) { t in
+            t.primaryKey("id", .text)
+            t.column("design_system_id", .text).notNull().indexed()
+            t.column("team_id", .text).notNull().indexed()
+            t.column("number", .integer).notNull().defaults(to: 0)
+            t.column("note", .text)
+            t.column("published_by_id", .text)
+            t.column("created_at", .text).notNull().defaults(to: "")
+        }
+        try db.create(table: "design_system_defaults", ifNotExists: true) { t in
+            t.primaryKey("id", .text)
+            t.column("team_id", .text).notNull().indexed()
+            t.column("repository_id", .text)
+            t.column("state", .text).notNull().defaults(to: "")
+            t.column("design_system_id", .text)
+            t.column("version_id", .text)
+            t.column("set_by_id", .text)
+            t.column("created_at", .text).notNull().defaults(to: "")
+            t.column("updated_at", .text).notNull().defaults(to: "")
+        }
     }
 
     /// #EXP-2214: the `merge_trains` / `merge_train_events` tables, mirroring
@@ -3991,7 +4077,7 @@ public final class DatabaseManager: @unchecked Sendable {
             t.column("effort", .text)
             t.column("plan_mode", .boolean).notNull().defaults(to: false)
             t.column("computer_use", .boolean).notNull().defaults(to: false)
-            t.column("ultracode", .boolean).notNull().defaults(to: false)
+            t.column("ultracode", .boolean).notNull().defaults(to: false) // kept until #EXP-2307, never read
             t.column("repository_id", .text)
             t.column("branch", .text)
             // queued | running | idle | ended (contract sessionStatus).
@@ -4127,6 +4213,10 @@ public final class DatabaseManager: @unchecked Sendable {
             try db.execute(sql: "DELETE FROM prompts")
             // #EXP-1661: the team's skills.
             try db.execute(sql: "DELETE FROM skills")
+            // #EXP-2329: the team's design systems.
+            try db.execute(sql: "DELETE FROM design_system_defaults")
+            try db.execute(sql: "DELETE FROM design_system_versions")
+            try db.execute(sql: "DELETE FROM design_systems")
             try db.execute(sql: "DELETE FROM notifications")
             try db.execute(sql: "DELETE FROM issue_events")
             try db.execute(sql: "DELETE FROM issue_subscribers")

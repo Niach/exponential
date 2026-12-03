@@ -81,6 +81,10 @@ pub(crate) mod voice_prefs;
 pub(crate) mod prompts;
 // #EXP-1660: Settings › Skills (the list + one skill's page).
 pub(crate) mod skills;
+// #EXP-2329: Settings › Design systems (the list, the specimen page) and
+// THE EDITOR.
+pub(crate) mod design_systems;
+pub(crate) mod design_system_editor;
 pub(crate) mod board_detail;
 pub(crate) mod readiness;
 pub(crate) mod repositories;
@@ -132,6 +136,8 @@ use notifications_prefs::NotificationsPrefsPane;
 use voice_prefs::VoicePrefsPane;
 use prompts::{PromptPage, PromptsPane};
 use skills::{SkillPage, SkillsPane};
+use design_systems::{DesignSystemPage, DesignSystemsPane};
+use design_system_editor::DesignSystemEditor;
 use repositories::RepositoriesPane;
 use sessions::SessionsPane;
 use storage::StoragePane;
@@ -225,10 +231,22 @@ pub(crate) enum SettingsSection {
     Skill(String),
     /// #EXP-1660: the skill page in CREATE mode. Owner-only.
     NewSkill,
+    /// #EXP-2329 (design-system-pages.json THE LIST): the team's design
+    /// systems, the Team group's row after Prompts. Every member.
+    DesignSystems,
+    /// #EXP-2329: one system's SPECIMEN PAGE (the payload is its id; empty
+    /// = the team's first, the dev drive). The Design systems row stays lit.
+    DesignSystem(String),
+    /// #EXP-2329: one system's EDITOR (full width of the detail column, no
+    /// settings header). The Design systems row stays lit.
+    DesignSystemEditor(String),
     LocalRepos,
     /// EXP-886: how long this machine keeps finished runs' transcripts and
     /// resume records (`sessionRetentionDays`). Never gated.
     Sessions,
+    /// #EXP-2248 (device-models.json): THIS device's local models (voice,
+    /// runtimes; later UI generation and local LLMs). Never gated.
+    Models,
     /// EXP-238: identity + timezone (the old Account screen's head — the
     /// notification prefs split into [`SettingsSection::Notifications`]).
     /// Never gated.
@@ -335,6 +353,8 @@ const TEAM_NAV: NavGroup = NavGroup {
         },
         NavItem::leaf("repositories", "Repositories", SettingsSection::Repositories),
         NavItem::leaf("prompts", prompts::PROMPTS_TITLE, SettingsSection::Prompts),
+        // #EXP-2329 (settings-nav.json): Design systems right after Prompts.
+        NavItem::leaf("design-systems", DESIGN_SYSTEMS_TITLE, SettingsSection::DesignSystems),
         NavItem::leaf("mcp", mcp::SETTINGS_MCP.title, SettingsSection::Mcp),
         // #EXP-1660 (settings-nav.json): Skills right after MCP.
         NavItem::leaf("skills", domain::skills::TITLE, SettingsSection::Skills),
@@ -343,6 +363,10 @@ const TEAM_NAV: NavGroup = NavGroup {
         NavItem::leaf("all-boards", "All boards", SettingsSection::AllBoards),
     ],
 };
+
+/// #EXP-2329: the Design systems row's label (design-system-pages.json
+/// `navRow.label`; a test locks the two).
+pub(crate) const DESIGN_SYSTEMS_TITLE: &str = "Design systems";
 
 /// #EXP-2027: the personal nav (see [`TEAM_NAV`]).
 const PERSONAL_NAV: NavGroup = NavGroup {
@@ -371,6 +395,7 @@ pub(crate) const DEVICE_PAGES: &[(&str, &str, SettingsSection)] = &[
     ("coding-clis", "Coding CLIs", SettingsSection::AgentClis),
     ("worktrees", "Worktrees", SettingsSection::LocalRepos),
     ("sessions", "Sessions", SettingsSection::Sessions),
+    ("models", "Models", SettingsSection::Models),
 ];
 
 /// #EXP-2027: which nav a settings page belongs to.
@@ -391,7 +416,7 @@ pub(crate) fn section_scope(section: &SettingsSection) -> SectionScope {
     use SettingsSection as S;
     match section {
         S::Account | S::Voice | S::Notifications | S::ApiKeys | S::About => SectionScope::Personal,
-        S::Board(_) | S::Agent(_) | S::App(_) | S::Tools | S::AgentClis | S::LocalRepos | S::Sessions => SectionScope::Either,
+        S::Board(_) | S::Agent(_) | S::App(_) | S::Tools | S::AgentClis | S::LocalRepos | S::Sessions | S::Models => SectionScope::Either,
         S::General
         | S::Members
         | S::Issues
@@ -411,7 +436,10 @@ pub(crate) fn section_scope(section: &SettingsSection) -> SectionScope {
         | S::NewPrompt
         | S::Skills
         | S::Skill(_)
-        | S::NewSkill => SectionScope::Team,
+        | S::NewSkill
+        | S::DesignSystems
+        | S::DesignSystem(_)
+        | S::DesignSystemEditor(_) => SectionScope::Team,
     }
 }
 
@@ -601,6 +629,10 @@ fn nav_lit(item: &SettingsSection, effective: &SettingsSection) -> bool {
             effective,
             SettingsSection::Skills | SettingsSection::Skill(_) | SettingsSection::NewSkill
         ),
+        SettingsSection::DesignSystems => matches!(
+            effective,
+            SettingsSection::DesignSystems | SettingsSection::DesignSystem(_) | SettingsSection::DesignSystemEditor(_)
+        ),
         SettingsSection::Repositories => {
             matches!(effective, SettingsSection::Repositories | SettingsSection::Repository(_))
         }
@@ -678,6 +710,11 @@ pub struct SettingsView {
     /// the open skill page, keyed like `prompt_page`.
     skills: Entity<SkillsPane>,
     skill_page: Option<(String, Entity<SkillPage>)>,
+    /// #EXP-2329: the Design systems list, the open specimen page and the
+    /// open editor (each keyed by its system id).
+    design_systems: Entity<DesignSystemsPane>,
+    design_system_page: Option<(String, Entity<DesignSystemPage>)>,
+    design_system_editor: Option<(String, Entity<DesignSystemEditor>)>,
     repositories: Entity<RepositoriesPane>,
     /// #EXP-1616: the open repo page, keyed by its repository key (rebuilt
     /// on every switch).
@@ -699,6 +736,8 @@ pub struct SettingsView {
     local_repos: Entity<LocalReposPane>,
     /// EXP-886: the session history window — local per-install, un-gated.
     sessions: Entity<SessionsPane>,
+    /// #EXP-2248: this device's Models page.
+    models: Entity<crate::device_models::ModelsSection>,
     /// EXP-238: identity + timezone (the old Account screen, folded in).
     account: Entity<AccountPane>,
     /// EXP-238: email/push notification prefs — their own section now.
@@ -743,6 +782,7 @@ impl SettingsView {
         let repositories = cx.new(|cx| RepositoriesPane::new(nav.clone(), window, cx));
         let prompts = cx.new(|cx| PromptsPane::new(nav.clone(), window, cx));
         let skills = cx.new(|cx| SkillsPane::new(nav.clone(), window, cx));
+        let design_systems = cx.new(|cx| DesignSystemsPane::new(nav.clone(), window, cx));
         let agents_index = cx.new(|cx| agents_index::AgentsIndexPane::new(nav.clone(), window, cx));
         let widget = cx.new(|cx| WidgetPane::new(nav.clone(), window, cx));
         let mcp = cx.new(|cx| McpPane::new(nav.clone(), window, cx));
@@ -751,6 +791,7 @@ impl SettingsView {
         let agent_clis = cx.new(|cx| AgentsPane::new(window, cx));
         let local_repos = cx.new(|cx| LocalReposPane::new(window, cx));
         let sessions = cx.new(|cx| SessionsPane::new(window, cx));
+        let models = cx.new(|cx| crate::device_models::ModelsSection::new_local("settings-models", window, cx));
         let account = cx.new(|cx| AccountPane::new(nav.clone(), window, cx));
         let notifications = cx.new(|cx| NotificationsPrefsPane::new(window, cx));
         let voice = cx.new(|cx| VoicePrefsPane::new(window, cx));
@@ -775,6 +816,8 @@ impl SettingsView {
             cx.observe(&collections.prompts, |_, _, cx| cx.notify()),
             // #EXP-1660: … and a deleted skill its page.
             cx.observe(&collections.skills, |_, _, cx| cx.notify()),
+            // #EXP-2329: … and a deleted design system its page or editor.
+            cx.observe(&collections.design_systems, |_, _, cx| cx.notify()),
         ];
 
         Self {
@@ -794,6 +837,9 @@ impl SettingsView {
             prompt_page: None,
             skills,
             skill_page: None,
+            design_systems,
+            design_system_page: None,
+            design_system_editor: None,
             repositories,
             repo_page: None,
             widget,
@@ -803,6 +849,7 @@ impl SettingsView {
             agent_clis,
             local_repos,
             sessions,
+            models,
             account,
             notifications,
             voice,
@@ -888,6 +935,61 @@ impl SettingsView {
             None if !collections.skills.read(cx).is_ready() => std::rc::Rc::new(|_, cx| settings_skeleton("skill-page-skeleton", cx)),
             None => pane_of(&self.skills),
         }
+    }
+
+    /// #EXP-2329: the system a `DesignSystem*` section names: its id, or the
+    /// team's first system for the empty dev id; `None` while unknown.
+    fn design_system_id(&self, id: &str, cx: &App) -> Option<String> {
+        if !id.is_empty() {
+            return Some(id.to_string());
+        }
+        let team_id = screen_team_id(&self.nav, cx)?;
+        design_systems::team_systems(cx, &team_id).0.into_iter().next().map(|row| row.id)
+    }
+
+    /// #EXP-2329: one system's specimen page (the prompt page's rules: reuse
+    /// the open page, the skeleton while the shape syncs, the list once the
+    /// system is gone).
+    fn design_system_pane(&mut self, id: &str, window: &mut Window, cx: &mut gpui::Context<Self>) -> PaneBuild {
+        let ready = sync::Store::try_global(cx).is_some_and(|store| store.collections().design_systems.read(cx).is_ready());
+        let Some(id) = self.design_system_id(id, cx) else {
+            return if ready { pane_of(&self.design_systems) } else { std::rc::Rc::new(|_, cx| settings_skeleton("design-system-skeleton", cx)) };
+        };
+        if let Some((_, page)) = self.design_system_page.as_ref().filter(|(key, _)| *key == id) {
+            if page.read(cx).is_gone(cx) {
+                self.design_system_page = None;
+                return pane_of(&self.design_systems);
+            }
+            return pane_of(page);
+        }
+        match design_systems::system_row(cx, &id) {
+            Some(row) => {
+                let team_id = row.team_id.clone().unwrap_or_default();
+                let page = cx.new(|cx| DesignSystemPage::new(id.clone(), team_id, window, cx));
+                self.design_system_page = Some((id, page.clone()));
+                pane_of(&page)
+            }
+            None if !ready => std::rc::Rc::new(|_, cx| settings_skeleton("design-system-skeleton", cx)),
+            None => pane_of(&self.design_systems),
+        }
+    }
+
+    /// #EXP-2329: one system's EDITOR, built off the synced row (kept while
+    /// it shows that system); `None` = not (yet) there.
+    fn design_system_editor(&mut self, id: &str, window: &mut Window, cx: &mut gpui::Context<Self>) -> Option<Entity<DesignSystemEditor>> {
+        let id = self.design_system_id(id, cx)?;
+        if let Some((_, editor)) = self.design_system_editor.as_ref().filter(|(key, _)| *key == id) {
+            if editor.read(cx).is_gone(cx) {
+                self.design_system_editor = None;
+                return None;
+            }
+            return Some(editor.clone());
+        }
+        let row = design_systems::system_row(cx, &id)?;
+        let team_id = row.team_id.clone().unwrap_or_default();
+        let editor = cx.new(|cx| DesignSystemEditor::new(id.clone(), team_id, window, cx));
+        self.design_system_editor = Some((id, editor.clone()));
+        Some(editor)
     }
 
     /// EXP-369 (re-homed by EXP-238): the Personal panes hold server-only
@@ -995,6 +1097,16 @@ impl Render for SettingsView {
         if !matches!(effective, SettingsSection::Account | SettingsSection::Notifications | SettingsSection::Voice | SettingsSection::ApiKeys | SettingsSection::Widget | SettingsSection::Mcp | SettingsSection::McpActivity | SettingsSection::Repository(_)) {
             crate::tab_probe::content("settings", window);
         }
+        // #EXP-2329: THE EDITOR takes the whole detail column (the app
+        // editor's two panes), no settings header; a gone or unknown system
+        // falls back to the list.
+        if let SettingsSection::DesignSystemEditor(id) = &effective {
+            if let Some(editor) = self.design_system_editor(id, window, cx) {
+                return div().size_full().min_h_0().min_w_0().child(editor).into_any_element();
+            }
+        } else {
+            self.design_system_editor = None;
+        }
         let pane: PaneBuild = match &effective {
             SettingsSection::General => pane_of(&self.general),
             SettingsSection::Members => pane_of(&self.members),
@@ -1067,6 +1179,10 @@ impl Render for SettingsView {
                     .unwrap_or_else(empty_pane)
             }
             SettingsSection::Skill(skill_id) => self.skill_pane(skill_id, window, cx),
+            SettingsSection::DesignSystems => pane_of(&self.design_systems),
+            SettingsSection::DesignSystem(id) => self.design_system_pane(id, window, cx),
+            // Drawn full width above (never in the settings column).
+            SettingsSection::DesignSystemEditor(_) => pane_of(&self.design_systems),
             SettingsSection::Repositories => pane_of(&self.repositories),
             SettingsSection::Repository(key) => {
                 if self.repo_page.as_ref().is_none_or(|(k, _)| k != key) {
@@ -1088,6 +1204,7 @@ impl Render for SettingsView {
             SettingsSection::AgentClis => pane_of(&self.agent_clis),
             SettingsSection::LocalRepos => pane_of(&self.local_repos),
             SettingsSection::Sessions => pane_of(&self.sessions),
+            SettingsSection::Models => pane_of(&self.models),
             SettingsSection::Account => pane_of(&self.account),
             SettingsSection::Notifications => pane_of(&self.notifications),
             SettingsSection::Voice => pane_of(&self.voice),
@@ -1620,6 +1737,7 @@ mod tests {
             SettingsSection::AgentClis,
             SettingsSection::LocalRepos,
             SettingsSection::Sessions,
+            SettingsSection::Models,
         ] {
             assert!(section_visible(&section, false));
             assert_eq!(
@@ -1631,7 +1749,7 @@ mod tests {
         let labels: Vec<&str> = DEVICE_PAGES.iter().map(|(_, label, _)| *label).collect();
         // EXP-1294: the per-device CLI pane is "Coding CLIs" — "Agents" are
         // the team's agents.
-        assert_eq!(labels, vec!["Tools", "Coding CLIs", "Worktrees", "Sessions"]);
+        assert_eq!(labels, vec!["Tools", "Coding CLIs", "Worktrees", "Sessions", "Models"]);
         // #EXP-2027: they LEFT Settings, but their links still resolve.
         for (id, _, section) in DEVICE_PAGES {
             assert!(!flat_nav_items().any(|item| item.section == *section), "{id}");

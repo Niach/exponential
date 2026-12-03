@@ -1,5 +1,5 @@
-//! #EXP-1629: a disabled `row` Select (the IDE's Effort row locked by
-//! ultracode) dims its `value` and `chevron` to 0.35 in the exponential
+//! #EXP-1629: a disabled `row` Select (a locked Effort row) dims its
+//! `value` and `chevron` to 0.35 in the exponential
 //! theme (the row's 0.7 value tone halved, web's disabled select); the
 //! label and description stay as they are.
 
@@ -13,7 +13,7 @@ use serde_json::json;
 
 fn row(disabled: bool) -> Surface {
     let tree: NestedNode = serde_json::from_value(json!({"id": "root", "component": "Box", "children": [
-        {"id": "sel", "component": "Select", "props": {"label": "Effort", "name": "effort", "triggerVariant": "row", "description": "ultracode sets effort", "disabled": disabled, "value": "max",
+        {"id": "sel", "component": "Select", "props": {"label": "Effort", "name": "effort", "triggerVariant": "row", "description": "Set by the device", "disabled": disabled, "value": "max",
             "options": [{"label": "High", "value": "high"}, {"label": "Max", "value": "max"}]}},
     ]}))
     .expect("tree");

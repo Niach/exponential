@@ -448,7 +448,8 @@ describe(`VAPP-157: the app host's media rule`, () => {
     mocks.teams = [{ id: `t1`, slug: `acme team` }]
     mocks.apps = [
       { id: `a1`, teamId: `t1`, slug: `hours`, publishedVersion: 1, package: {} },
-      { id: `a2`, teamId: `t1`, slug: `crm`, publishedVersion: 1, package: { screens: [{ template: `home`, title: `Home` }, { template: `deal`, title: `Deal`, nav: false, exposed: { description: `A deal`, params: { id: { required: true } } } }] } },
+      // #VAPP-324: a link reads the PUBLISHED format 7 envelope's screens.
+      { id: `a2`, teamId: `t1`, slug: `crm`, publishedVersion: 1, package: null, express: { format: `exponential-app`, version: 7, kind: `app`, id: `crm`, body: { screens: [{ template: `home`, title: `Home` }, { template: `deal`, title: `Deal`, nav: false, exposed: { description: `A deal`, params: { id: { required: true } } } }] } } },
       { id: `a3`, teamId: `t1`, slug: `draft`, publishedVersion: 0, package: null },
     ]
     try {

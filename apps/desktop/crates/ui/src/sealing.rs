@@ -718,6 +718,8 @@ fn seal_answer(writer: &dyn Writer, input: &AnswerInput, plan: &AnswerPlan) -> O
         decision: input.decision.clone(),
         fresh: input.fresh,
         sealed_card: Some(sealed),
+        // #EXP-2324: the files ride in clear beside it (the server names them).
+        attachment_ids: input.attachment_ids.clone(),
         ..AnswerInput::default()
     })
 }
@@ -871,6 +873,10 @@ mod tests {
         let wire = serde_json::to_value(&sealed).unwrap();
         assert_eq!(wire["sealedCard"]["decision"], "rejected");
         assert_eq!(writer.open_card(&wire["sealedCard"]).card["feedback"], "no");
+        // #EXP-2324: the answer's files ride in clear beside the envelope.
+        let attach = AnswerInput { attachment_ids: Some(vec!["a-1".into()]), ..decide.clone() };
+        let sealed = seal_answer(&writer, &attach, &plan_card).unwrap();
+        assert_eq!(serde_json::to_value(&sealed).unwrap()["attachmentIds"], serde_json::json!(["a-1"]));
         // An unknown card (not synced, or closed here) never seals.
         assert!(seal_answer(&writer, &decide, &AnswerPlan::default()).is_none());
     }

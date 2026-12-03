@@ -116,6 +116,7 @@ fun screenTeamFlow(dbFlow: Flow<ExponentialDatabase?>, handle: SavedStateHandle)
     val appId = arg("appId")
     val promptId = arg("promptId")
     val skillId = arg("skillId")
+    val designSystemId = arg("designSystemId")
     return when {
         boardId != null -> of { db -> db.boardDao().observeAll().map { rows -> rows.firstOrNull { it.id == boardId }?.teamId } }
         issueId != null -> of { db ->
@@ -128,6 +129,7 @@ fun screenTeamFlow(dbFlow: Flow<ExponentialDatabase?>, handle: SavedStateHandle)
         appId != null -> of { db -> db.appDao().observeAll().map { rows -> rows.firstOrNull { it.id == appId }?.teamId } }
         promptId != null -> of { db -> db.promptDao().observeById(promptId).map { it?.teamId } }
         skillId != null -> of { db -> db.skillDao().observeById(skillId).map { it?.teamId } }
+        designSystemId != null -> of { db -> db.designSystemDao().observeById(designSystemId).map { it?.teamId } }
         else -> firstTeamIdFlow(dbFlow)
     }
 }

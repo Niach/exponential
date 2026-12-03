@@ -334,8 +334,11 @@ class SurfaceMeasurer(
                     val n = max((props.num("count") ?: 0.0).toFloat(), 0f)
                     val recipe = part("Carousel", "indicator", props)
                     val dot = recipe.width ?: 8f
+                    // #EXP-2293: the selected dot may be wider (a capsule).
+                    val current = part("Carousel", "indicator", props, listOf("selected")).width ?: dot
                     val gap = spacing("xs")
-                    plain(n * dot + max(n - 1f, 0f) * gap, recipe.height ?: dot)
+                    val dots = if (n > 0f) (n - 1f) * dot + current else 0f
+                    plain(dots + max(n - 1f, 0f) * gap, recipe.height ?: dot)
                 } else plain(0f, 0f)
                 "Input" -> when (p) {
                     // #EXP-1629: a `row` field leads with its label (the `label` part) + the gap.

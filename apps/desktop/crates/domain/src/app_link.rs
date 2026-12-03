@@ -261,6 +261,21 @@ pub fn app_path_team(path: &str) -> Option<String> {
     segments.next()
 }
 
+/// #EXP-2282 (app-link.json `sessionTeamCases`): the team a `session` or
+/// `plan` link lands in. A session id is global; the link's team is only the
+/// surface's guess (`~/` = an Assistant chat's first team). `row` = the synced
+/// row's team and whether it is the viewer's own; `None` = not found.
+pub fn session_link_team(link_team: &str, row: Option<(Option<&str>, bool)>, synced: &[String]) -> Option<String> {
+    let (team, mine) = row?;
+    if team == Some(link_team) {
+        return Some(link_team.to_string());
+    }
+    if let Some(team) = team.filter(|team| synced.iter().any(|id| id == team)) {
+        return Some(team.to_string());
+    }
+    mine.then(|| link_team.to_string())
+}
+
 /// #EXP-1674: what opening a resolved in-app link does (`openCases`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkOpenOutcome {
@@ -547,6 +562,31 @@ mod tests {
             let input = &case.input;
             let got = link_open_outcome(input.member, input.active_team, input.found, input.web_only);
             assert_eq!(got, want, "{}", case.name);
+        }
+    }
+
+    #[test]
+    fn app_link_fixture_session_team_cases() {
+        #[derive(Deserialize)]
+        struct Row {
+            team: Option<String>,
+            mine: bool,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Case {
+            name: String,
+            link_team: String,
+            row: Option<Row>,
+            synced: Vec<String>,
+            team: Option<String>,
+        }
+        let fixture: serde_json::Value = serde_json::from_str(FIXTURE).expect("app-link.json parses");
+        let cases: Vec<Case> = serde_json::from_value(fixture["sessionTeamCases"].clone()).expect("sessionTeamCases");
+        assert!(!cases.is_empty());
+        for case in cases {
+            let row = case.row.as_ref().map(|row| (row.team.as_deref(), row.mine));
+            assert_eq!(session_link_team(&case.link_team, row, &case.synced), case.team, "{}", case.name);
         }
     }
 

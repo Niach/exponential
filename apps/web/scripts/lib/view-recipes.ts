@@ -335,12 +335,12 @@ async function recipeOpenOnboardingJoin(page: Page): Promise<void> {
  * EXP-725: the wizard's invite step. Runs as the STARTER (owns a board-less
  * team): the route's `?step=invite` search param is the capture hook that
  * starts a resumed wizard past the board step, so nothing is ever created.
- * Waits for the generate button — that proves `teams.inviteCapacity` answered
- * and the control is visible, which is the state the shot documents.
+ * Waits for the invite link row's Copy (#EXP-2277: the people step), the
+ * state the shot documents.
  */
 async function recipeOpenOnboardingInvite(page: Page, ctx: RecipeCtx): Promise<void> {
   await page.goto(`${ctx.baseUrl}/onboarding?step=invite`)
-  const generate = page.getByTestId(`invite-generate`)
+  const generate = page.getByTestId(`team-setup-copy-link`)
   if (!(await appears(generate, 20_000))) {
     throw new Error(
       `no invite step on /onboarding?step=invite — capture this view as the ` +
@@ -708,16 +708,16 @@ async function recipeOpenComposerSkillsMenu(page: Page): Promise<void> {
 /** #EXP-1715: the + menu's Teams submenu on the Assistant (the agent row's
  *  default pick), the last team unchecked so the chips show. */
 async function recipeOpenComposerTeamsMenu(page: Page): Promise<void> {
-  const plus = page.getByTestId(`agent-composer-plus-button`).filter({ visible: true }).first()
-  await plus.waitFor({ timeout: 30_000 })
-  await plus.click()
-  const row = page.getByTestId(`agent-composer-menu-teams`).filter({ visible: true }).first()
-  await row.waitFor({ timeout: 15_000 })
-  await row.hover()
-  await row.click()
+  // #EXP-2321: THE scope pill opens the multi picker, which stays open while
+  // the last team is unchecked (two or more stay picked).
+  const pill = page.getByTestId(`scope-pill`).filter({ visible: true }).first()
+  await pill.waitFor({ timeout: 30_000 })
+  await pill.click()
+  await page.getByTestId(`scope-shortcut-all`).filter({ visible: true }).first().waitFor({ timeout: 15_000 })
   const last = page.getByRole(`option`).filter({ visible: true }).last()
   await last.waitFor({ timeout: 15_000 })
   await last.click()
+  await page.mouse.move(0, 0)
 }
 
 /** EXP-1635: on a phone, Photo or file pushes Camera | Photos | File. */

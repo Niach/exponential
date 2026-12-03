@@ -27,6 +27,18 @@ fn resolver_cases_replay() {
 }
 
 #[test]
+fn lockfile_duplicates_replay() {
+    // #FEED-340: strategies.ts `lockfileDuplicates`, the same cases.
+    let f = fixture();
+    let cases = f["pipeline"]["lockfileDuplicates"].as_array().unwrap();
+    assert!(!cases.is_empty());
+    for case in cases {
+        let got = lockfile_duplicates(case["path"].as_str().unwrap(), case["text"].as_str().unwrap());
+        assert_eq!(serde_json::to_value(got).unwrap(), case["expected"], "lockfile duplicates: {}", case["name"]);
+    }
+}
+
+#[test]
 fn checks_modes_replay() {
     let f = fixture();
     let cases = f["pipeline"]["checksModes"].as_array().unwrap();

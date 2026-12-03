@@ -29,6 +29,9 @@ import { Route as pullRequestsRoute } from "@/routes/api/shapes/pull-requests"
 import { Route as pullRequestIssuesRoute } from "@/routes/api/shapes/pull-request-issues"
 import { Route as pullRequestChecksRoute } from "@/routes/api/shapes/pull-request-checks"
 import { Route as skillsRoute } from "@/routes/api/shapes/skills"
+import { Route as designSystemsRoute } from "@/routes/api/shapes/design-systems"
+import { Route as designSystemVersionsRoute } from "@/routes/api/shapes/design-system-versions"
+import { Route as designSystemDefaultsRoute } from "@/routes/api/shapes/design-system-defaults"
 import { Route as ciRunsRoute } from "@/routes/api/shapes/ci-runs"
 import { Route as mergeTrainsRoute } from "@/routes/api/shapes/merge-trains"
 import { Route as mergeTrainEventsRoute } from "@/routes/api/shapes/merge-train-events"
@@ -905,7 +908,7 @@ describe(`team-stable trash-aware child shapes (REV2-5)`, () => {
   })
 
   // EXP-481: the devices shape — own rows + team-shared SERVER rows.
-  it(`devices: own rows plus sorted shared-team server arm; anonymous is 401`, async () => {
+  it(`devices: own rows plus sorted shared-team arm (any kind, #EXP-2309); anonymous is 401`, async () => {
     const originUrl = new URL(`https://electric.example/v1/shape`)
     resolveSession.mockResolvedValue({ user: { id: `user-1` } })
     prepareElectricUrl.mockReturnValue(originUrl)
@@ -920,7 +923,7 @@ describe(`team-stable trash-aware child shapes (REV2-5)`, () => {
     // Sorted team ids + the static kind literal: identity rotates ONLY on
     // membership changes; individual share toggles move rows via the column.
     expect(originUrl.searchParams.get(`where`)).toBe(
-      `("user_id" = 'user-1') OR (("shared_team_ids" && '{w-1,w-2}'::uuid[]) AND ("kind" = 'server'))`
+      `("user_id" = 'user-1') OR ("shared_team_ids" && '{w-1,w-2}'::uuid[])`
     )
     const columns = originUrl.searchParams.get(`columns`)?.split(`,`) ?? []
     // user_id IS synced (mine-vs-shared split + owner name resolution).
@@ -931,6 +934,8 @@ describe(`team-stable trash-aware child shapes (REV2-5)`, () => {
     expect(columns).toContain(`agent_accounts`)
     expect(columns).toContain(`agent_usage`)
     expect(columns).toContain(`agent_usage_at`)
+    // #EXP-2248: the local models report.
+    expect(columns).toContain(`models`)
     expect(columns).toContain(`unauthed_agents`)
     // EXP-749: the ACP-ready subset rides the same shape.
     expect(columns).toContain(`acp_agents`)
@@ -966,7 +971,7 @@ describe(`team-stable trash-aware child shapes (REV2-5)`, () => {
     })
 
     expect(originUrl.searchParams.get(`where`)).toBe(
-      `("user_id" = 'user-1') OR (("shared_team_ids" && '{00000000-0000-0000-0000-000000000000}'::uuid[]) AND ("kind" = 'server'))`
+      `("user_id" = 'user-1') OR ("shared_team_ids" && '{00000000-0000-0000-0000-000000000000}'::uuid[])`
     )
   })
 
@@ -1057,6 +1062,9 @@ describe(`every shape proxy pins a columns allowlist (REV-49)`, () => {
     [`session-issues`, sessionIssuesRoute],
     [`sessions`, sessionsRoute],
     [`skills`, skillsRoute],
+    [`design-systems`, designSystemsRoute],
+    [`design-system-versions`, designSystemVersionsRoute],
+    [`design-system-defaults`, designSystemDefaultsRoute],
     [`team-invites`, teamInvitesRoute],
     [`team-members`, teamMembersRoute],
     [`teams`, teamsRoute],

@@ -3879,6 +3879,48 @@
       }
     },
     {
+      "name": "Carousel/arrows=true",
+      "node": {
+        "id": "carousel",
+        "component": "Carousel",
+        "props": {
+          "page": 0,
+          "indicators": true,
+          "arrows": true
+        },
+        "children": [
+          {
+            "id": "carousel_child",
+            "component": "Text",
+            "props": {
+              "text": "Child"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Carousel/arrows=false",
+      "node": {
+        "id": "carousel",
+        "component": "Carousel",
+        "props": {
+          "page": 0,
+          "indicators": true,
+          "arrows": false
+        },
+        "children": [
+          {
+            "id": "carousel_child",
+            "component": "Text",
+            "props": {
+              "text": "Child"
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "Carousel/counter=true",
       "node": {
         "id": "carousel",

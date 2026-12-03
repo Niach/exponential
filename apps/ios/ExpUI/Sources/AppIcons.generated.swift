@@ -593,6 +593,7 @@ public enum AppIcons {
         "settings-api": "key",
         "settings-billing": "credit-card",
         "settings-boards": "square-kanban",
+        "settings-design-systems": "palette",
         "settings-general": "building-2",
         "settings-import": "download",
         "settings-issues": "list-checks",
@@ -601,6 +602,7 @@ public enum AppIcons {
         "settings-local-repos": "hard-drive",
         "settings-mcp": "plug",
         "settings-members": "users",
+        "settings-models": "brain",
         "settings-notifications": "bell",
         "settings-rate": "star",
         "settings-repositories": "github",
@@ -1118,6 +1120,8 @@ public enum AppIcons {
     public static let settingsBilling: String = "credit-card"
     /// Concept `settings-boards`.
     public static let settingsBoards: String = "square-kanban"
+    /// Concept `settings-design-systems`.
+    public static let settingsDesignSystems: String = "palette"
     /// Concept `settings-general`.
     public static let settingsGeneral: String = "building-2"
     /// Concept `settings-import`.
@@ -1134,6 +1138,8 @@ public enum AppIcons {
     public static let settingsMcp: String = "plug"
     /// Concept `settings-members`.
     public static let settingsMembers: String = "users"
+    /// Concept `settings-models`.
+    public static let settingsModels: String = "brain"
     /// Concept `settings-notifications`.
     public static let settingsNotifications: String = "bell"
     /// Concept `settings-rate`.

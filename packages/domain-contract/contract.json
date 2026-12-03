@@ -273,7 +273,7 @@
     "$comment": "S-4: idleReleaseMinutes = a live session's agent process is released (suspended: the row idles, nothing ends, the workspace stays) once it sat quiescent (no turn, no background task, no open card) this long; the next message resumes it through the pickup's resume path.",
     "staleHours": 2,
     "idleReleaseMinutes": 30,
-    "launchKeys": ["agent", "model", "effort", "ultracode", "mcpServerIds", "account", "computerUse"],
+    "launchKeys": ["agent", "model", "effort", "mcpServerIds", "account", "computerUse"],
     "computerUseCap": "computer-use-run"
   },
   "sessionsSend": {
@@ -306,7 +306,7 @@
   "deviceAgentDefaults": {
     "$comment": "Owner 2026-10-15: every model is EXPLICIT, no blank/CLI default anywhere. A device that never set a key reads these; a launch always passes a model. #EXP-1734 (EDE-63, owner 2026-11-07): 'all model defaults to opus. everywhere': ONE claude default for every session (roots, team agents, the Assistant, children); the thread and subagent model settings are gone (old devices may still send threadModel/subagentModel: readers ignore them). codexModel = codex's one default.",
     "model": "opus",
-    "codexModel": "gpt-5.6-sol"
+    "codexModel": "gpt-6-luna"
   },
   "team": {
     "agentPromptMaxBytes": 12288
@@ -421,6 +421,7 @@
   "planCard": {
     "$comment": "EXP-1280 custom plan mode: the caps of exponential_plan_propose and exponential_sessions_ask (the card's behaviour = fixtures/plan-card.json). Pictures are named by `label` in the call and uploaded afterwards; until the upload lands the markdown embeds `![alt](upload:<label>)` and an option names its picture by label.",
     "questionsMax": 10,
+    "pagesMax": 20,
     "optionsMax": 12,
     "picturesMax": 10,
     "promptMax": 500,
@@ -464,10 +465,12 @@
     "values": ["low", "medium", "high", "xhigh", "max"]
   },
   "codexModel": {
-    "values": ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]
+    "$comment": "#EXP-2312: what codex 0.160 offers a ChatGPT account (model/list, 2026-12-02); gpt-5.6-sol is refused there (model_not_in_accessible_catalog). The device still checks every pick against its codex's live list and keeps codex's own default for one it does not offer.",
+    "values": ["gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna"]
   },
   "codexEffort": {
-    "values": ["minimal", "low", "medium", "high", "xhigh"]
+    "$comment": "#EXP-2312: codex 0.160's supportedReasoningEfforts (no model offers minimal); an effort the picked model lacks becomes its default on the device.",
+    "values": ["low", "medium", "high", "xhigh", "max"]
   },
   "mcpTransport": {
     "values": ["http", "stdio"]
@@ -612,7 +615,7 @@
       { "id": "team", "label": "Team", "tools": ["teams", "people", "repositories", "devices", "transfers"]},
       { "id": "agents", "label": "Agents", "tools": ["agents", "prompts", "skills", "mcp_servers"]},
       { "id": "sessions", "label": "Sessions", "tools": ["sessions", "session_self"]},
-      { "id": "apps", "label": "Apps", "tools": ["apps"]},
+      { "id": "apps", "label": "Apps", "tools": ["apps", "design_systems"]},
       { "id": "activity", "label": "Activity", "tools": ["events", "notifications"]}
     ],
     "tools": [
@@ -1376,6 +1379,39 @@
         "result": "none"
       },
       {
+        "name": "devices_share",
+        "title": "Share device",
+        "blurb": "Shares one of your machines with a team.",
+        "progressive": "Sharing machine",
+        "done": "Shared machine",
+        "progressiveMany": "Sharing {n} machines",
+        "doneMany": "Shared {n} machines",
+        "subjectKey": "deviceId",
+        "result": "none"
+      },
+      {
+        "name": "devices_unshare",
+        "title": "Unshare device",
+        "blurb": "Stops sharing one of your machines with a team.",
+        "progressive": "Unsharing machine",
+        "done": "Unshared machine",
+        "progressiveMany": "Unsharing {n} machines",
+        "doneMany": "Unshared {n} machines",
+        "subjectKey": "deviceId",
+        "result": "none"
+      },
+      {
+        "name": "devices_runner",
+        "title": "Switch CI runner",
+        "blurb": "Turns a machine's CI runner on or off.",
+        "progressive": "Switching CI runner",
+        "done": "Switched CI runner",
+        "progressiveMany": "Switching {n} CI runners",
+        "doneMany": "Switched {n} CI runners",
+        "subjectKey": "deviceId",
+        "result": "none"
+      },
+      {
         "name": "transfers_send",
         "title": "Transfer files",
         "blurb": "Copies a file or folder between two of your own machines over P2P.",
@@ -1904,6 +1940,94 @@
         "result": "none"
       },
       {
+        "name": "design_systems_list",
+        "title": "List design systems",
+        "blurb": "Lists the team's design systems and its defaults.",
+        "progressive": "Listing design systems",
+        "done": "Listed design systems",
+        "progressiveMany": "Listing design systems {n} times",
+        "doneMany": "Listed design systems {n} times",
+        "subjectKey": "",
+        "result": "list"
+      },
+      {
+        "name": "design_systems_get",
+        "title": "Read design system",
+        "blurb": "Reads one design system with its tokens and guidance.",
+        "progressive": "Reading design system",
+        "done": "Read design system",
+        "progressiveMany": "Reading {n} design systems",
+        "doneMany": "Read {n} design systems",
+        "subjectKey": "",
+        "result": "none"
+      },
+      {
+        "name": "design_systems_render_draft",
+        "title": "Preview with design system",
+        "blurb": "Previews a genUI surface with a design system.",
+        "progressive": "Previewing a draft",
+        "done": "Previewed a draft",
+        "progressiveMany": "Previewing {n} drafts",
+        "doneMany": "Previewed {n} drafts",
+        "subjectKey": "",
+        "result": "none"
+      },
+      {
+        "name": "design_systems_export",
+        "title": "Export design system",
+        "blurb": "Exports a design system as CSS, Tailwind, SwiftUI, Compose or design tokens.",
+        "progressive": "Exporting design system",
+        "done": "Exported design system",
+        "progressiveMany": "Exporting {n} design systems",
+        "doneMany": "Exported {n} design systems",
+        "subjectKey": "target",
+        "result": "none"
+      },
+      {
+        "name": "design_systems_create",
+        "title": "Create design system",
+        "blurb": "Creates a design system in the team.",
+        "progressive": "Creating design system",
+        "done": "Created design system",
+        "progressiveMany": "Creating {n} design systems",
+        "doneMany": "Created {n} design systems",
+        "subjectKey": "name",
+        "result": "none"
+      },
+      {
+        "name": "design_systems_update",
+        "title": "Edit design system",
+        "blurb": "Edits a design system's draft.",
+        "progressive": "Editing design system",
+        "done": "Edited design system",
+        "progressiveMany": "Editing design systems {n} times",
+        "doneMany": "Edited design systems {n} times",
+        "subjectKey": "",
+        "result": "none"
+      },
+      {
+        "name": "design_systems_publish",
+        "title": "Publish design system",
+        "blurb": "Publishes a design system's draft as a new version.",
+        "progressive": "Publishing design system",
+        "done": "Published design system",
+        "progressiveMany": "Publishing {n} design systems",
+        "doneMany": "Published {n} design systems",
+        "subjectKey": "",
+        "result": "none"
+      },
+      {
+        "name": "design_systems_set_default",
+        "title": "Set default design system",
+        "blurb": "Sets the team's or a repository's design system.",
+        "progressive": "Setting default design system",
+        "done": "Set default design system",
+        "progressiveMany": "Setting {n} defaults",
+        "doneMany": "Set {n} defaults",
+        "subjectKey": "",
+        "result": "none"
+      },
+      {
         "name": "events_emit",
         "title": "Emit event",
         "blurb": "Posts a named event with a payload; the agents listening on that name wake with it.",
@@ -2317,6 +2441,9 @@
       { "name": "repositories_restore", "refs": "" },
       { "name": "devices_list", "refs": "list:device@" },
       { "name": "devices_account_login", "refs": "" },
+      { "name": "devices_share", "refs": "" },
+      { "name": "devices_unshare", "refs": "" },
+      { "name": "devices_runner", "refs": "" },
       { "name": "transfers_send", "refs": "" },
       { "name": "transfers_list", "refs": "" },
       { "name": "transfers_status", "refs": "" },
@@ -2365,6 +2492,14 @@
       { "name": "apps_records_history", "refs": "" },
       { "name": "apps_records_restore", "refs": "" },
       { "name": "apps_handoff", "refs": "" },
+      { "name": "design_systems_list", "refs": "" },
+      { "name": "design_systems_get", "refs": "" },
+      { "name": "design_systems_render_draft", "refs": "" },
+      { "name": "design_systems_export", "refs": "" },
+      { "name": "design_systems_create", "refs": "" },
+      { "name": "design_systems_update", "refs": "" },
+      { "name": "design_systems_publish", "refs": "" },
+      { "name": "design_systems_set_default", "refs": "" },
       { "name": "events_emit", "refs": "" },
       { "name": "events_list", "refs": "list:event@events" },
       { "name": "notifications_list", "refs": "list:notification@" },

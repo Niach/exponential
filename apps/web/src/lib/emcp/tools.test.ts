@@ -37,7 +37,9 @@ const h = vi.hoisted(() => {
     // EXP-660: the deferred families.
     statuses: { create: vi.fn(), update: vi.fn(), delete: vi.fn() },
     // EXP-1199: the device commands behind devices_account_login.
-    devices: { createCommand: vi.fn(), getCommand: vi.fn() },
+    devices: { createCommand: vi.fn(), getCommand: vi.fn(), setShared: vi.fn() },
+    // #EXP-2305: the runner switch behind devices_runner.
+    ci: { setRunner: vi.fn() },
   }
 
   // A chainable, thenable drizzle query stub. Every builder method returns the
@@ -2283,6 +2285,8 @@ describe(`exponential_devices_list`, () => {
         caps: [`actions`, `resume-run`],
         version: `1.2.3`,
         sharedTeamIds: [],
+        // #EXP-2305: never set up = off.
+        runnerEnabled: false,
         isDefault: true,
         // EXP-484: null until the machine's collector reports.
         agentAccounts: null,
@@ -2335,6 +2339,86 @@ describe(`exponential_devices_list`, () => {
     expect(denied.isError).toBe(true)
     expect(denied.content[0].text).toContain(`not a member`)
     expect(db.select).not.toHaveBeenCalled()
+  })
+})
+
+// #EXP-2305 / #FEED-339 (device-sharing.json `tools`): the device settings'
+// Teams switches and runner switch, through the same procedures.
+describe(`exponential_devices_share / unshare / runner`, () => {
+  it(`shares through devices.setShared and answers the row's teams`, async () => {
+    caller.devices.setShared.mockResolvedValue({ ok: true, txid: 1 })
+    dbRows.current = [{ sharedTeamIds: [WS], sandbox: true, runner: null }]
+    const result = await tool(`exponential_devices_share`)({ deviceId: `box-1`, teamId: WS })
+    expect(caller.devices.setShared).toHaveBeenCalledWith({ deviceId: `box-1`, teamId: WS, shared: true })
+    expect(parseOk(result)).toEqual({ deviceId: `box-1`, teamId: WS, shared: true, sharedTeamIds: [WS], sandbox: true })
+  })
+
+  it(`unshares through devices.setShared`, async () => {
+    caller.devices.setShared.mockResolvedValue({ ok: true, txid: 1 })
+    dbRows.current = [{ sharedTeamIds: [], sandbox: true, runner: null }]
+    await tool(`exponential_devices_unshare`)({ deviceId: `box-1`, teamId: WS })
+    expect(caller.devices.setShared).toHaveBeenCalledWith({ deviceId: `box-1`, teamId: WS, shared: false })
+  })
+
+  it(`refuses a team the connection is not granted, before any write`, async () => {
+    const result = await collectTools(USER, null, ALL_MCP_TOOL_GATES, SCOPED_TO_WS).get(`exponential_devices_share`)!({
+      deviceId: `box-1`,
+      teamId: PROJ,
+    })
+    expect(result.isError).toBe(true)
+    expect(caller.devices.setShared).not.toHaveBeenCalled()
+  })
+
+  it(`refuses, on a confined connection, a device shared with a team it is not granted`, async () => {
+    dbRows.current = [{ sharedTeamIds: [PROJ], runner: null }]
+    const result = await collectTools(USER, null, ALL_MCP_TOOL_GATES, SCOPED_TO_WS).get(`exponential_devices_runner`)!({
+      deviceId: `box-b`,
+      enabled: true,
+    })
+    expect(result.isError).toBe(true)
+    expect(caller.ci.setRunner).not.toHaveBeenCalled()
+  })
+
+  it(`surfaces the procedure's refusal (not the owner, a desktop app)`, async () => {
+    dbRows.current = [{ sharedTeamIds: [], runner: null }]
+    caller.devices.setShared.mockRejectedValueOnce(
+      new TRPCError({ code: `PRECONDITION_FAILED`, message: `Only server machines can be shared` })
+    )
+    const result = await tool(`exponential_devices_share`)({ deviceId: `mac-1`, teamId: WS })
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toContain(`Only server machines can be shared`)
+  })
+
+  it(`switches the runner on, keeping the other settings`, async () => {
+    dbRows.current = [{ sharedTeamIds: [], runner: { enabled: false, labels: [`gpu`], slots: 2, timeoutMin: 30, memoryMaxMb: 4096, pauseWhenBusy: false } }]
+    caller.ci.setRunner.mockImplementation(async (input: Record<string, unknown>) => ({ runner: input }))
+    const result = await tool(`exponential_devices_runner`)({ deviceId: `box-1`, enabled: true })
+    expect(caller.ci.setRunner).toHaveBeenCalledWith({
+      deviceId: `box-1`,
+      enabled: true,
+      labels: [`gpu`],
+      slots: 2,
+      timeoutMin: 30,
+      memoryMaxMb: 4096,
+      pauseWhenBusy: false,
+    })
+    expect(parseOk(result)).toMatchObject({ deviceId: `box-1`, runner: { enabled: true } })
+  })
+
+  it(`fills a never-set-up runner with the defaults`, async () => {
+    dbRows.current = [{ sharedTeamIds: [], runner: null }]
+    caller.ci.setRunner.mockResolvedValue({ runner: {} })
+    await tool(`exponential_devices_runner`)({ deviceId: `box-1`, enabled: true })
+    expect(caller.ci.setRunner).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceId: `box-1`, enabled: true, labels: [], slots: 1, timeoutMin: 60 })
+    )
+  })
+
+  it(`answers not found for a device that is not yours`, async () => {
+    dbRows.current = []
+    const result = await tool(`exponential_devices_runner`)({ deviceId: `theirs`, enabled: true })
+    expect(result.isError).toBe(true)
+    expect(caller.ci.setRunner).not.toHaveBeenCalled()
   })
 })
 
@@ -3498,11 +3582,30 @@ describe(`exponential_show {plan | ask} (S-3, the EXP-1280 cards)`, () => {
       schema.safeParse({ plan, pictures: Array.from({ length: 11 }, (_, i) => ({ label: `p${i}` })) }).success
     ).toBe(false)
     expect(schema.safeParse({ plan, pictures: [{ label: `bad label` }] }).success).toBe(false)
-    expect(
-      schema.safeParse({ plan: { ...plan, questions: [{ id: `q`, prompt: `Q?`, options: [{ label: `A`, extra: 1 }] }] } }).success
-    ).toBe(false)
     expect(schema.safeParse({ ask: { question: `Q?`, options: [{ label: `A` }] } }).success).toBe(true)
     expect(schema.safeParse({ ask: { question: `Q?` } }).success).toBe(false)
+  })
+
+  // #EXP-2294: plan.questions + plan.pages are typed loosely in the schema
+  // (show is always loaded) and checked strictly by the handler.
+  it(`refuses a malformed question or page in the handler`, async () => {
+    const badQuestion = await showTool({ plan: { text: `1. x`, questions: [{ id: `q`, prompt: `Q?`, options: [{ label: `A`, extra: 1 }] }] } })
+    expect(badQuestion.isError).toBe(true)
+    expect(badQuestion.content[0]!.text).toContain(`plan:`)
+    const badPage = await showTool({ plan: { pages: [{ text: `x`, bogus: 1 }] } })
+    expect(badPage.isError).toBe(true)
+    const tooMany = await showTool({ plan: { pages: Array.from({ length: 21 }, () => ({ text: `x` })) } })
+    expect(tooMany.isError).toBe(true)
+    expect(postShowCard).not.toHaveBeenCalled()
+  })
+
+  it(`posts a paged plan with its legacy join`, async () => {
+    await showTool({ plan: { title: `Paged`, pages: [{ title: `One`, text: `First.` }, { question: { id: `q`, prompt: `Q?`, options: [{ label: `A` }] } }] } })
+    const card = postShowCard.mock.calls.at(-1)![0].card
+    expect(card.title).toBe(`Paged`)
+    expect(card.plan).toBe(`## One\n\nFirst.`)
+    expect(card.questions.map((q: { id: string }) => q.id)).toEqual([`q`])
+    expect(card.pages).toHaveLength(2)
   })
 
   it(`refuses ask and plan together, and nothing at all`, async () => {

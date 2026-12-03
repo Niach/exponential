@@ -9707,6 +9707,7 @@ public object ExpIcons {
         "settings-api" -> `key`
         "settings-billing" -> `credit-card`
         "settings-boards" -> `square-kanban`
+        "settings-design-systems" -> `palette`
         "settings-general" -> `building-2`
         "settings-import" -> `download`
         "settings-issues" -> `list-checks`
@@ -9715,6 +9716,7 @@ public object ExpIcons {
         "settings-local-repos" -> `hard-drive`
         "settings-mcp" -> `plug`
         "settings-members" -> `users`
+        "settings-models" -> `brain`
         "settings-notifications" -> `bell`
         "settings-rate" -> `star`
         "settings-repositories" -> `github`
@@ -10198,6 +10200,8 @@ public object ExpIcons {
     public val settingsBilling: ImageVector get() = `credit-card`
     /** Concept `settings-boards`. */
     public val settingsBoards: ImageVector get() = `square-kanban`
+    /** Concept `settings-design-systems`. */
+    public val settingsDesignSystems: ImageVector get() = `palette`
     /** Concept `settings-general`. */
     public val settingsGeneral: ImageVector get() = `building-2`
     /** Concept `settings-import`. */
@@ -10214,6 +10218,8 @@ public object ExpIcons {
     public val settingsMcp: ImageVector get() = `plug`
     /** Concept `settings-members`. */
     public val settingsMembers: ImageVector get() = `users`
+    /** Concept `settings-models`. */
+    public val settingsModels: ImageVector get() = `brain`
     /** Concept `settings-notifications`. */
     public val settingsNotifications: ImageVector get() = `bell`
     /** Concept `settings-rate`. */

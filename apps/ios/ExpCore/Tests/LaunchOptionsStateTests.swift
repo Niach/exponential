@@ -102,10 +102,10 @@ final class LaunchOptionsStateTests: XCTestCase {
         state.seed(from: box)
         XCTAssertEqual(state.agent, "codex")
         XCTAssertEqual(state.model, DomainContract.deviceAgentDefaultsCodexModel)
-        XCTAssertEqual(state.buildOptions().model, "gpt-5.6-sol")
+        XCTAssertEqual(state.buildOptions().model, "gpt-6-luna")
         // A blank (a pre-explicit "CLI default") never rides the wire.
         state.model = ""
-        XCTAssertEqual(state.buildOptions().model, "gpt-5.6-sol")
+        XCTAssertEqual(state.buildOptions().model, "gpt-6-luna")
     }
 
     func testReconcileSeedsOnlyOnAnotherMachine() {
@@ -120,15 +120,13 @@ final class LaunchOptionsStateTests: XCTestCase {
     }
 
     // EXP-1291: the options in `sessions.send` form — the agent rides as
-    // `cli`, the claude-only toggle stays claude-only, nothing picked = no
-    // MCP list, and an untouched computer-use flip stays off the wire.
+    // `cli`, nothing picked = no MCP list, and an untouched computer-use
+    // flip stays off the wire.
     func testBuildOptionsIsTheSendForm() {
         let state = LaunchOptionsState()
-        state.ultracode = true
         let claude = state.buildOptions()
         XCTAssertEqual(claude.cli, "claude")
         // S-3: plan mode left the launch keys (and the type).
-        XCTAssertEqual(claude.ultracode, true)
         XCTAssertNil(claude.mcpServerIds)
         XCTAssertNil(claude.skillIds)
         XCTAssertNil(claude.computerUse)
@@ -140,7 +138,6 @@ final class LaunchOptionsStateTests: XCTestCase {
         state.computerUse = false
         let codex = state.buildOptions()
         XCTAssertEqual(codex.cli, "codex")
-        XCTAssertNil(codex.ultracode)
         XCTAssertEqual(codex.mcpServerIds, ["m-1"])
         XCTAssertEqual(codex.skillIds, ["s-1"])
         XCTAssertEqual(codex.computerUse, false)

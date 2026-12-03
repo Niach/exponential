@@ -627,3 +627,49 @@ val MIGRATION_138_139: Migration = object : Migration(138, 139) {
         )
     }
 }
+
+/**
+ * v140 (#EXP-2248, device-models.json): `devices.models` (the machine's local
+ * models report). Only the devices shape refetches, so synced rows re-arrive
+ * carrying it.
+ */
+val MIGRATION_139_140: Migration = object : Migration(139, 140) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `devices` ADD COLUMN `models` TEXT")
+        db.execSQL(
+            "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
+                "`needs_refetch` = 1 WHERE `shape` = 'devices'",
+        )
+    }
+}
+
+/**
+ * v141 (#EXP-2329, design-system-pages.json): the `design_systems`,
+ * `design_system_versions` and `design_system_defaults` tables (the team
+ * design systems; index names = the ones Room derives from the entities'
+ * `@Index`). The new shapes start fresh; nothing refetches.
+ */
+val MIGRATION_140_141: Migration = object : Migration(140, 141) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `design_systems` (`id` TEXT NOT NULL, `team_id` TEXT NOT NULL, " +
+                "`name` TEXT NOT NULL, `description` TEXT NOT NULL, `draft` TEXT, `revision` INTEGER, " +
+                "`published_version` INTEGER, `created_by_id` TEXT, `updated_by_id` TEXT, " +
+                "`created_at` TEXT NOT NULL, `updated_at` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_design_systems_team_id` ON `design_systems` (`team_id`)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `design_system_versions` (`id` TEXT NOT NULL, `design_system_id` TEXT NOT NULL, " +
+                "`team_id` TEXT NOT NULL, `number` INTEGER, `note` TEXT, `published_by_id` TEXT, " +
+                "`created_at` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_design_system_versions_team_id` ON `design_system_versions` (`team_id`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_design_system_versions_design_system_id` ON `design_system_versions` (`design_system_id`)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `design_system_defaults` (`id` TEXT NOT NULL, `team_id` TEXT NOT NULL, " +
+                "`repository_id` TEXT, `state` TEXT NOT NULL, `design_system_id` TEXT, `version_id` TEXT, " +
+                "`set_by_id` TEXT, `created_at` TEXT NOT NULL, `updated_at` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_design_system_defaults_team_id` ON `design_system_defaults` (`team_id`)")
+    }
+}

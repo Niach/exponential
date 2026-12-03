@@ -25,11 +25,11 @@ object SettingsNavGroups {
     data class Group(val id: String, val label: String, val platforms: List<String>? = null, val items: List<String>)
 
     val GROUPS: List<Group> = listOf(
-        Group("team", "Team", items = listOf("general", "members", "issues", "repositories", "prompts", "widget", "storage", "import")),
+        Group("team", "Team", items = listOf("general", "members", "issues", "repositories", "prompts", "design-systems", "widget", "storage", "import")),
         Group("boards", "Boards", items = listOf(BOARDS, NEW_BOARD, "all-boards")),
         Group("agents", "Agents", items = listOf(AGENTS, NEW_AGENT, "mcp", "skills")),
         Group("apps", "Apps", items = listOf(APPS, NEW_APP)),
-        Group("device", "This device", platforms = listOf("desktop"), items = listOf("tools", "coding-clis", "worktrees", "sessions")),
+        Group("device", "This device", platforms = listOf("desktop"), items = listOf("tools", "coding-clis", "worktrees", "sessions", "models")),
         Group("personal", "Personal", items = listOf("account", ASSISTANT, "notifications", "security", "about")),
     )
 
@@ -43,6 +43,7 @@ object SettingsNavGroups {
         "coding-clis" to Page("Coding CLIs", "settings-agents", "all", listOf("desktop")),
         "worktrees" to Page("Worktrees", "settings-local-repos", "all", listOf("desktop")),
         "sessions" to Page("Sessions", "settings-sessions", "all", listOf("desktop")),
+        "models" to Page("Models", "settings-models", "all", listOf("desktop")),
         "account" to Page("Account", "settings-account", "all"),
         ASSISTANT to Page("Assistant", "settings-agents", "all"),
         "notifications" to Page("Notifications", "settings-notifications", "all"),
@@ -59,7 +60,7 @@ object SettingsNavGroups {
     /** #EXP-2109 `nav.phone`: the Settings page's pages (#EXP-2171: Devices
      *  moved to the More tab), and a team's settings page in order. */
     val PHONE_SETTINGS: List<String> = listOf("account", ASSISTANT, "notifications", "security", "about")
-    val PHONE_TEAM: List<String> = listOf("general", "members", "labels", "repositories", "prompts", "boards", "agents", "mcp", "skills")
+    val PHONE_TEAM: List<String> = listOf("general", "members", "labels", "repositories", "prompts", "design-systems", "boards", "agents", "mcp", "skills")
 
     /** The Settings page's rows in their groups (account… · about). */
     fun phoneSettingsGroups(): List<List<String>> = PHONE_SETTINGS

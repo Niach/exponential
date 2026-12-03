@@ -444,19 +444,40 @@ struct TeamMembersSection: View {
     private func perform(_ c: MemberConfirm) async {
         do {
             switch c {
-            case let .remove(member, _):
+            case let .remove(member, isSelf):
                 try await membersApi.remove(accountId: accountId, memberId: member.id)
+                if isSelf { await leftTeam() }
             case let .changeRole(member, role):
                 try await membersApi.updateRole(accountId: accountId, memberId: member.id, role: role)
             }
         } catch {
             // FEED-79: `Couldn't <verb> <thing>` + the server's message.
             let title: String = switch c {
+            case .remove(_, isSelf: true):
+                FeedbackStates.Errors.title(verb: TeamLeave.Failure.verb, thing: TeamLeave.Failure.thing)
             case .remove: FeedbackStates.Errors.title(verb: "remove", thing: "the member")
             case .changeRole: FeedbackStates.Errors.title(verb: "change", thing: "the role")
             }
             toaster.error(title, description: error.trpcUserMessage)
         }
         confirm = nil
+    }
+
+    /// #FEED-328 (team-leave.json): the viewer's own leave succeeded. Drop
+    /// the team locally (it leaves the team list at once), restart the sync
+    /// pipeline (the create/join path: every rotated shape re-snapshots it
+    /// out now), then pop to the root. Removing another member needs none of
+    /// this: the Electric echo removes their row.
+    private func leftTeam() async {
+        do {
+            try await deps.syncManager.dropLeftTeam(accountId: accountId, teamId: teamId)
+        } catch {
+            // The leave itself went through; the restart's snapshot drops it.
+            SyncDebug.shared.log("[leave] local drop failed: \(error.localizedDescription)")
+        }
+        await deps.syncManager.restartPipeline(accountId: accountId, reason: "team left")
+        await MainActor.run {
+            NotificationCenter.default.post(name: .teamDeleted, object: nil)
+        }
     }
 }

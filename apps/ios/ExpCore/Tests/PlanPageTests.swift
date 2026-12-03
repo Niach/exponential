@@ -52,6 +52,7 @@ final class PlanPageTests: XCTestCase {
         XCTAssertEqual(copy["questions"] as? String, PlanPage.Copy.questions)
         XCTAssertEqual(copy["needsYou"] as? String, PlanPage.Copy.needsYou)
         XCTAssertEqual(copy["rowPrefix"] as? String, PlanPage.Copy.rowPrefix)
+        XCTAssertEqual(copy["picturePending"] as? String, PlanPage.Copy.picturePending)
         XCTAssertEqual(copy["counts"] as? [String: [String]], [
             "sections": PlanPage.Copy.sections, "pictures": PlanPage.Copy.pictures,
             "questions": PlanPage.Copy.questionsCount,

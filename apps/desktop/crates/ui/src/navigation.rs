@@ -1376,6 +1376,11 @@ fn navigate_inner(window: &Window, cx: &mut App, screen: Screen, origin: Pending
     if forward_to_owner_shell(window, cx, &screen) {
         return;
     }
+    // #EXP-2295 (session-screen.json DESKTOP WINDOWS): a chat another
+    // window's tab shows is focused THERE, never opened twice.
+    if crate::screens::reveal_chat_elsewhere(window, &screen, cx) {
+        return;
+    }
     if let Some(hold) = leave_hold(window, cx, Some(&screen)) {
         hold(
             window,
@@ -1401,6 +1406,24 @@ fn navigate_inner(window: &Window, cx: &mut App, screen: Screen, origin: Pending
         nav.advance(screen, origin, fallback);
         cx.notify();
     });
+}
+
+/// #EXP-2295 (session-screen.json DESKTOP WINDOWS): a fresh window (File ▸
+/// New Window) never opens on a chat another window shows: it starts on the
+/// default screen instead.
+pub(crate) fn skip_chat_held_elsewhere(window: &Window, cx: &mut App) {
+    let Some(nav) = nav_for_window_readonly(window, cx) else {
+        return;
+    };
+    let Some(screen) = nav.read(cx).screen.clone() else {
+        return;
+    };
+    if crate::screens::chat_window_elsewhere(window, &screen, cx).is_some() {
+        nav.update(cx, |nav, cx| {
+            nav.screen = None;
+            cx.notify();
+        });
+    }
 }
 
 /// EXP-1170: [`navigate`] that REPLACES the current screen instead of

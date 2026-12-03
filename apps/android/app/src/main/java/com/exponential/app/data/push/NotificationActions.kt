@@ -29,6 +29,7 @@ object NotificationActions {
     const val KEY_CUSTOM = "custom"
     const val KEY_PLAN_QUESTIONS = "planQuestions"
     const val KEY_SEALED = "sealed"
+    const val KEY_QUESTION_ID = "questionId"
 
     const val MAX_OPTION_BUTTONS = 3
 
@@ -86,6 +87,11 @@ object NotificationActions {
                 val questions = opened?.contains(PLAN_QUESTIONS)
                     ?: ((data[KEY_PLAN_QUESTIONS] ?: "0").toDoubleOrNull()?.let { it > 0 } ?: false)
                 val changes = text(REQUEST_CHANGES, REQUEST_CHANGES_LABEL)
+                // #EXP-2292: one single-pick question: its options answer and approve.
+                val options = if (opened == null && !data[KEY_QUESTION_ID].isNullOrEmpty()) parseOptions(data[KEY_OPTIONS]) else emptyList()
+                if (options.isNotEmpty() && options.size <= MAX_OPTION_BUTTONS - 1) {
+                    return options.mapIndexed { i, option -> button("$OPTION_PREFIX$i", option) } + changes
+                }
                 return if (questions) listOf(changes, open) else listOf(button(APPROVE, APPROVE_LABEL), changes, open)
             }
             val ask = opened?.let(::askTextOptions)
@@ -99,7 +105,8 @@ object NotificationActions {
             val actions = if (ask.custom) buttons + text(ANSWER, ANSWER_LABEL) else buttons
             return actions.ifEmpty { listOf(open) }
         }
-        if (!data["sessionId"].isNullOrEmpty()) {
+        // #EXP-2292: only needs-you pushes answer; a blocked session takes a reply.
+        if (data["type"] == "session_blocked" && !data["sessionId"].isNullOrEmpty()) {
             return if (sealed && !keyHeld) emptyList() else listOf(text(REPLY, REPLY_LABEL))
         }
         return emptyList()

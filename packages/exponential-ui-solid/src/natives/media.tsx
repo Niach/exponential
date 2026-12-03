@@ -433,9 +433,12 @@ export function CarouselNative(props: NativeProps): JSX.Element {
       </Show>
       <Show when={many()}>
         <div {...withClass(part(`controls`), `xui-carousel-controls`)}>
-          <button type="button" {...withClass(part(`previous`), `xui-carousel-nav`)} aria-label={ctx.t(`previous`)} disabled={!bool(props.props.loop) && page() === 0} onClick={() => go(page() - 1)}>
-            <BuiltinIcon slot="Carousel.previous" />
-          </button>
+          {/* #EXP-2293: `arrows: false` = the host pages itself. */}
+          <Show when={props.props.arrows !== false}>
+            <button type="button" {...withClass(part(`previous`), `xui-carousel-nav`)} aria-label={ctx.t(`previous`)} disabled={!bool(props.props.loop) && page() === 0} onClick={() => go(page() - 1)}>
+              <BuiltinIcon slot="Carousel.previous" />
+            </button>
+          </Show>
           <Show when={props.props.indicators !== false}>
             <div {...part(`indicator`)} class="xui-carousel-dots" data-xui-part="Carousel/indicators" role="tablist">
               <For each={ids()}>
@@ -451,9 +454,11 @@ export function CarouselNative(props: NativeProps): JSX.Element {
               </For>
             </div>
           </Show>
-          <button type="button" {...withClass(part(`next`), `xui-carousel-nav`)} aria-label={ctx.t(`next`)} disabled={!bool(props.props.loop) && page() === pages().length - 1} onClick={() => go(page() + 1)}>
-            <BuiltinIcon slot="Carousel.next" />
-          </button>
+          <Show when={props.props.arrows !== false}>
+            <button type="button" {...withClass(part(`next`), `xui-carousel-nav`)} aria-label={ctx.t(`next`)} disabled={!bool(props.props.loop) && page() === pages().length - 1} onClick={() => go(page() + 1)}>
+              <BuiltinIcon slot="Carousel.next" />
+            </button>
+          </Show>
         </div>
       </Show>
     </div>

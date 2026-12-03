@@ -16,7 +16,6 @@ export interface CodingLaunchPrefs {
   model: string
   /** `""` = "CLI default" (omit the effort flag) — a valid value. */
   effort: string
-  ultracode: boolean
   /** EXP-481: resume the issue's existing worktree/agent session — SINGLE
    * issue starts only (the batch arm strips it before the mutation). */
   resume?: boolean
@@ -106,7 +105,6 @@ function savePick(key: string, teamId: string, ids: string[]): void {
 export interface AgentLaunchDefaults {
   model?: string
   effort?: string
-  ultracode?: boolean
   /** EXP-1005: claude only; absent = ON. */
   autoRotateAccounts?: boolean
 }
@@ -132,13 +130,6 @@ export function agentEffortValues(agent: string): readonly string[] {
   }
 }
 
-/** Ultracode is Claude-only (EXP-849 dropped pi). EXP-690
- * retired the skip-permissions choice: every launch bypasses the agent's
- * permission prompts. */
-export function agentSupportsUltracode(agent: string): boolean {
-  return agent === `claude`
-}
-
 /** EXP-1005: auto-rotating accounts is a claude-only device setting (codex
  * keeps one login per session by contract). */
 export function agentSupportsAccountRotation(agent: string): boolean {
@@ -146,7 +137,7 @@ export function agentSupportsAccountRotation(agent: string): boolean {
 }
 
 /** The default model for `agent` — contract `deviceAgentDefaults` (claude
- * `opus`, codex `gpt-5.6-sol`; #EXP-1734: one default, no thread or
+ * `opus`, codex `gpt-6-luna`; #EXP-1734: one default, no thread or
  * subagent model). */
 export function defaultModelFor(agent: string): string {
   return agent === `codex`
@@ -179,9 +170,5 @@ export function agentSeed(
     (defaults.effort === `` || efforts.includes(defaults.effort))
       ? defaults.effort
       : ``
-  return {
-    model,
-    effort,
-    ultracode: (defaults?.ultracode ?? false) && agentSupportsUltracode(agent),
-  }
+  return { model, effort }
 }

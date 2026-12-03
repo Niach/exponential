@@ -42,6 +42,9 @@ import androidx.room.TypeConverters
         EventEntity::class,
         PromptEntity::class,
         SkillEntity::class,
+        DesignSystemEntity::class,
+        DesignSystemVersionEntity::class,
+        DesignSystemDefaultEntity::class,
         AppEntity::class,
         AppVersionEntity::class,
         AppRecordEntity::class,
@@ -137,7 +140,12 @@ import androidx.room.TypeConverters
     // v139 (#EXP-2231): devices.sandbox + sandbox_hosts and
     //      sessions.sandboxed (the sandbox for shared team devices), explicit
     //      [MIGRATION_138_139]; the devices and sessions shapes refetch.
-    version = 139,
+    // v140 (#EXP-2248): devices.models (the local models report), explicit
+    //      [MIGRATION_139_140]; only the devices shape refetches.
+    // v141 (#EXP-2329): the design_systems, design_system_versions and
+    //      design_system_defaults tables (team design systems), explicit
+    //      [MIGRATION_140_141]; the new shapes start fresh.
+    version = 141,
     exportSchema = false,
 )
 @TypeConverters(StringListConverters::class)
@@ -178,6 +186,9 @@ abstract class ExponentialDatabase : RoomDatabase() {
     abstract fun eventDao(): EventDao
     abstract fun promptDao(): PromptDao
     abstract fun skillDao(): SkillDao
+    abstract fun designSystemDao(): DesignSystemDao
+    abstract fun designSystemVersionDao(): DesignSystemVersionDao
+    abstract fun designSystemDefaultDao(): DesignSystemDefaultDao
     abstract fun appDao(): AppDao
     abstract fun appVersionDao(): AppVersionDao
     abstract fun appRecordDao(): AppRecordDao

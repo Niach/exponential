@@ -92,12 +92,15 @@ export function Dock({
   renderSheet,
   renderAction,
   composer,
+  front,
   onHeight,
   phoneClearance = false,
   initialExpanded = false,
   className,
 }: {
   rows: readonly DockRow[]
+  /** #EXP-2293: THE decision card, open between the pile and the composer. */
+  front?: ReactNode
   /** The open sheet's card id (controlled). */
   openId: string | null
   onOpenChange: (id: string | null) => void
@@ -132,7 +135,7 @@ export function Dock({
   // no cards (it carries the work bar's clearance, the floating capsule
   // sits over it) and is re-measured whenever it mounts or resizes, so the
   // transcript's last rows never run under the capsule or a later card.
-  const present = view.mode !== `none` || !!composer || phoneClearance
+  const present = view.mode !== `none` || !!composer || !!front || phoneClearance
   const hasCards = view.mode !== `none`
   useEffect(() => {
     if (hasCards) markDockVisible()
@@ -165,7 +168,7 @@ export function Dock({
           className={cn(
             // An empty phone band is clearance only: taps reach the transcript.
             `relative flex flex-col gap-1.5`,
-            view.mode === `none` && !composer ? `pointer-events-none` : `pointer-events-auto`,
+            view.mode === `none` && !composer && !front ? `pointer-events-none` : `pointer-events-auto`,
             DOCK_COLUMN_CLASS,
             // #EXP-1860: beside the Assistant FAB, never under it.
             FAB_LANE_CLASS,
@@ -182,6 +185,7 @@ export function Dock({
               renderAction={renderAction}
             />
           )}
+          {front}
           {composer}
         </div>
       </div>

@@ -85,6 +85,9 @@ import { Route as ApiShapesCiRunsRouteImport } from './routes/api/shapes/ci-runs
 import { Route as ApiShapesCommentsRouteImport } from './routes/api/shapes/comments'
 import { Route as ApiShapesComposerDraftsRouteImport } from './routes/api/shapes/composer-drafts'
 import { Route as ApiShapesConversationsRouteImport } from './routes/api/shapes/conversations'
+import { Route as ApiShapesDesignSystemDefaultsRouteImport } from './routes/api/shapes/design-system-defaults'
+import { Route as ApiShapesDesignSystemVersionsRouteImport } from './routes/api/shapes/design-system-versions'
+import { Route as ApiShapesDesignSystemsRouteImport } from './routes/api/shapes/design-systems'
 import { Route as ApiShapesDeviceWorktreesRouteImport } from './routes/api/shapes/device-worktrees'
 import { Route as ApiShapesDevicesRouteImport } from './routes/api/shapes/devices'
 import { Route as ApiShapesEventsRouteImport } from './routes/api/shapes/events'
@@ -152,6 +155,7 @@ import { Route as TTeamSlugAppsIndexRouteImport } from './routes/t/$teamSlug/app
 import { Route as TTeamSlugAppsAppSlugRouteImport } from './routes/t/$teamSlug/apps/$appSlug'
 import { Route as TTeamSlugChatsIndexRouteImport } from './routes/t/$teamSlug/chats/index'
 import { Route as TTeamSlugCiRunIdRouteImport } from './routes/t/$teamSlug/ci/$runId'
+import { Route as TTeamSlugDesignSystemEditorDesignSystemIdRouteImport } from './routes/t/$teamSlug/design-system-editor/$designSystemId'
 import { Route as TTeamSlugDraftsIndexRouteImport } from './routes/t/$teamSlug/drafts/index'
 import { Route as TTeamSlugDraftsDraftIdRouteImport } from './routes/t/$teamSlug/drafts/$draftId'
 import { Route as TTeamSlugInboxIndexRouteImport } from './routes/t/$teamSlug/inbox/index'
@@ -189,6 +193,8 @@ import { Route as TTeamSlugSettingsAgentsAgentIdRouteImport } from './routes/t/$
 import { Route as TTeamSlugSettingsAgentsNewRouteImport } from './routes/t/$teamSlug/settings/agents/new'
 import { Route as TTeamSlugSettingsBoardsIndexRouteImport } from './routes/t/$teamSlug/settings/boards/index'
 import { Route as TTeamSlugSettingsBoardsBoardIdRouteImport } from './routes/t/$teamSlug/settings/boards/$boardId'
+import { Route as TTeamSlugSettingsDesignSystemsIndexRouteImport } from './routes/t/$teamSlug/settings/design-systems/index'
+import { Route as TTeamSlugSettingsDesignSystemsDesignSystemIdRouteImport } from './routes/t/$teamSlug/settings/design-systems/$designSystemId'
 import { Route as TTeamSlugSettingsMcpActivityRouteImport } from './routes/t/$teamSlug/settings/mcp_.activity'
 import { Route as TTeamSlugSettingsPromptsIndexRouteImport } from './routes/t/$teamSlug/settings/prompts/index'
 import { Route as TTeamSlugSettingsPromptsPromptIdRouteImport } from './routes/t/$teamSlug/settings/prompts/$promptId'
@@ -596,6 +602,23 @@ const ApiShapesConversationsRoute = ApiShapesConversationsRouteImport.update({
   path: '/api/shapes/conversations',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiShapesDesignSystemDefaultsRoute =
+  ApiShapesDesignSystemDefaultsRouteImport.update({
+    id: '/api/shapes/design-system-defaults',
+    path: '/api/shapes/design-system-defaults',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiShapesDesignSystemVersionsRoute =
+  ApiShapesDesignSystemVersionsRouteImport.update({
+    id: '/api/shapes/design-system-versions',
+    path: '/api/shapes/design-system-versions',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiShapesDesignSystemsRoute = ApiShapesDesignSystemsRouteImport.update({
+  id: '/api/shapes/design-systems',
+  path: '/api/shapes/design-systems',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiShapesDeviceWorktreesRoute =
   ApiShapesDeviceWorktreesRouteImport.update({
     id: '/api/shapes/device-worktrees',
@@ -946,6 +969,12 @@ const TTeamSlugCiRunIdRoute = TTeamSlugCiRunIdRouteImport.update({
   path: '/ci/$runId',
   getParentRoute: () => TTeamSlugRouteRoute,
 } as any)
+const TTeamSlugDesignSystemEditorDesignSystemIdRoute =
+  TTeamSlugDesignSystemEditorDesignSystemIdRouteImport.update({
+    id: '/design-system-editor/$designSystemId',
+    path: '/design-system-editor/$designSystemId',
+    getParentRoute: () => TTeamSlugRouteRoute,
+  } as any)
 const TTeamSlugDraftsIndexRoute = TTeamSlugDraftsIndexRouteImport.update({
   id: '/drafts/',
   path: '/drafts/',
@@ -1152,6 +1181,18 @@ const TTeamSlugSettingsBoardsBoardIdRoute =
     path: '/boards/$boardId',
     getParentRoute: () => TTeamSlugSettingsRouteRoute,
   } as any)
+const TTeamSlugSettingsDesignSystemsIndexRoute =
+  TTeamSlugSettingsDesignSystemsIndexRouteImport.update({
+    id: '/design-systems/',
+    path: '/design-systems/',
+    getParentRoute: () => TTeamSlugSettingsRouteRoute,
+  } as any)
+const TTeamSlugSettingsDesignSystemsDesignSystemIdRoute =
+  TTeamSlugSettingsDesignSystemsDesignSystemIdRouteImport.update({
+    id: '/design-systems/$designSystemId',
+    path: '/design-systems/$designSystemId',
+    getParentRoute: () => TTeamSlugSettingsRouteRoute,
+  } as any)
 const TTeamSlugSettingsMcpActivityRoute =
   TTeamSlugSettingsMcpActivityRouteImport.update({
     id: '/mcp_/activity',
@@ -1321,6 +1362,9 @@ export interface FileRoutesByFullPath {
   '/api/shapes/comments': typeof ApiShapesCommentsRoute
   '/api/shapes/composer-drafts': typeof ApiShapesComposerDraftsRoute
   '/api/shapes/conversations': typeof ApiShapesConversationsRoute
+  '/api/shapes/design-system-defaults': typeof ApiShapesDesignSystemDefaultsRoute
+  '/api/shapes/design-system-versions': typeof ApiShapesDesignSystemVersionsRoute
+  '/api/shapes/design-systems': typeof ApiShapesDesignSystemsRoute
   '/api/shapes/device-worktrees': typeof ApiShapesDeviceWorktreesRoute
   '/api/shapes/devices': typeof ApiShapesDevicesRoute
   '/api/shapes/events': typeof ApiShapesEventsRoute
@@ -1388,6 +1432,7 @@ export interface FileRoutesByFullPath {
   '/t/$teamSlug/app-editor/$appSlug': typeof TTeamSlugAppEditorAppSlugRoute
   '/t/$teamSlug/apps/$appSlug': typeof TTeamSlugAppsAppSlugRouteWithChildren
   '/t/$teamSlug/ci/$runId': typeof TTeamSlugCiRunIdRoute
+  '/t/$teamSlug/design-system-editor/$designSystemId': typeof TTeamSlugDesignSystemEditorDesignSystemIdRoute
   '/t/$teamSlug/drafts/$draftId': typeof TTeamSlugDraftsDraftIdRoute
   '/t/$teamSlug/issues/$identifier': typeof TTeamSlugIssuesIdentifierRoute
   '/t/$teamSlug/new/agent': typeof TTeamSlugNewAgentRoute
@@ -1425,6 +1470,7 @@ export interface FileRoutesByFullPath {
   '/t/$teamSlug/settings/agents/$agentId': typeof TTeamSlugSettingsAgentsAgentIdRoute
   '/t/$teamSlug/settings/agents/new': typeof TTeamSlugSettingsAgentsNewRoute
   '/t/$teamSlug/settings/boards/$boardId': typeof TTeamSlugSettingsBoardsBoardIdRoute
+  '/t/$teamSlug/settings/design-systems/$designSystemId': typeof TTeamSlugSettingsDesignSystemsDesignSystemIdRoute
   '/t/$teamSlug/settings/mcp/activity': typeof TTeamSlugSettingsMcpActivityRoute
   '/t/$teamSlug/settings/prompts/$promptId': typeof TTeamSlugSettingsPromptsPromptIdRoute
   '/t/$teamSlug/settings/prompts/new': typeof TTeamSlugSettingsPromptsNewRoute
@@ -1433,6 +1479,7 @@ export interface FileRoutesByFullPath {
   '/t/$teamSlug/boards/$boardSlug/': typeof TTeamSlugBoardsBoardSlugIndexRoute
   '/t/$teamSlug/settings/agents/': typeof TTeamSlugSettingsAgentsIndexRoute
   '/t/$teamSlug/settings/boards/': typeof TTeamSlugSettingsBoardsIndexRoute
+  '/t/$teamSlug/settings/design-systems/': typeof TTeamSlugSettingsDesignSystemsIndexRoute
   '/t/$teamSlug/settings/prompts/': typeof TTeamSlugSettingsPromptsIndexRoute
   '/t/$teamSlug/settings/skills/': typeof TTeamSlugSettingsSkillsIndexRoute
   '/api/repos/$repositoryId/raw/$ref/$': typeof ApiReposRepositoryIdRawRefSplatRoute
@@ -1513,6 +1560,9 @@ export interface FileRoutesByTo {
   '/api/shapes/comments': typeof ApiShapesCommentsRoute
   '/api/shapes/composer-drafts': typeof ApiShapesComposerDraftsRoute
   '/api/shapes/conversations': typeof ApiShapesConversationsRoute
+  '/api/shapes/design-system-defaults': typeof ApiShapesDesignSystemDefaultsRoute
+  '/api/shapes/design-system-versions': typeof ApiShapesDesignSystemVersionsRoute
+  '/api/shapes/design-systems': typeof ApiShapesDesignSystemsRoute
   '/api/shapes/device-worktrees': typeof ApiShapesDeviceWorktreesRoute
   '/api/shapes/devices': typeof ApiShapesDevicesRoute
   '/api/shapes/events': typeof ApiShapesEventsRoute
@@ -1580,6 +1630,7 @@ export interface FileRoutesByTo {
   '/t/$teamSlug/app-editor/$appSlug': typeof TTeamSlugAppEditorAppSlugRoute
   '/t/$teamSlug/apps/$appSlug': typeof TTeamSlugAppsAppSlugRouteWithChildren
   '/t/$teamSlug/ci/$runId': typeof TTeamSlugCiRunIdRoute
+  '/t/$teamSlug/design-system-editor/$designSystemId': typeof TTeamSlugDesignSystemEditorDesignSystemIdRoute
   '/t/$teamSlug/drafts/$draftId': typeof TTeamSlugDraftsDraftIdRoute
   '/t/$teamSlug/issues/$identifier': typeof TTeamSlugIssuesIdentifierRoute
   '/t/$teamSlug/new/agent': typeof TTeamSlugNewAgentRoute
@@ -1617,6 +1668,7 @@ export interface FileRoutesByTo {
   '/t/$teamSlug/settings/agents/$agentId': typeof TTeamSlugSettingsAgentsAgentIdRoute
   '/t/$teamSlug/settings/agents/new': typeof TTeamSlugSettingsAgentsNewRoute
   '/t/$teamSlug/settings/boards/$boardId': typeof TTeamSlugSettingsBoardsBoardIdRoute
+  '/t/$teamSlug/settings/design-systems/$designSystemId': typeof TTeamSlugSettingsDesignSystemsDesignSystemIdRoute
   '/t/$teamSlug/settings/mcp/activity': typeof TTeamSlugSettingsMcpActivityRoute
   '/t/$teamSlug/settings/prompts/$promptId': typeof TTeamSlugSettingsPromptsPromptIdRoute
   '/t/$teamSlug/settings/prompts/new': typeof TTeamSlugSettingsPromptsNewRoute
@@ -1625,6 +1677,7 @@ export interface FileRoutesByTo {
   '/t/$teamSlug/boards/$boardSlug': typeof TTeamSlugBoardsBoardSlugIndexRoute
   '/t/$teamSlug/settings/agents': typeof TTeamSlugSettingsAgentsIndexRoute
   '/t/$teamSlug/settings/boards': typeof TTeamSlugSettingsBoardsIndexRoute
+  '/t/$teamSlug/settings/design-systems': typeof TTeamSlugSettingsDesignSystemsIndexRoute
   '/t/$teamSlug/settings/prompts': typeof TTeamSlugSettingsPromptsIndexRoute
   '/t/$teamSlug/settings/skills': typeof TTeamSlugSettingsSkillsIndexRoute
   '/api/repos/$repositoryId/raw/$ref/$': typeof ApiReposRepositoryIdRawRefSplatRoute
@@ -1712,6 +1765,9 @@ export interface FileRoutesById {
   '/api/shapes/comments': typeof ApiShapesCommentsRoute
   '/api/shapes/composer-drafts': typeof ApiShapesComposerDraftsRoute
   '/api/shapes/conversations': typeof ApiShapesConversationsRoute
+  '/api/shapes/design-system-defaults': typeof ApiShapesDesignSystemDefaultsRoute
+  '/api/shapes/design-system-versions': typeof ApiShapesDesignSystemVersionsRoute
+  '/api/shapes/design-systems': typeof ApiShapesDesignSystemsRoute
   '/api/shapes/device-worktrees': typeof ApiShapesDeviceWorktreesRoute
   '/api/shapes/devices': typeof ApiShapesDevicesRoute
   '/api/shapes/events': typeof ApiShapesEventsRoute
@@ -1779,6 +1835,7 @@ export interface FileRoutesById {
   '/t/$teamSlug/app-editor/$appSlug': typeof TTeamSlugAppEditorAppSlugRoute
   '/t/$teamSlug/apps/$appSlug': typeof TTeamSlugAppsAppSlugRouteWithChildren
   '/t/$teamSlug/ci/$runId': typeof TTeamSlugCiRunIdRoute
+  '/t/$teamSlug/design-system-editor/$designSystemId': typeof TTeamSlugDesignSystemEditorDesignSystemIdRoute
   '/t/$teamSlug/drafts/$draftId': typeof TTeamSlugDraftsDraftIdRoute
   '/t/$teamSlug/issues/$identifier': typeof TTeamSlugIssuesIdentifierRoute
   '/t/$teamSlug/new/agent': typeof TTeamSlugNewAgentRoute
@@ -1816,6 +1873,7 @@ export interface FileRoutesById {
   '/t/$teamSlug/settings/agents/$agentId': typeof TTeamSlugSettingsAgentsAgentIdRoute
   '/t/$teamSlug/settings/agents/new': typeof TTeamSlugSettingsAgentsNewRoute
   '/t/$teamSlug/settings/boards/$boardId': typeof TTeamSlugSettingsBoardsBoardIdRoute
+  '/t/$teamSlug/settings/design-systems/$designSystemId': typeof TTeamSlugSettingsDesignSystemsDesignSystemIdRoute
   '/t/$teamSlug/settings/mcp_/activity': typeof TTeamSlugSettingsMcpActivityRoute
   '/t/$teamSlug/settings/prompts/$promptId': typeof TTeamSlugSettingsPromptsPromptIdRoute
   '/t/$teamSlug/settings/prompts/new': typeof TTeamSlugSettingsPromptsNewRoute
@@ -1824,6 +1882,7 @@ export interface FileRoutesById {
   '/t/$teamSlug/boards/$boardSlug/': typeof TTeamSlugBoardsBoardSlugIndexRoute
   '/t/$teamSlug/settings/agents/': typeof TTeamSlugSettingsAgentsIndexRoute
   '/t/$teamSlug/settings/boards/': typeof TTeamSlugSettingsBoardsIndexRoute
+  '/t/$teamSlug/settings/design-systems/': typeof TTeamSlugSettingsDesignSystemsIndexRoute
   '/t/$teamSlug/settings/prompts/': typeof TTeamSlugSettingsPromptsIndexRoute
   '/t/$teamSlug/settings/skills/': typeof TTeamSlugSettingsSkillsIndexRoute
   '/api/repos/$repositoryId/raw/$ref/$': typeof ApiReposRepositoryIdRawRefSplatRoute
@@ -1910,6 +1969,9 @@ export interface FileRouteTypes {
     | '/api/shapes/comments'
     | '/api/shapes/composer-drafts'
     | '/api/shapes/conversations'
+    | '/api/shapes/design-system-defaults'
+    | '/api/shapes/design-system-versions'
+    | '/api/shapes/design-systems'
     | '/api/shapes/device-worktrees'
     | '/api/shapes/devices'
     | '/api/shapes/events'
@@ -1977,6 +2039,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/app-editor/$appSlug'
     | '/t/$teamSlug/apps/$appSlug'
     | '/t/$teamSlug/ci/$runId'
+    | '/t/$teamSlug/design-system-editor/$designSystemId'
     | '/t/$teamSlug/drafts/$draftId'
     | '/t/$teamSlug/issues/$identifier'
     | '/t/$teamSlug/new/agent'
@@ -2014,6 +2077,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/agents/$agentId'
     | '/t/$teamSlug/settings/agents/new'
     | '/t/$teamSlug/settings/boards/$boardId'
+    | '/t/$teamSlug/settings/design-systems/$designSystemId'
     | '/t/$teamSlug/settings/mcp/activity'
     | '/t/$teamSlug/settings/prompts/$promptId'
     | '/t/$teamSlug/settings/prompts/new'
@@ -2022,6 +2086,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/boards/$boardSlug/'
     | '/t/$teamSlug/settings/agents/'
     | '/t/$teamSlug/settings/boards/'
+    | '/t/$teamSlug/settings/design-systems/'
     | '/t/$teamSlug/settings/prompts/'
     | '/t/$teamSlug/settings/skills/'
     | '/api/repos/$repositoryId/raw/$ref/$'
@@ -2102,6 +2167,9 @@ export interface FileRouteTypes {
     | '/api/shapes/comments'
     | '/api/shapes/composer-drafts'
     | '/api/shapes/conversations'
+    | '/api/shapes/design-system-defaults'
+    | '/api/shapes/design-system-versions'
+    | '/api/shapes/design-systems'
     | '/api/shapes/device-worktrees'
     | '/api/shapes/devices'
     | '/api/shapes/events'
@@ -2169,6 +2237,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/app-editor/$appSlug'
     | '/t/$teamSlug/apps/$appSlug'
     | '/t/$teamSlug/ci/$runId'
+    | '/t/$teamSlug/design-system-editor/$designSystemId'
     | '/t/$teamSlug/drafts/$draftId'
     | '/t/$teamSlug/issues/$identifier'
     | '/t/$teamSlug/new/agent'
@@ -2206,6 +2275,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/agents/$agentId'
     | '/t/$teamSlug/settings/agents/new'
     | '/t/$teamSlug/settings/boards/$boardId'
+    | '/t/$teamSlug/settings/design-systems/$designSystemId'
     | '/t/$teamSlug/settings/mcp/activity'
     | '/t/$teamSlug/settings/prompts/$promptId'
     | '/t/$teamSlug/settings/prompts/new'
@@ -2214,6 +2284,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/boards/$boardSlug'
     | '/t/$teamSlug/settings/agents'
     | '/t/$teamSlug/settings/boards'
+    | '/t/$teamSlug/settings/design-systems'
     | '/t/$teamSlug/settings/prompts'
     | '/t/$teamSlug/settings/skills'
     | '/api/repos/$repositoryId/raw/$ref/$'
@@ -2300,6 +2371,9 @@ export interface FileRouteTypes {
     | '/api/shapes/comments'
     | '/api/shapes/composer-drafts'
     | '/api/shapes/conversations'
+    | '/api/shapes/design-system-defaults'
+    | '/api/shapes/design-system-versions'
+    | '/api/shapes/design-systems'
     | '/api/shapes/device-worktrees'
     | '/api/shapes/devices'
     | '/api/shapes/events'
@@ -2367,6 +2441,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/app-editor/$appSlug'
     | '/t/$teamSlug/apps/$appSlug'
     | '/t/$teamSlug/ci/$runId'
+    | '/t/$teamSlug/design-system-editor/$designSystemId'
     | '/t/$teamSlug/drafts/$draftId'
     | '/t/$teamSlug/issues/$identifier'
     | '/t/$teamSlug/new/agent'
@@ -2404,6 +2479,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/agents/$agentId'
     | '/t/$teamSlug/settings/agents/new'
     | '/t/$teamSlug/settings/boards/$boardId'
+    | '/t/$teamSlug/settings/design-systems/$designSystemId'
     | '/t/$teamSlug/settings/mcp_/activity'
     | '/t/$teamSlug/settings/prompts/$promptId'
     | '/t/$teamSlug/settings/prompts/new'
@@ -2412,6 +2488,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/boards/$boardSlug/'
     | '/t/$teamSlug/settings/agents/'
     | '/t/$teamSlug/settings/boards/'
+    | '/t/$teamSlug/settings/design-systems/'
     | '/t/$teamSlug/settings/prompts/'
     | '/t/$teamSlug/settings/skills/'
     | '/api/repos/$repositoryId/raw/$ref/$'
@@ -2475,6 +2552,9 @@ export interface RootRouteChildren {
   ApiShapesCommentsRoute: typeof ApiShapesCommentsRoute
   ApiShapesComposerDraftsRoute: typeof ApiShapesComposerDraftsRoute
   ApiShapesConversationsRoute: typeof ApiShapesConversationsRoute
+  ApiShapesDesignSystemDefaultsRoute: typeof ApiShapesDesignSystemDefaultsRoute
+  ApiShapesDesignSystemVersionsRoute: typeof ApiShapesDesignSystemVersionsRoute
+  ApiShapesDesignSystemsRoute: typeof ApiShapesDesignSystemsRoute
   ApiShapesDeviceWorktreesRoute: typeof ApiShapesDeviceWorktreesRoute
   ApiShapesDevicesRoute: typeof ApiShapesDevicesRoute
   ApiShapesEventsRoute: typeof ApiShapesEventsRoute
@@ -3066,6 +3146,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiShapesConversationsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/shapes/design-system-defaults': {
+      id: '/api/shapes/design-system-defaults'
+      path: '/api/shapes/design-system-defaults'
+      fullPath: '/api/shapes/design-system-defaults'
+      preLoaderRoute: typeof ApiShapesDesignSystemDefaultsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/shapes/design-system-versions': {
+      id: '/api/shapes/design-system-versions'
+      path: '/api/shapes/design-system-versions'
+      fullPath: '/api/shapes/design-system-versions'
+      preLoaderRoute: typeof ApiShapesDesignSystemVersionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/shapes/design-systems': {
+      id: '/api/shapes/design-systems'
+      path: '/api/shapes/design-systems'
+      fullPath: '/api/shapes/design-systems'
+      preLoaderRoute: typeof ApiShapesDesignSystemsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/shapes/device-worktrees': {
       id: '/api/shapes/device-worktrees'
       path: '/api/shapes/device-worktrees'
@@ -3535,6 +3636,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TTeamSlugCiRunIdRouteImport
       parentRoute: typeof TTeamSlugRouteRoute
     }
+    '/t/$teamSlug/design-system-editor/$designSystemId': {
+      id: '/t/$teamSlug/design-system-editor/$designSystemId'
+      path: '/design-system-editor/$designSystemId'
+      fullPath: '/t/$teamSlug/design-system-editor/$designSystemId'
+      preLoaderRoute: typeof TTeamSlugDesignSystemEditorDesignSystemIdRouteImport
+      parentRoute: typeof TTeamSlugRouteRoute
+    }
     '/t/$teamSlug/drafts/': {
       id: '/t/$teamSlug/drafts/'
       path: '/drafts'
@@ -3794,6 +3902,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TTeamSlugSettingsBoardsBoardIdRouteImport
       parentRoute: typeof TTeamSlugSettingsRouteRoute
     }
+    '/t/$teamSlug/settings/design-systems/': {
+      id: '/t/$teamSlug/settings/design-systems/'
+      path: '/design-systems'
+      fullPath: '/t/$teamSlug/settings/design-systems/'
+      preLoaderRoute: typeof TTeamSlugSettingsDesignSystemsIndexRouteImport
+      parentRoute: typeof TTeamSlugSettingsRouteRoute
+    }
+    '/t/$teamSlug/settings/design-systems/$designSystemId': {
+      id: '/t/$teamSlug/settings/design-systems/$designSystemId'
+      path: '/design-systems/$designSystemId'
+      fullPath: '/t/$teamSlug/settings/design-systems/$designSystemId'
+      preLoaderRoute: typeof TTeamSlugSettingsDesignSystemsDesignSystemIdRouteImport
+      parentRoute: typeof TTeamSlugSettingsRouteRoute
+    }
     '/t/$teamSlug/settings/mcp_/activity': {
       id: '/t/$teamSlug/settings/mcp_/activity'
       path: '/mcp/activity'
@@ -4031,6 +4153,7 @@ interface TTeamSlugSettingsRouteRouteChildren {
   TTeamSlugSettingsAgentsAgentIdRoute: typeof TTeamSlugSettingsAgentsAgentIdRoute
   TTeamSlugSettingsAgentsNewRoute: typeof TTeamSlugSettingsAgentsNewRoute
   TTeamSlugSettingsBoardsBoardIdRoute: typeof TTeamSlugSettingsBoardsBoardIdRoute
+  TTeamSlugSettingsDesignSystemsDesignSystemIdRoute: typeof TTeamSlugSettingsDesignSystemsDesignSystemIdRoute
   TTeamSlugSettingsMcpActivityRoute: typeof TTeamSlugSettingsMcpActivityRoute
   TTeamSlugSettingsPromptsPromptIdRoute: typeof TTeamSlugSettingsPromptsPromptIdRoute
   TTeamSlugSettingsPromptsNewRoute: typeof TTeamSlugSettingsPromptsNewRoute
@@ -4038,6 +4161,7 @@ interface TTeamSlugSettingsRouteRouteChildren {
   TTeamSlugSettingsSkillsNewRoute: typeof TTeamSlugSettingsSkillsNewRoute
   TTeamSlugSettingsAgentsIndexRoute: typeof TTeamSlugSettingsAgentsIndexRoute
   TTeamSlugSettingsBoardsIndexRoute: typeof TTeamSlugSettingsBoardsIndexRoute
+  TTeamSlugSettingsDesignSystemsIndexRoute: typeof TTeamSlugSettingsDesignSystemsIndexRoute
   TTeamSlugSettingsPromptsIndexRoute: typeof TTeamSlugSettingsPromptsIndexRoute
   TTeamSlugSettingsSkillsIndexRoute: typeof TTeamSlugSettingsSkillsIndexRoute
 }
@@ -4065,6 +4189,8 @@ const TTeamSlugSettingsRouteRouteChildren: TTeamSlugSettingsRouteRouteChildren =
     TTeamSlugSettingsAgentsAgentIdRoute: TTeamSlugSettingsAgentsAgentIdRoute,
     TTeamSlugSettingsAgentsNewRoute: TTeamSlugSettingsAgentsNewRoute,
     TTeamSlugSettingsBoardsBoardIdRoute: TTeamSlugSettingsBoardsBoardIdRoute,
+    TTeamSlugSettingsDesignSystemsDesignSystemIdRoute:
+      TTeamSlugSettingsDesignSystemsDesignSystemIdRoute,
     TTeamSlugSettingsMcpActivityRoute: TTeamSlugSettingsMcpActivityRoute,
     TTeamSlugSettingsPromptsPromptIdRoute:
       TTeamSlugSettingsPromptsPromptIdRoute,
@@ -4073,6 +4199,8 @@ const TTeamSlugSettingsRouteRouteChildren: TTeamSlugSettingsRouteRouteChildren =
     TTeamSlugSettingsSkillsNewRoute: TTeamSlugSettingsSkillsNewRoute,
     TTeamSlugSettingsAgentsIndexRoute: TTeamSlugSettingsAgentsIndexRoute,
     TTeamSlugSettingsBoardsIndexRoute: TTeamSlugSettingsBoardsIndexRoute,
+    TTeamSlugSettingsDesignSystemsIndexRoute:
+      TTeamSlugSettingsDesignSystemsIndexRoute,
     TTeamSlugSettingsPromptsIndexRoute: TTeamSlugSettingsPromptsIndexRoute,
     TTeamSlugSettingsSkillsIndexRoute: TTeamSlugSettingsSkillsIndexRoute,
   }
@@ -4104,6 +4232,7 @@ interface TTeamSlugRouteRouteChildren {
   TTeamSlugAppEditorAppSlugRoute: typeof TTeamSlugAppEditorAppSlugRoute
   TTeamSlugAppsAppSlugRoute: typeof TTeamSlugAppsAppSlugRouteWithChildren
   TTeamSlugCiRunIdRoute: typeof TTeamSlugCiRunIdRoute
+  TTeamSlugDesignSystemEditorDesignSystemIdRoute: typeof TTeamSlugDesignSystemEditorDesignSystemIdRoute
   TTeamSlugDraftsDraftIdRoute: typeof TTeamSlugDraftsDraftIdRoute
   TTeamSlugIssuesIdentifierRoute: typeof TTeamSlugIssuesIdentifierRoute
   TTeamSlugNewAgentRoute: typeof TTeamSlugNewAgentRoute
@@ -4138,6 +4267,8 @@ const TTeamSlugRouteRouteChildren: TTeamSlugRouteRouteChildren = {
   TTeamSlugAppEditorAppSlugRoute: TTeamSlugAppEditorAppSlugRoute,
   TTeamSlugAppsAppSlugRoute: TTeamSlugAppsAppSlugRouteWithChildren,
   TTeamSlugCiRunIdRoute: TTeamSlugCiRunIdRoute,
+  TTeamSlugDesignSystemEditorDesignSystemIdRoute:
+    TTeamSlugDesignSystemEditorDesignSystemIdRoute,
   TTeamSlugDraftsDraftIdRoute: TTeamSlugDraftsDraftIdRoute,
   TTeamSlugIssuesIdentifierRoute: TTeamSlugIssuesIdentifierRoute,
   TTeamSlugNewAgentRoute: TTeamSlugNewAgentRoute,
@@ -4221,6 +4352,9 @@ const rootRouteChildren: RootRouteChildren = {
   ApiShapesCommentsRoute: ApiShapesCommentsRoute,
   ApiShapesComposerDraftsRoute: ApiShapesComposerDraftsRoute,
   ApiShapesConversationsRoute: ApiShapesConversationsRoute,
+  ApiShapesDesignSystemDefaultsRoute: ApiShapesDesignSystemDefaultsRoute,
+  ApiShapesDesignSystemVersionsRoute: ApiShapesDesignSystemVersionsRoute,
+  ApiShapesDesignSystemsRoute: ApiShapesDesignSystemsRoute,
   ApiShapesDeviceWorktreesRoute: ApiShapesDeviceWorktreesRoute,
   ApiShapesDevicesRoute: ApiShapesDevicesRoute,
   ApiShapesEventsRoute: ApiShapesEventsRoute,

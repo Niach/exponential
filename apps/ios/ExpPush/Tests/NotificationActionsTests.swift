@@ -34,6 +34,7 @@ final class NotificationActionsTests: XCTestCase {
         XCTAssertEqual(keys["custom"], NotificationActions.DataKeys.custom)
         XCTAssertEqual(keys["planQuestions"], NotificationActions.DataKeys.planQuestions)
         XCTAssertEqual(keys["sealed"], NotificationActions.DataKeys.sealed)
+        XCTAssertEqual(keys["questionId"], NotificationActions.DataKeys.questionId)
         XCTAssertEqual(f["maxOptionButtons"] as? Int, NotificationActions.maxOptionButtons)
     }
 

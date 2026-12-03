@@ -13,6 +13,7 @@ import { isSealedBody } from "@/lib/sessions/sealed"
 import { attachmentLine } from "@/lib/sessions/attachment-lines"
 import { callBrief } from "@/lib/sessions/call-chat"
 import { starterCiFor } from "@/lib/ci/starter"
+import { designSystemEditorBlock, sessionDesignSystemBlock } from "@/lib/design-systems"
 
 export { deriveSessionTitle }
 
@@ -97,6 +98,11 @@ export async function composeSessionBrief(sessionId: string): Promise<{
   /** #EXP-1961: a CALL session (voice-call.json `callSession`): its brief
    *  has the Call section and its launch adds the voice section. */
   call: boolean
+  /** #EXP-2328 (design-systems.json `pickup`): the design system this
+   *  session pinned at its first brief (null = none). Its `## Design
+   *  system` section already rides `teamPrompt`, so every launcher (old
+   *  ones too) stacks it under the runbook; this is the reference. */
+  designSystem: { id: string; name: string; version: number; source: `repository` | `team` } | null
 }> {
   const [session] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1)
   if (!session) throw new TRPCError({ code: `NOT_FOUND`, message: `Session not found` })
@@ -159,6 +165,10 @@ export async function composeSessionBrief(sessionId: string): Promise<{
     : []
 
   const voicePolicy = await isVoiceConversation(session)
+  const design = await sessionDesignSystemBlock(session.id)
+  // #EXP-2329: a design system's editor chat (its root names the system).
+  const editing = await designSystemEditorBlock(session.parentId ? null : session.designSystemId)
+  const teamPrompt = [team?.agentPrompt?.trim(), design.block, editing].filter(Boolean).join(`\n\n`) || null
   return {
     brief: composeBrief(input),
     awaitsMessage: briefAwaitsMessage(input, {
@@ -170,7 +180,12 @@ export async function composeSessionBrief(sessionId: string): Promise<{
     sealedAttachments,
     voicePolicy,
     screenMemory: voicePolicy && !session.shared && (await voiceAgentIsPrivate(db, session.userId, session.agentId!)),
-    teamPrompt: team?.agentPrompt?.trim() || null,
+    // #EXP-2328: the team's own prompt, then the pinned design system's
+    // section (design-systems.json `promptBlock`).
+    teamPrompt,
+    designSystem: design.pinned
+      ? { id: design.pinned.id, name: design.pinned.name, version: design.pinned.version, source: design.pinned.source }
+      : null,
     // #EXP-1439: an Assistant's turns run on the built-in prompt ONLY
     // (agent-settings.json `assistant.prompt`); a team agent on its own text.
     agentInstructions:

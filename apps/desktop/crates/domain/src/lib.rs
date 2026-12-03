@@ -128,6 +128,8 @@ pub mod team_zone;
 pub mod team_image;
 /// #EXP-2298: the team-setup flow (first run, New team, join), fixture-locked ×4.
 pub mod team_setup;
+/// #FEED-328: what Leave team drops locally, and where it lands.
+pub mod team_leave;
 /// #EXP-1947: Copy image + which picture sources load, fixture-locked ×4.
 pub mod held_gone;
 pub mod image_actions;
@@ -211,6 +213,8 @@ pub mod options;
 // EXP-1280: THE plan / question card (answer text, issues, uploads, tiles), fixture-locked ×4.
 pub mod plan_card;
 pub mod plan_page;
+// #EXP-2293: THE decision card (steps, counter, footer, Review, counts line), fixture-locked ×4.
+pub mod decision_card;
 // #EXP-1710: the merge train's status pill, `…` rows, stuck row and pr_merge lines (merge-train.json).
 pub mod merge_train;
 // #EXP-2161: member spaces (member-space.json).
@@ -228,6 +232,8 @@ pub mod pr_checks;
 pub mod ci_page;
 pub mod code_view;
 pub mod ci_run;
+/// #EXP-2248: a device's Models block (device-models.json).
+pub mod device_models;
 pub mod pr_graph;
 pub mod pr_stack;
 // EXP-1230: every confirm/choice prompt's words + roles, fixture-locked ×4.
@@ -266,6 +272,8 @@ pub mod sidebar_menus;
 pub mod session_tree;
 // #EXP-1660: team skills (fixtures/skills.json), fixture-locked ×4.
 pub mod skills;
+// #EXP-2329: the design system screens (fixtures/design-system-pages.json), fixture-locked ×4.
+pub mod design_systems;
 // N-12: THE stack geometry (the toasts and the Dock pile), fixture-locked ×4.
 pub mod stack;
 pub mod statuses;

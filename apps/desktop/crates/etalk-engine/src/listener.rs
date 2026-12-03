@@ -1138,7 +1138,7 @@ impl Ears {
                 let wait = retry_after(failures);
                 eprintln!("speech model unavailable (attempt {failures}, next in {}s): {err}", wait.as_secs());
                 emit(&Event::DownloadFailed { error: err });
-                self.fetch = Fetch::Idle { failures, retry_at: Some(Instant::now() + wait) };
+                self.fetch = Fetch::Idle { failures, retry_at: Some(crate::backoff_now() + wait) };
             }
         }
     }
@@ -1150,7 +1150,7 @@ impl Ears {
     /// time (`retry_after`) the answer is `unavailable` without touching
     /// the disk.
     fn load(&mut self, load: impl FnOnce(&Path) -> Result<Engines, String>) -> Result<(), (ListenFailure, String)> {
-        if self.load_failed.is_some_and(|(_, at)| Instant::now() < at) {
+        if self.load_failed.is_some_and(|(_, at)| crate::backoff_now() < at) {
             return Err((ListenFailure::Unavailable, "the speech model failed to load; retrying later".into()));
         }
         match load(&self.data_dir) {
@@ -1163,7 +1163,7 @@ impl Ears {
                 let failures = self.load_failed.map_or(0, |(failures, _)| failures) + 1;
                 let wait = retry_after(failures);
                 eprintln!("speech model failed to load (attempt {failures}, next in {}s): {err}", wait.as_secs());
-                self.load_failed = Some((failures, Instant::now() + wait));
+                self.load_failed = Some((failures, crate::backoff_now() + wait));
                 Err((ListenFailure::Unavailable, err))
             }
         }
@@ -1183,7 +1183,7 @@ impl Hearing for Ears {
         if !Engines::files_ready(&self.data_dir) {
             match self.fetch {
                 Fetch::Running { .. } => {}
-                Fetch::Idle { retry_at: Some(at), .. } if Instant::now() < at => {
+                Fetch::Idle { retry_at: Some(at), .. } if crate::backoff_now() < at => {
                     return Err((ListenFailure::Unavailable, "the speech model failed to download; retrying later".into()));
                 }
                 Fetch::Idle { .. } => {

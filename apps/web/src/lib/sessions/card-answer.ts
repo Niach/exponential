@@ -30,6 +30,9 @@ export interface CardAnswerInput {
    *  re-sealed with the answers inside; clear `decision`/`fresh` = the
    *  answer's. */
   sealedCard?: { kind: string; sealed: string } & Record<string, unknown>
+  /** #EXP-2324: the answer's files (the server claims and names them; a
+   *  sealed card takes them too, in clear like `attachment_ids`). */
+  attachmentIds?: string[]
 }
 
 export type CardAnswerResult =
@@ -49,8 +52,8 @@ export function answeredCard(card: MessageCard | null, input: CardAnswerInput): 
   // #EXP-1561 (fixtures/waiting-cards.json): a dismiss carries no answer;
   // a sealed card keeps its envelope (the clear fields say it).
   if (input.dismissed) {
-    const { answer, answers, decision, fresh, feedback, surfaceData, sealedCard } = input
-    if ([answer, answers, decision, fresh, feedback, surfaceData, sealedCard].some((value) => value !== undefined)) {
+    const { answer, answers, decision, fresh, feedback, surfaceData, sealedCard, attachmentIds } = input
+    if ([answer, answers, decision, fresh, feedback, surfaceData, sealedCard, attachmentIds].some((value) => value !== undefined)) {
       return bad(`A dismiss carries no answer: send dismissed alone`)
     }
     return { ok: true, card: dismissedCard(card) as unknown as MessageCard }

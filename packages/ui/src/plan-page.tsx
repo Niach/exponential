@@ -1,40 +1,31 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react"
-import {
-  PLAN_PAGE_COPY,
-  PLAN_PAGE_LAYOUT,
-  PLAN_PAGE_PANEL,
-  PLAN_PAGE_TEST_IDS,
-  planBlocks,
-  planOutline,
-  planPaneLayout,
-  type PlanPicture,
-} from "@exp/domain-contract/plan-page"
-import { askDockTitle } from "@exp/domain-contract/ask-dock"
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react"
+import { PLAN_PAGE_COPY, PLAN_PAGE_LAYOUT, PLAN_PAGE_TEST_IDS, planBlocks, type PlanPicture } from "@exp/domain-contract/plan-page"
+import { decisionCountsLine } from "@exp/domain-contract/decision-card"
 import type { SessionChatRow } from "@exp/domain-contract/session-tree"
-import { Button } from "./button"
 import { cn } from "./cn"
-import { FAB_FOOT_INSET_VAR } from "./fab-chrome"
-import { conceptIcon } from "./icons.generated"
+import {
+  DecisionDot,
+  DecisionFooterBar,
+  DecisionStepBody,
+  DecisionStrip,
+  DecisionStepper,
+  decisionTitle,
+  useDecision,
+  useDecisionDrop,
+  useDecisionKeys,
+  useDecisionSwipe,
+} from "./decision-card"
+import { FAB_FOOT_CLASS, FAB_FOOT_INSET_VAR } from "./fab-chrome"
 import { ImagePreviewDialog } from "./image-preview-dialog"
-import { Outline } from "./outline"
 import { Mosaic, PictureCarousel } from "./picture-group"
-import { PlanCardSurface } from "./plan-card"
-import { PlanRail, type ChatPlanDecision } from "./session-chat-view"
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from "./sheet"
+import type { ChatPlanDecision } from "./session-chat-view"
 
-// #EXP-1493 → #EXP-1662: THE plan ×web (fixtures/plan-page.json; desktop
-// crates/ui plan_page, iOS ExpUI PlanPage, Android ui/plan/PlanPage): the BODY
-// of a chat's plan tab, under the chat's own header + strip, on its ground.
-// Wide (md+) = THE Outline (scroll-spy) + the document (the big title, THE
-// markdown, h2 anchors, picture groups as THE Mosaic) + THE questions rail on
-// the right (#FEED-191). Phones = the document (groups as THE Carousel), the
-// outline in a sheet (☰), the questions floating over the document's foot.
-// #EXP-1786: wide measures the body's OWN width (`planPaneLayout`): a narrow
-// pane (beside the chat) drops the outline column, then floats the questions.
-// Both = THE stepper + the decision. Every picture opens THE
-// lightbox over all of the plan's pictures.
-
-const MenuIcon = conceptIcon(`ui-menu`)
+// #EXP-1493 → #EXP-2293: THE plan page ×web (fixtures/plan-page.json +
+// decision-card.json; desktop crates/ui plan_page, iOS ExpUI PlanPage,
+// Android ui/plan/PlanPage): the plan's pages one step at a time, ending on
+// Review. Wide = the outline column beside the step (no Stepper, #EXP-2301);
+// narrow and phones = the collapsed Stepper, swipe between steps. Pictures
+// open THE lightbox over the step's pictures.
 
 type PlanRow = Extract<SessionChatRow, { type: `plan` }>
 
@@ -53,7 +44,8 @@ function documentPictures(blocks: ReturnType<typeof planBlocks>): PlanPicture[] 
       }
     }
   }
-  return out
+  // #EXP-2322: a pending picture paints a placeholder, never a lightbox slide.
+  return out.filter((picture) => !picture.src.startsWith(`upload:`))
 }
 
 export function PlanPage({
@@ -64,7 +56,6 @@ export function PlanPage({
   busy,
   onDecide,
   topInset = 0,
-  initialActive = null,
   className,
 }: {
   row: PlanRow
@@ -75,16 +66,28 @@ export function PlanPage({
   onDecide?: (input: ChatPlanDecision) => void
   /** The phone header band over the body. */
   topInset?: number
-  /** The outline's active row before any scroll (the styleguide's). */
+  /** Kept for the specimens (the paged body has no scroll-spy). */
   initialActive?: string | null
   className?: string
 }) {
-  const blocks = useMemo(() => planBlocks(row.plan), [row.plan])
-  const outline = useMemo(() => planOutline(row.plan), [row.plan])
-  const pictures = useMemo(() => documentPictures(blocks), [blocks])
+  // #EXP-2293 (plan-page.json, decision-card.json): THE paged body: the
+  // outline (wide) · the step · the footer; narrow = the collapsed Stepper.
+  const decision = useDecision(row, busy, { onDecide })
+  const { pages, steps, step, setStep } = decision
+  const title = decisionTitle(row, pages)
+  const counts = decisionCountsLine(pages.map((page) => ({ question: page.question })))
+  const waiting = row.decision === null
+  const keys = useDecisionKeys(!mobile, decision)
+  const drop = useDecisionDrop(decision)
+  const swipe = useDecisionSwipe(decision)
 
-  // ── the lightbox over every picture ──
+  // ── the lightbox over the step's pictures ──
+  const current = steps[step]
+  const page = current?.kind === `page` ? pages[current.index] : undefined
+  const blocks = useMemo(() => (page?.text ? planBlocks(page.text) : []), [page?.text])
+  const pictures = useMemo(() => documentPictures(blocks), [blocks])
   const [lightbox, setLightbox] = useState<number | null>(null)
+  const shown = lightbox === null ? null : (pictures[lightbox] ?? null)
   const openPicture = useCallback(
     (picture: PlanPicture) => {
       const at = pictures.findIndex((entry) => entry.src === picture.src)
@@ -92,9 +95,6 @@ export function PlanPage({
     },
     [pictures]
   )
-  const shown = lightbox === null ? null : (pictures[lightbox] ?? null)
-  // A picture inside the prose (a lone one or one mid-sentence) opens THE
-  // lightbox too, never the renderer's own preview: matched by its path.
   const openInlinePicture = useCallback(
     (event: MouseEvent<HTMLDivElement>) => {
       const target = event.target
@@ -108,93 +108,35 @@ export function PlanPage({
     },
     [pictures]
   )
-
-  // ── scroll-spy: the last section whose heading passed the column top ──
-  const scroller = useRef<HTMLDivElement | null>(null)
-  const [active, setActive] = useState<string | null>(initialActive)
-  useEffect(() => {
-    const node = scroller.current
-    if (!node) return
-    const update = () => {
-      let hit: string | null = null
-      for (const section of outline) {
-        const heading = node.querySelector<HTMLElement>(`[data-section="${section.id}"]`)
-        if (heading && heading.offsetTop - node.offsetTop <= node.scrollTop + 16) hit = section.id
-      }
-      setActive(hit)
-    }
-    if (!initialActive) update()
-    node.addEventListener(`scroll`, update, { passive: true })
-    return () => node.removeEventListener(`scroll`, update)
-  }, [outline])
-  const [outlineOpen, setOutlineOpen] = useState(false)
-  const jump = (id: string) => {
-    setOutlineOpen(false)
-    const node = scroller.current
-    const heading = node?.querySelector<HTMLElement>(`[data-section="${id}"]`)
-    if (node && heading) node.scrollTo({ top: heading.offsetTop - node.offsetTop - 8, behavior: `smooth` })
-  }
-  const entries = outline.map((section) => ({ id: section.id, title: section.title, count: section.pictures }))
-  const hasOutline = entries.length > 0 || row.questions.length > 0
-  const questionsRow =
-    row.questions.length > 0 ? (
-      <div className="flex min-h-8 items-center gap-1 px-2 text-xs text-muted-foreground">
-        <span>{PLAN_PAGE_COPY.questions}</span>
-        <span>· {row.questions.length}</span>
-      </div>
-    ) : null
-
-  const padding = mobile ? PLAN_PAGE_LAYOUT.columnPadding.phone : PLAN_PAGE_LAYOUT.columnPadding.wide
-  const document = (
-    <div
-      data-testid={PLAN_PAGE_TEST_IDS.document}
-      className="mx-auto flex w-full min-w-0 flex-col"
-      style={{ maxWidth: PLAN_PAGE_LAYOUT.columnMaxWidth + 2 * padding, padding, gap: PLAN_PAGE_LAYOUT.blockGap }}
-    >
-      {blocks.map((block, at) =>
-        block.kind === `title` ? (
-          <h1
-            key={at}
-            data-slot="plan-title"
-            className={cn(`font-semibold leading-tight`, mobile && hasOutline && `pr-8`)}
-            style={{ fontSize: PLAN_PAGE_LAYOUT.titleSize }}
-          >
-            {block.text}
-          </h1>
-        ) : block.kind === `section` ? (
-          <h2 key={`${block.id}-${at}`} data-section={block.id} id={block.id} className="mt-2 text-base font-semibold">
-            {block.title}
-          </h2>
-        ) : block.kind === `pictures` ? (
+  // The step's markdown as blocks: picture groups = THE Mosaic (phones THE Carousel).
+  const renderPageText = (text: string): ReactNode => (
+    <div className="flex flex-col" style={{ gap: PLAN_PAGE_LAYOUT.blockGap }}>
+      {planBlocks(text).map((block, at) =>
+        block.kind === `pictures` ? (
           mobile ? (
-            <PictureCarousel
-              key={at}
-              pictures={block.pictures}
-              onOpen={(index) => openPicture(block.pictures[index]!)}
-              className="-mr-2"
-            />
+            <PictureCarousel key={at} pictures={block.pictures} onOpen={(index) => openPicture(block.pictures[index]!)} className="-mr-2" />
           ) : (
             <Mosaic key={at} pictures={block.pictures} onOpen={(index) => openPicture(block.pictures[index]!)} />
           )
-        ) : (
+        ) : block.kind === `markdown` ? (
           <div key={at} className="min-w-0 text-sm" onClickCapture={openInlinePicture}>
             {renderText(block.text)}
           </div>
-        )
-      )}
-      {row.surface && (
-        <PlanCardSurface surface={row.surface} data={row.surfaceData} disabled testKey={`page-${row.id}`} dataRef={{ current: null }} />
+        ) : block.kind === `section` ? (
+          <h3 key={at} className="text-base font-semibold">
+            {block.title}
+          </h3>
+        ) : null
       )}
     </div>
   )
 
-  // #EXP-1786: the columns the body's own width holds (phones: neither).
+  // The outline column only where the body's own width holds it.
   const root = useRef<HTMLDivElement | null>(null)
   const [width, setWidth] = useState<number | null>(null)
   useLayoutEffect(() => {
     const node = root.current
     if (!node) return
-    // 0 = not laid out (yet): unmeasured.
     const measure = () => setWidth(node.getBoundingClientRect().width || null)
     measure()
     if (typeof ResizeObserver === `undefined`) return
@@ -202,122 +144,84 @@ export function PlanPage({
     observer.observe(node)
     return () => observer.disconnect()
   }, [])
-  // Unmeasured (server render) = the full wide form.
-  const pane = mobile ? { outline: false, rail: false } : width === null ? { outline: true, rail: true } : planPaneLayout(width)
-  const floating = !pane.rail
-
-  // The floating panel: the document scrolls clear of it (#FEED-191: the
-  // rail needs no padding).
-  const [panelHeight, setPanelHeight] = useState(0)
-  const panel = useRef<HTMLDivElement | null>(null)
-  useEffect(() => {
-    const node = panel.current
-    if (!node || typeof ResizeObserver === `undefined`) return
-    const observer = new ResizeObserver(() => setPanelHeight(node.offsetHeight))
-    observer.observe(node)
-    return () => observer.disconnect()
-  }, [floating])
+  const wide = !mobile && (width === null || width >= PLAN_PAGE_LAYOUT.outlineWidth + PLAN_PAGE_LAYOUT.documentMinWidth)
+  const padding = mobile ? PLAN_PAGE_LAYOUT.columnPadding.phone : PLAN_PAGE_LAYOUT.columnPadding.wide
 
   return (
-    <div ref={root} data-testid={PLAN_PAGE_TEST_IDS.page} data-decision={row.decision ?? undefined} className={cn(`flex h-full min-h-0`, className)}>
-      {pane.outline && hasOutline && (
-        <div
+    <div
+      ref={root}
+      data-testid={PLAN_PAGE_TEST_IDS.page}
+      data-decision={row.decision ?? undefined}
+      tabIndex={-1}
+      onKeyDown={keys}
+      data-dragover={drop.over || undefined}
+      {...drop.props}
+      className={cn(`flex h-full min-h-0 outline-none transition-colors data-[dragover]:bg-accent`, className)}
+    >
+      {wide && (
+        <nav
           data-testid={PLAN_PAGE_TEST_IDS.outline}
-          className="min-h-0 shrink-0 overflow-y-auto border-r border-border px-3 py-5"
+          className="flex min-h-0 shrink-0 flex-col overflow-y-auto border-r border-border px-3 py-5"
           style={{ width: PLAN_PAGE_LAYOUT.outlineWidth }}
         >
-          <Outline caption={PLAN_PAGE_COPY.outline} entries={entries} active={active} onSelect={jump} footer={questionsRow} />
-        </div>
+          <div className="px-2 pb-2 text-xs text-muted-foreground">{PLAN_PAGE_COPY.outline}</div>
+          {steps.map((s, i) => (
+            <button
+              key={i}
+              type="button"
+              aria-current={i === step ? `step` : undefined}
+              onClick={() => setStep(i)}
+              className={cn(
+                `relative flex items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50`,
+                i === step ? `bg-muted font-medium text-foreground` : `text-muted-foreground`
+              )}
+              style={{ minHeight: PLAN_PAGE_LAYOUT.outlineRowHeight }}
+            >
+              {i === step && <span aria-hidden className="absolute inset-y-1.5 left-0 rounded-full bg-foreground" style={{ width: PLAN_PAGE_LAYOUT.outlineActiveBar }} />}
+              <span className="w-4 shrink-0 text-xs tabular-nums text-muted-foreground">{s.kind === `review` ? `` : i + 1}</span>
+              <span className="min-w-0 flex-1 truncate">{s.label}</span>
+            </button>
+          ))}
+        </nav>
       )}
-      <div className="relative min-h-0 min-w-0 flex-1">
-        <div
-          ref={scroller}
-          className="absolute inset-0 overflow-y-auto overscroll-contain"
-          style={{ paddingTop: topInset, paddingBottom: floating ? panelHeight + 2 * PLAN_PAGE_PANEL.gap : undefined }}
-        >
-          {document}
-        </div>
-        {mobile && hasOutline && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="absolute right-2 text-muted-foreground"
-            style={{ top: topInset + 8 }}
-            aria-label={PLAN_PAGE_COPY.outline}
-            data-testid={PLAN_PAGE_TEST_IDS.outlineToggle}
-            onClick={() => setOutlineOpen(true)}
-          >
-            <MenuIcon />
-          </Button>
-        )}
-        {floating && (
-        <div
-          className="pointer-events-none absolute inset-0 flex items-end justify-center"
-          style={{ padding: PLAN_PAGE_PANEL.gap, paddingTop: topInset + PLAN_PAGE_PANEL.gap }}
-        >
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" style={{ paddingTop: topInset }}>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" {...swipe}>
           <div
-            ref={panel}
-            data-slot="plan-questions-panel"
-            className="pointer-events-auto flex w-full flex-col overflow-hidden border border-glass-stroke-card bg-glass-card-opaque shadow-lg"
-            style={{
-              maxWidth: PLAN_PAGE_PANEL.maxWidth,
-              maxHeight: `${PLAN_PAGE_PANEL.maxHeightFraction * 100}%`,
-              padding: PLAN_PAGE_PANEL.padding,
-              borderRadius: PLAN_PAGE_PANEL.radius,
-              // #EXP-1872: the panel spans the narrow pane, its foot
-              // `gap` + `padding` in from the card's edge.
-              [FAB_FOOT_INSET_VAR]: `${PLAN_PAGE_PANEL.gap + PLAN_PAGE_PANEL.padding}px`,
-            } as CSSProperties}
+            data-testid={PLAN_PAGE_TEST_IDS.document}
+            className="mx-auto flex w-full min-w-0 flex-col"
+            style={{ maxWidth: PLAN_PAGE_LAYOUT.columnMaxWidth + 2 * padding, padding, gap: PLAN_PAGE_LAYOUT.blockGap + 6 }}
           >
-            <PlanRail
+            <header className="flex flex-col gap-1">
+              <h1 data-slot="plan-title" className="font-semibold leading-tight" style={{ fontSize: mobile ? 22 : PLAN_PAGE_LAYOUT.titleSize }}>
+                {title}
+              </h1>
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                {waiting && <DecisionDot />}
+                <span>{[waiting ? PLAN_PAGE_COPY.needsYou : null, counts || null].filter(Boolean).join(` · `)}</span>
+              </div>
+            </header>
+            {!wide && <DecisionStepper steps={steps} step={step} />}
+            <DecisionStepBody
+              decision={decision}
               row={row}
+              renderText={renderPageText}
               attachmentSrc={attachmentSrc}
-              busy={busy}
-              onDecide={onDecide}
-              className="min-h-0 flex-auto"
+              size="page"
+              hideTitle={title}
             />
           </div>
         </div>
-        )}
-        {mobile && (
-          <Sheet open={outlineOpen} onOpenChange={setOutlineOpen}>
-            <SheetContent side="bottom" showGrabber className="gap-0 p-3 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-              <SheetTitle className="sr-only">{PLAN_PAGE_COPY.outline}</SheetTitle>
-              <SheetDescription className="sr-only">{askDockTitle(row.plan)}</SheetDescription>
-              <Outline
-                caption={PLAN_PAGE_COPY.outline}
-                entries={entries}
-                active={active}
-                onSelect={jump}
-                footer={questionsRow}
-              />
-            </SheetContent>
-          </Sheet>
-        )}
-      </div>
-      {pane.rail && (
+        {/* #EXP-1872: THE pinned foot ends beside the Assistant FAB (Next sat under it). */}
         <div
-          data-slot="plan-questions-rail"
-          className="flex min-h-0 shrink-0 flex-col border-l border-border bg-sidebar"
-          style={
-            {
-              width: PLAN_PAGE_LAYOUT.railWidth,
-              padding: PLAN_PAGE_PANEL.padding,
-              // #EXP-1872: the rail's foot sits `padding` in from the card's edge.
-              [FAB_FOOT_INSET_VAR]: `${PLAN_PAGE_PANEL.padding}px`,
-            } as CSSProperties
-          }
+          className="mx-auto w-full shrink-0 border-t border-border"
+          style={{ maxWidth: PLAN_PAGE_LAYOUT.columnMaxWidth + 2 * padding, padding: `12px ${padding}px`, [FAB_FOOT_INSET_VAR]: `${padding}px` } as CSSProperties}
         >
-          <PlanRail
-            row={row}
-            attachmentSrc={attachmentSrc}
-            busy={busy}
-            onDecide={onDecide}
-            heading
-            className="min-h-0 flex-auto"
-          />
+          <DecisionStrip decision={decision} busy={busy} className="pb-3 pt-0" />
+          <div className={FAB_FOOT_CLASS}>
+            <DecisionFooterBar decision={decision} row={row} busy={busy} />
+          </div>
         </div>
-      )}
+      </div>
       <ImagePreviewDialog
         open={shown !== null}
         onOpenChange={(open) => (open ? undefined : setLightbox(null))}

@@ -115,6 +115,8 @@ import com.exponential.app.ui.components.Toaster
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.instance.InstanceScreen
 import com.exponential.app.ui.invite.InviteAcceptScreen
+import com.exponential.app.ui.onboarding.TeamSetupRoute
+import com.exponential.app.domain.TeamSetup
 import com.exponential.app.ui.issue.IssueDraftScreen
 import com.exponential.app.ui.onboarding.OnboardingScreen
 import com.exponential.app.ui.personal.PersonalScreen
@@ -784,8 +786,10 @@ private fun AuthenticatedNav(
     ) {
         composable("onboarding") {
             OnboardingScreen(
-                onDone = {
+                onDone = { teamId ->
                     navController.navigate(MainTabs.CHATS) { popUpTo("onboarding") { inclusive = true } }
+                    // #EXP-2277: the done step's `Open {team}` lands on that team.
+                    teamId?.let { navController.openTeam(it, tabSwitch) }
                 },
             )
         }
@@ -821,6 +825,7 @@ private fun AuthenticatedNav(
                     navController.navigateDeepLink(agentRoute(AgentComposerSeed(teamId = teamId, repositoryId = id)))
                 },
                 onNewRepository = { teamId -> navController.navigate(Routes.newRepository(teamId)) },
+                onTeamSetup = { entry, from -> navController.navigate(Routes.teamSetup(entry, from)) },
                 chats = chatsVm,
                 viewModel = teamsVm,
             )
@@ -933,6 +938,8 @@ private fun AuthenticatedNav(
                 // #FEED-239: an agent row's `…` › Agent settings opens that
                 // agent's chat with its settings item open.
                 onOpenAgentSettings = { id, rootId -> navController.open(Routes.agentChatSettings(id, rootId), tabSwitch) },
+                // #EXP-2295: … › Session details opens it with the details page.
+                onOpenAgentDetails = { id, rootId -> navController.open(Routes.agentChatDetails(id, rootId), tabSwitch) },
                 inboxUnread = unreadCountLatest.value,
                 // #EXP-1388: the Archived entry pushes the Archived page.
                 onOpenArchived = { navController.navigate(Routes.CHATS_ARCHIVED) { launchSingleTop = true } },
@@ -1100,6 +1107,12 @@ private fun AuthenticatedNav(
                     onBack = back,
                     onOpenActivity = { navController.navigate(Routes.mcpActivity(teamId)) },
                 )
+                // #EXP-2329: Settings › Design systems (every member writes).
+                SettingsNav.DESIGN_SYSTEMS -> com.exponential.app.ui.designsystems.DesignSystemsSettingsScreen(
+                    onBack = back,
+                    onOpen = { id -> navController.navigate(Routes.designSystem(id)) },
+                    onOpenEditor = { id, tab -> navController.navigate(Routes.designSystemEditor(id, tab)) },
+                )
                 // #EXP-1661: Settings › Skills, read only on phones.
                 SettingsNav.SKILLS -> SkillsSettingsScreen(
                     onBack = back,
@@ -1108,6 +1121,7 @@ private fun AuthenticatedNav(
                 else -> TeamSettingsScreen(
                     onBack = back,
                     onOpenRepo = { id -> navController.navigate(Routes.repo(teamId, id)) },
+                    onLeftTeam = { navController.landAfterTeamLeave() },
                 )
             }
             } }
@@ -1355,6 +1369,7 @@ private fun AuthenticatedNav(
             // screen's agent channel, which replaces this entry.
             AgentConversationScreen(
                 openSettings = entry.arguments?.getString("open") == "settings",
+                openDetails = entry.arguments?.getString("open") == "details",
                 onBack = { navController.popBackStack() },
                 // #EXP-1849: an app's agent opens as its app, replacing this entry.
                 onOpenApp = { id -> navController.replaceWith(Routes.app(id)) },
@@ -1371,6 +1386,27 @@ private fun AuthenticatedNav(
                 onBack = { navController.popBackStack() },
                 onCreated = {},
                 onDeleted = { navController.popBackStack() },
+            )
+        }
+        composable(Routes.DESIGN_SYSTEM_PATTERN) {
+            com.exponential.app.ui.designsystems.DesignSystemPageScreen(
+                onBack = { navController.popBackStack() },
+                onEdit = { id -> navController.navigate(Routes.designSystemEditor(id)) },
+            )
+        }
+        composable(
+            Routes.DESIGN_SYSTEM_EDITOR_PATTERN,
+            arguments = listOf(
+                navArgument("tab") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+            ),
+        ) {
+            com.exponential.app.ui.designsystems.DesignSystemEditorScreen(
+                onBack = { navController.popBackStack() },
+                onOpenSession = { id -> navController.navigate(Routes.session(id)) },
             )
         }
         composable(Routes.SKILL_SETTINGS_PATTERN) {
@@ -1461,11 +1497,35 @@ private fun AuthenticatedNav(
         }
         composable("invite/{token}") { entry ->
             val token = entry.arguments?.getString("token").orEmpty()
+            // #EXP-2277: the team setup flow's join entry; its Open lands on the team.
             InviteAcceptScreen(
                 token = token,
-                onBack = { navController.popBackStack() },
-                onAccepted = {
+                onAccepted = { teamId ->
                     navController.resetToRoot()
+                    teamId?.let { navController.openTeam(it, tabSwitch) }
+                },
+            )
+        }
+        // #EXP-2277 (team-setup.json): New team (Teams `+` › New team, the
+        // zero-team empty state) and Join a team, the SAME full-screen flow
+        // as the first sign-up. newTeam's Close before the team exists pops;
+        // after it (and the done step's Open) lands on the new team.
+        composable(
+            "${Routes.TEAM_SETUP}/{entry}?from={from}",
+            arguments = listOf(
+                navArgument("entry") { type = NavType.StringType },
+                navArgument("from") { type = NavType.StringType; nullable = true; defaultValue = null },
+            ),
+        ) { entry ->
+            val wire = entry.arguments?.getString("entry")
+            val from = entry.arguments?.getString("from")
+            TeamSetupRoute(
+                entry = TeamSetup.Entry.entries.firstOrNull { it.wire == wire } ?: TeamSetup.Entry.NewTeam,
+                sourceTeamId = from,
+                onClose = { navController.popBackStack() },
+                onFinish = { teamId ->
+                    navController.popBackStack()
+                    teamId?.let { navController.openTeam(it, tabSwitch) }
                 },
             )
         }

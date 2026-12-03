@@ -1,7 +1,8 @@
 # ~/.config/systemd/user/expbg.slice (install-desktop-first.sh)
 # Every background thing in Danny's user manager: agent runs (run-*.scope,
 # moved here by run-scope-background.conf), their lane builds, emulators and
-# gradle daemons, and the mint-ci daemon (ci-daemon-background.conf). A sibling
+# gradle daemons, and the desktop app's CI steps and eCode jobs (each its own
+# `systemd-run --user --scope`, so run-scope-background.conf too). A sibling
 # of app.slice (games, the browser) and session.slice (pipewire), so idle CPU
 # ranks it below them, and one memory budget caps all of it: one agent run with
 # gradle + an emulator held 23 GB on 2026-11-13. Raised from 16G/20G on
@@ -10,7 +11,7 @@
 # process in it, so no engine could start. Expci.slice (root, 20 GB) + this
 # (28 GB) leave the desktop and a game >= 14 of the 62 GB.
 [Unit]
-Description=Exponential background work (agent runs, builds, mint-ci): idle CPU, capped memory
+Description=Exponential background work (agent runs, builds, desktop CI jobs): idle CPU, capped memory
 Before=slices.target
 
 [Slice]

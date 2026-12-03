@@ -752,6 +752,8 @@ pub const SETTINGS_API: ExpIcon = ExpIcon::Key;
 pub const SETTINGS_BILLING: ExpIcon = ExpIcon::CreditCard;
 /// Registry concept `settings-boards` -> Lucide `square-kanban`.
 pub const SETTINGS_BOARDS: ExpIcon = ExpIcon::SquareKanban;
+/// Registry concept `settings-design-systems` -> Lucide `palette`.
+pub const SETTINGS_DESIGN_SYSTEMS: ExpIcon = ExpIcon::Palette;
 /// Registry concept `settings-general` -> Lucide `building-2`.
 pub const SETTINGS_GENERAL: ExpIcon = ExpIcon::Building2;
 /// Registry concept `settings-import` -> Lucide `download`.
@@ -768,6 +770,8 @@ pub const SETTINGS_LOCAL_REPOS: ExpIcon = ExpIcon::HardDrive;
 pub const SETTINGS_MCP: ExpIcon = ExpIcon::Plug;
 /// Registry concept `settings-members` -> Lucide `users`.
 pub const SETTINGS_MEMBERS: ExpIcon = ExpIcon::Users;
+/// Registry concept `settings-models` -> Lucide `brain`.
+pub const SETTINGS_MODELS: ExpIcon = ExpIcon::Brain;
 /// Registry concept `settings-notifications` -> Lucide `bell`.
 pub const SETTINGS_NOTIFICATIONS: ExpIcon = ExpIcon::Bell;
 /// Registry concept `settings-rate` -> Lucide `star`.
@@ -1256,6 +1260,7 @@ pub fn concept_by_name(name: &str) -> Option<ExpIcon> {
         "settings-api" => SETTINGS_API,
         "settings-billing" => SETTINGS_BILLING,
         "settings-boards" => SETTINGS_BOARDS,
+        "settings-design-systems" => SETTINGS_DESIGN_SYSTEMS,
         "settings-general" => SETTINGS_GENERAL,
         "settings-import" => SETTINGS_IMPORT,
         "settings-issues" => SETTINGS_ISSUES,
@@ -1264,6 +1269,7 @@ pub fn concept_by_name(name: &str) -> Option<ExpIcon> {
         "settings-local-repos" => SETTINGS_LOCAL_REPOS,
         "settings-mcp" => SETTINGS_MCP,
         "settings-members" => SETTINGS_MEMBERS,
+        "settings-models" => SETTINGS_MODELS,
         "settings-notifications" => SETTINGS_NOTIFICATIONS,
         "settings-rate" => SETTINGS_RATE,
         "settings-repositories" => SETTINGS_REPOSITORIES,

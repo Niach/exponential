@@ -16,7 +16,6 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** EXP-481: the settings sheet's pure defaults-editor helpers. */
@@ -86,44 +85,39 @@ class DeviceSettingsDefaultsTest {
     }
 
     @Test
-    fun `drafts clamp stored vocabulary and capabilities`() {
+    fun `drafts clamp stored vocabulary`() {
         val stored = DeviceLaunchDefaults(
             agents = mapOf(
                 "codex" to AgentLaunchDefaults(
                     model = "not-a-model",
                     effort = "high",
-                    ultracode = true,
                 ),
             ),
         )
         val draft = agentDraft(device(defaults = stored), "codex")
         // Every model is explicit: an invalid model falls back to codex's
-        // contract default (never a blank "CLI default"); ultracode never
-        // survives off claude.
+        // contract default (never a blank "CLI default").
         assertEquals(DomainContract.deviceAgentDefaultsCodexModel, draft.model)
         assertEquals("high", draft.effort)
-        assertFalse(draft.ultracode)
     }
 
     @Test
-    fun `buildDefaults masks capabilities per agent and never names an agent`() {
+    fun `buildDefaults never names an agent and never sends ultracode`() {
+        val agents = listOf("claude", "codex", "pi")
         val built = buildDefaults(
-            agents = listOf("claude", "codex", "pi"),
+            agents = agents,
             drafts = mapOf(
-                "claude" to AgentDraft("fable", "", ultracode = true),
-                "codex" to AgentDraft("", "high", ultracode = true),
-                "pi" to AgentDraft("", "", ultracode = true),
+                "claude" to AgentDraft("fable", ""),
+                "codex" to AgentDraft("", "high"),
+                "pi" to AgentDraft("", ""),
             ),
         )
         // EXP-1158: the last used agent is the device's to write.
         assertNull(built.defaultAgent)
-        assertTrue(built.agents.getValue("claude").ultracode)
-        // codex: ultracode does not survive.
-        val codex = built.agents.getValue("codex")
-        assertFalse(codex.ultracode)
-        // EXP-849: a retired/unknown agent id keeps no claude capability.
-        val retired = built.agents.getValue("pi")
-        assertFalse(retired.ultracode)
+        // #EXP-2306: no agent's saved defaults carry an `ultracode` key.
+        val sent = setLaunchDefaultsInput(deviceId = "dev-1", defaults = built)
+            .getValue("launchDefaults").jsonObject.getValue("agents").jsonObject
+        for (agent in agents) assertFalse(sent.getValue(agent).jsonObject.containsKey("ultracode"))
     }
 
     /**
@@ -138,13 +132,11 @@ class DeviceSettingsDefaultsTest {
             "claude" to AgentDraft(
                 model = DomainContract.codingModelValues.last(),
                 effort = DomainContract.codingEffortValues.first(),
-                ultracode = true,
             ),
             // The effort keeps its CLI default ("") through the round trip.
             "codex" to AgentDraft(
                 model = DomainContract.codexModelValues[1],
                 effort = "",
-                ultracode = false,
             ),
         )
         val echoed = device(
@@ -215,7 +207,7 @@ class DeviceSettingsDefaultsTest {
         assertNull(drafts.getValue("codex").autoRotateAccounts)
 
         // An edit elsewhere on the draft keeps the echoed flag.
-        val edited = drafts + ("claude" to drafts.getValue("claude").copy(ultracode = true))
+        val edited = drafts + ("claude" to drafts.getValue("claude").copy(effort = "high"))
         val sent = setLaunchDefaultsInput(
             deviceId = "dev-1",
             defaults = buildDefaults(
@@ -234,7 +226,7 @@ class DeviceSettingsDefaultsTest {
             defaults = buildDefaults(
                 agents = listOf("claude"),
                 drafts = mapOf(
-                    "claude" to AgentDraft("fable", "", ultracode = false, autoRotateAccounts = true),
+                    "claude" to AgentDraft("fable", "", autoRotateAccounts = true),
                 ),
             ),
         ).getValue("launchDefaults").jsonObject.getValue("agents").jsonObject

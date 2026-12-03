@@ -1,0 +1,40 @@
+# The format 7 envelope, signing, uses-app and the limits
+
+> Generated from docs/spec/apps.md Part I (A3, A12) (genUI 0.22.0) by packages/exponential-ui/scripts/generate-skills.ts — do not edit.
+
+## A3. The package envelope (`express-package.json`)
+
+```jsonc
+{
+  "format": "exponential-app", "version": 7,       // a host reads exactly 7 after the flag day (#VAPP-315)
+  "kind": "app",                                    // app | catalog | component (reserved: refused `kindNotLoadable`)
+  "id": "rechnungen", "packageVersion": "1.0.0",   // id ^[a-z][a-z0-9-]{0,63}$, SemVer
+  "engine": 1,                                      // the stdlib + semantics version this package was checked against
+  "name": "Rechnungen",
+  "requires": ["seq", "invoice"],                   // port kinds the host profile must offer, else `missingPortKind`
+  "uses": [{ "kind": "app", "id": "rechnungen", "major": 1, "hash": "blake3:…" }],
+  "assets": [{ "path": "invoice.typ", "mime": "text/plain", "size": 1834, "hash": "blake3:…" }],
+  "body": { … },                                    // by kind: app = A4; catalog = {components, theme?} (#VAPP-316)
+  "hash": "blake3:<hex>",                           // over JCS(envelope without hash + signature), domain "exp.package.v1"
+  "signature": { "alg": "ed25519", "key": "<base64url>", "sig": "<base64url over the 32 hash bytes>" }
+}
+```
+
+- **Content addressed:** `hash` = `blake3("exp.package.v1" ‖ JCS(envelope minus hash, signature))`; assets are covered by their own `hash` entries (the bytes ship beside the IR). `uses` pins a dependency by `hash`; a different hash is a different package.
+- **Kinds:** `app` (records, fns, invariants, ports, actions, screens, tests), `catalog` (macro-only components over core and other installed catalogues + an optional theme; #VAPP-316), `component` (signed native/WASM, reserved; every v1 host refuses it). No `pack` kind: country packs are erechner's own ports.
+- #VAPP-315 owns the byte-level signing cases (`express-sign.json`) and the format 6 → 7 converter (`express-convert.json`); this part owns the shape and the refusals in `envelopeCases`. The SDK reads 7 with `readEnvelope` (TS `host/envelope.ts`, Rust `host::package7`); `samples/apps/v7/<id>/` holds every template converted and signed by the pinned template key (assets beside `package.json`). Hosts keep serving format 6 until the flag day (#VAPP-197), which also rewrites `app_records.kind` to the PascalCase kind names.
+- **The converter is mechanical** (`convertPackage6`, TS + Rust twins): records → typed fields (+ min/max invariants), actions → steps, capabilities / tools / upstreams / `exponential_*` → ports (#VAPP-313 `capabilityPorts`), exposes → actions with `expose`, the app agent's `run` triggers → actions with `on`, `${…}` → `fill()`, `harness_*` → `app_*`, `records:<kind>` → `records:<Kind>`. Surface `set` steps, toasts and navigation become the builtin `ui` port (effects applied after commit), `data.<p>.rows` of a plain `records:<kind>` binding becomes a query, `now()`/`today()`/`me` become action inputs the host passes, upserts and deletes by an id expression become by-id queries, read exposes stay format 6 `exposes`. Reviewable rewrites are coded warnings; what still has no format 7 form (other surface reads, expression tests, migrations) is a coded issue; nothing is guessed. The appBody also carries the format 6 UI keys screens need (`catalogId`, `theme`, `sources`, `queries`, `share`) and a record's `title`, `description`, `policy`, unchanged.
+
+## A12. Limits (engine 1)
+
+| | cap | code |
+|---|---|---|
+| package IR | 4 MiB | `packageTooLarge` |
+| kinds / fields per kind | 64 / 128 | `tooManyKinds`, `tooManyFields` |
+| CEL source | 4000 characters | `exprTooLong` |
+| steps per action body | 1000 | `tooManySteps` |
+| `for` depth | 4 | `forTooDeep` |
+| list bound, query `limit` | 100 000 | `unboundedList`, `missingLimit` |
+| Text value | 1 MiB | `textBound` |
+| fuel per action | 10 000 000 | `fuel`, `costBound` |
+| blobs per action | 16 MiB | `blobBound` |

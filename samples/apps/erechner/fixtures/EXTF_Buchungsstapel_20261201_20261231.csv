@@ -1,0 +1,3 @@
+"EXTF";700;21;"Buchungsstapel";12;;;;;;;;;20261201;20261231
+Umsatz (ohne Soll/Haben-Kz);Soll/Haben-Kennzeichen;WKZ Umsatz;Kurs;Basis-Umsatz;WKZ Basis-Umsatz;Konto;Gegenkonto (ohne BU-Schlüssel);BU-Schlüssel;Belegdatum;Belegfeld 1;Belegfeld 2;Skonto;Buchungstext
+280,80;S;EUR;;;;10000;8400;;0212;RE-2026-1;;;Ada GmbH

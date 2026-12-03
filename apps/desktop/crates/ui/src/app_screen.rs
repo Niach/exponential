@@ -251,6 +251,9 @@ fn ide_mode(cx: &App) -> Mode {
 /// The tab / window title of [`crate::navigation::Screen::App`]: the app's
 /// name, the page's title while it syncs.
 pub(crate) fn app_tab_title(app: &str, cx: &App) -> SharedString {
+    if let Some(title) = crate::local_app_screen::title(app, cx) {
+        return title;
+    }
     find_app(app, None, cx)
         .map(|entry| SharedString::from(entry.name))
         .unwrap_or_else(|| APPS.copy.title.clone().into())
@@ -352,6 +355,9 @@ pub struct AppScreenView {
     /// The version being previewed (`None` = the head) and its package.
     viewing: Option<i64>,
     viewing_package: Option<Value>,
+    /// #VAPP-324: the last projection of the shown envelope (its key: which
+    /// envelope + the row's `updated_at`), so a render never re-projects.
+    projected: std::cell::RefCell<Option<(String, Option<crate::app_express::Projected>)>>,
     restoring: bool,
     /// eApps V1 (#VAPP-210): the version a Publish is running for.
     publishing: Option<i64>,
@@ -464,6 +470,7 @@ impl AppScreenView {
             preview: None,
             viewing: None,
             viewing_package: None,
+            projected: Default::default(),
             publishing: None,
             restoring: false,
             live_root: None,
@@ -724,25 +731,58 @@ impl AppScreenView {
         self.data.as_ref().is_none_or(|data| data.read(cx).access().is_none_or(|level| level == "write"))
     }
 
-    /// The package the preview shows (`shownVersion`): a picked version's,
-    /// else the head's (the draft) or the published one's, off the row.
-    fn shown_package(&self, cx: &App) -> Option<Value> {
+    /// #VAPP-324: the format 7 ENVELOPE the preview shows (`shownVersion`)
+    /// and its cache key: the run view = the published `express`; the
+    /// editor = a picked version's, else the head's (`express_draft ??
+    /// express`) or the published one's. Never the format 6 `package`.
+    fn shown_envelope(&self, cx: &App) -> Option<(String, Value)> {
         let app = self.app.as_ref()?;
+        let row = app.row.as_ref()?;
+        let at = row.updated_at.clone().unwrap_or_default();
+        let published = || row.express.clone().filter(Value::is_object);
         // VAPP-242: the run view runs the PUBLISHED package only.
         if self.run {
-            return (app.published_version > 0).then(|| app.row.as_ref()?.package.clone().filter(Value::is_object)).flatten();
+            return (app.published_version > 0).then(published).flatten().map(|e| (format!("published:{at}"), e));
         }
         let shown = domain::apps::shown_version(app.versions(), self.editing(cx), self.viewing);
         if shown == 0 {
             return None;
         }
         if shown == app.head_version {
-            return app.head_package();
+            return row.express_draft.clone().filter(Value::is_object).or_else(published).map(|e| (format!("head:{at}"), e));
         }
         if shown == app.published_version {
-            return app.row.as_ref()?.package.clone().filter(Value::is_object);
+            return published().map(|e| (format!("published:{at}"), e));
         }
-        self.viewing_package.clone()
+        self.viewing_package.clone().filter(Value::is_object).map(|e| (format!("v{shown}:{}", e.get("hash").and_then(Value::as_str).unwrap_or_default()), e))
+    }
+
+    /// The envelope's projection (cached per key); `None` = no envelope.
+    /// A refused envelope (not format 7) projects to nothing, so the host
+    /// refuses the raw envelope: `copy.needsUpdate`.
+    fn shown_projection(&self, cx: &App) -> Option<(Value, Option<crate::app_express::Projected>)> {
+        let (key, envelope) = self.shown_envelope(cx)?;
+        if let Some((k, p)) = &*self.projected.borrow() {
+            if *k == key {
+                return Some((envelope, p.clone()));
+            }
+        }
+        let p = match crate::app_express::project(&envelope) {
+            Ok(p) => Some(p),
+            Err(why) => {
+                log::warn!("[app] the app's format 7 envelope was refused: {why}");
+                None
+            }
+        };
+        *self.projected.borrow_mut() = Some((key, p.clone()));
+        Some((envelope, p))
+    }
+
+    /// The package the preview paints: the shown envelope's marked view
+    /// (a refused envelope as it is, which the host refuses).
+    fn shown_package(&self, cx: &App) -> Option<Value> {
+        let (envelope, p) = self.shown_projection(cx)?;
+        Some(p.map_or(envelope, |p| p.view))
     }
 
     /// eApps R8 (apps.json `migrationCases`): previewing a version other than
@@ -828,6 +868,7 @@ impl AppScreenView {
             read_only,
             records: pkg.get("records").cloned(),
             migrate_from: migrate_from.clone().filter(|_| pkg.get("migrations").is_some_and(|m| m.as_array().is_some_and(|l| !l.is_empty()))).map(|from| (from, serde_json::json!({ "migrations": pkg["migrations"].clone() }))),
+            express: pkg.get("express").is_some(),
         });
         let ide = IdeHost::with_packages(ide_mode(cx), std::slice::from_ref(&pkg), Some(&theme), scope, cx);
         // VAPP-218: `app_navigate` replaces the request; deferred, since
@@ -840,6 +881,19 @@ impl AppScreenView {
             true
         });
         ide.host.update(cx, |host, _| host.set_navigate(Some(navigate)));
+        // #VAPP-324: the marked view's actions run through the engine
+        // (a `ui.navigate` = the same screen request as `app_navigate`).
+        if let (Some(app), Some((envelope, Some(_)))) = (self.app.as_ref(), self.shown_projection(cx)) {
+            let view = cx.entity().downgrade();
+            let navigate: crate::app_express::Navigate = Rc::new(move |screen, params, cx: &mut App| {
+                // Deferred: it runs inside the host's update.
+                if let Some(view) = view.upgrade() {
+                    cx.defer(move |cx| view.update(cx, |this, cx| this.request_screen(screen, params, cx)));
+                }
+            });
+            let hook = crate::app_express::hook(app.id.clone(), envelope, Some(navigate));
+            ide.host.update(cx, |host, _| host.set_express_action(Some(hook)));
+        }
         let surface_id = open_surface(&ide.host, &pkg, resolved.as_ref(), self.picked_template.as_deref(), None, cx);
         let observe = cx.observe(&ide.host, |_, _, cx| cx.notify());
         self.preview = Some(Preview { key, template, surface_id, ide, _observe: observe });
@@ -1165,7 +1219,10 @@ impl AppScreenView {
                     cx,
                 ),
                 // #EXP-1834: `link_issue: false` above, never listed here.
-                SessionScreenMenuEntry::LinkIssue | SessionScreenMenuEntry::Publish | SessionScreenMenuEntry::Separator => {}
+                SessionScreenMenuEntry::LinkIssue
+                | SessionScreenMenuEntry::Publish
+                | SessionScreenMenuEntry::Details
+                | SessionScreenMenuEntry::Separator => {}
             }
         });
         crate::chat_actions::screen_menu_button(
@@ -1775,9 +1832,8 @@ impl AppScreenView {
         .into_any_element()
     }
 
-    /// The tab pane beside the chat: the settings (THE `…`'s App settings),
-    /// else the active tab's body (#FEED-239: no back row; THE collapse
-    /// leads the pane).
+    /// The pane: the settings (THE `…`'s App settings, #EXP-2295 its pushed
+    /// page), else the active tab's body (the Preview beside the chat).
     fn render_tab(&mut self, screen: &SessionScreen, window: &Window, cx: &mut gpui::Context<Self>) -> AnyElement {
         if screen.open == Some(SessionScreenOpen::Settings) {
             return self.render_settings(window, cx);
@@ -1830,26 +1886,38 @@ impl Render for AppScreenView {
             }
             return self.render_surface(false, window, cx);
         }
-        // #EXP-1732 (session-screen.json LAYOUT): the beside rule; the chat
-        // is built with the app (refresh): the tab pane alone until then.
+        // #EXP-2295 (session-screen.json LAYOUT): only the Preview keeps the
+        // chat beside it; Data, Events, Versions are whole pages and the
+        // settings a pushed settings-style page. The chat is built with the
+        // app (refresh): the tab alone until then.
         let screen = self.screen();
-        let header = self.render_header(&app, &screen, cx);
-        let body = match (self.chat.clone(), screen.layout) {
-            (None, _) => {
+        let (header, body) = match (self.chat.clone(), screen.layout) {
+            (_, SessionScreenLayout::Item) => {
                 let pane = self.render_tab(&screen, window, cx);
-                v_flex().flex_1().min_h_0().w_full().child(pane).into_any_element()
-            }
-            (Some(chat), SessionScreenLayout::Chat) => {
-                v_flex().flex_1().min_h_0().w_full().child(self.render_chat(&chat)).into_any_element()
-            }
-            (Some(chat), _) => {
-                let pane = self.render_tab(&screen, window, cx);
-                // #FEED-239: THE collapse = tab Chat, the settings closed.
+                let label = domain::session_screen::session_screen_menu_label(
+                    "app",
+                    domain::session_screen::SessionScreenMenuEntry::Settings,
+                );
                 let this = cx.entity().downgrade();
-                let on_collapse: crate::session_chat::OnPress = Rc::new(move |_window, cx| {
-                    let _ = this.update(cx, |this, cx| this.set_tab(SessionScreenTab::Chat, cx));
+                let on_back: crate::session_chat::OnPress = Rc::new(move |_window, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        let tab = this.tab;
+                        this.set_tab(tab, cx);
+                    });
                 });
-                crate::session_chat::screen_beside(self.render_chat(&chat), pane, on_collapse, cx)
+                (crate::session_chat::item_header(&app.name, Some(&label), on_back, cx), crate::session_chat::screen_page(pane))
+            }
+            (Some(chat), SessionScreenLayout::Chat) => (
+                self.render_header(&app, &screen, cx),
+                v_flex().flex_1().min_h_0().w_full().child(self.render_chat(&chat)).into_any_element(),
+            ),
+            (Some(chat), SessionScreenLayout::Beside) => {
+                let pane = self.render_tab(&screen, window, cx);
+                (self.render_header(&app, &screen, cx), crate::session_chat::screen_beside(self.render_chat(&chat), pane, cx))
+            }
+            _ => {
+                let pane = self.render_tab(&screen, window, cx);
+                (self.render_header(&app, &screen, cx), crate::session_chat::screen_page(pane))
             }
         };
         v_flex()

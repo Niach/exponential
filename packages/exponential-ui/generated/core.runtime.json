@@ -2495,6 +2495,10 @@
           "type": "boolean",
           "default": true
         },
+        "arrows": {
+          "type": "boolean",
+          "default": true
+        },
         "counter": {
           "type": "boolean",
           "default": false

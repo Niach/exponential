@@ -1,9 +1,16 @@
+import type * as React from "react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
   SCOPE_FLASH_MS,
+  SCOPE_MULTI_COPY,
+  SCOPE_MULTI_TEST_IDS,
   SCOPE_PICKER_COPY,
   SCOPE_PICKER_TEST_IDS,
   SCOPE_REASON_HINTS,
+  scopeMultiKey,
+  scopeMultiNames,
+  scopeMultiShortcuts,
+  scopeMultiToggle,
   scopeOptions,
   scopePillLabel,
   type ScopeDefault,
@@ -15,6 +22,7 @@ import {
 } from "@exp/domain-contract/scope-picker"
 import { SHARE_TARGETS } from "@exp/domain-contract/share-targets"
 import {
+  Button,
   cn,
   conceptIcon,
   getBoardIcon,
@@ -22,6 +30,7 @@ import {
   PickerItemBody,
   PickerList,
   PickerTrigger,
+  Pill,
   PILL_PRIMARY_PAINT,
   TeamAvatar,
   Tooltip,
@@ -37,7 +46,9 @@ import { scopeWorld, type ScopeBoardRow, type ScopeTeamRow } from "@/lib/scope-w
 // #EXP-2249 (scope-picker.json): THE ScopePicker, every place a team or a
 // team › board is chosen: the shared Picker (popover at the pill md+, bottom
 // sheet below) over the pure model's sections. `teamBoard` = an issue's home;
-// `team` = a chat's team; `multi` = checkboxes over every team.
+// `team` = a chat's team; `multi` = checkboxes over every team, #EXP-2321
+// (scope-picker.json `multiPick`): open while toggling, All teams / Only this
+// team chips over the rows, Space / Enter / Escape, Done on a phone.
 
 const CheckIcon = conceptIcon(`ui-check`)
 
@@ -55,8 +66,12 @@ export interface ScopePickerProps {
   /** Counts the cues that moved the pick: each makes the pill flash. */
   flash?: number
   onPick?: (option: ScopeOption) => void
-  /** `multi`: a changed set of checked team ids. */
-  onToggle?: (teamIds: string[]) => void
+  /** `multi`: the new checked set (null = every team). */
+  onToggle?: (teamIds: string[] | null) => void
+  /** `multi`: the team Only this team targets (null = none: disabled). */
+  current?: string | null
+  /** `multi`: a team that never unchecks (a plain chat's own). */
+  locked?: string | null
   /** Instead of the pill (the share page's rows). */
   trigger?: ReactNode
   /** The sheet's title on a phone. */
@@ -79,7 +94,7 @@ const ROW_SEPARATOR = `:`
 
 type ScopeRowsInput = Pick<
   ScopePickerProps,
-  `mode` | `multi` | `teams` | `boards` | `value` | `resolved` | `recents` | `onPick` | `onToggle`
+  `mode` | `multi` | `teams` | `boards` | `value` | `resolved` | `recents` | `onPick` | `onToggle` | `locked`
 >
 
 /** The rows both surfaces draw: the popover or sheet, and a menu's submenu. */
@@ -93,6 +108,7 @@ function useScopeRows({
   recents = [],
   onPick,
   onToggle,
+  locked = null,
   active,
   onPicked,
 }: ScopeRowsInput & {
@@ -131,8 +147,7 @@ function useScopeRows({
     const option = rowOf.get(key)?.option
     if (!option) return
     if (multi) {
-      const next = teams.filter((team) => (team.id === option.team ? !checkedTeams.has(team.id) : checkedTeams.has(team.id)))
-      onToggle?.(next.map((team) => team.id))
+      onToggle?.(scopeMultiToggle({ teams, teamIds: value.teamIds, toggle: option.team, locked }))
       return
     }
     onPick?.(option)
@@ -211,6 +226,8 @@ export function ScopePicker({
   flash = 0,
   onPick,
   onToggle,
+  current = null,
+  locked = null,
   trigger,
   title,
   disabled,
@@ -236,6 +253,7 @@ export function ScopePicker({
     recents,
     onPick,
     onToggle,
+    locked,
     active: open,
     onPicked: () => changeOpen(false),
   })
@@ -271,6 +289,53 @@ export function ScopePicker({
 
   const label = scopePillLabel({ ...world, mode, multi, value })
   const hint = scopeReasonHint(reason)
+  // #EXP-2321: the pill is the one place the multi pick shows; its tooltip
+  // names every checked team.
+  const names = multi ? scopeMultiNames({ teams, teamIds: value.teamIds }).join(`, `) : null
+  const multiArm = multi
+    ? {
+        header: (
+          <div className="flex flex-wrap gap-1.5 px-2 py-1.5">
+            {scopeMultiShortcuts({ teams, teamIds: value.teamIds, current }).map((shortcut) => (
+              <Pill
+                key={shortcut.id}
+                mode="select"
+                selected={shortcut.active}
+                disabled={!shortcut.enabled}
+                data-testid={SCOPE_MULTI_TEST_IDS[shortcut.id]}
+                onClick={() => {
+                  if (shortcut.enabled && !shortcut.active) onToggle?.(shortcut.teamIds)
+                }}
+              >
+                {shortcut.label}
+              </Pill>
+            ))}
+          </div>
+        ),
+        onListKeyDown: (event: React.KeyboardEvent<HTMLDivElement>, active: string | null) => {
+          const action = scopeMultiKey({ key: event.key, query })
+          if (action === null) return
+          event.preventDefault()
+          event.stopPropagation()
+          if (action === `close`) return changeOpen(false)
+          if (active) pick(active)
+          if (action === `toggleClear`) setQuery(``)
+        },
+      }
+    : {}
+  const footer =
+    isMobile && (hint || multi) ? (
+      <>
+        {hint && <p className="px-4 py-2 text-xs text-muted-foreground">{hint}</p>}
+        {multi && (
+          <div className="px-4 py-3">
+            <Button className="w-full" data-testid={SCOPE_MULTI_TEST_IDS.done} onClick={() => changeOpen(false)}>
+              {SCOPE_MULTI_COPY.done}
+            </Button>
+          </div>
+        )}
+      </>
+    ) : null
   const shared = {
     items,
     search: true,
@@ -284,14 +349,16 @@ export function ScopePicker({
     width: `lg` as const,
     mobileTitle: title ?? (mode === `teamBoard` ? SHARE_TARGETS.issuePage.copy.createIn : SCOPE_PICKER_COPY.chooseTeam),
     renderItem,
-    ...(isMobile && hint ? { footer: <p className="px-4 py-2 text-xs text-muted-foreground">{hint}</p> } : {}),
+    ...(footer ? { footer } : {}),
+    ...multiArm,
     trigger: trigger ?? (
       <PickerTrigger
         variant="pill"
         label={label}
         value={label}
         disabled={disabled}
-        title={hint ?? label}
+        title={hint ?? names ?? label}
+        aria-label={names ?? undefined}
         data-testid={SCOPE_PICKER_TEST_IDS.pill}
         data-flash={flashing || undefined}
         // The popover hands the focus to its trigger as it closes.

@@ -73,6 +73,8 @@ pub trait Speech: Send {
     fn stop(&self);
     fn hangup(&self, id: &str);
     fn shutdown(&self);
+    /// #EXP-2248: the running worker skips its download backoffs.
+    fn retry(&self) {}
 }
 
 impl Speech for etalk::SpeechClient {
@@ -106,6 +108,9 @@ impl Speech for etalk::SpeechClient {
     }
     fn shutdown(&self) {
         etalk::SpeechClient::shutdown(self);
+    }
+    fn retry(&self) {
+        etalk::SpeechClient::retry(self);
     }
 }
 
@@ -191,6 +196,8 @@ pub enum Input {
     /// device), or #EXP-1982: the server refused it for good: its words can
     /// never be stored, the call ends.
     Unstored { call_id: String },
+    /// #EXP-2248: the owner's Retry on a failed model: probe again now.
+    Retry,
     Stop,
 }
 
@@ -269,6 +276,10 @@ pub struct Host {
     agents: Vec<HostedAgent>,
     settings: etalk::voice::VoiceSettings,
     download: Download,
+    /// #EXP-2248: the worker's sentence of the last failed download.
+    download_error: Option<String>,
+    /// #EXP-2308: the worker's reason for no usable GPU (the doctor's detail).
+    no_gpu_reason: Option<String>,
     /// The languages the worker last reported (None = not yet).
     voices: Option<Vec<String>>,
     /// A worker runs (spawned by a request, not exited since).
@@ -308,6 +319,8 @@ impl Host {
             agents: Vec::new(),
             settings: etalk::voice::VoiceSettings::default(),
             download: Download::Idle,
+            download_error: None,
+            no_gpu_reason: None,
             voices: None,
             up: false,
             probed: false,
@@ -333,6 +346,12 @@ impl Host {
         speech_row(!self.agents.is_empty(), &self.download, self.voices.as_deref())
     }
 
+    /// #EXP-2308: the row with its no-GPU reason (the doctor report's input).
+    fn speech_report(&self) -> Option<(SpeechState, Option<String>)> {
+        let state = self.speech_state()?;
+        Some((state, (state == SpeechState::NoGpu).then(|| self.no_gpu_reason.clone()).flatten()))
+    }
+
     fn hosting(&self) -> bool {
         !self.agents.is_empty()
     }
@@ -350,6 +369,38 @@ impl Host {
         // EXP-1930: a probe is use: the idle exit never kills it.
         self.last_used = now;
         self.speech.prepare(etalk::VoiceChoice { language: self.settings.language().to_string(), ..Default::default() });
+    }
+
+    /// #EXP-2248: what the Models report reads of this host.
+    pub fn models_live(&self) -> etalk::device_models::Live {
+        etalk::device_models::Live {
+            voice: self.hosting(),
+            wake: false,
+            no_gpu: self.speech_state() == Some(SpeechState::NoGpu),
+            failure: matches!(self.download, Download::Failed | Download::Unavailable)
+                .then(|| self.download_error.clone())
+                .flatten(),
+        }
+    }
+
+    /// #EXP-2248: the owner's Retry: a running worker skips its backoffs; a
+    /// stopped one is probed again now (a crashed-out voice gets its
+    /// chances back).
+    fn retry_now(&mut self, now: Instant) {
+        if !self.hosting() {
+            return;
+        }
+        log::info!("[voice] Retry: the downloads start again now");
+        self.retries = 0;
+        if self.download == Download::Unavailable {
+            self.crashes = 0;
+            self.download = Download::Failed;
+        }
+        if self.up {
+            self.speech.retry();
+        } else {
+            self.retry_at = Some(now);
+        }
     }
 
     /// A worker that speaks: rings are answered (a downloading one too).
@@ -381,6 +432,7 @@ impl Host {
                     call.root.get_or_insert(session_id);
                 }
             }
+            Input::Retry => self.retry_now(now),
             Input::Stop => {
                 if let Some((refused, _)) = self.refusing.take() {
                     refused.link.end();
@@ -705,7 +757,14 @@ impl Host {
                     self.download = Download::Slow;
                 }
             }
+            etalk::Event::NoGpu { reason } => {
+                log::info!("[voice] no usable GPU: {reason}");
+                self.no_gpu_reason = Some(reason);
+            }
             etalk::Event::Voices { voices } => {
+                if !voices.is_empty() {
+                    self.no_gpu_reason = None;
+                }
                 // A failed download (or a slow warm-up) settles as no voices:
                 // it is not "no GPU".
                 let failed = matches!(self.download, Download::Failed | Download::Slow) && voices.is_empty();
@@ -744,6 +803,7 @@ impl Host {
             etalk::Event::DownloadFailed { error } => {
                 log::warn!("[voice] the voice download failed: {error}");
                 self.download = Download::Failed;
+                self.download_error = Some(error);
             }
             etalk::Event::CallListening { id } if id == PROBE_CALL => {
                 self.ears = true;
@@ -958,7 +1018,7 @@ pub struct Deps {
 #[derive(Clone)]
 pub struct VoiceHost {
     tx: flume::Sender<Input>,
-    speech: Arc<Mutex<Option<SpeechState>>>,
+    speech: Arc<Mutex<Option<(SpeechState, Option<String>)>>>,
 }
 
 impl VoiceHost {
@@ -976,8 +1036,8 @@ impl VoiceHost {
 
     /// The `speech` row for the next doctor report (none = no row).
     pub fn add_doctor(&self, doctor: &mut coding::device_doctor::DeviceDoctor) {
-        if let Some(state) = *self.speech.lock().unwrap_or_else(|poison| poison.into_inner()) {
-            coding::device_doctor::add_speech(doctor, state);
+        if let Some((state, reason)) = &*self.speech.lock().unwrap_or_else(|poison| poison.into_inner()) {
+            coding::device_doctor::add_speech(doctor, *state, reason.as_deref());
         }
     }
 
@@ -1522,6 +1582,14 @@ pub fn spawn(deps: Deps) -> Option<VoiceHost> {
         }
     });
     let beat_soon = Arc::clone(&deps.beat_soon);
+    // #EXP-2248: a Models Retry reaches the loop (only while it hosts).
+    let retry_tx = tx.clone();
+    etalk::device_models::set_retry(move || {
+        if !etalk::device_models::live().voice {
+            return Err("Voice is off on this device, so it downloads nothing.".into());
+        }
+        retry_tx.send(Input::Retry).map_err(|_| "The voice host stopped.".to_string())
+    });
     std::thread::Builder::new()
         .name("voice-host".into())
         .spawn(move || {
@@ -1538,7 +1606,13 @@ pub fn spawn(deps: Deps) -> Option<VoiceHost> {
                     Err(flume::RecvTimeoutError::Disconnected) => break,
                 }
                 host.tick(Instant::now());
-                let state = host.speech_state();
+                // #EXP-2248: the Models report's live half (a change beats).
+                let live = host.models_live();
+                if etalk::device_models::live() != live {
+                    etalk::device_models::set_live(live);
+                    beat_soon.store(true, Ordering::SeqCst);
+                }
+                let state = host.speech_report();
                 let mut shown = speech.lock().unwrap_or_else(|poison| poison.into_inner());
                 if *shown != state {
                     *shown = state;
@@ -1598,6 +1672,9 @@ mod tests {
         }
         fn shutdown(&self) {
             self.0.push("shutdown".into());
+        }
+        fn retry(&self) {
+            self.0.push("retry".into());
         }
     }
 
@@ -2193,8 +2270,12 @@ mod tests {
         assert!(rig.speech.take().is_empty(), "nothing runs before an agent runs here");
         rig.handle(Input::Agents(vec![agent()]));
         assert_eq!(rig.speech.take(), ["prepare en"], "the probe");
+        // #EXP-2308: the worker says why first; the doctor row carries it.
+        let why = "Intel UHD Graphics found: the voice runs on NVIDIA GPUs only on Linux";
+        rig.handle(Input::Worker(etalk::Event::NoGpu { reason: why.into() }));
         rig.handle(Input::Worker(etalk::Event::Voices { voices: Vec::new() }));
         assert_eq!(rig.host.speech_state(), Some(SpeechState::NoGpu));
+        assert_eq!(rig.host.speech_report(), Some((SpeechState::NoGpu, Some(why.to_string()))));
         assert_eq!(rig.speech.take(), ["shutdown"], "the probe answered: the worker exits");
         rig.handle(Input::Ring { call_id: "c1".into(), agent_id: "agent-1".into() });
         assert!(rig.net.take().is_empty(), "a server that can't speak never answers (the caller fell back)");
@@ -2230,6 +2311,32 @@ mod tests {
         rig.handle(Input::Worker(etalk::Event::Voices { voices: vec!["en".into()] }));
         assert_eq!(rig.host.speech_state(), Some(SpeechState::Ready));
         assert_eq!(rig.speech.take(), ["call probe en"]);
+    }
+
+    /// #EXP-2248: the Models report reads the failure; Retry probes at once
+    /// (a running worker skips its backoffs instead).
+    #[test]
+    fn a_models_retry_probes_now() {
+        let mut rig = Rig::new();
+        assert_eq!(rig.host.models_live(), etalk::device_models::Live::default());
+        rig.handle(Input::Agents(vec![agent()]));
+        rig.handle(Input::Worker(etalk::Event::DownloadFailed { error: "offline".into() }));
+        assert_eq!(rig.host.models_live().failure.as_deref(), Some("offline"), "the worker's sentence");
+        assert!(rig.host.models_live().voice);
+        rig.handle(Input::Retry);
+        assert_eq!(rig.speech.take(), ["prepare en", "retry"], "the worker is up: it skips its backoff");
+        rig.handle(Input::Worker(etalk::Event::Voices { voices: Vec::new() }));
+        assert_eq!(rig.speech.take(), ["shutdown"]);
+        rig.advance(Duration::from_secs(1));
+        assert!(rig.speech.take().is_empty(), "backing off 30 s");
+        rig.handle(Input::Retry);
+        rig.advance(Duration::ZERO);
+        assert_eq!(rig.speech.take(), ["prepare en"], "probed again now");
+        rig.handle(Input::Agents(Vec::new()));
+        rig.speech.take();
+        rig.handle(Input::Retry);
+        rig.advance(Duration::from_secs(3600));
+        assert!(rig.speech.take().is_empty(), "nothing is hosted here: no probe");
     }
 
     #[test]

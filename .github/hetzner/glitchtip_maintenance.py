@@ -16,22 +16,22 @@ them after an hour (no sentry-cli run sits an hour between its chunk upload
 and its assemble call). It is also what frees the bytes of the files
 `retention` dropped.
 
-retention, desktop + CLI + iOS + Android (#EXP-2147): a debug file is kept
-while it belongs to a version at or above the server's CLIENT_MIN_VERSION
-floor (GET /api/version, public) or to one of its platform's last 2 releases.
-GlitchTip stores no version with a debug file, so a file belongs to the newest
-release tag at its upload: a tag's upload always comes after the tag, so a
-wrong guess is a LATER version, which is kept longer. sentry-cli does not
-upload a file again whose build-id did not change, so the newest 2 of a
-family (file name, arch, format) also stay whatever their age. Kept too:
-every file whose platform or version is unknown, and everything younger than
-VERSION_MIN_AGE. The WHOLE run refuses, deleting nothing, when a floor is
-missing or no version, a platform has no release tags, or a platform would
-lose all its files.
-
-retention, eDE (it has no floor): the newest GLITCHTIP_DIF_KEEP (default 5;
-prod sets 3 inline in the scheduled task's command) uploads per family, and
-nothing younger than GLITCHTIP_DIF_MIN_AGE_DAYS (2).
+retention, by count (#EXP-2147; since 2026-12-02): per platform (desktop, CLI, iOS,
+Android, eDE) a debug file is kept while it belongs to one of the platform's
+last GLITCHTIP_DIF_KEEP releases (default 3) or to its floor release: the
+oldest release at or above CLIENT_MIN_VERSION (GET /api/version, public),
+the oldest build a client may still run. Everything between goes. eDE has
+no floor of its own: its floor release is the oldest ede-v* whose desktop
+component (apps/desktop/Cargo.toml at the tag) meets the desktop floor.
+GlitchTip stores no version with a debug file, so a file belongs to the
+newest release tag at its upload (a tag's upload always comes after the
+tag; one within 3 h of a kept release's tag counts as that release too, as
+builds overlap). sentry-cli does not upload a file again whose build-id did
+not change, so the newest GLITCHTIP_DIF_KEEP of a family (file name, arch,
+format) also stay whatever their age. Kept too: every file whose platform or version is
+unknown, and everything younger than VERSION_MIN_AGE. The WHOLE run refuses,
+deleting nothing, when a floor is missing or no version, a platform has
+fewer releases than it keeps, or a platform would lose all its files.
 """
 
 import asyncio
@@ -39,21 +39,26 @@ import json
 import os
 import re
 import sys
+import urllib.error
 import urllib.request
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 CHUNK_GRACE = timedelta(hours=1)
-KEEP = int(os.environ.get("GLITCHTIP_DIF_KEEP", "5"))
-MIN_AGE = timedelta(days=int(os.environ.get("GLITCHTIP_DIF_MIN_AGE_DAYS", "2")))
 VERSION_MIN_AGE = timedelta(hours=6)
-KEEP_RELEASES = 2
+# A release's build uploads within this long of its tag.
+UPLOAD_WINDOW = timedelta(hours=3)
+KEEP_RELEASES = int(os.environ.get("GLITCHTIP_DIF_KEEP", "3"))
 HASH_SUFFIX = re.compile(r"-[0-9a-f]{16}$")
 
 REPO_API = "https://api.github.com/repos/Niach/exponential"
-VERSION_URL = "https://app.exponential.at/api/version"
+VERSION_URL = os.environ.get("GLITCHTIP_VERSION_URL", "https://app.exponential.at/api/version")
+TAG_CACHE_KEY = "exp-glitchtip-maintenance-release-tags"
 VERSION_PLATFORMS = ("desktop", "cli", "ios", "android")
+TAG_PLATFORMS = VERSION_PLATFORMS + ("ede",)
+# eDE's desktop component: the workspace version of apps/desktop at an ede-v* tag.
+RAW_CARGO = "https://raw.githubusercontent.com/Niach/exponential/ede-v{}/apps/desktop/Cargo.toml"
 # The iOS app is the one platform without GitHub releases: its tags are dated
 # one by one (the API allows 60 unauthenticated calls an hour).
 IOS_TAGS = 20
@@ -79,7 +84,7 @@ def parse_version(text):
 
 def platform_of(symbol):
     """The version platform a file belongs to, None = not ours to judge."""
-    if symbol.project in ("ios", "android"):
+    if symbol.project in ("ios", "android", "ede"):
         return symbol.project
     if symbol.project == "desktop":
         base = HASH_SUFFIX.sub("", re.sub(r"\.(pdb|exe|debug)$", "", symbol.name.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]))
@@ -89,6 +94,11 @@ def platform_of(symbol):
 
 class Refused(Exception):
     pass
+
+
+def floor_release(floor, versions):
+    """The oldest release at or above the floor: the oldest build a client may run."""
+    return min((version for version in versions if version >= floor), default=None)
 
 
 def select_by_version(symbols, floors, tags, now, keep_releases=KEEP_RELEASES):
@@ -106,9 +116,11 @@ def select_by_version(symbols, floors, tags, now, keep_releases=KEEP_RELEASES):
         if floor is None:
             raise Refused(f"{platform} has no usable CLIENT_MIN_VERSION floor ({floors.get(platform)!r})")
         releases = sorted((at, parse_version(version)) for version, at in tags.get(platform, []) if parse_version(version))
-        last = set(sorted({version for _, version in releases}, reverse=True)[:keep_releases])
-        if not releases or len(last) < keep_releases:
+        versions = {version for _, version in releases}
+        kept = set(sorted(versions, reverse=True)[:keep_releases])
+        if not releases or len(kept) < keep_releases:
             raise Refused(f"{platform} has fewer than {keep_releases} known releases")
+        kept.add(floor_release(floor, versions))
         families = defaultdict(list)
         for symbol in files:
             families[symbol.family].append(symbol)
@@ -122,7 +134,11 @@ def select_by_version(symbols, floors, tags, now, keep_releases=KEEP_RELEASES):
             # The highest version, not the latest date: a tag cut on an older
             # commit must not make a file look older than it is.
             version = max((v for at, v in releases if at <= symbol.created), default=None)
-            if version is None or version >= floor or version in last:
+            if version is None or version in kept:
+                continue
+            # Builds overlap: an upload that soon after a kept release's tag
+            # may be that release's, not the newer tag's.
+            if any(v in kept for at, v in releases if symbol.created - UPLOAD_WINDOW <= at <= symbol.created):
                 continue
             if symbol.id in newest or symbol.created > now - VERSION_MIN_AGE:
                 continue
@@ -133,29 +149,89 @@ def select_by_version(symbols, floors, tags, now, keep_releases=KEEP_RELEASES):
     return drop
 
 
+def ede_floor(desktop_floor, ede_versions, component):
+    """eDE's floor: the oldest ede release whose desktop component meets the
+    desktop floor, as a version string (None = no floor). component(version)
+    -> the desktop version string at that tag. Newest first, stopping at the
+    first one below: components only grow."""
+    floor = parse_version(desktop_floor)
+    if floor is None:
+        return None
+    found = None
+    for version in sorted(filter(parse_version, set(ede_versions)), key=parse_version, reverse=True):
+        desktop = parse_version(component(version))
+        if desktop is None or desktop < floor:
+            break
+        found = version
+    # None meets it (every eDE is below the desktop floor): the newest, which
+    # the last releases keep anyway.
+    return found or max(filter(parse_version, ede_versions), key=parse_version, default=None)
+
+
 def get_json(url):
-    request = urllib.request.Request(url, headers={"user-agent": "glitchtip-maintenance"})
+    headers = {"user-agent": "glitchtip-maintenance"}
+    # Optional: a read-only token lifts GitHub's limit from 60 to 5,000 calls an hour.
+    if url.startswith(REPO_API) and os.environ.get("GITHUB_TOKEN"):
+        headers["authorization"] = f"Bearer {os.environ['GITHUB_TOKEN']}"
+    request = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(request, timeout=30) as response:
         return json.load(response)
 
 
-def fetch_floors():
+def fetch_floors(tags):
     payload = get_json(VERSION_URL)
-    return {platform: (payload.get(platform) or {}).get("min") for platform in VERSION_PLATFORMS}
+    floors = {platform: (payload.get(platform) or {}).get("min") for platform in VERSION_PLATFORMS}
+    floors["ede"] = ede_floor(floors["desktop"], [version for version, _ in tags.get("ede", [])], desktop_component)
+    return floors
 
 
-def fetch_tags():
-    """{platform: [(version, commit date)]}: never later than the tag's build and upload."""
+def desktop_component(ede_version):
+    request = urllib.request.Request(RAW_CARGO.format(ede_version), headers={"user-agent": "glitchtip-maintenance"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        text = response.read().decode()
+    match = re.search(r'\[workspace\.package\][^\[]*?\nversion\s*=\s*"([^"]+)"', text)
+    return match.group(1) if match else None
+
+
+def fetch_tags(known):
+    """{tag: ISO date} of every release tag: `known` (the cache) + what GitHub
+    has that it lacks. A tag's date never changes, so a run asks only for the
+    newest page of releases and the undated iOS tags: ~3 calls instead of ~24
+    (the host's unauthenticated 60 an hour ran out on 2026-12-02 and refused
+    every run). GitHub failing = the cache alone, which only keeps MORE (an
+    unknown newer tag makes its uploads count as the newest known release);
+    no cache either = Refused."""
+    found = dict(known)
+    try:
+        for page in range(1, 6):
+            batch = get_json(f"{REPO_API}/releases?per_page=100&page={page}")
+            new = 0
+            for release in batch:
+                platform = release["tag_name"].partition("-v")[0]
+                if platform in TAG_PLATFORMS and not release["draft"] and release["tag_name"] not in found:
+                    found[release["tag_name"]] = release["created_at"]
+                    new += 1
+            if len(batch) < 100 or (known and new == 0):
+                break
+        refs = [ref["ref"].removeprefix("refs/tags/") for ref in get_json(f"{REPO_API}/git/matching-refs/tags/ios-v")]
+        ios = sorted((tag for tag in refs if parse_version(tag.removeprefix("ios-v"))), key=lambda tag: parse_version(tag.removeprefix("ios-v")))
+        for tag in ios[-IOS_TAGS:]:
+            if tag not in found:
+                found[tag] = get_json(f"{REPO_API}/commits/{tag}")["commit"]["committer"]["date"]
+    except (urllib.error.URLError, OSError, ValueError, KeyError) as error:
+        if not known:
+            raise Refused(f"GitHub's release list failed ({error}) and no tags are cached")
+        print(f"warning: GitHub's release list failed ({error}): the {len(known)} cached tags only")
+    return found
+
+
+def tags_by_platform(dated):
+    """{tag: ISO date} -> {platform: [(version, datetime)]}."""
     tags = defaultdict(list)
-    for page in (1, 2, 3):
-        for release in get_json(f"{REPO_API}/releases?per_page=100&page={page}"):
-            platform, _, version = release["tag_name"].partition("-v")
-            if platform in VERSION_PLATFORMS and not release["draft"]:
-                tags[platform].append((version, datetime.fromisoformat(release["created_at"].replace("Z", "+00:00"))))
-    refs = [ref["ref"].removeprefix("refs/tags/ios-v") for ref in get_json(f"{REPO_API}/git/matching-refs/tags/ios-v")]
-    for version in sorted(filter(parse_version, refs), key=parse_version)[-IOS_TAGS:]:
-        date = get_json(f"{REPO_API}/commits/ios-v{version}")["commit"]["committer"]["date"]
-        tags["ios"].append((version, datetime.fromisoformat(date.replace("Z", "+00:00"))))
+    for tag, date in dated.items():
+        platform, _, version = tag.partition("-v")
+        if platform in TAG_PLATFORMS:
+            tags[platform].append((version, datetime.fromisoformat(date.replace("Z", "+00:00"))))
     return tags
 
 
@@ -194,15 +270,6 @@ def chunks(dry_run):
         asyncio.run(_delete_file_blobs(orphans, "unreferenced (ERR-15)"))
 
 
-def select_by_count(symbols, now):
-    """eDE: no floor, so the newest KEEP per family stay. Pure."""
-    by_family = defaultdict(list)
-    for symbol in sorted(symbols, key=lambda s: s.created, reverse=True):
-        if symbol.project == "ede":
-            by_family[symbol.family].append(symbol)
-    return [s for files in by_family.values() for s in files[KEEP:] if s.created < now - MIN_AGE]
-
-
 def retention(apply):
     from django.db.models import Exists, OuterRef
     from apps.difs.models import DebugInformationFile
@@ -214,13 +281,18 @@ def retention(apply):
         Symbol(dif.id, dif.project.slug, dif.name, family(dif), dif.created, dif.file.size) for dif in difs.values()
     ]
     now = datetime.now(timezone.utc)
-    floors, tags = fetch_floors(), fetch_tags()
-    print("floors: " + ", ".join(f"{platform} {floors[platform]}" for platform in VERSION_PLATFORMS))
+    from django.core.cache import cache
+
+    dated = fetch_tags(cache.get(TAG_CACHE_KEY) or {})
+    cache.set(TAG_CACHE_KEY, dated, timeout=None)
+    tags = tags_by_platform(dated)
+    floors = fetch_floors(tags)
+    print("floors: " + ", ".join(f"{platform} {floors[platform]}" for platform in TAG_PLATFORMS))
+    print(f"keeping per platform: the last {KEEP_RELEASES} releases + the floor release")
     drop = select_by_version(symbols, floors, tags, now)
-    drop += [(symbol, None) for symbol in select_by_count(symbols, now)]
     gone = {symbol.id for symbol, _ in drop}
     for symbol, version in sorted(drop, key=lambda entry: entry[0].created):
-        label = ".".join(map(str, version)) if version else "beyond the newest"
+        label = ".".join(map(str, version))
         print(f"  {symbol.created:%Y-%m-%d %H:%M} {symbol.project} {symbol.name} {symbol.family[2:]} {label} {gib(symbol.size)}")
     total = defaultdict(lambda: [0, 0])
     for symbol in symbols:
@@ -240,6 +312,24 @@ def retention(apply):
     ).delete()
 
 
+def alert(reason):
+    """Mails GlitchTip's superusers through GlitchTip's own mail settings."""
+    try:
+        from django.conf import settings
+        from django.contrib.auth import get_user_model
+        from django.core.mail import send_mail
+
+        to = [user.email for user in get_user_model().objects.filter(is_superuser=True, is_active=True) if user.email]
+        if to:
+            body = f"{reason}\n\nThe debug files keep growing until it runs. .github/hetzner/README.md (#EXP-2147)."
+            send_mail("GlitchTip debug-file retention did not run", body, settings.DEFAULT_FROM_EMAIL, to)
+            print(f"alert mailed to {len(to)} superuser(s)")
+        else:
+            print("alert: no superuser with an email")
+    except Exception as error:
+        print(f"alert mail failed: {error}")
+
+
 if __name__ == "__main__":
     command = sys.argv[1] if len(sys.argv) > 1 else ""
     if command not in ("chunks", "retention"):
@@ -251,6 +341,11 @@ if __name__ == "__main__":
         apply = "--apply" in sys.argv and "--dry-run" not in sys.argv
         try:
             retention(apply)
-        except Refused as reason:
-            sys.exit(f"retention refused, nothing deleted: {reason}")
+        except Exception as error:
+            # A refused or failed run must reach a person (#ERR-40: it failed
+            # silently for days): GlitchTip mails its superusers, then exits 1
+            # (Coolify marks the scheduled task failed).
+            reason = f"retention {'refused' if isinstance(error, Refused) else 'failed'}, nothing deleted: {error}"
+            alert(reason)
+            sys.exit(reason)
         chunks(not apply)

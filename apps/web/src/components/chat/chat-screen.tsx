@@ -1,9 +1,11 @@
-import { chatPendingAsks, chatSessionNames } from "@exp/domain-contract/ask-dock"
+import { chatSessionNames } from "@exp/domain-contract/ask-dock"
 import { waitingTarget } from "@exp/domain-contract/waiting-cards"
 import { chatMarks, type ChatLead } from "@exp/domain-contract/chats"
 import {
-  SESSION_SCREEN_COPY,
+  SESSION_SCREEN_DETAILS_COPY,
+  sessionDetailsRows,
   sessionScreen,
+  sessionScreenMenuLabel,
   sessionScreenKind,
   sessionScreenStatus,
   sessionScreenWaiting,
@@ -19,7 +21,6 @@ import {
   FAB_CLEARANCE_CLASS,
   CardHighlightContext,
   ChatLeadDisc,
-  ChatWaitingChips,
   ChatMarks,
   Menu,
   MenuGestureHost,
@@ -47,6 +48,7 @@ import { SessionScreenFrame } from "@/components/chat/session-screen-frame"
 import { FindInChatBar, FindInChatContext, FindInChatHeader, useFindInChat, useFindInChatShortcut } from "@/components/chat/find-in-chat"
 import {
   SESSION_ISSUE_MENU,
+  SessionDetailsBody,
   SessionIssuesTab,
   SessionResultsTab,
   SessionSessionsTab,
@@ -128,7 +130,14 @@ export interface ChatScreenAgent {
   trailing?: ReactNode
   /** THE session screen menu (the `…`); its settings entry opens the
    *  settings item here (`onSettings`). */
-  menu: (className: string, onSettings: () => void, link?: ChatScreenLinkMenu, onFind?: () => void) => ReactNode
+  menu: (
+    className: string,
+    onSettings: () => void,
+    link?: ChatScreenLinkMenu,
+    onFind?: () => void,
+    /** #EXP-2295: the session details entry opens the details page here. */
+    onDetails?: () => void
+  ) => ReactNode
   /** Over the body (the voice call card). */
   overlay?: ReactNode
   /** The settings item's body: the agent settings page body. */
@@ -281,7 +290,9 @@ function ChatScreenBody({
         ? `plan`
         : search.open === `settings` && agent
           ? `settings`
-          : null
+          : search.open === `details`
+            ? `details`
+            : null
   const kind = sessionScreenKind({ agentId: agent ? root.agentId : null, appId: null, assistant: agent?.assistant ?? false })
   const screen = sessionScreen({
     kind,
@@ -374,13 +385,21 @@ function ChatScreenBody({
   /** The card's message is loaded: open the session that draws it. */
   const handOff = (link: { id: string; takenAt: number; push: boolean }) => {
     setSeeking(null)
+    // #EXP-2293 (waiting-cards.json): a WAITING card is the band's: the Chat
+    // tab with it the front decision card, unfolded.
+    if (bandAsks.some((ask) => ask.id === link.id)) {
+      bringToFront(link.id)
+      if (isMobile && screen.layout !== `chat`) onNavigate({ tab: `chat`, ...keepBack }, link.push ? undefined : { replace: true })
+      else dropCardParam()
+      return
+    }
     const row = view.rows.find((entry) => entry.id === link.id) as { sessionId?: string } | undefined
     const owner = row?.sessionId && rowsById.has(row.sessionId) ? row.sessionId : root.id
     const navigateOptions = link.push ? undefined : { replace: true }
     if (owner !== root.id) {
       if (openSessionRow?.id !== owner) onNavigate({ tab: screen.active, open: `session`, session: owner, ...keepBack }, navigateOptions)
       else dropCardParam()
-    } else if (isMobile && screen.layout !== `chat`) onNavigate({ tab: `chat`, ...keepBack }, navigateOptions)
+    } else if (screen.layout !== `chat`) onNavigate({ tab: `chat`, ...keepBack }, navigateOptions)
     else dropCardParam()
     deepLinkHost.take(link.id, owner, link.takenAt)
   }
@@ -409,11 +428,10 @@ function ChatScreenBody({
     }
   )
 
-  // #EXP-1785 (waiting-cards.json): the header's WAITING chips = every
-  // waiting plan and question of the TREE (the root and every session under
-  // it). A pick: a plan opens the plan page; the root's question scrolls the
-  // Chat tab to its card; a question under the root opens that session in
-  // place at its card (both ring it).
+  // #EXP-2293 (decision-card.json): every waiting plan and question of the
+  // TREE is THE band's over the root's composer (the header chips are gone).
+  // A pick: a plan opens the plan page; a question becomes the band's front
+  // decision card, unfolded.
   const waitingAsks = useMemo(
     () =>
       view.rows.flatMap((row) =>
@@ -423,10 +441,16 @@ function ChatScreenBody({
       ),
     [view.rows]
   )
-  const waitingCards = useMemo(
-    () => chatPendingAsks(view.rows, () => null).map(({ id, kind, text }) => ({ id, kind, text })),
+  const bandAsks = useMemo(
+    () =>
+      view.rows.filter(
+        (row): row is Extract<SessionChatRow, { type: `plan` | `question` }> =>
+          (row.type === `plan` && row.decision === null) || (row.type === `question` && !row.answered && !row.dismissed)
+      ),
     [view.rows]
   )
+  const [frontRequest, setFrontRequest] = useState<{ id: string; nonce: number } | null>(null)
+  const bringToFront = (id: string) => setFrontRequest((prev) => ({ id, nonce: (prev?.nonce ?? 0) + 1 }))
   const selectWaiting = (id: string) => {
     const card = waitingAsks.find((entry) => entry.id === id)
     if (!card) return
@@ -435,9 +459,9 @@ function ChatScreenBody({
       openItem({ open: `plan`, plan: id })
       return
     }
-    // DEEP LINKS: the card's session opens (a child's in place) and its view
-    // scrolls to the card once it is laid out.
-    seek(id, true)
+    bringToFront(id)
+    if (isMobile && screen.layout !== `chat`) pickTab(`chat`)
+    else if (screen.open !== null) closeItem()
   }
 
   // EXP-1323 / #EXP-1545: the Chat tab's suggested tasks (Start, Start all,
@@ -506,6 +530,8 @@ function ChatScreenBody({
         dockChildren,
         suggestions,
         renderIssueRef: renderFiledIssue,
+        bandAsks,
+        frontRequest,
       }}
     />
     </FindInChatContext.Provider>
@@ -616,11 +642,36 @@ function ChatScreenBody({
         </div>
       )
   } else if (screen.open === `settings` && agent) {
-    itemTitle = SESSION_SCREEN_COPY.settings
+    // #EXP-2295: a settings-style page: the agent's name over `Agent settings`.
+    itemTitle = agent.name
+    itemSubtitle = sessionScreenMenuLabel(kind, `settings`)
     item = (
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="session-settings">
         <div className={`mx-auto w-full max-w-3xl px-4 pt-4 pb-10 ${FAB_CLEARANCE_CLASS}`}>{agent.settings}</div>
       </div>
+    )
+  }
+
+  if (screen.open === `details`) {
+    // #EXP-2295 (session-screen.json DETAILS): THE session details page.
+    itemTitle = agent?.name ?? view.title
+    itemSubtitle = SESSION_SCREEN_DETAILS_COPY.title
+    item = (
+      <SessionDetailsBody
+        rows={sessionDetailsRows({
+          device: deviceGlyph(root.deviceId)?.name ?? null,
+          model: root.model,
+          effort: root.effort,
+          account: root.account,
+          branch: root.branch,
+          pullRequest: guidePr ? { number: guidePr.number, state: guidePr.state } : null,
+        })}
+        issues={issueEntries}
+        onPullRequest={
+          guidePr ? () => onNavigate({ tab: `results`, section: `all`, ...keepBack }, { replace: true }) : undefined
+        }
+        onIssue={(issueId) => onNavigate({ tab: `issues`, open: `issue`, issue: issueId, ...keepBack })}
+      />
     )
   }
 
@@ -630,10 +681,17 @@ function ChatScreenBody({
   const chatActions = useChatActions(teamSlug)
   const headerMenu = (className: string) =>
     agent ? (
-      agent.menu(className, () => openItem({ open: `settings` }), { rows: menu.linkRows, closeRef: menu.closeRef }, chatShown ? find.openBar : undefined)
+      agent.menu(
+        className,
+        () => openItem({ open: `settings` }),
+        { rows: menu.linkRows, closeRef: menu.closeRef },
+        chatShown ? find.openBar : undefined,
+        () => openItem({ open: `details` })
+      )
     ) : (
       <ChatScreenHeaderMenu
         onFind={chatShown ? find.openBar : undefined}
+        onDetails={() => openItem({ open: `details` })}
         root={root}
         title={view.title}
         pr={guidePr}
@@ -726,8 +784,6 @@ function ChatScreenBody({
             onSubtitlePress={waiting ? openWaiting : null}
             trailing={
               <>
-                {/* #EXP-1785: the waiting chips lead the trailing slot. */}
-                <ChatWaitingChips cards={waitingCards} phone={isMobile} onSelect={selectWaiting} />
                 {/* S-3: the Merge pill sits in the header on every width. */}
                 <ChatGuideMerge pr={guidePr} canMerge={permissions.isMember} />
                 {agent?.trailing}

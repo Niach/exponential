@@ -423,7 +423,9 @@ export function outboxWrites(call: OutboxCall, args: Obj, newIds: readonly strin
   const upsert = (w: Obj): OutboxWrite => {
     const data = isObj(w.data) ? w.data : {}
     const kind = typeof w.kind === `string` ? w.kind : ``
-    return typeof w.id === `string` ? { op: `update`, id: w.id, kind, data } : { op: `create`, id: newIds[next++] ?? ``, kind, data }
+    if (typeof w.id === `string`) return { op: `update`, id: w.id, kind, data }
+    // #VAPP-324: a host-planned id (an engine insert) is kept.
+    return { op: `create`, id: typeof w.newId === `string` ? w.newId : (newIds[next++] ?? ``), kind, data }
   }
   if (call === `upsert`) return [upsert(args)]
   if (call === `delete`) return [{ op: `delete`, id: typeof args.id === `string` ? args.id : `` }]

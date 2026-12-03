@@ -19,8 +19,6 @@ public struct SessionLaunchOptions: Sendable, Equatable {
     public var effort: String?
     /// nil = the device's own `launch_defaults.computerUse`.
     public var computerUse: Bool?
-    /// Claude only.
-    public var ultracode: Bool?
     /// The team MCP servers the session gets; nil = none picked.
     public var mcpServerIds: [String]?
     /// #EXP-1661: the team skills the session runs with; nil or empty = none
@@ -33,7 +31,6 @@ public struct SessionLaunchOptions: Sendable, Equatable {
         model: String? = nil,
         effort: String? = nil,
         computerUse: Bool? = nil,
-        ultracode: Bool? = nil,
         mcpServerIds: [String]? = nil,
         skillIds: [String]? = nil
     ) {
@@ -42,7 +39,6 @@ public struct SessionLaunchOptions: Sendable, Equatable {
         self.model = model
         self.effort = effort
         self.computerUse = computerUse
-        self.ultracode = ultracode
         self.mcpServerIds = mcpServerIds
         self.skillIds = skillIds
     }
@@ -107,6 +103,14 @@ public enum SessionsSendInput: Sendable, Equatable {
         appId: String, deviceId: String?, text: String? = nil, attachmentIds: [String]? = nil,
         cli: String? = nil, account: String? = nil, model: String? = nil
     )
+    /// #EXP-2329 (design-system-pages.json EDITOR CHAT): the FIRST message
+    /// to a design system's editor chat: a NEW root on `deviceId` (else the
+    /// caller's default device), sealed like a new chat; `teamId` (the
+    /// system's team, never sent) keys the new tree. Once the editor chat
+    /// exists, its messages go `.message` to its session.
+    case designSystem(
+        designSystemId: String, teamId: String, deviceId: String?, text: String? = nil, attachmentIds: [String]? = nil
+    )
     /// A CHILD session of `parentId` on any device (nil = the parent's).
     /// `name` = its display name (the sealing writer sends it as
     /// `sealedName`), `issueIds` = the issues it holds (#EXP-1958: a sealed
@@ -140,8 +144,8 @@ public enum SessionsSendInput: Sendable, Equatable {
 extension SessionsSendInput: Encodable {
     private enum Keys: String, CodingKey {
         case teamId, sessionId, parentId, deviceId
-        case cli, account, model, effort, computerUse, ultracode, mcpServerIds, skillIds
-        case text, attachmentIds, issueIds, promptId, repositoryId, agentId, appId, scopeTeamIds, name
+        case cli, account, model, effort, computerUse, mcpServerIds, skillIds
+        case text, attachmentIds, issueIds, promptId, repositoryId, agentId, appId, designSystemId, scopeTeamIds, name
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -161,7 +165,6 @@ extension SessionsSendInput: Encodable {
             try c.encodeIfPresent(options.model.flatMap { $0.isEmpty ? nil : $0 }, forKey: .model)
             try c.encodeIfPresent(options.effort, forKey: .effort)
             try c.encodeIfPresent(options.computerUse, forKey: .computerUse)
-            try c.encodeIfPresent(options.ultracode, forKey: .ultracode)
             try c.encodeIfPresent(options.mcpServerIds, forKey: .mcpServerIds)
             // #EXP-1661: only while the pick is non-empty.
             try c.encodeIfPresent(options.skillIds.flatMap { $0.isEmpty ? nil : $0 }, forKey: .skillIds)
@@ -192,6 +195,11 @@ extension SessionsSendInput: Encodable {
             try c.encodeIfPresent(cli, forKey: .cli)
             try c.encodeIfPresent(account, forKey: .account)
             try c.encodeIfPresent(model.flatMap { $0.isEmpty ? nil : $0 }, forKey: .model)
+        case let .designSystem(designSystemId, _, deviceId, text, attachmentIds):
+            try c.encode(designSystemId, forKey: .designSystemId)
+            try c.encodeIfPresent(deviceId, forKey: .deviceId)
+            try c.encodeIfPresent(text, forKey: .text)
+            try c.encodeIfPresent(attachmentIds, forKey: .attachmentIds)
         case let .child(parentId, deviceId, options, text, name, issueIds):
             try c.encode(parentId, forKey: .parentId)
             try c.encodeIfPresent(deviceId, forKey: .deviceId)

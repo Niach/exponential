@@ -70,6 +70,26 @@ export const DEMO_SERVER_DEVICE_ID = `screenshot-demo-server`
  * same build never shows the version pill doing anything.
  */
 export const DEMO_DEVICE_VERSION = `0.14.22`
+
+/** #EXP-2248 (device-models.json): the demo desktop's local models report,
+ *  so every client's device settings draws its Models section: voice in use,
+ *  speech unsupported on this Mac, the bundled runtime, and UI generation
+ *  with one model active, one downloading and one to download. */
+export const DEMO_DEVICE_MODELS = {
+  dir: `~/Library/Application Support/at.exponential/talk`,
+  freeBytes: 212_000_000_000,
+  hardware: { gpu: `Apple M3 Pro`, ramMb: 36864 },
+  items: [
+    { id: `voice.stt`, kind: `voice`, role: `stt`, name: `Parakeet TDT 0.6B v3`, quant: `Q8_0`, bytes: 674342336, state: `installed`, active: true, needs: { vramMb: 1638 } },
+    { id: `voice.vad`, kind: `voice`, role: `vad`, name: `Silero VAD`, version: `6.2`, bytes: 885098, state: `installed`, active: true },
+    { id: `voice.tts`, kind: `voice`, role: `tts`, name: `Qwen3-TTS 0.6B`, quant: `F16`, bytes: 2193270528, state: `unsupported`, active: true, needs: { vramMb: 4096 } },
+    { id: `voice.wake`, kind: `voice`, role: `wake`, name: `openWakeWord`, version: `0.5.1`, bytes: 3547198, state: `installed`, active: true },
+    { id: `ui.0_8b`, kind: `ui`, role: `ui`, name: `Express 0.8B`, quant: `Q4_K_M`, bytes: 511000000, state: `installed`, active: true, needs: { ramMb: 1024 } },
+    { id: `ui.2b`, kind: `ui`, role: `ui`, name: `Express 2B`, quant: `Q4_K_M`, bytes: 1250000000, state: `downloading`, received: 812000000, needs: { ramMb: 3072 } },
+    { id: `ui.4b`, kind: `ui`, role: `ui`, name: `Express 4B`, quant: `Q4_K_M`, bytes: 2670000000, state: `absent`, needs: { ramMb: 6144 } },
+    { id: `runtime.speech`, kind: `runtime`, role: `runtime`, name: `CrispASR`, version: `0.8.45`, quant: `Metal`, bytes: 31000000, state: `bundled` },
+  ],
+}
 export const DEMO_SERVER_VERSION = `0.13.11`
 
 /**
@@ -347,6 +367,15 @@ export const DEMO_SESSION_ID = `7c1f0a52-6f3c-4e19-9a2b-2d5d0f7c8e41`
 export const DEMO_AGENT_ID = `6530c2d7-ed10-46b0-ac66-c78020fd73d9`
 /** #EXP-1659: the `settings-skill` view's skill (db-migration). */
 export const DEMO_SKILL_ID = `3f6b2a1d-8c4e-4d7a-9b2f-5e1c7a9d0b63`
+/** #EXP-2329: the `settings-design-system` / `design-system-editor` views'
+ *  design system (Invoice: v1 published + a draft, a linked package, a
+ *  screenshot source with warnings, an extension); the team default is
+ *  DEMO_DESIGN_SYSTEM_DEFAULT_ID (Exponential, v2); the editor chat is
+ *  DEMO_DESIGN_SYSTEM_CHAT_ID. */
+export const DEMO_DESIGN_SYSTEM_ID = `5e1d3c2b-7a64-4f10-9b8e-2c4d6f8a0b17`
+export const DEMO_DESIGN_SYSTEM_DEFAULT_ID = `6f2e4d3c-8b75-4a21-8c9f-3d5e7a9b1c28`
+export const DEMO_DESIGN_SYSTEM_DRAFT_ID = `7a3f5e4d-9c86-4b32-9dab-4e6f8bac2d39`
+export const DEMO_DESIGN_SYSTEM_CHAT_ID = `8b4a6f5e-ad97-4c43-aebc-5f7a9cbd3e4a`
 /** EXP-1323: the cold-start chat's ENDED child (started from its suggested
  *  tasks card, its end = the `Report from …` line). */
 export const DEMO_REPORT_SESSION_ID = `2b8e6f1c-4d7a-4e3b-9c5f-1a6d8e2f7b40`

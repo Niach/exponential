@@ -4,7 +4,7 @@ use super::*;
 use crate::settings::agents::{AgentsPane, AgentsShot};
 
 fn agents_shot() -> AgentsShot {
-    AgentsShot { tab: coding::CodingAgent::Claude, claude_path: "claude", claude_model: "opus", claude_effort: "", codex_model: "gpt-5.6-sol", codex_effort: "", ultracode: false, typed: None }
+    AgentsShot { tab: coding::CodingAgent::Claude, claude_path: "claude", claude_model: "opus", claude_effort: "", codex_model: "gpt-6-luna", codex_effort: "", typed: None }
 }
 
 fn agents(name: &str, shot: AgentsShot) {
@@ -21,12 +21,6 @@ fn settings_agents_claude() {
 #[ignore]
 fn settings_agents_claude_set() {
     agents("agents-claude-set", AgentsShot { claude_path: "/opt/homebrew/bin/claude", claude_model: "fable", claude_effort: "high", ..agents_shot() });
-}
-
-#[test]
-#[ignore]
-fn settings_agents_ultracode() {
-    agents("agents-ultracode", AgentsShot { ultracode: true, claude_effort: "max", ..agents_shot() });
 }
 
 #[test]

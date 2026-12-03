@@ -112,3 +112,34 @@ export function prependUnion(base: string, ours: string, theirs: string): string
   const names = declared(text)
   return new Set(names).size === names.length ? text : null
 }
+
+/** #FEED-340 (merge-train.json `pipeline.lockfileDuplicates`): a lockfile
+ *  git merged textually can read clean and still be broken: two units that
+ *  each added the same crate leave it listed twice (`package einvoice-bigint
+ *  is specified twice`). → the entries listed more than once, sorted
+ *  (`name version`); empty = none or not a lockfile this knows (Cargo.lock:
+ *  a `[[package]]` by name + version + source). */
+export function lockfileDuplicates(path: string, text: string): string[] {
+  if (path.split(`/`).pop() !== `Cargo.lock`) return []
+  const seen = new Set<string>()
+  const twice = new Set<string>()
+  let entry: { name?: string; version?: string; source?: string } | null = null
+  const close = () => {
+    if (!entry?.name) return
+    const key = `${entry.name} ${entry.version ?? ``}${entry.source ? ` (${entry.source})` : ``}`.trim()
+    if (seen.has(key)) twice.add(key)
+    seen.add(key)
+  }
+  for (const raw of text.split(`\n`)) {
+    const line = raw.trim()
+    if (line.startsWith(`[`)) {
+      close()
+      entry = line === `[[package]]` ? {} : null
+      continue
+    }
+    const m = entry ? /^(name|version|source)\s*=\s*"([^"]*)"$/.exec(line) : null
+    if (m) entry![m[1] as `name` | `version` | `source`] = m[2]
+  }
+  close()
+  return [...twice].sort()
+}

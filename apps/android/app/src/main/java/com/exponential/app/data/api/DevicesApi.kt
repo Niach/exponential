@@ -132,6 +132,14 @@ private data class SetSandboxInput(
     @SerialName("id") val id: String? = null,
 )
 
+/** `devices.modelCommand` (#EXP-2248, device-models.json): one model action. */
+@Serializable
+private data class ModelCommandInput(
+    @SerialName("deviceId") val deviceId: String,
+    @SerialName("action") val action: String,
+    @SerialName("modelId") val modelId: String,
+)
+
 /** `devices.setSandboxHosts` (#EXP-2231): the owner's allowed `host:port` entries. */
 @Serializable
 private data class SetSandboxHostsInput(
@@ -331,6 +339,20 @@ class DevicesApi @Inject constructor(private val trpc: TrpcClient) {
             path = "devices.setSandboxHosts",
             input = SetSandboxHostsInput(deviceId, hosts),
             inputSerializer = SetSandboxHostsInput.serializer(),
+        )
+    }
+
+    /**
+     * #EXP-2248 (device-models.json): the device's OWNER queues a model
+     * command ([action] = download | retry | remove | activate) on a capable
+     * device; the device runs it and re-reports through the synced row.
+     */
+    suspend fun modelCommand(accountId: String, deviceId: String, action: String, modelId: String) {
+        trpc.mutationUnit(
+            accountId,
+            path = "devices.modelCommand",
+            input = ModelCommandInput(deviceId, action, modelId),
+            inputSerializer = ModelCommandInput.serializer(),
         )
     }
 

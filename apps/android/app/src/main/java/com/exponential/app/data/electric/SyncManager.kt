@@ -7,9 +7,11 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.SystemClock
 import androidx.room.withTransaction
+import kotlinx.coroutines.cancelAndJoin
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.auth.SessionInvalidator
+import com.exponential.app.domain.TeamLeave
 import com.exponential.app.data.db.AgentDefinitionEntity
 import com.exponential.app.data.db.AppEntity
 import com.exponential.app.data.db.AppVersionEntity
@@ -17,6 +19,9 @@ import com.exponential.app.data.db.AppRecordEntity
 import com.exponential.app.data.db.EventEntity
 import com.exponential.app.data.db.PromptEntity
 import com.exponential.app.data.db.SkillEntity
+import com.exponential.app.data.db.DesignSystemDefaultEntity
+import com.exponential.app.data.db.DesignSystemEntity
+import com.exponential.app.data.db.DesignSystemVersionEntity
 import com.exponential.app.data.db.RepositoryEntity
 import com.exponential.app.data.db.SidebarLayoutEntity
 import com.exponential.app.data.db.AttachmentEntity
@@ -97,8 +102,9 @@ class SyncManager @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
 
-    /** One account's 20 shape loops, plus the clients a [kick] has to reach. */
-    private class Pipeline(val jobs: List<Job>, val clients: List<ShapeClient<*>>)
+    /** One account's 20 shape loops, plus the clients a [kick] has to reach
+     *  and the tables they write ([forgetTeam]). */
+    private class Pipeline(val jobs: List<Job>, val clients: List<ShapeClient<*>>, val tables: List<String>)
 
     private val pipelines = mutableMapOf<String, Pipeline>()
 
@@ -360,6 +366,46 @@ class SyncManager @Inject constructor(
         }
     }
 
+    /**
+     * #FEED-328 (team-leave.json): the viewer LEFT [teamId] on [accountId].
+     * (1) Drop the team from the local store in one transaction
+     * ([TeamLeave.drops] over this account's synced tables: the `teams` row
+     * and every `team_id` row), so it leaves the team list, the sidebar and
+     * Needs you before any sync; (2) restart the account's pipeline: every
+     * team-scoped shape's where clause rotated with the membership, and a
+     * live hold would otherwise serve the old one for up to ~60 s. The
+     * fresh polls 400/409 and re-snapshot without the team. (A [kick] is not
+     * enough: a shape that just polled ignores it.)
+     */
+    suspend fun forgetTeam(accountId: String, teamId: String) {
+        val db = databaseHolder.database(forAccountId = accountId)
+        val tables = synchronized(lock) { pipelines[accountId]?.tables } ?: listOf("teams")
+        val sqlite = db.openHelper.writableDatabase
+        val drops = TeamLeave.drops(tables.map { TeamLeave.SyncedTable(it, schemaCache.of(sqlite, it).columns) })
+        db.withTransaction {
+            for (drop in drops) {
+                sqlite.execSQL("DELETE FROM \"${drop.table}\" WHERE \"${drop.column}\" = ?", arrayOf(teamId))
+            }
+        }
+        restartPipeline(accountId)
+    }
+
+    /** Cancel [accountId]'s shape loops (waiting for them to stop, so no old
+     *  batch lands after) and launch fresh ones; the cursors stay. Any
+     *  membership change (#EXP-2277: a team created or joined) rotates every
+     *  member-only shape's scope. A no-op for an account not syncing. */
+    suspend fun restartPipeline(accountId: String) {
+        val old = synchronized(lock) { pipelines.remove(accountId) } ?: return
+        old.jobs.forEach { it.cancelAndJoin() }
+        synchronized(lock) {
+            // reconcile() may have relaunched it meanwhile, or signed it out.
+            if (accountId in pipelines) return
+            if (auth.accounts.value.none { it.id == accountId && it.token != null }) return
+            pipelines[accountId] = launchPipeline(accountId, databaseHolder.database(forAccountId = accountId))
+            android.util.Log.i("SyncManager", "Restarted shape pipeline for $accountId")
+        }
+    }
+
     private suspend fun cancelPipeline(accountId: String) {
         val pipeline = synchronized(lock) { pipelines.remove(accountId) }
         pipeline?.jobs?.forEach { it.cancel() }
@@ -448,6 +494,9 @@ class SyncManager @Inject constructor(
         val eventDao = db.eventDao()
         val promptDao = db.promptDao()
         val skillDao = db.skillDao()
+        val designSystemDao = db.designSystemDao()
+        val designSystemVersionDao = db.designSystemVersionDao()
+        val designSystemDefaultDao = db.designSystemDefaultDao()
         val appDao = db.appDao()
         val appVersionDao = db.appVersionDao()
         val appRecordDao = db.appRecordDao()
@@ -805,6 +854,36 @@ class SyncManager @Inject constructor(
                 onDelete = { skillDao.deleteById(it.id) },
                 onRefetch = { skillDao.clear() },
             ),
+            // #EXP-2329: the team design systems (draft included), their
+            // published versions (document-less) and the defaults, member-only
+            // by team. Optional: a server without the shapes 404s here alone.
+            launchShape(
+                shape = "design_systems", path = "/api/shapes/design-systems", tableName = "design_systems",
+                serializer = DesignSystemEntity.serializer(),
+                offsetDao = offsetDao, db = db, baseUrl = baseUrl, token = token,
+                reporter = reporter("design_systems", optional = true),
+                onInsert = { designSystemDao.upsert(it) },
+                onDelete = { designSystemDao.deleteById(it.id) },
+                onRefetch = { designSystemDao.clear() },
+            ),
+            launchShape(
+                shape = "design_system_versions", path = "/api/shapes/design-system-versions", tableName = "design_system_versions",
+                serializer = DesignSystemVersionEntity.serializer(),
+                offsetDao = offsetDao, db = db, baseUrl = baseUrl, token = token,
+                reporter = reporter("design_system_versions", optional = true),
+                onInsert = { designSystemVersionDao.upsert(it) },
+                onDelete = { designSystemVersionDao.deleteById(it.id) },
+                onRefetch = { designSystemVersionDao.clear() },
+            ),
+            launchShape(
+                shape = "design_system_defaults", path = "/api/shapes/design-system-defaults", tableName = "design_system_defaults",
+                serializer = DesignSystemDefaultEntity.serializer(),
+                offsetDao = offsetDao, db = db, baseUrl = baseUrl, token = token,
+                reporter = reporter("design_system_defaults", optional = true),
+                onInsert = { designSystemDefaultDao.upsert(it) },
+                onDelete = { designSystemDefaultDao.deleteById(it.id) },
+                onRefetch = { designSystemDefaultDao.clear() },
+            ),
             // #EXP-1730 phase A: no `conversations` shape any more — messages
             // key by `messages.session_id`, the list reads `sessions.digest`.
             // VAPP-110: the team's apps (the head package rides along) and
@@ -839,7 +918,7 @@ class SyncManager @Inject constructor(
                 onRefetch = { appRecordDao.clear() },
             ),
         )
-        return Pipeline(jobs = shapes.map { it.first }, clients = shapes.map { it.second })
+        return Pipeline(jobs = shapes.map { it.first }, clients = shapes.map { it.second }, tables = shapes.map { it.third })
     }
 
     private fun <T : Any> launchShape(
@@ -855,7 +934,7 @@ class SyncManager @Inject constructor(
         onInsert: suspend (T) -> Unit,
         onDelete: suspend (T) -> Unit,
         onRefetch: suspend () -> Unit,
-    ): Pair<Job, ShapeClient<*>> {
+    ): Triple<Job, ShapeClient<*>, String> {
         val shapeClient = ShapeClient(
             client = client,
             baseUrlProvider = baseUrl,
@@ -926,7 +1005,7 @@ class SyncManager @Inject constructor(
             runCatching { applyShapeRepairs(offsetDao, shape) }
                 .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
             shapeClient.run()
-        } to shapeClient
+        }.let { Triple(it, shapeClient, tableName) }
     }
 }
 

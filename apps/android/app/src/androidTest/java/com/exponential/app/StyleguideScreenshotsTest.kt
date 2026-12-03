@@ -113,6 +113,7 @@ import com.exponential.app.ui.styleguide.DeviceReadinessSpecimenTestId
 import com.exponential.app.ui.styleguide.PhoneTabBarSpecimenScreen
 import com.exponential.app.domain.SettingsNav
 import com.exponential.app.domain.Skills
+import com.exponential.app.domain.DesignSystemPages
 import com.exponential.app.ui.styleguide.PhonePageHeaderSpecimenTestId
 import com.exponential.app.ui.styleguide.PhonePageHeaderSpecimenScreen
 import com.exponential.app.ui.styleguide.ChatHeaderSpecimenTestId
@@ -188,6 +189,7 @@ import tools.fastlane.screengrab.locale.LocaleTestRule
  *   sg_session · sg_trace · sg_code-block · sg_ask-dock · sg_dock-card · sg_record-form-field-states · sg_plan-card ·
  *   sg_settings-agents · sg_settings-team-agent · sg_settings-prompts · sg_settings-prompt ·
  *   sg_settings-skills · sg_settings-skill ·
+ *   sg_settings-design-systems · sg_settings-design-system · sg_design-system-editor (#EXP-2329) ·
  *   sg_app-record-table · sg_app-record-form · sg_app-calendar · sg_app-timeline · sg_app-connect ·
  *   sg_app-publish · sg_app-versions-sweep · sg_app-version-preview · sg_app-record-history ·
  *   sg_app-record-undo · sg_app-csv-import · sg_app-settings-links · sg_app-settings-automations ·
@@ -196,7 +198,7 @@ import tools.fastlane.screengrab.locale.LocaleTestRule
  *   sg_teams · sg_teams-menu · sg_new-repository (#EXP-2171) · sg_assistant-tab · sg_app-run (VAPP-242) · sg_app · sg_chat-list · sg_phone-tab-bar · sg_chat-transcript ·
  *   sg_chat-menus · sg_chat-selection · sg_sealed-locked · sg_schedule-picker · sg_mention-pill · sg_app-consent ·
  *   sg_app-export · sg_app-import · sg_app-draft · sg_app-versions · sg_app-settings · sg_app-data · sg_voice-call · sg_call-controls · sg_call-pill · sg_settings-assistant · sg_device-readiness ·
- *   sg_session-synced-tail · sg_chat-results · sg_plan-page · sg_needs-you · sg_results-tab ·
+ *   sg_session-synced-tail · sg_chat-results · sg_session-details (#EXP-2295) · sg_plan-page · sg_needs-you · sg_results-tab ·
  *   sg_install-approval · sg_install-waiting (#EXP-1950) · sg_elicitation-card (#NEW-146) ·
  *   sg_add-server · sg_drafts · sg_composer-slash-menu · sg_session-slash-menu ·
  *   sg_settings-assistant-meeting · sg_settings-general · sg_settings-members ·
@@ -802,19 +804,40 @@ class StyleguideScreenshotsTest {
             // tab, the strip's last, icon-only: the Stack band + rail, the Changes
             // row over the real PR's GitHub diff, then the seeded results. The
             // Changes row is the gate (the diff is the walk's one network dependency).
-            if (ScreenshotFlow.isShotWanted("sg_chat-results")) {
+            // #EXP-2295: then sg_session-details: the same chat's `…` ›
+            // Session details (THE session details page: device, model,
+            // branch, the PR, the chat's issues).
+            if (ScreenshotFlow.anyRequested("sg_chat-results", "sg_session-details")) {
                 flow.waitFor(hasTestTag("issue-chat-chip"), SYNC_TIMEOUT)
                 composeRule.onAllNodes(hasTestTag("issue-chat-chip")).onFirst().performScrollTo()
                 composeRule.onAllNodes(hasTestTag("issue-chat-chip")).onFirst().performClick()
                 // #EXP-1732: THE session screen's Results tab.
                 val resultsTab = hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Results))
                 flow.waitFor(resultsTab, NAV_TIMEOUT)
-                composeRule.onNode(resultsTab).performClick()
-                flow.waitFor(hasTestTag(ResultsTab.Tab.TestIds.SECTION), SYNC_TIMEOUT)
-                flow.waitFor(hasTestTag(ResultsTab.Tab.TestIds.STACK), SYNC_TIMEOUT)
-                flow.waitFor(hasTestTag(ResultsTab.Tab.TestIds.CHANGES), NETWORK_TIMEOUT)
-                flow.settle(longer = true)
-                flow.screenshot("sg_chat-results")
+                if (ScreenshotFlow.isShotWanted("sg_chat-results")) {
+                    composeRule.onNode(resultsTab).performClick()
+                    flow.waitFor(hasTestTag(ResultsTab.Tab.TestIds.SECTION), SYNC_TIMEOUT)
+                    flow.waitFor(hasTestTag(ResultsTab.Tab.TestIds.STACK), SYNC_TIMEOUT)
+                    flow.waitFor(hasTestTag(ResultsTab.Tab.TestIds.CHANGES), NETWORK_TIMEOUT)
+                    flow.settle(longer = true)
+                    flow.screenshot("sg_chat-results")
+                }
+                if (ScreenshotFlow.isShotWanted("sg_session-details")) {
+                    val details = "${SessionScreen.TestIds.MENU}-${SessionScreen.MenuEntry.Details.wire}"
+                    composeRule.onNode(hasTestTag(SessionTree.ChatCopy.TEST_ID_GUIDE_MENU)).performClick()
+                    flow.waitFor(hasTestTag(details), NAV_TIMEOUT)
+                    composeRule.onNode(hasTestTag(details)).performClick()
+                    flow.waitFor(hasTestTag(SessionScreen.TestIds.DETAILS), NAV_TIMEOUT)
+                    // The seed's PR row + the chat's issue rows are the gate.
+                    flow.waitFor(hasTestTag("${SessionScreen.TestIds.DETAILS}-${SessionScreen.DetailsRowId.PullRequest.wire}"), SYNC_TIMEOUT)
+                    flow.waitFor(hasTestTag("${SessionScreen.TestIds.DETAILS}-issue"), SYNC_TIMEOUT)
+                    flow.settle(longer = true)
+                    flow.screenshot("sg_session-details")
+                    // Details → the chat.
+                    Espresso.pressBack()
+                    flow.waitForGone(hasTestTag(SessionScreen.TestIds.DETAILS), NAV_TIMEOUT)
+                    flow.settle()
+                }
                 // Chat → the issue page.
                 Espresso.pressBack()
                 flow.waitForGone(hasTestTag(SessionScreen.TestIds.TABS), NAV_TIMEOUT)
@@ -1749,6 +1772,43 @@ class StyleguideScreenshotsTest {
             flow.settle()
         }
 
+        // --- sg_settings-design-systems / sg_settings-design-system /
+        // sg_design-system-editor (#EXP-2329, design-system-pages.json): the
+        // Team page's Design systems row (THE LIST), the seeded Invoice's
+        // SPECIMEN PAGE (gated on its themed specimen), then Edit: THE EDITOR
+        // on its Preview tab (the phone opens on Chat; the preview shows the
+        // look). Nothing is saved.
+        step("settings-design-systems") {
+            if (ScreenshotFlow.anyRequested("sg_settings-design-systems", "sg_settings-design-system", "sg_design-system-editor")) {
+                openTeamRoot()
+                tapClearOfBar(teamSettingsRow(DesignSystemPages.Copy.TITLE))
+                flow.waitFor(hasTestTag(DesignSystemPages.TestIds.LIST), NAV_TIMEOUT)
+                flow.waitFor(hasTestTag(DesignSystemPages.TestIds.ROW), SYNC_TIMEOUT)
+                flow.settle()
+                flow.screenshot("sg_settings-design-systems")
+                // The seeded Invoice (its draft over v1, sources, extension), like web, desktop and iOS.
+                composeRule.onAllNodes(hasTestTag(DesignSystemPages.TestIds.ROW) and (hasText("Invoice") or hasAnyDescendant(hasText("Invoice")))).onFirst().performClick()
+                flow.waitFor(hasTestTag(DesignSystemPages.TestIds.SPECIMEN), NETWORK_TIMEOUT)
+                flow.settle(longer = true)
+                flow.screenshot("sg_settings-design-system")
+                composeRule.onNode(hasTestTag(DesignSystemPages.TestIds.EDIT)).performClick()
+                flow.waitFor(hasTestTag(DesignSystemPages.TestIds.EDITOR), NAV_TIMEOUT)
+                flow.waitFor(hasTestTag("${DesignSystemPages.TestIds.TABS}-preview"), NAV_TIMEOUT)
+                composeRule.onNode(hasTestTag("${DesignSystemPages.TestIds.TABS}-preview")).performClick()
+                flow.waitFor(hasTestTag(DesignSystemPages.TestIds.SPECIMEN), NAV_TIMEOUT)
+                flow.settle(longer = true)
+                flow.screenshot("sg_design-system-editor")
+                Espresso.closeSoftKeyboard()
+                Espresso.pressBack()
+                flow.waitFor(hasTestTag(DesignSystemPages.TestIds.PAGE), NAV_TIMEOUT)
+                Espresso.pressBack()
+                flow.waitFor(hasTestTag(DesignSystemPages.TestIds.LIST), NAV_TIMEOUT)
+                Espresso.pressBack()
+                flow.waitFor(hasTestTag(TeamsTestIds.TEAM_SETTINGS), NAV_TIMEOUT)
+                flow.settle()
+            }
+        }
+
         // --- Account settings: there is no separate profile screen (EXP-311) —
         // the signed-in identity, sign out and delete account live on the
         // server row's detail. The row is titled by the SERVER with the email
@@ -1796,40 +1856,38 @@ class StyleguideScreenshotsTest {
                     flow.awaitLoginScreen()
                     flow.submitLogin(ScreenshotFlow.NEWCOMER_EMAIL, ScreenshotFlow.NEWCOMER_PASSWORD)
                 }
-                flow.waitFor(hasText("Get started"), SYNC_TIMEOUT)
-                composeRule.onAllNodes(hasText("Get started")).onFirst().performClick()
-                // P3: the team step is web's choice page — the mark, "Welcome to
-                // Exponential", Create a team / Join a team.
-                flow.waitFor(hasText("Welcome to Exponential"), NAV_TIMEOUT)
+                // #EXP-2277 (team-setup.json): the welcome step IS the first
+                // page: the mark, "Welcome to Exponential", Create a team /
+                // Join a team.
+                flow.waitFor(hasText("Welcome to Exponential"), SYNC_TIMEOUT)
                 flow.waitFor(hasTestTag("team-setup-join"), NAV_TIMEOUT)
                 flow.settle()
                 flow.screenshot("sg_onboarding")
 
-                // --- sg_onboarding-create-team: the choice page's Create a team
-                // (web's wizard CreateTeamStep), the newcomer's full-screen step
-                // card, never the New team sheet. Nothing is typed or submitted;
-                // Back returns to the choice page for the join shot.
+                // --- sg_onboarding-create-team: the welcome's Create a team =
+                // the Team step (name, URL, team image). Nothing is typed or
+                // submitted; Back returns to the welcome for the join shot.
                 if (ScreenshotFlow.anyRequested("sg_onboarding-create-team")) {
                     composeRule.onNode(hasTestTag("team-setup-create")).performClick()
-                    flow.waitFor(hasText("Team name"), NAV_TIMEOUT)
+                    flow.waitFor(hasTestTag("team-setup-name"), NAV_TIMEOUT)
                     Espresso.closeSoftKeyboard()
                     flow.settle()
                     flow.screenshot("sg_onboarding-create-team")
-                    composeRule.onAllNodes(hasText("Back")).onFirst().performClick()
+                    composeRule.onNode(hasTestTag("team-setup-back")).performClick()
                     flow.waitFor(hasTestTag("team-setup-join"), NAV_TIMEOUT)
                     flow.settle()
                 }
 
-                // --- sg_onboarding-join (EXP-1558): the choice page's Join a team
-                // (web's `openOnboardingJoin`): the invite-link field, empty,
-                // keyboard down; its Back returns to the choice. Nothing is sent.
+                // --- sg_onboarding-join (EXP-1558): the welcome's Join a team =
+                // the Join step's invite-link field, empty, keyboard down; its
+                // Back returns to the welcome. Nothing is sent.
                 if (ScreenshotFlow.anyRequested("sg_onboarding-join")) {
                     composeRule.onNode(hasTestTag("team-setup-join")).performClick()
-                    flow.waitFor(hasTestTag("team-setup-invite"), NAV_TIMEOUT)
+                    flow.waitFor(hasTestTag("team-setup-join-link"), NAV_TIMEOUT)
                     Espresso.closeSoftKeyboard()
                     flow.settle()
                     flow.screenshot("sg_onboarding-join")
-                    composeRule.onAllNodes(hasText("Back")).onFirst().performClick()
+                    composeRule.onNode(hasTestTag("team-setup-back")).performClick()
                     flow.waitFor(hasTestTag("team-setup-join"), NAV_TIMEOUT)
                     flow.settle()
                 }
@@ -1844,7 +1902,9 @@ class StyleguideScreenshotsTest {
                     composeRule.runOnUiThread {
                         composeRule.activity.deepLinkBus.openInvite("screenshots-demo-invite")
                     }
-                    flow.waitFor(hasTestTag("invite-accept"), SYNC_TIMEOUT)
+                    // #EXP-2277: the join step's preview and its Join {team}.
+                    flow.waitFor(hasTestTag("onboarding-advance"), SYNC_TIMEOUT)
+                    flow.waitFor(hasText("invited you", substring = true), SYNC_TIMEOUT)
                     flow.settle()
                     flow.screenshot("sg_invite-accept")
                     Espresso.pressBack()
@@ -1901,24 +1961,19 @@ class StyleguideScreenshotsTest {
                     flow.awaitLoginScreen()
                     flow.submitLogin(ScreenshotFlow.STARTER_EMAIL, ScreenshotFlow.STARTER_PASSWORD)
                 }
-                // The welcome page is step 0 for everyone; the preset only takes
-                // effect once the team step has resolved a team.
-                if (flow.waitForOptional(hasText("Get started"), SYNC_TIMEOUT)) {
-                    composeRule.onAllNodes(hasText("Get started")).onFirst().performClick()
-                }
-
-                // --- Invite step: header + the invite-link creator, before a link is
-                // minted (generating one would leave a live invite in the seed).
-                // The starter's teams resolve off a cold first sync.
+                // --- People step (#EXP-2277): the email chips field and the
+                // invite link row, before a link is minted (minting one would
+                // leave a live invite in the seed). The preset parks the resumed
+                // first run there once the starter's team resolves (cold sync).
                 flow.waitFor(hasTestTag("onboarding-invite-step"), FIRST_SYNC_TIMEOUT)
-                flow.waitFor(hasTestTag("invite-generate"), SYNC_TIMEOUT)
+                flow.waitFor(hasTestTag("team-setup-copy-link"), SYNC_TIMEOUT)
                 flow.settle()
                 flow.screenshot("sg_onboarding-invite")
 
                 // --- Devices step: the two install cards plus "Your devices". The
                 // starter has no machine of their own, so this photographs the empty
                 // state, which is what a first-run user actually sees.
-                composeRule.onAllNodes(hasText("Skip for now")).onFirst().performClick()
+                composeRule.onNode(hasTestTag("team-setup-skip")).performClick()
                 flow.waitFor(hasTestTag("onboarding-devices-step"), NAV_TIMEOUT)
                 flow.settle()
                 flow.screenshot("sg_onboarding-devices")

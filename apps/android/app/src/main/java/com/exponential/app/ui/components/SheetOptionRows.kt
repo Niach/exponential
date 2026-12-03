@@ -264,7 +264,9 @@ internal fun PickerRow(
 internal fun PickerValueRow(
     label: String,
     value: String,
-    onClick: () -> Unit,
+    /** #EXP-2295: null = a read-only row (no press, no chevron; the session
+     *  details page's rows). */
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     valueIcon: ImageVector? = null,
     /** EXP-1306: a login's agent BRAND mark before the value (the account
@@ -273,12 +275,14 @@ internal fun PickerValueRow(
     enabled: Boolean = true,
     /** VAPP-178: a muted word after the label (the Data form's `optional`). */
     labelHint: String? = null,
+    /** #EXP-2295: the value in mono (a branch). */
+    valueMono: Boolean = false,
 ) {
     val contentAlpha = if (enabled) TextEmphasis.Primary else TextEmphasis.Quaternary
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
+            .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -328,6 +332,7 @@ internal fun PickerValueRow(
             Text(
                 value,
                 style = MaterialTheme.typography.bodyMedium,
+                fontFamily = if (valueMono) com.exponential.app.ui.theme.ExpMono else null,
                 color = MaterialTheme.colorScheme.onSurface.copy(
                     alpha = if (enabled) TextEmphasis.Secondary else TextEmphasis.Quaternary,
                 ),
@@ -337,14 +342,16 @@ internal fun PickerValueRow(
                 modifier = Modifier.weight(1f, fill = false),
             )
         }
-        Icon(
-            ExpIcons.uiChevronRight,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = MaterialTheme.colorScheme.onSurface.copy(
-                alpha = if (enabled) TextEmphasis.Tertiary else TextEmphasis.Quaternary,
-            ),
-        )
+        if (onClick != null) {
+            Icon(
+                ExpIcons.uiChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onSurface.copy(
+                    alpha = if (enabled) TextEmphasis.Tertiary else TextEmphasis.Quaternary,
+                ),
+            )
+        }
     }
 }
 
@@ -692,7 +699,7 @@ internal fun agentIconTint(value: String, fallback: Color = LocalContentColor.cu
 
 internal fun modelLabel(value: String): String = when (value) {
     CLI_DEFAULT_MODEL -> "CLI default"
-    "gpt-5.6-sol" -> "GPT-5.6 Sol"
+    "gpt-6-luna" -> "GPT-6 Luna"
     "gpt-5.6-terra" -> "GPT-5.6 Terra"
     "gpt-5.6-luna" -> "GPT-5.6 Luna"
     "grok-4.5" -> "Grok 4.5"

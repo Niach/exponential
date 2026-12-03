@@ -140,6 +140,18 @@ interface AppLinksEntryPoint {
 private fun appLinksEntryPoint(context: Context): AppLinksEntryPoint =
     EntryPointAccessors.fromApplication(context.applicationContext, AppLinksEntryPoint::class.java)
 
+/** #EXP-2282: the last slug read per (account, team id), process-wide. */
+internal object TeamSlugMemo {
+    private val slugs = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun get(accountId: String, teamId: String): String? = slugs["$accountId/$teamId"]
+
+    fun put(accountId: String, teamId: String, slug: String?) {
+        val key = "$accountId/$teamId"
+        if (slug.isNullOrEmpty()) slugs.remove(key) else slugs[key] = slug
+    }
+}
+
 /**
  * THE one opener (#EXP-1674): the active account's origin, the slug of [teamId]
  * (the surface's team; null = the first member team's) for `~/` links, and every link
@@ -164,14 +176,21 @@ fun rememberAppLinkHandler(teamId: String? = null, chatTeamIds: List<String>? = 
     }
     val slugTeamId = chatTeamIds?.firstOrNull() ?: teamId?.takeIf { it.isNotEmpty() } ?: firstTeamId
     val teamIds = chatTeamIds?.takeIf { it.isNotEmpty() } ?: listOfNotNull(slugTeamId)
-    val team by produceState<String?>(null, accountId, slugTeamId) {
+    // #EXP-2282: a slug read before starts the handler: a card painted on a
+    // screen's return (or any later visit) never sees `~/x` without its team
+    // (its Link and Markdown links would paint as plain text until a repaint).
+    val cachedSlug = accountId?.let { account -> slugTeamId?.let { TeamSlugMemo.get(account, it) } }
+    val team by produceState(cachedSlug, accountId, slugTeamId) {
         val account = accountId
         val id = slugTeamId
-        value = null
+        value = cachedSlug
         if (account != null && id != null) {
             // Collected: the team row may land after this surface does.
             runCatching {
-                entryPoint.databaseHolder().database(account).teamDao().observeById(id).collect { value = it?.slug }
+                entryPoint.databaseHolder().database(account).teamDao().observeById(id).collect {
+                    value = it?.slug
+                    TeamSlugMemo.put(account, id, it?.slug)
+                }
             }
         }
     }

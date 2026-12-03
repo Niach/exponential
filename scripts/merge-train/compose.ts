@@ -5,7 +5,7 @@
 // through the repo's resolver rules; a unit that cannot be resolved is dropped
 // whole (the tip resets to before it) and composing goes on.
 
-import { rmSync, writeFileSync } from "node:fs"
+import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import {
   globMatch,
@@ -19,7 +19,7 @@ import {
   type TrainUnitOutcome,
 } from "../../packages/domain-contract/src/merge-train"
 import { Git, sh } from "./git"
-import { fileNumber, jsonUnion, prependUnion, sameContents } from "./strategies"
+import { fileNumber, jsonUnion, lockfileDuplicates, prependUnion, sameContents } from "./strategies"
 
 export interface ComposeInput {
   /** A clone with base_sha and every head (and tested_sha) fetched. */
@@ -198,7 +198,10 @@ function squash(
       ourChanges.some((q) => ruleOf(q) === rule)
     )
   })
-  if (conflicted.length === 0 && stale.length === 0) return { resolved: [], drifted: lockDrift(git, head, config, ourChanges, theirChanges) }
+  if (conflicted.length === 0 && stale.length === 0) {
+    brokenLocks(git, ourChanges, theirChanges)
+    return { resolved: [], drifted: lockDrift(git, head, config, ourChanges, theirChanges) }
+  }
 
   const verdict = resolveConflicts([...conflicted, ...stale], config.generated)
   if (!verdict.ok) throw new UnitConflict(verdict.files)
@@ -255,7 +258,26 @@ function squash(
   if (dropped.length > 0) throw new UnitConflict(dropped)
   const left = git.lines(`diff`, `--name-only`, `--diff-filter=U`)
   if (left.length > 0) throw new UnitConflict(left)
+  brokenLocks(git, ourChanges, theirChanges)
   return { resolved: verdict.steps.map((s) => s.name), drifted: lockDrift(git, head, config, ourChanges, theirChanges) }
+}
+
+/** #FEED-340 (`pipeline.lockfileDuplicates`): a lockfile BOTH the train and
+ *  the unit changed that git merged into one listing an entry twice is a
+ *  conflict on that file (the unit bounces), never a composed tree that
+ *  cannot even be read. */
+function brokenLocks(git: Git, ourChanges: string[], theirChanges: string[]): void {
+  const broken = theirChanges.filter((p) => {
+    if (!ourChanges.includes(p)) return false
+    let text: string
+    try {
+      text = readFileSync(join(git.dir, p), `utf8`)
+    } catch {
+      return false
+    }
+    return lockfileDuplicates(p, text).length > 0
+  })
+  if (broken.length > 0) throw new UnitConflict(broken)
 }
 
 /** #LOGS-2 (`repoPolicy.lockfiles`): the unit's lockfiles whose composed blob

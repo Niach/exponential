@@ -185,7 +185,7 @@ describe(`teams.create — open to every user (EXP-188)`, () => {
 
     const result = await caller().create({ name: `Ship It` })
 
-    expect(result).toEqual({ team: teamRow, txId: 42 })
+    expect(result).toEqual({ team: teamRow, txId: 42, linkedRepositories: 0 })
     // The only gate is the free-tier owned-team cap — no admin check.
     expect(assertCanCreateTeam).toHaveBeenCalledWith(`user-a`)
     // teams + teamMembers + the built-in skills (#VAPP-213) + the
@@ -203,6 +203,7 @@ describe(`teams.create — open to every user (EXP-188)`, () => {
     expect(inserts[2]!.table).toBe(skills)
     expect((inserts[2]!.values as unknown as { name: string; builtin: boolean }[]).map((v) => [v.name, v.builtin])).toEqual([
       [`exponential-apps`, true],
+      [`exponential-express`, true],
       [`exponential-genui`, true],
       [`exponential-motion`, true],
       [`exponential-workflow`, true],

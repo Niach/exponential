@@ -175,8 +175,11 @@ export async function pinDeviceKeyInTx(
   return { pinned: true, squats: squats.map((row) => ({ ...row, sharedTeamIds: row.sharedTeamIds ?? [] })) }
 }
 
-/** Why a share is refused for the caller's row (null = it may share). */
-export function shareKeyRefusal(row: { publicKey: string | null; pinnedKey: string | null }): string | null {
+/** Why a share is refused for the caller's row (null = it may share).
+ *  #EXP-2305: the desktop app proves no machine key yet, so a desktop row
+ *  with no key may share while no CLI key is pinned for its machine id. */
+export function shareKeyRefusal(row: { kind?: string | null; publicKey: string | null; pinnedKey: string | null }): string | null {
+  if (!row.publicKey && row.kind === `desktop` && !row.pinnedKey) return null
   if (!row.publicKey) return `Update Exponential on this machine to share it`
   if (row.pinnedKey !== row.publicKey) {
     return `Another account holds this machine's key. An instance admin can reset it.`

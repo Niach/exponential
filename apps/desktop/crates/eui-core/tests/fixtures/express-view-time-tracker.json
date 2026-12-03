@@ -1,0 +1,1175 @@
+{
+  "catalogId": "https://ui.exponential.at/catalogs/exponential-app/v1",
+  "description": "Log your hours per day against the team's projects; see the month per day and per ISO week, the total and what is left of the monthly target. Entries are private to their author (owners see everyone's). Agents read the weeks and log hours over MCP.",
+  "exposes": [
+    {
+      "access": "read",
+      "description": "Your logged hours in one month, grouped by ISO week (minutes, hours and days per week). month = YYYY-MM; left out = this month.",
+      "input": {
+        "properties": {
+          "month": {
+            "description": "YYYY-MM",
+            "pattern": "^[0-9]{4}-[0-9]{2}$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "week_summary",
+      "run": {
+        "records": {
+          "kind": "Entry",
+          "op": "list",
+          "query": "weeks"
+        }
+      },
+      "title": "Hours per week"
+    }
+  ],
+  "express": {
+    "actions": [
+      "addProject",
+      "edit",
+      "log",
+      "log_hours",
+      "remove",
+      "setTarget"
+    ]
+  },
+  "formatVersion": 6,
+  "functions": [
+    "records_*"
+  ],
+  "icon": {
+    "glyph": "ui-clock"
+  },
+  "id": "exponential-time-tracker",
+  "name": "Time tracker",
+  "queries": {
+    "month": {
+      "aggregate": {
+        "hours": [
+          "sum",
+          "hours"
+        ],
+        "n": [
+          "count"
+        ]
+      },
+      "from": "Entry",
+      "group": [
+        {
+          "bucket": "date",
+          "by": "day"
+        }
+      ],
+      "limit": 500,
+      "mine": true,
+      "month": {
+        "field": "date",
+        "key": "${month}"
+      },
+      "sort": [
+        [
+          "date",
+          "desc"
+        ]
+      ],
+      "sum": "hours"
+    },
+    "team": {
+      "aggregate": {
+        "days": [
+          "countDistinct",
+          "date"
+        ],
+        "hours": [
+          "sum",
+          "hours"
+        ]
+      },
+      "from": "Entry",
+      "group": [
+        "author"
+      ],
+      "limit": 500,
+      "month": {
+        "field": "date",
+        "key": "${month}"
+      },
+      "sort": [
+        [
+          "hours",
+          "desc"
+        ]
+      ]
+    },
+    "weeks": {
+      "aggregate": {
+        "days": [
+          "countDistinct",
+          "date"
+        ],
+        "hours": [
+          "sum",
+          "hours"
+        ],
+        "minutes": [
+          "sum",
+          "minutes"
+        ]
+      },
+      "from": "Entry",
+      "group": [
+        "week"
+      ],
+      "limit": 500,
+      "mine": true,
+      "month": {
+        "field": "date",
+        "key": "${month}"
+      },
+      "sort": [
+        [
+          "week",
+          "asc"
+        ]
+      ]
+    }
+  },
+  "records": {
+    "Entry": {
+      "computed": {
+        "minutes": "round(hours * 60)",
+        "week": "isoWeek(date)"
+      },
+      "description": "Hours one member worked on one day.",
+      "policy": {
+        "create": "member",
+        "delete": "author",
+        "read": "author",
+        "update": "author"
+      },
+      "schema": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "type": "string"
+          },
+          "hours": {
+            "type": "number"
+          },
+          "note": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "hours"
+        ],
+        "type": "object"
+      },
+      "title": "Time entry"
+    },
+    "Project": {
+      "description": "What hours are booked on; value + label make a row a Select option.",
+      "policy": {
+        "create": "owners",
+        "delete": "owners",
+        "read": "member",
+        "update": "owners"
+      },
+      "schema": {
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "type": "object"
+      },
+      "title": "Project"
+    },
+    "Settings": {
+      "description": "The newest row is the team's target; older rows are its history.",
+      "policy": {
+        "create": "owners",
+        "delete": "owners",
+        "read": "member",
+        "update": "owners"
+      },
+      "schema": {
+        "properties": {
+          "hours_per_month": {
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "title": "Monthly target"
+    }
+  },
+  "sources": [
+    "records:Entry",
+    "records:Project",
+    "records:Settings",
+    "exp:me"
+  ],
+  "templates": {
+    "month": {
+      "bindings": [
+        {
+          "path": "/month",
+          "source": "records:Entry?query=month"
+        },
+        {
+          "path": "/weeks",
+          "source": "records:Entry?query=weeks"
+        },
+        {
+          "path": "/team",
+          "source": "records:Entry?query=team"
+        },
+        {
+          "path": "/projects",
+          "source": "records:Project?archived.in=,false&sort=label&order=asc"
+        },
+        {
+          "path": "/settings",
+          "source": "records:Settings?sort=createdAt&order=desc&limit=1"
+        },
+        {
+          "path": "/me",
+          "source": "exp:me"
+        }
+      ],
+      "components": [
+        {
+          "children": [
+            "toolbar",
+            "stats",
+            "progress",
+            "entries",
+            "weeks",
+            "team",
+            "admin",
+            "editor"
+          ],
+          "component": "Page",
+          "id": "root",
+          "subtitle": {
+            "@path": "/month/month/label"
+          },
+          "title": "Time tracker"
+        },
+        {
+          "children": [
+            "prev",
+            "monthLabel",
+            "next"
+          ],
+          "component": "Toolbar",
+          "id": "toolbar",
+          "slots": {
+            "trailing": "logBtn"
+          }
+        },
+        {
+          "component": "Button",
+          "icon": "ui-chevron-left",
+          "id": "prev",
+          "on": {
+            "press": {
+              "functionCall": {
+                "@call": "bind",
+                "args": {
+                  "params": {
+                    "month": {
+                      "@path": "/month/month/prev"
+                    }
+                  },
+                  "path": "/month",
+                  "source": "records:Entry?query=month"
+                }
+              }
+            }
+          },
+          "size": "icon",
+          "variant": "outline"
+        },
+        {
+          "component": "Text",
+          "id": "monthLabel",
+          "text": {
+            "@path": "/month/month/label"
+          },
+          "variant": "title"
+        },
+        {
+          "component": "Button",
+          "icon": "ui-chevron-right",
+          "id": "next",
+          "on": {
+            "press": {
+              "functionCall": {
+                "@call": "bind",
+                "args": {
+                  "params": {
+                    "month": {
+                      "@path": "/month/month/next"
+                    }
+                  },
+                  "path": "/month",
+                  "source": "records:Entry?query=month"
+                }
+              }
+            }
+          },
+          "size": "icon",
+          "variant": "outline"
+        },
+        {
+          "component": "Button",
+          "icon": "ui-add",
+          "id": "logBtn",
+          "label": "Log hours",
+          "on": {
+            "press": {
+              "functionCall": {
+                "@call": "set",
+                "args": {
+                  "path": "/draft",
+                  "value": {
+                    "date": {
+                      "@path": "/month/month/today"
+                    },
+                    "entry": "",
+                    "hours": 0,
+                    "note": "",
+                    "open": true,
+                    "project": ""
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "children": [
+            "statLogged",
+            "statTarget",
+            "statLeft",
+            "statDays"
+          ],
+          "columns": {
+            "base": 2,
+            "md": 4
+          },
+          "component": "Grid",
+          "gap": "sm",
+          "id": "stats"
+        },
+        {
+          "component": "StatTile",
+          "id": "statLogged",
+          "label": "Logged",
+          "trend": {
+            "@path": "/month/month/sums"
+          },
+          "value": {
+            "@call": "expr",
+            "args": {
+              "default": "0:00",
+              "expr": "formatDuration(m.sum, 'h:mm')",
+              "vars": {
+                "m": {
+                  "@path": "/month"
+                }
+              }
+            }
+          }
+        },
+        {
+          "component": "StatTile",
+          "id": "statTarget",
+          "label": "Target",
+          "value": {
+            "@call": "expr",
+            "args": {
+              "default": "160:00",
+              "expr": "formatDuration((size(s.rows) > 0 && has(s.rows[0].hours_per_month) ? s.rows[0].hours_per_month : 160), 'h:mm')",
+              "vars": {
+                "s": {
+                  "@path": "/settings"
+                }
+              }
+            }
+          }
+        },
+        {
+          "component": "StatTile",
+          "delta": {
+            "@call": "expr",
+            "args": {
+              "default": "",
+              "expr": "m.sum > (size(s.rows) > 0 && has(s.rows[0].hours_per_month) ? s.rows[0].hours_per_month : 160) ? 'over by ' + formatDuration(m.sum - (size(s.rows) > 0 && has(s.rows[0].hours_per_month) ? s.rows[0].hours_per_month : 160), 'h:mm') : ''",
+              "vars": {
+                "m": {
+                  "@path": "/month"
+                },
+                "s": {
+                  "@path": "/settings"
+                }
+              }
+            }
+          },
+          "id": "statLeft",
+          "label": "Left",
+          "tone": {
+            "@call": "expr",
+            "args": {
+              "default": "neutral",
+              "expr": "m.sum >= (size(s.rows) > 0 && has(s.rows[0].hours_per_month) ? s.rows[0].hours_per_month : 160) ? 'success' : 'neutral'",
+              "vars": {
+                "m": {
+                  "@path": "/month"
+                },
+                "s": {
+                  "@path": "/settings"
+                }
+              }
+            }
+          },
+          "value": {
+            "@call": "expr",
+            "args": {
+              "default": "\u2013",
+              "expr": "formatDuration(max((size(s.rows) > 0 && has(s.rows[0].hours_per_month) ? s.rows[0].hours_per_month : 160) - m.sum, 0), 'h:mm')",
+              "vars": {
+                "m": {
+                  "@path": "/month"
+                },
+                "s": {
+                  "@path": "/settings"
+                }
+              }
+            }
+          }
+        },
+        {
+          "component": "StatTile",
+          "id": "statDays",
+          "label": "Days logged",
+          "value": {
+            "@call": "formatNumber",
+            "args": {
+              "decimals": 0,
+              "value": {
+                "@call": "expr",
+                "args": {
+                  "default": 0,
+                  "expr": "size(m.groups)",
+                  "vars": {
+                    "m": {
+                      "@path": "/month"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "component": "Progress",
+          "id": "progress",
+          "label": "Month target",
+          "value": {
+            "@call": "expr",
+            "args": {
+              "default": 0,
+              "expr": "min(round(m.sum * 100 / max((size(s.rows) > 0 && has(s.rows[0].hours_per_month) ? s.rows[0].hours_per_month : 160), 1)), 100)",
+              "vars": {
+                "m": {
+                  "@path": "/month"
+                },
+                "s": {
+                  "@path": "/settings"
+                }
+              }
+            }
+          }
+        },
+        {
+          "children": [
+            "entryList",
+            "noEntries"
+          ],
+          "component": "Section",
+          "count": {
+            "@path": "/month/count"
+          },
+          "id": "entries",
+          "title": "My entries"
+        },
+        {
+          "component": "EmptyState",
+          "icon": "ui-clock",
+          "id": "noEntries",
+          "size": "list",
+          "title": "No hours this month",
+          "visible": {
+            "@call": "cond",
+            "args": {
+              "else": false,
+              "if": {
+                "@call": "expr",
+                "args": {
+                  "default": false,
+                  "expr": "m.count == 0",
+                  "vars": {
+                    "m": {
+                      "@path": "/month"
+                    }
+                  }
+                }
+              },
+              "then": true
+            }
+          }
+        },
+        {
+          "children": {
+            "componentId": "entryRow",
+            "key": "id",
+            "path": "/month/rows"
+          },
+          "component": "List",
+          "divided": true,
+          "id": "entryList"
+        },
+        {
+          "chevron": "right",
+          "component": "Row",
+          "id": "entryRow",
+          "on": {
+            "press": {
+              "functionCall": {
+                "@call": "set",
+                "args": {
+                  "path": "/draft",
+                  "value": {
+                    "date": {
+                      "@path": "date"
+                    },
+                    "entry": {
+                      "@path": "id"
+                    },
+                    "hours": {
+                      "@path": "hours"
+                    },
+                    "note": {
+                      "@call": "fallback",
+                      "args": {
+                        "default": "",
+                        "value": {
+                          "@path": "note"
+                        }
+                      }
+                    },
+                    "open": true,
+                    "project": {
+                      "@call": "fallback",
+                      "args": {
+                        "default": "",
+                        "value": {
+                          "@path": "project"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "pressable": true,
+          "subtitle": {
+            "@call": "expr",
+            "args": {
+              "default": "",
+              "expr": "p != null && p != '' ? orElse(d, '') + ' \u00b7 ' + p : orElse(d, '')",
+              "vars": {
+                "d": {
+                  "@path": "date"
+                },
+                "p": {
+                  "@path": "project"
+                }
+              }
+            }
+          },
+          "title": {
+            "@call": "expr",
+            "args": {
+              "default": "No note",
+              "expr": "note != null && note != '' ? note : 'No note'",
+              "vars": {
+                "note": {
+                  "@path": "note"
+                }
+              }
+            }
+          },
+          "value": {
+            "@call": "expr",
+            "args": {
+              "default": "",
+              "expr": "formatDuration(orElse(h, 0), 'h:mm')",
+              "vars": {
+                "h": {
+                  "@path": "hours"
+                }
+              }
+            }
+          }
+        },
+        {
+          "children": [
+            "weekTable"
+          ],
+          "collapsible": true,
+          "component": "Section",
+          "count": {
+            "@call": "expr",
+            "args": {
+              "default": 0,
+              "expr": "size(w.groups)",
+              "vars": {
+                "w": {
+                  "@path": "/weeks"
+                }
+              }
+            }
+          },
+          "id": "weeks",
+          "open": false,
+          "title": "This month by week"
+        },
+        {
+          "columns": [
+            {
+              "align": "start",
+              "key": "week",
+              "label": "Week",
+              "type": "number"
+            },
+            {
+              "align": "end",
+              "key": "days",
+              "label": "Days",
+              "type": "number"
+            },
+            {
+              "align": "end",
+              "key": "minutes",
+              "label": "Minutes",
+              "type": "number"
+            },
+            {
+              "align": "end",
+              "decimals": 2,
+              "key": "hours",
+              "label": "Hours",
+              "type": "number"
+            }
+          ],
+          "component": "Table",
+          "density": "compact",
+          "id": "weekTable",
+          "rowKey": "week",
+          "rows": {
+            "@path": "/weeks/groups"
+          }
+        },
+        {
+          "caption": "Owners see everyone; members see themselves",
+          "children": [
+            "teamTable"
+          ],
+          "collapsible": true,
+          "component": "Section",
+          "count": {
+            "@path": "/team/count"
+          },
+          "id": "team",
+          "open": false,
+          "title": "This month by member"
+        },
+        {
+          "columns": [
+            {
+              "key": "author",
+              "label": "Member"
+            },
+            {
+              "align": "end",
+              "key": "days",
+              "label": "Days",
+              "type": "number"
+            },
+            {
+              "align": "end",
+              "decimals": 2,
+              "key": "hours",
+              "label": "Hours",
+              "type": "number"
+            }
+          ],
+          "component": "Table",
+          "density": "compact",
+          "id": "teamTable",
+          "rowKey": "authorId",
+          "rows": {
+            "@path": "/team/groups"
+          }
+        },
+        {
+          "children": [
+            "targetRow",
+            "projectRow",
+            "projectList"
+          ],
+          "component": "Card",
+          "description": "Owners only: the monthly target and the projects.",
+          "id": "admin",
+          "title": "Team settings",
+          "visible": {
+            "@call": "eq",
+            "args": {
+              "a": {
+                "@path": "/me/role"
+              },
+              "b": "owner"
+            }
+          }
+        },
+        {
+          "children": [
+            "targetField"
+          ],
+          "component": "Toolbar",
+          "id": "targetRow",
+          "slots": {
+            "trailing": "targetSave"
+          }
+        },
+        {
+          "component": "NumberField",
+          "id": "targetField",
+          "label": "Hours per month",
+          "max": 744,
+          "min": 0,
+          "name": "hours_per_month",
+          "unit": "h",
+          "value": {
+            "@path": "/targetDraft"
+          }
+        },
+        {
+          "component": "Button",
+          "id": "targetSave",
+          "label": "Save target",
+          "on": {
+            "press": {
+              "functionCall": {
+                "@call": "actions_setTarget",
+                "args": {
+                  "hours": {
+                    "@path": "/targetDraft"
+                  }
+                }
+              }
+            }
+          },
+          "variant": "outline"
+        },
+        {
+          "children": [
+            "projectValue",
+            "projectLabel",
+            "projectAdd"
+          ],
+          "columns": 3,
+          "component": "FieldGroup",
+          "id": "projectRow"
+        },
+        {
+          "component": "Input",
+          "id": "projectValue",
+          "label": "Code",
+          "name": "value",
+          "placeholder": "web",
+          "value": {
+            "@path": "/newProject/value"
+          }
+        },
+        {
+          "component": "Input",
+          "id": "projectLabel",
+          "label": "Name",
+          "name": "label",
+          "placeholder": "Web app",
+          "value": {
+            "@path": "/newProject/label"
+          }
+        },
+        {
+          "component": "Button",
+          "icon": "ui-add",
+          "id": "projectAdd",
+          "label": "Add project",
+          "on": {
+            "press": {
+              "functionCall": {
+                "@call": "actions_addProject",
+                "args": {
+                  "label": {
+                    "@path": "/newProject/label"
+                  },
+                  "value": {
+                    "@path": "/newProject/value"
+                  }
+                }
+              }
+            }
+          },
+          "variant": "outline"
+        },
+        {
+          "children": {
+            "componentId": "projectChip",
+            "key": "id",
+            "path": "/projects/rows"
+          },
+          "component": "Stack",
+          "direction": "horizontal",
+          "gap": "xs",
+          "id": "projectList",
+          "wrap": true
+        },
+        {
+          "component": "Chip",
+          "id": "projectChip",
+          "label": {
+            "@path": "label"
+          }
+        },
+        {
+          "children": [
+            "form"
+          ],
+          "component": "Dialog",
+          "id": "editor",
+          "open": {
+            "@path": "/draft/open"
+          },
+          "title": "Log hours"
+        },
+        {
+          "children": [
+            "fields",
+            "formActions"
+          ],
+          "component": "Form",
+          "id": "form",
+          "name": "entry",
+          "on": {
+            "submit": {
+              "functionCall": {
+                "@call": "actions_log",
+                "args": {
+                  "date": {
+                    "@path": "/draft/date"
+                  },
+                  "hours": {
+                    "@path": "/draft/hours"
+                  },
+                  "note": {
+                    "@path": "/draft/note"
+                  },
+                  "project": {
+                    "@path": "/draft/project"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "children": [
+            "date",
+            "hours",
+            "project",
+            "note"
+          ],
+          "columns": 2,
+          "component": "FieldGroup",
+          "id": "fields"
+        },
+        {
+          "component": "DatePicker",
+          "id": "date",
+          "label": "Day",
+          "name": "date",
+          "value": {
+            "@path": "/draft/date"
+          }
+        },
+        {
+          "@checks": [
+            {
+              "condition": {
+                "@call": "and",
+                "args": {
+                  "values": [
+                    {
+                      "@call": "lt",
+                      "args": {
+                        "a": 0,
+                        "b": {
+                          "@path": "/draft/hours"
+                        }
+                      }
+                    },
+                    {
+                      "@call": "not",
+                      "args": {
+                        "value": {
+                          "@call": "lt",
+                          "args": {
+                            "a": 24,
+                            "b": {
+                              "@path": "/draft/hours"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "message": "Between 0 and 24 hours"
+            }
+          ],
+          "component": "NumberField",
+          "id": "hours",
+          "label": "Hours",
+          "max": 24,
+          "min": 0,
+          "name": "hours",
+          "step": 0.25,
+          "unit": "h",
+          "value": {
+            "@path": "/draft/hours"
+          }
+        },
+        {
+          "component": "Select",
+          "id": "project",
+          "label": "Project",
+          "name": "project",
+          "options": {
+            "@path": "/projects/rows"
+          },
+          "placeholder": "No project",
+          "value": {
+            "@path": "/draft/project"
+          }
+        },
+        {
+          "component": "Textarea",
+          "id": "note",
+          "label": "What you did",
+          "name": "note",
+          "rows": 2,
+          "value": {
+            "@path": "/draft/note"
+          }
+        },
+        {
+          "cancel": true,
+          "children": [
+            "deleteBtn",
+            "saveEditBtn"
+          ],
+          "component": "FormActions",
+          "id": "formActions",
+          "on": {
+            "cancel": {
+              "functionCall": {
+                "@call": "set",
+                "args": {
+                  "path": "/draft/open",
+                  "value": false
+                }
+              }
+            }
+          },
+          "submit": "Save"
+        },
+        {
+          "component": "Button",
+          "icon": "ui-delete",
+          "id": "deleteBtn",
+          "label": "Delete",
+          "on": {
+            "press": {
+              "functionCall": {
+                "@call": "actions_remove",
+                "args": {
+                  "entry": {
+                    "@path": "/draft/entry"
+                  }
+                }
+              }
+            }
+          },
+          "variant": "ghost",
+          "visible": {
+            "@call": "cond",
+            "args": {
+              "else": false,
+              "if": {
+                "@call": "expr",
+                "args": {
+                  "default": false,
+                  "expr": "e != ''",
+                  "vars": {
+                    "e": {
+                      "@path": "/draft/entry"
+                    }
+                  }
+                }
+              },
+              "then": true
+            }
+          }
+        },
+        {
+          "component": "Button",
+          "id": "saveEditBtn",
+          "label": "Save changes",
+          "on": {
+            "press": {
+              "functionCall": {
+                "@call": "actions_edit",
+                "args": {
+                  "date": {
+                    "@path": "/draft/date"
+                  },
+                  "entry": {
+                    "@path": "/draft/entry"
+                  },
+                  "hours": {
+                    "@path": "/draft/hours"
+                  },
+                  "note": {
+                    "@path": "/draft/note"
+                  },
+                  "project": {
+                    "@path": "/draft/project"
+                  }
+                }
+              }
+            }
+          },
+          "variant": "secondary",
+          "visible": {
+            "@call": "cond",
+            "args": {
+              "else": false,
+              "if": {
+                "@call": "expr",
+                "args": {
+                  "default": false,
+                  "expr": "e != ''",
+                  "vars": {
+                    "e": {
+                      "@path": "/draft/entry"
+                    }
+                  }
+                }
+              },
+              "then": true
+            }
+          }
+        }
+      ],
+      "data": {
+        "draft": {
+          "date": "",
+          "entry": "",
+          "hours": 0,
+          "note": "",
+          "open": false,
+          "project": ""
+        },
+        "month": {
+          "count": 0,
+          "groups": [],
+          "month": {
+            "counts": [],
+            "days": [],
+            "key": "",
+            "label": "",
+            "labels": [],
+            "next": "",
+            "prev": "",
+            "sums": [],
+            "today": ""
+          },
+          "rows": [],
+          "sum": 0,
+          "totals": {}
+        },
+        "newProject": {
+          "label": "",
+          "value": ""
+        },
+        "projects": {
+          "count": 0,
+          "rows": []
+        },
+        "settings": {
+          "count": 0,
+          "rows": []
+        },
+        "targetDraft": 160,
+        "team": {
+          "count": 0,
+          "groups": [],
+          "rows": [],
+          "totals": {}
+        },
+        "weeks": {
+          "count": 0,
+          "groups": [],
+          "rows": [],
+          "totals": {}
+        }
+      }
+    }
+  },
+  "version": "1.1.0"
+}

@@ -15,6 +15,12 @@ import com.exponential.app.domain.NeedsYou
 object Routes {
     const val CHATS = MainTabs.CHATS
 
+    /** #EXP-2277 (team-setup.json): the full-screen New team / Join a team
+     *  flow; [from] = the team the person came from (copy-from). */
+    const val TEAM_SETUP = "team-setup"
+    fun teamSetup(entry: com.exponential.app.domain.TeamSetup.Entry, from: String? = null): String =
+        "$TEAM_SETUP/${entry.wire}" + (from?.let { "?from=$it" } ?: "")
+
     /** #EXP-1388: the Chats tab's Archived page (pushed from its entry row). */
     const val CHATS_ARCHIVED = "chats-archived"
 
@@ -115,6 +121,11 @@ object Routes {
     fun agentChatSettings(agentId: String, rootSessionId: String?): String =
         if (rootSessionId != null) chat(rootSessionId, "settings") else agentDm(agentId, "settings")
 
+    /** #EXP-2295: an agent row's `…` › Session details = that agent's chat
+     *  with its session details page open. */
+    fun agentChatDetails(agentId: String, rootSessionId: String?): String =
+        if (rootSessionId != null) chat(rootSessionId, "details") else agentDm(agentId, "details")
+
     /** NEW-7: Settings → Prompts (prompts replaced actions). */
     const val PROMPT_SETTINGS_PATTERN = "settings/prompt/{promptId}"
     fun promptSettings(promptId: String): String = "settings/prompt/$promptId"
@@ -123,6 +134,13 @@ object Routes {
     /** #EXP-1661: one skill's read-only page (Settings › Skills). */
     const val SKILL_SETTINGS_PATTERN = "settings/skill/{skillId}"
     fun skillSettings(skillId: String): String = "settings/skill/$skillId"
+    /** #EXP-2329 (design-system-pages.json): one design system's SPECIMEN
+     *  PAGE (Settings › Design systems) and its EDITOR (`tab` = editorTab). */
+    const val DESIGN_SYSTEM_PATTERN = "settings/design-system/{designSystemId}"
+    fun designSystem(designSystemId: String): String = "settings/design-system/$designSystemId"
+    const val DESIGN_SYSTEM_EDITOR_PATTERN = "design-system-editor/{designSystemId}?tab={tab}"
+    fun designSystemEditor(designSystemId: String, tab: String? = null): String =
+        "design-system-editor/$designSystemId" + (tab?.let { "?tab=$it" } ?: "")
     /** #EXP-1616 (repo-page.json): one repository's page; `tab` = repoTab. */
     const val REPO_PATTERN = "team/{teamId}/repo/{repositoryId}?tab={tab}"
 

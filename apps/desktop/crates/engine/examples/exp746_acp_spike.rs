@@ -554,17 +554,17 @@ fn claude_ask() -> bool {
     asked
 }
 
-/// Checkpoint 7: `--effort ultracode` on argv, then a live switch.
+/// Checkpoint 7: `--effort xhigh` on argv, then a live switch.
 fn claude_effort() -> bool {
-    header("claude", "effort", "--effort ultracode + apply_flag_settings");
+    header("claude", "effort", "--effort xhigh + apply_flag_settings");
     let cwd = scratch_dir("claude-effort");
     let run = ClaudeRun {
-        args: claude_argv_for(ClaudeArgs { effort: Some("ultracode"), ..ClaudeArgs::default() }),
+        args: claude_argv_for(ClaudeArgs { effort: Some("xhigh"), ..ClaudeArgs::default() }),
         cwd,
     };
     let mut capture = Capture::new("claude", "effort");
     let Ok(process) = ClaudeProcess::spawn(&claude_spec(&run)) else {
-        println!("  !! claude did not spawn (is --effort ultracode rejected?)");
+        println!("  !! claude did not spawn (is --effort xhigh rejected?)");
         return false;
     };
     let mut effort_on_init = None;

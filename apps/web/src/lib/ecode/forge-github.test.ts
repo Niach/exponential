@@ -66,6 +66,25 @@ describe(`githubForge`, () => {
     expect(await githubForge.readPullRequest(repo, 8)).toBeNull()
   })
 
+  // #FEED-340: a job waiting on `needs` has no check run yet; its workflow's
+  // suite is still running. An App's suite that never started a run stays
+  // queued forever and never holds.
+  it(`checksSettled: every started check suite finished; an empty suite never holds; unreadable = null`, async () => {
+    const suites = (list: unknown[]) => ({ total_count: list.length, check_suites: list })
+    on(`GET`, `/commits/s1/check-suites`, 200, suites([
+      { status: `completed`, latest_check_runs_count: 3 },
+      { status: `queued`, latest_check_runs_count: 0 },
+    ]))
+    on(`GET`, `/commits/s2/check-suites`, 200, suites([
+      { status: `completed`, latest_check_runs_count: 1 },
+      { status: `in_progress`, latest_check_runs_count: 2 },
+    ]))
+    on(`GET`, `/commits/s3/check-suites`, 500)
+    expect(await githubForge.checksSettled!(repo, `s1`)).toBe(true)
+    expect(await githubForge.checksSettled!(repo, `s2`)).toBe(false)
+    expect(await githubForge.checksSettled!(repo, `s3`)).toBeNull()
+  })
+
   it(`dispatches train.yml on the base with the contract's inputs; a missing workflow says so`, async () => {
     on(`POST`, `/actions/workflows/train.yml/dispatches`, 200, { workflow_run_id: 99 })
     const inputs = { train_id: `t1`, base: `master`, base_sha: `b0`, mode: `test` as const, units: `[]` }

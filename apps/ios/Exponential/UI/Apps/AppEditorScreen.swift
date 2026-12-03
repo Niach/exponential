@@ -378,7 +378,7 @@ struct AppEditorScreen: View {
             settingsOpen = true
         case .export: exportOpen = model.app.map { $0.headVersion > 0 } ?? false
         case .delete: deleteOpen = model.canManage(userId: deps.auth.userId)
-        case .linkIssue, .compact, .newConversation, .separator: break
+        case .linkIssue, .compact, .newConversation, .details, .separator: break
         }
     }
 
@@ -465,22 +465,24 @@ struct AppEditorScreen: View {
         Apps.shownVersion(app.versions, editing: model.editing, viewing: viewing)
     }
 
-    /// The shown version's package: the head's and the published one's ride
-    /// on the synced row, any other loads on demand.
-    private func shownPackage(_ app: AppListEntry) -> String? {
+    /// The shown version's format 7 envelope (#VAPP-324): the head's
+    /// (`express_draft ?? express`) and the published one's ride on the
+    /// synced row, any other loads on demand.
+    private func shownEnvelope(_ app: AppListEntry) -> String? {
         let number = shown(app)
         if number == 0 { return nil }
-        if number == app.headVersion { return app.headPackage }
-        if number == app.publishedVersion { return app.package }
+        if number == app.headVersion { return app.headExpress }
+        if number == app.publishedVersion { return app.express }
         return viewingPackage
     }
 
     /// eApps R8 (apps.json `migrationCases`): previewing a version other than
-    /// the published one: the published package's `version` its records are
-    /// read through (the draft's migrations, copies only); nil = as stored.
+    /// the published one: the published envelope's `packageVersion` its
+    /// records are read through (the draft's migrations, copies only); nil =
+    /// as stored.
     private func migrateFrom(_ app: AppListEntry, shown: Int) -> String? {
-        guard app.publishedVersion > 0, shown != app.publishedVersion, let published = app.package else { return nil }
-        return JSONValue.parse(published)["version"]?.string
+        guard app.publishedVersion > 0, shown != app.publishedVersion else { return nil }
+        return AppExpressRuntime.packageVersion(envelope: app.express)
     }
 
     private func preview(_ app: AppListEntry) -> some View {
@@ -513,7 +515,7 @@ struct AppEditorScreen: View {
                 }
                 // A grant is about the version it was made on (`grantVersion`):
                 // any other previews asking for everything.
-                AppPreview(packageJSON: shownPackage(app), appId: app.id, teamId: app.teamId, grants: number == Apps.grantVersion(app.versions), readOnly: access == "read", migrateFrom: migrateFrom(app, shown: number), screen: $screenRequest, glyph: app.glyph)
+                AppPreview(envelopeJSON: shownEnvelope(app), appId: app.id, teamId: app.teamId, grants: number == Apps.grantVersion(app.versions), readOnly: access == "read", migrateFrom: migrateFrom(app, shown: number), screen: $screenRequest, glyph: app.glyph)
             }
             .padding(16)
         }
@@ -884,7 +886,7 @@ struct AppSettingsPage: View {
     /// effective policy (`Apps.policyRows`).
     @ViewBuilder
     private func policiesGroup(_ app: AppListEntry) -> some View {
-        let rows = Apps.policyRows(package: app.package ?? app.draftPackage)
+        let rows = Apps.policyRows(package: app.runningView)
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 GlassSectionBand(Apps.Copy.Policies.title)
@@ -1375,7 +1377,9 @@ private struct AppEditorShell<Title: View, Chat: View>: View {
 /// THE floating composer for an editor with no session yet: text + files,
 /// sent as `sessions.send({appId, text, deviceId})` (the server opens my
 /// editor session, briefed). No device online = disabled, `copy.noDevice`.
-private struct AppFirstMessageComposer: View {
+/// #EXP-2329: a design system's editor chat uses it too (its draft sends
+/// `designSystemId`, `noDevice` / `placeholder` its copy).
+struct AppFirstMessageComposer: View {
     /// The editor's first-send draft (shared with a draft app's starters).
     let draft: AppFirstMessageDraft?
     let deviceId: String?
@@ -1387,6 +1391,9 @@ private struct AppFirstMessageComposer: View {
     let teamId: String?
     /// VAPP-176: a DRAFT app: `copy.draftPlaceholder`, opened focused.
     var isDraftApp = false
+    /// #EXP-2329: another editor's copy (nil = the app editor's).
+    var noDevice: String? = nil
+    var composerPlaceholder: String? = nil
 
     @Environment(\.toaster) private var toaster
     @Environment(\.motion) private var motion
@@ -1395,8 +1402,8 @@ private struct AppFirstMessageComposer: View {
     @State private var autoFocused = false
 
     private var placeholder: String {
-        if deviceId == nil { return Apps.Copy.noDevice }
-        return isDraftApp ? Apps.Copy.draftPlaceholder : Apps.Copy.composerPlaceholder
+        if deviceId == nil { return noDevice ?? Apps.Copy.noDevice }
+        return isDraftApp ? Apps.Copy.draftPlaceholder : (composerPlaceholder ?? Apps.Copy.composerPlaceholder)
     }
 
     var body: some View {
@@ -1425,7 +1432,7 @@ private struct AppFirstMessageComposer: View {
                 .animation(motion.standard, value: open)
                 // #FEED-219: the app editor's draft before its first session.
                 .composerDraft(
-                    .app(draft.appId),
+                    draft.designSystemId == nil ? .app(draft.appId) : nil,
                     teamId: draft.teamId.isEmpty ? nil : draft.teamId,
                     revision: draft.draftText,
                     read: { draft.draftText },
@@ -1501,6 +1508,11 @@ private struct AppFirstMessageComposer: View {
 @Observable
 final class AppFirstMessageDraft: SessionComposerDraft {
     let appId: String
+    /// #EXP-2329: a design system's editor chat (sends `designSystemId`,
+    /// sealed as a new tree; `appId` unused).
+    let designSystemId: String?
+    /// The started (or messaged) root, once the send went through.
+    @ObservationIgnored var onSent: @MainActor (SessionsSendResult) -> Void = { _ in }
     var deviceId: String?
     /// The app's team (the upload route); set once the app row is read.
     var teamId: String
@@ -1519,8 +1531,12 @@ final class AppFirstMessageDraft: SessionComposerDraft {
     @ObservationIgnored private let sessionsApi: SessionsApi
     @ObservationIgnored private let attachmentsApi: AttachmentsApi
 
-    init(appId: String, teamId: String = "", accountId: String, sessionsApi: SessionsApi, attachmentsApi: AttachmentsApi) {
+    init(
+        appId: String, designSystemId: String? = nil, teamId: String = "", accountId: String,
+        sessionsApi: SessionsApi, attachmentsApi: AttachmentsApi
+    ) {
         self.appId = appId
+        self.designSystemId = designSystemId
         self.teamId = teamId
         self.accountId = accountId
         self.sessionsApi = sessionsApi
@@ -1540,7 +1556,7 @@ final class AppFirstMessageDraft: SessionComposerDraft {
     func sendMessage(_ text: String, attachmentIds: [String]?) async -> Bool {
         sendError = nil
         guard let deviceId else {
-            sendError = Apps.Copy.noDevice
+            sendError = designSystemId == nil ? Apps.Copy.noDevice : DesignSystems.Copy.noDevice
             return false
         }
         let holdsFlag = !steerSending
@@ -1548,6 +1564,20 @@ final class AppFirstMessageDraft: SessionComposerDraft {
         defer { if holdsFlag { steerSending = false } }
         let picked = picks()
         do {
+            if let designSystemId {
+                let result = try await sessionsApi.send(
+                    accountId: accountId,
+                    .designSystem(
+                        designSystemId: designSystemId,
+                        teamId: teamId,
+                        deviceId: deviceId,
+                        text: text.isEmpty ? nil : text,
+                        attachmentIds: attachmentIds?.isEmpty == false ? attachmentIds : nil
+                    )
+                )
+                onSent(result)
+                return true
+            }
             _ = try await sessionsApi.send(
                 accountId: accountId,
                 .app(

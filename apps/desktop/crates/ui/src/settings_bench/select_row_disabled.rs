@@ -1,5 +1,5 @@
-//! #EXP-1629: genUI Select `row` disabled: the IDE's Effort row locked by
-//! ultracode (value + chevron dimmed) over a live row.
+//! #EXP-1629: genUI Select `row` disabled: a locked row (value + chevron
+//! dimmed) under a live one.
 
 use super::*;
 use serde_json::json;
@@ -16,7 +16,7 @@ impl Rows {
         let tree = json!({"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%", "borderRadius": ink.0, "backgroundColor": ink.1, "overflow": "hidden"}, "children": [
             {"id": "live", "component": "Select", "props": {"label": "Effort", "name": "live", "triggerVariant": "row", "value": "high", "options": options}},
             {"id": "divider", "component": "Box", "style": {"height": 1, "backgroundColor": ink.4}},
-            {"id": "locked", "component": "Select", "props": {"label": "Effort", "name": "locked", "triggerVariant": "row", "description": "ultracode sets effort", "disabled": true, "value": "max", "options": options}},
+            {"id": "locked", "component": "Select", "props": {"label": "Effort", "name": "locked", "triggerVariant": "row", "description": "Set by the device", "disabled": true, "value": "max", "options": options}},
         ]});
         let view = crate::settings::doc_mount_lifted("bench-select-row-disabled", tree, &binding, window, cx);
         Self { view }
