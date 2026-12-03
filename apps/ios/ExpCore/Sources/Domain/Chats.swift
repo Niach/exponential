@@ -1041,6 +1041,13 @@ public enum Chats {
         let archivedIds = Set(reads.filter { ($0.archivedAt ?? "").isEmpty == false }.map(\.sessionId))
         let isArchived = { (row: ChatRow) -> Bool in !row.needsYou && archivedIds.contains(row.sessionId) }
         let wantArchived = view == .archived
+        // #PERF-25: each row reads only its own root's messages and read
+        // (grouped once, input order kept): scanning every digest message per
+        // row was rows × messages on the main thread, seconds on a large
+        // account.
+        let messagesBySession = Dictionary(grouping: messages, by: \.sessionId)
+        var readBySession: [String: [TreeSessionRead]] = [:]
+        for read in reads where readBySession[read.sessionId] == nil { readBySession[read.sessionId] = [read] }
         let rows: [ChatRow] = groups.flatMap { group in
             group.rows.filter { $0.depth == 0 }.map { row -> ChatRow in
                 let mark = SessionTree.chatRowMarkState(needsYou: row.needsYou, busy: row.busy)
@@ -1065,7 +1072,7 @@ public enum Chats {
                     lead: lead,
                     preview: chatPreview(
                         rootId: row.sessionId,
-                        messages: messages,
+                        messages: messagesBySession[row.sessionId] ?? [],
                         needsYou: row.needsYou,
                         busy: row.busy,
                         visible: visible,
@@ -1074,7 +1081,11 @@ public enum Chats {
                     ),
                     activityAt: row.activityAt,
                     time: chatTimeLabel(at: row.activityAt, now: now, utcOffsetMinutes: utcOffsetMinutes),
-                    unreadCount: unreadCount(rootId: row.sessionId, messages: messages, reads: reads),
+                    unreadCount: unreadCount(
+                        rootId: row.sessionId,
+                        messages: messagesBySession[row.sessionId] ?? [],
+                        reads: readBySession[row.sessionId] ?? []
+                    ),
                     needsYou: row.needsYou,
                     busy: row.busy,
                     word: words[row.sessionId],

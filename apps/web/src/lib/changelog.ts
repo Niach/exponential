@@ -25,6 +25,14 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-03-ios-chats-no-freeze`,
+    date: `2026-12-03`,
+    title: `The iPhone Chats list no longer freezes`,
+    summary: `On accounts with many chats, the iPhone app no longer freezes for seconds while it syncs or when you come back to it.`,
+    body: `- **Chats list**: each row reads only its own chat's messages, so the list builds in milliseconds instead of seconds on a busy account.
+- **Coming back**: returning to the app after a while no longer stalls it while the changes since then arrive.`,
+  },
+  {
     id: `2026-12-03-team-setup`,
     date: `2026-12-03`,
     title: `Setting up a team, step by step`,
