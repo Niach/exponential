@@ -17,6 +17,7 @@ import {
   chatSelectionRange,
   chatsUnread,
   chatPreview,
+  unreadCount,
   chatSections,
   chatTimeLabel,
   commandDivider,
@@ -197,4 +198,62 @@ describe(`chatSections`, () => {
       expect(out).toEqual(entry.expected)
     })
   }
+})
+
+// #PERF-29 (iOS #PERF-25): `chatList` on a large account reads each root's
+// own messages and read once, never every message per row.
+describe(`chatList at scale (#PERF-29)`, () => {
+  const account = (roots: number, perRoot: number) => {
+    const rows = []
+    const messages: TreeMessage[] = []
+    const reads = []
+    for (let r = 0; r < roots; r++) {
+      const id = `root-${r}`
+      rows.push({
+        sessionId: id, teamId: `t1`, depth: 0, parentId: null, rootId: id, title: `Chat ${r}`, deviceId: null,
+        busy: r % 7 === 0, needsYou: r % 5 === 0, unread: false, activityAt: `2026-12-0${1 + (r % 3)}T05:${10 + (r % 50)}:00.000Z`,
+      })
+      for (let m = 0; m < perRoot; m++) {
+        messages.push({
+          id: `m-${r}-${m}`, sessionId: id, authorKind: m % 2 === 0 ? `user` : `agent`, authorId: `u1`, body: `Message ${m} of chat ${r}`,
+          card: m === perRoot - 1 && r % 5 === 0 ? { kind: `question`, question: `Ship it?` } : null,
+          answeredAt: null, consumedAt: null, createdAt: `2026-12-02T0${m % 10}:00:00.000Z`,
+        })
+      }
+      if (r % 3 === 0) {
+        // Two reads of one root: the first one counts.
+        reads.push({ sessionId: id, readAt: `2026-12-02T04:00:00.000Z`, archivedAt: r % 9 === 0 ? `2026-12-02T04:00:00.000Z` : null })
+        reads.push({ sessionId: id, readAt: `2026-12-02T09:00:00.000Z`, archivedAt: null })
+      }
+    }
+    return { groups: [{ key: `recent` as const, title: `Recent`, rows }], messages, reads }
+  }
+  const now = `2026-12-03T06:00:00.000Z`
+
+  test(`each row reads its own root like the whole list`, () => {
+    const { groups, messages, reads } = account(60, 6)
+    const visibleSessionIds = groups[0]!.rows.map((row) => row.sessionId)
+    for (const view of [`list`, `archived`] as const) {
+      const list = chatList({ groups, messages, reads, view, now, utcOffsetMinutes: 60, visibleSessionIds, me: `u1` })
+      expect(list.rows.length).toBeGreaterThan(0)
+      for (const row of list.rows) {
+        expect(row.preview).toEqual(
+          chatPreview({ rootId: row.sessionId, messages, needsYou: row.needsYou, busy: row.busy, visibleSessionIds, me: `u1` })
+        )
+        expect(row.unreadCount).toBe(unreadCount(row.sessionId, messages, reads))
+      }
+    }
+  })
+
+  test(`a large account builds in linear time`, () => {
+    const { groups, messages, reads } = account(2_000, 6)
+    const visibleSessionIds = groups[0]!.rows.map((row) => row.sessionId)
+    chatList({ groups, messages, reads, now, utcOffsetMinutes: 60, visibleSessionIds })
+    const start = performance.now()
+    const list = chatList({ groups, messages, reads, now, utcOffsetMinutes: 60, visibleSessionIds })
+    const elapsed = performance.now() - start
+    expect(list.rows.length + list.archived).toBe(2_000)
+    // Per-row scans (and a visible-id set per row): ~270 ms on a desktop; grouped once, ~16 ms.
+    expect(elapsed).toBeLessThan(100)
+  })
 })

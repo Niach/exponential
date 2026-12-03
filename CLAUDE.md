@@ -24,7 +24,7 @@ packages/eengine          @exp/eengine: the Engine's contract (lifecycle, consen
 packages/emcp             @exp/emcp: eMCP's contract (exposes, access, audit, vault, upstream fixtures + TS references); server half = apps/web/src/lib/emcp, Rust = crate emcp
 packages/ui               @exp/ui: theme, shadcn set, shared primitives, islands
 packages/design-tokens · icons (icons.json → TS/Swift/Kotlin/Rust) · plugin-kit (→ integrations/*) · emoji · electric-protocol · steer-ticket · widget · view-catalog (views.json, drift-gated) · shots (capture pipeline) · store-shots (store + social pictures) · exponential-ui{,-react,-solid,-swift,-compose} (the SDK, guides/ = the guide apps CI compiles; `-solid` = the Solid renderer + `./primitives` on `src/behaviors/`, parity-gated against React; both web renderers take their classes from the shared recipes `@exponential_app/eui/web/primitives`)
-shots/            COMMITTED webp store, <view>/<platform>.webp + index.json
+shots/  COMMITTED webp store, <view>/<platform>.webp + index.json
 docs/   third-party-licences.md + licences/   selfhost/  pull-an-image compose + INSTALL.md
 ```
 
@@ -34,20 +34,20 @@ Workspace names `@exp/<dir>`; `apps/desktop` = Cargo (shared `CARGO_TARGET_DIR`)
 
 ```bash
 bun install
-bun run backend                 # docker compose up -d + dev server (:3000 via Caddy)
-bun dev                         # web dev server (:5173)
+bun run backend  # docker compose up -d + dev server (:3000 via Caddy)
+bun dev  # web dev server (:5173)
 bun run typecheck / test / test:e2e
 bun run migrate / migrate:generate / psql / backend:{up,down,clear} / storage:init
 bun run --filter @exp/{domain-contract,design-tokens,icons} generate
 bun run ios / ios:test · bun run android · bun run dev:desktop / {build,test}:desktop
-bun run shots -- --platform <p> --views <id> --skip-seed   # natives + desktop captures
+bun run shots -- --platform <p> --views <id> --skip-seed  # natives + desktop captures
 cd apps/web && bun run seed:screenshots && bun run capture:views -- --form-factor web|web-mobile --views <id>
-bun run build                   # widget FIRST, then web + site
-bun run dev:site / build:site    # exponential.at (apps/site)
-scripts/lanes/lane.sh <ios|android|heavy> <owner> -- <cmd>   # device + heavy-build lanes
+bun run build  # widget FIRST, then web + site
+bun run dev:site / build:site  # exponential.at (apps/site)
+scripts/lanes/lane.sh <ios|android|heavy> <owner> -- <cmd>  # device + heavy-build lanes
 ```
 
-Lane locks (`scripts/lanes/lock.sh`): work only after your own `take_lock`; free one only with `release_lock <dir> <owner>`, never `rm`.
+Lane locks (`scripts/lanes/lock.sh`): work only after your own `take_lock`; free one only with `release_lock <dir> <owner>`, never `rm`. Servers stay in your run: no user services or `systemd-run --user --unit`.
 
 Tool tests (MCP e2e, `--bearer`) run on staging or a local stack, never prod.
 

@@ -1945,6 +1945,207 @@
         ],
         "archived": 2
       }
+    },
+    {
+      "name": "#PERF-29: each row reads only its own root's messages and read: interleaved roots, a child's messages and another session's read never count",
+      "input": {
+        "groups": [
+          {
+            "key": "recent",
+            "title": "Recent",
+            "rows": [
+              {
+                "sessionId": "x",
+                "teamId": "t1",
+                "depth": 0,
+                "parentId": null,
+                "rootId": "x",
+                "title": "Root x",
+                "deviceId": null,
+                "busy": false,
+                "needsYou": false,
+                "unread": true,
+                "activityAt": "2026-10-23T09:40:00.000Z"
+              },
+              {
+                "sessionId": "x1",
+                "teamId": "t1",
+                "depth": 1,
+                "parentId": "x",
+                "rootId": "x",
+                "title": "Child",
+                "deviceId": null,
+                "busy": false,
+                "needsYou": false,
+                "unread": false,
+                "activityAt": "2026-10-23T09:50:00.000Z"
+              },
+              {
+                "sessionId": "y",
+                "teamId": "t1",
+                "depth": 0,
+                "parentId": null,
+                "rootId": "y",
+                "title": "Root y",
+                "deviceId": null,
+                "busy": false,
+                "needsYou": false,
+                "unread": true,
+                "activityAt": "2026-10-23T09:30:00.000Z"
+              },
+              {
+                "sessionId": "z",
+                "teamId": "t1",
+                "depth": 0,
+                "parentId": null,
+                "rootId": "z",
+                "title": "Root z",
+                "deviceId": null,
+                "busy": false,
+                "needsYou": false,
+                "unread": false,
+                "activityAt": "2026-10-23T09:00:00.000Z"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "authorId": null,
+            "card": null,
+            "answeredAt": null,
+            "consumedAt": null,
+            "authorSessionId": null,
+            "id": "x-1",
+            "sessionId": "x",
+            "authorKind": "agent",
+            "body": "First from x",
+            "createdAt": "2026-10-23T09:05:00.000Z"
+          },
+          {
+            "authorId": null,
+            "card": null,
+            "answeredAt": null,
+            "consumedAt": null,
+            "authorSessionId": null,
+            "id": "y-1",
+            "sessionId": "y",
+            "authorKind": "agent",
+            "body": "Only from y",
+            "createdAt": "2026-10-23T09:30:00.000Z"
+          },
+          {
+            "authorId": null,
+            "card": null,
+            "answeredAt": null,
+            "consumedAt": null,
+            "authorSessionId": null,
+            "id": "x1-1",
+            "sessionId": "x1",
+            "authorKind": "agent",
+            "body": "From the child",
+            "createdAt": "2026-10-23T09:50:00.000Z"
+          },
+          {
+            "authorId": null,
+            "card": null,
+            "answeredAt": null,
+            "consumedAt": null,
+            "authorSessionId": null,
+            "id": "x-2",
+            "sessionId": "x",
+            "authorKind": "agent",
+            "body": "Second from x",
+            "createdAt": "2026-10-23T09:20:00.000Z"
+          },
+          {
+            "authorId": null,
+            "card": null,
+            "answeredAt": null,
+            "consumedAt": null,
+            "authorSessionId": null,
+            "id": "x-3",
+            "sessionId": "x",
+            "authorKind": "agent",
+            "body": "Third from x",
+            "createdAt": "2026-10-23T09:40:00.000Z"
+          }
+        ],
+        "reads": [
+          {
+            "sessionId": "x1",
+            "readAt": "2026-10-23T09:55:00.000Z"
+          },
+          {
+            "sessionId": "x",
+            "readAt": "2026-10-23T09:10:00.000Z"
+          }
+        ],
+        "now": "2026-10-23T10:00:00.000Z",
+        "utcOffsetMinutes": 0
+      },
+      "expected": {
+        "rows": [
+          {
+            "sessionId": "x",
+            "teamId": "t1",
+            "title": "Root x",
+            "deviceId": null,
+            "group": "recent",
+            "lead": "waiting",
+            "preview": {
+              "kind": "agent",
+              "text": "Third from x"
+            },
+            "activityAt": "2026-10-23T09:40:00.000Z",
+            "time": "09:40",
+            "unreadCount": 2,
+            "needsYou": false,
+            "busy": false,
+            "word": null,
+            "dim": false
+          },
+          {
+            "sessionId": "y",
+            "teamId": "t1",
+            "title": "Root y",
+            "deviceId": null,
+            "group": "recent",
+            "lead": "waiting",
+            "preview": {
+              "kind": "agent",
+              "text": "Only from y"
+            },
+            "activityAt": "2026-10-23T09:30:00.000Z",
+            "time": "09:30",
+            "unreadCount": 1,
+            "needsYou": false,
+            "busy": false,
+            "word": null,
+            "dim": false
+          },
+          {
+            "sessionId": "z",
+            "teamId": "t1",
+            "title": "Root z",
+            "deviceId": null,
+            "group": "recent",
+            "lead": "waiting",
+            "preview": {
+              "kind": "empty",
+              "text": "No messages yet"
+            },
+            "activityAt": "2026-10-23T09:00:00.000Z",
+            "time": "09:00",
+            "unreadCount": 0,
+            "needsYou": false,
+            "busy": false,
+            "word": null,
+            "dim": false
+          }
+        ],
+        "archived": 0
+      }
     }
   ],
   "menuCases": [

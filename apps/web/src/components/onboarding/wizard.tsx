@@ -1,148 +1,231 @@
 import { useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import {
-  ArrowLeft,
-  Github,
-  Link as LinkIcon,
-  Plus,
-  Sparkles,
-  Users,
-  X,
-} from "lucide-react"
-import type { BoardIcon } from "@exp/db-schema/domain"
+  isSkippable,
+  setupSteps,
+  stepperSteps,
+  TEAM_SETUP,
+  TEAM_SETUP_COPY,
+  type SetupEntry,
+  type SetupResult,
+  type SetupStep,
+} from "@exp/domain-contract/team-setup"
+import type { NestedNode } from "@exponential_app/eui"
+import { CiSurface } from "@/components/ci/ci-surface"
+import { conceptIcon, BrandHeading, Button } from "@exp/ui"
 import { trpc } from "@/lib/trpc-client"
 import { invalidateSessionCache } from "@/lib/auth/client"
-import {
-  conceptIcon,
-  BrandHeading,
-  Button,
-  FieldError,
-  Pill,
-  Input,
-  Label,
-  GlassGroup,
-} from "@exp/ui"
 import { useSession } from "@/hooks/use-session"
 import { useSignOut } from "@/hooks/use-sign-out"
-import { isPlanLimitError } from "@/lib/plan-limit-error"
-import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
-import { useCreateBoard } from "@/hooks/use-create-board"
-import {
-  BoardIdentityRow,
-  BoardPrefixField,
-} from "@/components/board-form-fields"
-import {
-  GithubRepoPicker,
-  type PickerRepo,
-  useGithubConnectShortcut,
-} from "@/components/github-repo-picker"
-import { derivePrefix } from "@/lib/board"
-import { ONBOARDING_COPY } from "@/components/onboarding/onboarding-copy"
-import { StepCard } from "@/components/onboarding/step-card"
-import { InviteStep } from "@/components/onboarding/invite-step"
+import { SetupStepper } from "@/components/onboarding/setup-surface"
+import { TeamStep, type CreatedTeam } from "@/components/onboarding/team-step"
+import { BoardStep } from "@/components/onboarding/board-step"
+import { EMPTY_PEOPLE_DRAFT, PeopleStep, type PeopleDraft } from "@/components/onboarding/invite-step"
 import { DevicesStep } from "@/components/onboarding/devices-step"
+import { DoneStep } from "@/components/onboarding/done-step"
+import { JoinLinkStep } from "@/components/onboarding/join-step"
 
-const BoardsIcon = conceptIcon(`nav-boards`)
+export { extractInviteToken } from "@/components/onboarding/join-step"
 
-// Onboarding (EXP-188): signups get no team anymore, so the wizard is a
-// step machine. EXP-725 made it the SAME four steps on every client:
-// choice → create-team | join → board → invite → devices. `initialTeam`
-// (resolved by the route via teams.getDefault) skips straight to the board
-// step: the resumed-onboarding case (team exists but onboarding never
-// completed). The join path leaves the wizard for the invite page: accepting
-// marks onboarding complete server-side, and EXP-1169 gives a joiner who owns
-// no device the SAME devices step there (`routes/invite/$token.tsx`), so both
-// paths end on it. The board step stamps completion (as before); invite and
-// devices continue client-side, are skippable, and the getting-started
-// checklist covers whatever was skipped after a reload.
-type WizardTeam = { id: string; slug: string }
-type WizardStep =
-  | { kind: `choice` }
-  | { kind: `create-team` }
-  | { kind: `join` }
-  | { kind: `board`; team: WizardTeam }
-  | { kind: `invite`; team: WizardTeam }
-  | { kind: `devices`; team: WizardTeam }
+const CloseIcon = conceptIcon(`ui-close`)
 
-/** Steps a resumed wizard may be told to start at (`?step=`, the shots
- * pipeline's capture hook — see routes/_authenticated/onboarding.tsx). */
-export type WizardEntryStep = `invite` | `devices`
-
-// Accepts a full invite link (…/invite/<token>) or a bare 64-hex token —
-// the form teamInvites.create mints (randomBytes(32).toString("hex")).
-export function extractInviteToken(input: string): string | null {
-  const trimmed = input.trim()
-  if (!trimmed) return null
-  const linkMatch = /\/invite\/([A-Za-z0-9]+)/.exec(trimmed)
-  if (linkMatch) return linkMatch[1]
-  if (/^[0-9a-fA-F]{64}$/.test(trimmed)) return trimmed
-  return null
-}
+// #EXP-2277 (fixtures/team-setup.json): THE team setup flow ×4, evolving the
+// EXP-725 wizard. ONE full-page frame for the first sign-up (`first`: welcome
+// → team → board → people → devices → done), a NEW TEAM (`newTeam`, the
+// switchers' New team: team → … → done, with a Close) and JOINING (`join`:
+// the invite page's preview → devices → done). The progress is the catalog
+// Stepper; Back never goes into a created team or board; board, people and
+// devices are skippable (Getting started keeps what was skipped). The
+// welcome's Join leaves for the invite page with the pasted token.
+export type WizardTeam = { id: string; slug: string; name: string }
 
 export function OnboardingWizard({
-  initialTeam,
+  entry: initialEntry,
   initialStep,
+  team: initialTeam = null,
+  sourceTeamId = null,
+  onClose,
 }: {
-  initialTeam: WizardTeam | null
-  initialStep?: WizardEntryStep
+  entry: SetupEntry
+  /** Where it starts (the route's resume / capture step); default = the
+   *  entry's first step. */
+  initialStep?: SetupStep
+  /** The team it sets up when it already exists (a resumed run, a join). */
+  team?: WizardTeam | null
+  /** newTeam: the team the person came from (copy-from). */
+  sourceTeamId?: string | null
+  /** newTeam's Close before the team exists (back where they came from). */
+  onClose?: () => void
 }) {
   const navigate = useNavigate()
-  const [step, setStep] = useState<WizardStep>(
-    initialTeam
-      ? { kind: initialStep ?? `board`, team: initialTeam }
-      : { kind: `choice` }
-  )
+  const [entry, setEntry] = useState<SetupEntry>(initialEntry)
+  const [step, setStep] = useState<SetupStep>(initialStep ?? setupSteps(initialEntry)[0])
+  const [team, setTeam] = useState<WizardTeam | null>(initialTeam)
+  const [linkedRepositories, setLinkedRepositories] = useState(0)
+  const [imageUrl, setImageUrl] = useState<string | null>(null)
+  const [copiedFrom, setCopiedFrom] = useState<string | null>(null)
+  const [boardCreated, setBoardCreated] = useState(false)
+  const [people, setPeople] = useState<PeopleDraft>(EMPTY_PEOPLE_DRAFT)
+  const [opening, setOpening] = useState(false)
+  const [result, setResult] = useState<SetupResult>({
+    team: initialTeam?.name ?? ``,
+    board: null,
+    invites: 0,
+    devices: [],
+  })
+
+  const steps = setupSteps(entry)
+  const index = steps.indexOf(step)
+  const advance = () => {
+    const next = steps[index + 1]
+    if (next) setStep(next)
+  }
+  // Back: never into a created team, a created board or the join.
+  const previous = index > 0 && step !== `done` ? steps[index - 1] : undefined
+  const canGoBack =
+    previous !== undefined &&
+    !((previous === `team` || previous === `join`) && team !== null) &&
+    !(previous === `board` && boardCreated) &&
+    // The welcome is only reachable on the first run.
+    !(previous === `welcome` && entry !== `first`)
+  const back = canGoBack ? () => setStep(previous!) : undefined
+  const skip = isSkippable(step) ? advance : undefined
+
+  const openTeam = async (target: WizardTeam) => {
+    setOpening(true)
+    // A skipped board never stamped it; once per account server-side.
+    await trpc.onboarding.complete.mutate().catch(() => {})
+    // #EXP-2050: the cached session must not keep saying "not onboarded".
+    invalidateSessionCache()
+    void navigate({ to: `/t/$teamSlug`, params: { teamSlug: target.slug } })
+  }
+
+  const close =
+    entry === `newTeam`
+      ? () => {
+          if (team) void navigate({ to: `/t/$teamSlug`, params: { teamSlug: team.slug } })
+          else onClose?.()
+        }
+      : undefined
+
+  const onTeamCreated = (created: CreatedTeam) => {
+    setTeam(created.team)
+    setLinkedRepositories(created.linkedRepositories)
+    setCopiedFrom(created.copiedFrom)
+    setImageUrl(created.imageUrl)
+    setResult((r) => ({ ...r, team: created.team.name }))
+    advance()
+  }
 
   return (
-    <WizardFrame>
-      {step.kind === `choice` && (
+    <WizardFrame
+      top={
+        (stepperSteps(entry).includes(step) || close) && (
+        <>
+          <SetupStepper entry={entry} step={step} />
+          {close && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="ml-auto shrink-0"
+              aria-label={TEAM_SETUP_COPY.close}
+              title={TEAM_SETUP_COPY.close}
+              data-testid={TEAM_SETUP.testIds.close}
+              onClick={close}
+            >
+              <CloseIcon className="size-4" />
+            </Button>
+          )}
+        </>
+        )
+      }
+    >
+      {step === `welcome` && (
         <ChoiceStep
-          onCreate={() => setStep({ kind: `create-team` })}
-          onJoin={() => setStep({ kind: `join` })}
+          onCreate={() => setStep(`team`)}
+          onJoin={() => {
+            setEntry(`join`)
+            setStep(`join`)
+          }}
         />
       )}
-      {step.kind === `create-team` && (
-        <CreateTeamStep
-          onBack={() => setStep({ kind: `choice` })}
-          onCreated={(team) => setStep({ kind: `board`, team })}
+      {step === `join` && (
+        <JoinLinkStep
+          onBack={() => {
+            setEntry(`first`)
+            setStep(`welcome`)
+          }}
         />
       )}
-      {step.kind === `join` && (
-        <JoinStep onBack={() => setStep({ kind: `choice` })} />
+      {step === `team` && (
+        <TeamStep entry={entry} sourceTeamId={sourceTeamId} onBack={back} onCreated={onTeamCreated} />
       )}
-      {step.kind === `board` && (
+      {step === `board` && team && (
         <BoardStep
-          teamId={step.team.id}
-          onCreated={() => setStep({ kind: `invite`, team: step.team })}
+          teamId={team.id}
+          teamName={team.name}
+          entry={entry}
+          linkedRepositories={linkedRepositories}
+          onBack={back}
+          onSkip={advance}
+          onCreated={(board) => {
+            setBoardCreated(true)
+            setResult((r) => ({ ...r, board }))
+            advance()
+          }}
         />
       )}
-      {step.kind === `invite` && (
-        <InviteStep
-          teamId={step.team.id}
-          onNext={() => setStep({ kind: `devices`, team: step.team })}
+      {step === `people` && team && (
+        <PeopleStep
+          teamId={team.id}
+          entry={entry}
+          draft={people}
+          onDraft={setPeople}
+          onBack={back}
+          onSkip={skip ?? advance}
+          onSent={(sent, next) => {
+            setResult((r) => ({ ...r, invites: r.invites + sent }))
+            if (next) advance()
+          }}
         />
       )}
-      {step.kind === `devices` && (
+      {step === `devices` && team && (
         <DevicesStep
-          teamId={step.team.id}
-          onNext={() =>
-            void navigate({
-              to: `/t/$teamSlug`,
-              params: { teamSlug: step.team.slug },
-            })
-          }
+          teamId={team.id}
+          teamName={result.team || team.name}
+          entry={entry}
+          sourceTeamId={copiedFrom}
+          onBack={back}
+          onSkip={skip ?? advance}
+          onDone={(shared) => {
+            setResult((r) => ({ ...r, devices: [...r.devices, ...shared] }))
+            advance()
+          }}
+        />
+      )}
+      {step === `done` && team && (
+        <DoneStep
+          teamId={team.id}
+          imageUrl={imageUrl}
+          entry={entry}
+          result={{ ...result, team: result.team || team.name }}
+          opening={opening}
+          onOpen={() => void openTeam(team)}
         />
       )}
     </WizardFrame>
   )
 }
 
-/** The page chrome every step sits in: centred, one column, the sign-out
- * escape underneath. Shared with the join step on the invite page. */
-export function WizardFrame({ children }: { children: React.ReactNode }) {
+/** The page chrome every step sits in: the centred column at most
+ *  `frame.maxWidth` px (no sidebar), the progress row on top, the sign-out
+ *  escape underneath. Shared with the invite page's join step. */
+export function WizardFrame({ top, children }: { top?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen items-center justify-center p-6">
-      <div className="w-full max-w-2xl">
+    <div className="flex min-h-screen justify-center p-6 max-md:p-4" data-testid={TEAM_SETUP.testIds.frame}>
+      <div className="flex w-full flex-col justify-center gap-4 max-md:justify-start" style={{ maxWidth: TEAM_SETUP.frame.maxWidth }}>
+        {top && <div className="flex min-h-9 items-center gap-2">{top}</div>}
         {children}
         <SignedInFooter />
       </div>
@@ -154,8 +237,8 @@ export function WizardFrame({ children }: { children: React.ReactNode }) {
 // sidebar (so no user menu). Without an escape, the wrong account (a second
 // login in the same browser) strands them on "Welcome to Exponential" with
 // create-or-join as the only options. Mirrors the phones' persistent
-// sign-out (`OnboardingView.swift`, MOBILE_ONBOARDING_COPY.signOut): shown
-// under every step, muted, never inside a step's error state.
+// sign-out (`OnboardingSignedInFooter`): shown under every step, muted,
+// never inside a step's error state.
 function SignedInFooter() {
   const { data: session } = useSession()
   const handleSignOut = useSignOut()
@@ -164,10 +247,10 @@ function SignedInFooter() {
   // (routes/integrations/github.tsx): nobody to sign out, so no row.
   if (!email) return null
   return (
-    <div className="mt-4 flex items-center justify-center gap-1 text-xs text-muted-foreground">
+    <div className="flex items-center justify-center gap-1 text-xs text-muted-foreground">
       {/* ×4: muted "Signed in as {email} · Sign out". */}
       <span className="min-w-0 truncate" data-testid="onboarding-signed-in-as">
-        Signed in as {email}
+        {TEAM_SETUP_COPY.signedIn.replace(`{email}`, email)}
       </span>
       <span aria-hidden>·</span>
       <Button
@@ -177,296 +260,46 @@ function SignedInFooter() {
         className="h-auto p-0 text-xs font-normal text-muted-foreground hover:text-foreground"
         onClick={() => void handleSignOut()}
       >
-        Sign out
+        {TEAM_SETUP_COPY.signOut}
       </Button>
     </div>
   )
 }
 
-function ChoiceStep({
-  onCreate,
-  onJoin,
-}: {
-  onCreate: () => void
-  onJoin: () => void
-}) {
-  // EXP-1176: the same frame as the login page. The mark over the title,
-  // two standard buttons, no card and no line explaining what a team is.
+const CHOICE_TREE: NestedNode = {
+  id: `choice`,
+  component: `Section`,
+  props: {},
+  children: [
+    {
+      id: `choice-create`,
+      component: `Row`,
+      props: { title: TEAM_SETUP_COPY.welcome.create, subtitle: TEAM_SETUP_COPY.welcome.createHint, icon: `ui-add`, chevron: `right`, pressable: true },
+      on: { press: { event: { name: `create` } } },
+    },
+    {
+      id: `choice-join`,
+      component: `Row`,
+      props: { title: TEAM_SETUP_COPY.welcome.join, subtitle: TEAM_SETUP_COPY.welcome.joinHint, icon: `ui-link`, chevron: `right`, pressable: true },
+      on: { press: { event: { name: `join` } } },
+    },
+  ],
+}
+
+function ChoiceStep({ onCreate, onJoin }: { onCreate: () => void; onJoin: () => void }) {
+  // EXP-1176: the same frame as the login page: the mark over the title; then
+  // the two catalog rows every platform draws (#EXP-2277).
+  const copy = TEAM_SETUP_COPY.welcome
   return (
-    <div className="mx-auto w-full max-w-sm space-y-6">
-      <BrandHeading title="Welcome to Exponential" />
-      <div className="space-y-2.5">
-        <Button variant="outline" className="w-full" onClick={onCreate}>
-          <Plus />
-          Create a team
-        </Button>
-        <Button variant="outline" className="w-full" onClick={onJoin}>
-          <LinkIcon />
-          Join a team
-        </Button>
+    <div className="w-full space-y-6">
+      <BrandHeading title={copy.title} />
+      <div data-testid="team-setup-choice">
+        <CiSurface
+          surfaceId="team-setup-choice"
+          tree={CHOICE_TREE}
+          onAction={(event) => (event.name === `create` ? onCreate() : onJoin())}
+        />
       </div>
     </div>
-  )
-}
-
-function CreateTeamStep({
-  onBack,
-  onCreated,
-}: {
-  onBack: () => void
-  onCreated: (team: { id: string; slug: string }) => void
-}) {
-  const [name, setName] = useState(``)
-  const [saving, setSaving] = useState(false)
-  // Plan-cap failures (free-tier owned-team cap) render as a softer nudge.
-  const [limitError, setLimitError] = useState<string | null>(null)
-
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!name.trim()) return
-    setSaving(true)
-    setLimitError(null)
-    try {
-      const { team } = await trpc.teams.create.mutate(
-        { name: name.trim() },
-        // The owned-team cap renders inline, anything else is this site's
-        // own toast: the global mutation-error toast would double it.
-        SKIP_ERROR_TOAST
-      )
-      onCreated({ id: team.id, slug: team.slug })
-    } catch (err) {
-      if (isPlanLimitError(err)) {
-        setLimitError(err instanceof Error ? err.message : `Plan limit reached`)
-      } else {
-        failedAction(`create`, `the team`, err)
-      }
-      setSaving(false)
-    }
-  }
-
-  return (
-    <StepCard
-      icon={Users}
-      title="Create a team"
-    >
-      <div className="p-6">
-        <form onSubmit={handleCreate} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="onb-team-name">Team name</Label>
-            <Input
-              id="onb-team-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Acme Inc"
-              autoFocus
-            />
-          </div>
-
-          {limitError && (
-            <div className="flex items-start gap-2 rounded-md border border-primary/40 bg-primary/5 px-3 py-2 text-sm">
-              <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-              <span className="min-w-0 flex-1">{limitError}</span>
-            </div>
-          )}
-
-          <div className="flex items-center justify-between">
-            <Button type="button" variant="ghost" onClick={onBack}>
-              <ArrowLeft className="mr-2 h-4 w-4" />
-              Back
-            </Button>
-            <Button type="submit" pending={saving} disabled={!name.trim()}>
-              Create team
-            </Button>
-          </div>
-        </form>
-      </div>
-    </StepCard>
-  )
-}
-
-function JoinStep({ onBack }: { onBack: () => void }) {
-  const navigate = useNavigate()
-  const [link, setLink] = useState(``)
-  const [error, setError] = useState<string | null>(null)
-
-  const handleContinue = (e: React.FormEvent) => {
-    e.preventDefault()
-    const token = extractInviteToken(link)
-    if (!token) {
-      setError(
-        `That doesn't look like an invite link. It should look like ` +
-          `${window.location.origin}/invite/…`
-      )
-      return
-    }
-    // The invite page handles acceptance (and the joiner's devices step);
-    // accepting marks onboarding complete server-side, so this exits the
-    // wizard for good.
-    void navigate({ to: `/invite/$token`, params: { token } })
-  }
-
-  return (
-    <StepCard
-      icon={LinkIcon}
-      title="Join a team"
-    >
-      <div className="p-6">
-        <form onSubmit={handleContinue} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="onb-invite-link">Invite link</Label>
-            <Input
-              id="onb-invite-link"
-              value={link}
-              onChange={(e) => {
-                setLink(e.target.value)
-                setError(null)
-              }}
-              placeholder="Paste an invite link"
-              autoFocus
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? `onb-invite-link-error` : undefined}
-            />
-            <FieldError id="onb-invite-link-error">{error}</FieldError>
-          </div>
-
-          <div className="flex items-center justify-between">
-            <Button type="button" variant="ghost" onClick={onBack}>
-              <ArrowLeft className="mr-2 h-4 w-4" />
-              Back
-            </Button>
-            <Button type="submit" disabled={!link.trim()}>
-              Continue
-            </Button>
-          </div>
-        </form>
-      </div>
-    </StepCard>
-  )
-}
-
-// One form — name/prefix/icon/color and an optional repository. A repository
-// is never required, which is what makes onboarding possible on instances
-// without a GitHub App. Creating the board stamps onboarding complete
-// (server-side, once); the wizard then continues to the invite step.
-function BoardStep({
-  teamId,
-  onCreated,
-}: {
-  teamId: string
-  onCreated: () => void
-}) {
-  const { createBoard } = useCreateBoard()
-  const [name, setName] = useState(``)
-  const [prefix, setPrefix] = useState(``)
-  const [color, setColor] = useState(`#6366f1`)
-  const [icon, setIcon] = useState<BoardIcon>(`code`)
-  const [showRepo, setShowRepo] = useState(false)
-  const [repo, setRepo] = useState<PickerRepo | null>(null)
-  const [saving, setSaving] = useState(false)
-  const connectShortcut = useGithubConnectShortcut(teamId)
-
-  const handleNameChange = (value: string) => {
-    setName(value)
-    setPrefix(derivePrefix(value))
-  }
-
-  const canCreate = !!name.trim() && !!prefix.trim()
-
-  const handleCreate = async () => {
-    if (!name.trim() || !prefix.trim()) return
-    setSaving(true)
-    const result = await createBoard({
-      teamId,
-      name,
-      prefix,
-      color,
-      icon,
-      repository: repo
-        ? {
-            fullName: repo.fullName,
-            defaultBranch: repo.defaultBranch,
-            private: repo.private,
-          }
-        : undefined,
-    })
-    if (result.ok) {
-      await trpc.onboarding.complete.mutate()
-      // #EXP-2050: the cached session must not keep saying "not onboarded".
-      invalidateSessionCache()
-      onCreated()
-      return
-    }
-    failedAction(`create`, `the board`, result.error.message)
-    setSaving(false)
-  }
-
-  return (
-    <StepCard
-      icon={BoardsIcon}
-      title={ONBOARDING_COPY.board.title}
-      subtitle={ONBOARDING_COPY.board.subtitle}
-    >
-      <div className="space-y-4 p-6">
-        {/* EXP-862: the board form is ONE glass group on every client —
-            identity (icon, colour, name) in one row, then the prefix. */}
-        <GlassGroup>
-          <BoardIdentityRow
-            name={name}
-            onNameChange={handleNameChange}
-            autoFocus
-            icon={icon}
-            onIconChange={setIcon}
-            color={color}
-            onColorChange={setColor}
-          />
-          <BoardPrefixField value={prefix} onChange={setPrefix} />
-        </GlassGroup>
-
-        <div className="space-y-2 border-t pt-4">
-          <Label>Repository (optional)</Label>
-          {repo ? (
-            <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
-              <Github className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate">
-                {repo.fullName}
-              </span>
-              <Pill type="button" mode="action" onClick={() => setRepo(null)}>
-                <X />
-                Change
-              </Pill>
-            </div>
-          ) : showRepo ? (
-            <GithubRepoPicker teamId={teamId} onSelect={setRepo} />
-          ) : (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="w-full justify-start text-muted-foreground"
-              onClick={() => {
-                // One-step connect (EXP-390): open the GitHub popup directly
-                // when no account is linked; the expanded picker is the
-                // return surface either way.
-                connectShortcut()
-                setShowRepo(true)
-              }}
-            >
-              <Github className="mr-2 h-4 w-4" />
-              Connect a GitHub repository
-            </Button>
-          )}
-        </div>
-
-        <div className="flex justify-end">
-          <Button
-            onClick={() => void handleCreate()}
-            pending={saving}
-            disabled={!canCreate}
-          >
-            {ONBOARDING_COPY.board.create}
-          </Button>
-        </div>
-      </div>
-    </StepCard>
   )
 }

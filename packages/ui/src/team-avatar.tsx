@@ -121,17 +121,23 @@ export function TeamImageRow({
   busy = false,
   onUpload,
   onRemove,
+  markSize = TEAM_IMAGE_ROW.markSize,
+  className,
 }: {
   iconUrl: string | undefined | null
   busy?: boolean
   onUpload: (file: File) => void
   onRemove: () => void
+  /** #EXP-2277: the setup flow's team step draws the mark at its own size
+   *  (team-setup.json `teamImage.markSize`). */
+  markSize?: number
+  className?: string
 }) {
   const input = useRef<HTMLInputElement | null>(null)
   return (
-    <div data-testid={TEAM_IMAGE_TEST_IDS.row} className="flex items-center gap-3 px-4 py-3">
+    <div data-testid={TEAM_IMAGE_TEST_IDS.row} className={cn(`flex items-center gap-3 px-4 py-3`, className)}>
       <span className="min-w-0 flex-1 text-sm">{TEAM_IMAGE_COPY.row}</span>
-      <TeamAvatar iconUrl={iconUrl} size={TEAM_IMAGE_ROW.markSize} />
+      <TeamAvatar iconUrl={iconUrl} size={markSize} />
       <input
         ref={input}
         type="file"

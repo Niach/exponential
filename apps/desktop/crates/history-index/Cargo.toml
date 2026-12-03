@@ -1,0 +1,20 @@
+[package]
+name = "history-index"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "The device history index (#EXP-2340): every agent transcript on this device projected, masked and FTS5-indexed. A pure core replaying packages/domain-contract/fixtures/history-index.json, a SQLite adapter and the tailer both hosts run."
+publish = false
+
+# Devices only: the desktop app and the headless CLI daemon link it; phones
+# and the web never do, so the core may use regex (eagent's Redactor).
+[dependencies]
+# The Redactor (wire::Redactor), the claude store layout and the atomic writer.
+eagent = { path = "../eagent" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+regex = "1"
+sha2 = { workspace = true }
+log = "0.4"
+rusqlite = { workspace = true }
+libc = { workspace = true }
