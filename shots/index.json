@@ -1571,8 +1571,8 @@
         "file": "shots/chat-screen/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 61194,
-        "sha256": "935f7b3848e6e61968e6e76560df8d354fe26f397649c0c9326c30cd3303c6d8"
+        "bytes": 70446,
+        "sha256": "ff6532ce6d7123c2d9afecdb502a6444df717c7bb97d8c6bea17a7ea9af1479c"
       },
       "ios": {
         "file": "shots/chat-screen/ios.webp",
@@ -1585,15 +1585,15 @@
         "file": "shots/chat-screen/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 89684,
-        "sha256": "3ace20b90358b42ef8831062c5e3407984a6ca096fdbe2ef1aa2b41b5d88b0ef"
+        "bytes": 77854,
+        "sha256": "94445e24c3018d842b89883e1529e6d589b731e5bff6630eb55cc22d351f7d5f"
       },
       "web-mobile": {
         "file": "shots/chat-screen/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 80222,
-        "sha256": "04140b73eaced1bf43f0db6c24d2ef8f0517384479b92d251b7c0d37402dea93"
+        "bytes": 59524,
+        "sha256": "d5066c2042d131b6908c3b54d1b8f02e5f2d93cd052d7edbf0182aaeb6553ab3"
       }
     },
     "chat-selection": {
@@ -2019,8 +2019,8 @@
         "file": "shots/design-system-editor/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 58976,
-        "sha256": "a013a80dce1307b5bda215b1220d26e44d9a21e1adc70de8f40019ab11313128"
+        "bytes": 58920,
+        "sha256": "533e4094f790437a9e06b25c2bff912edb7e8eb2115ca1a8605468343d051218"
       },
       "ios": {
         "file": "shots/design-system-editor/ios.webp",
@@ -7767,8 +7767,8 @@
         "file": "shots/settings-design-system/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 37448,
-        "sha256": "27d3235f8c74eec0a85a273c3b4c013fb55573b3ed640f08b06ffe24c5c46756"
+        "bytes": 37240,
+        "sha256": "2a15afb8f60a6ce87a1d1d18a2d38cf4eada9984199e37c40d26dd70b142765b"
       },
       "ios": {
         "file": "shots/settings-design-system/ios.webp",
@@ -7804,8 +7804,8 @@
         "file": "shots/settings-design-systems/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 21954,
-        "sha256": "d988e865cc1de56cdeb6cee2b48ba0c539af3503f4ef0bf89040f8fa7871908c"
+        "bytes": 21904,
+        "sha256": "b1cc97c5c4fee736b529a84c70124cc1f26cd6f614b55176dc348d0185119666"
       },
       "ios": {
         "file": "shots/settings-design-systems/ios.webp",
