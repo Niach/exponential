@@ -15,7 +15,7 @@
 // Pure and deterministic; the Rust twin in crate eengine-express replays the
 // same fixture for desktop, iOS and Android.
 
-import { blake3, kindName7, toHex } from "@exponential_app/eui/host/package7"
+import { blake3, kindName7, resolveCatalogUses, toHex } from "@exponential_app/eui/host/package7"
 
 export { kindName7 }
 
@@ -156,6 +156,12 @@ export function hostView(envelope: unknown): HostView {
   if (envelope.kind !== `app`) return { refused: `kind` }
   if (!isObject(envelope.body) || typeof envelope.id !== `string`) return { refused: `body` }
   const body = envelope.body
+  // #VAPP-316: the catalogs the app pins in `uses`, delivered in
+  // `body.catalogs` (catalog envelopes): checked by hash and major, then
+  // carried as the view's `catalogs` with their `extensions` pins (the
+  // renderers register them and expand their macros into core components).
+  const resolved = resolveCatalogUses(envelope, Array.isArray(body.catalogs) ? body.catalogs : [])
+  if (`refused` in resolved) return { refused: resolved.refused }
   const view: Record<string, unknown> = {
     formatVersion: 6,
     id: envelope.id,
@@ -164,6 +170,11 @@ export function hostView(envelope: unknown): HostView {
   }
   for (const key of [`description`, `icon`] as const) if (envelope[key] !== undefined) view[key] = envelope[key]
   for (const key of VIEW_KEYS) if (body[key] !== undefined) view[key] = body[key]
+  if (resolved.catalogs.length > 0) {
+    view.catalogs = resolved.catalogs
+    view.extensions = [...(Array.isArray(view.extensions) ? view.extensions : []), ...resolved.extensions]
+    if (view.theme === undefined && resolved.theme !== undefined) view.theme = resolved.theme
+  }
   if (view.templates === undefined) view.templates = {}
   if (view.sources === undefined) view.sources = []
   // A screen's own record writes (format 6 `records_upsert` / `records_delete`

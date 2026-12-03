@@ -262,6 +262,9 @@ export class ExponentialHost {
    *  (`issues`, `onIssue`). A package with issues is not installed. */
   installPackage(pkg: AppPackage): PackageIssue[] {
     const issues = this.router.installPackage(pkg)
+    // #VAPP-316: an installed package's bundled catalogs (all valid, or it
+    // would not have installed) become this host's extensions.
+    if (issues.length === 0 && Array.isArray(pkg.catalogs)) for (const catalog of pkg.catalogs) this.registerExtension(catalog)
     const packageId = typeof pkg?.id === `string` ? pkg.id : undefined
     for (const i of issues) this.report({ code: `PACKAGE_INVALID`, message: i.message, path: i.path, ...(packageId ? { packageId } : {}) })
     return issues
