@@ -3930,7 +3930,18 @@ async fn a_failed_mcp_server_is_reconnected() {
         ],
         &[],
     );
-    let run = drive_at(&scenario, &work.0, "Go.", false, reject_all(), cancel_elicitations()).await;
+    // #EXP-2355 / #VAPP-332: the reconnect is sent off the turn, so on a
+    // loaded runner the turn settled before it reached the fake's stdin log;
+    // wait for it (the 30 s budget still fails a run that never sends one).
+    let run = drive_spec_until(
+        spec_env(&scenario, &work.0, false, &[]),
+        &work.0,
+        "Go.",
+        reject_all(),
+        cancel_elicitations(),
+        |stdin| stdin.iter().any(|line| line["request"]["subtype"] == "mcp_reconnect"),
+    )
+    .await;
     let reconnects: Vec<Value> = run
         .stdin
         .iter()
