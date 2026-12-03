@@ -13,7 +13,7 @@ import {
   type PlanCardQuestion,
   sealedBodyMax,
 } from "@exp/db-schema/domain"
-import { PLAN_CARD_COPY, legacyPlan, resolveUpload, type AskCardLike, type PlanPage, type PlanPageQuestion } from "@exp/domain-contract/plan-card"
+import { PLAN_CARD_COPY, legacyPlan, resolveUpload, type AskCardLike, type PlanPageQuestion, type StoredPlanPage } from "@exp/domain-contract/plan-card"
 import { isPrPictureCard } from "@exp/domain-contract/results-tab"
 import { parseSealedValue } from "@exp/domain-contract/sealed-content"
 import { db } from "@/db/connection"
@@ -72,6 +72,8 @@ export interface PlanPageInput {
   text?: string
   /** Labels in `pictures`. */
   pictures?: string[]
+  /** #EXP-2374: the page's own genUI view. */
+  surface?: CardSurfaceInput
   question?: PlanQuestionInput
 }
 
@@ -281,7 +283,7 @@ export function buildPlanCard(input: PlanProposeInput): Extract<MessageCard, { k
     throw bad(`plan: pass text (+ questions) or pages, not both`)
   }
   const title = input.title?.trim() || null
-  let pages: PlanPage[] | null = null
+  let pages: StoredPlanPage[] | null = null
   let plan: string
   let questions: PlanCardQuestion[]
   if (paged) {
@@ -294,7 +296,9 @@ export function buildPlanCard(input: PlanProposeInput): Extract<MessageCard, { k
       const where = `plan.pages[${index}]`
       const text = page.text?.trim() || null
       const labels = page.pictures ?? []
-      if (!text && labels.length === 0 && !page.question) throw bad(`${where} is empty: give it text, pictures or a question`)
+      if (!text && labels.length === 0 && !page.surface && !page.question) {
+        throw bad(`${where} is empty: give it text, pictures, a surface or a question`)
+      }
       if (text) for (const label of uploadEmbeds(text)) assertDeclared(declared, label, `${where}.text's ![…](upload:${label})`)
       const twice = duplicate(labels)
       if (twice) throw bad(`${where}.pictures: "${twice}" is listed twice`)
@@ -303,6 +307,8 @@ export function buildPlanCard(input: PlanProposeInput): Extract<MessageCard, { k
         title: page.title?.trim() || null,
         text,
         pictures: labels,
+        // #EXP-2374: stored only when set (plan-card.json `pages`).
+        ...(page.surface ? { surface: pageSurface(page.surface, where) } : {}),
         question: page.question ? planQuestion(page.question, declared, `${where}.question`) : null,
       }
     })
@@ -332,6 +338,16 @@ export function buildPlanCard(input: PlanProposeInput): Extract<MessageCard, { k
     feedback: null,
     answers: null,
     surfaceData: null,
+  }
+}
+
+/** A page's view, its errors named by page. */
+function pageSurface(surface: CardSurfaceInput, where: string): NonNullable<ReturnType<typeof validateCardSurface>> {
+  try {
+    return validateCardSurface(surface)!
+  } catch (error) {
+    if (error instanceof TRPCError) throw bad(`${where}.${error.message}`)
+    throw error
   }
 }
 
