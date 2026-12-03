@@ -1996,9 +1996,17 @@
           "name": "durationMs",
           "type": "number",
           "required": false,
-          "bindable": false,
+          "bindable": true,
           "responsive": false,
           "description": "Known length for the scrubber."
+        },
+        {
+          "name": "startMs",
+          "type": "number",
+          "required": false,
+          "bindable": true,
+          "responsive": false,
+          "description": "Where the first play starts."
         },
         {
           "name": "peaks",
@@ -2007,6 +2015,15 @@
           "bindable": true,
           "responsive": false,
           "description": "Waveform, 0 to 1."
+        },
+        {
+          "name": "size",
+          "type": "default | compact",
+          "required": false,
+          "bindable": false,
+          "responsive": false,
+          "default": "default",
+          "description": "compact = play + clock, for a Row's trailing slot."
         }
       ],
       "accessibility": {
