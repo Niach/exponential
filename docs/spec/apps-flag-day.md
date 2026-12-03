@@ -102,6 +102,31 @@ bun scripts/express-browser-check.ts run --base-url https://next.exponential.at 
 - **Expected results:** the line of an app the flag day holds lists its `HELD` issues. A held app's failure is not served to members on format 7, so it doesn't block. Until #VAPP-331, `rechnungen` and `shopify-rechnungen` fail (erechner samples, not in the gallery).
 - **Afterwards:** delete the test user, its session and its `installs` rows (Playwright registers one per load).
 
+**Submit parity (`--submit`, #VAPP-328).** Add `--submit --member-bearer "$MEMBER_TOKEN"` to the `run` above. The member is a second test user who is not in the team: the run's owner invites them through an invite link (no mail) and they accept. `--no-walk` skips the screen walk.
+- **What it does:**
+  - Each package is imported the way the flag day leaves a migrated app: v1 is its format 6 package, which the server converts and `apps.package` keeps for old clients. If the envelope under check is a different one, it's published as v2 over it.
+    - The format 6 package comes from the export's `package`/`draft_package`, or from a format 6 app file with the same id (`samples/apps/*.app.json` pairs with `samples/apps/v7`).
+  - As the member, it presses the app's main create action and then its main edit action on the row that create made. It runs each through both runners with the same inputs and the same clock:
+    - format 6: eUI's `runAction` on `apps.package`;
+    - format 7: the web host's `runExpressAction` on `apps.express`.
+    - Each runner commits ONE `apps.records.batch`. No `call` step runs, and a format 7 port other than `ui` is `portUnavailable`, so nothing reaches mail or the network.
+  - The rows are read back (`apps.records.list`, computed fields included) and compared field by field: kind, id shape, author, and per field absent vs null vs "", JSON type and value.
+- **Inputs** (`express-parity.ts` `parityArgs`):
+  - The create leaves every optional Text or Date "" and every optional number null, as an empty form does.
+  - A choice takes its first value. That's an enum, or a Text the format 6 package lists as an `enum`.
+  - The edit fills every param with other values.
+- **Exit 1** on any difference, including one path committing while the other refuses.
+- **Command:**
+  ```bash
+  bun scripts/express-browser-check.ts run --base-url https://next.exponential.at --bearer "$TOKEN" --submit --member-bearer "$MEMBER_TOKEN" \
+    --report /tmp/browser-check.json --shots /tmp/browser-check-shots /tmp/prod-apps ../../samples/apps/v7 ../../samples/apps
+  ```
+- **Not failures, listed as notes:**
+  - an app with no format 6 package: no old client runs it;
+  - a format 6 package that doesn't import: a held app;
+  - no fillable create or edit action;
+  - both paths refusing.
+
 The gate runs the cheap version on every PR: `apps/web/src/lib/apps/express-gallery-paint.test.tsx` paints every `samples/apps/v7` screen through the web host and the React renderer, and opens each action's form.
 
 ## 4. Rollback

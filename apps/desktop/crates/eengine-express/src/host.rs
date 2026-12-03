@@ -490,6 +490,18 @@ fn id_key(r: &Json) -> String {
     }
 }
 
+/// A post-state field value as it is written: an OPTIONAL field's "" is no
+/// value (null), as format 6's records_upsert stored it (VAPP-206): an
+/// insert leaves it out, an update clears it; a required field keeps "".
+fn written<'a>(ty: &str, v: Option<&'a Json>) -> &'a Json {
+    static NULL: Json = Json::Null;
+    match v {
+        None => &NULL,
+        Some(Json::String(s)) if s.is_empty() && ty.trim_end().ends_with('?') => &NULL,
+        Some(x) => x,
+    }
+}
+
 /// A committed run's post state against the stored rows it ran on → the
 /// writes (`{app, body, rows, post}` → `{changes}`), by kind (sorted), then
 /// id (sorted): deletes, updates, inserts.
@@ -536,7 +548,8 @@ pub fn changes(request: &Json) -> Result<Json, Bad> {
                 (None, Some(b)) => {
                     let mut data = Map::new();
                     for (name, ty) in &fields {
-                        if let Some(x) = b.get(*name).filter(|x| !x.is_null()) {
+                        let x = written(ty, b.get(*name));
+                        if !x.is_null() {
                             data.insert((*name).to_owned(), to_stored(ty, Some(x)));
                         }
                     }
@@ -545,7 +558,7 @@ pub fn changes(request: &Json) -> Result<Json, Bad> {
                 (Some(a), Some(b)) => {
                     let mut data = Map::new();
                     for (name, ty) in &fields {
-                        let (x, y) = (a.get(*name).unwrap_or(&Json::Null), b.get(*name).unwrap_or(&Json::Null));
+                        let (x, y) = (a.get(*name).unwrap_or(&Json::Null), written(ty, b.get(*name)));
                         if x != y {
                             data.insert((*name).to_owned(), to_stored(ty, Some(y)));
                         }
