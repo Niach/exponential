@@ -37,7 +37,7 @@ import { expressEngine, type ExpressEngine, type ExpressWasm } from "@exp/eengin
 import { kindName7 } from "@exp/eengine/express-host"
 import { expressApp, runExpressAction, type CommitWrite } from "@/lib/apps/express-run"
 import { stubAnswer, stubPortKinds } from "@/lib/apps/express-stub-ports"
-import { PARITY_NOW, actionParams, mainActions, parityArgs, portAction, rowDiff, screenDiff, type ReadRow, type ScreenSet } from "@/lib/apps/express-parity"
+import { PARITY_NOW, actionParams, hasOptionalDate, knownDifference, mainActions, parityArgs, portAction, rowDiff, screenDiff, type ReadRow, type ScreenSet } from "@/lib/apps/express-parity"
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === `object` && !Array.isArray(v)
 
@@ -59,6 +59,8 @@ export interface SubmitPhase {
   six: { ok: boolean; error?: string; ids: string[]; rows: ReadRow[]; sets?: ScreenSet[] }
   seven: { ok: boolean; error?: string; ids: string[]; rows: ReadRow[]; sets?: ScreenSet[]; effects?: { port: string; op: string }[] }
   diff: string[]
+  /** Differences the flag day accepts (`KNOWN_DIFFERENCES`): reported, never a failure. */
+  known?: string[]
   /** Why a phase compared nothing (a port answer it needs): a note, not a finding. */
   note?: string
 }
@@ -67,7 +69,11 @@ export interface SubmitResult {
   /** Why the pass did not run (no format 6 source, no create action…): a note, not a failure. */
   skipped?: string
   create?: SubmitPhase
+  /** The create with every optional Date left "" (an empty date field). */
+  createEmpty?: SubmitPhase
   edit?: SubmitPhase
+  /** The app's id (`KNOWN_DIFFERENCES` match it). */
+  app?: string
   /** #VAPP-337: the first port action, on the created row. */
   port?: SubmitPhase
   notes: string[]
@@ -84,6 +90,10 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 const writtenRows = (writes: readonly { op: string }[], ids: readonly string[], rows: readonly ReadRow[]): ReadRow[] =>
   writes.flatMap((w, i) => (w.op === `upsert` && ids[i] ? [rows.find((r) => r.id === ids[i]) ?? { id: ids[i]!, kind: `(not readable)`, data: {}, createdBy: null, authorId: null }] : []))
 
+/** The rows format 6 wrote in this app, by app id: format 7 never reads them. */
+const sixWritten = new Map<string, Set<string>>()
+const sixRows = (appId: string) => sixWritten.get(appId) ?? sixWritten.set(appId, new Set()).get(appId)!
+
 /** Run one phase on both paths and compare what they stored. */
 async function phase(
   api: Api,
@@ -95,7 +105,8 @@ async function phase(
   action: string,
   args6: Record<string, unknown>,
   args7: Record<string, unknown>,
-  known: { six: string[]; seven: string[] } = { six: [], seven: [] }
+  known: { six: string[]; seven: string[] } = { six: [], seven: [] },
+  today: string = PARITY_NOW.slice(0, 10)
 ): Promise<SubmitPhase> {
   const out: SubmitPhase = { action, args: args7, six: { ok: false, ids: [], rows: [], sets: [] }, seven: { ok: false, ids: [], rows: [], sets: [], effects: [] }, diff: [] }
   let writes6: { op: string }[] = []
@@ -111,13 +122,17 @@ async function phase(
       writes6 = planned.plan.writes
       const r = await api<{ ids: string[] }>(page, `apps.records.batch`, { id: appId, writes: planned.plan.writes })
       out.six = { ok: true, ids: r.ids, rows: [], sets: planned.plan.sets }
+      for (const id of r.ids) if (id) sixRows(appId).add(id)
     } catch (error) {
       out.six.error = errorText(error)
     }
   }
   // Format 7: the web host's runner (rows = what the member reads).
   let writes7: CommitWrite[] = []
-  const rows = await rowsOf(api, page, appId)
+  // Format 6 runs on `data: {}` and sees no rows; format 7 sees the app's
+  // rows but never the ones format 6 wrote (both paths share one app: a
+  // one-per-day rule would see the other path's row).
+  const rows = (await rowsOf(api, page, appId)).filter((r) => !sixRows(appId).has(r.id))
   const ran = await runExpressAction(app7, appId, action, args7, {
     engine: await loadEngine(),
     rows,
@@ -139,7 +154,7 @@ async function phase(
     device: `express-check`,
     now: () => new Date(PARITY_NOW),
     // The host's action inputs, as format 6's `me` and clock: the member, the run's day.
-    inputs: () => ({ today: PARITY_NOW.slice(0, 10), me }),
+    inputs: () => ({ today, me }),
   })
   if (`error` in ran) out.seven.error = ran.error
   else out.seven.ok = true
@@ -158,8 +173,31 @@ async function phase(
   return out
 }
 
-/** The submit pass of one imported app (`appId`), as the member on `page`. */
+/** The submit pass of one imported app (`appId`), as the member on `page`:
+ *  a difference `KNOWN_DIFFERENCES` names moves to the phase's `known` and
+ *  the notes (reported, never a failure). */
 export async function submitParity(api: Api, page: Page, appId: string, me: string): Promise<SubmitResult> {
+  const result = await submitPhases(api, page, appId, me)
+  const app = result.app
+  if (!app) return result
+  const phases = [[`create`, result.create], [`create-empty`, result.createEmpty], [`edit`, result.edit], [`port`, result.port]] as const
+  for (const [name, p] of phases) {
+    if (!p) continue
+    const keep: string[] = []
+    for (const line of p.diff) {
+      const k = knownDifference(app, p.action, name, line)
+      if (!k) keep.push(line)
+      else {
+        ;(p.known ??= []).push(line)
+        result.notes.push(`known difference (${k.reason}): ${line}`)
+      }
+    }
+    p.diff = keep
+  }
+  return result
+}
+
+async function submitPhases(api: Api, page: Page, appId: string, me: string): Promise<SubmitResult> {
   const notes: string[] = []
   const { app } = await api<{ app: { package: unknown; express: unknown; expressHash?: string | null } }>(page, `apps.get`, { id: appId }, `query`)
   if (!isObject(app.package)) return { skipped: `no format 6 package (apps.package is empty): no client older than the cutover can run this app, nothing to compare`, notes }
@@ -169,7 +207,7 @@ export async function submitParity(api: Api, page: Page, appId: string, me: stri
   const main = mainActions(app7.body)
   if (!main.create) return { skipped: `no create action the check can fill (an insert whose params are scalars, enums or optional)`, notes }
   const actions6 = isObject(pkg6.actions) ? pkg6.actions : {}
-  const result: SubmitResult = { notes }
+  const result: SubmitResult = { notes, app: app7.id }
   const missing = (action: string) => (Object.hasOwn(actions6, action) ? null : `format 6 has no action "${action}" (format 7 does)`)
   const createMissing = missing(main.create.action)
   if (createMissing) {
@@ -190,6 +228,15 @@ export async function submitParity(api: Api, page: Page, appId: string, me: stri
   result.create = await phase(api, page, appId, pkg6, app7, me, main.create.action, args, args)
   const refused = (p: SubmitPhase) => (!p.six.ok && !p.seven.ok ? `${p.action}: refused on both paths (nothing stored, nothing compared): format 6 "${p.six.error}", format 7 "${p.seven.error}"` : null)
   if (refused(result.create)) notes.push(refused(result.create)!)
+  // The empty date field: every optional Date "" (the host's `today` is the
+  // next day, so an app's one-per-day rule doesn't see the create above).
+  const createParams = actionParams(app7.body, main.create.action)
+  if (hasOptionalDate(createParams)) {
+    const empty = parityArgs(createParams, `create`, {}, six(main.create.action), { emptyDates: true })
+    const next = new Date(Date.parse(PARITY_NOW) + 86_400_000).toISOString().slice(0, 10)
+    result.createEmpty = await phase(api, page, appId, pkg6, app7, me, main.create.action, empty, empty, { six: [], seven: [] }, next)
+    if (refused(result.createEmpty)) notes.push(`empty dates: ${refused(result.createEmpty)!}`)
+  }
   const created = (p: SubmitPhase[`six`]) => p.rows.find((r) => kindName7(r.kind) === kindName7(main.create!.kind))?.id
   const id6 = created(result.create.six)
   const id7 = created(result.create.seven)

@@ -6,7 +6,7 @@ import leave from "../../../../../samples/apps/v7/leave-planner/package.json"
 import standup from "../../../../../samples/apps/v7/standup/package.json"
 import tracker from "../../../../../samples/apps/v7/time-tracker/package.json"
 import shopify from "../../../../../samples/apps/v7/shopify-rechnungen/package.json"
-import { PARITY_UUID, actionParams, idShape, mainActions, parityArgs, portAction, rowDiff, screenDiff, type ReadRow } from "./express-parity"
+import { PARITY_UUID, actionParams, hasOptionalDate, idShape, knownDifference, mainActions, parityArgs, portAction, rowDiff, screenDiff, type ReadRow } from "./express-parity"
 import { placeholder, stubAnswer, stubPortKinds } from "./express-stub-ports"
 
 describe(`mainActions`, () => {
@@ -95,5 +95,23 @@ describe(`stub ports (#VAPP-337)`, () => {
     expect(placeholder(`Text?`)).toBeNull()
     expect(placeholder(`P`, { P: { fields: { n: { type: `Int` }, at: { type: `Date` } } } })).toEqual({ n: 0, at: `2026-12-01` })
     expect(`result` in stubAnswer(body, `kv`, Object.keys((portKinds.kv as { ops: object }).ops)[0]!)).toBe(true)
+  })
+})
+
+describe(`optional dates and known differences`, () => {
+  const post = actionParams(standup.body, `post`)
+  test(`(b) an optional Date is the run's day; the empty-date phase leaves it ""`, () => {
+    expect(hasOptionalDate(post)).toBe(true)
+    expect(parityArgs(post, `create`).date).toBe(`2026-12-01`)
+    expect(parityArgs(post, `create`, {}, undefined, { emptyDates: true }).date).toBe(``)
+    expect(hasOptionalDate(actionParams(tracker.body, `log`))).toBe(false)
+  })
+  test(`(c) standup post's empty date is a known difference, by app, action, phase and field only`, () => {
+    const line = `outcome: format 6 refused (step 2: records: /date a date (YYYY-MM-DD)) ≠ format 7 committed`
+    expect(knownDifference(`exponential-standup`, `post`, `create-empty`, line)?.reason).toMatch(/_today/)
+    expect(knownDifference(`exponential.standup`, `post`, `create`, line)).toBeNull()
+    expect(knownDifference(`exponential-standup`, `edit`, `create-empty`, line)).toBeNull()
+    expect(knownDifference(`exponential-crm`, `post`, `create-empty`, line)).toBeNull()
+    expect(knownDifference(`exponential-standup`, `post`, `create-empty`, `row 1 (update): data.today: format 6 "a" ≠ format 7 "b"`)).toBeNull()
   })
 })

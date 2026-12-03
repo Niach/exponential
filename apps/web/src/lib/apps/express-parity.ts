@@ -120,8 +120,10 @@ const PERSON_NAME = /^(user|member|owner|assignee|author|person|who|me)(Id|_id)?
  *  converters could slip (#VAPP-337): a decimal with cents, dates at month
  *  ends, a uuid-shaped Text (`PARITY_UUID`) for every person param and for
  *  every plain Text of an edit. `create`: every optional left empty (a Text
- *  or Date field's "", a number's null, a Switch's false), so the
- *  empty-value paths are compared; a choice (an enum, or a Text whose
+ *  field's "", a number's null, a Switch's false), so the empty-value paths
+ *  are compared, but an optional Date holds the run's day (a date field's
+ *  default; `opts.emptyDates` leaves it "", the submit pass's separate
+ *  empty-date phase); a choice (an enum, or a Text whose
  *  format 6 param lists an `enum`) takes its first value, as a Select with
  *  its default does. `edit`: every param filled, other values than the
  *  create's. `port` (an action that calls a port, `portAction`): as `edit`,
@@ -131,7 +133,7 @@ const PERSON_NAME = /^(user|member|owner|assignee|author|person|who|me)(Id|_id)?
  *  among them); `six` = the format 6 action's params schema (its `enum`s).
  *  The host's inputs (`now`, `today`, `me`, `_<input>` of their types) stay
  *  unset: the host fills them. */
-export function parityArgs(params: readonly ParamSpec[], phase: `create` | `edit` | `port`, refs: Record<string, string> = {}, six?: unknown): Record<string, unknown> {
+export function parityArgs(params: readonly ParamSpec[], phase: `create` | `edit` | `port`, refs: Record<string, string> = {}, six?: unknown, opts: { emptyDates?: boolean } = {}): Record<string, unknown> {
   const edit = phase !== `create`
   const props = isObject(six) && isObject(six.properties) ? six.properties : {}
   const out: Record<string, unknown> = {}
@@ -144,6 +146,12 @@ export function parityArgs(params: readonly ParamSpec[], phase: `create` | `edit
     const ref = refKind(p.type)
     const person = PERSON_NAME.test(p.name)
     const rowId = phase === `port` && !person && refs.row !== undefined && (ID_NAME.test(p.name) || Object.keys(refs).some((k) => k.toLowerCase() === p.name.toLowerCase())) ? refs.row : undefined
+    // (b) An optional Date is the run's day, as a date field defaults to it
+    // (`emptyDates` leaves it "", the empty-form case of a separate phase).
+    if (!edit && optional(p.type) && b === `Date` && !opts.emptyDates) {
+      out[p.name] = PARITY_NOW.slice(0, 10)
+      continue
+    }
     if (!edit && optional(p.type) && !ref && !values && !person) {
       out[p.name] = b === `Dec` || b === `Int` || b === `Money` ? null : b === `Bool` ? false : b.startsWith(`List<`) ? [] : ``
       continue
@@ -215,6 +223,38 @@ export function screenDiff(six: readonly ScreenSet[], seven: readonly ScreenSet[
     if (!sameJson(va, vb)) out.push(`screen ${a.path}: format 6 ${show(va)} ≠ format 7 ${show(vb)}`)
   }
   return out
+}
+
+/** Whether `params` have an optional Date (the submit pass's empty-date phase runs then). */
+export const hasOptionalDate = (params: readonly ParamSpec[]): boolean => params.some((p) => optional(p.type) && bare(p.type) === `Date`)
+
+/** A difference the flag day accepts: shown in the report as a named note,
+ *  never a failure. Matched by app id (any spelling: `exponential.standup`
+ *  = `exponential-standup`), action, the phase it shows in and a field the
+ *  difference line names. */
+export interface KnownDifference {
+  app: string
+  action: string
+  phase: `create` | `create-empty` | `edit` | `port`
+  field: string
+  reason: string
+}
+
+export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
+  {
+    app: `exponential.standup`,
+    action: `post`,
+    phase: `create-empty`,
+    field: `date`,
+    reason: `standup post: format 6 refuses an empty optional date; format 7 applies the app's own \`_today\` fallback`,
+  },
+]
+
+const sameAppId = (a: string, b: string) => a.toLowerCase().replace(/[^a-z0-9]+/g, `-`) === b.toLowerCase().replace(/[^a-z0-9]+/g, `-`)
+
+/** The known difference a diff line of `app`'s `action` in `phase` is, else null. */
+export function knownDifference(app: string, action: string, phase: KnownDifference[`phase`], line: string, known: readonly KnownDifference[] = KNOWN_DIFFERENCES): KnownDifference | null {
+  return known.find((k) => sameAppId(k.app, app) && k.action === action && k.phase === phase && new RegExp(`(^|[^A-Za-z0-9_])${k.field}([^A-Za-z0-9_]|$)`).test(line)) ?? null
 }
 
 /** One stored row as `apps.records.list` returns it (computed fields in `data`). */

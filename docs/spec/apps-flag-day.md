@@ -114,7 +114,7 @@ bun scripts/express-browser-check.ts run --base-url https://next.exponential.at 
   - The rows are read back (`apps.records.list`, computed fields included) and compared field by field: kind, id shape, author, and per field absent vs null vs "", JSON type and value.
   - The screen writes are compared too (`screenDiff`: format 6 `set` vs format 7 `ui.setSurface`): path, value and JSON type, so a Dec reaching the screen as text or an engine id where format 6 wrote the stored uuid fails.
 - **Inputs** (`express-parity.ts` `parityArgs`):
-  - The create leaves every optional Text or Date "" and every optional number null, as an empty form does.
+  - The create leaves every optional Text "" and every optional number null, as an empty form does. An optional Date holds the run's day, as a date field defaults to it. When the create has an optional Date, a separate phase, `create (empty dates)`, presses it again with those dates "" (the host's `today` is the next day, so a one-per-day rule doesn't see the first create).
   - A choice takes its first value. That's an enum, or a Text the format 6 package lists as an `enum`.
   - The edit fills every param with other values.
   - They are realistic where a host could slip (#VAPP-337): a person param (`userId`, `member`, `who`…) and every plain Text of the edit hold a uuid-shaped value (`PARITY_UUID`), decimals have cents (7.25, 0.1), dates sit at month ends. The host's inputs (`now`, `today`, `me`) stay unset: the host fills them.
@@ -124,6 +124,8 @@ bun scripts/express-browser-check.ts run --base-url https://next.exponential.at 
   bun scripts/express-browser-check.ts run --base-url https://next.exponential.at --bearer "$TOKEN" --submit --member-bearer "$MEMBER_TOKEN" \
     --report /tmp/browser-check.json --shots /tmp/browser-check-shots /tmp/prod-apps ../../samples/apps/v7 ../../samples/apps
   ```
+- **Known differences** (`express-parity.ts` `KNOWN_DIFFERENCES`, matched by app, action, phase and field): shown in the report as `known difference (<reason>)` notes, never a failure. Every other difference still exits 1.
+  - standup `post`, `create (empty dates)`, `date`: format 6 refuses an empty optional date; format 7 applies the app's own `_today` fallback.
 - **Not failures, listed as notes:**
   - an app with no format 6 package: no old client runs it;
   - a format 6 package that doesn't import: a held app;
