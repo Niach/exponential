@@ -1,5 +1,5 @@
 {
-  "$comment": "THE TREE (lib/sessions/send.ts startRoot/startChild/reviveRoot/continueSession, lifecycle.ts, trpc sessions.claim/report). ONE tree per root session: a root (depth 0, rootId = its id) and children (parentId, rootId inherited, depth + 1). Every new session is `queued` on a device with its first message PENDING: a caller session's message is agent-authored (`authorSessionId` = the caller), a person's is user-authored; a blank text posts nothing. A child posts a `session` card on its parent (informational). A root started from inside a session is WATCHED by it (wakeOn) and posts `thread_started` on it; its device defaults to the caller root's when that tree has an acting agent, else none = refused (`invalid`). CAPS (rules.caps): a child deeper than treeMaxDepth = `invalid`, a tree already at treeMaxSessions LIVE sessions = `limit`; an ended branch frees its slot. CLAIM: only the named device (`conflict`), never an ended row; queued → running, startedAt stamped once, an `unclaimed` flag clears; the FIRST claim delivers the first input as the brief's Request (consumed, the `brief` effect names it, sealed or not: #FEED-178) and says `session_claimed` to the listeners (non-waking, no self fallback). A message to an ENDED root session REVIVES the same row (idle, nothing flagged, message pending) and, as at its start, it is WATCHED again (#FEED-206: its report had dropped every watch): by its starter (the live session carrying its `thread_started` card, whoever revives it) and by a calling session outside its tree; to an ENDED child it CONTINUES as a new sibling (`freshId`; same parent and depth; `continuedFromId` = the ended row, the lineage a logical session walks (#EXP-1402); the caps apply; a `session` card on the parent); with no text it is refused. END: a root's End ends its whole live tree, a child's its subtree, deepest first then oldest first; each row flips ended (busy/needsInput/blocked cleared), its open ask mirrors close, it says `session_ended` on itself and REPORTS into its parent and watchers (bus.json); then each is killed. An agent's conversation never ends (its children do). A device report `status: ended` (the process is gone) ends a child and a root that never finished a turn (a refused launch); a root that finished one and an agent's conversation go idle instead. #EXP-1720 + #EXP-2027 TEAMS OF A TREE (`treeTeams`): a root's own team, then its `scopeTeamIds` (its Teams pick; emcp access.json `treeScope`). WHO PICKS: the Assistant's conversation root (an `assistant` agent's: the teams picked for the turn) and every PLAIN CHAT root (no acting agent, or one the Assistant's tree started: the composer's + menu Teams); never a team agent's tree (its conversation, or a root its tree started: its own team only) and never a child (`invalid`, copy.scopeNotPickable). A message's `scopeTeamIds` into such a root replaces its scope (deduplicated, its own team dropped); a NEW plain chat takes one at its start (`send.start` without parentId: `teamId` = its primary team, the others its scope). A calling session picks only teams its own tree works in, else `forbidden` (copy.teamOutOfScope): a session never widens a chat past its own reach; the server adds that the pick is its root's STARTER's and ∩ their teams of the moment. NULL: the server resolves the Assistant root's null as every team its member belongs to; a plain chat's null (or `[]`) = ITS OWN TEAM ONLY (a chat picking every team stores them by id), a team agent's tree = its own team whatever is stored. The hub knows no memberships: its cases name scopes explicitly and read null as none picked. A new session of a tree (a child, or a root ANY calling session starts) takes `teamId` when given: one of its tree's teams, else refused (`forbidden`, copy.teamOutOfScope); none = the parent's / the caller's team. So a team agent's tree stays in its team, the Assistant's children spawn in their target team and a chat's children start in any of its picked teams. The gate clamps every MCP request speaking for a session to its tree's teams (lib/sessions/tree-teams.ts, acting.ts).",
+  "$comment": "THE TREE (lib/sessions/send.ts startRoot/startChild/reviveRoot/continueSession, lifecycle.ts, trpc sessions.claim/report). ONE tree per root session: a root (depth 0, rootId = its id) and children (parentId, rootId inherited, depth + 1). Every new session is `queued` on a device with its first message PENDING: a caller session's message is agent-authored (`authorSessionId` = the caller), a person's is user-authored; a blank text posts nothing. A child posts a `session` card on its parent (informational). A root started from inside a session is WATCHED by it (wakeOn) and posts `thread_started` on it; its device defaults to the caller root's when that tree has an acting agent, else none = refused (`invalid`). CAPS (rules.caps): a child deeper than treeMaxDepth = `invalid`, a tree already at treeMaxSessions LIVE sessions = `limit`; an ended branch frees its slot. CLAIM: only the named device (`conflict`), never an ended row; queued → running, startedAt stamped once, an `unclaimed` flag clears; the FIRST claim delivers the first input as the brief's Request (consumed, the `brief` effect names it, sealed or not: #FEED-178) and says `session_claimed` to the listeners (non-waking, no self fallback). A message to an ENDED root session REVIVES the same row (idle, nothing flagged, message pending) and, as at its start, it is WATCHED again (#FEED-206: its report had dropped every watch): by its starter (the live session carrying its `thread_started` card, whoever revives it) and by a calling session outside its tree; to an ENDED child it CONTINUES as a new sibling (`freshId`; same parent and depth; `continuedFromId` = the ended row, the lineage a logical session walks (#EXP-1402); the caps apply; a `session` card on the parent); with no text it is refused. END: a root's End ends its whole live tree, a child's its subtree, deepest first then oldest first, EXCEPT what is working (#EXP-2335): a descendant mid-turn (`busy`), every session between it and the named one (its report needs a live parent chain) and a spared session's subagents keep running (the named session itself always ends); each spared one (not a subagent) gets a WAKING system line (copy.endSpared, or copy.endSparedParent for one kept alive only by work below it) saying who ended which session and why, and to finish its turn, commit and push, then end itself with a summary. Each row that ends flips ended (busy/needsInput/blocked cleared), its open ask mirrors close; a row without its own summary (not a subagent; a summary a keyed tree dropped counts as given) first gets its END LINE, a pre-consumed system line its report then carries instead of its last reply: the named one copy.endByPerson (a person ended it) or copy.endNamedBare, a descendant copy.endCascade (the named session, the actor, its quoted summary or copy.endWhyNone / copy.endWhySealed); a row on a branch (the server's; the hub has none) adds copy.endWhere. `endedBy` = the actor: `{kind: person, name}` or `{kind: session, id}` (the server adds its title); none = copy.endActorUnknown. Sessions are named by their title quoted plus their first 8 id characters, else those alone. Then it says `session_ended` on itself and REPORTS into its parent and watchers (bus.json); then each is killed. An agent's conversation never ends (its children do). A device report `status: ended` (the process is gone) ends a child and a root that never finished a turn (a refused launch); a root that finished one and an agent's conversation go idle instead. #EXP-1720 + #EXP-2027 TEAMS OF A TREE (`treeTeams`): a root's own team, then its `scopeTeamIds` (its Teams pick; emcp access.json `treeScope`). WHO PICKS: the Assistant's conversation root (an `assistant` agent's: the teams picked for the turn) and every PLAIN CHAT root (no acting agent, or one the Assistant's tree started: the composer's + menu Teams); never a team agent's tree (its conversation, or a root its tree started: its own team only) and never a child (`invalid`, copy.scopeNotPickable). A message's `scopeTeamIds` into such a root replaces its scope (deduplicated, its own team dropped); a NEW plain chat takes one at its start (`send.start` without parentId: `teamId` = its primary team, the others its scope). A calling session picks only teams its own tree works in, else `forbidden` (copy.teamOutOfScope): a session never widens a chat past its own reach; the server adds that the pick is its root's STARTER's and ∩ their teams of the moment. NULL: the server resolves the Assistant root's null as every team its member belongs to; a plain chat's null (or `[]`) = ITS OWN TEAM ONLY (a chat picking every team stores them by id), a team agent's tree = its own team whatever is stored. The hub knows no memberships: its cases name scopes explicitly and read null as none picked. A new session of a tree (a child, or a root ANY calling session starts) takes `teamId` when given: one of its tree's teams, else refused (`forbidden`, copy.teamOutOfScope); none = the parent's / the caller's team. So a team agent's tree stays in its team, the Assistant's children spawn in their target team and a chat's children start in any of its picked teams. The gate clamps every MCP request speaking for a session to its tree's teams (lib/sessions/tree-teams.ts, acting.ts).",
   "cases": [
     {
       "name": "a person starts a root: queued, its first message pending",
@@ -1268,7 +1268,7 @@
       ]
     },
     {
-      "name": "End of a root ends its live tree deepest first, each child reporting into its parent",
+      "name": "End of a root ends its idle tree deepest first, each row saying who ended it and why and reporting that into its parent",
       "given": {
         "sessions": [
           {
@@ -1291,9 +1291,7 @@
           {
             "id": "g1",
             "parentId": "c1",
-            "createdAt": 3000,
-            "busy": true,
-            "status": "running"
+            "createdAt": 3000
           }
         ],
         "messages": [
@@ -1312,13 +1310,28 @@
             "at": 60000,
             "data": {
               "sessionId": "r1",
-              "summary": "Shipped."
+              "summary": "Shipped.",
+              "endedBy": {
+                "kind": "session",
+                "id": "x1"
+              }
             }
           },
           "effects": [
             {
               "kind": "post",
               "messageId": "m1",
+              "to": "g1",
+              "authorKind": "system",
+              "authorSessionId": null,
+              "body": "Ended along with r1, which x1 ended: \"Shipped.\".",
+              "card": null,
+              "sealed": false,
+              "waking": false
+            },
+            {
+              "kind": "post",
+              "messageId": "m2",
               "to": "g1",
               "authorKind": "system",
               "authorSessionId": null,
@@ -1333,15 +1346,15 @@
             },
             {
               "kind": "post",
-              "messageId": "m2",
+              "messageId": "m3",
               "to": "c1",
               "authorKind": "agent",
               "authorSessionId": "g1",
-              "body": "Halfway through the iOS screens.",
+              "body": "Ended along with r1, which x1 ended: \"Shipped.\".",
               "card": {
                 "kind": "report",
                 "sessionId": "g1",
-                "summary": "Halfway through the iOS screens.",
+                "summary": "Ended along with r1, which x1 ended: \"Shipped.\".",
                 "final": true
               },
               "sealed": false,
@@ -1349,7 +1362,18 @@
             },
             {
               "kind": "post",
-              "messageId": "m3",
+              "messageId": "m4",
+              "to": "c1",
+              "authorKind": "system",
+              "authorSessionId": null,
+              "body": "Ended along with r1, which x1 ended: \"Shipped.\".",
+              "card": null,
+              "sealed": false,
+              "waking": false
+            },
+            {
+              "kind": "post",
+              "messageId": "m5",
               "to": "c1",
               "authorKind": "system",
               "authorSessionId": null,
@@ -1364,15 +1388,15 @@
             },
             {
               "kind": "post",
-              "messageId": "m4",
+              "messageId": "m6",
               "to": "r1",
               "authorKind": "agent",
               "authorSessionId": "c1",
-              "body": "Ended without a summary.",
+              "body": "Ended along with r1, which x1 ended: \"Shipped.\".",
               "card": {
                 "kind": "report",
                 "sessionId": "c1",
-                "summary": "Ended without a summary.",
+                "summary": "Ended along with r1, which x1 ended: \"Shipped.\".",
                 "final": true
               },
               "sealed": false,
@@ -1380,7 +1404,7 @@
             },
             {
               "kind": "post",
-              "messageId": "m5",
+              "messageId": "m7",
               "to": "r1",
               "authorKind": "system",
               "authorSessionId": null,
@@ -1433,6 +1457,194 @@
       }
     },
     {
+      "name": "#EXP-2335: an End spares every working descendant and the chain above it; each spared one is told to finish its turn, push and end itself",
+      "given": {
+        "sessions": [
+          {
+            "id": "r1"
+          },
+          {
+            "id": "c1",
+            "parentId": "r1",
+            "createdAt": 1000,
+            "status": "running",
+            "busy": true
+          },
+          {
+            "id": "c2",
+            "parentId": "r1",
+            "createdAt": 2000
+          },
+          {
+            "id": "c3",
+            "parentId": "r1",
+            "createdAt": 3000
+          },
+          {
+            "id": "g3",
+            "parentId": "c3",
+            "createdAt": 4000,
+            "status": "running",
+            "busy": true
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": {
+            "kind": "session.end",
+            "at": 60000,
+            "data": {
+              "sessionId": "r1",
+              "endedBy": {
+                "kind": "session",
+                "id": "x1"
+              }
+            }
+          },
+          "effects": [
+            {
+              "kind": "post",
+              "messageId": "m1",
+              "to": "c2",
+              "authorKind": "system",
+              "authorSessionId": null,
+              "body": "Ended along with r1, which x1 ended: no summary given.",
+              "card": null,
+              "sealed": false,
+              "waking": false
+            },
+            {
+              "kind": "post",
+              "messageId": "m2",
+              "to": "c2",
+              "authorKind": "system",
+              "authorSessionId": null,
+              "body": "",
+              "card": {
+                "kind": "event",
+                "event": "session_ended",
+                "sessionId": "c2"
+              },
+              "sealed": false,
+              "waking": false
+            },
+            {
+              "kind": "post",
+              "messageId": "m3",
+              "to": "r1",
+              "authorKind": "agent",
+              "authorSessionId": "c2",
+              "body": "Ended along with r1, which x1 ended: no summary given.",
+              "card": {
+                "kind": "report",
+                "sessionId": "c2",
+                "summary": "Ended along with r1, which x1 ended: no summary given.",
+                "final": true
+              },
+              "sealed": false,
+              "waking": true
+            },
+            {
+              "kind": "post",
+              "messageId": "m4",
+              "to": "r1",
+              "authorKind": "system",
+              "authorSessionId": null,
+              "body": "Ended by x1 without a summary.",
+              "card": null,
+              "sealed": false,
+              "waking": false
+            },
+            {
+              "kind": "post",
+              "messageId": "m5",
+              "to": "r1",
+              "authorKind": "system",
+              "authorSessionId": null,
+              "body": "",
+              "card": {
+                "kind": "event",
+                "event": "session_ended",
+                "sessionId": "r1"
+              },
+              "sealed": false,
+              "waking": false
+            },
+            {
+              "kind": "kill",
+              "sessionId": "c2"
+            },
+            {
+              "kind": "kill",
+              "sessionId": "r1"
+            },
+            {
+              "kind": "post",
+              "messageId": "m6",
+              "to": "g3",
+              "authorKind": "system",
+              "authorSessionId": null,
+              "body": "r1 was ended by x1: no summary given. You were working, so you keep running: finish this turn, commit and push your work, then end yourself with exponential_sessions_write {op: \"end\", summary} naming what you did.",
+              "card": null,
+              "sealed": false,
+              "waking": true
+            },
+            {
+              "kind": "post",
+              "messageId": "m7",
+              "to": "c1",
+              "authorKind": "system",
+              "authorSessionId": null,
+              "body": "r1 was ended by x1: no summary given. You were working, so you keep running: finish this turn, commit and push your work, then end yourself with exponential_sessions_write {op: \"end\", summary} naming what you did.",
+              "card": null,
+              "sealed": false,
+              "waking": true
+            },
+            {
+              "kind": "post",
+              "messageId": "m8",
+              "to": "c3",
+              "authorKind": "system",
+              "authorSessionId": null,
+              "body": "r1 was ended by x1: no summary given. Sessions below you are still working, so you keep running and they report to you: once they have, commit and push your work, then end yourself with exponential_sessions_write {op: \"end\", summary} naming what you did.",
+              "card": null,
+              "sealed": false,
+              "waking": true
+            }
+          ],
+          "result": {
+            "sessionId": "r1",
+            "endedIds": [
+              "c2",
+              "r1"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "sessions": {
+          "r1": {
+            "status": "ended"
+          },
+          "c1": {
+            "status": "running",
+            "busy": true
+          },
+          "c2": {
+            "status": "ended"
+          },
+          "c3": {
+            "status": "idle"
+          },
+          "g3": {
+            "status": "running",
+            "busy": true
+          }
+        }
+      }
+    },
+    {
       "name": "End of a child ends only its subtree",
       "given": {
         "sessions": [
@@ -1459,13 +1671,28 @@
             "kind": "session.end",
             "at": 60000,
             "data": {
-              "sessionId": "c1"
+              "sessionId": "c1",
+              "endedBy": {
+                "kind": "person",
+                "name": "Dana"
+              }
             }
           },
           "effects": [
             {
               "kind": "post",
               "messageId": "m1",
+              "to": "g1",
+              "authorKind": "system",
+              "authorSessionId": null,
+              "body": "Ended along with c1, which Dana ended: no summary given.",
+              "card": null,
+              "sealed": false,
+              "waking": false
+            },
+            {
+              "kind": "post",
+              "messageId": "m2",
               "to": "g1",
               "authorKind": "system",
               "authorSessionId": null,
@@ -1480,15 +1707,15 @@
             },
             {
               "kind": "post",
-              "messageId": "m2",
+              "messageId": "m3",
               "to": "c1",
               "authorKind": "agent",
               "authorSessionId": "g1",
-              "body": "Ended without a summary.",
+              "body": "Ended along with c1, which Dana ended: no summary given.",
               "card": {
                 "kind": "report",
                 "sessionId": "g1",
-                "summary": "Ended without a summary.",
+                "summary": "Ended along with c1, which Dana ended: no summary given.",
                 "final": true
               },
               "sealed": false,
@@ -1496,7 +1723,18 @@
             },
             {
               "kind": "post",
-              "messageId": "m3",
+              "messageId": "m4",
+              "to": "c1",
+              "authorKind": "system",
+              "authorSessionId": null,
+              "body": "Ended by Dana.",
+              "card": null,
+              "sealed": false,
+              "waking": false
+            },
+            {
+              "kind": "post",
+              "messageId": "m5",
               "to": "c1",
               "authorKind": "system",
               "authorSessionId": null,
@@ -1511,15 +1749,15 @@
             },
             {
               "kind": "post",
-              "messageId": "m4",
+              "messageId": "m6",
               "to": "r1",
               "authorKind": "agent",
               "authorSessionId": "c1",
-              "body": "Ended without a summary.",
+              "body": "Ended by Dana.",
               "card": {
                 "kind": "report",
                 "sessionId": "c1",
-                "summary": "Ended without a summary.",
+                "summary": "Ended by Dana.",
                 "final": true
               },
               "sealed": false,
@@ -1590,6 +1828,17 @@
               "to": "c1",
               "authorKind": "system",
               "authorSessionId": null,
+              "body": "Ended along with a1, which someone ended: no summary given.",
+              "card": null,
+              "sealed": false,
+              "waking": false
+            },
+            {
+              "kind": "post",
+              "messageId": "m2",
+              "to": "c1",
+              "authorKind": "system",
+              "authorSessionId": null,
               "body": "",
               "card": {
                 "kind": "event",
@@ -1601,15 +1850,15 @@
             },
             {
               "kind": "post",
-              "messageId": "m2",
+              "messageId": "m3",
               "to": "a1",
               "authorKind": "agent",
               "authorSessionId": "c1",
-              "body": "Ended without a summary.",
+              "body": "Ended along with a1, which someone ended: no summary given.",
               "card": {
                 "kind": "report",
                 "sessionId": "c1",
-                "summary": "Ended without a summary.",
+                "summary": "Ended along with a1, which someone ended: no summary given.",
                 "final": true
               },
               "sealed": false,

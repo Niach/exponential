@@ -135,7 +135,8 @@ describe.skipIf(!ready.ok)(`what the server says is gone (#EXP-2138)`, () => {
     const box = await device(me)
     const root = await chat({ teamId, userId: me, deviceId: box, status: `running` })
     await as(me).end({ sessionId: root })
-    expect(relay.kills).toEqual([{ sessionId: root, userId: me, deviceId: box, reason: undefined }])
+    // #EXP-2335: an End's kill says `ended`, never `deleted`.
+    expect(relay.kills).toEqual([{ sessionId: root, userId: me, deviceId: box, reason: `ended` }])
     expect(await gone(me, root)).toEqual([])
   }, 60_000)
 
