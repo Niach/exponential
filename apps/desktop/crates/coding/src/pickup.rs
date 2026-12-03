@@ -859,12 +859,20 @@ pub fn plan(input: PickupInput<'_>) -> Vec<PickupAction> {
         let carries_turn = rows.get(session_id).map_or(!fresh.is_empty(), |row| {
             fresh.first().is_some_and(|m| !(row.is_persistent() && is_new_conversation(m)))
         });
-        let switch =
-            rows.get(session_id).and_then(|row| switch_target(row, view, carries_turn).map(|account| (*row, account)));
+        // #FEED-336: a re-delivery is never carried by a switch: the switch
+        // runs on its own thread and skips what the engine holds handed, so
+        // ahead of the revoke it handed nothing and the revoke then took the
+        // message back (the logs: every FEED-229 re-delivery became a
+        // `reconfigure … AlreadyOn`, none a delivery). It goes as a
+        // delivery, after its revoke; the switch waits for the next pass.
+        let switch = rows
+            .get(session_id)
+            .filter(|_| redeliver.is_empty())
+            .and_then(|row| switch_target(row, view, carries_turn).map(|account| (*row, account)));
         // EXP-1334: else the row's options moved past the engine's.
         let switch = switch.or_else(|| {
             rows.get(session_id)
-                .filter(|row| reconfigure_due(row, view, carries_turn, plan_card))
+                .filter(|row| redeliver.is_empty() && reconfigure_due(row, view, carries_turn, plan_card))
                 .map(|row| (*row, String::new()))
         });
         if let Some((row, account)) = switch {
@@ -2078,6 +2086,12 @@ impl LiveRegistry {
         self.lock().get(session_id).is_some_and(|entry| !entry.engine.is_done())
     }
 
+    /// #FEED-336: the session's engine was asked to stop (a Kill, a Release,
+    /// an idle release) and is not done yet: it takes nothing more.
+    pub fn is_ending(&self, session_id: &str) -> bool {
+        self.lock().get(session_id).is_some_and(|entry| entry.ending && !entry.engine.is_done())
+    }
+
     /// Drop the entry (releasing its claim) and hand back its engine.
     pub fn remove(&self, session_id: &str) -> Option<std::sync::Arc<dyn LiveEngine>> {
         self.lock().remove(session_id).map(|entry| entry.engine)
@@ -2109,13 +2123,21 @@ impl LiveRegistry {
     /// process goes, the row idles, nothing ends and the workspace stays;
     /// the next message resumes the SAME row ([`PickupAction::Resume`]).
     /// Each host calls it on its own clock; returns the released ids.
+    ///
+    /// #FEED-336: a released entry is ENDING from the suspend on, like
+    /// [`Self::end`]'s: until its engine is done, [`plan`] hands it nothing
+    /// and starts nothing beside it, and [`deliver_messages`] refuses it
+    /// ([`WakeError::Stopping`]); once done, the row's next pass resumes a
+    /// NEW run with every pending message. Before, the suspending engine
+    /// still read as live: a message arriving in that window was handed to
+    /// a process on its way out and acked delivered, never read.
     pub fn release_idle(&self, now: std::time::Instant, after: std::time::Duration) -> Vec<String> {
         let restarting = locked(&self.restarting).clone();
-        let entries = self.lock();
+        let mut entries = self.lock();
         let mut quiet_since = locked(&self.quiet_since);
         quiet_since.retain(|id, _| entries.contains_key(id));
         let mut released = Vec::new();
-        for (id, entry) in entries.iter() {
+        for (id, entry) in entries.iter_mut() {
             let quiet = !entry.engine.is_done()
                 && !entry.ending
                 && entry.handed.is_empty()
@@ -2132,6 +2154,7 @@ impl LiveRegistry {
             let since = *since;
             if now.saturating_duration_since(since) >= after {
                 quiet_since.remove(id);
+                entry.ending = true;
                 entry.engine.suspend();
                 released.push(id.clone());
             }
@@ -2957,6 +2980,10 @@ pub enum WakeError {
     /// #EXP-2081: the same messages were refused (or failed) before and
     /// wait out their backoff; the host keeps its retry timer running.
     Backoff,
+    /// #FEED-336: the session's engine here was asked to stop and is not
+    /// done yet: nothing is handed to it; the host retries, and the retry
+    /// (or the pass its exit brings) resumes a new run.
+    Stopping,
 }
 
 impl std::fmt::Display for WakeError {
@@ -2965,6 +2992,7 @@ impl std::fmt::Display for WakeError {
             Self::Contended => write!(f, "the session is held by another process on this machine"),
             Self::Other(message) => f.write_str(message),
             Self::Backoff => write!(f, "a refused wake waits to be tried again"),
+            Self::Stopping => write!(f, "the session's previous run is still stopping; it resumes once done"),
         }
     }
 }
@@ -3067,6 +3095,12 @@ fn deliver(
     pending.sort_by(|a, b| message_order(a, b));
     deps.live.settle_handed(rows);
 
+    // #FEED-336: an engine on its way out (an idle release, a kill the plan
+    // raced) never takes a message: the host retries, and once it is done
+    // the wake below resumes a NEW run with everything still pending.
+    if deps.live.is_ending(session_id) && !pending.is_empty() {
+        return Err(WakeError::Stopping);
+    }
     if let Some(engine) = deps.live.get(session_id) {
         if !engine.is_done() {
             let handed = deps.live.handed(session_id);
@@ -6596,6 +6630,81 @@ mod tests {
         );
     }
 
+    /// #FEED-336: an idle-released engine is ENDING until it is done: a
+    /// message arriving while it stops is planned to nobody (never handed to
+    /// the process on its way out), and once it is done the row resumes a
+    /// NEW run carrying it.
+    #[test]
+    fn a_message_during_an_idle_release_waits_for_the_stop_then_resumes() {
+        let registry = LiveRegistry::default();
+        let chat = Arc::new(FakeEngine::default());
+        chat.lingers.store(true, Ordering::SeqCst);
+        registry.insert("chat", chat.clone(), None);
+        let t0 = std::time::Instant::now();
+        let after = std::time::Duration::from_secs(60);
+        assert!(registry.release_idle(t0, after).is_empty());
+        assert_eq!(registry.release_idle(t0 + after, after), vec!["chat".to_string()]);
+        assert_eq!(*chat.killed.lock().unwrap(), Some("suspended"));
+        assert!(!chat.is_done(), "still stopping");
+        assert!(registry.is_ending("chat"));
+        let row = session("chat", "idle", DEV, "2026-10-01T00:00:00Z");
+        let pending = [message("m1", "chat", "2026-10-02T00:00:00Z")];
+        let pass = |registry: &LiveRegistry| {
+            plan(PickupInput {
+                device_id: DEV,
+                sessions: std::slice::from_ref(&row),
+                messages: &pending,
+                live: &registry.live_views(),
+                in_flight: &HashSet::new(),
+                revive_held: &registry.revive_held(),
+                wall_due: &HashSet::new(),
+                moves: &[],
+                member_inputs: &MemberInputs::default(),
+            })
+        };
+        let stopping = pass(&registry);
+        assert!(stopping.is_empty(), "nothing handed to, nothing started beside, a stopping engine: {stopping:?}");
+        // A second beat never suspends it again.
+        assert!(registry.release_idle(t0 + after * 3, after).is_empty());
+        assert_eq!(chat.kills.load(Ordering::SeqCst), 1);
+        // Done: the next pass resumes the row with the message.
+        chat.done.store(true, Ordering::SeqCst);
+        assert!(!registry.is_ending("chat"));
+        let resumed = pass(&registry);
+        assert!(
+            matches!(resumed.as_slice(), [PickupAction::Resume { messages, .. }] if messages[0].id == "m1"),
+            "{resumed:?}"
+        );
+        assert!(chat.delivered_ids().is_empty(), "the old process never saw it");
+    }
+
+    /// #FEED-336: a stranded handed message is re-delivered as a delivery
+    /// (after its revoke), never folded into a reconfigure the same pass
+    /// planned: the switch skips what the engine holds handed and lost it.
+    #[test]
+    fn a_stranded_message_is_redelivered_not_carried_by_a_reconfigure() {
+        let launched = session("s1", "idle", DEV, "t");
+        let row = SessionRow { effort: Some("high".to_string()), ..launched.clone() };
+        let options = Some(LaunchedOptions::of(&launched, Some(Vec::new())));
+        let m1 = message("m1", "s1", "t1");
+        let stranded = LiveView {
+            options: options.clone(),
+            stranded: HashSet::from(["m1".to_string()]),
+            ..handed(&["m1"])
+        };
+        let actions = Pass::new(vec![row.clone()], vec![m1.clone()]).live("s1", stranded).run();
+        assert_eq!(
+            actions,
+            vec![
+                PickupAction::Revoke { session_id: "s1".to_string(), message_id: "m1".to_string() },
+                PickupAction::Deliver { session_id: "s1".to_string(), messages: vec![m1.clone()] },
+            ]
+        );
+        // A fresh message still carries the reconfigure.
+        let fresh = Pass::new(vec![row], vec![m1]).live("s1", LiveView { options, ..LiveView::default() }).run();
+        assert!(matches!(fresh.as_slice(), [PickupAction::Switch { account, .. }] if account.is_empty()), "{fresh:?}");
+    }
+
     // ---- launch_queued / deliver_messages over the wire ----
 
     const CLAIM_OK: &str = r#"{"result":{"data":{"txid":"1"}}}"#;
@@ -6841,6 +6950,50 @@ mod tests {
         // Nothing pending is still an EMPTY delivery, not contention.
         drop(held);
         assert_eq!(deliver_messages("sess-1", &[], &host.deps), Ok(Vec::new()));
+    }
+
+    /// #FEED-336 (the 23cf0f7e / ab3ea1a8 logs): a delivery planned before
+    /// the idle release suspended the engine reaches it while it stops: it
+    /// is refused (`Stopping`, the host retries), nothing is handed to the
+    /// old process nor acked; once that is done the same message wakes a
+    /// NEW run as its seed, and nothing is lost.
+    #[test]
+    fn a_delivery_racing_an_idle_release_resumes_a_new_run() {
+        let dir = temp_dir("pickup-release-race");
+        let (base, requests) = canned_server_recording(vec![
+            (200, BRIEF_OK.to_string()),
+            (200, RESOLVE_NONE.to_string()),
+            (200, SKILLS_NONE.to_string()),
+            (200, r#"{"result":{"data":{"txid":"1"}}}"#.to_string()),
+        ]);
+        let host = host(&base, &dir.0, |_| {});
+        crate::run_registry::record(&dir.0, record(&dir.0, "sess-1"));
+        let old = Arc::new(FakeEngine::default());
+        old.lingers.store(true, Ordering::SeqCst);
+        host.deps.live.insert("sess-1", old.clone(), None);
+        let now = std::time::Instant::now();
+        assert_eq!(host.deps.live.release_idle(now, std::time::Duration::ZERO), vec!["sess-1".to_string()]);
+        let row = session("sess-1", "idle", DEV, "t");
+        let rows = vec![message("m1", "sess-1", "t1")];
+        // Still stopping: a Deliver and a Resume alike are refused.
+        assert_eq!(deliver_messages("sess-1", &rows, &host.deps), Err(WakeError::Stopping));
+        assert_eq!(resume_session(&row, &rows, &host.deps), Err(WakeError::Stopping));
+        assert!(old.delivered_ids().is_empty(), "never handed to the stopping process");
+        assert!(host.acks.lock().unwrap().is_empty(), "nor acked received");
+        assert!(host.spawned.lock().unwrap().is_empty());
+        assert!(requests.lock().unwrap().is_empty());
+        assert!(!host.deps.live.refused_before("sess-1", &rows.iter().collect::<Vec<_>>()), "no refusal backoff");
+        // Done: the message seeds a new run.
+        old.done.store(true, Ordering::SeqCst);
+        assert_eq!(resume_session(&row, &rows, &host.deps), Ok(vec!["m1".to_string()]));
+        let spawned = host.spawned.lock().unwrap().clone();
+        assert_eq!(spawned.len(), 1);
+        assert_eq!(spawned[0].seed_message_id.as_deref(), Some("m1"));
+        assert!(old.delivered_ids().is_empty());
+        let live = host.deps.live.get("sess-1").expect("the new run is registered");
+        assert_eq!(Arc::as_ptr(&live) as *const (), Arc::as_ptr(&host.engine) as *const ());
+        assert!(!host.deps.live.is_ending("sess-1"));
+        assert_eq!(host.deps.live.handed("sess-1"), HashSet::from(["m1".to_string()]));
     }
 
     /// #EXP-1492: after a self-update the app being replaced still held the
