@@ -6,7 +6,10 @@ import {
   useRouter,
 } from "@tanstack/react-router"
 import { TanStackRouterDevtools } from "@tanstack/react-router-devtools"
-import { DecisionAttachProvider, ImageMenuHost, Toaster, TooltipProvider } from "@exp/ui"
+import { DecisionAttachProvider, DesignSystemDocumentProvider, ImageMenuHost, Toaster, TooltipProvider } from "@exp/ui"
+import type { DesignSystemDocument } from "@exp/domain-contract/design-systems"
+import { trpc } from "@/lib/trpc-client"
+import { SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { classifyPendingFile } from "@/lib/pending-images"
 import { LinkToast } from "@/lib/link-toast"
 import { SessionProvider, useSession } from "@/hooks/use-session"
@@ -23,6 +26,12 @@ import "../styles.css?url"
 
 /** #EXP-2324: the composer's classification (its upload caps). */
 const DECISION_ATTACH = { classify: classifyPendingFile }
+
+/** #EXP-2331: a genui plan page's pinned design system version. */
+const DESIGN_SYSTEM_DOCUMENTS = {
+  load: (id: string, version: number) =>
+    trpc.designSystems.get.query({ id, version }, SKIP_ERROR_TOAST).then((result) => result.document as DesignSystemDocument),
+}
 
 export const Route = createRootRoute({
   head: () => ({
@@ -162,7 +171,9 @@ function RootComponent() {
         {/* #PERF-26: the app chrome stays mounted across its pages.
             #EXP-2324: answers take the composer's attachments. */}
         <DecisionAttachProvider value={DECISION_ATTACH}>
-          <AppShellOutlet />
+          <DesignSystemDocumentProvider value={DESIGN_SYSTEM_DOCUMENTS}>
+            <AppShellOutlet />
+          </DesignSystemDocumentProvider>
         </DecisionAttachProvider>
         {showRouterDevtools && <TanStackRouterDevtools />}
       </TooltipProvider>

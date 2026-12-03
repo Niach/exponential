@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-03-plan-genui-drafts`,
+    date: `2026-12-03`,
+    title: `Live UI drafts in plans`,
+    summary: `A plan can now show a screen draft right in the card, drawn with your team's design system instead of a screenshot.`,
+    body: `- **Drafts in the card**: a plan page can carry a live genUI draft, painted in the card with the design system version the agent worked with.
+- **Pinned look**: the draft keeps that version, so it looks the same tomorrow and after your answer.
+- **Older apps**: an app without the update shows the page text and asks you to update to see the draft; you can still decide.`,
+  },
+  {
     id: `2026-12-03-leave-team-lands`,
     date: `2026-12-03`,
     title: `Leaving a team takes you out of it`,
