@@ -53,8 +53,10 @@ class LeafContext(
     /** The node's props. */
     val props: Props get() = node.props
 
-    /** The owner's props (a synthetic part's component). */
-    val ownerProps: Props get() = model.ownerProps(node.index)
+    /** The owner's props (a synthetic part's component). FEED-316: a control
+     *  drawn inside another owner (a Menu `switch` entry's compact track)
+     *  resolves its parts under its OWN props. */
+    val ownerProps: Props get() = if (node.component == "Switch" && node.ownerComponent != "Switch") node.props else model.ownerProps(node.index)
 
     /** The reported interaction states (`hover`, `pressed`, `focus`) plus the host's forced ones (#EXP-1781). */
     val states: List<String> get() = model.paintStatesOf(node.id)

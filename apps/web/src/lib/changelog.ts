@@ -34,6 +34,31 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Own theme**: an app's or catalog's theme builds on a built-in one and changes its colours, corners and spacing everywhere the app runs.`,
   },
   {
+    id: `2026-12-03-android-chats-faster`,
+    date: `2026-12-03`,
+    title: `The Android Chats list builds faster`,
+    summary: `On accounts with many chats, the Android app builds the Chats list in milliseconds while it syncs, instead of re-reading every message for every row.`,
+    body: `- **Chats list**: each row reads only its own chat's messages and read mark, so a sync on a busy account no longer redoes the whole list's work for every chat.`,
+  },
+  {
+    id: `2026-12-03-end-spares-working-sessions`,
+    date: `2026-12-03`,
+    title: `Ending a session no longer stops its working children`,
+    summary: `A session below the one you end that is still working keeps running, finishes its turn, pushes and ends itself; every end now says who ended it and why.`,
+    body: `- **Working children keep going**: ending a session stops only what is idle below it; a child mid-turn (and the sessions above it) keeps running and is told to finish, commit, push and end itself.
+- **Every end says why**: a session that ends shows who ended it (a person, or the session that called End), why, and where its work is (its branch, and the leftover branch its device saves uncommitted work to).
+- **Its parent hears the same**: the report a parent gets names who ended its child instead of a bare "Ended without a summary."`,
+  },
+  {
+    id: `2026-12-03-computer-use-to-agents`,
+    date: `2026-12-03`,
+    title: `Computer use when you message an agent`,
+    summary: `The composer's Computer use switch now also works when you message an agent, and the sessions it starts for you get it too.`,
+    body: `- **Message an agent with Computer use**: the + menu shows the Computer use switch when you message an agent whose device offers computer use, on the home composer and in the agent's chat.
+- **Kept for the conversation**: the switch starts from your conversation with that agent, and a change applies to it from that message on.
+- **Sessions it starts**: sessions the agent starts for you follow the same setting.`,
+  },
+  {
     id: `2026-12-03-leave-team-lands`,
     date: `2026-12-03`,
     title: `Leaving a team takes you out of it`,

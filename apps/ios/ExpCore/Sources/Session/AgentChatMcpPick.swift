@@ -36,3 +36,42 @@ public struct AgentChatMcpPick: Equatable, Sendable {
         seed = picked
     }
 }
+
+/// #FEED-316 (composer-menu.json `computerUse`, `conditions.computerUsePick`):
+/// a message to an agent's "+" Computer use toggle = that turn's pick,
+/// SEEDED from the viewer's conversation with the agent (its synced
+/// `sessions.computer_use`; no conversation yet = off). A send carries the
+/// key only while the row shows and the pick differs from the seed
+/// (`ComposerMenu.computerUseSendKey`); after the send the pick IS the seed.
+public struct AgentChatComputerUsePick: Equatable, Sendable {
+    /// The agent whose conversation the pick rides into.
+    public let agentId: String
+    public private(set) var seed: Bool
+    /// nil = untouched (the toggle shows the seed).
+    public var picked: Bool?
+
+    public init(agentId: String, seed: Bool) {
+        self.agentId = agentId
+        self.seed = seed
+    }
+
+    /// The toggle's state.
+    public var on: Bool { picked ?? seed }
+
+    /// What the next send carries (`offered` = the row shows): nil = no key.
+    public func outgoing(offered: Bool) -> Bool? {
+        ComposerMenu.computerUseSendKey(.agent, offered: offered, on: on, seed: seed)
+    }
+
+    /// The conversation's synced value: a pick it now holds is the seed again.
+    public mutating func reseed(_ next: Bool) {
+        seed = next
+        if picked == next { picked = nil }
+    }
+
+    /// The send went out: its pick is the seed now.
+    public mutating func sent() {
+        seed = on
+        picked = nil
+    }
+}

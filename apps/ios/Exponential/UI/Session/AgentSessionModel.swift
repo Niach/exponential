@@ -1720,6 +1720,14 @@ final class AgentSessionModel {
     /// pick (set by the host view; nil = none): a changed pick rides the
     /// next send as `sessions.send({agentId, mcpServerIds})`.
     var mcpPick: AgentChatMcpPick?
+    /// #FEED-316: the same root's "+" Computer use pick (set by the host
+    /// view): a changed pick rides the next send as
+    /// `sessions.send({agentId, computerUse})`.
+    var computerUsePick: AgentChatComputerUsePick?
+
+    /// #FEED-316 (`conditions.computerUse`): the device the conversation
+    /// runs on offers computer use.
+    var computerUseOffered: Bool { hostSteerDevice?.canToggleComputerUse == true }
 
     @discardableResult
     func sendMessage(_ text: String, attachmentIds: [String]? = nil) async -> Bool {
@@ -1740,16 +1748,20 @@ final class AgentSessionModel {
                         cli: move.cli, account: move.account, model: move.model
                     )
                 )
-            } else if let mcpPick, let mcpServerIds = mcpPick.outgoing {
-                // #EXP-1793: into the SAME conversation, with its new pick.
+            } else if let agentId = mcpPick?.agentId ?? computerUsePick?.agentId,
+                      case let mcpServerIds = mcpPick?.outgoing,
+                      case let computerUse = computerUsePick?.outgoing(offered: computerUseOffered),
+                      mcpServerIds != nil || computerUse != nil {
+                // #EXP-1793 / #FEED-316: into the SAME conversation, with its new picks.
                 _ = try await sessionsApi.send(
                     accountId: accountId,
                     .agent(
-                        agentId: mcpPick.agentId, text: text, attachmentIds: attachmentIds,
-                        scope: sendScope, mcpServerIds: mcpServerIds
+                        agentId: agentId, text: text, attachmentIds: attachmentIds,
+                        scope: sendScope, mcpServerIds: mcpServerIds, computerUse: computerUse
                     )
                 )
-                self.mcpPick?.sent()
+                if mcpServerIds != nil { self.mcpPick?.sent() }
+                if computerUse != nil { self.computerUsePick?.sent() }
             } else {
                 try await sessionsApi.send(
                     accountId: accountId,
