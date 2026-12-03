@@ -137,6 +137,8 @@ struct DecisionStepBody: View {
     let onJump: (Int) -> Void
 
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// The plan page's lightbox (a picture group's tap).
+    @Environment(\.markdownImageTapHandler) private var onImageTap
 
     var body: some View {
         VStack(alignment: .leading, spacing: CGFloat(DecisionCard.Layout.gap)) {
@@ -161,14 +163,59 @@ struct DecisionStepBody: View {
                 .accessibilityAddTraits(.isHeader)
         }
         if let text = page.text, !text.isEmpty {
-            AgentMarkdownText(text: text, context: markdownContext, style: .document.autolinked.planCard)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // `$color.mutedForeground` over the renderer's own white.
-                .opacity(large ? 1 : 0.7)
+            if large {
+                // THE plan page: a run of pictures = THE picture group (phones
+                // THE Carousel, plan-page.json), prose as markdown.
+                ForEach(Array(PlanPage.blocks(text).enumerated()), id: \.offset) { _, block in
+                    pageBlock(block)
+                }
+            } else {
+                pageMarkdown(text)
+            }
+        }
+        // The card's inline surface sits under its FIRST page (band card and
+        // plan page alike); its data model rides with the decision.
+        if step.index == 0, let surface = model.plan?.surface ?? model.question?.surface {
+            PlanCardSurfaceView(
+                surface: surface, handle: draft.surface, editable: editable,
+                data: closedAnswers != nil ? (model.plan?.surfaceData ?? model.question?.surfaceData) : nil
+            )
+        }
+        // #EXP-2374: the page's own view, live but never answered.
+        if let surface = page.surface {
+            DecisionPageSurface(surface: surface, editable: editable)
+                .id("\(model.id)-page-\(step.index)")
         }
         if let question = page.question {
             questionBlock(question)
+        }
+    }
+
+    private func pageMarkdown(_ text: String) -> some View {
+        AgentMarkdownText(text: text, context: markdownContext, style: .document.autolinked.planCard)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // `$color.mutedForeground` over the renderer's own white.
+            .opacity(large ? 1 : 0.7)
+    }
+
+    @ViewBuilder
+    private func pageBlock(_ block: PlanPage.Block) -> some View {
+        switch block {
+        case let .title(title):
+            pageMarkdown("# \(title)")
+        case let .section(_, title):
+            pageMarkdown("## \(title)")
+        case let .markdown(text):
+            pageMarkdown(text)
+        case let .pictures(pictures):
+            PlanPictureCarousel(
+                count: pictures.count,
+                aspect: 16 / 10,
+                onOpen: { index in onImageTap?(pictures[index].src) }
+            ) { index in
+                PlanPictureImage(src: pictures[index].src, alt: pictures[index].alt) { onImageTap?(pictures[index].src) }
+            }
         }
     }
 
@@ -303,6 +350,20 @@ struct DecisionStepBody: View {
                     .padding(.top, 4)
             }
         }
+    }
+}
+
+/// #EXP-2374 (plan-card.json `pages`): a page's own genUI view in THE card
+/// surface frame (its `copy.surface` caption above): it paints live, but its
+/// data model is never answered (its own handle, never snapshotted).
+private struct DecisionPageSurface: View {
+    let surface: CardSurface
+    let editable: Bool
+
+    @State private var handle = PlanCardSurfaceHandle()
+
+    var body: some View {
+        PlanCardSurfaceView(surface: surface, handle: handle, editable: editable)
     }
 }
 
