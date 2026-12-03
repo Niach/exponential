@@ -5,7 +5,7 @@ import { getMemberTeamIds } from "@/lib/auth/membership"
 import { escapeLikePattern } from "@/lib/like-pattern"
 import { issueSearchMatchIds, scopeSql } from "@/lib/issue-search-sql"
 import { treeTeams } from "@/lib/sessions/tree-teams"
-import { HISTORY, historyDate, historyServerHit, type HistoryArgs, type HistoryServerHit, type HistoryServerRow } from "./history"
+import { HISTORY, historyDate, historyServerHit, historyTerms, type HistoryArgs, type HistoryServerHit, type HistoryServerRow } from "./history"
 
 // #EXP-2341 (sessions-history.json, step 3 of THE ROUND TRIP): the server's
 // half of `history` reads only clear rows it already holds. The SCOPE is the
@@ -81,7 +81,9 @@ export async function serverHistoryHits(
     return parts.length ? sql.join(parts, sql` and `) : sql`true`
   }
   const scope = { teamIds: teams }
-  const like = `%${escapeLikePattern(query)}%`
+  // Every word (a quoted span one), any order: the device's rule.
+  const words = historyTerms(query).map((term) => `%${escapeLikePattern(term)}%`)
+  const allWords = (column: Parameters<typeof ilike>[0]) => and(...words.map((like) => ilike(column, like)))
 
   const [issueRows, commentRows, prRows, sessionRows] = await Promise.all([
     db.execute(sql`
@@ -106,7 +108,7 @@ export async function serverHistoryHits(
         and(
           inArray(pullRequests.teamId, teams),
           isNotNull(pullRequests.title),
-          ilike(pullRequests.title, like),
+          allWords(pullRequests.title),
           after !== null ? gte(pullRequests.updatedAt, new Date(after)) : undefined,
           before !== null ? lt(pullRequests.updatedAt, new Date(before)) : undefined
         )
@@ -121,7 +123,7 @@ export async function serverHistoryHits(
           inArray(sessions.teamId, teams),
           or(eq(sessions.shared, true), eq(sessions.userId, caller.userId)),
           isNotNull(sessions.title),
-          ilike(sessions.title, like),
+          allWords(sessions.title),
           after !== null ? gte(sessions.updatedAt, new Date(after)) : undefined,
           before !== null ? lt(sessions.updatedAt, new Date(before)) : undefined
         )

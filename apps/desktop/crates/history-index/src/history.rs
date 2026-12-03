@@ -189,7 +189,7 @@ pub fn parse(args: &Value) -> Result<Args, String> {
         Some(Value::String(s)) => s.parse().ok(),
         _ => None,
     };
-    let parsed = Args {
+    let mut parsed = Args {
         mode,
         query: args.get("query").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string),
         regex: bool_arg(args, "regex"),
@@ -207,6 +207,9 @@ pub fn parse(args: &Value) -> Result<Args, String> {
         sql: text_arg(args, "sql"),
         limit,
     };
+    if !parsed.regex && parsed.query.as_deref().is_some_and(|q| terms(q).is_empty()) {
+        parsed.query = None;
+    }
     match mode {
         Mode::Read if parsed.row.is_none() => return Err(REF_ERROR.to_string()),
         Mode::Query if parsed.sql.is_none() => return Err(SQL_ERROR.to_string()),
@@ -225,10 +228,43 @@ pub fn parse(args: &Value) -> Result<Args, String> {
 
 // ── quotes ──────────────────────────────────────────────────────────────
 
+/// The words of a literal query: whitespace-separated, a `"…"` span one
+/// term; empty ones dropped, repeats (folded) dropped.
+pub fn terms(query: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |t: &str| {
+        let t = t.trim();
+        if !t.is_empty() && !out.iter().any(|o| folded(o) == folded(t)) {
+            out.push(t.to_string());
+        }
+    };
+    let mut rest = query;
+    while let Some(open) = rest.find('"') {
+        rest[..open].split_whitespace().for_each(&mut push);
+        let after = &rest[open + 1..];
+        match after.find('"') {
+            Some(close) => {
+                push(&after[..close]);
+                rest = &after[close + 1..];
+            }
+            None => {
+                rest = after;
+            }
+        }
+    }
+    rest.split_whitespace().for_each(&mut push);
+    out
+}
+
+fn folded(s: &str) -> Vec<char> {
+    s.chars().map(fold).collect()
+}
+
 /// What a search matches text with.
 pub enum Matcher {
-    /// Each character folded to its first lowercase character.
-    Literal(Vec<char>),
+    /// Every term, any order; each character folded to its first
+    /// lowercase character. Longest term first.
+    Terms(Vec<Vec<char>>),
     Regex(Regex),
 }
 
@@ -239,40 +275,56 @@ fn fold(c: char) -> char {
 impl Matcher {
     pub fn new(query: &str, regex: bool) -> Option<Matcher> {
         if regex {
-            Regex::new(query).ok().map(Matcher::Regex)
-        } else {
-            Some(Matcher::Literal(query.chars().map(fold).collect()))
+            return Regex::new(query).ok().map(Matcher::Regex);
         }
+        let mut terms: Vec<Vec<char>> = terms(query).iter().map(|t| folded(t)).collect();
+        terms.sort_by(|a, b| b.len().cmp(&a.len()));
+        (!terms.is_empty()).then_some(Matcher::Terms(terms))
     }
 
-    /// The first match as (char start, char length).
-    pub fn find(&self, text: &str) -> Option<(usize, usize)> {
+    /// Every match, left to right, as (char start, char length).
+    pub fn find_all(&self, text: &str) -> Vec<(usize, usize)> {
         match self {
-            Matcher::Literal(needle) => {
-                if needle.is_empty() {
-                    return None;
-                }
+            Matcher::Terms(terms) => {
                 let hay: Vec<char> = text.chars().map(fold).collect();
-                hay.windows(needle.len()).position(|w| w == needle.as_slice()).map(|at| (at, needle.len()))
+                let mut out = Vec::new();
+                let mut i = 0;
+                while i < hay.len() {
+                    match terms.iter().find(|t| hay[i..].starts_with(t)) {
+                        Some(t) => {
+                            out.push((i, t.len()));
+                            i += t.len();
+                        }
+                        None => i += 1,
+                    }
+                }
+                out
             }
-            Matcher::Regex(re) => {
-                let m = re.find_iter(text).find(|m| !m.as_str().is_empty())?;
-                let start = text[..m.start()].chars().count();
-                Some((start, m.as_str().chars().count()))
-            }
+            Matcher::Regex(re) => re
+                .find_iter(text)
+                .filter(|m| !m.as_str().is_empty())
+                .map(|m| (text[..m.start()].chars().count(), m.as_str().chars().count()))
+                .collect(),
         }
     }
 
+    /// Terms: every term occurs; a regex: it matches.
     fn matches(&self, text: &str) -> bool {
-        self.find(text).is_some()
+        match self {
+            Matcher::Terms(terms) => {
+                let hay = folded(text);
+                terms.iter().all(|t| hay.windows(t.len()).any(|w| w == t.as_slice()))
+            }
+            Matcher::Regex(re) => re.is_match(text),
+        }
     }
 }
 
 /// `snippet.cases`: the quote of `text` for `matcher`.
 pub fn snippet(text: &str, matcher: Option<&Matcher>) -> String {
     let chars: Vec<char> = text.chars().collect();
-    let found = matcher.and_then(|m| m.find(text));
-    let Some((at, len)) = found else {
+    let found = matcher.map(|m| m.find_all(text)).unwrap_or_default();
+    let Some(&(at, len)) = found.first() else {
         if chars.len() <= SNIPPET_CHARS {
             return text.to_string();
         }
@@ -289,15 +341,23 @@ pub fn snippet(text: &str, matcher: Option<&Matcher>) -> String {
         end = end.max(at + len);
         (start, end)
     };
-    let piece = |a: usize, b: usize| chars[a..b].iter().collect::<String>();
-    format!(
-        "{}{}«{}»{}{}",
-        if start > 0 { "…" } else { "" },
-        piece(start, at),
-        piece(at, at + len),
-        piece(at + len, end),
-        if end < chars.len() { "…" } else { "" }
-    )
+    let mut out = String::new();
+    if start > 0 {
+        out.push('…');
+    }
+    let mut i = start;
+    for &(m, l) in found.iter().filter(|(m, l)| *m >= start && m + l <= end) {
+        out.extend(&chars[i..m]);
+        out.push('«');
+        out.extend(&chars[m..m + l]);
+        out.push('»');
+        i = m + l;
+    }
+    out.extend(&chars[i..end]);
+    if end < chars.len() {
+        out.push('…');
+    }
+    out
 }
 
 /// ms since the epoch → `2026-11-02T09:00:00.000Z`.
@@ -514,8 +574,10 @@ enum TextFilter<'a> {
     Scan,
 }
 
-fn fts_phrase(columns: &str, query: &str) -> String {
-    format!("{columns} : \"{}\"", query.replace('"', "\"\""))
+/// Every term, as FTS5 phrases AND-ed under one column filter.
+fn fts_terms(columns: &str, terms: &[String]) -> String {
+    let phrases: Vec<String> = terms.iter().map(|t| format!("\"{}\"", t.replace('"', "\"\""))).collect();
+    format!("{columns} : ({})", phrases.join(" AND "))
 }
 
 /// One part of the search: rows of `table`, `at` = `at_col`, text filtered
@@ -553,23 +615,26 @@ fn run_part(
     }
     filters.extend(part.extra.iter().cloned());
     params.extend(part.extra_params.iter().cloned());
+    let words = args.query.as_deref().map(terms).unwrap_or_default();
     let text = match (&args.query, args.regex) {
         (None, _) => TextFilter::None,
         (Some(_), true) => TextFilter::Scan,
-        (Some(q), false) if q.chars().count() >= 3 => TextFilter::Fts(part.fts_cols),
+        (Some(_), false) if words.iter().all(|t| t.chars().count() >= 3) => TextFilter::Fts(part.fts_cols),
         (Some(_), false) => TextFilter::Like(part.like_cols),
     };
     match &text {
         TextFilter::Fts(cols) => {
             filters.push(format!("x.id IN (SELECT rowid FROM main.{} WHERE {} MATCH ?)", part.fts_table, part.fts_table));
-            params.push(V::Text(fts_phrase(cols, args.query.as_deref().unwrap_or_default())));
+            params.push(V::Text(fts_terms(cols, &words)));
         }
         TextFilter::Like(cols) => {
-            let like = like_pattern(args.query.as_deref().unwrap_or_default());
-            let ors: Vec<String> = cols.iter().map(|c| format!("{c} LIKE ? ESCAPE '\\'")).collect();
-            filters.push(format!("({})", ors.join(" OR ")));
-            for _ in cols.iter() {
-                params.push(V::Text(like.clone()));
+            for word in &words {
+                let like = like_pattern(word);
+                let ors: Vec<String> = cols.iter().map(|c| format!("{c} LIKE ? ESCAPE '\\'")).collect();
+                filters.push(format!("({})", ors.join(" OR ")));
+                for _ in cols.iter() {
+                    params.push(V::Text(like.clone()));
+                }
             }
         }
         TextFilter::None | TextFilter::Scan => {}

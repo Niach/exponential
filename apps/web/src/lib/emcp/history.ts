@@ -70,30 +70,58 @@ export function historyPlan(args: HistoryArgs): { serverHits: boolean } | { erro
   if (args.mode === `query` && !given(args.sql)) {
     return { error: `history query: pass sql (one SELECT over sessions, turns, tool_calls).` }
   }
-  const query = given(args.query)
+  const query = given(args.query) && (args.regex || historyTerms(args.query).length > 0)
   if (args.mode === `search` && args.regex && !query) return { error: `history search: regex needs a query.` }
   const filtered = [args.sessionId, args.rootId, args.issue, args.kind, args.tool, args.repo, args.branch].some(given)
   return { serverHits: args.mode === `search` && query && !args.regex && !filtered }
 }
 
 const fold = (c: string): string => Array.from(c.toLowerCase())[0] ?? c
+const folded = (s: string): string[] => Array.from(s).map(fold)
 
-/** `snippet.cases` (literal queries): the text with its first match marked. */
+/** A literal query's words: whitespace-separated, a `"…"` span one term,
+ *  empty ones and (folded) repeats dropped. */
+export function historyTerms(query: string): string[] {
+  const out: string[] = []
+  const push = (term: string) => {
+    const t = term.trim()
+    if (t && !out.some((o) => folded(o).join(``) === folded(t).join(``))) out.push(t)
+  }
+  let rest = query
+  for (;;) {
+    const open = rest.indexOf(`"`)
+    if (open < 0) break
+    rest.slice(0, open).split(/\s+/).forEach(push)
+    const after = rest.slice(open + 1)
+    const close = after.indexOf(`"`)
+    if (close < 0) {
+      rest = after
+      continue
+    }
+    push(after.slice(0, close))
+    rest = after.slice(close + 1)
+  }
+  rest.split(/\s+/).forEach(push)
+  return out
+}
+
+/** `snippet.cases` (literal queries): the text with its matches marked. */
 export function historySnippet(text: string, query: string | null | undefined): string {
   const chars = Array.from(text)
   const { snippetChars: size, snippetBefore: before } = HISTORY
-  const needle = query ? Array.from(query).map(fold) : []
-  let at = -1
-  if (needle.length > 0) {
-    const hay = chars.map(fold)
-    outer: for (let i = 0; i + needle.length <= hay.length; i++) {
-      for (let j = 0; j < needle.length; j++) if (hay[i + j] !== needle[j]) continue outer
-      at = i
-      break
-    }
+  const terms = (query ? historyTerms(query) : []).map(folded).sort((a, b) => b.length - a.length)
+  const hay = chars.map(fold)
+  const found: [number, number][] = []
+  for (let i = 0; i < hay.length; ) {
+    const term = terms.find((t) => t.every((c, j) => hay[i + j] === c))
+    if (term) {
+      found.push([i, term.length])
+      i += term.length
+    } else i++
   }
-  if (at < 0) return chars.length <= size ? text : `${chars.slice(0, size).join(``)}…`
-  const len = needle.length
+  const first = found[0]
+  if (!first) return chars.length <= size ? text : `${chars.slice(0, size).join(``)}…`
+  const [at, len] = first
   let start = 0
   let end = chars.length
   if (chars.length > size) {
@@ -102,8 +130,14 @@ export function historySnippet(text: string, query: string | null | undefined): 
     if (end - start < size) start = Math.max(0, end - size)
     end = Math.max(end, at + len)
   }
-  const piece = (a: number, b: number) => chars.slice(a, b).join(``)
-  return `${start > 0 ? `…` : ``}${piece(start, at)}«${piece(at, at + len)}»${piece(at + len, end)}${end < chars.length ? `…` : ``}`
+  let out = start > 0 ? `…` : ``
+  let i = start
+  for (const [m, l] of found) {
+    if (m < start || m + l > end) continue
+    out += `${chars.slice(i, m).join(``)}«${chars.slice(m, m + l).join(``)}»`
+    i = m + l
+  }
+  return `${out}${chars.slice(i, end).join(``)}${end < chars.length ? `…` : ``}`
 }
 
 /** A row the server matched (`server.cases`). */
