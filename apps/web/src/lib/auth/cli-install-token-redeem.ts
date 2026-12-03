@@ -10,18 +10,22 @@ import { db } from "@/db/connection"
 import { auth } from "@/lib/auth"
 import { clientIpFromRequest } from "@/lib/widget/rate-limit"
 import {
+  bindCloudSession,
   claimInstallToken,
   installTokenRedeemLimiter,
+  type InstallTokenClaim,
 } from "@/lib/auth/cli-install-token"
 
 const NO_STORE = { "Cache-Control": `no-store`, Pragma: `no-cache` }
 
 export interface RedeemDeps {
-  claim: (token: unknown) => Promise<string | null>
+  claim: (token: unknown) => Promise<InstallTokenClaim | null>
   createSession: (
     userId: string,
     meta: { ipAddress: string; userAgent: string }
-  ) => Promise<{ token: string } | null>
+  ) => Promise<{ token: string; id: string } | null>
+  /** #EXP-2363: a cloud device's token binds the new session to the device. */
+  bindCloud: (cloudDeviceId: string, sessionId: string) => Promise<void>
   allow: (ip: string) => boolean
 }
 
@@ -31,6 +35,7 @@ const defaultDeps: RedeemDeps = {
     const ctx = await auth.$context
     return ctx.internalAdapter.createSession(userId, false, meta)
   },
+  bindCloud: (cloudDeviceId, sessionId) => bindCloudSession(db, cloudDeviceId, sessionId),
   allow: (ip) => installTokenRedeemLimiter.tryTake(ip).ok,
 }
 
@@ -59,9 +64,9 @@ export async function redeemInstallTokenRequest(
     return invalidToken()
   }
   const token = (body as { token?: unknown } | null)?.token
-  const userId = await deps.claim(token)
-  if (!userId) return invalidToken()
-  const session = await deps.createSession(userId, {
+  const claim = await deps.claim(token)
+  if (!claim) return invalidToken()
+  const session = await deps.createSession(claim.userId, {
     ipAddress: ip === `unknown` ? `` : ip,
     userAgent: request.headers.get(`user-agent`) ?? ``,
   })
@@ -71,6 +76,7 @@ export async function redeemInstallTokenRequest(
       { status: 500, headers: NO_STORE }
     )
   }
+  if (claim.cloudDeviceId) await deps.bindCloud(claim.cloudDeviceId, session.id)
   return Response.json(
     { access_token: session.token, token_type: `Bearer` },
     { headers: NO_STORE }

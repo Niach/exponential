@@ -27,6 +27,7 @@ import com.exponential.app.data.db.SidebarLayoutEntity
 import com.exponential.app.data.db.AttachmentEntity
 import com.exponential.app.data.db.CommentEntity
 import com.exponential.app.data.db.DatabaseHolder
+import com.exponential.app.data.db.CloudDeviceEntity
 import com.exponential.app.data.db.DeviceEntity
 import com.exponential.app.data.db.DeviceWorktreeEntity
 import com.exponential.app.data.db.ExponentialDatabase
@@ -475,6 +476,7 @@ class SyncManager @Inject constructor(
         val issueEventDao = db.issueEventDao()
         val deviceDao = db.deviceDao()
         val deviceWorktreeDao = db.deviceWorktreeDao()
+        val cloudDeviceDao = db.cloudDeviceDao()
         val sidebarLayoutDao = db.sidebarLayoutDao()
         val repositoryDao = db.repositoryDao()
         val issueDraftDao = db.issueDraftDao()
@@ -654,6 +656,19 @@ class SyncManager @Inject constructor(
                 onInsert = { deviceWorktreeDao.upsert(it) },
                 onDelete = { deviceWorktreeDao.deleteById(it.id) },
                 onRefetch = { deviceWorktreeDao.clear() },
+            ),
+            // #EXP-2363 (cloud-device.json): the member's cloud device (the
+            // 36th shape), member-only: the owner's row and a row whose devices
+            // row is shared with one of the caller's teams. Optional: an older
+            // server without the shape 404s here alone.
+            launchShape(
+                shape = "cloud_devices", path = "/api/shapes/cloud-devices", tableName = "cloud_devices",
+                serializer = CloudDeviceEntity.serializer(),
+                offsetDao = offsetDao, db = db, baseUrl = baseUrl, token = token,
+                reporter = reporter("cloud_devices", optional = true),
+                onInsert = { cloudDeviceDao.upsert(it) },
+                onDelete = { cloudDeviceDao.deleteById(it.id) },
+                onRefetch = { cloudDeviceDao.clear() },
             ),
             // #EXP-1832: the member's sidebar layout (folders + order) —
             // static per user; the phone shows it read-only.

@@ -530,6 +530,14 @@ const CASES: Record<string, Case> = {
   [`devices.share`]: wr(`devices.share`, (w) => ({ op: `share`, deviceId: w.b.deviceId, teamId: w.b.teamId })),
   [`devices.unshare`]: wr(`devices.unshare`, (w) => ({ op: `unshare`, deviceId: w.b.deviceId, teamId: w.b.teamId })),
   [`devices.runner`]: wr(`devices.runner`, (w) => ({ op: `runner`, deviceId: w.b.deviceId, enabled: true })),
+  // #EXP-2363: a person's cloud device is full-access only: a team's agent
+  // neither reads nor changes it (a fresh id: never B's either).
+  [`devices.cloud`]: r(`devices.cloud`, () => ({ op: `cloud` })),
+  [`devices.cloud_create`]: wr(`devices.cloud_create`, () => ({ op: `cloud_create` })),
+  [`devices.cloud_suspend`]: wr(`devices.cloud_suspend`, () => ({ op: `cloud_suspend`, id: crypto.randomUUID() })),
+  [`devices.cloud_restart`]: wr(`devices.cloud_restart`, () => ({ op: `cloud_restart`, id: crypto.randomUUID() })),
+  [`devices.cloud_reset`]: wr(`devices.cloud_reset`, () => ({ op: `cloud_reset`, id: crypto.randomUUID() })),
+  [`devices.cloud_delete`]: wr(`devices.cloud_delete`, () => ({ op: `cloud_delete`, id: crypto.randomUUID() })),
   // #FEED-295: b's box is U's own machine, but shared only with team B.
   [`transfers.send push to B`]: wr(`transfers.send`, (w) => ({ op: `send`, fromDeviceId: w.personal, toDeviceId: w.b.deviceId, srcPath: `~/a`, destPath: `~/b` })),
   [`transfers.send pull from B`]: wr(`transfers.send`, (w) => ({ op: `send`, fromDeviceId: w.b.deviceId, toDeviceId: w.personal, srcPath: `~/a`, destPath: `~/b` })),

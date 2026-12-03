@@ -1,4 +1,4 @@
-//! The 43 synced shapes (masterplan-v3 §5.9) — the registry the `SyncManager`
+//! The 44 synced shapes (masterplan-v3 §5.9) — the registry the `SyncManager`
 //! iterates and the store builds its schema from. gpui-free.
 //!
 //! Each [`ShapeSpec`] carries the SQLite table name, the kebab-case proxy URL
@@ -88,13 +88,13 @@ impl ShapeSpec {
     }
 }
 
-/// The 43 shapes, in §5.9 order (#EXP-1656 appended `skills`; #FEED-219
+/// The 44 shapes, in §5.9 order (#EXP-1656 appended `skills`; #FEED-219
 /// added `composer_drafts` after `issue_drafts`; #EXP-1804 appended
-/// `ci_runs` + `ci_jobs`; #EXP-1832 appended `sidebar_layout`; #EXP-2171 appended `repositories`; #EXP-2214 appended `merge_trains` + `merge_train_events`; #EXP-2329 appended `design_systems` + `design_system_versions` + `design_system_defaults`). Column sets mirror `packages/db-schema`
+/// `ci_runs` + `ci_jobs`; #EXP-1832 appended `sidebar_layout`; #EXP-2171 appended `repositories`; #EXP-2214 appended `merge_trains` + `merge_train_events`; #EXP-2329 appended `design_systems` + `design_system_versions` + `design_system_defaults`; #EXP-2363 appended `cloud_devices`). Column sets mirror `packages/db-schema`
 /// (minus the §5.4 exclusions: no `email` on `issue_subscribers`, web-only
 /// billing fields dropped from `users`, no `body` on `actions`, no scoping
 /// mirrors on `device_worktrees`).
-pub const SHAPES: [ShapeSpec; 43] = [
+pub const SHAPES: [ShapeSpec; 44] = [
     ShapeSpec {
         name: "teams",
         path: "/api/shapes/teams",
@@ -1204,6 +1204,34 @@ pub const SHAPES: [ShapeSpec; 43] = [
         ],
         pk: PkKind::Id,
     },
+    ShapeSpec {
+        name: "cloud_devices",
+        path: "/api/shapes/cloud-devices",
+        // #EXP-2363 (cloud-device.json): the member's cloud device and the
+        // ones shared with their teams (a deleted one drops out). Byte-matches
+        // CLOUD_DEVICE_COLUMNS: `host_id`, `flags`, `vm_state` and the
+        // `shared_team_ids` scoping mirror stay behind the proxy and MUST NOT
+        // be modeled locally (the device_worktrees stance); an older server
+        // 404s it ([`ShapeSpec::may_be_absent`]).
+        columns: &[
+            "id",
+            "user_id",
+            "device_row_id",
+            "tier",
+            "state",
+            "queued",
+            "step",
+            "image_version",
+            "period_start",
+            "active_seconds",
+            "egress_bytes",
+            "disk_bytes",
+            "last_active_at",
+            "created_at",
+            "updated_at",
+        ],
+        pk: PkKind::Id,
+    },
 ];
 
 /// Shapes a server older than this build may not serve (#FEED-219).
@@ -1218,6 +1246,7 @@ pub const MAY_BE_ABSENT: &[&str] = &[
     "design_systems",
     "design_system_versions",
     "design_system_defaults",
+    "cloud_devices",
 ];
 
 /// Look a shape up by its table name.
@@ -1230,8 +1259,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn registry_has_43_shapes_with_kebab_paths() {
-        assert_eq!(SHAPES.len(), 43);
+    fn registry_has_44_shapes_with_kebab_paths() {
+        assert_eq!(SHAPES.len(), 44);
         for spec in &SHAPES {
             assert!(spec.path.starts_with("/api/shapes/"), "{}", spec.name);
             assert!(!spec.path.contains('_'), "paths are kebab-case: {}", spec.path);
@@ -1286,6 +1315,8 @@ mod tests {
             ("design_systems", "design-systems.ts", "DESIGN_SYSTEM_COLUMNS"),
             ("design_system_versions", "design-system-versions.ts", "DESIGN_SYSTEM_VERSION_COLUMNS"),
             ("design_system_defaults", "design-system-defaults.ts", "DESIGN_SYSTEM_DEFAULT_COLUMNS"),
+            // #EXP-2363: the cloud devices.
+            ("cloud_devices", "cloud-devices.ts", "CLOUD_DEVICE_COLUMNS"),
         ] {
             let spec = shape_by_name(name).unwrap();
             assert_eq!(spec.pk, PkKind::Id);
@@ -1520,6 +1551,19 @@ mod tests {
         assert!(!spec.columns.contains(&"shared_team_ids"));
         assert!(spec.columns.contains(&"issue_identifier"));
         assert!(spec.columns.contains(&"busy"));
+    }
+
+    #[test]
+    fn cloud_devices_never_model_the_server_only_columns() {
+        // #EXP-2363: which host, the abuse/operator flags, the host's VM
+        // report and the scoping mirror stay behind the proxy.
+        let spec = shape_by_name("cloud_devices").unwrap();
+        for hidden in ["host_id", "flags", "vm_state", "shared_team_ids"] {
+            assert!(!spec.columns.contains(&hidden), "{hidden}");
+        }
+        assert!(spec.columns.contains(&"device_row_id"));
+        assert!(spec.columns.contains(&"queued"));
+        assert!(spec.may_be_absent());
     }
 
     #[test]

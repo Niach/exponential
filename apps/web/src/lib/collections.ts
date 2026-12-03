@@ -59,6 +59,7 @@ import {
   selectSidebarLayoutSchema,
   selectBoardSchema,
   selectSyncedRepositorySchema,
+  selectSyncedCloudDeviceSchema,
   selectUserSchema,
   selectTeamInviteSchema,
   selectTeamMemberSchema,
@@ -706,6 +707,21 @@ export const repositoryCollection = createCollection(
   )
 )
 
+// #EXP-2363 (fixtures/cloud-device.json): the member's cloud device (the
+// 36th shape: theirs, and one shared with a team of theirs); the host, the
+// flags and the share mirror stay behind its allowlist.
+export const cloudDeviceCollection = createCollection(
+  onDisk(
+    electricCollectionOptions({
+      id: `cloud_devices`,
+      gcTime: KEEP_SYNCED,
+      shapeOptions: shapeOptions(`/api/shapes/cloud-devices`),
+      schema: selectSyncedCloudDeviceSchema,
+      getKey: (item) => item.id,
+    })
+  )
+)
+
 // #EXP-2214: the merge queue's runs (what is being tested, on which base
 // commit) and its history (Landed, Sent back): the CI page's Merge queue tab.
 export const mergeTrainCollection = createCollection(
@@ -795,6 +811,7 @@ const SYNCED_COLLECTIONS = [
   pullRequestCheckCollection,
   ciRunCollection,
   repositoryCollection,
+  cloudDeviceCollection,
   mergeTrainCollection,
   mergeTrainEventCollection,
   ciJobCollection,
@@ -868,6 +885,8 @@ const CHROME_COLLECTIONS = [
   sessionCollection,
   // A chat's transcript waits for its session's device (few rows).
   deviceCollection,
+  // #EXP-2363: a cloud device's state badge rides the device rows.
+  cloudDeviceCollection,
   sessionReadsCollection,
   sessionIssueCollection,
   pullRequestCollection,

@@ -23,6 +23,7 @@ import androidx.room.TypeConverters
         IssueEventEntity::class,
         DeviceEntity::class,
         DeviceWorktreeEntity::class,
+        CloudDeviceEntity::class,
         SidebarLayoutEntity::class,
         RepositoryEntity::class,
         IssueDraftEntity::class,
@@ -147,7 +148,9 @@ import androidx.room.TypeConverters
     //      [MIGRATION_140_141]; the new shapes start fresh.
     // v142 (#VAPP-324): apps.express, express_draft, express_hash (format 7
     //      envelopes), explicit [MIGRATION_141_142]; only the apps shape refetches.
-    version = 142,
+    // v143 (#EXP-2363): the `cloud_devices` table (the 36th shape), explicit
+    //      [MIGRATION_142_143]; the new shape starts fresh.
+    version = 143,
     exportSchema = false,
 )
 @TypeConverters(StringListConverters::class)
@@ -169,6 +172,7 @@ abstract class ExponentialDatabase : RoomDatabase() {
     abstract fun issueEventDao(): IssueEventDao
     abstract fun deviceDao(): DeviceDao
     abstract fun deviceWorktreeDao(): DeviceWorktreeDao
+    abstract fun cloudDeviceDao(): CloudDeviceDao
     abstract fun sidebarLayoutDao(): SidebarLayoutDao
     abstract fun repositoryDao(): RepositoryDao
     abstract fun issueDraftDao(): IssueDraftDao
