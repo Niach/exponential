@@ -88,6 +88,8 @@ describe(`runExpressAction`, () => {
     const [write] = h.commits[0]!.writes
     expect(h.commits[0]!.writes).toHaveLength(1)
     expect(write).toMatchObject({ op: `upsert`, kind: `Entry`, data: { date: `2026-12-01`, hours: 7.5, note: `Planning` } })
+    // An unpicked Select's "" is no value (format 6's VAPP-206 rule): never a stored "".
+    expect(`project` in (write as { data: object }).data).toBe(false)
     expect((write as { newId: string }).newId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
     // The ui port's effects apply after the commit, in step order.
     expect(h.log).toEqual([`commit`, `ui:setSurface`, `ui:toast`])
@@ -101,7 +103,11 @@ describe(`runExpressAction`, () => {
     const edit = harness(rows)
     await runExpressAction(app, APP, `edit`, { entry: ENTRY, date: `2026-12-01`, hours: 3, note: ``, project: `` }, edit.deps)
     expect(edit.failures).toEqual([])
-    expect(edit.commits[0]!.writes).toEqual([{ op: `upsert`, kind: `Entry`, id: ENTRY, data: { hours: 3, note: `` , project: `` } }])
+    expect(edit.commits[0]!.writes).toEqual([{ op: `upsert`, kind: `Entry`, id: ENTRY, data: { hours: 3 } }])
+    // An emptied optional field clears a stored value to null, as format 6 did.
+    const clear = harness([{ id: ENTRY, kind: `entry`, data: { date: `2026-12-01`, hours: 2, note: `Old`, project: `web` } }])
+    await runExpressAction(app, APP, `edit`, { entry: ENTRY, date: `2026-12-01`, hours: 2, note: ``, project: `` }, clear.deps)
+    expect(clear.commits[0]!.writes).toEqual([{ op: `upsert`, kind: `Entry`, id: ENTRY, data: { note: null, project: null } }])
     const remove = harness(rows)
     await runExpressAction(app, APP, `remove`, { entry: ENTRY }, remove.deps)
     expect(remove.commits[0]!.writes).toEqual([{ op: `delete`, id: ENTRY }])
