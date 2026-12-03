@@ -188,7 +188,7 @@ jobs:
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - name: Contract tests
         run: bun test ./packages/etalk/src
       - name: Stage @exponential_app/etalk
