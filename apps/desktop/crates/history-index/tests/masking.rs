@@ -25,6 +25,8 @@ fn every_shape_alone_in_prose() {
             format!("| key | {} |", s.text),
             format!("```\n{}\n```", s.text),
             format!("export {}", s.text),
+            format!("\x1b[31m{}\x1b[0m", s.text),
+            format!("\x1b[1;32m{} ok", s.text),
         ] {
             let out = masker.mask(&text);
             assert!(!out.contains(s.needle), "`{}` survived in {text:?} -> {out:?}", s.name);
@@ -37,7 +39,7 @@ fn every_shape_json_escaped_once_and_twice() {
     let masker = Masker::default();
     let secrets = planted();
     for s in &secrets {
-        let once = serde_json::to_string(&serde_json::json!({"command": format!("line one\n{}\nline three", s.text)})).unwrap();
+        let once = serde_json::to_string(&serde_json::json!({"command": format!("line one\n{}\nline three \x1b[31m{}\x1b[0m", s.text, s.text)})).unwrap();
         let twice = serde_json::to_string(&serde_json::json!({"arguments": once})).unwrap();
         for (label, text) in [("once", &once), ("twice", &twice)] {
             let out = masker.mask(text);

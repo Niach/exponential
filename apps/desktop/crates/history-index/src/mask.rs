@@ -30,8 +30,9 @@ const WHOLE: &[&str] = &[
 ];
 
 /// Token shapes, masked where they start a word OR follow a JSON escape
-/// (`\n`, `\t`, `\r`): the Redactor's `\b` misses `\nghp_…` in an escaped
-/// string, so every prefix is repeated here escape-aware.
+/// (`\n`, `\t`, `\r`) or an ANSI colour (`ESC[31m`): the Redactor's `\b`
+/// misses `\nghp_…` in an escaped string and `[31msk-ant-…` in coloured
+/// terminal output, so every prefix is repeated here escape-aware.
 const TOKENS: &[&str] = &[
     r"sk-ant-[A-Za-z0-9_\-]{8,}",
     r"sk-(?:proj-)?[A-Za-z0-9_\-]{20,}",
@@ -75,7 +76,7 @@ impl Masker {
         Self {
             redactor: Redactor::new(exact),
             whole: WHOLE.iter().map(|p| compile(p)).collect(),
-            tokens: compile(&format!(r"(\\[nrt])?(?:{})", TOKENS.join("|"))),
+            tokens: compile(&format!(r"(\\[nrt]|\[[0-9;]*m)?(?:{})", TOKENS.join("|"))),
             url_credentials: compile(URL_CREDENTIALS),
             key_value: compile(KEY_VALUE),
             email: compile(EMAIL_RE),
