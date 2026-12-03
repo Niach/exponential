@@ -230,7 +230,12 @@ pub(crate) fn install(cx: &mut App) {
             // EXP-2099: a usage wall's reset passing moves no row: the pass
             // it waits for is scheduled here.
             let wall_due = cx.update(|cx| !live.wall_due(&coding_flow::coding_data_dir(cx)).is_empty());
-            if !released.is_empty() || wall_due {
+            // #FEED-229/#FEED-336: passes run on row changes; an engine
+            // sitting idle on an unread handed message moves no row, so
+            // the beat runs the pass that re-delivers it (#FEED-333: or
+            // retires the engine for a new run).
+            let unread = live.holds_unread_idle();
+            if !released.is_empty() || wall_due || unread {
                 cx.update(schedule);
             }
             // #EXP-1514 (row 15): the adoption's second step, once the rows

@@ -1953,6 +1953,13 @@ struct LiveEntry {
     /// #FEED-229: since when the engine has been idle holding an unread
     /// handed message ([`LiveView::stranded`]).
     idle_holding_since: Option<std::time::Instant>,
+    /// #FEED-333: ids this engine stranded ([`LiveView::stranded`]) that
+    /// are not handed again yet.
+    stranded_once: HashSet<String>,
+    /// #FEED-333: ids handed to this engine AGAIN after it stranded them:
+    /// one stranded a second time retires the engine
+    /// ([`LiveRegistry::live_views`]).
+    redelivered: HashSet<String>,
     /// [`LiveView::ending`].
     ending: bool,
 }
@@ -1993,6 +2000,8 @@ impl LiveRegistry {
                 running_account: None,
                 options: None,
                 idle_holding_since: None,
+                stranded_once: HashSet::new(),
+                redelivered: HashSet::new(),
                 ending: false,
             },
         );
@@ -2090,6 +2099,20 @@ impl LiveRegistry {
     /// an idle release) and is not done yet: it takes nothing more.
     pub fn is_ending(&self, session_id: &str) -> bool {
         self.lock().get(session_id).is_some_and(|entry| entry.ending && !entry.engine.is_done())
+    }
+
+    /// #FEED-229: some engine here sits idle holding a handed message it
+    /// has not read: a host that plans only on row changes runs a pass on
+    /// its beat while this holds, so the stranded clock is looked at (and
+    /// the re-delivery, #FEED-333 the retirement, happens) with nothing
+    /// else moving.
+    pub fn holds_unread_idle(&self) -> bool {
+        self.lock().values().any(|entry| {
+            !entry.ending
+                && !entry.engine.is_done()
+                && entry.engine.is_idle()
+                && entry.handed.iter().any(|message_id| entry.engine.holds_unread(message_id))
+        })
     }
 
     /// Drop the entry (releasing its claim) and hand back its engine.
@@ -2232,11 +2255,28 @@ impl LiveRegistry {
                     HashSet::new()
                 } else {
                     let since = *entry.idle_holding_since.get_or_insert(now);
-                    if now.saturating_duration_since(since) >= HANDED_IDLE_REDELIVER {
-                        log::warn!("pickup: session {id} idle with {} unread handed message(s): re-delivering", unread.len());
-                        unread
-                    } else {
+                    if now.saturating_duration_since(since) < HANDED_IDLE_REDELIVER {
                         HashSet::new()
+                    } else if unread.iter().any(|message_id| entry.redelivered.contains(message_id)) {
+                        // #FEED-333: handed again and still never read: this
+                        // engine does not read (its agent never started, a
+                        // memory-starved start refused its first turn). It is
+                        // RETIRED like an idle release (ending, suspended):
+                        // once done, the row's next pass resumes a NEW run
+                        // with every pending message. Re-delivering to it
+                        // again stranded c1dd798f's message for over an hour.
+                        log::warn!(
+                            "pickup: session {id} left {} re-delivered message(s) unread again: retiring its engine for a new run",
+                            unread.len()
+                        );
+                        entry.ending = true;
+                        entry.idle_holding_since = None;
+                        entry.engine.suspend();
+                        HashSet::new()
+                    } else {
+                        log::warn!("pickup: session {id} idle with {} unread handed message(s): re-delivering", unread.len());
+                        entry.stranded_once.extend(unread.iter().cloned());
+                        unread
                     }
                 };
                 (
@@ -2305,6 +2345,12 @@ impl LiveRegistry {
             entry.handed.extend(message_ids.iter().cloned());
             // #FEED-229: a (re-)delivery restarts the stranded clock.
             entry.idle_holding_since = None;
+            // #FEED-333: a stranded id handed again is on its last chance.
+            for message_id in message_ids {
+                if entry.stranded_once.remove(message_id) {
+                    entry.redelivered.insert(message_id.clone());
+                }
+            }
             // S-4: a message is activity, even one consumed before the next
             // release beat looks.
             locked(&self.quiet_since).remove(session_id);
@@ -6676,6 +6722,58 @@ mod tests {
             "{resumed:?}"
         );
         assert!(chat.delivered_ids().is_empty(), "the old process never saw it");
+    }
+
+    /// #FEED-333: a message stranded, handed again and stranded AGAIN on
+    /// the same engine retires it (ending, suspended, once); the next pass
+    /// after it is done resumes a NEW run with the message. A second look
+    /// in the same pass, before the re-delivery, retires nothing; the beat
+    /// asks for a pass while such a message waits.
+    #[test]
+    fn a_message_stranded_twice_retires_the_engine_for_a_new_run() {
+        let registry = LiveRegistry::default();
+        let stuck = Arc::new(FakeEngine::default());
+        stuck.lingers.store(true, Ordering::SeqCst);
+        registry.insert("s1", stuck.clone(), None);
+        registry.mark_handed("s1", &["m1".to_string()]);
+        stuck.unread.lock().unwrap().insert("m1".to_string());
+        assert!(registry.holds_unread_idle(), "the beat runs a pass");
+        let t0 = std::time::Instant::now();
+        let at = |secs: u64| registry.live_views_at(t0 + std::time::Duration::from_secs(secs))["s1"].clone();
+        assert!(at(0).stranded.is_empty());
+        assert_eq!(at(60).stranded, HashSet::from(["m1".to_string()]));
+        // The same pass may look twice: still a re-delivery, no retirement.
+        assert_eq!(at(61).stranded, HashSet::from(["m1".to_string()]));
+        assert_eq!(stuck.kills.load(Ordering::SeqCst), 0);
+        // Re-delivered (revoke + deliver), and again never read.
+        registry.forget_handed("s1", "m1");
+        registry.mark_handed("s1", &["m1".to_string()]);
+        assert!(at(62).stranded.is_empty());
+        let retired = at(122);
+        assert!(retired.stranded.is_empty() && retired.ending, "{retired:?}");
+        assert_eq!(*stuck.killed.lock().unwrap(), Some("suspended"));
+        assert!(registry.is_ending("s1"));
+        assert!(!registry.holds_unread_idle(), "a stopping engine asks for nothing");
+        assert!(at(500).ending);
+        assert_eq!(stuck.kills.load(Ordering::SeqCst), 1, "retired once");
+        // Done: the row resumes a new run carrying the message.
+        stuck.done.store(true, Ordering::SeqCst);
+        let row = session("s1", "idle", DEV, "2026-10-01T00:00:00Z");
+        let actions = plan(PickupInput {
+            device_id: DEV,
+            sessions: std::slice::from_ref(&row),
+            messages: &[message("m1", "s1", "2026-10-02T00:00:00Z")],
+            live: &registry.live_views(),
+            in_flight: &HashSet::new(),
+            revive_held: &registry.revive_held(),
+            wall_due: &HashSet::new(),
+            moves: &[],
+            member_inputs: &MemberInputs::default(),
+        });
+        assert!(
+            matches!(actions.as_slice(), [PickupAction::Resume { messages, .. }] if messages[0].id == "m1"),
+            "{actions:?}"
+        );
     }
 
     /// #FEED-336: a stranded handed message is re-delivered as a delivery
