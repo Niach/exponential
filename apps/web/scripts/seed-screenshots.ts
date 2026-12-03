@@ -1441,7 +1441,7 @@ async function seedSessionTree(ctx: {
               ],
             },
             { id: `field`, component: `Row`, props: { title: `Description`, subtitle: `Plain text until the editor loads`, meta: `lazy`, icon: `file-text` } },
-            { id: `loading`, component: `Skeleton`, props: { rows: 2 } },
+            { id: `note`, component: `Alert`, props: { title: `Editor on first focus`, message: `The TipTap bundle leaves the entry chunk.`, type: `info` } },
             { id: `ship`, component: `Button`, props: { label: `Open the PR` } },
           ],
         },
