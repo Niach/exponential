@@ -383,7 +383,8 @@ jobs:
       # Its helper binary comes in through CARGO_BIN_EXE_ci-sandbox-helper.
       # #EXP-2340: history-index replays history-index.json (+ a sample store).
       # #EXP-2364: cloud-host (the cloud devices' host daemon) on its recording
-      # fake; its KVM tests (tests/kvm.rs) need --features kvm-tests and mint.
+      # fake; its KVM tests (tests/kvm.rs: lifecycle + the #EXP-2367 escape
+      # suite) run in release-suite.yml's cloud-host-kvm job.
       # #EXP-76: ONE invocation, ONE feature set, so every crate builds once;
       # eagent, coding, ui and enet-core stay lib-only. None of these crates has a doc test.
       - name: eCore, Engine, coding and UI tests
