@@ -4352,6 +4352,49 @@ final class DatabaseMigrationTests: XCTestCase {
         XCTAssertNil(old.headExpress)
     }
 
+    // #EXP-2329 / #EXP-2331: v123 (renumbered from a branch-only v122 in a
+    // merge) runs AFTER v122_apps_express on an upgraded DB, also one that
+    // recorded the branch's stale `v122_design_systems` id, and on a fresh one.
+    func testDesignSystemsMigrationRunsAfterAppsExpress() throws {
+        let migrator = DatabaseManager.makeMigrator()
+        let order = migrator.migrations
+        let express = try XCTUnwrap(order.firstIndex(of: "v122_apps_express"))
+        XCTAssertEqual(order.firstIndex(of: "v123_design_systems"), express + 1)
+        XCTAssertEqual(order.last, "v123_design_systems")
+
+        for stale in [false, true] {
+            let pool = try makePool("exp2331-ds-upgrade-\(stale)")
+            try migrator.migrate(pool, upTo: "v122_apps_express")
+            if stale {
+                try pool.write { db in
+                    try db.execute(sql: "INSERT INTO grdb_migrations (identifier) VALUES ('v122_design_systems')")
+                }
+            }
+            XCTAssertFalse(try pool.read { db in try db.tableExists("design_systems") })
+            XCTAssertNoThrow(try DatabaseManager.runMigrations(on: pool))
+            try pool.read { db in
+                for table in ["design_systems", "design_system_versions", "design_system_defaults"] {
+                    XCTAssertTrue(try db.tableExists(table), "\(table) stale=\(stale)")
+                }
+                XCTAssertTrue(try migrator.appliedIdentifiers(db).contains("v123_design_systems"))
+                XCTAssertTrue(try migrator.hasCompletedMigrations(db))
+            }
+            try pool.write { db in
+                try db.execute(sql: """
+                    INSERT INTO "design_systems" ("id", "team_id", "name") VALUES ('d1', 't1', 'Invoice')
+                    """)
+            }
+            XCTAssertEqual(try pool.read { db in try String.fetchOne(db, sql: "SELECT name FROM design_systems") }, "Invoice")
+        }
+
+        let fresh = try makePool("exp2331-ds-fresh")
+        try DatabaseManager.runMigrations(on: fresh)
+        try fresh.read { db in
+            XCTAssertEqual(try migrator.appliedMigrations(db).last, "v123_design_systems")
+            XCTAssertTrue(try db.tableExists("design_system_defaults"))
+        }
+    }
+
     // #EXP-2214: v119 adds `ci_runs.merge_train_id` (resetting ONLY the
     // ci-runs cursor) and the synced merge queue tables; wire rows (jsonb
     // arrays, `t` booleans, string ints) round-trip into the page's input.

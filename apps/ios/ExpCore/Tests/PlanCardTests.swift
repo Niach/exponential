@@ -68,7 +68,11 @@ final class PlanCardTests: XCTestCase {
             "stepBack": PlanCard.TestIds.stepBack,
             "stepNext": PlanCard.TestIds.stepNext,
             "decision": PlanCard.TestIds.decision,
+            "genui": PlanCard.TestIds.genui,
         ])
+        XCTAssertEqual(copy["genuiFallback"] as? String, PlanCard.Copy.genuiFallback)
+        XCTAssertEqual(copy["genuiDraft"] as? String, PlanCard.Copy.genuiDraft)
+        XCTAssertEqual(copy["genuiDraftWith"] as? String, PlanCard.Copy.genuiDraftWith)
 
         // Every key of `tiles` and `card`, both ways (a new fixture key
         // without a mirror fails here).
@@ -186,15 +190,72 @@ final class PlanCardTests: XCTestCase {
             let name = try XCTUnwrap(testCase["name"] as? String)
             let card = try XCTUnwrap(testCase["card"] as? [String: Any])
             let pictures = PlanCardPicture.list(card["pictures"])
-            let expected = try XCTUnwrap(testCase["expected"] as? [[String: Any]]).map { page in
-                PlanCardPage(
-                    title: page["title"] as? String,
-                    text: page["text"] as? String,
-                    pictures: (page["pictures"] as? [String]) ?? [],
-                    question: page["question"].flatMap { ChatPlanQuestion.list([$0], pictures: pictures).first }
-                )
-            }
+            let expected = try XCTUnwrap(testCase["expected"] as? [[String: Any]]).map { expectedPage($0, pictures: pictures) }
             XCTAssertEqual(PlanCard.pages(card), expected, name)
+        }
+    }
+
+    /// A fixture's expected page (#EXP-2331: `type` genui = its surface +
+    /// pin, spelled out field by field).
+    private func expectedPage(_ page: [String: Any], pictures: [PlanCardPicture]) -> PlanCardPage {
+        var genui: GenuiPage?
+        if page["type"] as? String == "genui", let surface = page["surface"] as? [String: Any],
+           let root = surface["root"] as? [String: Any] {
+            let pin = (page["designSystem"] as? [String: Any]).map { raw in
+                GenuiPin(id: raw["id"] as? String ?? "", name: raw["name"] as? String, version: raw["version"] as? Int ?? 0)
+            }
+            genui = GenuiPage(
+                surface: CardSurface(
+                    version: surface["version"] as? String,
+                    root: CardJSON(any: root) ?? .null,
+                    data: (surface["data"] as? [String: Any]).flatMap(CardJSON.init(any:))
+                ),
+                designSystem: pin
+            )
+        }
+        return PlanCardPage(
+            title: page["title"] as? String,
+            text: page["text"] as? String,
+            pictures: (page["pictures"] as? [String]) ?? [],
+            question: page["question"].flatMap { ChatPlanQuestion.list([$0], pictures: pictures).first },
+            genui: genui
+        )
+    }
+
+    /// #EXP-2294 / #EXP-2331: `legacyPlanCases`, the whole `{plan, questions}`.
+    func testLegacyPlanCases() throws {
+        for testCase in try cases("legacyPlanCases") {
+            let name = try XCTUnwrap(testCase["name"] as? String)
+            let pages = try XCTUnwrap(testCase["pages"] as? [[String: Any]]).map { expectedPage($0, pictures: []) }
+            let expected = try XCTUnwrap(testCase["expected"] as? [String: Any])
+            let result = PlanCard.legacyPlan(title: testCase["title"] as? String, pages: pages)
+            XCTAssertEqual(result.plan, expected["plan"] as? String, name)
+            let questions = ChatPlanQuestion.list(expected["questions"], pictures: [])
+            XCTAssertEqual(result.questions, questions, name)
+        }
+    }
+
+    /// #EXP-2331: `fallbackCases`.
+    func testFallbackCases() throws {
+        for testCase in try cases("fallbackCases") {
+            let name = try XCTUnwrap(testCase["name"] as? String)
+            XCTAssertEqual(
+                PlanCard.withoutGenuiFallback(try XCTUnwrap(testCase["text"] as? String)),
+                try XCTUnwrap(testCase["expected"] as? String),
+                name
+            )
+        }
+    }
+
+    /// #EXP-2331: `genuiLabelCases`.
+    func testGenuiLabelCases() throws {
+        for testCase in try cases("genuiLabelCases") {
+            let name = try XCTUnwrap(testCase["name"] as? String)
+            XCTAssertEqual(
+                PlanCard.genuiLabel(GenuiPin.parse(testCase["designSystem"])),
+                try XCTUnwrap(testCase["expected"] as? String),
+                name
+            )
         }
     }
 

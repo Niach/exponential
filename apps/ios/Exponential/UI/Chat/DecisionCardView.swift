@@ -167,6 +167,10 @@ struct DecisionStepBody: View {
                 // `$color.mutedForeground` over the renderer's own white.
                 .opacity(large ? 1 : 0.7)
         }
+        // #EXP-2331 GENUI STEP: the draft, above the page's question.
+        if let genui = page.genui {
+            GenuiDraftFrame(genui: genui, surfaceKey: "\(model.id)-\(step.index)")
+        }
         if let question = page.question {
             questionBlock(question)
         }

@@ -18,12 +18,16 @@ public enum DecisionCard {
         /// as attachment images at the end of `text`).
         public let pictures: [String]
         public let question: ChatPlanQuestion?
+        /// #EXP-2331 GENUI STEP: the page's draft, drawn under its text and
+        /// above its question (nil = a plain page).
+        public let genui: GenuiPage?
 
-        public init(title: String?, text: String?, pictures: [String] = [], question: ChatPlanQuestion?) {
+        public init(title: String?, text: String?, pictures: [String] = [], question: ChatPlanQuestion?, genui: GenuiPage? = nil) {
             self.title = title
             self.text = text
             self.pictures = pictures
             self.question = question
+            self.genui = genui
         }
     }
 
@@ -182,7 +186,8 @@ public enum DecisionCard {
                     title: page.title,
                     text: text.isEmpty ? nil : text,
                     pictures: page.pictures.map(\.label),
-                    question: page.questionId.flatMap { byId[$0] }
+                    question: page.questionId.flatMap { byId[$0] },
+                    genui: page.genui
                 )
             }
         } else {
@@ -194,10 +199,12 @@ public enum DecisionCard {
             let lines = text.components(separatedBy: "\n")
             if let title = h1(lines[0]) {
                 let rest = lines.dropFirst().joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-                pages[0] = Page(title: title, text: rest.isEmpty ? nil : rest, pictures: first.pictures, question: first.question)
+                pages[0] = Page(
+                    title: title, text: rest.isEmpty ? nil : rest, pictures: first.pictures, question: first.question, genui: first.genui
+                )
             }
         }
-        return pages.filter { $0.title != nil || $0.text != nil || $0.question != nil }
+        return pages.filter { $0.title != nil || $0.text != nil || $0.question != nil || $0.genui != nil }
     }
 
     /// A plan card's title (web `decisionTitle`): the stored title, else the
