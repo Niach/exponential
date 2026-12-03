@@ -26,6 +26,22 @@
 //! that asked to compact must not stop there. A compaction the agent ran on
 //! its own (auto-compaction) while the first step waited fulfils the ask and
 //! the step is dropped; a Stop drops whatever is pending.
+//!
+//! #EXP-2342: with the device history index on (`settings.json`
+//! `historyIndex: true`, [`history_on`]), compaction HANDS OFF to history
+//! search instead of trusting the summary alone: the `/compact` line asks
+//! the summary to keep POINTERS (the exact strings that re-find a dropped
+//! detail), and the continuation names `exponential_sessions {op:
+//! "history"}` over this session's own log. The eval (#EXP-2339) measured
+//! why: summaries kept 0–10 % of tried-and-failed details, search over the
+//! log 90–100 %. Off (the default), both lines are exactly what they were.
+//!
+//! The floor and the cooldown stay where they are (revisited for #EXP-2342):
+//! they guard COST and LOOPS, not loss. A compaction re-reads the whole
+//! context once, and every detail re-found afterwards costs a search (the
+//! eval: 3–10 tool calls, 6–8 s each), so cheaper recovery does not make an
+//! earlier or more frequent compaction cheaper; and nothing measured yet
+//! says a run under half its window does better compacted.
 
 use std::time::{Duration, Instant};
 
@@ -44,6 +60,41 @@ pub const COMPACT_COOLDOWN: Duration = Duration::from_secs(10 * 60);
 /// every client's feed, after the "Context compacted" strip.
 pub const COMPACT_CONTINUE_PROMPT: &str = "Your context was compacted at your own request (exponential_sessions_compact). Continue the task where you left off, working from the summary above.";
 
+/// #EXP-2342: the `settings.json` switch of the device history index
+/// (#EXP-2340); only a literal `true` turns the hand-off on.
+pub const HISTORY_SETTINGS_KEY: &str = "historyIndex";
+
+/// What the `/compact` line adds to `keep` with the history index on, so the
+/// summary carries pointers into the log instead of copies.
+pub const COMPACT_POINTERS_INSTRUCTION: &str = "Keep pointers, not copies: for every detail you leave out, name the exact string that finds it again (file path, command, error text, issue or PR id); exponential_sessions {op: \"history\"} searches this session's log.";
+
+/// Is the history index on in the host's shared `settings.json` root?
+pub fn history_on_value(settings: &serde_json::Value) -> bool {
+    settings.get(HISTORY_SETTINGS_KEY).and_then(serde_json::Value::as_bool) == Some(true)
+}
+
+/// [`history_on_value`] of `{data_dir}/settings.json`; a missing or
+/// unreadable file is off. Read per step (a compaction is rare), so a
+/// switch flipped mid-run applies to the next compaction.
+pub fn history_on(data_dir: &std::path::Path) -> bool {
+    std::fs::read_to_string(data_dir.join("settings.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .is_some_and(|root| history_on_value(&root))
+}
+
+/// The continuation the agent gets after its compaction. With the history
+/// index on it names the op and this session's id, so pre-compaction
+/// details are re-found in the same session's log, verbatim.
+pub fn continue_prompt(session_id: &str, history: bool) -> String {
+    if !history {
+        return COMPACT_CONTINUE_PROMPT.to_string();
+    }
+    format!(
+        "{COMPACT_CONTINUE_PROMPT} Details from before the compaction are still in this session's log: exponential_sessions {{op: \"history\", mode: \"search\", sessionId: \"{session_id}\", query}} finds them (the summary's pointers are good queries), mode \"read\" with a hit's ref shows it verbatim. Search before you redo or guess."
+    )
+}
+
 /// What the command loop owes next for an accepted ask.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CompactionStep {
@@ -57,10 +108,16 @@ pub enum CompactionStep {
 /// command's argument — claude reads it as the summary's instructions; codex
 /// gets it as a developer message injected right before its
 /// `thread/compact/start`, which takes none (#EXP-2312).
-pub fn compact_command(keep: Option<&str>) -> String {
-    match keep.map(str::trim).filter(|keep| !keep.is_empty()) {
-        Some(keep) => format!("/compact {keep}"),
-        None => "/compact".to_string(),
+///
+/// #EXP-2342: with the history index on, [`COMPACT_POINTERS_INSTRUCTION`]
+/// follows `keep` (or stands alone), so the summary carries pointers.
+pub fn compact_command(keep: Option<&str>, history: bool) -> String {
+    let keep = keep.map(str::trim).filter(|keep| !keep.is_empty());
+    match (keep, history) {
+        (Some(keep), false) => format!("/compact {keep}"),
+        (None, false) => "/compact".to_string(),
+        (Some(keep), true) => format!("/compact {keep}. {COMPACT_POINTERS_INSTRUCTION}"),
+        (None, true) => format!("/compact {COMPACT_POINTERS_INSTRUCTION}"),
     }
 }
 
@@ -215,12 +272,60 @@ mod tests {
 
     #[test]
     fn the_command_carries_keep_verbatim_and_drops_a_blank_one() {
-        assert_eq!(compact_command(None), "/compact");
-        assert_eq!(compact_command(Some("  ")), "/compact");
+        assert_eq!(compact_command(None, false), "/compact");
+        assert_eq!(compact_command(Some("  "), false), "/compact");
         assert_eq!(
-            compact_command(Some("open threads, file paths")),
+            compact_command(Some("open threads, file paths"), false),
             "/compact open threads, file paths"
         );
+    }
+
+    #[test]
+    fn history_on_asks_for_pointers_and_names_the_op_in_the_continuation() {
+        assert_eq!(
+            compact_command(Some("open threads"), true),
+            format!("/compact open threads. {COMPACT_POINTERS_INSTRUCTION}")
+        );
+        assert_eq!(
+            compact_command(Some(" "), true),
+            format!("/compact {COMPACT_POINTERS_INSTRUCTION}")
+        );
+        assert!(COMPACT_POINTERS_INSTRUCTION.contains("op: \"history\""));
+        assert!(!COMPACT_POINTERS_INSTRUCTION.contains('\n'), "one feed row");
+
+        let id = "0b7f5a52-6c1e-4f0e-9a43-6b3b1f6f2a10";
+        assert_eq!(continue_prompt(id, false), COMPACT_CONTINUE_PROMPT);
+        let on = continue_prompt(id, true);
+        assert!(on.starts_with(COMPACT_CONTINUE_PROMPT));
+        assert!(on.contains("op: \"history\""));
+        assert!(on.contains(&format!("sessionId: \"{id}\"")));
+        assert!(!on.contains('\n'), "one feed row");
+    }
+
+    #[test]
+    fn only_a_literal_true_turns_the_history_hand_off_on() {
+        use serde_json::json;
+        assert!(history_on_value(&json!({"historyIndex": true})));
+        for off in [
+            json!({}),
+            json!({"historyIndex": false}),
+            json!({"historyIndex": "true"}),
+            json!({"historyIndex": 1}),
+            json!([true]),
+        ] {
+            assert!(!history_on_value(&off), "{off}");
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "exp-compaction-history-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!history_on(&dir), "no settings file");
+        std::fs::write(dir.join("settings.json"), "not json").unwrap();
+        assert!(!history_on(&dir), "an unreadable file");
+        std::fs::write(dir.join("settings.json"), r#"{"historyIndex": true, "other": 1}"#).unwrap();
+        assert!(history_on(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
