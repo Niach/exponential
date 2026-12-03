@@ -34,6 +34,22 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Own theme**: an app's or catalog's theme builds on a built-in one and changes its colours, corners and spacing everywhere the app runs.`,
   },
   {
+    id: `2026-12-03-ios-chats-no-freeze`,
+    date: `2026-12-03`,
+    title: `The iPhone Chats list no longer freezes`,
+    summary: `On accounts with many chats, the iPhone app no longer freezes for seconds while it syncs or when you come back to it.`,
+    body: `- **Chats list**: each row reads only its own chat's messages, so the list builds in milliseconds instead of seconds on a busy account.
+- **Coming back**: returning to the app after a while no longer stalls it while the changes since then arrive.`,
+  },
+  {
+    id: `2026-12-03-needs-you-no-freeze`,
+    date: `2026-12-03`,
+    title: `No more freezes from the sidebar's Needs you count`,
+    summary: `The desktop app no longer stalls while it saves which devices may read your chats, on a full or busy disk.`,
+    body: `- **Needs you stays live**: the sidebar and the app icon count Needs you without waiting for this device's trust file to reach the disk.
+- **Full disks**: a disk that is full or slow no longer freezes the window for seconds.`,
+  },
+  {
     id: `2026-12-03-team-setup`,
     date: `2026-12-03`,
     title: `Setting up a team, step by step`,

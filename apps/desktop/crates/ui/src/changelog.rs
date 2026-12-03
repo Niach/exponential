@@ -58,6 +58,28 @@ pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
 /// An earlier head entry, kept so the mirror's history reads in place.
 #[allow(dead_code)]
 const PREVIOUS_419: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-ios-chats-no-freeze",
+    date: "2026-12-03",
+    title: "The iPhone Chats list no longer freezes",
+    summary: "On accounts with many chats, the iPhone app no longer freezes for seconds while it syncs or when you come back to it.",
+    body: r#"- **Chats list**: each row reads only its own chat's messages, so the list builds in milliseconds instead of seconds on a busy account.
+- **Coming back**: returning to the app after a while no longer stalls it while the changes since then arrive."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_IOS_CHATS_NO_FREEZE: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-needs-you-no-freeze",
+    date: "2026-12-03",
+    title: "No more freezes from the sidebar's Needs you count",
+    summary: "The desktop app no longer stalls while it saves which devices may read your chats, on a full or busy disk.",
+    body: r#"- **Needs you stays live**: the sidebar and the app icon count Needs you without waiting for this device's trust file to reach the disk.
+- **Full disks**: a disk that is full or slow no longer freezes the window for seconds."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_NEEDS_YOU_NO_FREEZE: ChangelogEntry = ChangelogEntry {
     id: "2026-12-03-team-setup",
     date: "2026-12-03",
     title: "Setting up a team, step by step",

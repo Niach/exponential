@@ -187,7 +187,8 @@ export function hostView(envelope: unknown): HostView {
 /** An action's args from a screen (format 6 JSON: a NumberField's Dec is a
  *  JSON number) → the engine's JSON forms: each declared param by its type,
  *  with the same rules as `hostState`, and a Text param holding a uuid → its
- *  32 hex (a converted `id == (param)` query compares engine ids); undeclared args and an unknown action
+ *  32 hex (a converted `id == (param)` query compares engine ids); an
+ *  optional param holding "" → null (format 6's VAPP-206 rule); undeclared args and an unknown action
  *  pass unchanged (the engine refuses them). */
 export function hostArgs(request: { body: unknown; action: string; args: Record<string, unknown> }): Record<string, unknown> {
   const body = isObject(request.body) ? request.body : {}
@@ -197,6 +198,12 @@ export function hostArgs(request: { body: unknown; action: string; args: Record<
   for (const p of params) {
     if (typeof p.name !== `string` || typeof p.type !== `string` || !own(out, p.name)) continue
     const v = out[p.name]
+    // An optional param left "" (an unpicked Select, an emptied Input) is no
+    // value, as format 6 passed it (VAPP-206): never a stored "".
+    if (v === `` && p.type.endsWith(`?`)) {
+      out[p.name] = null
+      continue
+    }
     // A Text param holding a stored record id (a format 6 screen passes the
     // row's uuid): the engine's ids are 32 hex, so `id == (param)` matches.
     out[p.name] = bare(p.type) === `Text` && typeof v === `string` && UUID.test(v) ? refOf(v) : toEngine(p.type, v)
