@@ -2049,7 +2049,8 @@ describe.skipIf(!ready.ok)(`EXP-1323: reports, reads and suggestions`, async () 
     expect(
       (await sessionMessages(root.sessionId)).filter((m) => (m.card as { kind?: string } | null)?.kind === `report`)
     ).toHaveLength(1)
-    expect((await sessionMessages(root.sessionId)).length).toBe(before + 1)
+    // Its `session_ended` card and (#EXP-2335) its end line: who ended it.
+    expect((await sessionMessages(root.sessionId)).length).toBe(before + 2)
   })
 
   it(`the device's ended report falls back to the child's last reply`, async () => {

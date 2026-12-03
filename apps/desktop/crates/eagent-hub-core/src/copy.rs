@@ -252,3 +252,89 @@ pub fn event_text(name: &str, emitted_by: &str, payload: &Value) -> String {
     let from = rules().copy["eventFrom"][emitted_by].as_str().unwrap_or_else(|| text(&["eventFrom", "server"]));
     fill(text(&["event"]), &[("name", name), ("from", from), ("payload", &js::stringify_pretty(payload))])
 }
+
+/// #EXP-2335: who ended a session, as its end lines name it (`session.end` data `endedBy`).
+#[derive(Debug, Clone)]
+pub enum EndActor {
+    Person { name: String },
+    Session { id: String, title: Option<String> },
+}
+
+impl EndActor {
+    /// `{kind: "person", name}` or `{kind: "session", id, title?}`; anything else = no actor.
+    pub fn from_value(value: Option<&Value>) -> Option<EndActor> {
+        let value = value?;
+        let field = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_string);
+        match value.get("kind").and_then(Value::as_str)? {
+            "person" => Some(EndActor::Person { name: field("name").unwrap_or_default() }),
+            "session" => Some(EndActor::Session { id: field("id")?, title: field("title") }),
+            _ => None,
+        }
+    }
+}
+
+/// Why and by whom an End ended its rows (the session it named, the actor, the named summary; `summary_sealed` =
+/// not the server's to quote).
+#[derive(Debug, Clone)]
+pub struct EndCause {
+    pub top_id: String,
+    pub actor: Option<EndActor>,
+    pub summary: Option<String>,
+    pub summary_sealed: bool,
+}
+
+const END_WHY_MAX: usize = 1000;
+
+/// A session in an end line: its title quoted with its first 8 id characters, else those alone.
+pub fn end_session_label(id: &str, title: Option<&str>) -> String {
+    match title.map(js::trim).filter(|t| !t.is_empty()) {
+        Some(name) => format!("\"{name}\" ({})", js::slice(id, 8)),
+        None => js::slice(id, 8),
+    }
+}
+
+pub fn end_actor_label(actor: Option<&EndActor>) -> String {
+    match actor {
+        None => text(&["endActorUnknown"]).to_string(),
+        Some(EndActor::Session { id, title }) => end_session_label(id, title.as_deref()),
+        Some(EndActor::Person { name }) => {
+            let name = js::trim(name);
+            if name.is_empty() {
+                text(&["endActorUnknown"]).to_string()
+            } else {
+                name.to_string()
+            }
+        }
+    }
+}
+
+fn end_why(cause: &EndCause) -> String {
+    if cause.summary_sealed {
+        return text(&["endWhySealed"]).to_string();
+    }
+    match cause.summary.as_deref().map(js::trim).filter(|s| !s.is_empty()) {
+        Some(said) => format!("\"{}\"", clip(said, END_WHY_MAX)),
+        None => text(&["endWhyNone"]).to_string(),
+    }
+}
+
+/// #EXP-2335: the end line of a row an End ended without its own summary (the hub's rows carry no branch, so
+/// `endWhere` never applies here).
+pub fn end_line(row_id: &str, cause: &EndCause) -> String {
+    let actor = end_actor_label(cause.actor.as_ref());
+    if row_id == cause.top_id {
+        let key = if matches!(cause.actor, Some(EndActor::Person { .. })) { "endByPerson" } else { "endNamedBare" };
+        fill(text(&[key]), &[("actor", &actor)])
+    } else {
+        let top = end_session_label(&cause.top_id, None);
+        fill(text(&["endCascade"]), &[("top", &top), ("actor", &actor), ("why", &end_why(cause))])
+    }
+}
+
+/// #EXP-2335: the waking line of a row an End spared (`working` = it was mid-turn).
+pub fn end_spared_text(working: bool, cause: &EndCause) -> String {
+    let top = end_session_label(&cause.top_id, None);
+    let actor = end_actor_label(cause.actor.as_ref());
+    let key = if working { "endSpared" } else { "endSparedParent" };
+    fill(text(&[key]), &[("top", &top), ("actor", &actor), ("why", &end_why(cause))])
+}

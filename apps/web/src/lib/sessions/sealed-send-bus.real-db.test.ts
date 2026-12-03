@@ -413,8 +413,10 @@ describe.skipIf(!ready.ok)(`the bus with sealed content`, () => {
     await w.host.claim({ sessionId: child2, deviceId: w.deviceId })
     await w.host.reply({ sessionId: child2, body: sealBody(tree.publicKey, 1, `last words`) })
     await endSession({ userId: w.owner, sessionId: child2 })
+    // #EXP-2335: an End without a summary reports its end line (who ended
+    // it), never the sealed last reply.
     const [fallback] = (await fromChild(rootId, child2)).filter((m) => (m.card as { kind?: string } | null)?.kind === `report`)
-    expect(fallback).toMatchObject({ body: REPORT_FALLBACK, card: { summary: REPORT_FALLBACK } })
+    expect(fallback).toMatchObject({ body: `Ended by Tester.`, card: { summary: `Ended by Tester.` } })
   })
 
   it(`a reply's mentionUserIds notify; an edit re-notifies only for an added id`, async () => {

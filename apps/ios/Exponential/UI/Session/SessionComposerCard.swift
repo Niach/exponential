@@ -322,6 +322,7 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
             account: controls.account,
             device: controls.device,
             mcp: controls.mcp,
+            computerUse: controls.computerUse,
             teamIds: controls.teamIds,
             onPickIssue: { issue in
                 if let identifier = issue.identifier {

@@ -991,6 +991,35 @@ fn live_subtree(state: &HubState, top: &HubSession) -> Vec<String> {
     rows.into_iter().map(|row| row.id.clone()).collect()
 }
 
+/// #EXP-2335 (packages/eagent src/spare.ts `sparedOnEnd`): the rows of `top_id`'s live subtree (`ids`) an End of
+/// `top_id` spares: every descendant mid-turn, every ancestor of one up to (not including) `top_id`, and the
+/// subagent rows of a spared session. A subagent's own `busy` never spares anything; `top_id` always ends.
+fn spared_on_end(state: &HubState, ids: &[String], top_id: &str) -> HashSet<String> {
+    let in_subtree: HashSet<&str> = ids.iter().map(String::as_str).collect();
+    let mut spared: HashSet<String> = HashSet::new();
+    for id in ids {
+        let row = &state.sessions[id.as_str()];
+        if row.id == top_id || !row.busy || row.subagent_key.is_some() {
+            continue;
+        }
+        let mut at = Some(row.id.as_str());
+        while let Some(current) = at {
+            if current == top_id || !in_subtree.contains(current) || spared.contains(current) {
+                break;
+            }
+            spared.insert(current.to_string());
+            at = state.sessions[current].parent_id.as_deref();
+        }
+    }
+    for id in ids {
+        let row = &state.sessions[id.as_str()];
+        if row.subagent_key.is_some() && row.parent_id.as_deref().is_some_and(|parent| spared.contains(parent)) {
+            spared.insert(id.clone());
+        }
+    }
+    spared
+}
+
 struct Named<'a> {
     id: &'a str,
     summary: Option<&'a str>,
@@ -998,8 +1027,13 @@ struct Named<'a> {
 }
 
 /// Each row ends (never an agent's conversation), closes its ask mirrors, says `session_ended` on itself and
-/// reports into its parent and watchers; `named` carries the summary.
+/// reports into its parent and watchers; `named` carries the summary. #EXP-2335: under an End (`cause`) a row
+/// without its own summary first gets its end line (who ended it and why), which its report carries.
 fn end_rows(ctx: &mut Ctx, ids: &[String], named: Option<Named>) -> Vec<String> {
+    end_rows_for(ctx, ids, named, None)
+}
+
+fn end_rows_for(ctx: &mut Ctx, ids: &[String], named: Option<Named>, cause: Option<&copy::EndCause>) -> Vec<String> {
     let mut ended = vec![];
     let now = ctx.now;
     for id in ids {
@@ -1024,10 +1058,29 @@ fn end_rows(ctx: &mut Ctx, ids: &[String], named: Option<Named>) -> Vec<String> 
             }
         }
         ended.push(row.id.clone());
+        let own = named.as_ref().filter(|named| named.id == row.id);
+        // A summary the keyed tree dropped (`cause.summary_sealed`) still counts as said; a subagent row reports nowhere.
+        let said = own.is_some_and(|named| {
+            named.summary_sealed
+                || !js::trim(named.summary.unwrap_or("")).is_empty()
+                || cause.is_some_and(|cause| cause.summary_sealed)
+        });
+        let line = match cause {
+            Some(cause) if !said && !is_subagent(&row) => Some(copy::end_line(&row.id, cause)),
+            _ => None,
+        };
+        if let Some(line) = &line {
+            post(
+                ctx,
+                &row.id,
+                Post { author_kind: AuthorKind::System, author_session_id: None, body: line.clone(), card: None, sealed: false, waking: false },
+            );
+        }
         system_card(ctx, &row.id, Card::Event(EventCard::session("session_ended", &row.id)));
-        match &named {
-            Some(named) if named.id == row.id => bus_report(ctx, &row, named.summary, named.summary_sealed),
-            _ => bus_report(ctx, &row, None, false),
+        match (&line, own) {
+            (Some(line), _) => bus_report(ctx, &row, Some(line.as_str()), false),
+            (None, Some(named)) => bus_report(ctx, &row, named.summary, named.summary_sealed),
+            (None, None) => bus_report(ctx, &row, None, false),
         }
     }
     // #EXP-1731: a subagent has no process of its own to kill (its parent's runs it).
@@ -2026,13 +2079,28 @@ fn step(ctx: &mut Ctx, event: &HubEvent, data: &Value) -> Step<StepResult> {
             let summary_sealed = data.get("summarySealed") == Some(&Value::Bool(true));
             let plain_summary = !js::trim(data_str(data, "summary").unwrap_or("")).is_empty() && !summary_sealed;
             let keyed = ctx.state.sessions.get(&top.root_id).is_some_and(|root| root.seal_epoch.is_some());
+            let dropped = plain_summary && keyed;
+            let summary = if dropped { None } else { data_str(data, "summary") };
+            // #EXP-2335: a working descendant (and the chain above it) is spared: it finishes its turn, then ends itself.
             let subtree = live_subtree(&ctx.state, &top);
-            let named = Named {
-                id: &top.id,
-                summary: if plain_summary && keyed { None } else { data_str(data, "summary") },
-                summary_sealed,
+            let spared = spared_on_end(&ctx.state, &subtree, &top.id);
+            let cause = copy::EndCause {
+                top_id: top.id.clone(),
+                actor: copy::EndActor::from_value(data.get("endedBy")),
+                summary: summary.map(str::to_string),
+                summary_sealed: summary_sealed || dropped,
             };
-            let ended_ids = end_rows(ctx, &subtree, Some(named));
+            let ending: Vec<String> = subtree.iter().filter(|id| !spared.contains(*id)).cloned().collect();
+            let named = Named { id: &top.id, summary, summary_sealed };
+            let ended_ids = end_rows_for(ctx, &ending, Some(named), Some(&cause));
+            for id in &subtree {
+                let row = ctx.row(id);
+                if !spared.contains(id) || is_subagent(row) || row.agent_id.is_some() {
+                    continue;
+                }
+                let body = copy::end_spared_text(row.busy, &cause);
+                post(ctx, id, Post { author_kind: AuthorKind::System, author_session_id: None, body, card: None, sealed: false, waking: true });
+            }
             Ok(StepResult { ended_ids: Some(ended_ids), ..StepResult::session(&top.id) })
         }
         "session.pr_opened" => {

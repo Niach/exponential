@@ -8,7 +8,9 @@ import {
   MENU_SHORTCUT_CLASS,
   MENU_SUB_TRIGGER_CLASS,
   MENU_SURFACE_CLASS,
+  MENU_SWITCH_ITEM_CLASS,
 } from "./menu-surface"
+import { SWITCH_CLASSES } from "./switch"
 
 export const DROPDOWN_MENU_CLASSES = {
   // EXP-698 menu recipe: opaque card composite, 12 radius, NO blur and
@@ -19,6 +21,12 @@ export const DROPDOWN_MENU_CLASSES = {
   itemIndicator: `pointer-events-none absolute left-2 flex size-3.5 items-center justify-center`,
   checkIcon: `size-4`,
   radioIcon: `size-2 fill-current`,
+  // FEED-316: a switch item = a checkbox item drawn with THE compact Switch
+  // (the Switch recipe's track + thumb, `data-size="compact"`) at its end; a
+  // picture of the state, the row toggles.
+  switchItem: MENU_SWITCH_ITEM_CLASS,
+  switchTrack: `${SWITCH_CLASSES.root} pointer-events-none`,
+  switchThumb: SWITCH_CLASSES.thumb,
   label: MENU_LABEL_CLASS,
   separator: MENU_SEPARATOR_CLASS,
   shortcut: MENU_SHORTCUT_CLASS,

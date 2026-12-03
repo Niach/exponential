@@ -383,6 +383,10 @@ pub(crate) struct ChatScreenView {
     /// S-3: the agent row's last tap (`None` = the default: the Assistant,
     /// else Temporary session; a page mount starts on it again).
     agent_pick: Option<String>,
+    /// #FEED-316 (composer-menu.json `conditions.computerUsePick`): the
+    /// Computer use pick of a message to the picked agent (untouched = the
+    /// conversation's seed); a Cell so the render can settle it.
+    agent_computer_use: std::cell::Cell<launch_options::AgentComputerUse>,
     /// #EXP-1715 (composer-menu.json `teamsPick`): the Assistant's Teams
     /// pick while it is the row's pick (`None` = every team).
     teams_picked: crate::teams_pick::TeamsPick,
@@ -606,6 +610,7 @@ impl ChatScreenView {
             mention,
             subject: Subject::None,
             agent_pick: None,
+            agent_computer_use: Default::default(),
             teams_picked: None,
             team_override: None,
             scope: None,
@@ -1306,6 +1311,33 @@ impl ChatScreenView {
     /// Whether the send goes to an agent (no device, no runner rows).
     fn to_agent(&self, cx: &App) -> bool {
         self.selected_agent(cx).is_some()
+    }
+
+    /// #FEED-316 (composer-menu.json `conditions.computerUse`): the picked
+    /// agent's Computer use toggle (`on`, the conversation's `seed`) while
+    /// the agent's own device offers it; `None` = no row, no key.
+    fn agent_computer_use(&self, cx: &App) -> Option<(bool, bool)> {
+        let agent = self.selected_agent(cx)?;
+        let conversation = crate::session_data::my_conversation(&agent.id, cx);
+        let state = launch_options::agent_computer_use_seed(&agent.id, conversation.as_ref(), cx);
+        if !state.offered {
+            return None;
+        }
+        let mut pick = self.agent_computer_use.get();
+        let on = pick.settle(launch_options::recipient_key(&agent.id), state.seed);
+        self.agent_computer_use.set(pick);
+        Some((on, state.seed))
+    }
+
+    /// #FEED-316: the "+" menu's Computer use toggle of a message to the
+    /// picked agent flipped to `on`.
+    fn set_agent_computer_use(&mut self, on: bool, cx: &App) {
+        let Some(agent) = self.selected_agent(cx) else {
+            return;
+        };
+        let mut pick = self.agent_computer_use.get();
+        pick.pick(launch_options::recipient_key(&agent.id), on);
+        self.agent_computer_use.set(pick);
     }
 
     /// #EXP-2079 (agent-settings.json `assistant.chatTeams`): the chat teams
@@ -2085,6 +2117,11 @@ impl ChatScreenView {
             if crate::teams_pick::is_my_assistant(&agent, cx) {
                 input.scope_team_ids = Some(self.teams_picked.clone());
             }
+            // #FEED-316 (`computerUse.sendCases`): the turn's Computer use
+            // pick rides only where it differs from the conversation's.
+            input.computer_use = self.agent_computer_use(cx).and_then(|(on, seed)| {
+                launch_options::computer_use_send_key(launch_options::ComputerUseTarget::Agent, true, on, Some(seed))
+            });
             return Ok((input, StartRoute::Agent(agent.id)));
         }
         let Some(device_id) = self.selected_device().map(|device| device.device_id.clone()) else {
@@ -2667,6 +2704,8 @@ impl ChatScreenView {
             issue_picker::popover_fit(bounds, viewport, issue_picker::POPOVER_WANTED_HEIGHT);
         let options = self.launch.as_ref().map(|launch| launch.composer_menu(cx));
         let temporary = !self.to_agent(cx);
+        // #FEED-316: a message to the picked agent's Computer use toggle.
+        let agent_computer_use = self.agent_computer_use(cx).map(|(on, _)| on);
         let runner = self.runner_menu(cx);
         // EXP-1259 (DEV-ONLY, `EXP_DEV_COMPOSER_MENU=implement-issue`, EXP-1551
         // `temporary`): the
@@ -2687,14 +2726,17 @@ impl ChatScreenView {
                 cx.entity_id(),
                 cx,
             );
-        let content_key = runner.content_key() ^ u64::from(options.is_some()) ^ (u64::from(temporary) << 1);
+        let content_key = runner.content_key()
+            ^ u64::from(options.is_some())
+            ^ (u64::from(temporary) << 1)
+            ^ (agent_computer_use.map_or(0, |on| 4 | u64::from(on)) << 2);
         let view = cx.entity().downgrade();
         let trigger = crate::composer::composer_tool("chat-tool-plus", registry::UI_ADD, cx)
             .tooltip(PLUS_TOOLTIP)
             .disabled(self.sending);
         let menu = crate::controls::PointerMenu::new("chat-tool-plus-menu", trigger, {
             move |menu, window, cx| {
-                plus_menu(menu, &view, options.as_ref(), &runner, temporary, window, cx)
+                plus_menu(menu, &view, options.as_ref(), &runner, temporary, agent_computer_use, window, cx)
             }
         })
         .anchor(menu_fit.0)
@@ -3309,7 +3351,8 @@ impl ComposerMenuRow {
                 &[Launch, Session, Agent]
             }
             // #EXP-1793: an agent chat picks its conversation's servers too.
-            Self::McpServers => &[Launch, Agent],
+            // #FEED-316: and its turn's Computer use.
+            Self::McpServers | Self::ComputerUse => &[Launch, Agent],
             _ => &[Launch],
         }
     }
@@ -3326,7 +3369,7 @@ impl ComposerMenuRow {
             Self::Effort => c.temporary,
             Self::McpServers => c.mcp_pick && c.mcp,
             Self::Skills => c.temporary && c.skills,
-            Self::ComputerUse => c.temporary && c.computer_use,
+            Self::ComputerUse => c.computer_use_pick && c.computer_use,
         }
     }
 }
@@ -3356,16 +3399,22 @@ pub(crate) struct ComposerMenuConditions {
     /// #EXP-1660: the team has at least one skill.
     pub(crate) skills: bool,
     pub(crate) computer_use: bool,
+    /// #FEED-316: the computer use pick can change here: launch while
+    /// temporary (the run's) or with an agent picked (that message's
+    /// turn); an agent chat, always; never a session's composer.
+    pub(crate) computer_use_pick: bool,
     /// #EXP-1434: the team has at least one prompt.
     pub(crate) prompts: bool,
 }
 
 impl ComposerMenuConditions {
     /// The LAUNCH composer's conditions off the cluster's menu state, the
-    /// agent row's pick and the team's repositories.
+    /// agent row's pick (#FEED-316: `agent_computer_use` = a picked agent's
+    /// toggle while its device offers it) and the team's repositories.
     pub(crate) fn launch(
         options: &launch_options::ComposerMenu,
         temporary: bool,
+        agent_computer_use: Option<bool>,
         repositories: usize,
         prompts: bool,
     ) -> Self {
@@ -3378,7 +3427,9 @@ impl ComposerMenuConditions {
             mcp: !options.mcp_servers.is_empty(),
             mcp_pick: temporary,
             skills: options.skills_count > 0,
-            computer_use: options.computer_use.is_some(),
+            computer_use: if temporary { options.computer_use.is_some() } else { agent_computer_use.is_some() },
+            // The launch is either a Temporary session or a message to an agent.
+            computer_use_pick: true,
             prompts,
         }
     }
@@ -3565,6 +3616,7 @@ pub(crate) fn plus_menu(
     options: Option<&launch_options::ComposerMenu>,
     runner: &RunnerMenu,
     temporary: bool,
+    agent_computer_use: Option<bool>,
     window: &mut Window,
     cx: &mut gpui::Context<gpui_component::menu::PopupMenu>,
 ) -> gpui_component::menu::PopupMenu {
@@ -3583,7 +3635,7 @@ pub(crate) fn plus_menu(
     menu = search_list::search_submenu_parent(menu.min_w(px(260.)));
     let conditions = match options {
         Some(options) => {
-            ComposerMenuConditions::launch(options, temporary, runner.repos.len(), !runner.prompts.is_empty())
+            ComposerMenuConditions::launch(options, temporary, agent_computer_use, runner.repos.len(), !runner.prompts.is_empty())
         }
         None => ComposerMenuConditions { prompts: !runner.prompts.is_empty(), ..ComposerMenuConditions::default() },
     };
@@ -3756,6 +3808,24 @@ pub(crate) fn plus_menu(
                         }
                         sub
                     },
+                )
+            }
+            // #FEED-316: a message to an agent: THE same toggle, the turn's pick.
+            (ComposerMenuRow::ComputerUse, _) if !temporary => {
+                let Some(on) = agent_computer_use else {
+                    continue;
+                };
+                let view = view.clone();
+                menu.item(
+                    pointer_toggle_item("chat-menu-computer-use", None, MENU_COMPUTER_USE, on, move |on, _, cx| {
+                        if let Some(view) = view.upgrade() {
+                            view.update(cx, |this, cx| {
+                                this.set_agent_computer_use(on, cx);
+                                cx.notify();
+                            });
+                        }
+                    })
+                    .icon(row.menu_icon()),
                 )
             }
             (_, None) => menu,
@@ -4113,6 +4183,7 @@ mod tests {
             mcp_pick: true,
             skills: true,
             computer_use: true,
+            computer_use_pick: true,
             prompts: true,
         };
         assert_eq!(composer_menu_rows(ComposerSurface::Launch, all), every, "rows order");
@@ -4130,6 +4201,7 @@ mod tests {
                 mcp_pick: flag("mcpPick"),
                 skills: flag("skills"),
                 computer_use: flag("computerUse"),
+                computer_use_pick: flag("computerUsePick"),
                 prompts: flag("prompts"),
             };
             let expected: Vec<ComposerMenuRow> = case["expected"]
@@ -4172,7 +4244,15 @@ mod tests {
             assert_eq!(
                 composer_menu_rows(
                     ComposerSurface::Launch,
-                    ComposerMenuConditions::launch(&menu, conditions.temporary, repos, conditions.prompts)
+                    ComposerMenuConditions::launch(
+                        &menu,
+                        conditions.temporary,
+                        // #FEED-316: a picked agent's device offering it.
+                        (!conditions.temporary && conditions.computer_use_pick && conditions.computer_use)
+                            .then_some(false),
+                        repos,
+                        conditions.prompts
+                    )
                 ),
                 expected,
                 "{} (from state)",
