@@ -70,6 +70,7 @@ pub mod doctor;
 pub mod express_blocks;
 pub mod git_credentials;
 pub mod git_worktree;
+pub mod history_peers;
 pub mod inventory;
 pub mod launch_defaults_sync;
 pub mod launch_gate;

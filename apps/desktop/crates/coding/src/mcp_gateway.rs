@@ -71,6 +71,9 @@ pub struct SealingTransform {
     new_roots: Mutex<HashMap<String, NewRootSeal>>,
     /// #FEED-311: the PERSON's own client on this device, no session.
     outside: bool,
+    /// #EXP-2343: the `history` calls that fanned out, by the arguments
+    /// sent up, until their result comes back.
+    history_calls: Mutex<Vec<(String, FanoutCall)>>,
 }
 
 impl SealingTransform {
@@ -81,13 +84,27 @@ impl SealingTransform {
             service.keyring().note_root(session_id, root_id);
             service.keyring().note_root(root_id, root_id);
         }
-        Self { session_id: session_id.to_string(), root_id: root_id.to_string(), trpc, new_roots: Mutex::default(), outside: false }
+        Self {
+            session_id: session_id.to_string(),
+            root_id: root_id.to_string(),
+            trpc,
+            new_roots: Mutex::default(),
+            outside: false,
+            history_calls: Mutex::default(),
+        }
     }
 
     /// #FEED-311: the transform of the person's own MCP client or script on
     /// this device (`client_mcp`): no session, so no tree of its own.
     pub fn outside(trpc: Option<Arc<TrpcClient>>) -> Self {
-        Self { session_id: String::new(), root_id: String::new(), trpc, new_roots: Mutex::default(), outside: true }
+        Self {
+            session_id: String::new(),
+            root_id: String::new(),
+            trpc,
+            new_roots: Mutex::default(),
+            outside: true,
+            history_calls: Mutex::default(),
+        }
     }
 
     /// #FEED-311: what an outside client may not send. A session's own tools
@@ -814,7 +831,7 @@ impl GatewayTransform for SealingTransform {
             (SHOW_TOOL, _) => self.seal_show(args),
             (SESSIONS_TOOL | SESSIONS_WRITE_TOOL, "end") => self.seal_end(args),
             (SELF_TOOL, "suggest") => self.seal_suggest(args),
-            (SESSIONS_TOOL, HISTORY_OP) => history_request(args),
+            (SESSIONS_TOOL, HISTORY_OP) => self.history_request(args),
             _ => Ok(args),
         }
     }
@@ -841,7 +858,7 @@ impl GatewayTransform for SealingTransform {
     fn result(&self, tool: &str, args_sent: &Value, mut result: Value) -> Value {
         let failed = result.get("isError") == Some(&Value::Bool(true));
         if tool == SESSIONS_TOOL && !failed && args_sent.get("op").and_then(Value::as_str) == Some(HISTORY_OP) {
-            return history_result(args_sent, result);
+            return self.history_result(args_sent, result);
         }
         // #EXP-2123 (`keyMaker`): the server refused a new root's inline key
         // (this install waits for approval): the send failed with the
@@ -897,46 +914,177 @@ impl GatewayTransform for SealingTransform {
 /// #EXP-2341: the sessions noun's op the gateway answers from the device.
 pub const HISTORY_OP: &str = "history";
 
-/// The `history` call on its way up: checked, `reach` = the sessions the
-/// device index could answer from (an agent's own `reach` is dropped). No
-/// index on this host: a search still asks the server for its own hits;
-/// read and query are refused.
-fn history_request(mut args: Value) -> Result<Value, String> {
-    use history_index::history;
-    let parsed = history::parse(&args)?;
-    if let Some(obj) = args.as_object_mut() {
-        obj.remove("reach");
-    }
-    let Some(path) = history::shared_index() else {
-        return match parsed.mode {
-            history::Mode::Search => Ok(args),
-            _ => Err(format!("history {}: this device keeps no history index.", parsed.mode.as_str())),
-        };
-    };
-    let conn = history::open_read_only(&path).map_err(|err| format!("history: the index could not be opened ({err})."))?;
-    args["reach"] = json!(history::reach(&conn, &parsed)?);
-    Ok(args)
+/// The `history` calls kept waiting for their result at most (a failed
+/// call never comes back through [`SealingTransform::history_result`]).
+const HISTORY_CALLS_MAX: usize = 32;
+
+/// #EXP-2343 (`sessions-history.json` `fanout`): one `history` call that
+/// asked the owner's other devices.
+struct FanoutCall {
+    /// The peers that answered the reach phase, with their reach.
+    answered: Vec<(history_index::fanout::Peer, Vec<String>)>,
+    /// The deviceIds that did not.
+    unreached: Vec<String>,
+    /// A read or query sent to ONE other device (nothing answered here).
+    remote: bool,
 }
 
-/// The `history` result on its way back: the device's answer over the
-/// sessions the server kept (`sessions-history.json` `device`).
-fn history_result(args_sent: &Value, result: Value) -> Value {
-    use history_index::history;
-    let Some(server) = result_json(&result) else { return result };
-    let answer = if args_sent.get("reach").is_some() {
-        history::parse(args_sent).and_then(|parsed| {
-            let path = history::shared_index().ok_or_else(|| history::NO_INDEX.to_string())?;
-            let mut conn =
-                history::open_read_only(&path).map_err(|err| format!("history: the index could not be opened ({err})."))?;
-            history::answer(&mut conn, &parsed, &server)
-        })
-    } else {
-        Ok(history::without_index(server))
-    };
-    match answer {
-        Ok(out) => json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&out).unwrap_or_default() }] }),
-        Err(text) => json!({ "content": [{ "type": "text", "text": text }], "isError": true }),
+impl SealingTransform {
+    /// The `history` call on its way up: checked, `reach` = the sessions the
+    /// device index could answer from (an agent's own `reach` is dropped),
+    /// then (#EXP-2343) each other device's of the owner, asked over eNet.
+    /// No index on this host: a search still asks the server for its own
+    /// hits; read and query are refused; nothing fans out.
+    fn history_request(&self, mut args: Value) -> Result<Value, String> {
+        use history_index::fanout;
+        use history_index::history;
+        let parsed = history::parse(&args)?;
+        let device = args.get("device").and_then(Value::as_str).map(str::trim).filter(|d| !d.is_empty()).map(str::to_string);
+        if let Some(obj) = args.as_object_mut() {
+            obj.remove("reach");
+            obj.remove("device");
+        }
+        let index = history::shared_index();
+        let carrier = index.as_ref().and_then(|_| crate::history_peers::carrier());
+        let (own, peers) = match &carrier {
+            Some(carrier) => crate::history_peers::peers(carrier.as_ref(), device.as_deref()),
+            None => (None, Vec::new()),
+        };
+        let remote = device.as_deref().is_some_and(|device| Some(device) != own.as_deref());
+        if let (true, Some(device)) = (remote && peers.is_empty(), device.as_deref()) {
+            return Err(fanout::unreached_error(device));
+        }
+        let local = if remote {
+            Vec::new()
+        } else {
+            let Some(path) = index else {
+                return match parsed.mode {
+                    history::Mode::Search => Ok(args),
+                    _ => Err(format!("history {}: this device keeps no history index.", parsed.mode.as_str())),
+                };
+            };
+            let conn = history::open_read_only(&path).map_err(|err| format!("history: the index could not be opened ({err})."))?;
+            history::reach(&conn, &parsed)?
+        };
+        let asked = if parsed.mode == history::Mode::Search || remote { peers } else { Vec::new() };
+        let mut call = FanoutCall { answered: Vec::new(), unreached: Vec::new(), remote };
+        if let Some(carrier) = carrier.filter(|_| !asked.is_empty()) {
+            let asks = asked.iter().map(|peer| (peer.clone(), crate::history_peers::reach_ask(&args))).collect();
+            let said = crate::history_peers::ask_all(carrier.as_ref(), &self.session_id, asks);
+            for (peer, said) in asked.into_iter().zip(said) {
+                let reach = said.as_ref().and_then(|said| said.get("reach")).and_then(Value::as_array);
+                match (reach, said.as_ref().and_then(|said| said.get("error")).and_then(Value::as_str)) {
+                    (Some(ids), _) => {
+                        let ids = ids.iter().filter_map(Value::as_str).map(str::to_string).collect();
+                        call.answered.push((peer, ids));
+                    }
+                    (None, Some(error)) if remote => return Err(error.to_string()),
+                    _ if remote => return Err(fanout::unreached_error(&peer.device_id)),
+                    _ => call.unreached.push(peer.device_id),
+                }
+            }
+        }
+        let peer_reach: Vec<Vec<String>> = call.answered.iter().map(|(_, reach)| reach.clone()).collect();
+        args["reach"] = json!(fanout::reach_of(&local, &peer_reach));
+        if !call.answered.is_empty() || !call.unreached.is_empty() {
+            let mut calls = self.history_calls.lock().unwrap_or_else(|p| p.into_inner());
+            if calls.len() >= HISTORY_CALLS_MAX {
+                calls.remove(0);
+            }
+            calls.push((args.to_string(), call));
+        }
+        Ok(args)
     }
+
+    /// The `history` result on its way back: the device's answer over the
+    /// sessions the server kept (`sessions-history.json` `device`), merged
+    /// with every other device's that answered (`fanout`).
+    fn history_result(&self, args_sent: &Value, result: Value) -> Value {
+        use history_index::fanout::{self, PeerAnswer};
+        use history_index::history;
+        let Some(server) = result_json(&result) else { return result };
+        let call = {
+            let key = args_sent.to_string();
+            let mut calls = self.history_calls.lock().unwrap_or_else(|p| p.into_inner());
+            calls.iter().position(|(sent, _)| *sent == key).map(|at| calls.remove(at).1)
+        };
+        let answer = (|| {
+            let parsed = history::parse(args_sent)?;
+            let Some(call) = call else {
+                if args_sent.get("reach").is_none() {
+                    return Ok(history::without_index(server));
+                }
+                return local_history(&parsed, &server);
+            };
+            let local = match (call.remote, parsed.mode) {
+                (false, _) => Some(local_history(&parsed, &server)?),
+                // A remote search still shows the server's own hits.
+                (true, history::Mode::Search) => {
+                    let mut own = server.clone();
+                    if let Some(o) = own.as_object_mut() {
+                        o.remove("reach");
+                    }
+                    Some(own)
+                }
+                (true, _) => None,
+            };
+            let kept: HashSet<&str> =
+                server.get("reach").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+            let mut asks = Vec::new();
+            for (peer, reach) in &call.answered {
+                let theirs: Vec<String> = reach.iter().filter(|id| kept.contains(id.as_str())).cloned().collect();
+                // A search skips a device the server kept nothing of; a remote
+                // read or query asks it anyway (its own refusal is the answer).
+                if theirs.is_empty() && !call.remote {
+                    continue;
+                }
+                asks.push((peer.clone(), crate::history_peers::answer_ask(&strip_history_args(args_sent), &theirs)));
+            }
+            let said = match crate::history_peers::carrier() {
+                Some(carrier) => crate::history_peers::ask_all(carrier.as_ref(), &self.session_id, asks.clone()),
+                None => vec![None; asks.len()],
+            };
+            let mut peers: Vec<(String, PeerAnswer)> = asks
+                .into_iter()
+                .zip(said)
+                .map(|((peer, _), said)| {
+                    let said = match said {
+                        Some(said) => match (said.get("answer"), said.get("error").and_then(Value::as_str)) {
+                            (Some(answer), _) => PeerAnswer::Answer(answer.clone()),
+                            (None, Some(error)) => PeerAnswer::Error(error.to_string()),
+                            _ => PeerAnswer::Silent,
+                        },
+                        None => PeerAnswer::Silent,
+                    };
+                    (peer.device_id, said)
+                })
+                .collect();
+            peers.extend(call.unreached.into_iter().map(|device| (device, PeerAnswer::Silent)));
+            fanout::merge(parsed.mode, parsed.limit, local, &peers)
+        })();
+        match answer {
+            Ok(out) => json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&out).unwrap_or_default() }] }),
+            Err(text) => json!({ "content": [{ "type": "text", "text": text }], "isError": true }),
+        }
+    }
+}
+
+/// This device's index answer over the sessions the server kept.
+fn local_history(parsed: &history_index::history::Args, server: &Value) -> Result<Value, String> {
+    use history_index::history;
+    let path = history::shared_index().ok_or_else(|| history::NO_INDEX.to_string())?;
+    let mut conn = history::open_read_only(&path).map_err(|err| format!("history: the index could not be opened ({err})."))?;
+    history::answer(&mut conn, parsed, server)
+}
+
+/// The agent's arguments as a peer gets them: never `reach` or `device`.
+fn strip_history_args(args: &Value) -> Value {
+    let mut args = args.clone();
+    if let Some(obj) = args.as_object_mut() {
+        obj.remove("reach");
+        obj.remove("device");
+    }
+    args
 }
 
 /// #FEED-311: a session's own tool, called by a client that is no session.
@@ -2110,6 +2258,85 @@ mod tests {
         // Refused before anything is sent: an unknown row.
         let refused = gateway.request(SESSIONS_TOOL, json!({ "op": "history", "mode": "read", "ref": "t9" }));
         assert_eq!(refused, Err("history: no row t9 on this device.".to_string()));
+
+        // #EXP-2343 (`fanout`): the owner's other devices answer over the
+        // carrier; their hits carry the device, a silent one is unreached.
+        let peer_path = dir.join("peer.sqlite");
+        let elsewhere = "5f0c2a1e-0000-4000-8000-000000000009";
+        {
+            let index = history_index::HistoryIndex::open(&peer_path).unwrap();
+            index
+                .connection()
+                .execute_batch(&format!(
+                    "INSERT INTO sources(id, path, agent, session_id, last_at) VALUES(1, '/j/{elsewhere}.jsonl', 'journal', '{elsewhere}', 5);
+                     INSERT INTO turns(id, source_id, line, byte_start, byte_len, at, role, kind, text, truncated)
+                       VALUES(1, 1, 0, 0, 0, 5, 'assistant', 'prose', 'the relay backoff on the mac', 0);
+                     INSERT INTO turns_fts(rowid, text) SELECT id, text FROM turns WHERE id = 1;"
+                ))
+                .unwrap();
+        }
+        struct Peers(std::path::PathBuf);
+        impl crate::history_peers::HistoryPeers for Peers {
+            fn user_id(&self) -> String {
+                "u1".into()
+            }
+            fn own_device_id(&self) -> Option<String> {
+                Some("mint".into())
+            }
+            fn self_endpoint(&self) -> Option<String> {
+                Some("e-self".into())
+            }
+            fn installs(&self) -> Vec<crate::history_peers::Install> {
+                let install = |endpoint: &str, user: &str, kind: &str, device: &str| crate::history_peers::Install {
+                    endpoint_id: endpoint.into(),
+                    user_id: user.into(),
+                    kind: kind.into(),
+                    device_id: Some(device.into()),
+                    last_seen_at: Some("2025-11-10T10:00:00.000Z".into()),
+                };
+                vec![
+                    install("e-mac", "u1", "daemon", "mac"),
+                    install("e-old", "u1", "desktop", "old"),
+                    install("e-phone", "u1", "android", "pixel"),
+                    install("e-theirs", "u2", "daemon", "their-box"),
+                ]
+            }
+            fn ask(&self, _: &str, asks: Vec<(crate::history_peers::Peer, Value)>, _: std::time::Duration) -> Vec<Option<Value>> {
+                asks.into_iter()
+                    .map(|(peer, body)| {
+                        assert!(["mac", "old"].contains(&peer.device_id.as_str()), "only the owner's index devices");
+                        (peer.device_id == "mac").then(|| crate::history_peers::serve_at(Some(&self.0), &body, true, &|_| Some(true)))
+                    })
+                    .collect()
+            }
+        }
+        crate::history_peers::set(Some(Arc::new(Peers(peer_path))));
+        let sent = gateway.request(SESSIONS_TOOL, json!({ "op": "history", "mode": "search", "query": "backoff" })).unwrap();
+        assert_eq!(sent["reach"], json!([theirs, mine, elsewhere]), "this device's reach, then the mac's");
+        let server = json!({ "mode": "search", "hits": [{ "source": "issue", "ref": "EXP-1" }], "more": false, "reach": [mine, elsewhere] });
+        let reply = json!({ "content": [{ "type": "text", "text": server.to_string() }] });
+        let out = gateway.result(SESSIONS_TOOL, &sent, reply);
+        let answer: Value = serde_json::from_str(out["content"][0]["text"].as_str().unwrap()).unwrap();
+        let hits: Vec<(&str, Option<&str>)> =
+            answer["hits"].as_array().unwrap().iter().map(|h| (h["ref"].as_str().unwrap(), h["device"].as_str())).collect();
+        assert_eq!(hits, [("t1", Some("mac")), ("t1", None), ("EXP-1", None)], "newest first, the pointer names its device");
+        assert_eq!(answer["unreached"], json!(["old"]));
+        // A hit's device reads it there.
+        let sent = gateway.request(SESSIONS_TOOL, json!({ "op": "history", "mode": "read", "ref": "t1", "device": "mac" })).unwrap();
+        assert_eq!(sent["reach"], json!([elsewhere]));
+        assert!(sent.get("device").is_none(), "the device never goes up");
+        let reply = json!({ "content": [{ "type": "text", "text": json!({ "mode": "read", "reach": [elsewhere] }).to_string() }] });
+        let out = gateway.result(SESSIONS_TOOL, &sent, reply);
+        let read: Value = serde_json::from_str(out["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(read["device"], "mac");
+        assert_eq!(read["sessionId"], elsewhere);
+        assert_eq!(read["rows"][0]["text"], "the relay backoff on the mac");
+        // A silent device, a phone and a teammate's machine refuse before upload.
+        for device in ["old", "pixel", "their-box"] {
+            let refused = gateway.request(SESSIONS_TOOL, json!({ "op": "history", "mode": "query", "sql": "SELECT 1", "device": device }));
+            assert_eq!(refused, Err(history_index::fanout::unreached_error(device)), "{device}");
+        }
+        crate::history_peers::set(None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

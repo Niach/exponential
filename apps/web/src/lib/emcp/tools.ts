@@ -2883,6 +2883,7 @@ export function registerExponentialTools(
         sql: z.string().max(4000).optional(),
         limit: z.number().int().min(1).max(HISTORY.searchLimitMax).optional(),
         reach: z.array(uuidString).max(HISTORY.reachMax).optional(),
+        device: z.string().max(128).optional(),
       }),
     },
     async (args) => {

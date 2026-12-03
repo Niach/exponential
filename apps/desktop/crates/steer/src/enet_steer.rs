@@ -1326,6 +1326,8 @@ pub fn subscribe(session_id: &str, device: EndpointId) -> ViewerSubscription {
 fn deliver_to_viewer(from: EndpointId, mut envelope: Envelope) {
     // #EDE-108: a catch-up page's answer goes to its asker, never a viewer.
     crate::enet_catchup::take_answers(&mut envelope.frames);
+    // #EXP-2343: so does a history ask's (`search_result` by requestId).
+    crate::enet_history::take_answers(&mut envelope.frames);
     if envelope.frames.is_empty() {
         return;
     }

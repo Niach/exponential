@@ -11,6 +11,7 @@
 //! * [`store::HistoryIndex`] is the SQLite adapter; [`tailer`] the loop the
 //!   desktop app and the headless daemon run ([`tailer::spawn`]).
 
+pub mod fanout;
 pub mod history;
 pub mod mask;
 pub mod project;
