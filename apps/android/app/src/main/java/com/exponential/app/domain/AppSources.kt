@@ -92,6 +92,8 @@ object AppSources {
         val width: Int?,
         val height: Int?,
         val createdAt: String,
+        /** FEED-324: audio/video length (finalize probes it); null when unknown. */
+        val durationMs: Long? = null,
     )
 
     /** FEED-243: an issue's timeline row (`issue_events`), only who and when. */
@@ -409,6 +411,7 @@ object AppSources {
                     "url" to JsonValue.Str("/api/attachments/${a.id}"),
                     "width" to num(a.width),
                     "height" to num(a.height),
+                    "durationMs" to num(a.durationMs),
                     "uploader" to str(a.uploaderId),
                     "uploaderName" to JsonValue.Str(userName(store, a.uploaderId)),
                     "createdAt" to JsonValue.Str(a.createdAt),
@@ -482,5 +485,6 @@ object AppSources {
     fun attachment(e: AttachmentEntity) = Attachment(
         id = e.id, issueId = e.issueId, commentId = e.commentId, uploaderId = e.uploaderId, filename = e.filename,
         contentType = e.contentType, sizeBytes = e.sizeBytes, width = e.width, height = e.height, createdAt = iso(e.createdAt),
+        durationMs = e.durationMs,
     )
 }

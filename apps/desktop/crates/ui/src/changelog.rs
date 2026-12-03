@@ -46,6 +46,111 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-web-chats-faster",
+    date: "2026-12-03",
+    title: "The web Chats list builds faster",
+    summary: "On accounts with many chats, the web app builds the Chats list without re-reading every message for every row, and the Android home-screen widget no longer re-reads every chat on each refresh.",
+    body: r#"- **Chats list (web)**: each row reads only its own chat's messages and read mark.
+- **Android widget**: only a chat that changed is read again when the widget refreshes."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_WEB_CHATS_FASTER: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-ios-chats-no-freeze",
+    date: "2026-12-03",
+    title: "The iPhone Chats list no longer freezes",
+    summary: "On accounts with many chats, the iPhone app no longer freezes for seconds while it syncs or when you come back to it.",
+    body: r#"- **Chats list**: each row reads only its own chat's messages, so the list builds in milliseconds instead of seconds on a busy account.
+- **Coming back**: returning to the app after a while no longer stalls it while the changes since then arrive."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_IOS_CHATS_NO_FREEZE: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-needs-you-no-freeze",
+    date: "2026-12-03",
+    title: "No more freezes from the sidebar's Needs you count",
+    summary: "The desktop app no longer stalls while it saves which devices may read your chats, on a full or busy disk.",
+    body: r#"- **Needs you stays live**: the sidebar and the app icon count Needs you without waiting for this device's trust file to reach the disk.
+- **Full disks**: a disk that is full or slow no longer freezes the window for seconds."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_NEEDS_YOU_NO_FREEZE: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-team-setup",
+    date: "2026-12-03",
+    title: "Setting up a team, step by step",
+    summary: "A new team now gets the same guided setup as your first one: name and image, board, people and devices, with anything optional skippable.",
+    body: r#"- **New team**: start it from the team switcher; take your linked GitHub repositories and shared servers over from the team you came from.
+- **People**: invite by email, by link, or pick people from your other teams.
+- **Devices**: choose which of your servers to share, with the sandbox shown before you share.
+- **Joining**: an invite shows the team, who invited you and its members, then walks you through your devices; the same steps on web, desktop, iOS and Android."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_TEAM_SETUP: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-desktop-cli-0-14-194",
+    date: "2026-12-03",
+    title: "Desktop and CLI 0.14.194: steadier sessions",
+    summary: "Desktop and CLI 0.14.194: a session's agent is decided once at start, memory comes back after a session ends, a start refused for memory starts again by itself, failed MCP servers reconnect, and resumes are picked up.",
+    body: r##"- **The agent you chose**: a session's agent is decided once when it starts, never the machine's default.
+- **Memory comes back**: sessions that ended give their memory back, and a start refused for lack of memory starts again by itself once there is room.
+- **MCP servers reconnect**: a failed MCP server is reconnected and gets 90 seconds to connect.
+- **Resumes are picked up**, and a message that was left without a run gets a new one."##,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_418: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-audio-player-inline",
+    date: "2026-12-03",
+    title: "Audio plays inline in chats and apps",
+    summary: "An audio player in a chat card or an app plays right where it is on desktop, Android, iOS and the web, and can start at a given moment.",
+    body: r#"- **Plays inline**: an uploaded recording in a chat card or an app plays in place on the desktop app and Android too; a file that can't play says so instead of staying silent.
+- **Start at a moment**: an app can start a recording at the point a sound happened, and attachments carry their length, so the clock shows it before you press play.
+- **Compact player**: a small play control with its clock fits at the end of a list row."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_AUDIO_PLAYER: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-android-chats-faster",
+    date: "2026-12-03",
+    title: "The Android Chats list builds faster",
+    summary: "On accounts with many chats, the Android app builds the Chats list in milliseconds while it syncs, instead of re-reading every message for every row.",
+    body: r#"- **Chats list**: each row reads only its own chat's messages and read mark, so a sync on a busy account no longer redoes the whole list's work for every chat."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_ANDROID_CHATS_FASTER: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-end-spares-working-sessions",
+    date: "2026-12-03",
+    title: "Ending a session no longer stops its working children",
+    summary: "A session below the one you end that is still working keeps running, finishes its turn, pushes and ends itself; every end now says who ended it and why.",
+    body: r#"- **Working children keep going**: ending a session stops only what is idle below it; a child mid-turn (and the sessions above it) keeps running and is told to finish, commit, push and end itself.
+- **Every end says why**: a session that ends shows who ended it (a person, or the session that called End), why, and where its work is (its branch, and the leftover branch its device saves uncommitted work to).
+- **Its parent hears the same**: the report a parent gets names who ended its child instead of a bare "Ended without a summary.""#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_END_SPARES_WORKING_SESSIONS: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-computer-use-to-agents",
+    date: "2026-12-03",
+    title: "Computer use when you message an agent",
+    summary: "The composer's Computer use switch now also works when you message an agent, and the sessions it starts for you get it too.",
+    body: r#"- **Message an agent with Computer use**: the + menu shows the Computer use switch when you message an agent whose device offers computer use, on the home composer and in the agent's chat.
+- **Kept for the conversation**: the switch starts from your conversation with that agent, and a change applies to it from that message on.
+- **Sessions it starts**: sessions the agent starts for you follow the same setting."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_COMPUTER_USE_TO_AGENTS: ChangelogEntry = ChangelogEntry {
     id: "2026-12-03-leave-team-lands",
     date: "2026-12-03",
     title: "Leaving a team takes you out of it",

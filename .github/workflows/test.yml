@@ -107,7 +107,8 @@ jobs:
           # (runbook.md, the editor's test.md), so it stays.
           rfiles="$(grep -vE '^packages/.*\.md$|^packages/exponential-ui/skills/' <<<"$files" || true)"
           # #EXP-1905: + packages/emcp, whose fixtures the emcp crate compiles in and replays.
-          desktop='^(apps/desktop/|samples/apps/(photobook|erechner/|v7/rechnungen/|v7/shopify-rechnungen/)|packages/(domain-contract|ecode|ecore|eengine|emcp|etalk|exponential-ui|icons|design-tokens|emoji|electric-protocol)/|packages/ui/exponential-ui/|\.github/actions/cargo-fetch/|\.github/workflows/test\.yml$)'
+          # #VAPP-328: + every v7 sample and format 6 template (erechner-sample tests/gallery_v7.rs: the native package check).
+          desktop='^(apps/desktop/|samples/apps/(photobook|erechner/|v7/|[a-z-]+\.app\.json$)|packages/(domain-contract|ecode|ecore|eengine|emcp|etalk|exponential-ui|icons|design-tokens|emoji|electric-protocol)/|packages/ui/exponential-ui/|\.github/actions/cargo-fetch/|\.github/workflows/test\.yml$)'
           echo "desktop=$(grep -qE "$desktop" <<<"$rfiles" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # The catalog, the six renderers, the facade, what they bundle (tokens, icons), the desktop lockfile (gpui revs).
           # #EXP-1870: + the vendored gpui crates eui-gpui links on Linux (#2875's text system).
@@ -380,6 +381,7 @@ jobs:
       # a job cannot read the app's data dir; where the machine has no
       # unprivileged user namespaces it proves the runner refuses the job).
       # Its helper binary comes in through CARGO_BIN_EXE_ci-sandbox-helper.
+      # #EXP-2340: history-index replays history-index.json (+ a sample store).
       # #EXP-76: ONE invocation, ONE feature set, so every crate builds once;
       # eagent, coding, ui and enet-core stay lib-only. None of these crates has a doc test.
       - name: eCore, Engine, coding and UI tests
@@ -391,7 +393,7 @@ jobs:
         run: >-
           cargo nextest run --locked --no-fail-fast
           -p ecore -p ecode-core -p ecode -p eengine -p eengine-core -p eengine-express -p eengine-gates -p eengine-ffi -p eengine-desktop -p eengine-runner -p eengine-bundle -p erechner-sample
-          -p eagent -p coding -p ui -p engine -p elocal -p api -p exp-http -p exp-cli -p git-remote-exp -p eui-shot -p updater
+          -p eagent -p history-index -p coding -p ui -p engine -p elocal -p api -p exp-http -p exp-cli -p git-remote-exp -p eui-shot -p updater
           -p epilot -p epilot-screen -p emcp -p enet-core -p exponential-net-ffi -p steer -p etalk -p ci-runner
           --features eengine/sqlite,eengine/hub,eengine-ffi/hub,eagent/local-model,ecode/github,ecode/exponential,ecode/workflows,emcp/codemode
           -E 'kind(lib) | not (package(eagent) | package(coding) | package(ui) | package(enet-core) | package(steer) | (package(exponential-net-ffi) & binary(facade)) | test(the_sweep_skips_a_download_in_progress_elsewhere))'

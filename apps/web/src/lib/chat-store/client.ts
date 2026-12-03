@@ -41,9 +41,16 @@ function sessionRow(sessionId: string): SessionRow | undefined {
   return sessionCollection.get(sessionId) as SessionRow | undefined
 }
 
+/** #ERR-41: the store stopped under a call (sign-out, unmount, account switch). */
+class ChatStoreStopped extends Error {
+  constructor() {
+    super(`chat store stopped`)
+  }
+}
+
 function send(op: string, args: unknown[]): Promise<unknown> {
   const target = worker
-  if (!target) return Promise.reject(new Error(`chat store stopped`))
+  if (!target) return Promise.reject(new ChatStoreStopped())
   const id = ++requests
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject })
@@ -157,7 +164,7 @@ export function stopChatStore(): void {
   worker = undefined
   ready = undefined
   account = undefined
-  for (const waiting of pending.values()) waiting.reject(new Error(`chat store stopped`))
+  for (const waiting of pending.values()) waiting.reject(new ChatStoreStopped())
   pending.clear()
   feeds.clear()
   seen.clear()
@@ -165,10 +172,17 @@ export function stopChatStore(): void {
   early.clear()
 }
 
-/** One op on the worker; undefined = no store here (unsupported, stopped). */
+/** One op on the worker; undefined = no store here (unsupported, stopped,
+ *  stopped while the op ran: #ERR-41). Only the worker's own errors reject. */
 export async function chatStoreCall<T>(op: string, ...args: unknown[]): Promise<T | undefined> {
   if (!(await ensure())) return undefined
-  const result = (await send(op, args)) as T
+  let result: T
+  try {
+    result = (await send(op, args)) as T
+  } catch (error) {
+    if (error instanceof ChatStoreStopped) return undefined
+    throw error
+  }
   const roots = writtenRoots(op, args)
   if (roots.size > 0) for (const listener of changeListeners) listener(roots)
   return result

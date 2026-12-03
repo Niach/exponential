@@ -53,6 +53,9 @@ struct SessionComposerFooter: View {
         /// #EXP-1793: an agent chat's MCP servers pick (`mcpPick`); nil =
         /// every other composer.
         var mcp: McpMenu?
+        /// #FEED-316: an agent chat's Computer use toggle (`computerUsePick`);
+        /// nil = every other composer.
+        var computerUse: ComputerUseMenu?
         /// #EXP-1729: an app editor's composer: Account and Model always
         /// (an ended root's picks ride the next send).
         var editor = false
@@ -67,6 +70,7 @@ struct SessionComposerFooter: View {
             ComposerMenu.Conditions(
                 device: device != nil, account: (editor || !ended) && account != nil, model: canPickModel,
                 mcp: !(mcp?.servers.isEmpty ?? true), mcpPick: mcp != nil,
+                computerUse: computerUse?.offered ?? false, computerUsePick: computerUse != nil,
                 prompts: !prompts.isEmpty,
                 assistant: teams != nil, teams: false
             )
@@ -93,6 +97,15 @@ struct SessionComposerFooter: View {
         var teamNames: [String: String] = [:]
         let picked: [String]
         let onChange: ([String]) -> Void
+    }
+
+    /// #FEED-316: what an agent chat's "+" Computer use toggle reads: THE
+    /// launch composer's toggle row, offered off the agent's own device, on =
+    /// the conversation's pick (`AgentChatComputerUsePick`).
+    struct ComputerUseMenu {
+        let offered: Bool
+        let on: Bool
+        let onChange: (Bool) -> Void
     }
 
     /// #EXP-1535: what the "+" Account page reads — THE AccountPicker rows

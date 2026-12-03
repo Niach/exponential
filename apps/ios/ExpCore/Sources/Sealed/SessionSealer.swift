@@ -113,7 +113,7 @@ public final class SessionSealer: @unchecked Sendable {
                 if let session = try SessionEntity.fetchOne(db, key: sessionId) {
                     root = try SessionEntity.fetchOne(db, key: session.rootId)
                 }
-            case let .agent(agentId, _, _, _, _, _):
+            case let .agent(agentId, _, _, _, _, _, _):
                 // #EXP-1990 (`agentChatOf`): a team agent's group chat (its
                 // key, whoever started it), else my own conversation; none
                 // = the first message creates the key.
@@ -172,7 +172,7 @@ public final class SessionSealer: @unchecked Sendable {
             if own == nil {
                 switch input {
                 case let .newChat(teamId, _, _, _, _, _, _, _, _): own = teamId
-                case let .agent(agentId, _, _, _, _, _):
+                case let .agent(agentId, _, _, _, _, _, _):
                     own = try String.fetchOne(db, sql: #"SELECT "team_id" FROM "agents" WHERE "id" = ?"#, arguments: [agentId])
                 case let .app(appId, _, _, _, _, _, _):
                     own = try String.fetchOne(db, sql: #"SELECT "team_id" FROM "apps" WHERE "id" = ?"#, arguments: [appId])

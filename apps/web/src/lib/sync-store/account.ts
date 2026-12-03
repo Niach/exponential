@@ -1,6 +1,6 @@
 // #EXP-2245: whose synced rows are on disk. The store is ONE SQLite database
 // per signed-in account in the browser's private file system (OPFS):
-// `exp-sync/<user id>/rows.sqlite`, written by TanStack DB's persisted
+// `exp-sync/<account dir>/rows.sqlite` (`storeDirOf`), written by TanStack DB's persisted
 // collections (`@tanstack/browser-db-sqlite-persistence`: wa-sqlite in a
 // worker). It holds every eager synced collection's rows exactly as their
 // shape delivered them (a sealed column stays the ciphertext it arrived as;
@@ -136,6 +136,25 @@ export function schemaVersionOf(text: string): number {
     hash = Math.imul(hash, 0x01000193)
   }
   return (hash >>> 0) || 1
+}
+
+/** #EXP-2266: an account's directory: a fixed 17 characters whatever the id.
+ *  wa-sqlite's OPFS VFS (mxPathname 64) opens a database name of at most 56
+ *  characters, and `exp-sync/<36-character uuid>/rows.sqlite` is 57: a
+ *  placeholder member's store never opened. Two FNV-1a hashes (64 bits); a
+ *  collision still finds the file unvouched (`exp.sync.stored` names the
+ *  account, not the directory) and fills it afresh. */
+export function storeDirOf(account: string): string {
+  if (account === NOBODY) return NOBODY
+  const fnv = (seed: number) => {
+    let hash = seed
+    for (let index = 0; index < account.length; index++) {
+      hash ^= account.charCodeAt(index)
+      hash = Math.imul(hash, 0x01000193)
+    }
+    return (hash >>> 0).toString(16).padStart(8, `0`)
+  }
+  return `u${fnv(0x811c9dc5)}${fnv(0x050c5d1f)}`
 }
 
 /** An account id is a directory name here: nothing that could leave it. */
@@ -290,6 +309,7 @@ function openStore(using: SyncStoreEnv): Promise<SyncStoreDatabase> {
   opened ??= (async () => {
     const user = await whoIsSignedIn(using)
     const name = user !== null && validStoreAccount(user) ? user : NOBODY
+    const dir = storeDirOf(name)
     bound = name
     // Before the library's own listener (it ends its worker when the page
     // is left): what breaks from then on is no crash to recover from.
@@ -301,24 +321,24 @@ function openStore(using: SyncStoreEnv): Promise<SyncStoreDatabase> {
       // (a private window) says so here, before any worker starts.
       const root = await using.root!()
       const stores = await root.getDirectoryHandle(SYNC_STORE_DIR, { create: true })
-      await stores.getDirectoryHandle(name, { create: true })
+      await stores.getDirectoryHandle(dir, { create: true })
       owner = await using.own(`exp-sync-store:${name}`, OWNER_WAIT_MS)
       // The last person's rows must not outlive them on this browser.
-      if (owner) void deleteSyncStores(name, using).catch(() => undefined)
+      if (owner) void deleteSyncStores(dir, using).catch(() => undefined)
       // THE FIRST FILL: a file nobody vouches for starts empty.
       let fresh = owner && name !== NOBODY && using.local?.getItem(STORED_KEY) !== name
       if (fresh) {
         using.local?.removeItem(STORED_KEY)
         try {
-          await stores.removeEntry(name, { recursive: true })
-          await stores.getDirectoryHandle(name, { create: true })
+          await stores.removeEntry(dir, { recursive: true })
+          await stores.getDirectoryHandle(dir, { create: true })
         } catch {
           // It would not go: opened as it is, flushed as ever, and filled
           // afresh by a later load.
           fresh = false
         }
       }
-      const database = await using.open(owner ? `${SYNC_STORE_DIR}/${name}/${DB_FILE}` : IN_MEMORY)
+      const database = await using.open(owner ? `${SYNC_STORE_DIR}/${dir}/${DB_FILE}` : IN_MEMORY)
       if (fresh) {
         await database.execute(`PRAGMA synchronous=OFF`)
         await database.execute(SEAL_TABLE)
@@ -454,7 +474,7 @@ export async function recoverSyncStore(collection?: string, cause?: unknown): Pr
   using.local?.removeItem(STORED_KEY)
   if (opened) await opened.then((database) => database.close?.()).catch(() => undefined)
   try {
-    await (await (await using.root!()).getDirectoryHandle(SYNC_STORE_DIR)).removeEntry(name, { recursive: true })
+    await (await (await using.root!()).getDirectoryHandle(SYNC_STORE_DIR)).removeEntry(storeDirOf(name), { recursive: true })
   } catch {
     // still held or already gone: the next load opens what is there
   }
@@ -488,7 +508,7 @@ export async function syncStoreStats(
   if (bound === null || !owner || !using.root) return null
   let storeBytes = 0
   try {
-    const dir = await (await (await using.root()).getDirectoryHandle(SYNC_STORE_DIR)).getDirectoryHandle(bound)
+    const dir = await (await (await using.root()).getDirectoryHandle(SYNC_STORE_DIR)).getDirectoryHandle(storeDirOf(bound))
     for await (const [, handle] of dir.entries()) {
       if (handle.kind === `file`) storeBytes += (await (handle as unknown as FileSystemFileHandle).getFile()).size
     }

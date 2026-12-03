@@ -1996,9 +1996,17 @@
           "name": "durationMs",
           "type": "number",
           "required": false,
-          "bindable": false,
+          "bindable": true,
           "responsive": false,
           "description": "Known length for the scrubber."
+        },
+        {
+          "name": "startMs",
+          "type": "number",
+          "required": false,
+          "bindable": true,
+          "responsive": false,
+          "description": "Where the first play starts."
         },
         {
           "name": "peaks",
@@ -2007,6 +2015,15 @@
           "bindable": true,
           "responsive": false,
           "description": "Waveform, 0 to 1."
+        },
+        {
+          "name": "size",
+          "type": "default | compact",
+          "required": false,
+          "bindable": false,
+          "responsive": false,
+          "default": "default",
+          "description": "compact = play + clock, for a Row's trailing slot."
         }
       ],
       "accessibility": {
@@ -3664,13 +3681,13 @@
       ],
       "accessibility": {
         "role": "menu",
-        "notes": "menu / menuitem / menuitemcheckbox / group / separator; `openOn: contextmenu` opens at the pointer",
+        "notes": "menu / menuitem / menuitemcheckbox (a checkbox or switch entry) / group / separator; `openOn: contextmenu` opens at the pointer",
         "keys": [
           "Enter, Space, ArrowDown on the trigger: open on the first item; ArrowUp: open on the last",
           "Shift+F10 or the Menu key on the focused child (contextmenu): open at the child",
           "ArrowDown/ArrowUp: next/previous item (wraps, skips disabled)",
           "Home/End: first/last item",
-          "Enter, Space: run the item (a checkbox item toggles and stays open)",
+          "Enter, Space: run the item (a checkbox or switch item toggles and stays open)",
           "ArrowRight on a submenu: open it; ArrowLeft or Escape inside: close it",
           "A searchable submenu opens with its filter input focused: typing filters, ArrowDown/ArrowUp move the active row, Enter picks it, ArrowLeft with the caret at the start or Escape closes it",
           "Escape: close and return focus to the trigger",

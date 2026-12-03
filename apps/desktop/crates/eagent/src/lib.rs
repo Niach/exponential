@@ -33,6 +33,7 @@ pub mod claude_transcript;
 // EXP-1794: one conversation store for every claude login (links + migration).
 pub mod claude_store;
 pub mod claude_trust;
+pub mod codex_provider;
 pub mod codex_sessions;
 pub mod codex_trust;
 // EXP-1206: the human-readable head of a command line (`git status`). Pure.

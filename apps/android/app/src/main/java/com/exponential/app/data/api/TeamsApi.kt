@@ -17,13 +17,30 @@ import kotlinx.serialization.json.put
 @Serializable
 data class GetDefaultResult(val team: TeamEntity? = null)
 
+/** #EXP-2277: [copyFromTeamId] links that team's GitHub repositories to the
+ *  new one (null is dropped off the wire). */
 @Serializable
-data class CreateTeamInput(val name: String)
+data class CreateTeamInput(val name: String, val copyFromTeamId: String? = null)
 
 // The server also returns `txId` (Electric sync bookkeeping for the web
-// client); ignoreUnknownKeys drops it.
+// client); ignoreUnknownKeys drops it. #EXP-2277: [linkedRepositories] = how
+// many of the copy-from team's repositories it linked.
 @Serializable
-data class CreateTeamResult(val team: TeamEntity)
+data class CreateTeamResult(val team: TeamEntity, val linkedRepositories: Int = 0)
+
+/** #EXP-2277 (team-setup.json PEOPLE): `teams.setupPeople`, members of the
+ *  caller's other teams who are not in (or invited to) this one. */
+@Serializable
+data class SetupPerson(
+    val userId: String,
+    val name: String,
+    val email: String,
+    val image: String? = null,
+    val teams: List<String> = emptyList(),
+)
+
+@Serializable
+private data class SetupPeopleResult(val people: List<SetupPerson> = emptyList())
 
 @Serializable
 data class DeleteTeamInput(val teamId: String)
@@ -91,14 +108,27 @@ class TeamsApi @Inject constructor(
         ).team
 
     /** Open to every authed user (EXP-188) — the creator becomes owner. */
-    suspend fun create(accountId: String, name: String): TeamEntity =
+    suspend fun create(accountId: String, name: String): TeamEntity = create(accountId, CreateTeamInput(name)).team
+
+    /** #EXP-2277: the team setup flow's create (`copyFromTeamId`). */
+    suspend fun create(accountId: String, input: CreateTeamInput): CreateTeamResult =
         trpc.mutation(
             accountId,
             path = "teams.create",
-            input = CreateTeamInput(name),
+            input = input,
             inputSerializer = CreateTeamInput.serializer(),
             outputSerializer = CreateTeamResult.serializer(),
-        ).team
+        )
+
+    /** #EXP-2277: the people step's suggestions. */
+    suspend fun setupPeople(accountId: String, teamId: String): List<SetupPerson> =
+        trpc.query(
+            accountId,
+            path = "teams.setupPeople",
+            input = TeamIdInput(teamId),
+            inputSerializer = TeamIdInput.serializer(),
+            outputSerializer = SetupPeopleResult.serializer(),
+        ).people
 
     /** Owner-only: name, the merge mode, the team prompt (`teams.update`). */
     suspend fun update(accountId: String, input: UpdateTeamInput) {

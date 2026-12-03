@@ -145,6 +145,52 @@ pub fn unlink_store(profile_dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// #EXP-2340 (`history-index.json` `pinCleanup.cases`): claude deletes
+/// transcripts older than its `cleanupPeriodDays` (default 30) when it
+/// starts; the device history index keeps raw logs forever under its own
+/// disk cap, so every profile pins the window to 100 years.
+pub const CLEANUP_KEY: &str = "cleanupPeriodDays";
+pub const CLEANUP_PERIOD_DAYS: u64 = 36_500;
+
+/// The pin applied to a profile's `settings.json` text (`None` = no file).
+/// `None` back = leave the file as it is (already pinned, or not a JSON
+/// object: never clobber a file claude or a person wrote).
+pub fn pin_cleanup(before: Option<&str>) -> Option<String> {
+    let mut root = match before {
+        None => serde_json::Value::Object(Default::default()),
+        Some(text) => match serde_json::from_str::<serde_json::Value>(text) {
+            Ok(value @ serde_json::Value::Object(_)) => value,
+            _ => return None,
+        },
+    };
+    let current = root.get(CLEANUP_KEY).and_then(serde_json::Value::as_u64);
+    if current.is_some_and(|days| days >= CLEANUP_PERIOD_DAYS) {
+        return None;
+    }
+    root.as_object_mut()?
+        .insert(CLEANUP_KEY.to_string(), serde_json::Value::from(CLEANUP_PERIOD_DAYS));
+    let mut out = serde_json::to_string_pretty(&root).ok()?;
+    out.push('\n');
+    Some(out)
+}
+
+/// Pin `profile_dir/settings.json` ([`pin_cleanup`]); `true` = written.
+pub fn pin_cleanup_period(profile_dir: &Path) -> io::Result<bool> {
+    let path = profile_dir.join("settings.json");
+    let before = match fs::read_to_string(&path) {
+        Ok(text) => Some(text),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+        Err(err) => return Err(err),
+    };
+    match pin_cleanup(before.as_deref()) {
+        Some(after) => {
+            crate::atomic_file::write_atomic(&path, &after)?;
+            Ok(true)
+        }
+        None => Ok(false),
+    }
+}
+
 fn parent_of(profile_dir: &Path) -> io::Result<PathBuf> {
     profile_dir
         .parent()

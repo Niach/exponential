@@ -54,7 +54,7 @@ export const ENUMS = {
   chartKind: ["bar","stackedBar","line","area","pie","donut","sparkline"],
   segmentedVariant: ["segmented","toggles","outline","bar"],
   liveTone: ["live","attention","done","unread","idle","muted"],
-  menuItemKind: ["item","checkbox","separator","label","submenu"],
+  menuItemKind: ["item","checkbox","separator","label","submenu","switch"],
   openOn: ["press","hover"],
   menuOpenOn: ["press","contextmenu"],
   live: ["off","polite","assertive"],
@@ -266,7 +266,7 @@ export interface ComponentProps {
   ZoomableImage: { src: string | Dynamic; alt: string | Dynamic; naturalWidth?: number; naturalHeight?: number; initial?: ZoomInitialValue; maxScale?: number; controls?: ZoomControlsValue; scale?: number | Dynamic; style?: Style }
   Icon: { name: IconName | Dynamic; size?: IconSizeValue; tone?: ToneValue | Dynamic; color?: string | Dynamic; label?: string }
   Video: { src: string | Dynamic; poster?: string; durationMs?: number; autoplay?: boolean; aspectRatio?: number; style?: Style }
-  AudioPlayer: { src: string | Dynamic; title?: string; durationMs?: number; peaks?: number[] | Dynamic }
+  AudioPlayer: { src: string | Dynamic; title?: string; durationMs?: number | Dynamic; startMs?: number | Dynamic; peaks?: number[] | Dynamic; size?: SwitchSizeValue }
   Avatar: { name: string | Dynamic; src?: string | Dynamic; size?: AvatarSizeValue; seed?: string | Dynamic }
   QrCode: { value: string | Dynamic; size?: number; level?: QrLevelValue; label?: string }
   Carousel: { page?: number | Dynamic; loop?: boolean; indicators?: boolean; arrows?: boolean; counter?: boolean; thumbnails?: string[] }

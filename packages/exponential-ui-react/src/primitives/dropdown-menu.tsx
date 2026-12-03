@@ -100,6 +100,49 @@ function DropdownMenuCheckboxItem({
   )
 }
 
+/** FEED-316: a checkbox item (role menuitemcheckbox; a select toggles it
+ *  and the menu stays open, prevented after the caller's `onSelect`) drawn
+ *  with THE compact Switch at its end instead of the check mark: a picture
+ *  of the state (aria-hidden), the ROW toggles. */
+function DropdownMenuSwitchItem({
+  className,
+  children,
+  checked,
+  onSelect,
+  ...props
+}: Omit<React.ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem>, `checked`> & {
+  checked?: boolean
+}) {
+  const state = checked ? `checked` : `unchecked`
+  return (
+    <DropdownMenuPrimitive.CheckboxItem
+      data-slot="dropdown-menu-switch-item"
+      className={cn(DROPDOWN_MENU_CLASSES.switchItem, className)}
+      checked={checked}
+      onSelect={(event) => {
+        onSelect?.(event)
+        event.preventDefault()
+      }}
+      {...props}
+    >
+      {children}
+      <span
+        aria-hidden="true"
+        data-slot="switch"
+        data-size="compact"
+        data-state={state}
+        className={DROPDOWN_MENU_CLASSES.switchTrack}
+      >
+        <span
+          data-slot="switch-thumb"
+          data-state={state}
+          className={DROPDOWN_MENU_CLASSES.switchThumb}
+        />
+      </span>
+    </DropdownMenuPrimitive.CheckboxItem>
+  )
+}
+
 function DropdownMenuRadioGroup({
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.RadioGroup>) {
@@ -231,6 +274,7 @@ export {
   DropdownMenuLabel,
   DropdownMenuItem,
   DropdownMenuCheckboxItem,
+  DropdownMenuSwitchItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,

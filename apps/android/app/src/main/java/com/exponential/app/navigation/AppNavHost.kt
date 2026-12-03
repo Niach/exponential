@@ -115,6 +115,8 @@ import com.exponential.app.ui.components.Toaster
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.instance.InstanceScreen
 import com.exponential.app.ui.invite.InviteAcceptScreen
+import com.exponential.app.ui.onboarding.TeamSetupRoute
+import com.exponential.app.domain.TeamSetup
 import com.exponential.app.ui.issue.IssueDraftScreen
 import com.exponential.app.ui.onboarding.OnboardingScreen
 import com.exponential.app.ui.personal.PersonalScreen
@@ -784,8 +786,10 @@ private fun AuthenticatedNav(
     ) {
         composable("onboarding") {
             OnboardingScreen(
-                onDone = {
+                onDone = { teamId ->
                     navController.navigate(MainTabs.CHATS) { popUpTo("onboarding") { inclusive = true } }
+                    // #EXP-2277: the done step's `Open {team}` lands on that team.
+                    teamId?.let { navController.openTeam(it, tabSwitch) }
                 },
             )
         }
@@ -821,6 +825,7 @@ private fun AuthenticatedNav(
                     navController.navigateDeepLink(agentRoute(AgentComposerSeed(teamId = teamId, repositoryId = id)))
                 },
                 onNewRepository = { teamId -> navController.navigate(Routes.newRepository(teamId)) },
+                onTeamSetup = { entry, from -> navController.navigate(Routes.teamSetup(entry, from)) },
                 chats = chatsVm,
                 viewModel = teamsVm,
             )
@@ -1492,11 +1497,35 @@ private fun AuthenticatedNav(
         }
         composable("invite/{token}") { entry ->
             val token = entry.arguments?.getString("token").orEmpty()
+            // #EXP-2277: the team setup flow's join entry; its Open lands on the team.
             InviteAcceptScreen(
                 token = token,
-                onBack = { navController.popBackStack() },
-                onAccepted = {
+                onAccepted = { teamId ->
                     navController.resetToRoot()
+                    teamId?.let { navController.openTeam(it, tabSwitch) }
+                },
+            )
+        }
+        // #EXP-2277 (team-setup.json): New team (Teams `+` › New team, the
+        // zero-team empty state) and Join a team, the SAME full-screen flow
+        // as the first sign-up. newTeam's Close before the team exists pops;
+        // after it (and the done step's Open) lands on the new team.
+        composable(
+            "${Routes.TEAM_SETUP}/{entry}?from={from}",
+            arguments = listOf(
+                navArgument("entry") { type = NavType.StringType },
+                navArgument("from") { type = NavType.StringType; nullable = true; defaultValue = null },
+            ),
+        ) { entry ->
+            val wire = entry.arguments?.getString("entry")
+            val from = entry.arguments?.getString("from")
+            TeamSetupRoute(
+                entry = TeamSetup.Entry.entries.firstOrNull { it.wire == wire } ?: TeamSetup.Entry.NewTeam,
+                sourceTeamId = from,
+                onClose = { navController.popBackStack() },
+                onFinish = { teamId ->
+                    navController.popBackStack()
+                    teamId?.let { navController.openTeam(it, tabSwitch) }
                 },
             )
         }

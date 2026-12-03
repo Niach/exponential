@@ -560,3 +560,21 @@ describe(`VAPP-157: the app host's media rule`, () => {
     act(() => host.close())
   })
 })
+
+describe(`#VAPP-324: Event(name) on a format 7 view`, () => {
+  it(`runs the engine action of that name with the event's context; any other event is sent`, async () => {
+    const transport = new MemoryTransport()
+    const host = createAppHost({ consent: createConsentGate(), navigate: () => {}, transport })
+    act(() => host.connect())
+    const runs: { name: string; args: Record<string, unknown>; action: string }[] = []
+    host.express = { actions: [`draftOne`], run: async (call, action) => (runs.push({ name: call.name, args: call.args, action }), { decision: `allow` }), close: () => {} }
+    host.action({ surfaceId: `s`, componentId: `form`, name: `draftOne`, context: { buyer: `b1`, line: { qty: 2 } } })
+    await Promise.resolve()
+    expect(runs).toEqual([{ name: `actions_draftOne`, args: { buyer: `b1`, line: { qty: 2 } }, action: `draftOne` }])
+    expect(transport.sent.some((m) => `action` in m)).toBe(false)
+    host.action({ surfaceId: `s`, componentId: `b`, name: `somethingElse` })
+    expect(runs).toHaveLength(1)
+    expect(transport.sent.filter((m) => `action` in m)).toHaveLength(1)
+    act(() => host.close())
+  })
+})

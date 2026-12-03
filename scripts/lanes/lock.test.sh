@@ -25,6 +25,8 @@ export LANE_SWEEP_CLI="$root/no-sweep"
 # later lane.sh too.
 # #EXP-2150: nor does the machine's own free disk decide a check.
 export LANE_MIN_FREE_GB=0
+# #EXP-2354: nor its own free memory (the memory checks below set their own).
+export LANE_MEMORY_WAIT=0
 fails=0
 ok() { echo "ok - $1"; }
 no() { echo "not ok - $1"; fails=$((fails + 1)); }
@@ -361,6 +363,30 @@ for l in heavy android; do
 done
 rm -f "$root/disk.ran"; disk_lane 30 1 ios && [ -e "$root/disk.ran" ] && ok "ios: never refused" || no "ios: never refused"
 rm -f "$root/disk.ran"; disk_lane 0 1 heavy && [ -e "$root/disk.ran" ] && ok "LANE_MIN_FREE_GB=0: never refused" || no "LANE_MIN_FREE_GB=0: never refused"
+
+# #EXP-2354: a heavy or emulator job waits while the machine is short of
+# memory, says why, and starts by itself once there is room; the simulator
+# lane and LANE_MEMORY_WAIT=0 never wait.
+EXP_LANE_LOCK_ROOT="$root/memory"
+mkdir -p "$EXP_LANE_LOCK_ROOT"
+meminfo() { printf 'MemTotal:       65536000 kB\nMemAvailable:   %s kB\n' "$1" > "$root/meminfo"; }
+mem_lane() { ( LANE_MEMORY_WAIT=$1; LANE_MEMINFO="$root/meminfo"; LANE_MEMORY_POLL_SECONDS=1; export LANE_MEMORY_WAIT LANE_MEMINFO LANE_MEMORY_POLL_SECONDS; "$here/lane.sh" "$2" mem -- touch "$root/mem.ran" 2>"$root/mem.err" ); }
+for l in heavy android; do
+  rm -f "$root/mem.ran"
+  meminfo 5452595
+  mem_lane 1 "$l" &
+  mem_pid=$!
+  sleep 3
+  [ ! -e "$root/mem.ran" ] && grep -q "waiting for memory: 5.2 GB available, below 8 GB" "$root/mem.err" && ok "$l: waits below 8 GB, saying why" || no "$l: waits below 8 GB, saying why ($(cat "$root/mem.err"))"
+  [ ! -d "$(lane_lock_dir "$l")" ] && ok "$l: a job waiting for memory holds no slot" || no "$l: a job waiting for memory holds no slot"
+  meminfo 9437184
+  wait "$mem_pid"; rc=$?
+  [ "$rc" -eq 0 ] && [ -e "$root/mem.ran" ] && ok "$l: starts by itself once there is room" || no "$l: starts by itself once there is room (rc $rc)"
+done
+meminfo 1048576
+rm -f "$root/mem.ran"; mem_lane 1 ios && [ -e "$root/mem.ran" ] && ok "ios: never waits for memory" || no "ios: never waits for memory"
+rm -f "$root/mem.ran"; mem_lane 0 heavy && [ -e "$root/mem.ran" ] && ok "LANE_MEMORY_WAIT=0: never waits" || no "LANE_MEMORY_WAIT=0: never waits"
+rm -f "$root/mem.ran"; ( LANE_MIN_AVAILABLE_GB=0.5; export LANE_MIN_AVAILABLE_GB; mem_lane 1 heavy ) && [ -e "$root/mem.ran" ] && ok "LANE_MIN_AVAILABLE_GB lowers the floor" || no "LANE_MIN_AVAILABLE_GB lowers the floor"
 
 # #EXP-2150: a private target the job creates is listed for its session; one
 # that exists already (someone else's) and the shared target are not.

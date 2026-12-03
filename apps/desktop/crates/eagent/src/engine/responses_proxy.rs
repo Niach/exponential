@@ -73,7 +73,10 @@ impl Drop for ResponsesProxyHandle {
 
 impl ResponsesProxy {
     /// Start a proxy for an OpenAI-compatible Responses endpoint. `upstream`
-    /// is the backend's origin (for example `http://127.0.0.1:8080`).
+    /// is the backend's Responses BASE URL, the same value a Codex provider's
+    /// `base_url` holds (for example `http://127.0.0.1:8080/v1` or a gateway
+    /// route `https://gw.example/route/v1`). The proxy serves `/v1/<rest>` and
+    /// forwards it to `<upstream>/<rest>`.
     pub async fn bind(upstream: impl Into<String>) -> std::io::Result<Self> {
         // Keep this client on the workspace's shared crypto-provider setup.
         let upstream = upstream.into().trim_end_matches('/').to_owned();
@@ -120,6 +123,8 @@ async fn proxy_request(
 ) -> Result<Response<ProxyBody>, Infallible> {
     let (parts, body) = request.into_parts();
     let path = parts.uri.path_and_query().map_or("/", |path| path.as_str());
+    // Codex calls `<base_url>/responses`; the base here is `/v1`.
+    let path = path.strip_prefix("/v1").filter(|rest| rest.is_empty() || rest.starts_with(['/', '?'])).unwrap_or(path);
     let body = match body.collect().await {
         Ok(body) => body.to_bytes(),
         Err(error) => return Ok(error_response(StatusCode::BAD_REQUEST, error.to_string())),
@@ -241,6 +246,12 @@ mod tests {
     }
 
     async fn fake_backend(response: String, content_type: &'static str) -> String {
+        fake_backend_at(response, content_type, "/v1").await
+    }
+
+    /// A backend serving Responses under `base` (its origin + `base` is the
+    /// provider's `base_url`).
+    async fn fake_backend_at(response: String, content_type: &'static str, base: &'static str) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
@@ -248,7 +259,7 @@ mod tests {
             let service = service_fn(move |request: Request<hyper::body::Incoming>| {
                 let expected = response.clone();
                 async move {
-                    assert_eq!(request.uri().path(), "/v1/responses");
+                    assert_eq!(request.uri().path(), format!("{base}/responses"));
                     let body = request.into_body().collect().await.unwrap().to_bytes();
                     let request: Value = serde_json::from_slice(&body).unwrap();
                     assert_eq!(request["tools"][0]["name"], "mcp__demo__issue_get");
@@ -259,7 +270,7 @@ mod tests {
             });
             hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(socket), service).await.unwrap();
         });
-        format!("http://{addr}")
+        format!("http://{addr}{base}")
     }
 
     fn request() -> Value {
@@ -278,6 +289,22 @@ mod tests {
             .send().await.unwrap();
         let response: Value = serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
         assert_eq!(response["output"][0]["name"], "issue_get");
+        assert_eq!(response["output"][0]["namespace"], "mcp__demo");
+    }
+
+    /// #EXP-2312: a gateway route's base URL is not always `<origin>/v1`.
+    #[tokio::test]
+    async fn proxy_forwards_under_the_providers_own_base_path() {
+        let upstream = fake_backend_at(
+            json!({"output":[{"type":"function_call","name":"mcp__demo__issue_get","call_id":"c1"}]}).to_string(),
+            "application/json",
+            "/route/v9",
+        ).await;
+        let proxy = ResponsesProxy::bind(upstream).await.unwrap();
+        let response = client().post(format!("{}/responses", proxy.base_url()))
+            .header(header::CONTENT_TYPE, "application/json").body(serde_json::to_vec(&request()).unwrap())
+            .send().await.unwrap();
+        let response: Value = serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
         assert_eq!(response["output"][0]["namespace"], "mcp__demo");
     }
 

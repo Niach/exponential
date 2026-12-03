@@ -241,6 +241,11 @@ const ANTICIPATED_CONTINUATION_GRACE: Duration = Duration::from_secs(30);
 /// until it finished. Only while no title is known yet.
 const TITLE_EARLY_POLLS: [Duration; 2] = [Duration::from_secs(8), Duration::from_secs(30)];
 
+/// #FEED-337: how often one failed MCP server is reconnected per `init`,
+/// and how long apart (the CLI's own connect timeout is 30 s).
+const MCP_RECONNECT_ATTEMPTS: u32 = 3;
+const MCP_RECONNECT_BACKOFF: Duration = Duration::from_secs(20);
+
 /// #FEED-305: clears the session's `starting` mark however the start ends.
 struct StartUnderWay<'a>(&'a AtomicBool);
 
@@ -564,6 +569,8 @@ struct ClaudeSession {
     /// claude's own transcript. Its OWN lock: a poll does file I/O and must
     /// never hold `state` across it.
     title: Mutex<TitleTail>,
+    /// #FEED-337: the MCP servers a reconnect round is running for.
+    mcp_reconnecting: Mutex<std::collections::HashSet<String>>,
 }
 
 /// EXP-761: the session's context window, from ONE source per session. The
@@ -1505,6 +1512,7 @@ impl ClaudeSession {
             live_usage: Mutex::new(live_usage),
             state: Mutex::new(state),
             title: Mutex::new(TitleTail::default()),
+            mcp_reconnecting: Mutex::default(),
         }
     }
 
@@ -1928,6 +1936,14 @@ impl ClaudeSession {
     /// [`Self::control_request`] with its own timeout (#FEED-253: the
     /// startup `initialize`, [`start_timeout`]).
     async fn control_request_within(&self, request: Value, timeout: Duration) -> Result<wire::ControlResp, Error> {
+        let sent = self.send_control_request(request)?;
+        self.control_answer(sent, timeout).await
+    }
+
+    /// The write half of [`Self::control_request_within`]: the request is on
+    /// the CLI's stdin when this returns (#FEED-337: a reconnect asked from
+    /// the frame handler goes out before the next frame is read).
+    fn send_control_request(&self, request: Value) -> Result<(String, flume::Receiver<wire::ControlResp>), Error> {
         let request_id = wire::new_request_id();
         let (tx, rx) = flume::bounded(1);
         self.lock().pending_control.insert(request_id.clone(), tx);
@@ -1935,6 +1951,15 @@ impl ClaudeSession {
             self.lock().pending_control.remove(&request_id);
             return Err(error);
         }
+        Ok((request_id, rx))
+    }
+
+    /// The answer half of [`Self::control_request_within`].
+    async fn control_answer(
+        &self,
+        (request_id, rx): (String, flume::Receiver<wire::ControlResp>),
+        timeout: Duration,
+    ) -> Result<wire::ControlResp, Error> {
         let response = match tokio::time::timeout(timeout, rx.recv_async()).await {
             Ok(Ok(response)) => response,
             Ok(Err(_)) | Err(_) => {
@@ -3302,6 +3327,7 @@ impl ClaudeSession {
                 }
                 self.publish_commands(cx);
                 self.publish_config(cx);
+                self.reconnect_failed_mcp(cx, wire::failed_mcp_servers(system.extra.get("mcp_servers")));
             }
             SystemSubtype::Status => {
                 if system.status.as_deref() == Some("compacting") {
@@ -4971,6 +4997,51 @@ impl ClaudeSession {
             }
             Ok(())
         });
+    }
+
+    /// #FEED-337: every `init` (each turn's) names the MCP servers that
+    /// failed to connect; the CLI never retries one by itself ("callable
+    /// again only if the server reconnects"), so a startup timeout under
+    /// memory pressure or a slow upstream left 78e49265 without Exponential
+    /// for the rest of its run. Each failed server gets `mcp_reconnect`,
+    /// [`MCP_RECONNECT_ATTEMPTS`] times [`MCP_RECONNECT_BACKOFF`] apart, one
+    /// round per server at a time; the next turn's `init` starts another.
+    fn reconnect_failed_mcp(self: &Arc<Self>, cx: &ConnectionTo<Client>, failed: Vec<String>) {
+        for server in failed {
+            if !self.mcp_reconnecting.lock().map(|mut busy| busy.insert(server.clone())).unwrap_or(false) {
+                continue;
+            }
+            log::warn!("engine: MCP server {server} failed to connect: reconnecting it");
+            // The first ask is written here, in the frame's own handling: a
+            // turn that ends on the next frame (a run torn down right after)
+            // still carries it.
+            let mut first = Some(self.send_control_request(wire::mcp_reconnect(&server)));
+            let session = self.clone();
+            let _ = cx.spawn(async move {
+                for attempt in 1..=MCP_RECONNECT_ATTEMPTS {
+                    let answered = match first.take() {
+                        Some(Ok(sent)) => session.control_answer(sent, CONTROL_TIMEOUT).await,
+                        Some(Err(error)) => Err(error),
+                        None => session.control_request(wire::mcp_reconnect(&server)).await,
+                    };
+                    match answered {
+                        Ok(_) => {
+                            log::info!("engine: MCP server {server} reconnected (attempt {attempt})");
+                            break;
+                        }
+                        Err(error) if attempt < MCP_RECONNECT_ATTEMPTS => {
+                            log::warn!("engine: MCP server {server} reconnect {attempt} failed: {error:?}; again in {}s", MCP_RECONNECT_BACKOFF.as_secs());
+                            tokio::time::sleep(MCP_RECONNECT_BACKOFF).await;
+                        }
+                        Err(error) => log::warn!("engine: MCP server {server} still not connected after {attempt} reconnects: {error:?}"),
+                    }
+                }
+                if let Ok(mut busy) = session.mcp_reconnecting.lock() {
+                    busy.remove(&server);
+                }
+                Ok(())
+            });
+        }
     }
 
     fn publish_title(&self, cx: &ConnectionTo<Client>, changed: Option<String>) {
