@@ -7,7 +7,7 @@ fork never runs any workflow (the same job skips, everything needs it).
 
 | Label | Machine | Takes |
 |---|---|---|
-| `exp-linux` | the Mint, 2 Docker runners (`linux/`) | test: desktop, android · exponential-ui rust |
+| `exp-linux` | the Mint, 2 Docker runners (`linux/`): STOPPED since 2026-12-03 (#EXP-2377), `pick-runner.yml` `linux-self-hosted` = false | nothing: Linux jobs run GitHub-hosted until they move to Exponential CI |
 | `exp-mac` | the MacBook, native (`mac/`) | test-ios · exponential-ui swift, swift-ios |
 
 Pull requests and branches only (#EXP-2151): tags, master and every release
