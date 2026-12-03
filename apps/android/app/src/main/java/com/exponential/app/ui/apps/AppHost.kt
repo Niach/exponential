@@ -581,8 +581,9 @@ fun rememberAppHost(
     teamId: String? = null,
     /** The viewer's user id (`mine=1`). */
     me: String? = null,
-    /** The package's `theme` (a built-in id); null = [APP_THEME_ID]. */
-    themeId: String? = null,
+    /** The package's `theme`: a built-in id or (#VAPP-316) a theme JSON over
+     *  a built-in; null = [APP_THEME_ID]. */
+    theme: JsonValue? = null,
     /** Release train 2026-10-25: the row's grants are about the HEAD package; false = an older version's preview, which runs with none. */
     grants: Boolean = true,
     /** VAPP-200: the viewer's app access is `read`: the app's own writing controls paint disabled. */
@@ -619,7 +620,7 @@ fun rememberAppHost(
             if (request.multiple) pickMany.launch(types) else pickOne.launch(types)
         }
     }
-    val host = remember(packages, consent, themeId, links?.origin, links?.team, appId, teamId, me, grants, readOnly, upstreams, migrateFrom, navigate, express) {
+    val host = remember(packages, consent, theme, links?.origin, links?.team, appId, teamId, me, grants, readOnly, upstreams, migrateFrom, navigate, express) {
         val deps = EntryPointAccessors.fromApplication(context.applicationContext, AppHostEntryPoint::class.java)
         val auth = deps.authRepository()
         val db = accountDatabaseFlow(auth, deps.databaseHolder())
@@ -1132,7 +1133,7 @@ fun rememberAppHost(
                         allow = { src -> Apps.appMediaAllowed(src, origin.orEmpty()) },
                     ),
                 ),
-                theme = themeId?.let(ThemeHandle::builtin) ?: ThemeHandle.builtin(APP_THEME_ID),
+                theme = theme?.let { t -> t.string?.let(ThemeHandle::builtin) ?: ThemeHandle.loadOrDefault(t.json) } ?: ThemeHandle.builtin(APP_THEME_ID),
                 mode = Mode.Dark,
                 // VAPP-200: at app access `read` every surface is read-only.
                 settings = SurfaceSettings(readOnly = readOnly),
