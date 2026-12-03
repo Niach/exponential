@@ -309,8 +309,12 @@ impl WindowsPlatform {
         self.raw_window_handles
             .read()
             .iter()
-            .for_each(|handle| unsafe {
-                PostMessageW(Some(handle.as_raw()), message, wparam, lparam).log_err();
+            .for_each(|handle| {
+                // Exponential patch (#ERR-3): a destroyed window still listed.
+                unless_gone(handle.as_raw(), || unsafe {
+                    PostMessageW(Some(handle.as_raw()), message, wparam, lparam)
+                })
+                .log_err();
             });
     }
 
@@ -497,9 +501,12 @@ impl WindowsPlatform {
                                     hwnd.frame_signal.take();
                                 }
                             }
-                            RedrawWindow(Some(hwnd.as_raw()), None, None, RDW_INVALIDATE)
-                                .ok()
-                                .log_err();
+                            // Exponential patch (#ERR-3): a window destroyed
+                            // before the main thread unlists it is skipped.
+                            unless_gone(hwnd.as_raw(), || {
+                                RedrawWindow(Some(hwnd.as_raw()), None, None, RDW_INVALIDATE).ok()
+                            })
+                            .log_err();
                         }
                     }
                 }
