@@ -468,7 +468,11 @@ impl InstallNode {
         // not once it registered (the holder takes this same keyring).
         coding::sealing::preload(keyring_path(&inner.spec));
         runtime.spawn(run(Arc::clone(&inner)));
-        InstallNode { inner }
+        let install = InstallNode { inner };
+        // #EXP-2343: the gateway's `history` reaches the owner's other
+        // devices through this node (only where a history index runs).
+        coding::history_peers::set(Some(Arc::new(crate::enet_history::EnetHistoryPeers::new(install.clone(), runtime.clone()))));
+        install
     }
 
     /// Reload the allowlist now (a team joined or left).
@@ -538,6 +542,11 @@ impl InstallNode {
         coding::sealing::seal_new_root(&install_id, &push.public(), &readers).map_err(|e| e.to_string())
     }
 
+    /// #EXP-2343: the `devices.device_id` this host registers, if any.
+    pub fn device_id(&self) -> Option<String> {
+        self.inner.spec.device_id.clone()
+    }
+
     /// #EDE-108: the user this install belongs to.
     pub fn user_id(&self) -> &str {
         &self.inner.spec.user_id
@@ -600,6 +609,7 @@ impl InstallNode {
     /// next sign-in of the account reuses it).
     pub fn stop(&self) {
         self.inner.stopped.store(true, Ordering::SeqCst);
+        coding::history_peers::set(None);
         coding::sealing::holder_off(coding::sealing::HolderOff::Stopped);
         drop(lock(&self.inner.client_mcp).take());
         if let Some(holder) = lock(&self.inner.holder).take() {
@@ -1065,6 +1075,26 @@ fn sender_in_team(
     crate::enet_steer::Sender { team_user_id: None, team_listed: false, any_team_user_id }
 }
 
+/// #EXP-2343 (`sessions-history.json` `fanout` HOLDER): who `from` is for a
+/// history ask: an install of this install's own user (the last
+/// allowlist's entries), and per session the steer access rule over its
+/// synced row (no row here = None).
+fn history_asker(inner: &Inner, from: &EndpointId) -> crate::enet_history::Asker {
+    let hex = endpoint_hex(from);
+    let own = &inner.spec.user_id;
+    let users: Vec<String> =
+        lock(&inner.entries).iter().filter(|entry| entry.endpoint_id == hex).map(|entry| entry.user_id.clone()).collect();
+    let is_owner = !users.is_empty() && users.iter().all(|user| user == own);
+    let team_entries = lock(&inner.team_entries).clone();
+    let stored = lock(&inner.stored).clone();
+    let allowed = move |session_id: &str| -> Option<bool> {
+        let session = (stored.as_ref()?.session)(session_id)?;
+        let sender = sender_in_team(&team_entries, &session.audience.team_id, &hex);
+        Some(crate::enet_steer::viewer_allowed(&sender, &session.audience.starter_user_id, session.audience.shared))
+    };
+    crate::enet_history::Asker { is_owner, allowed: Box::new(allowed) }
+}
+
 /// EXP-1458: an agent-to-agent message from an allowed peer goes into the
 /// process's direct inbox (still sealed); VAPP-33: a steer envelope goes to
 /// `enet_steer` (a live room here, or a viewer's subscription); anything
@@ -1078,6 +1108,11 @@ fn receive_chat(inner: &Inner, from: &EndpointId, body: &[u8]) {
         let lookup = |team_id: &str, endpoint: &EndpointId| {
             sender_in_team(&lock(&inner.team_entries), team_id, &endpoint_hex(endpoint))
         };
+        // #EXP-2343: a history ask (the owner's other device) is answered
+        // off the history index, never by a room or STORED REPLAY.
+        if crate::enet_history::receive(&node, *from, body, || history_asker(inner, from)) {
+            return;
+        }
         let stored = lock(&inner.stored).clone();
         if crate::enet_steer::receive(&node, *from, body, &lookup, stored.as_ref()) {
             return;

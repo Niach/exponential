@@ -93,7 +93,7 @@ pub struct OpStats {
     pub empty: u64,
     pub prefix: Prefix,
     pub errors: BTreeMap<String, u64>,
-    /// Calls another of the owner's devices answered (not built here: 0).
+    /// #EXP-2343: calls another of the owner's devices answered in part.
     pub cross_device: u64,
     pub latency_ms: Latency,
 }
@@ -126,6 +126,7 @@ pub enum ErrorKind {
     Index,
     Reach,
     Server,
+    Unreached,
 }
 
 impl ErrorKind {
@@ -138,13 +139,16 @@ impl ErrorKind {
             ErrorKind::Index => "index",
             ErrorKind::Reach => "reach",
             ErrorKind::Server => "server",
+            ErrorKind::Unreached => "unreached",
         }
     }
 
     /// A device-side error text's kind; `otherwise` when none matches
     /// (`Invalid` before sending, `Index` while answering).
     pub fn of(text: &str, otherwise: ErrorKind) -> ErrorKind {
-        if text.starts_with("history: no row") {
+        if text.starts_with("history: the device ") || text.starts_with("history: only the owner's own devices") {
+            ErrorKind::Unreached
+        } else if text.starts_with("history: no row") {
             ErrorKind::NoRow
         } else if text.starts_with("history query") && !text.starts_with("history query: pass") {
             ErrorKind::Query
@@ -171,12 +175,14 @@ pub enum Outcome {
 }
 
 /// One finished (or refused) call. `mode` = None when its arguments did not
-/// parse; `ms` = None when it was refused before anything was sent.
+/// parse; `ms` = None when it was refused before anything was sent;
+/// `cross_device` = another of the owner's devices answered part of it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Call {
     pub mode: Option<Mode>,
     pub ms: Option<u64>,
     pub outcome: Outcome,
+    pub cross_device: bool,
 }
 
 impl OpStats {
@@ -191,6 +197,9 @@ impl OpStats {
         }
         if let Some(ms) = call.ms {
             self.latency_ms.add(ms);
+        }
+        if call.cross_device {
+            self.cross_device += 1;
         }
         match &call.outcome {
             Outcome::Search { refs, prefix_hits } => {
@@ -219,18 +228,39 @@ impl OpStats {
     }
 }
 
-/// The outcome of an answer the gateway handed the agent.
-pub fn outcome_of(mode: Mode, args_sent: &Value, answer: &Value) -> Outcome {
+/// A ref as `seen` keeps it: `device/ref` for another device's (#EXP-2343),
+/// so only a read on that same device uses it.
+pub fn seen_ref(device: Option<&str>, reference: &str) -> String {
+    match device {
+        Some(device) => format!("{device}/{reference}"),
+        None => reference.to_string(),
+    }
+}
+
+/// The outcome of an answer the gateway handed the agent, and whether
+/// another device answered part of it (a hit or the answer carries `device`).
+pub fn outcome_of(mode: Mode, args_sent: &Value, answer: &Value) -> (Outcome, bool) {
+    let device = |value: &Value| value.get("device").and_then(Value::as_str).map(str::to_string);
     match mode {
         Mode::Search => {
             let hits = answer.get("hits").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-            Outcome::Search {
-                refs: hits.iter().filter_map(|hit| hit.get("ref").and_then(Value::as_str).map(str::to_string)).collect(),
+            let outcome = Outcome::Search {
+                refs: hits
+                    .iter()
+                    .filter_map(|hit| hit.get("ref").and_then(Value::as_str).map(|r| seen_ref(device(hit).as_deref(), r)))
+                    .collect(),
                 prefix_hits: hits.iter().filter(|hit| hit.get("match").and_then(Value::as_str) == Some("prefix")).count() as u64,
-            }
+            };
+            (outcome, hits.iter().any(|hit| device(hit).is_some()))
         }
-        Mode::Read => Outcome::Read { row: args_sent.get("ref").and_then(Value::as_str).unwrap_or_default().to_string() },
-        Mode::Query => Outcome::Query { rows: answer.get("rows").and_then(Value::as_array).map_or(0, |rows| rows.len() as u64) },
+        Mode::Read => {
+            let reference = args_sent.get("ref").and_then(Value::as_str).unwrap_or_default();
+            (Outcome::Read { row: seen_ref(device(answer).as_deref(), reference) }, device(answer).is_some())
+        }
+        Mode::Query => (
+            Outcome::Query { rows: answer.get("rows").and_then(Value::as_array).map_or(0, |rows| rows.len() as u64) },
+            device(answer).is_some(),
+        ),
     }
 }
 
@@ -288,7 +318,16 @@ mod tests {
     }
 
     fn kind(name: &str) -> ErrorKind {
-        [ErrorKind::Invalid, ErrorKind::NoRow, ErrorKind::NoIndex, ErrorKind::Query, ErrorKind::Index, ErrorKind::Reach, ErrorKind::Server]
+        [
+            ErrorKind::Invalid,
+            ErrorKind::NoRow,
+            ErrorKind::NoIndex,
+            ErrorKind::Query,
+            ErrorKind::Index,
+            ErrorKind::Reach,
+            ErrorKind::Server,
+            ErrorKind::Unreached,
+        ]
             .into_iter()
             .find(|k| k.as_str() == name)
             .unwrap_or_else(|| panic!("unknown error kind {name}"))
@@ -308,11 +347,14 @@ mod tests {
                     refs: event["hits"].as_array().unwrap().iter().map(|r| r.as_str().unwrap().to_string()).collect(),
                     prefix_hits: event.get("prefixHits").and_then(Value::as_u64).unwrap_or(0),
                 },
-                Mode::Read => Outcome::Read { row: event["ref"].as_str().unwrap().to_string() },
+                Mode::Read => Outcome::Read {
+                    row: seen_ref(event.get("device").and_then(Value::as_str), event["ref"].as_str().unwrap()),
+                },
                 Mode::Query => Outcome::Query { rows: event["rows"].as_u64().unwrap() },
             }
         };
-        Call { mode, ms: event.get("ms").and_then(Value::as_u64), outcome }
+        let cross_device = event.get("crossDevice").and_then(Value::as_bool).unwrap_or(false);
+        Call { mode, ms: event.get("ms").and_then(Value::as_u64), outcome, cross_device }
     }
 
     /// `sessions-history.json` `stats.cases`: the events in order → the file.
@@ -340,9 +382,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(FILE);
         let mut seen = HashSet::new();
-        let search = Call { mode: Some(Mode::Search), ms: Some(7), outcome: Outcome::Search { refs: vec!["t42".into()], prefix_hits: 0 } };
+        let search = Call { mode: Some(Mode::Search), ms: Some(7), outcome: Outcome::Search { refs: vec!["t42".into()], prefix_hits: 0 }, cross_device: false };
         record_at(&path, &search, &mut seen, "2026-12-03T10:00:00.000Z").unwrap();
-        let read = Call { mode: Some(Mode::Read), ms: Some(2), outcome: Outcome::Read { row: "t42".into() } };
+        let read = Call { mode: Some(Mode::Read), ms: Some(2), outcome: Outcome::Read { row: "t42".into() }, cross_device: false };
         record_at(&path, &read, &mut seen, "2026-12-03T11:00:00.000Z").unwrap();
         let raw = std::fs::read_to_string(&path).unwrap();
         let stats: OpStats = serde_json::from_str(&raw).unwrap();
@@ -369,5 +411,9 @@ mod tests {
         assert_eq!(ErrorKind::of("history search: kind is prose…", ErrorKind::Invalid), ErrorKind::Invalid);
         assert_eq!(ErrorKind::of("history query: pass sql (one SELECT…)", ErrorKind::Invalid), ErrorKind::Invalid);
         assert_eq!(ErrorKind::of("history read: t3 is not in your reach.", ErrorKind::Index), ErrorKind::Reach);
+        let unreached = history_index::fanout::unreached_error("mac");
+        assert_eq!(ErrorKind::of(&unreached, ErrorKind::Invalid), ErrorKind::Unreached);
+        let refused = history_index::fanout::REFUSED_ERROR;
+        assert_eq!(ErrorKind::of(refused, ErrorKind::Index), ErrorKind::Unreached);
     }
 }

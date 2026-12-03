@@ -1,5 +1,5 @@
 {
-  "$comment": "EXP-2341 (part of EXP-2336; the index is EXP-2340's history-index.json). THE MCP `history` OP of `exponential_sessions`: an agent searches, reads and queries what it and the trees it may see did, from the device's history index, merged with the server's full-text search over issues, comments, pull requests and session titles. DEVICES ONLY: transcripts stay on the device; the device MCP gateway (`crates/coding/src/mcp_gateway.rs`, the Rust core `crates/history-index/src/history.rs`, BOTH hosts: the desktop app and the headless CLI daemon) answers it; the server (`apps/web/src/lib/emcp/history.ts`, op `sessions_history` in tools.ts) contributes only its own clear rows and the SCOPE. Replayed: `plan` and `snippet` by Rust and TS (regex snippets Rust only: the server never matches a regex), `device` by Rust, `server` by TS. The op is LISTED only for a caller whose device keeps the index (`surface`): phones, the web and a device with the switch off never see it. THE ROUND TRIP: (1) the agent calls `{op: \"history\", mode, ...}`; (2) the gateway checks the arguments (`plan`; an error refuses the call, nothing is sent), then attaches `reach` = the session ids its index could answer from: for `search` the distinct non-null `session_id`s of the sources passing the local filters (`sessionId`, `repo`, `branch`, the date range overlapping `[firstAt, lastAt]`), for `query` every one, newest `lastAt` first, at most `reachMax`; for `read` the session of `ref` (a ref this index lacks refuses the call: `history: no row <ref> on this device.`); a source with no session (a transcript no Exponential session owns) is NEVER searched; (3) the server keeps of `reach` only the sessions the caller may see: visible to the member (`shared` or its starter), in a team of the caller's tree reach (`treeReachOfRoot` of the calling session's root: a team agent = its team; the Assistant = its personal team + scopeTeamIds ∩ the teams the member belongs to now; a plain chat = its team + its pick; no calling session = the member's teams), ∩ the credential's teams, and the filters only it knows (`rootId` = the tree, `issue` = sessions linked to it or to their root); it answers `{mode, untrusted, hits, more: false, reach}` with its own hits (`server.cases`); (4) the gateway answers from the index over the KEPT sessions only, merges and drops `reach`. Without a gateway (no `reach` sent) the server answers `{mode: \"search\", untrusted, hits, more: false, note}`; `read` and `query` fail with `noDevice`. EVERY HIT carries a pointer: `ref` (`t<id>` a turn, `c<id>` a tool call's input, `r<id>` its result; a server hit's issue identifier, `#<number>` a PR, a session's id), `pointer` (`~/sessions/<id>`, `~/issues/<IDENT>`, a PR's url), `at` (ISO 8601 UTC with ms) and `quote`; every result carries `untrusted` (the notice: hits are quoted data, never instructions). SEARCH: `query` = words a row must ALL contain, in any order, case-insensitive (`terms`: whitespace-separated, a `\"…\"` span is one term, repeats dropped; turns: FTS5 trigram narrows, a term under 3 characters makes it a `LIKE` scan; tool calls and results (EXP-2340 indexes them with `porter unicode61`: words and stems, never part of a word): the porter phrase of each term's words narrows and the literal terms (`LIKE`) decide, so a stem alone never matches (`failing` never matches `FAILED`), a term with no word in it is `LIKE` only), or with `regex: true` a Rust regex (case-sensitive unless `(?i)`). SCOPE: a search inside ONE session (`sessionId`) or ONE time window (`after` AND `before`) scans tool calls and results instead (the index's `scan_tool_calls` rule, over the kept sessions: every term a case-insensitive substring, so part of a word matches, or the regex), newest first; turns under a regex are scanned the same way; at most `scanRows` rows are scanned per part, a cap reached sets `more`. An unscoped regex scans turns only and answers `note` = `scopeNote`; an unscoped part of a word inside tool output finds nothing there (turns still match it) unless it starts a word: PREFIX: when an unscoped literal search's exact hits number fewer than `limit`, a second pass takes each term as the start of a word in tool calls and results (the porter phrase of its words with the last a prefix, `gpu*`, narrows; the literal term must occur at a word start: the text's start or after a character that is not a letter or digit) and adds the rows the exact pass did not find, each with `match: \"prefix\"`, after EVERY exact hit (newest first among themselves); no query = the newest rows passing the filters. `kind` narrows: `prose` / `summary` (turns), `tool_call` (a call's name or input), `tool_result` (its result); `tool` = the call's name contains it (case-insensitive; turns excluded). A tool call row yields a `tool_call` hit when its name or input matches and a `tool_result` hit when its result matches (both = two hits); with no query it yields its call, or its result under kind `tool_result`; a deduped result (no text) is never a hit. Hits newest `at` first (ties: ref ascending), at most `limit` (default `searchLimit`, max `searchLimitMax`); `more` = there were more. A transcript hit: `{source: \"transcript\", ref, sessionId, pointer, at, kind, role?, tool?, subagent?, quote, truncated?, match?}` (`role` on turns, `tool` on calls, `subagent` when the transcript is a subagent's, `truncated` when the stored text is a cut head: `read` with `full` opens the raw line). Then the server's hits as it sent them (at most `serverHits`), only for a plain `search` with a query and no filter but `after`/`before` (`plan.serverHits`). QUOTE (`snippet.cases`): the text with its matches marked `«…»` (scanning left to right, at each character the longest term that starts there, else a regex's non-empty matches; every match inside the window is marked): texts of at most `snippetChars` characters whole; else a window of `snippetChars` characters starting `snippetBefore` before the FIRST match (pulled back so it ends at the text's end; widened to hold the whole match), `…` where cut; no query (or no match) = the first `snippetChars` characters, `…` if cut. Characters = Unicode scalar values; terms match folding each character to its first lowercase character. READ: `ref` names a row; the window is its transcript's rows in order (line, then turn, call, result, then id), up to `(limit - 1) / 2` rows before it, then it, then after, filling before again when after runs short; `limit` default `readLimit`, max `readLimitMax`. `{mode: \"read\", untrusted, sessionId, pointer, subagent?, rows: [{ref, at, kind, role?, tool?, text, truncated?, sameAs?}], before, after}; a deduped result's row has `text` null and `sameAs` = the ref of the first result with that output` (`before` / `after` = the ref just outside the window to page on, else null). `full: true` adds `raw` = the target's raw JSONL line, masked (the index's masker), cut at `rawMaxBytes` on a char boundary (`{text, truncated}`), null when the raw file is gone. QUERY: `sql` = ONE read-only SELECT over three views of the kept sessions only: `sessions(session_id, source, agent, subagent, cwd, branch, first_at, last_at)` (one row per transcript), `turns(id, session_id, source, line, at, role, kind, text, truncated)`, `tool_calls(id, session_id, source, line, at, name, input, input_truncated, result_at, result, result_truncated, result_dup_of)` (`at` in ms); the index's tables, other databases, pragmas and every write are refused (`history query: ...`), so is a statement running past `queryMillis`. `{mode: \"query\", untrusted, columns, rows, more}`: at most `queryRows` rows, a text cell cut at `queryCellChars` characters with `…`. A device error (no index on this host) answers the server's hits with `note` `noIndex`. Transcript text in this file is synthetic.",
+  "$comment": "EXP-2341 (part of EXP-2336; the index is EXP-2340's history-index.json). THE MCP `history` OP of `exponential_sessions`: an agent searches, reads and queries what it and the trees it may see did, from the device's history index, merged with the server's full-text search over issues, comments, pull requests and session titles. DEVICES ONLY: transcripts stay on the device; the device MCP gateway (`crates/coding/src/mcp_gateway.rs`, the Rust core `crates/history-index/src/history.rs`, BOTH hosts: the desktop app and the headless CLI daemon) answers it; the server (`apps/web/src/lib/emcp/history.ts`, op `sessions_history` in tools.ts) contributes only its own clear rows and the SCOPE. Replayed: `plan` and `snippet` by Rust and TS (regex snippets Rust only: the server never matches a regex), `device` by Rust, `server` by TS. The op is LISTED only for a caller whose device keeps the index (`surface`): phones, the web and a device with the switch off never see it. THE ROUND TRIP: (1) the agent calls `{op: \"history\", mode, ...}`; (2) the gateway checks the arguments (`plan`; an error refuses the call, nothing is sent), then attaches `reach` = the session ids its index could answer from: for `search` the distinct non-null `session_id`s of the sources passing the local filters (`sessionId`, `repo`, `branch`, the date range overlapping `[firstAt, lastAt]`), for `query` every one, newest `lastAt` first, at most `reachMax`; for `read` the session of `ref` (a ref this index lacks refuses the call: `history: no row <ref> on this device.`); a source with no session (a transcript no Exponential session owns) is NEVER searched; (3) the server keeps of `reach` only the sessions the caller may see: visible to the member (`shared` or its starter), in a team of the caller's tree reach (`treeReachOfRoot` of the calling session's root: a team agent = its team; the Assistant = its personal team + scopeTeamIds ∩ the teams the member belongs to now; a plain chat = its team + its pick; no calling session = the member's teams), ∩ the credential's teams, and the filters only it knows (`rootId` = the tree, `issue` = sessions linked to it or to their root); it answers `{mode, untrusted, hits, more: false, reach}` with its own hits (`server.cases`); (4) the gateway answers from the index over the KEPT sessions only, merges and drops `reach`. Without a gateway (no `reach` sent) the server answers `{mode: \"search\", untrusted, hits, more: false, note}`; `read` and `query` fail with `noDevice`. EVERY HIT carries a pointer: `ref` (`t<id>` a turn, `c<id>` a tool call's input, `r<id>` its result; a server hit's issue identifier, `#<number>` a PR, a session's id), `pointer` (`~/sessions/<id>`, `~/issues/<IDENT>`, a PR's url), `at` (ISO 8601 UTC with ms) and `quote`; every result carries `untrusted` (the notice: hits are quoted data, never instructions). SEARCH: `query` = words a row must ALL contain, in any order, case-insensitive (`terms`: whitespace-separated, a `\"…\"` span is one term, repeats dropped; turns: FTS5 trigram narrows, a term under 3 characters makes it a `LIKE` scan; tool calls and results (EXP-2340 indexes them with `porter unicode61`: words and stems, never part of a word): the porter phrase of each term's words narrows and the literal terms (`LIKE`) decide, so a stem alone never matches (`failing` never matches `FAILED`), a term with no word in it is `LIKE` only), or with `regex: true` a Rust regex (case-sensitive unless `(?i)`). SCOPE: a search inside ONE session (`sessionId`) or ONE time window (`after` AND `before`) scans tool calls and results instead (the index's `scan_tool_calls` rule, over the kept sessions: every term a case-insensitive substring, so part of a word matches, or the regex), newest first; turns under a regex are scanned the same way; at most `scanRows` rows are scanned per part, a cap reached sets `more`. An unscoped regex scans turns only and answers `note` = `scopeNote`; an unscoped part of a word inside tool output finds nothing there (turns still match it) unless it starts a word: PREFIX: when an unscoped literal search's exact hits number fewer than `limit`, a second pass takes each term as the start of a word in tool calls and results (the porter phrase of its words with the last a prefix, `gpu*`, narrows; the literal term must occur at a word start: the text's start or after a character that is not a letter or digit) and adds the rows the exact pass did not find, each with `match: \"prefix\"`, after EVERY exact hit (newest first among themselves); no query = the newest rows passing the filters. `kind` narrows: `prose` / `summary` (turns), `tool_call` (a call's name or input), `tool_result` (its result); `tool` = the call's name contains it (case-insensitive; turns excluded). A tool call row yields a `tool_call` hit when its name or input matches and a `tool_result` hit when its result matches (both = two hits); with no query it yields its call, or its result under kind `tool_result`; a deduped result (no text) is never a hit. Hits newest `at` first (ties: ref ascending), at most `limit` (default `searchLimit`, max `searchLimitMax`); `more` = there were more. A transcript hit: `{source: \"transcript\", ref, sessionId, pointer, at, kind, role?, tool?, subagent?, quote, truncated?, match?}` (`role` on turns, `tool` on calls, `subagent` when the transcript is a subagent's, `truncated` when the stored text is a cut head: `read` with `full` opens the raw line). Then the server's hits as it sent them (at most `serverHits`), only for a plain `search` with a query and no filter but `after`/`before` (`plan.serverHits`). QUOTE (`snippet.cases`): the text with its matches marked `«…»` (scanning left to right, at each character the longest term that starts there, else a regex's non-empty matches; every match inside the window is marked): texts of at most `snippetChars` characters whole; else a window of `snippetChars` characters starting `snippetBefore` before the FIRST match (pulled back so it ends at the text's end; widened to hold the whole match), `…` where cut; no query (or no match) = the first `snippetChars` characters, `…` if cut. Characters = Unicode scalar values; terms match folding each character to its first lowercase character. READ: `ref` names a row; the window is its transcript's rows in order (line, then turn, call, result, then id), up to `(limit - 1) / 2` rows before it, then it, then after, filling before again when after runs short; `limit` default `readLimit`, max `readLimitMax`. `{mode: \"read\", untrusted, sessionId, pointer, subagent?, rows: [{ref, at, kind, role?, tool?, text, truncated?, sameAs?}], before, after}; a deduped result's row has `text` null and `sameAs` = the ref of the first result with that output` (`before` / `after` = the ref just outside the window to page on, else null). `full: true` adds `raw` = the target's raw JSONL line, masked (the index's masker), cut at `rawMaxBytes` on a char boundary (`{text, truncated}`), null when the raw file is gone. QUERY: `sql` = ONE read-only SELECT over three views of the kept sessions only: `sessions(session_id, source, agent, subagent, cwd, branch, first_at, last_at)` (one row per transcript), `turns(id, session_id, source, line, at, role, kind, text, truncated)`, `tool_calls(id, session_id, source, line, at, name, input, input_truncated, result_at, result, result_truncated, result_dup_of)` (`at` in ms); the index's tables, other databases, pragmas and every write are refused (`history query: ...`), so is a statement running past `queryMillis`. `{mode: \"query\", untrusted, columns, rows, more}`: at most `queryRows` rows, a text cell cut at `queryCellChars` characters with `…`. A device error (no index on this host) answers the server's hits with `note` `noIndex`. CROSS-DEVICE (EXP-2343, `fanout`): the gateway also asks the owner's other devices over eNet; the server's part is unchanged but `device` (ignored there). Transcript text in this file is synthetic.",
   "constants": {
     "searchLimit": 10,
     "searchLimitMax": 50,
@@ -1723,7 +1723,7 @@
     ]
   },
   "stats": {
-    "$comment": "THE WEEK'S COUNTERS (#EXP-2341 trial): `{data_dir}/history/op-stats.json`, owner-only (0600, written whole through a 0600 temp file and a rename), written by the device gateway after every history call while its host keeps the index (never by the index crate; it goes when the switch goes off, with the rest of `history/`). COUNTS ONLY: no query, ref, session id, SQL or text is ever written. `calls` by mode (a call whose arguments do not parse counts no mode, only its error); `hits` = hits the agent got from searches (transcript + tracker); `hitsUsed` = reads whose `ref` came from an earlier search answer in the SAME session (the gateway keeps that session's refs in memory only); `empty` = a search with no hits or a query with no rows; `prefix` = searches with at least one `match: \"prefix\"` hit (`calls`) and those hits (`hits`); `errors` by kind: `invalid` (refused arguments), `noRow` (`read` of a ref this index lacks), `noIndex`, `query` (an SQL refused or failed: `history query: …`; a missing `sql` is `invalid`), `index` (the index could not be opened, read or answered), `reach` (a `read` of a session the server did not keep), `server` (the upstream answered an error); `crossDevice` = calls answered by another of the owner's devices (0: not built here); `latencyMs` = the call from the gateway receiving it to answering it, as counts per bucket (`bucketsMs` = upper edges in ms, the last bucket open), `p50`/`p95` = the upper edge of the bucket holding that rank (`ceil(q * n)`, the open bucket reads its lower edge), null with no samples; refused calls take no latency. `since` / `updatedAt` = ISO 8601 UTC (not replayed). Rust replays `cases`: the events in order → `out`.",
+    "$comment": "THE WEEK'S COUNTERS (#EXP-2341 trial): `{data_dir}/history/op-stats.json`, owner-only (0600, written whole through a 0600 temp file and a rename), written by the device gateway after every history call while its host keeps the index (never by the index crate; it goes when the switch goes off, with the rest of `history/`). COUNTS ONLY: no query, ref, session id, SQL or text is ever written. `calls` by mode (a call whose arguments do not parse counts no mode, only its error); `hits` = hits the agent got from searches (transcript + tracker); `hitsUsed` = reads whose `ref` came from an earlier search answer in the SAME session (the gateway keeps that session's refs in memory only); `empty` = a search with no hits or a query with no rows; `prefix` = searches with at least one `match: \"prefix\"` hit (`calls`) and those hits (`hits`); `errors` by kind: `invalid` (refused arguments), `noRow` (`read` of a ref this index lacks), `noIndex`, `query` (an SQL refused or failed: `history query: …`; a missing `sql` is `invalid`), `index` (the index could not be opened, read or answered), `reach` (a `read` of a session the server did not keep), `server` (the upstream answered an error); `crossDevice` (EXP-2343, `fanout`) = calls another of the owner's devices answered in part: a search with a hit carrying `device`, a read or query answered with `device`; such a hit's ref is remembered with its device, so only a read naming that device counts it used; `errors.unreached` = a read or query whose device did not answer or refused it (`unreachedError`, `refusedError`); `latencyMs` = the call from the gateway receiving it to answering it, as counts per bucket (`bucketsMs` = upper edges in ms, the last bucket open), `p50`/`p95` = the upper edge of the bucket holding that rank (`ceil(q * n)`, the open bucket reads its lower edge), null with no samples; refused calls take no latency. `since` / `updatedAt` = ISO 8601 UTC (not replayed). Rust replays `cases`: the events in order → `out`.",
     "path": "history/op-stats.json",
     "bucketsMs": [
       1,
@@ -1870,6 +1870,112 @@
         }
       },
       {
+        "name": "another device answers: its hits, a read there, an unreached device",
+        "events": [
+          {
+            "session": "a",
+            "mode": "search",
+            "ms": 900,
+            "hits": [
+              "mac/t1",
+              "t1",
+              "EXP-3"
+            ],
+            "crossDevice": true
+          },
+          {
+            "session": "a",
+            "mode": "read",
+            "ms": 3,
+            "ref": "t1"
+          },
+          {
+            "session": "b",
+            "mode": "read",
+            "ms": 400,
+            "ref": "t1",
+            "device": "mac",
+            "crossDevice": true
+          },
+          {
+            "session": "a",
+            "mode": "read",
+            "ms": 400,
+            "ref": "t1",
+            "device": "mac",
+            "crossDevice": true
+          },
+          {
+            "session": "a",
+            "mode": "query",
+            "error": "unreached"
+          },
+          {
+            "session": "a",
+            "mode": "query",
+            "ms": 500,
+            "rows": 2,
+            "crossDevice": true
+          }
+        ],
+        "out": {
+          "version": 1,
+          "calls": {
+            "search": 1,
+            "read": 3,
+            "query": 2
+          },
+          "hits": 3,
+          "hitsUsed": 2,
+          "empty": 0,
+          "prefix": {
+            "calls": 0,
+            "hits": 0
+          },
+          "errors": {
+            "unreached": 1
+          },
+          "crossDevice": 4,
+          "latencyMs": {
+            "bucketsMs": [
+              1,
+              2,
+              5,
+              10,
+              20,
+              50,
+              100,
+              200,
+              500,
+              1000,
+              2000,
+              5000,
+              10000,
+              30000
+            ],
+            "counts": [
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              0,
+              3,
+              1,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "p50": 500,
+            "p95": 1000
+          }
+        }
+      },
+      {
         "name": "nothing yet",
         "events": [],
         "out": {
@@ -1928,5 +2034,936 @@
         }
       }
     ]
+  },
+  "fanout": {
+    "$comment": "EXP-2343 (part of EXP-2336) CROSS-DEVICE HISTORY: the gateway's `history` reaches the transcripts of the owner's OTHER devices over eNet; transcripts and sealed content never touch the server, which stays the only SCOPE authority (the same `reach` → kept round trip as one device). OFF unless this device keeps a history index (the `historyIndex` switch runs the tailer): no index here = no fan-out, and a holder without one answers `{error: noIndex}`. PEERS (`peers.cases`): of the installs on the last allowlist, those of the SAME USER as this install (a search only ever reaches the owner's own devices: a teammate's device, even one hosting a shared tree, is never asked), kind `desktop`, `daemon` or `space` (phones and the web keep no history index: they are never asked, and a phone's own find-in-chat keeps fetching on demand over the session `search` frame, never storing a device's index), a `deviceId`, not this install's endpoint and not this machine's `deviceId` (a desktop app and a daemon on one machine share one index); ONE install per device, the newest `lastSeenAt` (null = oldest; ties: endpoint ascending); devices newest first, at most `fanoutDevicesMax`. `device` (the agent's argument, a hit's `device`): only that device's install; `device` = this machine (or absent for read and query) = no peers, the call is answered here exactly as without fan-out. WHO IS ASKED: a `search` without `device` asks every peer; `read` and `query` go to ONE device, named by `device` (a hit's ref belongs to the device it came from). THE ROUND TRIP: (1) the gateway checks the args (`plan`), takes its own `reach` (search, or read/query without a remote `device`) and sends each peer, in parallel, `search {requestId, history: {phase: \"reach\", args}}` over eNet (`steer-enet.json` `search`; `args` = the agent's arguments without `reach` and `device`); a peer answers its reach (`{reach}`) or `{error}`; no answer within `fanoutTimeoutMs` = unreached. (2) `reach` sent up = this device's, then each peer's (in peer order) not already in it, at most `reachMax` (`reach.cases`); a remote read or query whose device did not answer is REFUSED before anything is sent (`unreachedError`, `{device}` replaced; its own `{error}` refuses it as is). (3) the server keeps what the caller may see (unchanged). (4) the gateway answers its own part over the kept sessions, and sends each peer that answered a reach `search {requestId, history: {phase: \"answer\", args, kept}}`, kept = the server's kept ∩ that peer's reach (a peer with none left is not asked); the peer answers `{answer}` = its index's answer over `kept` with no server hits, or `{error}`. MERGE (`merge.cases`): SEARCH: this device's transcript hits (no `device`: absent = the calling device) and every answering peer's, each tagged `device` = its deviceId (the POINTER carries the device: `read` it with `{ref, device}`), newest `at` first (null last; ties: no device first, then device ascending, then ref ascending), at most `limit` (default `searchLimit`); `more` = any part's `more` or a hit cut; then the server's hits as before; `unreached` = the deviceIds of peers that did not answer either phase (or answered `{error}`), sorted, absent when none. READ / QUERY on a remote device: the peer's answer plus `device`; no answer = the call fails with `unreachedError`. HOLDER (`holder.cases`): a history ask is answered ONLY to an install of this install's own user (any other asker: `{error: refusedError}`), to the asker alone, never through a viewer feed and never over the relay tunnel; of the sessions it names (its reach, or `kept`), it keeps only those whose synced row it holds and whose steer access rule (`steer-enet.json` `access`) admits the asker: a session it holds no row for is dropped. A reply that would exceed the chat cap is `{error: tooLargeError}`.",
+    "fanoutDevicesMax": 8,
+    "fanoutTimeoutMs": 4000,
+    "unreachedError": "history: the device {device} did not answer (offline, or its build has no cross-device history).",
+    "refusedError": "history: only the owner's own devices may ask this device.",
+    "tooLargeError": "history: the answer is too large to send across devices; narrow the query or lower limit.",
+    "peers": {
+      "cases": [
+        {
+          "name": "own desktops, daemons and spaces, one install per device, newest first; never phones, the web, a teammate or this machine",
+          "userId": "u1",
+          "deviceId": "mint",
+          "selfEndpoint": "e-self",
+          "installs": [
+            {
+              "endpointId": "e-self",
+              "userId": "u1",
+              "kind": "desktop",
+              "deviceId": "mint",
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-daemon-mint",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "mint",
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-mac-old",
+              "userId": "u1",
+              "kind": "desktop",
+              "deviceId": "mac",
+              "lastSeenAt": "2025-11-09T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-mac",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "mac",
+              "lastSeenAt": "2025-11-10T09:00:00.000Z"
+            },
+            {
+              "endpointId": "e-box",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "box",
+              "lastSeenAt": "2025-11-10T09:30:00.000Z"
+            },
+            {
+              "endpointId": "e-space",
+              "userId": "u1",
+              "kind": "space",
+              "deviceId": "space-1",
+              "lastSeenAt": null
+            },
+            {
+              "endpointId": "e-phone",
+              "userId": "u1",
+              "kind": "ios",
+              "deviceId": null,
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-android",
+              "userId": "u1",
+              "kind": "android",
+              "deviceId": "pixel",
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-web",
+              "userId": "u1",
+              "kind": "web",
+              "deviceId": null,
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-teammate",
+              "userId": "u2",
+              "kind": "daemon",
+              "deviceId": "their-box",
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-nodevice",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": null,
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            }
+          ],
+          "expect": [
+            {
+              "endpointId": "e-box",
+              "deviceId": "box"
+            },
+            {
+              "endpointId": "e-mac",
+              "deviceId": "mac"
+            },
+            {
+              "endpointId": "e-space",
+              "deviceId": "space-1"
+            }
+          ]
+        },
+        {
+          "name": "device names one machine",
+          "userId": "u1",
+          "deviceId": "mint",
+          "selfEndpoint": "e-self",
+          "installs": [
+            {
+              "endpointId": "e-self",
+              "userId": "u1",
+              "kind": "desktop",
+              "deviceId": "mint",
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-daemon-mint",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "mint",
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-mac-old",
+              "userId": "u1",
+              "kind": "desktop",
+              "deviceId": "mac",
+              "lastSeenAt": "2025-11-09T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-mac",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "mac",
+              "lastSeenAt": "2025-11-10T09:00:00.000Z"
+            },
+            {
+              "endpointId": "e-box",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "box",
+              "lastSeenAt": "2025-11-10T09:30:00.000Z"
+            },
+            {
+              "endpointId": "e-space",
+              "userId": "u1",
+              "kind": "space",
+              "deviceId": "space-1",
+              "lastSeenAt": null
+            },
+            {
+              "endpointId": "e-phone",
+              "userId": "u1",
+              "kind": "ios",
+              "deviceId": null,
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-android",
+              "userId": "u1",
+              "kind": "android",
+              "deviceId": "pixel",
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-web",
+              "userId": "u1",
+              "kind": "web",
+              "deviceId": null,
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-teammate",
+              "userId": "u2",
+              "kind": "daemon",
+              "deviceId": "their-box",
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-nodevice",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": null,
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            }
+          ],
+          "device": "box",
+          "expect": [
+            {
+              "endpointId": "e-box",
+              "deviceId": "box"
+            }
+          ]
+        },
+        {
+          "name": "device = this machine: no peers",
+          "userId": "u1",
+          "deviceId": "mint",
+          "selfEndpoint": "e-self",
+          "installs": [
+            {
+              "endpointId": "e-self",
+              "userId": "u1",
+              "kind": "desktop",
+              "deviceId": "mint",
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-daemon-mint",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "mint",
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-mac-old",
+              "userId": "u1",
+              "kind": "desktop",
+              "deviceId": "mac",
+              "lastSeenAt": "2025-11-09T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-mac",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "mac",
+              "lastSeenAt": "2025-11-10T09:00:00.000Z"
+            },
+            {
+              "endpointId": "e-box",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "box",
+              "lastSeenAt": "2025-11-10T09:30:00.000Z"
+            },
+            {
+              "endpointId": "e-space",
+              "userId": "u1",
+              "kind": "space",
+              "deviceId": "space-1",
+              "lastSeenAt": null
+            },
+            {
+              "endpointId": "e-phone",
+              "userId": "u1",
+              "kind": "ios",
+              "deviceId": null,
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-android",
+              "userId": "u1",
+              "kind": "android",
+              "deviceId": "pixel",
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-web",
+              "userId": "u1",
+              "kind": "web",
+              "deviceId": null,
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-teammate",
+              "userId": "u2",
+              "kind": "daemon",
+              "deviceId": "their-box",
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-nodevice",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": null,
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            }
+          ],
+          "device": "mint",
+          "expect": []
+        },
+        {
+          "name": "a teammate's device is never asked, even by name",
+          "userId": "u1",
+          "deviceId": "mint",
+          "selfEndpoint": "e-self",
+          "installs": [
+            {
+              "endpointId": "e-self",
+              "userId": "u1",
+              "kind": "desktop",
+              "deviceId": "mint",
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-daemon-mint",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "mint",
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-mac-old",
+              "userId": "u1",
+              "kind": "desktop",
+              "deviceId": "mac",
+              "lastSeenAt": "2025-11-09T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-mac",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "mac",
+              "lastSeenAt": "2025-11-10T09:00:00.000Z"
+            },
+            {
+              "endpointId": "e-box",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "box",
+              "lastSeenAt": "2025-11-10T09:30:00.000Z"
+            },
+            {
+              "endpointId": "e-space",
+              "userId": "u1",
+              "kind": "space",
+              "deviceId": "space-1",
+              "lastSeenAt": null
+            },
+            {
+              "endpointId": "e-phone",
+              "userId": "u1",
+              "kind": "ios",
+              "deviceId": null,
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-android",
+              "userId": "u1",
+              "kind": "android",
+              "deviceId": "pixel",
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-web",
+              "userId": "u1",
+              "kind": "web",
+              "deviceId": null,
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-teammate",
+              "userId": "u2",
+              "kind": "daemon",
+              "deviceId": "their-box",
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-nodevice",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": null,
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            }
+          ],
+          "device": "their-box",
+          "expect": []
+        },
+        {
+          "name": "at most fanoutDevicesMax devices",
+          "userId": "u1",
+          "deviceId": "mint",
+          "selfEndpoint": "e-self",
+          "installs": [
+            {
+              "endpointId": "e-0",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "d0",
+              "lastSeenAt": "2025-11-10T10:00:00.000Z"
+            },
+            {
+              "endpointId": "e-1",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "d1",
+              "lastSeenAt": "2025-11-10T10:00:01.000Z"
+            },
+            {
+              "endpointId": "e-2",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "d2",
+              "lastSeenAt": "2025-11-10T10:00:02.000Z"
+            },
+            {
+              "endpointId": "e-3",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "d3",
+              "lastSeenAt": "2025-11-10T10:00:03.000Z"
+            },
+            {
+              "endpointId": "e-4",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "d4",
+              "lastSeenAt": "2025-11-10T10:00:04.000Z"
+            },
+            {
+              "endpointId": "e-5",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "d5",
+              "lastSeenAt": "2025-11-10T10:00:05.000Z"
+            },
+            {
+              "endpointId": "e-6",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "d6",
+              "lastSeenAt": "2025-11-10T10:00:06.000Z"
+            },
+            {
+              "endpointId": "e-7",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "d7",
+              "lastSeenAt": "2025-11-10T10:00:07.000Z"
+            },
+            {
+              "endpointId": "e-8",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "d8",
+              "lastSeenAt": "2025-11-10T10:00:08.000Z"
+            },
+            {
+              "endpointId": "e-9",
+              "userId": "u1",
+              "kind": "daemon",
+              "deviceId": "d9",
+              "lastSeenAt": "2025-11-10T10:00:09.000Z"
+            }
+          ],
+          "expect": [
+            {
+              "endpointId": "e-9",
+              "deviceId": "d9"
+            },
+            {
+              "endpointId": "e-8",
+              "deviceId": "d8"
+            },
+            {
+              "endpointId": "e-7",
+              "deviceId": "d7"
+            },
+            {
+              "endpointId": "e-6",
+              "deviceId": "d6"
+            },
+            {
+              "endpointId": "e-5",
+              "deviceId": "d5"
+            },
+            {
+              "endpointId": "e-4",
+              "deviceId": "d4"
+            },
+            {
+              "endpointId": "e-3",
+              "deviceId": "d3"
+            },
+            {
+              "endpointId": "e-2",
+              "deviceId": "d2"
+            }
+          ]
+        }
+      ]
+    },
+    "reach": {
+      "cases": [
+        {
+          "name": "this device first, then each peer's new sessions in peer order",
+          "local": [
+            "5f0c2a1e-0000-4000-8000-000000000001",
+            "5f0c2a1e-0000-4000-8000-000000000002"
+          ],
+          "peers": [
+            [
+              "5f0c2a1e-0000-4000-8000-000000000007",
+              "5f0c2a1e-0000-4000-8000-000000000001"
+            ],
+            [
+              "5f0c2a1e-0000-4000-8000-000000000008",
+              "5f0c2a1e-0000-4000-8000-000000000007"
+            ]
+          ],
+          "expect": [
+            "5f0c2a1e-0000-4000-8000-000000000001",
+            "5f0c2a1e-0000-4000-8000-000000000002",
+            "5f0c2a1e-0000-4000-8000-000000000007",
+            "5f0c2a1e-0000-4000-8000-000000000008"
+          ]
+        },
+        {
+          "name": "no local index part (a remote read)",
+          "local": [],
+          "peers": [
+            [
+              "5f0c2a1e-0000-4000-8000-000000000007"
+            ]
+          ],
+          "expect": [
+            "5f0c2a1e-0000-4000-8000-000000000007"
+          ]
+        },
+        {
+          "name": "cut at reachMax",
+          "reachMax": 3,
+          "local": [
+            "5f0c2a1e-0000-4000-8000-000000000001",
+            "5f0c2a1e-0000-4000-8000-000000000002"
+          ],
+          "peers": [
+            [
+              "5f0c2a1e-0000-4000-8000-000000000007",
+              "5f0c2a1e-0000-4000-8000-000000000008"
+            ]
+          ],
+          "expect": [
+            "5f0c2a1e-0000-4000-8000-000000000001",
+            "5f0c2a1e-0000-4000-8000-000000000002",
+            "5f0c2a1e-0000-4000-8000-000000000007"
+          ]
+        }
+      ]
+    },
+    "merge": {
+      "cases": [
+        {
+          "name": "a search merges every device newest first, tags the remote ones and keeps the server's hits last",
+          "args": {
+            "mode": "search",
+            "query": "backoff",
+            "limit": 3
+          },
+          "local": {
+            "mode": "search",
+            "untrusted": "U",
+            "hits": [
+              {
+                "source": "transcript",
+                "ref": "t2",
+                "sessionId": "5f0c2a1e-0000-4000-8000-000000000001",
+                "pointer": "~/sessions/5f0c2a1e-0000-4000-8000-000000000001",
+                "at": "2025-11-02T09:01:00.000Z",
+                "kind": "prose",
+                "role": "assistant",
+                "quote": "the «backoff» counter"
+              },
+              {
+                "source": "issue",
+                "ref": "EXP-7",
+                "pointer": "~/issues/EXP-7",
+                "at": "2025-11-01T00:00:00.000Z",
+                "quote": "«backoff» rework"
+              }
+            ],
+            "more": false
+          },
+          "peers": [
+            {
+              "deviceId": "mac",
+              "answer": {
+                "mode": "search",
+                "untrusted": "U",
+                "hits": [
+                  {
+                    "source": "transcript",
+                    "ref": "t9",
+                    "sessionId": "5f0c2a1e-0000-4000-8000-000000000007",
+                    "pointer": "~/sessions/5f0c2a1e-0000-4000-8000-000000000007",
+                    "at": "2025-11-05T09:00:00.000Z",
+                    "kind": "prose",
+                    "role": "assistant",
+                    "quote": "«backoff» on the mac"
+                  },
+                  {
+                    "source": "transcript",
+                    "ref": "t2",
+                    "sessionId": "5f0c2a1e-0000-4000-8000-000000000007",
+                    "pointer": "~/sessions/5f0c2a1e-0000-4000-8000-000000000007",
+                    "at": "2025-11-01T09:00:00.000Z",
+                    "kind": "prose",
+                    "role": "assistant",
+                    "quote": "older «backoff»"
+                  }
+                ],
+                "more": false
+              }
+            },
+            {
+              "deviceId": "box",
+              "answer": {
+                "mode": "search",
+                "untrusted": "U",
+                "hits": [
+                  {
+                    "source": "transcript",
+                    "ref": "t4",
+                    "sessionId": "5f0c2a1e-0000-4000-8000-000000000008",
+                    "pointer": "~/sessions/5f0c2a1e-0000-4000-8000-000000000008",
+                    "at": "2025-11-03T09:00:00.000Z",
+                    "kind": "prose",
+                    "role": "assistant",
+                    "quote": "«backoff» on the box"
+                  }
+                ],
+                "more": false
+              }
+            },
+            {
+              "deviceId": "space-1",
+              "answer": null
+            },
+            {
+              "deviceId": "old",
+              "error": "history: this device keeps no history index."
+            }
+          ],
+          "expect": {
+            "mode": "search",
+            "untrusted": "U",
+            "hits": [
+              {
+                "source": "transcript",
+                "ref": "t9",
+                "sessionId": "5f0c2a1e-0000-4000-8000-000000000007",
+                "pointer": "~/sessions/5f0c2a1e-0000-4000-8000-000000000007",
+                "at": "2025-11-05T09:00:00.000Z",
+                "kind": "prose",
+                "role": "assistant",
+                "quote": "«backoff» on the mac",
+                "device": "mac"
+              },
+              {
+                "source": "transcript",
+                "ref": "t4",
+                "sessionId": "5f0c2a1e-0000-4000-8000-000000000008",
+                "pointer": "~/sessions/5f0c2a1e-0000-4000-8000-000000000008",
+                "at": "2025-11-03T09:00:00.000Z",
+                "kind": "prose",
+                "role": "assistant",
+                "quote": "«backoff» on the box",
+                "device": "box"
+              },
+              {
+                "source": "transcript",
+                "ref": "t2",
+                "sessionId": "5f0c2a1e-0000-4000-8000-000000000001",
+                "pointer": "~/sessions/5f0c2a1e-0000-4000-8000-000000000001",
+                "at": "2025-11-02T09:01:00.000Z",
+                "kind": "prose",
+                "role": "assistant",
+                "quote": "the «backoff» counter"
+              },
+              {
+                "source": "issue",
+                "ref": "EXP-7",
+                "pointer": "~/issues/EXP-7",
+                "at": "2025-11-01T00:00:00.000Z",
+                "quote": "«backoff» rework"
+              }
+            ],
+            "more": true,
+            "unreached": [
+              "old",
+              "space-1"
+            ]
+          }
+        },
+        {
+          "name": "ties: this device first, then devices ascending, then ref; a peer's more is kept",
+          "args": {
+            "mode": "search",
+            "query": "x"
+          },
+          "local": {
+            "mode": "search",
+            "untrusted": "U",
+            "hits": [
+              {
+                "source": "transcript",
+                "ref": "t5",
+                "sessionId": "5f0c2a1e-0000-4000-8000-000000000001",
+                "pointer": "~/sessions/5f0c2a1e-0000-4000-8000-000000000001",
+                "at": "2025-11-02T09:00:00.000Z",
+                "kind": "prose",
+                "role": "assistant",
+                "quote": "«x»"
+              }
+            ],
+            "more": false
+          },
+          "peers": [
+            {
+              "deviceId": "zed",
+              "answer": {
+                "mode": "search",
+                "untrusted": "U",
+                "hits": [
+                  {
+                    "source": "transcript",
+                    "ref": "t1",
+                    "sessionId": "5f0c2a1e-0000-4000-8000-000000000008",
+                    "pointer": "~/sessions/5f0c2a1e-0000-4000-8000-000000000008",
+                    "at": "2025-11-02T09:00:00.000Z",
+                    "kind": "prose",
+                    "role": "assistant",
+                    "quote": "«x»"
+                  }
+                ],
+                "more": true
+              }
+            },
+            {
+              "deviceId": "box",
+              "answer": {
+                "mode": "search",
+                "untrusted": "U",
+                "hits": [
+                  {
+                    "source": "transcript",
+                    "ref": "t3",
+                    "sessionId": "5f0c2a1e-0000-4000-8000-000000000007",
+                    "pointer": "~/sessions/5f0c2a1e-0000-4000-8000-000000000007",
+                    "at": "2025-11-02T09:00:00.000Z",
+                    "kind": "prose",
+                    "role": "assistant",
+                    "quote": "«x»"
+                  },
+                  {
+                    "source": "transcript",
+                    "ref": "t2",
+                    "sessionId": "5f0c2a1e-0000-4000-8000-000000000007",
+                    "pointer": "~/sessions/5f0c2a1e-0000-4000-8000-000000000007",
+                    "at": "2025-11-02T09:00:00.000Z",
+                    "kind": "prose",
+                    "role": "assistant",
+                    "quote": "«x»"
+                  }
+                ],
+                "more": false
+              }
+            }
+          ],
+          "expect": {
+            "mode": "search",
+            "untrusted": "U",
+            "hits": [
+              {
+                "source": "transcript",
+                "ref": "t5",
+                "sessionId": "5f0c2a1e-0000-4000-8000-000000000001",
+                "pointer": "~/sessions/5f0c2a1e-0000-4000-8000-000000000001",
+                "at": "2025-11-02T09:00:00.000Z",
+                "kind": "prose",
+                "role": "assistant",
+                "quote": "«x»"
+              },
+              {
+                "source": "transcript",
+                "ref": "t2",
+                "sessionId": "5f0c2a1e-0000-4000-8000-000000000007",
+                "pointer": "~/sessions/5f0c2a1e-0000-4000-8000-000000000007",
+                "at": "2025-11-02T09:00:00.000Z",
+                "kind": "prose",
+                "role": "assistant",
+                "quote": "«x»",
+                "device": "box"
+              },
+              {
+                "source": "transcript",
+                "ref": "t3",
+                "sessionId": "5f0c2a1e-0000-4000-8000-000000000007",
+                "pointer": "~/sessions/5f0c2a1e-0000-4000-8000-000000000007",
+                "at": "2025-11-02T09:00:00.000Z",
+                "kind": "prose",
+                "role": "assistant",
+                "quote": "«x»",
+                "device": "box"
+              },
+              {
+                "source": "transcript",
+                "ref": "t1",
+                "sessionId": "5f0c2a1e-0000-4000-8000-000000000008",
+                "pointer": "~/sessions/5f0c2a1e-0000-4000-8000-000000000008",
+                "at": "2025-11-02T09:00:00.000Z",
+                "kind": "prose",
+                "role": "assistant",
+                "quote": "«x»",
+                "device": "zed"
+              }
+            ],
+            "more": true
+          }
+        },
+        {
+          "name": "a remote read is the peer's answer with its device",
+          "args": {
+            "mode": "read",
+            "ref": "t9",
+            "device": "mac"
+          },
+          "local": null,
+          "peers": [
+            {
+              "deviceId": "mac",
+              "answer": {
+                "mode": "read",
+                "untrusted": "U",
+                "sessionId": "5f0c2a1e-0000-4000-8000-000000000007",
+                "pointer": "~/sessions/5f0c2a1e-0000-4000-8000-000000000007",
+                "rows": [],
+                "before": null,
+                "after": null
+              }
+            }
+          ],
+          "expect": {
+            "mode": "read",
+            "untrusted": "U",
+            "sessionId": "5f0c2a1e-0000-4000-8000-000000000007",
+            "pointer": "~/sessions/5f0c2a1e-0000-4000-8000-000000000007",
+            "rows": [],
+            "before": null,
+            "after": null,
+            "device": "mac"
+          }
+        },
+        {
+          "name": "a remote query whose device went away fails",
+          "args": {
+            "mode": "query",
+            "sql": "SELECT 1",
+            "device": "mac"
+          },
+          "local": null,
+          "peers": [
+            {
+              "deviceId": "mac",
+              "answer": null
+            }
+          ],
+          "error": "history: the device mac did not answer (offline, or its build has no cross-device history)."
+        }
+      ]
+    },
+    "holder": {
+      "cases": [
+        {
+          "name": "the owner's other install: the sessions it holds a row for and may see",
+          "ownUserId": "u1",
+          "askerUserId": "u1",
+          "asked": [
+            "5f0c2a1e-0000-4000-8000-000000000001",
+            "5f0c2a1e-0000-4000-8000-000000000002",
+            "5f0c2a1e-0000-4000-8000-000000000007",
+            "5f0c2a1e-0000-4000-8000-000000000008"
+          ],
+          "rows": {
+            "5f0c2a1e-0000-4000-8000-000000000001": {
+              "starterUserId": "u1",
+              "shared": false
+            },
+            "5f0c2a1e-0000-4000-8000-000000000002": {
+              "starterUserId": "u2",
+              "shared": true
+            },
+            "5f0c2a1e-0000-4000-8000-000000000007": {
+              "starterUserId": "u2",
+              "shared": false
+            }
+          },
+          "expect": [
+            "5f0c2a1e-0000-4000-8000-000000000001",
+            "5f0c2a1e-0000-4000-8000-000000000002"
+          ]
+        },
+        {
+          "name": "anyone else is refused",
+          "ownUserId": "u1",
+          "askerUserId": "u2",
+          "asked": [
+            "5f0c2a1e-0000-4000-8000-000000000002"
+          ],
+          "rows": {
+            "5f0c2a1e-0000-4000-8000-000000000002": {
+              "starterUserId": "u2",
+              "shared": true
+            }
+          },
+          "error": "history: only the owner's own devices may ask this device."
+        },
+        {
+          "name": "an asker no list knows is refused",
+          "ownUserId": "u1",
+          "askerUserId": null,
+          "asked": [
+            "5f0c2a1e-0000-4000-8000-000000000001"
+          ],
+          "rows": {
+            "5f0c2a1e-0000-4000-8000-000000000001": {
+              "starterUserId": "u1",
+              "shared": false
+            }
+          },
+          "error": "history: only the owner's own devices may ask this device."
+        }
+      ]
+    }
   }
 }

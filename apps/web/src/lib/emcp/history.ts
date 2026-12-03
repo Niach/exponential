@@ -42,6 +42,8 @@ export interface HistoryArgs {
   sql?: string | undefined
   limit?: number | undefined
   reach?: string[] | undefined
+  /** #EXP-2343: the device to answer on (the gateway routes it; ignored here). */
+  device?: string | undefined
 }
 
 const given = (value: string | undefined): value is string => typeof value === `string` && value.trim() !== ``
