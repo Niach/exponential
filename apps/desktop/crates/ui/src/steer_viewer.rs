@@ -10321,6 +10321,12 @@ impl SteerSessionView {
         self.set_placeholder(placeholder, window, cx);
     }
 
+    /// #EXP-2331: a host whose long placeholder must wrap in a narrow pane
+    /// (the design system editor) keeps the field `min_rows` lines tall.
+    pub(crate) fn composer_rows(&mut self, min_rows: usize, max_rows: usize, cx: &mut gpui::Context<Self>) {
+        self.input.update(cx, |input, cx| input.set_auto_grow(min_rows, max_rows, cx));
+    }
+
     /// EXP-1650: the app editor's chat — no empty-replay banner.
     pub(crate) fn hide_empty_replay(&mut self, cx: &mut gpui::Context<Self>) {
         self.hide_empty_replay = true;

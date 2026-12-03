@@ -525,6 +525,17 @@ fn field_of(key: &str) -> Option<&'static TokenField> {
     spec::TOKEN_GROUPS.get(group.parse::<usize>().ok()?)?.fields.get(field.parse::<usize>().ok()?)
 }
 
+/// The chat placeholder over two lines: a gpui field's placeholder breaks
+/// only at a newline, so the narrow pane would cut the copy off (web wraps
+/// it). The words stay the fixture's (`chatEmpty`).
+fn wrapped_placeholder() -> String {
+    let copy = spec::copy("/chatEmpty").to_string();
+    match copy.find(" or ") {
+        Some(at) => format!("{}\n{}", &copy[..at], &copy[at + 1..]),
+        None => copy,
+    }
+}
+
 /// The header: Back, the name and its Draft pill, Save draft / Publish, `…`.
 fn header_document(ink: &Ink) -> Value {
     // a11y: named by the caller ("Back", the node's accessibility label).
@@ -535,7 +546,7 @@ fn header_document(ink: &Ink) -> Value {
     name["style"]["fontWeight"] = json!(600);
     name["style"]["minWidth"] = json!(0);
     name["style"]["flexShrink"] = json!(1);
-    let pill = json!({"id": "draft_pill", "component": "Badge", "visible": path("/pane/hasDraft"), "props": {"text": spec::copy("/draft"), "variant": "secondary"}});
+    let pill = json!({"id": "draft_pill", "component": "Badge", "visible": path("/pane/hasDraft"), "props": {"text": spec::copy("/draft"), "variant": "secondary"}, "style": {"flexShrink": 0, "alignSelf": "center"}});
     let spacer = json!({"id": "spacer", "component": "Box", "style": {"flexGrow": 1}});
     let save = json!({"id": spec::test_id("save"), "component": "Button", "visible": path("/pane/dirty"), "props": {"label": spec::copy("/save"), "size": "sm", "loading": path("/pane/saving")},
         "on": {"press": {"event": {"name": "save"}}}});
@@ -720,7 +731,7 @@ impl DesignSystemChat {
         // The chat screen's composer field (two lines tall, so the long
         // placeholder wraps in the narrow pane instead of being cut off),
         // growing to ten before it scrolls.
-        let input = cx.new(|cx| crate::controls::web_textarea(2, 10, window, cx).submit_on_enter(true).placeholder(spec::copy("/chatEmpty")));
+        let input = cx.new(|cx| crate::controls::web_textarea(2, 10, window, cx).submit_on_enter(true).placeholder(wrapped_placeholder()));
         let mention = cx.new(|cx| {
             let mut mention = crate::mention_input::MentionInput::new(input.clone(), cx);
             mention.set_appearance(false);
@@ -899,12 +910,14 @@ impl DesignSystemChat {
         let inner = view.read(cx).inner().clone();
         inner.update(cx, |composer, cx| {
             composer.host_root_composer(
-                spec::copy("/chatEmpty"),
+                wrapped_placeholder(),
                 crate::steer_viewer::ComposerIds::new("ds-send", "ds-attach", "ds-model", "ds-context"),
                 window,
                 cx,
             );
             composer.hide_empty_replay(cx);
+            // The long placeholder wraps in the narrow pane (never cut off).
+            composer.composer_rows(2, 10, cx);
         });
         self._subscriptions.push(cx.observe(&view, |_, _, cx| cx.notify()));
         self.root_view = Some((session_id, view));
