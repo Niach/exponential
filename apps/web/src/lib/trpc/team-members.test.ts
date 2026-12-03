@@ -222,7 +222,7 @@ describe(`teamMembers.remove — offboarding cleanup (REV-8)`, () => {
     ])
     // No machine shared into the team: nothing locked, nothing to end.
     expect(lockDeviceShares).not.toHaveBeenCalled()
-    expect(endHostedSessions).toHaveBeenCalledWith([])
+    expect(endHostedSessions).toHaveBeenCalledWith([], expect.objectContaining({ cause: `left` }))
     expect(syncVoiceMirror).toHaveBeenCalledWith(expect.anything(), `user-b`)
     // REV2-7: membership caches cleared post-commit.
     expect(invalidateMembershipCaches).toHaveBeenCalledTimes(1)
@@ -245,7 +245,7 @@ describe(`teamMembers.remove — offboarding cleanup (REV-8)`, () => {
     // two leaves); FEED-148: scoped to the machines shared into the team.
     expect(vi.mocked(lockDeviceShares).mock.calls.map((call) => call[1])).toEqual([`box-1`, `box-2`])
     expect(foreignHostedSessionIds).toHaveBeenCalledWith(expect.anything(), `user-b`, WS, [`box-1`, `box-2`])
-    expect(endHostedSessions).toHaveBeenCalledWith([`s-1`])
+    expect(endHostedSessions).toHaveBeenCalledWith([`s-1`], expect.objectContaining({ cause: `left` }))
   })
 
   it(`self-leave: same cleanup, without requiring owner rights`, async () => {

@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-03-end-spares-working-sessions`,
+    date: `2026-12-03`,
+    title: `Ending a session no longer stops its working children`,
+    summary: `A session below the one you end that is still working keeps running, finishes its turn, pushes and ends itself; every end now says who ended it and why.`,
+    body: `- **Working children keep going**: ending a session stops only what is idle below it; a child mid-turn (and the sessions above it) keeps running and is told to finish, commit, push and end itself.
+- **Every end says why**: a session that ends shows who ended it (a person, or the session that called End), why, and where its work is (its branch, and the leftover branch its device saves uncommitted work to).
+- **Its parent hears the same**: the report a parent gets names who ended its child instead of a bare "Ended without a summary."`,
+  },
+  {
     id: `2026-12-03-computer-use-to-agents`,
     date: `2026-12-03`,
     title: `Computer use when you message an agent`,
