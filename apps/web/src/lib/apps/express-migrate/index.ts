@@ -142,6 +142,11 @@ async function migrateApp(client: MigrationDb, appId: string, options: Express7O
     const publishedPkg = app.publishedVersion > 0 ? app.package : null
     const headPkg = headAhead ? app.draftPackage : null
     if (!publishedPkg && !headPkg) return { report: { ...base, status: `skip`, reason: app.headVersion === 0 ? `no version` : `no format 6 package` }, written: 0 }
+    // #VAPP-328: a trashed app whose packages predate format 6 (no
+    // formatVersion) has nothing the converter reads; nobody runs it, so it
+    // is skipped with a note instead of failing the run.
+    if (app.deletedAt && [publishedPkg, headPkg].every((p) => !p || !isObject(p) || p.formatVersion === undefined))
+      return { report: { ...base, status: `skip`, reason: `trashed, and its package predates format 6 (no formatVersion): left as it is` }, written: 0 }
     const triggers = app.agentId ? ((await tx.select({ triggers: agents.triggers }).from(agents).where(eq(agents.id, app.agentId)))[0]?.triggers ?? null) : null
 
     const fail = (reason: string) => ({ report: { ...base, status: `failed` as const, reason }, written: 0 })
