@@ -162,8 +162,8 @@ export function parityArgs(params: readonly ParamSpec[], phase: `create` | `edit
   return out
 }
 
-/** #VAPP-337: the first action besides the main create and edit whose steps
- *  call a port (a `ui` effect, a device or network port) and whose params
+/** #VAPP-337: the first action besides the main create and edit that
+ *  inserts nothing and whose steps call a port (a `ui` effect, a device or network port) and whose params
  *  the check can fill (a Ref only to the created kind): `pick`, `open_edit`,
  *  `refresh`… The submit pass presses it on the row each path created. */
 export function portAction(body: unknown, main: MainActions): { action: string } | null {
@@ -175,6 +175,9 @@ export function portAction(body: unknown, main: MainActions): { action: string }
     const def = actions[a.name]
     const steps = isObject(def) && Array.isArray(def.steps) ? def.steps : []
     if (!steps.some((s) => isObject(s) && s.op === `port`)) continue
+    // Not a second create: both paths write into the same app, so a create's
+    // uniqueness check would see the other path's row.
+    if (a.inserts.length > 0) continue
     if (a.params.every((p) => refKind(p.type) === kind || fillable(p, {}))) return { action: a.name }
   }
   return null

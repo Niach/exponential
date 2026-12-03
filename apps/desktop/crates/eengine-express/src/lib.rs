@@ -326,34 +326,38 @@ pub fn run(request_json: &str, ports: &mut dyn PortHost) -> Result<String, Bad> 
     // the screens' JSON forms (`host::screen_value`: Dec a number, Ref a
     // uuid), which the host applies for the `ui` port.
     let screen_forms = req.get("screenForms") == Some(&Json::Bool(true));
-    let outbox = |list: &[eengine_core::run::OutboxEntry]| -> Json {
+    let outbox = |list: &[eengine_core::run::OutboxEntry], ids: &BTreeSet<String>| -> Json {
         Json::Array(
             list.iter()
                 .map(|o| {
                     let mut e = json!({ "port": o.port, "op": o.op, "args": o.args, "key": o.key });
                     if screen_forms {
-                        e["screenArgs"] = host::screen_value(&o.args_value);
+                        e["screenArgs"] = host::screen_value(&o.args_value, ids);
                     }
                     e
                 })
                 .collect(),
         )
     };
+    // The engine ids a run's Text may name (the records before and after it).
+    let ids_of = |sts: &[&State]| -> BTreeSet<String> { sts.iter().flat_map(|s| s.kinds.values().flat_map(|rows| rows.keys().cloned())).collect() };
     Ok(match eengine_core::run::run(package, &body, &kinds, &state, &imports, &inv, ports) {
-        Outcome::Committed(cm) => json!({
+        Outcome::Committed(cm) => {
+            let ids = if screen_forms { ids_of(&[&state, &cm.state]) } else { BTreeSet::new() };
+            json!({
             "outcome": "committed",
             "state": dump_state(&cm.state),
             "preRoot": hex(&cm.pre_root),
             "postRoot": hex(&cm.post_root),
             "argsHash": hex(&cm.args_hash),
-            "outbox": outbox(&cm.outbox),
+            "outbox": outbox(&cm.outbox, &ids),
             "inputs": inputs(&cm.inputs),
             "blobs": cm.blobs.iter().map(|(h, b)| json!({ "hash": format!("blake3:{}", hex(h)), "size": b.len(), "bytes": hex(b) })).collect::<Vec<_>>(),
             "declassify": cm.declassify.iter().map(|(f, l)| json!({ "field": f, "labels": l })).collect::<Vec<_>>(),
             "imported": cm.imported.iter().map(|(b, i)| {
                 let mut o = json!({
                     "package": i.package, "state": dump_state(&i.state), "preRoot": hex(&i.pre_root), "postRoot": hex(&i.post_root),
-                    "outbox": outbox(&i.outbox),
+                    "outbox": outbox(&i.outbox, &ids),
                 });
                 // The import's recorded reads, when it made any.
                 if !i.inputs.is_empty() {
@@ -361,7 +365,8 @@ pub fn run(request_json: &str, ports: &mut dyn PortHost) -> Result<String, Bad> 
                 }
                 (b.clone(), o)
             }).collect::<Map<String, Json>>(),
-        }),
+            })
+        }
         Outcome::Refused(f) => Json::Object(failure("refused", f)),
         Outcome::RolledBack { failure: f, prepared } => {
             let mut o = failure("rolledBack", f);

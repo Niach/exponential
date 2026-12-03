@@ -656,14 +656,18 @@ fn stored_ids(body: &Json, rows: &[Row<'_>]) -> BTreeSet<String> {
 
 /// A run's typed value → the screens' (format 6) JSON form (#VAPP-337): a
 /// Dec → a JSON number (as [`changes`] writes it), a Ref → the stored uuid,
-/// lists and maps per item, everything else its engine JSON form.
-pub fn screen_value(v: &eengine_core::value::Value) -> Json {
+/// a Text naming a record of the run (`ids`: the engine ids, 32 hex) → its
+/// stored uuid (a screen compares it with the uuids its sources show; any
+/// other Text stays), lists and maps per item, everything else its engine
+/// JSON form.
+pub fn screen_value(v: &eengine_core::value::Value, ids: &BTreeSet<String>) -> Json {
     use eengine_core::value::Value;
     match v {
         Value::Dec(d) => js_parse_number(&d.to_text()),
         Value::Ref(_, id) => Json::String(uuid_of(id)),
-        Value::List(l) => Json::Array(l.iter().map(screen_value).collect()),
-        Value::Record(r) => Json::Object(r.iter().map(|(k, v)| (k.clone(), screen_value(v))).collect()),
+        Value::Text(t) if is_hex32(t) && ids.contains(t) => Json::String(uuid_of(t)),
+        Value::List(l) => Json::Array(l.iter().map(|x| screen_value(x, ids)).collect()),
+        Value::Record(r) => Json::Object(r.iter().map(|(k, x)| (k.clone(), screen_value(x, ids))).collect()),
         other => eengine_core::value::to_json(other),
     }
 }

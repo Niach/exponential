@@ -138,6 +138,8 @@ async function phase(
     failed: () => undefined,
     device: `express-check`,
     now: () => new Date(PARITY_NOW),
+    // The host's action inputs, as format 6's `me` and clock: the member, the run's day.
+    inputs: () => ({ today: PARITY_NOW.slice(0, 10), me }),
   })
   if (`error` in ran) out.seven.error = ran.error
   else out.seven.ok = true

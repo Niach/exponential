@@ -64,9 +64,9 @@ describe(`rowDiff`, () => {
 })
 
 describe(`portAction (#VAPP-337)`, () => {
-  test(`the first action besides create and edit that calls a port`, () => {
+  test(`the first action besides create and edit that inserts nothing and calls a port`, () => {
     expect(portAction(tracker.body, mainActions(tracker.body))).toEqual({ action: `remove` })
-    expect(portAction(crm.body, mainActions(crm.body))).toEqual({ action: `addContact` })
+    expect(portAction(crm.body, mainActions(crm.body))).toBeNull()
     expect(portAction({ actions: {} }, { create: null, edit: null })).toBeNull()
   })
 })

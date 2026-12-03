@@ -196,7 +196,7 @@ describe(`ids and screen forms (VAPP-337)`, () => {
           steps: [
             { op: `let`, name: `hit`, query: { kind: `Shift`, where: `self.id == ids[0]`, limit: 1 } },
             { op: `require`, expr: `size(hit) == 1`, else: `"No such shift"` },
-            { op: `port`, port: `ui`, call: `setSurface`, args: { path: `"/picked"`, value: `{"hours": hit[0].hours, "shift": hit[0]}` } },
+            { op: `port`, port: `ui`, call: `setSurface`, args: { path: `"/picked"`, value: `{"hours": hit[0].hours, "shift": hit[0], "id": ids[0]}` } },
           ],
         },
       },
@@ -214,10 +214,10 @@ describe(`ids and screen forms (VAPP-337)`, () => {
     expect(await runExpressAction(shifts, APP, `log`, { userId: MEMBER, hours: 1 }, again.deps)).toEqual({ error: `Already logged` })
   })
 
-  test(`a Table's select (stored uuids in a List<Text>) finds its row; the screen gets the stored uuid`, async () => {
+  test(`a Table's select (stored uuids in a List<Text>) finds its row; the screen gets the stored uuid back (Ref or Text)`, async () => {
     const h = harness(stored)
     expect(await runExpressAction(shifts, APP, `pick`, { ids: [SHIFT] }, h.deps)).toMatchObject({ ok: true })
-    expect(h.effects).toEqual([{ op: `setSurface`, args: { path: `/picked`, value: { hours: 2.5, shift: SHIFT } } }])
+    expect(h.effects).toEqual([{ op: `setSurface`, args: { path: `/picked`, value: { hours: 2.5, shift: SHIFT, id: SHIFT } } }])
   })
 
   test(`a port other than ui: portUnavailable on the web; a check's stub runs it and records the effect after the commit`, async () => {
