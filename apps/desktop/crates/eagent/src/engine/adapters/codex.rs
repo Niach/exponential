@@ -2212,7 +2212,7 @@ fn item_updates(
                 .and_then(|ids| ids.first())
                 .and_then(Value::as_str)
                 .unwrap_or(id);
-            subagent(
+            let mut updates = subagent(
                 items,
                 id,
                 completed,
@@ -2221,7 +2221,9 @@ fn item_updates(
                 thread,
                 tool,
                 if completed { "completed" } else { "started" },
-            )
+            );
+            collab_text(&mut updates, item, completed);
+            updates
         }
         "exitedReviewMode" => {
             if !completed {
@@ -2240,6 +2242,43 @@ fn item_updates(
         // `sleep`, `hookPrompt`, `enteredReviewMode`, `imageGeneration`,
         // `functionCallOutput` (0.153.3) and anything a newer codex adds.
         _ => Vec::new(),
+    }
+}
+
+/// #EXP-2312: what codex tells about a subagent, on its card: the prompt it
+/// was handed (`prompt`) as the input and, once the call completes, the
+/// agents' last messages (`agentsStates.*.message`, e.g. a `wait`'s answer)
+/// as the output. Codex streams no subagent transcript into the parent
+/// thread, so this is all the parent can show.
+fn collab_text(updates: &mut [SessionUpdate], item: &Value, completed: bool) {
+    let prompt = item.get("prompt").and_then(Value::as_str).map(str::trim).filter(|prompt| !prompt.is_empty());
+    let messages: Vec<&str> = item
+        .get("agentsStates")
+        .and_then(Value::as_object)
+        .map(|states| {
+            states
+                .values()
+                .filter_map(|state| state.get("message").and_then(Value::as_str))
+                .map(str::trim)
+                .filter(|message| !message.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    for update in updates.iter_mut() {
+        match update {
+            SessionUpdate::ToolCall(call) => {
+                if let Some(prompt) = prompt {
+                    call.raw_input = Some(json!({ "prompt": prompt }));
+                }
+                if completed && !messages.is_empty() {
+                    call.raw_output = Some(Value::String(messages.join("\n\n")));
+                }
+            }
+            SessionUpdate::ToolCallUpdate(call) if completed && !messages.is_empty() => {
+                call.fields.raw_output = Some(Value::String(messages.join("\n\n")));
+            }
+            _ => {}
+        }
     }
 }
 
@@ -3282,6 +3321,33 @@ mod tests {
             meta.get("exponentialSubagent"),
             Some(&json!({ "id": "thread_9", "agentType": "reviewer", "status": "started" }))
         );
+    }
+
+    /// #EXP-2312: a collab call shows the prompt it handed over and, once
+    /// done, the subagent's answer.
+    #[test]
+    fn a_collab_call_carries_its_prompt_and_answer() {
+        let items = Items::default();
+        let started = json!({
+            "turnId": "turn_1",
+            "item": { "id": "item_7", "type": "collabAgentToolCall", "status": "inProgress",
+                      "tool": "spawnAgent", "senderThreadId": "t1", "receiverThreadIds": ["t2"],
+                      "prompt": "What is 6*7?", "agentsStates": {} },
+        });
+        let SessionUpdate::ToolCall(call) = only(feed_updates(&items, "item/started", &started)) else {
+            panic!("expected a tool call");
+        };
+        assert_eq!(call.raw_input, Some(json!({ "prompt": "What is 6*7?" })));
+        let done = json!({
+            "turnId": "turn_1",
+            "item": { "id": "item_7", "type": "collabAgentToolCall", "status": "completed",
+                      "tool": "spawnAgent", "senderThreadId": "t1", "receiverThreadIds": ["t2"],
+                      "agentsStates": { "t2": { "status": "completed", "message": "42" } } },
+        });
+        let SessionUpdate::ToolCallUpdate(update) = only(feed_updates(&items, "item/completed", &done)) else {
+            panic!("expected a tool call update");
+        };
+        assert_eq!(update.fields.raw_output, Some(json!("42")));
     }
 
     #[test]
