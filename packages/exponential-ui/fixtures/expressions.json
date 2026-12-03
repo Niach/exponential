@@ -1888,6 +1888,11 @@
       }
     },
     {
+      "name": "text is a string (a computed field's text(date) + text)",
+      "expr": "text(1) + 'a'",
+      "type": "string"
+    },
+    {
       "name": "sortBy keeps the list",
       "expr": "sortBy([{'a': 1}], 'a')",
       "type": [

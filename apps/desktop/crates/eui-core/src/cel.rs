@@ -2008,7 +2008,7 @@ impl Checker<'_> {
             }
             "today" => ty("date"),
             "now" | "dateTime" => ty("timestamp"),
-            "formatDuration" | "string" | "trim" | "lower" | "upper" | "join" => ty("string"),
+            "formatDuration" | "string" | "text" | "trim" | "lower" | "upper" | "join" => ty("string"),
             "split" => Value::Array(vec![ty("string")]),
             "avgOf" | "minOf" | "maxOf" => optional_type(ty("number")),
             "sortBy" => {
