@@ -536,11 +536,16 @@ fn size(v: &Value) -> R<Value> {
 
 /// VAPP-206: `string(v)`: a number's or a bool's text, a string as it is.
 fn string_of(v: &Value) -> R<Value> {
+    string_named("string", v)
+}
+
+/// `string` and VAPP-328's `text` (engine 1's name, express-values.json).
+fn string_named(f: &str, v: &Value) -> R<Value> {
     Ok(Value::String(match v {
         Value::String(s) => s.clone(),
         Value::Number(n) => num_text(n.as_f64().unwrap_or(0.0)),
         Value::Bool(b) => b.to_string(),
-        _ => return Err(format!("string needs a number, string or bool, got {}", type_name(v))),
+        _ => return Err(format!("{f} needs a number, string or bool, got {}", type_name(v))),
     }))
 }
 
@@ -650,7 +655,7 @@ pub const CALL_NAMES: &[&str] = &["mul", "div", "mod", "round", "floor", "ceil",
 
 /// VAPP-206: reachable from CEL only (`{call: expr}`): the bind table and the
 /// catalog keep their names.
-pub const CEL_ONLY: &[&str] = &["size", "string", "trim", "lower", "upper", "split", "join", "sumOf", "avgOf", "minOf", "maxOf", "countOf", "sortBy", "groupOf"];
+pub const CEL_ONLY: &[&str] = &["size", "string", "text", "trim", "lower", "upper", "split", "join", "sumOf", "avgOf", "minOf", "maxOf", "countOf", "sortBy", "groupOf"];
 
 fn def(name: &str) -> Option<Def> {
     let d = |params: &'static [Param], args: &'static [&'static str]| Def { params, min: params.len(), variadic: false, args };
@@ -669,7 +674,7 @@ fn def(name: &str) -> Option<Def> {
         "formatDuration" => d(&[N, S], &["hours", "format"]),
         "size" => d(&[Z], &["value"]),
         // VAPP-206: the Text and Arrays rows (CEL only, like size: `CEL_ONLY`).
-        "string" => d(&[A], &["value"]),
+        "string" | "text" => d(&[A], &["value"]),
         "trim" | "lower" | "upper" => d(&[S], &["value"]),
         "split" => d(&[S, S], &["value", "separator"]),
         "join" => Def { params: &[L, S], min: 1, variadic: false, args: &["values", "separator"] },
@@ -744,6 +749,7 @@ fn run(name: &str, args: &[Value], env: &Env) -> R<Value> {
         "formatDuration" => format_duration(args),
         "size" => size(&args[0]),
         "string" => string_of(&args[0]),
+        "text" => string_named("text", &args[0]),
         "trim" => Ok(Value::String(trim_text(text("trim", &args[0])?).to_string())),
         "lower" => Ok(Value::String(text("lower", &args[0])?.to_lowercase())),
         "upper" => Ok(Value::String(text("upper", &args[0])?.to_uppercase())),

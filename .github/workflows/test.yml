@@ -107,7 +107,8 @@ jobs:
           # (runbook.md, the editor's test.md), so it stays.
           rfiles="$(grep -vE '^packages/.*\.md$|^packages/exponential-ui/skills/' <<<"$files" || true)"
           # #EXP-1905: + packages/emcp, whose fixtures the emcp crate compiles in and replays.
-          desktop='^(apps/desktop/|samples/apps/(photobook|erechner/|v7/rechnungen/|v7/shopify-rechnungen/)|packages/(domain-contract|ecode|ecore|eengine|emcp|etalk|exponential-ui|icons|design-tokens|emoji|electric-protocol)/|packages/ui/exponential-ui/|\.github/actions/cargo-fetch/|\.github/workflows/test\.yml$)'
+          # #VAPP-328: + every v7 sample and format 6 template (erechner-sample tests/gallery_v7.rs: the native package check).
+          desktop='^(apps/desktop/|samples/apps/(photobook|erechner/|v7/|[a-z-]+\.app\.json$)|packages/(domain-contract|ecode|ecore|eengine|emcp|etalk|exponential-ui|icons|design-tokens|emoji|electric-protocol)/|packages/ui/exponential-ui/|\.github/actions/cargo-fetch/|\.github/workflows/test\.yml$)'
           echo "desktop=$(grep -qE "$desktop" <<<"$rfiles" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # The catalog, the six renderers, the facade, what they bundle (tokens, icons), the desktop lockfile (gpui revs).
           # #EXP-1870: + the vendored gpui crates eui-gpui links on Linux (#2875's text system).

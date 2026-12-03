@@ -36,7 +36,7 @@ export const appExtension: ExtensionDef = defineExtension(extensionJson as unkno
 /** The catalog ids a package may name. */
 export const APP_CATALOG_IDS: readonly string[] = supportedCatalogIds([appExtension.id])
 /** VAPP-161: what a package's `extensions` may declare (the app extension). */
-const APP_EXTENSIONS = availableExtensions([appExtension])
+export const APP_EXTENSIONS = availableExtensions([appExtension])
 
 /** #FEED-325: the clients whose app hosts paint the extension's natives. */
 export const APP_HOST_PLATFORMS = [`web`, `ios`, `android`, `desktop`] as const

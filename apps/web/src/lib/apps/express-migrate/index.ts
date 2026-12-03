@@ -18,7 +18,8 @@
 // outside `/tests`: the app reads surface state or a host binding) is HELD:
 // its converted head lands on `express_draft` only, nothing is published, and
 // the report names it for a person (its editor reworks it by hand), unless
-// `publishHeld` lists it. Issues under `/tests` only drop those tests (the
+// `publishHeld` lists it. So is an app the engine refuses (engine-check.ts)
+// or the web renderer would not paint (renderer-check.ts, #VAPP-328). Issues under `/tests` only drop those tests (the
 // records service keeps enforcing the policies they checked).
 //
 // Idempotent: the converter is deterministic, so a version whose hash the app
@@ -32,6 +33,7 @@ import type { db as appDb } from "@/db/connection"
 import { agents, appRecords, appVersions, apps, dataMigrations } from "@/db/schema"
 import { expressIssue } from "@/lib/apps/express"
 import { engineFindings } from "./engine-check"
+import { rendererFindings } from "./renderer-check"
 
 export type MigrationDb = Pick<typeof appDb, `execute` | `transaction` | `select` | `delete`>
 
@@ -150,7 +152,9 @@ async function migrateApp(client: MigrationDb, appId: string, options: Express7O
 
     // The engine guard: the checker over the converted body and its tests (engine-check.ts).
     const findings = options.engineCheck === false ? [] : [...new Set((await Promise.all([pub, head].map((c) => (c ? engineFindings(c.envelope) : [])))).flat())]
-    const held = ([pub, head].some((c) => c && actionIssues(c.issues).length > 0) || findings.length > 0) && !matches(app, options.publishHeld)
+    // #VAPP-328: the web renderer's package check ("This app needs an update").
+    const painted = [...new Set([pub, head].flatMap((c) => (c ? rendererFindings(c.envelope) : [])))]
+    const held = ([pub, head].some((c) => c && actionIssues(c.issues).length > 0) || findings.length > 0 || painted.length > 0) && !matches(app, options.publishHeld)
     const existing = await tx
       .select({ number: appVersions.number, packageHash: appVersions.packageHash })
       .from(appVersions)
@@ -169,6 +173,7 @@ async function migrateApp(client: MigrationDb, appId: string, options: Express7O
     const report: AppReport = { ...base, status: held ? `held` : `migrate`, published, head: headVersion }
     if (held) {
       const lost = actionIssues([...(pub?.issues ?? []), ...(head?.issues ?? [])]).map((i) => `${i.code} at ${i.path}`)
+      if (painted.length) lost.push(`the web renderer refuses it (needs an update): ${painted.slice(0, 8).join(`; `)}${painted.length > 8 ? `; and ${painted.length - 8} more` : ``}`)
       if (findings.length) lost.push(`the engine refuses or fails it: ${findings.slice(0, 8).join(`; `)}${findings.length > 8 ? `; and ${findings.length - 8} more` : ``}`)
       report.reason = `its actions lose something in the conversion (${lost.join(`; `)}): a draft only, for a person`
     }
