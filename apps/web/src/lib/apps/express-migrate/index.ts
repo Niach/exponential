@@ -31,7 +31,8 @@ import { and, asc, eq, isNull, sql } from "drizzle-orm"
 import { convertPackage6, envelopeHash, kindName7, type ConvertIssue } from "@exponential_app/eui/host/package7"
 import type { db as appDb } from "@/db/connection"
 import { agents, appRecords, appVersions, apps, dataMigrations } from "@/db/schema"
-import { expressIssue } from "@/lib/apps/express"
+import { expressIssue, packageBytes } from "@/lib/apps/express"
+import { APP_PACKAGE_MAX_BYTES } from "@exp/domain-contract/apps"
 import { engineFindings } from "./engine-check"
 import { rendererFindings } from "./renderer-check"
 
@@ -47,6 +48,8 @@ export interface ConvertedVersion {
   reused: boolean
   issues: ConvertIssue[]
   warnings: Record<string, number>
+  /** #VAPP-328: its bytes, when the conversion grew it past the package cap (published whole). */
+  overCap?: number
 }
 
 export interface AppReport {
@@ -105,9 +108,15 @@ export async function convertStored(pkg: unknown, triggers: unknown): Promise<{ 
   if (Object.keys(converted.assets).length > 0) return { error: `the conversion carries assets (${Object.keys(converted.assets).join(`, `)}): synced apps do not store asset bytes yet` }
   const hash = envelopeHash(converted.envelope)
   const envelope = { ...converted.envelope, hash }
-  const issue = await expressIssue(envelope)
+  // #VAPP-328: the migration is no one's write, so the package cap (a write
+  // rule) does not refuse it: an envelope the conversion grew past it is
+  // published whole with the warning `overCap` (its next save is refused
+  // with the cap's message until it is trimmed).
+  const issue = await expressIssue(envelope, { cap: false })
   if (issue) return { error: `the converted envelope is refused: ${issue}` }
-  return { envelope, hash, issues: converted.issues, warnings: converted.warnings }
+  const bytes = packageBytes(envelope)
+  const overCap: ConvertIssue[] = bytes > APP_PACKAGE_MAX_BYTES ? [{ path: `/`, code: `overCap`, detail: String(bytes) }] : []
+  return { envelope, hash, issues: converted.issues, warnings: [...converted.warnings, ...overCap] }
 }
 
 const matches = (app: { id: string; slug: string }, list: readonly string[] | undefined) => !!list?.some((x) => x === app.id || x === app.slug)
@@ -169,7 +178,8 @@ async function migrateApp(client: MigrationDb, appId: string, options: Express7O
     let next = app.headVersion
     const plan = (c: NonNullable<typeof pub>, from: number): ConvertedVersion => {
       const found = numberOf(c.hash)
-      return { from, number: found ?? ++next, hash: c.hash, reused: found !== undefined, issues: c.issues, warnings: countCodes(c.warnings) }
+      const over = c.warnings.find((w) => w.code === `overCap`)
+      return { from, number: found ?? ++next, hash: c.hash, reused: found !== undefined, issues: c.issues, warnings: countCodes(c.warnings), ...(over ? { overCap: Number(over.detail) } : {}) }
     }
     // Held: nothing publishes; the head (else the published one) becomes the draft.
     const published = pub && !held ? plan(pub, app.publishedVersion) : undefined
@@ -286,7 +296,7 @@ export async function migrateExpress7Once(client: MigrationDb): Promise<Express7
 export function formatExpress7Report(report: Express7Report): string {
   const lines = [`format 7 flag day (${report.mode}), ${report.startedAt} → ${report.finishedAt}`]
   for (const a of report.apps) {
-    const v = (c?: ConvertedVersion) => (c ? `v${c.from}→v${c.number}${c.reused ? ` (have)` : ``} ${c.hash.slice(0, 19)}… issues ${c.issues.length} warnings ${Object.values(c.warnings).reduce((x, y) => x + y, 0)}` : `-`)
+    const v = (c?: ConvertedVersion) => (c ? `v${c.from}→v${c.number}${c.reused ? ` (have)` : ``} ${c.hash.slice(0, 19)}… issues ${c.issues.length} warnings ${Object.values(c.warnings).reduce((x, y) => x + y, 0)}${c.overCap ? ` overCap: ${c.overCap}` : ``}` : `-`)
     const kinds = Object.entries(a.kinds).map(([k, n]) => `${k}→${n}`).join(` `)
     const recs = Object.entries(a.records).map(([k, n]) => `${k}:${n}`).join(` `)
     lines.push(`${a.status.padEnd(7)} ${a.id} ${a.slug}${a.trashed ? ` (trashed)` : ``} | published ${v(a.published)} | head ${v(a.head)} | kinds ${kinds || `-`} | records ${recs || `-`} | format 6 kept ${a.supersededVersions}${a.reason ? ` | ${a.reason}` : ``}`)

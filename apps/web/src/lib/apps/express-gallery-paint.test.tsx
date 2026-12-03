@@ -33,6 +33,7 @@ import { HostSurface } from "@exponential_app/eui-react"
 import { appReactExtension } from "@exp/ui"
 import { createAppHost, createConsentGate } from "@/lib/exponential-ui-host"
 import { exponentialUiIcons } from "@/lib/exponential-ui-icons"
+import { APP_PACKAGE_MAX_BYTES } from "@exp/domain-contract/apps"
 import { expressApp } from "./express-run"
 import { actionReaches, walkScreens } from "./express-walk"
 
@@ -56,7 +57,10 @@ const samples = readdirSync(V7, { withFileTypes: true })
 
 /** Paint every screen of one envelope and open each action's form; the first problem, or null. */
 async function paintAll(id: string): Promise<string | null> {
-  const envelope = JSON.parse(readFileSync(resolve(V7, id, `package.json`), `utf8`))
+  return paintEnvelope(JSON.parse(readFileSync(resolve(V7, id, `package.json`), `utf8`)))
+}
+
+async function paintEnvelope(envelope: Record<string, unknown>): Promise<string | null> {
   const app = expressApp(envelope)
   if (!app) return `hostView refuses the envelope`
   let host
@@ -102,6 +106,18 @@ describe(`every samples/apps/v7 envelope paints on the web (#VAPP-328)`, () => {
   afterEach(() => {
     vi.restoreAllMocks()
     cleanup()
+  })
+
+  // #VAPP-328: the package cap is a write rule; an envelope the flag-day
+  // migration grew past it (prod `arbeitsstunden`, 134,539 B) is published
+  // whole and must paint like any other.
+  test(`an over-cap envelope paints (the cap is no load rule)`, async () => {
+    const envelope = JSON.parse(readFileSync(resolve(V7, `time-tracker`, `package.json`), `utf8`))
+    const { hash: _hash, signature: _signature, ...unsigned } = envelope
+    const body = unsigned.body as { templates: Record<string, unknown> }
+    const big = { ...unsigned, body: { ...body, templates: { ...body.templates, pad: { components: [{ id: `root`, component: `Text`, text: `x`.repeat(APP_PACKAGE_MAX_BYTES) }] } } } }
+    expect(new TextEncoder().encode(JSON.stringify(big)).byteLength).toBeGreaterThan(APP_PACKAGE_MAX_BYTES)
+    expect((await paintEnvelope(big)) ?? (errors.length ? `console.error: ${errors[0]!.slice(0, 400)}` : null)).toBeNull()
   })
 
   for (const id of samples) {

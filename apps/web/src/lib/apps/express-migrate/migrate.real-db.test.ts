@@ -174,6 +174,25 @@ describe.skipIf(!ready.ok)(`express-migrate on a real database`, () => {
     })
   })
 
+  // #VAPP-328: prod `arbeitsstunden` (132,563 B in format 6) converts to 134,539 B.
+  it(`an app the conversion grows past the package cap is published whole with overCap; its next save is refused`, async () => {
+    await inRollback(async (tx) => {
+      const s = await seed(tx)
+      const big = { ...TIME_TRACKER, templates: { ...TIME_TRACKER.templates, pad: { components: [{ id: `root`, component: `Text`, text: `x`.repeat(131_072) }] } } }
+      const id = await s.app(`big-${id8()}`, big)
+      const applied = await runExpress7Migration(tx as Client, { apply: true, teamId: s.teamId })
+      expect(applied.ok).toBe(true)
+      const a = applied.apps.find((x) => x.id === id)!
+      expect(a.status).toBe(`migrate`)
+      expect(a.published!.overCap).toBeGreaterThan(131_072)
+      expect(a.published!.warnings.overCap).toBe(1)
+      expect(formatExpress7Report(applied)).toContain(`overCap: ${a.published!.overCap}`)
+      const row = await appRow(tx, id)
+      expect(row.express_hash).toBe(a.published!.hash)
+      await expect(versionWrite(row.express)).rejects.toThrow(/the cap is 131072: simplify it/)
+    })
+  })
+
   it(`publishHeld publishes a held app`, async () => {
     await inRollback(async (tx) => {
       const s = await seed(tx)

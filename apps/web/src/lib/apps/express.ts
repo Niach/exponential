@@ -23,11 +23,17 @@ export const isExpressEnvelope = (pkg: unknown): boolean => isObject(pkg) && pkg
 /** The refusal of a format 6 package after the flag day. */
 export const FORMAT6_RETIRED = `Format 6 packages are retired (format 7 flag day, #VAPP-324): send an App Express envelope {format: "exponential-app", version: 7, kind: "app", id, packageVersion, engine: 1, name, body} (docs/spec/apps.md Part I)`
 
-/** What is wrong with a format 7 package, or null. */
-export async function expressIssue(pkg: unknown): Promise<string | null> {
+/** A package's size as the cap counts it (its JSON, UTF-8). */
+export const packageBytes = (pkg: unknown): number => new TextEncoder().encode(JSON.stringify(pkg)).byteLength
+
+/** What is wrong with a format 7 package, or null. `cap: false` skips
+ *  `packageMaxBytes`: a WRITE rule for a person's or an agent's save, never
+ *  a load rule (no client checks it); the flag-day migration converts a
+ *  stored app, it is no one's write (#VAPP-328, like the A2UI 1.0 flag day). */
+export async function expressIssue(pkg: unknown, options: { cap?: boolean } = {}): Promise<string | null> {
   if (!isExpressEnvelope(pkg)) return FORMAT6_RETIRED
-  const bytes = new TextEncoder().encode(JSON.stringify(pkg)).byteLength
-  if (bytes > APP_PACKAGE_MAX_BYTES) return `package is ${bytes} bytes; the cap is ${APP_PACKAGE_MAX_BYTES}: simplify it`
+  const bytes = packageBytes(pkg)
+  if (options.cap !== false && bytes > APP_PACKAGE_MAX_BYTES) return `package is ${bytes} bytes; the cap is ${APP_PACKAGE_MAX_BYTES}: simplify it`
   const check = checkEnvelope(pkg)
   if (`refused` in check) return `package is refused: ${check.refused}${check.detail ? ` (${check.detail})` : ``}`
   const view = hostView(pkg)
