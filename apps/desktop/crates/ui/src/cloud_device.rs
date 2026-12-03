@@ -147,8 +147,11 @@ impl CloudCard {
         let pick = rows.iter().find(|row| row.selected).map(|row| row.key.clone()).unwrap_or_else(|| CLOUD_DEVICE.default_tier.clone());
         let list = v_flex().gap_2().children(rows.into_iter().enumerate().map(|(ix, row)| {
             let key = row.key.clone();
+            let label = SharedString::from(format!("{} {}", row.label, row.spec));
             h_flex()
                 .id(SharedString::from(format!("{}-tier-{ix}", self.id)))
+                .role(gpui::Role::ListItem)
+                .aria_label(label)
                 .w_full()
                 .min_w_0()
                 .items_center()
