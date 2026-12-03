@@ -939,7 +939,7 @@ impl Surface {
         vec![]
     }
 
-    /// A menu entry pressed: a checkbox toggles (its `checked` binding
+    /// A menu entry pressed: a checkbox (or switch) toggles (its `checked` binding
     /// written), a submenu opens beside its row, an action selects + closes.
     fn menu_select(&mut self, n: &LNode, owner_id: &str) -> Vec<OutEvent> {
         let kind = n.props.get("kind").and_then(Value::as_str).unwrap_or("item").to_string();
@@ -957,7 +957,8 @@ impl Surface {
             return out;
         }
         let value = n.props.get("value").cloned().unwrap_or(Value::Null);
-        if kind == "checkbox" {
+        // FEED-316: a `switch` entry IS a checkbox (same `select`, stays open).
+        if kind == "checkbox" || kind == "switch" {
             let checked = !n.props.get("checked").and_then(Value::as_bool).unwrap_or(false);
             // The item's `checked` binding inside the source `items`.
             if let Some(source) = self.source_node(owner_id) {

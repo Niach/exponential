@@ -16,7 +16,7 @@ import { ContextMenu as ContextPrimitive, Dialog as DialogPrimitive, DropdownMen
 import { OVERLAY_OFFSET, OVERLAY_PADDING } from "@exponential_app/eui"
 import { useSurfaceContext } from "../context"
 import { findAnchor, isFieldAnchorElement, hostedPopupOf, mountHostedPopup, holdDialogBottom, isBinding, linkAnchor, markAnchor, overlayOpenFocus, tooltipFocusHost, tooltipPhysicalSide, virtualAnchor, watchAnchor, withinAnchor, withinOtherOverlay, type AnchorLink, type HostedPopup, type VirtualAnchor } from "@exponential_app/eui/web"
-import { absolutePath, imageMenuOwns, isPickerPopover, propColor, popoverPanelWidth } from "@exponential_app/eui/web"
+import { absolutePath, imageMenuOwns, isPickerPopover, menuSwitchParts, propColor, popoverPanelWidth, switchTravel } from "@exponential_app/eui/web"
 import { IconGlyph } from "../icons"
 import type { NativeProps } from "../node-view"
 import { ClosePickerContext, CloseOnSubmitContext } from "../form"
@@ -494,7 +494,7 @@ export function TooltipNative({ node, props, rootProps, children }: NativeProps)
 export interface MenuItem {
   label?: string
   value?: string
-  kind?: `item` | `checkbox` | `separator` | `label` | `submenu`
+  kind?: `item` | `checkbox` | `separator` | `label` | `submenu` | `switch`
   icon?: string
   /** #EXP-1629: the glyph's tint (`$color.<name>`, or the host's colour). */
   iconColor?: string
@@ -590,6 +590,8 @@ export function MenuItems({ ns, items, rawItems, part, overlay, emit, scope, pat
   const N = ns as typeof MenuPrimitive
   const previewApi = useContext(MenuPreviewContext)
   const menuModality = previewApi ? menuModalityProps(previewApi) : {}
+  // FEED-316: a switch entry's compact Switch travel (the theme's track less its thumb).
+  const switchTravelPx = useMemo(() => switchTravel(ctx.theme, `compact`), [ctx.theme])
   return (
     <>
       {items.map((item, i) => {
@@ -636,8 +638,11 @@ export function MenuItems({ ns, items, rawItems, part, overlay, emit, scope, pat
             </N.Sub>
           )
         }
-        if (kind === `checkbox`) {
+        // FEED-316: a switch entry IS a checkbox entry (role, select, stays
+        // open) with THE compact Switch at its end instead of the check.
+        if (kind === `checkbox` || kind === `switch`) {
           const raw = raws[i]?.checked
+          const sw = kind === `switch` ? menuSwitchParts(ctx.compiled.scope, bool(item.checked), ctx.states) : null
           return (
             <PreviewRow key={key} at={key} has={hasPreview(item)}>
             <N.CheckboxItem
@@ -651,16 +656,23 @@ export function MenuItems({ ns, items, rawItems, part, overlay, emit, scope, pat
               }}
               onSelect={(e) => e.preventDefault()}
             >
-              <span {...(part(`check`) as Record<string, string>)}>
-                <N.ItemIndicator>
-                  <BuiltinIcon slot="Menu.check" />
-                </N.ItemIndicator>
-              </span>
+              {sw ? null : (
+                <span {...(part(`check`) as Record<string, string>)}>
+                  <N.ItemIndicator>
+                    <BuiltinIcon slot="Menu.check" />
+                  </N.ItemIndicator>
+                </span>
+              )}
               {icon}
               {identifier}
               <span className="xui-menu-label">{str(item.label)}</span>
               {detail}
               {shortcut}
+              {sw ? (
+                <span className={sw.track.class} {...sw.track.attrs} style={{ "--xui-switch-travel": `${switchTravelPx}px` } as React.CSSProperties}>
+                  <span className={sw.thumb.class} {...sw.thumb.attrs} />
+                </span>
+              ) : null}
             </N.CheckboxItem>
             </PreviewRow>
           )

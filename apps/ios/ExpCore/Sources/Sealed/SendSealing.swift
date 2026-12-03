@@ -156,7 +156,7 @@ extension SessionsSendInput {
     public var text: String? {
         switch self {
         case let .newChat(_, _, _, text, _, _, _, _, _): text
-        case let .agent(_, text, _, _, _, _): text
+        case let .agent(_, text, _, _, _, _, _): text
         case let .app(_, _, text, _, _, _, _): text
         case let .child(_, _, _, text, _, _): text
         case let .message(_, text, _, _): text
@@ -168,7 +168,7 @@ extension SessionsSendInput {
     public var attachmentIds: [String] {
         switch self {
         case let .newChat(_, _, _, _, ids, _, _, _, _): ids ?? []
-        case let .agent(_, _, ids, _, _, _): ids ?? []
+        case let .agent(_, _, ids, _, _, _, _): ids ?? []
         case let .app(_, _, _, ids, _, _, _): ids ?? []
         case let .message(_, _, ids, _): ids ?? []
         case .child, .switchAccount, .moveDevice: []
@@ -178,7 +178,7 @@ extension SessionsSendInput {
     /// #EXP-1715: the Teams pick this send carries (nil = none sent).
     public var scope: TeamsScope? {
         switch self {
-        case let .agent(_, _, _, _, scope, _), let .message(_, _, _, scope): scope
+        case let .agent(_, _, _, _, scope, _, _), let .message(_, _, _, scope): scope
         default: nil
         }
     }
@@ -200,8 +200,8 @@ extension SessionsSendInput {
         switch self {
         case let .newChat(teamId, deviceId, options, _, attachmentIds, issueIds, promptId, repositoryId, scopeTeamIds):
             .newChat(teamId: teamId, deviceId: deviceId, options: options, text: text, attachmentIds: attachmentIds, issueIds: issueIds, promptId: promptId, repositoryId: repositoryId, scopeTeamIds: scopeTeamIds)
-        case let .agent(agentId, _, attachmentIds, issueIds, scope, mcpServerIds):
-            .agent(agentId: agentId, text: text, attachmentIds: attachmentIds, issueIds: issueIds, scope: scope, mcpServerIds: mcpServerIds)
+        case let .agent(agentId, _, attachmentIds, issueIds, scope, mcpServerIds, computerUse):
+            .agent(agentId: agentId, text: text, attachmentIds: attachmentIds, issueIds: issueIds, scope: scope, mcpServerIds: mcpServerIds, computerUse: computerUse)
         case let .app(appId, deviceId, _, attachmentIds, cli, account, model):
             .app(appId: appId, deviceId: deviceId, text: text, attachmentIds: attachmentIds, cli: cli, account: account, model: model)
         case let .child(parentId, deviceId, options, _, name, issueIds):
@@ -314,7 +314,7 @@ public struct SendSealing: Sendable {
         case let .newChat(team, device, _, _, _, _, _, _, _):
             teamId = team
             steerDevice = device
-        case let .agent(agentId, _, _, _, _, _):
+        case let .agent(agentId, _, _, _, _, _, _):
             conversation = (agentId, nil)
         case let .app(appId, device, _, _, _, _, _):
             conversation = (nil, appId)

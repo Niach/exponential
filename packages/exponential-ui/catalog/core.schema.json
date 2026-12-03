@@ -26508,9 +26508,10 @@
             "checkbox",
             "separator",
             "label",
-            "submenu"
+            "submenu",
+            "switch"
           ],
-          "description": "What the entry is.",
+          "description": "What the entry is (switch = a checkbox).",
           "default": "item"
         },
         "icon": {

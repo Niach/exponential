@@ -150,9 +150,13 @@ data class SessionsSendInput(
             /** #EXP-1793: the conversation's new MCP pick (an empty list
              *  clears and IS sent); null = omitted (unchanged). */
             mcpServerIds: List<String>? = null,
+            /** #FEED-316: the turn's Computer use pick
+             *  (`ComposerMenu.computerUseSendKey`); null = omitted. */
+            computerUse: Boolean? = null,
         ): SessionsSendInput = SessionsSendInput(
             agentId = agentId,
             mcpServerIds = mcpServerIds,
+            computerUse = computerUse,
             text = text?.takeIf { it.isNotBlank() },
             attachmentIds = attachmentIds?.takeIf { it.isNotEmpty() },
             issueIds = issueIds?.takeIf { it.isNotEmpty() },

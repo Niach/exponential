@@ -188,6 +188,43 @@ describe(`Icon color`, () => {
   })
 })
 
+// FEED-316: React's round7 twin: a switch entry IS a checkbox entry drawn
+// with THE compact Switch at the row's end; the SAME DOM as React's.
+describe(`menu switch entries (FEED-316)`, () => {
+  const tree = {
+    id: `root`,
+    component: `Box`,
+    children: [{ id: `m`, component: `Menu`, props: { label: `Options`, items: [
+      { label: `Computer use`, value: `computer_use`, kind: `switch`, checked: { "@path": `/cu` } },
+      { label: `Plan first`, value: `plan`, kind: `switch` },
+    ] }, on: { select: { event: { name: `sel` } } } }],
+  } as unknown as NestedNode
+  it(`draws a compact Switch at the row's end, toggles on a press and stays open`, async () => {
+    const r = reduceNested(tree, { catalogId: CORE_CATALOG_ID })
+    expect(r.issues).toEqual([])
+    const events: SurfaceActionEvent[] = []
+    const { container } = render(() => <ExponentialSurface root={r.root} theme="neutral" id="menu" data={{ cu: true }} host={{ onAction: (e: SurfaceActionEvent) => void events.push(e) }} />)
+    fireEvent.pointerDown(byId(container, `m.trigger`)!, { button: 0, ctrlKey: false, pointerType: `mouse` })
+    fireEvent.click(byId(container, `m.trigger`)!)
+    await tick()
+    const rows = () => [...content(`Menu`)!.querySelectorAll<HTMLElement>(`[role="menuitemcheckbox"]`)]
+    expect(rows().map((row) => row.getAttribute(`aria-checked`))).toEqual([`true`, `false`])
+    expect(content(`Menu`)!.querySelector(`.xui-Menu-check`)).toBeNull()
+    const track = rows()[0]!.lastElementChild as HTMLElement
+    const scope = track.className.split(` `)[0]
+    expect(track.outerHTML.replaceAll(scope!, `SCOPE`)).toBe(SWITCH_ON)
+    expect((rows()[1]!.lastElementChild as HTMLElement).getAttribute(`data-state`)).toBe(`unchecked`)
+    fireEvent.click(rows()[0]!)
+    await tick()
+    expect(events.map((e) => [e.name, e.context])).toEqual([[`sel`, { value: `computer_use`, checked: false }]])
+    expect(content(`Menu`)).not.toBeNull()
+    expect(rows()[0]!.getAttribute(`aria-checked`)).toBe(`false`)
+    expect(rows()[0]!.lastElementChild!.getAttribute(`data-state`)).toBe(`unchecked`)
+  })
+})
+
+const SWITCH_ON = `<span class="SCOPE xui-Switch-track" data-xui-part="Switch/track" data-r-checked="true" data-r-disabled="false" data-r-size="compact" data-xs="checked" data-state="checked" aria-hidden="true" style="--xui-switch-travel: 12px;"><span class="SCOPE xui-Switch-thumb" data-xui-part="Switch/thumb" data-r-checked="true" data-r-disabled="false" data-r-size="compact" data-xs="checked" data-state="checked"></span></span>`
+
 // `matchAnchorWidth`: the panel takes the popper's anchor width (the anchor
 // node by id, else the trigger); unset, the content keeps its own width.
 describe(`Popover matchAnchorWidth`, () => {

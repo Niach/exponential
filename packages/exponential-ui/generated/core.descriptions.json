@@ -4092,7 +4092,7 @@
           "description": "Value reported on select (actions and checkboxes)."
         },
         "kind": {
-          "description": "What the entry is."
+          "description": "What the entry is (switch = a checkbox)."
         },
         "icon": {
           "description": "Icon before the text."
