@@ -534,6 +534,40 @@ export async function renderDraft(input: {
   }
 }
 
+// ── #EXP-2331 (phase 3, plan-card.json GENUI PAGES) ─────────────────────────
+
+export interface GenuiPin {
+  id: string
+  name: string | null
+  version: number
+}
+
+/** A genui page's pin when the card is posted: the requested system of the
+ *  session's team at a published version (0 = its newest), else the
+ *  session's own pin (null = none: the default theme). Never a draft. */
+export async function resolveGenuiPin(
+  session: { id: string; teamId: string },
+  requested: { id: string; version?: number | null } | null
+): Promise<GenuiPin | null> {
+  if (!requested) {
+    const pinned = await sessionDesignSystem(session.id)
+    return pinned ? { id: pinned.id, name: pinned.name, version: pinned.version } : null
+  }
+  const [row] = await db.select().from(designSystems).where(eq(designSystems.id, requested.id)).limit(1)
+  if (!row || row.teamId !== session.teamId) {
+    throw new TRPCError({ code: `BAD_REQUEST`, message: `designSystem ${requested.id}: no design system of this session's team` })
+  }
+  const version = requested.version || row.publishedVersion
+  const found = version > 0 ? await versionDocument(db, row.id, version) : null
+  if (!found) {
+    throw new TRPCError({
+      code: `BAD_REQUEST`,
+      message: `designSystem ${row.name}: ${errorText(`versionUnknown`)} (published: ${row.publishedVersion}; a genui page pins a published version, never the draft)`,
+    })
+  }
+  return { id: row.id, name: row.name, version }
+}
+
 // ── #EXP-2329 (phase 2, fixtures/design-system-pages.json) ──────────────────
 
 /** DELETE: the system, its versions and defaults (cascade); sessions pinned

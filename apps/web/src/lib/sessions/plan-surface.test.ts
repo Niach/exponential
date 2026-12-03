@@ -131,3 +131,42 @@ describe(`nextWithUploads`, () => {
     expect(nextWithUploads([upload(`web-a`)])).toContain(`(web-a)`)
   })
 })
+
+// #EXP-2331 (plan-card.json GENUI PAGES): an inline genUI draft as a page.
+describe(`buildPlanCard (genui pages)`, () => {
+  const draft = { version: `1.0`, root: { id: `s`, component: `Stack`, children: [{ id: `b`, component: `Button`, props: { label: `Ship` } }] }, data: { n: 1 } }
+
+  it(`stores the surface, the requested pin and the text + the older clients' notice; planPages reads it back`, () => {
+    const card = buildPlanCard({
+      title: `Drafts`,
+      pages: [
+        { type: `genui`, title: `Review screen`, text: `The screen.`, surface: draft, designSystem: { id: `ds-1`, version: 3 } },
+        { title: `Then`, text: `Ship it.` },
+      ],
+    })
+    expect(card.pages![0]).toMatchObject({ type: `genui`, text: `The screen.\n\n${PLAN_CARD_COPY.genuiFallback}`, designSystem: { id: `ds-1`, version: 3 } })
+    expect(card.plan).toBe(`## Review screen\n\nThe screen.\n\n${PLAN_CARD_COPY.genuiFallback}\n\n## Then\n\nShip it.`)
+    const pinned = { ...card, pages: card.pages!.map((page) => (page.type ? { ...page, designSystem: { id: `ds-1`, name: `Acme`, version: 3 } } : page)) }
+    expect(planPages(pinned as AskCardLike)[0]).toEqual({
+      title: `Review screen`,
+      text: `The screen.`,
+      pictures: [],
+      question: null,
+      type: `genui`,
+      surface: { version: `1.0`, root: draft.root, data: { n: 1 } },
+      designSystem: { id: `ds-1`, name: `Acme`, version: 3 },
+    })
+  })
+
+  it(`a surface alone makes a genui page; no requested system = the session's pin later`, () => {
+    const card = buildPlanCard({ pages: [{ type: `genui`, surface: draft }] })
+    expect(card.pages![0]).toMatchObject({ type: `genui`, text: PLAN_CARD_COPY.genuiFallback, designSystem: null })
+  })
+
+  it(`refuses a genui page without a surface, a surface on a plain page, too many genui pages and a bad draft`, () => {
+    expect(() => buildPlanCard({ pages: [{ type: `genui`, text: `x` }] })).toThrow(/genui page: give it a surface/)
+    expect(() => buildPlanCard({ pages: [{ text: `x`, surface: draft }] })).toThrow(/only a genui page/)
+    expect(() => buildPlanCard({ pages: Array.from({ length: 5 }, () => ({ type: `genui` as const, surface: draft })) })).toThrow(/at most 4 genui pages/)
+    expect(() => buildPlanCard({ pages: [{ type: `genui`, surface: { version: `1.0`, root: { id: `s`, component: `Nope` } } }] })).toThrow(/plan\.pages\[0\]\.surface/)
+  })
+})

@@ -64,6 +64,25 @@ export interface PlanPage {
   text: string | null
   pictures: string[]
   question: PlanPageQuestion | null
+  /** #EXP-2331: a genui page (absent on a plain page): the draft + its pin. */
+  type?: `genui`
+  surface?: GenuiPageSurface
+  designSystem?: GenuiPagePin | null
+}
+
+/** #EXP-2331: a genui page's surface as `planPages` reads it. */
+export interface GenuiPageSurface {
+  version: string | null
+  root: Record<string, unknown>
+  data: Record<string, unknown> | null
+}
+
+/** #EXP-2331: the design system version a genui page renders with, pinned
+ *  when the card was posted. */
+export interface GenuiPagePin {
+  id: string
+  name: string | null
+  version: number
 }
 
 /** A page's question, normalized (`multi`/`custom` and every option field set). */
@@ -376,12 +395,14 @@ export function planPages(card: AskCardLike): PlanPage[] {
   if (Array.isArray(card.pages) && card.pages.length > 0) {
     return card.pages.flatMap((raw) => {
       if (!isObject(raw)) return []
+      const surface = genuiSurface(raw)
       const page: PlanPage = {
         title: trimmedOrNull(raw.title),
-        text: trimmedOrNull(raw.text),
+        text: surface ? trimmedOrNull(withoutGenuiFallback(trimmedOrNull(raw.text) ?? ``)) : trimmedOrNull(raw.text),
         pictures: labelsOf(raw.pictures),
         question: pageQuestion(raw.question),
       }
+      if (surface) return [{ ...page, type: `genui` as const, surface, designSystem: genuiPin(raw.designSystem) }]
       return page.title || page.text || page.pictures.length > 0 || page.question ? [page] : []
     })
   }
@@ -413,6 +434,45 @@ export function planPages(card: AskCardLike): PlanPage[] {
   return pages
 }
 
+/** #EXP-2331: a stored genui page's surface (`type` genui, an object
+ *  `surface` with an object `root`), else null (a plain page). */
+function genuiSurface(raw: Record<string, unknown>): GenuiPageSurface | null {
+  if (raw.type !== `genui` || !isObject(raw.surface) || !isObject(raw.surface.root)) return null
+  return {
+    version: typeof raw.surface.version === `string` ? raw.surface.version : null,
+    root: raw.surface.root,
+    data: isObject(raw.surface.data) ? raw.surface.data : null,
+  }
+}
+
+function genuiPin(value: unknown): GenuiPagePin | null {
+  if (!isObject(value) || typeof value.id !== `string` || !value.id) return null
+  const version = value.version
+  if (typeof version !== `number` || !Number.isInteger(version) || version < 1) return null
+  return { id: value.id, name: typeof value.name === `string` && value.name ? value.name : null, version }
+}
+
+/** #EXP-2331 (`fallbackCases`): the text without the older clients'
+ *  `copy.genuiFallback` paragraphs (a genui page's text, a closed card's
+ *  legacy `plan`). */
+export function withoutGenuiFallback(text: string): string {
+  return text
+    .split(`\n\n`)
+    .filter((part) => part.trim() !== fixture.copy.genuiFallback)
+    .join(`\n\n`)
+}
+
+/** #EXP-2331: the stored text of a genui page: the text, then the notice. */
+export function genuiStoredText(text: string | null): string {
+  return [text, fixture.copy.genuiFallback].filter(Boolean).join(`\n\n`)
+}
+
+/** #EXP-2331 (`genuiLabelCases`): the draft frame's caption. */
+export function genuiLabel(pin: GenuiPagePin | null | undefined): string {
+  if (!pin?.name) return fixture.copy.genuiDraft
+  return fixture.copy.genuiDraftWith.replace(`{name}`, pin.name).replace(`{version}`, String(pin.version))
+}
+
 function labelsOf(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((label): label is string => typeof label === `string`) : []
 }
@@ -425,6 +485,7 @@ export function legacyPlan(title: string | null, pages: readonly PlanPage[]): { 
       ...(page.title ? [`## ${page.title}`] : []),
       ...(page.text ? [page.text] : []),
       ...page.pictures.map((label) => `![${label}](${fixture.uploadScheme}${label})`),
+      ...(page.type === `genui` ? [fixture.copy.genuiFallback] : []),
     ]
     return blocks.length > 0 ? [blocks.join(`\n\n`)] : []
   })

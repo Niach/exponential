@@ -12,6 +12,8 @@ import {
   stepLabel,
   stepperApplies,
   surfaceReadable,
+  genuiLabel,
+  withoutGenuiFallback,
   type AskCardLike,
   type CardAnswerInput,
 } from "./plan-card"
@@ -32,6 +34,14 @@ describe(`plan-card.json`, () => {
 
   test.each(fixture.planPagesCases)(`planPages: $name`, (c) => {
     expect(planPages(c.card as AskCardLike)).toEqual(c.expected as never)
+  })
+
+  test.each(fixture.fallbackCases)(`withoutGenuiFallback: $name`, (c) => {
+    expect(withoutGenuiFallback(c.text)).toBe(c.expected)
+  })
+
+  test.each(fixture.genuiLabelCases)(`genuiLabel: $name`, (c) => {
+    expect(genuiLabel(c.designSystem as never)).toBe(c.expected)
   })
 
   test.each(fixture.legacyPlanCases)(`legacyPlan: $name`, (c) => {

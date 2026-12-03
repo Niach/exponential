@@ -13,7 +13,7 @@ import listFixture from "../fixtures/chat-list.json" with { type: "json" }
 import chats from "../fixtures/chats.json" with { type: "json" }
 import mergeTrainFixture from "../fixtures/merge-train.json" with { type: "json" }
 import { sessionTitles, titleIndex } from "./session-title"
-import { pictureFor, planPages, type CardSurface, type PlanCardPicture } from "./plan-card"
+import { pictureFor, planPages, withoutGenuiFallback, type CardSurface, type GenuiPagePin, type GenuiPageSurface, type PlanCardPicture } from "./plan-card"
 import { chatTimeLabel, commandDivider } from "./chats"
 import type { LockedReason } from "./sealed-content"
 import type { ElicitationSidecar } from "./elicitation-card"
@@ -938,7 +938,8 @@ function askRow(
     type: `plan`,
     id: message.id,
     sessionId: message.sessionId,
-    plan: String(card.plan ?? ``),
+    // #EXP-2331: the older clients' genui notice never shows here.
+    plan: withoutGenuiFallback(String(card.plan ?? ``)),
     questions: planQuestions(card),
     surface: cardSurface(card.surface),
     decision: typeof card.decision === `string` ? card.decision : null,
@@ -978,6 +979,8 @@ export interface ChatPlanPage {
   pictures: { label: string; attachmentId: string | null }[]
   /** The id of the page's question (in the row's `questions`), else null. */
   questionId: string | null
+  /** #EXP-2331: a genui page's draft + the design system it renders with. */
+  genui?: { surface: GenuiPageSurface; designSystem: GenuiPagePin | null }
 }
 
 function pagedFields(card: Record<string, unknown>): { pages?: ChatPlanPage[]; title?: string | null } {
@@ -988,6 +991,7 @@ function pagedFields(card: Record<string, unknown>): { pages?: ChatPlanPage[]; t
     text: page.text,
     pictures: page.pictures.map((label) => ({ label, attachmentId: pictureFor(pictures, label) })),
     questionId: page.question?.id ?? null,
+    ...(page.type === `genui` && page.surface ? { genui: { surface: page.surface, designSystem: page.designSystem ?? null } } : {}),
   }))
   return { pages, title: typeof card.title === `string` && card.title.trim() ? card.title.trim() : null }
 }

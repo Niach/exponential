@@ -422,6 +422,7 @@
     "$comment": "EXP-1280 custom plan mode: the caps of exponential_plan_propose and exponential_sessions_ask (the card's behaviour = fixtures/plan-card.json). Pictures are named by `label` in the call and uploaded afterwards; until the upload lands the markdown embeds `![alt](upload:<label>)` and an option names its picture by label.",
     "questionsMax": 10,
     "pagesMax": 20,
+    "genuiPagesMax": 4,
     "optionsMax": 12,
     "picturesMax": 10,
     "promptMax": 500,

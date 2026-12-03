@@ -4,6 +4,7 @@ import { DESIGN_SYSTEM_IMPORTS } from "@exp/domain-contract/design-system-import
 import { EXPORT_TARGETS, type ExportTarget } from "@exp/domain-contract/design-systems-export"
 import { router, authedProcedure, generateTxId } from "@/lib/trpc"
 import { resolveTeamAccess } from "@/lib/auth/access"
+import { loadSessionForUser } from "@/lib/sessions/access"
 import {
   createDesignSystem,
   deleteDesignSystem,
@@ -14,6 +15,7 @@ import {
   loadDesignSystem,
   publishDesignSystem,
   readDesignSystem,
+  resolveGenuiPin,
   renderDraft,
   setDesignSystemDefault,
   updateDesignSystem,
@@ -182,6 +184,22 @@ export const designSystemsRouter = router({
     await resolveTeamAccess(ctx.session.user.id, row.teamId, `read`)
     return await renderDraft(input)
   }),
+
+  /** #EXP-2331 (plan-card.json GENUI PAGES): a genui page's pin for a
+   *  session the caller can read (the desktop gateway builds a sealed tree's
+   *  plan card): the requested system at a published version, else the
+   *  session's own pin; null = none. */
+  pin: authedProcedure
+    .input(
+      z.object({
+        sessionId: z.string().uuid(),
+        designSystem: z.object({ id: z.string().uuid(), version: z.number().int().min(1).optional() }).optional(),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const session = await loadSessionForUser(ctx.session.user.id, input.sessionId)
+      return { designSystem: await resolveGenuiPin({ id: session.id, teamId: session.teamId }, input.designSystem ?? null) }
+    }),
 
   /** #EXP-2330: one version as a target's files (CSS, Tailwind, SwiftUI,
    *  Compose, W3C tokens) + the loss report. A read. */

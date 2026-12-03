@@ -32,7 +32,10 @@
     "next": "Next",
     "decide": "Your decision",
     "cancel": "Cancel",
-    "answerAttachmentsLimit": "Attach at most four pictures and four files"
+    "answerAttachmentsLimit": "Attach at most four pictures and four files",
+    "genuiFallback": "_Update Exponential to see this page's live draft._",
+    "genuiDraft": "Draft",
+    "genuiDraftWith": "Draft · {name} v{version}"
   },
   "testIds": {
     "card": "plan-card",
@@ -46,7 +49,8 @@
     "step": "plan-card-step",
     "stepBack": "plan-card-step-back",
     "stepNext": "plan-card-step-next",
-    "decision": "plan-card-decision"
+    "decision": "plan-card-decision",
+    "genui": "plan-card-genui"
   },
   "tiles": {
     "columns": 2,
@@ -1231,7 +1235,7 @@
     }
   ],
   "pages": {
-    "$comment": "#EXP-2294 (#EXP-2283 schema step 1, ADDITIVE): a plan is a sequence of PAGES. `exponential_show {plan: {title?, pages: [{title?, text?, pictures?: [label], question?: {id, prompt, options, multi?, custom?}}]}}` (`text` + `questions` stays accepted, never both forms in one call; caps: contract.json planCard `pagesMax` pages, `questionsMax` questions over all pages, question ids unique across pages, a page needs text, pictures or a question; `pictures` = labels of the call's top-level `pictures` upload namespace). `ask` gains `text?` (GFM above the question) + `pictures?` (labels), stored on the question card as `text` + `textPictures`. STORED: the plan card keeps `title` + `pages` (each page normalized: {title, text, pictures, question}, nulls and [] spelled out) AND the legacy `plan` + `questions` = `legacyPlan(title, pages)` (server + the desktop gateway, `legacyPlanCases`): each page's blocks `## {title}`, the text, one `![{label}](upload:{label})` per picture, blocks and pages joined by a blank line (question-only pages add nothing); empty text = the title, else \"\"; `questions` = the pages' questions in page order. So an old client renders the joined markdown + every question, answers stay keyed by question id (`answerIssue`/`answerText` read `questions`), `resolveUpload` rewrites `upload:<label>` in `plan`, every page's `text` and a question card's `text`. READ ×4: `planPages(card)` (`planPagesCases`: the WHOLE list): a plan with a non-empty `pages` = those pages normalized (title/text trimmed, empty = null; `pictures` = the string labels; RENDER ×4: append each page picture as `![label](/api/attachments/{id})` when resolved, otherwise as `![label](upload:label)` and render `Picture upload pending: label`; the legacy markdown form follows the same pending placeholder rule; a question normalized {id, prompt, multi (default false), custom (default true), options [{label, description|null, picture|null}]}, one without a string id/prompt = null; a page left with nothing = dropped); a LEGACY plan = its `plan` split at level-2 headings (a line starting `## ` outside a ``` / ~~~ fence; the heading = the page title, the lines up to the next = its text; the text before the first heading = an untitled page when non-empty) then ONE page per question; a question card = ONE page {text, textPictures, the question as a plan question with id `questionId`}. Pages are a view of the card, never answered separately: the decision + answers stay the card's.",
+    "$comment": "#EXP-2294 (#EXP-2283 schema step 1, ADDITIVE): a plan is a sequence of PAGES. `exponential_show {plan: {title?, pages: [{title?, text?, pictures?: [label], question?: {id, prompt, options, multi?, custom?}}]}}` (`text` + `questions` stays accepted, never both forms in one call; caps: contract.json planCard `pagesMax` pages, `questionsMax` questions over all pages, question ids unique across pages, a page needs text, pictures or a question; `pictures` = labels of the call's top-level `pictures` upload namespace). `ask` gains `text?` (GFM above the question) + `pictures?` (labels), stored on the question card as `text` + `textPictures`. STORED: the plan card keeps `title` + `pages` (each page normalized: {title, text, pictures, question}, nulls and [] spelled out) AND the legacy `plan` + `questions` = `legacyPlan(title, pages)` (server + the desktop gateway, `legacyPlanCases`): each page's blocks `## {title}`, the text, one `![{label}](upload:{label})` per picture, blocks and pages joined by a blank line (question-only pages add nothing); empty text = the title, else \"\"; `questions` = the pages' questions in page order. So an old client renders the joined markdown + every question, answers stay keyed by question id (`answerIssue`/`answerText` read `questions`), `resolveUpload` rewrites `upload:<label>` in `plan`, every page's `text` and a question card's `text`. READ ×4: `planPages(card)` (`planPagesCases`: the WHOLE list): a plan with a non-empty `pages` = those pages normalized (title/text trimmed, empty = null; `pictures` = the string labels; RENDER ×4: append each page picture as `![label](/api/attachments/{id})` when resolved, otherwise as `![label](upload:label)` and render `Picture upload pending: label`; the legacy markdown form follows the same pending placeholder rule; a question normalized {id, prompt, multi (default false), custom (default true), options [{label, description|null, picture|null}]}, one without a string id/prompt = null; a page left with nothing = dropped); a LEGACY plan = its `plan` split at level-2 headings (a line starting `## ` outside a ``` / ~~~ fence; the heading = the page title, the lines up to the next = its text; the text before the first heading = an untitled page when non-empty) then ONE page per question; a question card = ONE page {text, textPictures, the question as a plan question with id `questionId`}. Pages are a view of the card, never answered separately: the decision + answers stay the card's. #EXP-2331 (phase 3 of #EXP-2323) GENUI PAGES ×4 (+ the desktop gateway): a page may be `type: \"genui\"`: `{type: \"genui\", title?, text?, pictures?, question?, surface: {version: \"1.0\", root, data?}, designSystem?: {id, version?}}` = an inline genUI DRAFT (A2UI surface + its data model) rendered IN the card with a team design system version. INPUT: `surface` is required on a genui page and refused on any other (checked like the card's `surface`: A2UI 1.0, contract.json planCard `surfaceMaxBytes` / `surfaceMaxComponents` per page, no Card root, live links); at most planCard `genuiPagesMax` genui pages per plan; `designSystem` = {id, version?} of the caller's team (a published version, omitted = its newest published; no draft: a draft moves), ABSENT = the session's PINNED design system (design-systems.json pickup), RESOLVED WHEN THE CARD IS POSTED (server, or the desktop gateway for a sealed tree through tRPC `designSystems.sessionPin`) and STORED on the page as `designSystem` {id, name, version} (null = the session has none: the default theme), so the page never drifts, a replace re-resolves, and an answer (clear or re-sealed) keeps the stored page as it is. STORED: the page as above with `designSystem` filled and its `text` = the text + a blank line + `copy.genuiFallback` (so a paged client that predates genui pages reads the text and the notice), and `legacyPlan` appends the same `copy.genuiFallback` block after a genui page's blocks (a pre-paged client: the joined markdown, then the notice; decisions and answers unchanged). READ: `planPages` gives a genui page (stored `type` genui with an object `surface` whose `root` is an object; anything else = a plain page) as the plain page fields + `type` \"genui\" + `surface` {version (the stored string, else null: `surfaceReadable` then paints the marker), root, data (an object, else null)} + `designSystem` ({id, name (string, else null), version (an integer >= 1)}, else null), its `text` WITHOUT the `copy.genuiFallback` paragraphs (`withoutGenuiFallback`: the text split at blank lines `\\n\\n`, every part equal to the notice after trimming dropped, the rest rejoined by `\\n\\n`; `fallbackCases`), and it is never dropped (the surface is content); a plain page carries none of the three keys. Every client that draws pages strips the notice the same way from the CLOSED card's legacy `plan` markdown. RENDER ×4 (decision-card.json GENUI STEP): `genuiLabel(designSystem)` = the frame's caption (`genuiLabelCases`).",
     "questionId": "question"
   },
   "planPagesCases": [
@@ -1590,6 +1594,148 @@
           }
         }
       ]
+    },
+    {
+      "name": "#EXP-2331: a genui page keeps its surface + pin, its text loses the notice; a bad pin is null",
+      "card": {
+        "kind": "plan",
+        "plan": "x",
+        "pages": [
+          {
+            "type": "genui",
+            "title": "Review screen",
+            "text": "The proposed screen.\n\n_Update Exponential to see this page's live draft._",
+            "pictures": [],
+            "question": null,
+            "surface": {
+              "version": "1.0",
+              "root": {
+                "id": "s",
+                "component": "Stack",
+                "children": [
+                  {
+                    "id": "b",
+                    "component": "Button",
+                    "props": {
+                      "label": "Ship"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "n": 1
+              }
+            },
+            "designSystem": {
+              "id": "ds-1",
+              "name": "Acme",
+              "version": 3
+            }
+          },
+          {
+            "type": "genui",
+            "text": "_Update Exponential to see this page's live draft._",
+            "surface": {
+              "root": {
+                "id": "s",
+                "component": "StatTile",
+                "props": {
+                  "label": "Open",
+                  "value": "12"
+                }
+              },
+              "data": [
+                1
+              ]
+            },
+            "designSystem": {
+              "id": "ds-1",
+              "version": 0
+            }
+          },
+          {
+            "type": "genui",
+            "title": "No surface",
+            "text": "Plain."
+          },
+          {
+            "title": "Plain",
+            "text": "Text.",
+            "surface": {
+              "version": "1.0",
+              "root": {
+                "id": "s",
+                "component": "Text"
+              }
+            }
+          }
+        ]
+      },
+      "expected": [
+        {
+          "title": "Review screen",
+          "text": "The proposed screen.",
+          "pictures": [],
+          "question": null,
+          "type": "genui",
+          "surface": {
+            "version": "1.0",
+            "root": {
+              "id": "s",
+              "component": "Stack",
+              "children": [
+                {
+                  "id": "b",
+                  "component": "Button",
+                  "props": {
+                    "label": "Ship"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "n": 1
+            }
+          },
+          "designSystem": {
+            "id": "ds-1",
+            "name": "Acme",
+            "version": 3
+          }
+        },
+        {
+          "title": null,
+          "text": null,
+          "pictures": [],
+          "question": null,
+          "type": "genui",
+          "surface": {
+            "version": null,
+            "root": {
+              "id": "s",
+              "component": "StatTile",
+              "props": {
+                "label": "Open",
+                "value": "12"
+              }
+            },
+            "data": null
+          },
+          "designSystem": null
+        },
+        {
+          "title": "No surface",
+          "text": "Plain.",
+          "pictures": [],
+          "question": null
+        },
+        {
+          "title": "Plain",
+          "text": "Text.",
+          "pictures": [],
+          "question": null
+        }
+      ]
     }
   ],
   "legacyPlanCases": [
@@ -1787,11 +1933,114 @@
           }
         ]
       }
+    },
+    {
+      "name": "#EXP-2331: a genui page's blocks end with the notice",
+      "title": "Drafts",
+      "pages": [
+        {
+          "title": "Review screen",
+          "text": "The proposed screen.",
+          "pictures": [
+            "web-review"
+          ],
+          "question": null,
+          "type": "genui",
+          "surface": {
+            "version": "1.0",
+            "root": {
+              "id": "s",
+              "component": "Text",
+              "props": {
+                "text": "x"
+              }
+            },
+            "data": null
+          },
+          "designSystem": null
+        },
+        {
+          "title": null,
+          "text": null,
+          "pictures": [],
+          "question": null,
+          "type": "genui",
+          "surface": {
+            "version": "1.0",
+            "root": {
+              "id": "s",
+              "component": "Text",
+              "props": {
+                "text": "y"
+              }
+            },
+            "data": null
+          },
+          "designSystem": null
+        },
+        {
+          "title": "Then",
+          "text": "Ship it.",
+          "pictures": [],
+          "question": null
+        }
+      ],
+      "expected": {
+        "plan": "## Review screen\n\nThe proposed screen.\n\n![web-review](upload:web-review)\n\n_Update Exponential to see this page's live draft._\n\n_Update Exponential to see this page's live draft._\n\n## Then\n\nShip it.",
+        "questions": []
+      }
     }
   ],
   "answerAttachmentsCaps": {
     "$comment": "#EXP-2324: the answer's strip caps = composer-attachments.json's (four images, four files); the server refuses more (`copy.answerAttachmentsLimit`).",
     "images": 4,
     "files": 4
-  }
+  },
+  "fallbackCases": [
+    {
+      "name": "the trailing notice goes",
+      "text": "The screen.\n\n_Update Exponential to see this page's live draft._",
+      "expected": "The screen."
+    },
+    {
+      "name": "every notice in a legacy plan goes, the rest stays byte for byte",
+      "text": "## A\n\nOne.\n\n_Update Exponential to see this page's live draft._\n\n## B\n\n  _Update Exponential to see this page's live draft._  \n\nTwo.\n\n\n\nThree",
+      "expected": "## A\n\nOne.\n\n## B\n\nTwo.\n\n\n\nThree"
+    },
+    {
+      "name": "only the notice = empty",
+      "text": "_Update Exponential to see this page's live draft._",
+      "expected": ""
+    },
+    {
+      "name": "a line inside a paragraph stays",
+      "text": "See:\n_Update Exponential to see this page's live draft._",
+      "expected": "See:\n_Update Exponential to see this page's live draft._"
+    }
+  ],
+  "genuiLabelCases": [
+    {
+      "name": "a pinned system",
+      "designSystem": {
+        "id": "ds-1",
+        "name": "Acme",
+        "version": 3
+      },
+      "expected": "Draft · Acme v3"
+    },
+    {
+      "name": "no name",
+      "designSystem": {
+        "id": "ds-1",
+        "name": null,
+        "version": 3
+      },
+      "expected": "Draft"
+    },
+    {
+      "name": "none = the default theme",
+      "designSystem": null,
+      "expected": "Draft"
+    }
+  ]
 }

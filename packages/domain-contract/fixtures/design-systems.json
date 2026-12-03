@@ -79,7 +79,7 @@
   },
   "promptBlock": {
     "heading": "## Design system",
-    "lead": "This session's design system is **{name}** v{version} (id {id}, the {source} default). Use it for genUI drafts, plan pictures and UI work. exponential_design_systems {op: \"get\", id, version} reads all of it; {op: \"render_draft\"} previews a surface with it.",
+    "lead": "This session's design system is **{name}** v{version} (id {id}, the {source} default). Use it for genUI drafts and UI work; a plan shows a UI draft inline as a page {type: \"genui\", surface}, rendered with this version (no screenshot needed). exponential_design_systems {op: \"get\", id, version} reads all of it; {op: \"render_draft\"} previews a surface with it.",
     "sourceLabels": { "repository": "repository", "team": "team" },
     "tokens": "Theme: extends {extends}, density {density}, icons {iconSet} {iconStyle} {iconStroke}.",
     "colors": "Colours (light/dark): {list}.",
@@ -336,7 +336,7 @@
     {
       "name": "the empty document",
       "resolved": { "id": "11111111-1111-4111-8111-111111111111", "name": "Exponential", "version": 1, "source": "team", "document": "$emptyDocument" },
-      "expected": "## Design system\nThis session's design system is **Exponential** v1 (id 11111111-1111-4111-8111-111111111111, the team default). Use it for genUI drafts, plan pictures and UI work. exponential_design_systems {op: \"get\", id, version} reads all of it; {op: \"render_draft\"} previews a surface with it.\nTheme: extends exponential, density default, icons lucide outline 2."
+      "expected": "## Design system\nThis session's design system is **Exponential** v1 (id 11111111-1111-4111-8111-111111111111, the team default). Use it for genUI drafts and UI work; a plan shows a UI draft inline as a page {type: \"genui\", surface}, rendered with this version (no screenshot needed). exponential_design_systems {op: \"get\", id, version} reads all of it; {op: \"render_draft\"} previews a surface with it.\nTheme: extends exponential, density default, icons lucide outline 2."
     },
     {
       "name": "colours, fonts, radius, extensions and guidance",
@@ -359,7 +359,7 @@
           "sources": []
         }
       },
-      "expected": "## Design system\nThis session's design system is **Invoice** v3 (id 22222222-2222-4222-8222-222222222222, the repository default). Use it for genUI drafts, plan pictures and UI work. exponential_design_systems {op: \"get\", id, version} reads all of it; {op: \"render_draft\"} previews a surface with it.\nTheme: extends neutral, density compact, icons lucide outline 1.5.\nColours (light/dark): accent #fff7ed/-, primary #ea580c/#fb923c.\nFonts: mono JetBrains Mono, sans Inter.\nRadius: lg 14, md 10.\nExtensions: invoice-paper@1.2.0 (InvoicePaper).\nGuidance:\nPrefer Rows over Cards.\nTotals right-aligned."
+      "expected": "## Design system\nThis session's design system is **Invoice** v3 (id 22222222-2222-4222-8222-222222222222, the repository default). Use it for genUI drafts and UI work; a plan shows a UI draft inline as a page {type: \"genui\", surface}, rendered with this version (no screenshot needed). exponential_design_systems {op: \"get\", id, version} reads all of it; {op: \"render_draft\"} previews a surface with it.\nTheme: extends neutral, density compact, icons lucide outline 1.5.\nColours (light/dark): accent #fff7ed/-, primary #ea580c/#fb923c.\nFonts: mono JetBrains Mono, sans Inter.\nRadius: lg 14, md 10.\nExtensions: invoice-paper@1.2.0 (InvoicePaper).\nGuidance:\nPrefer Rows over Cards.\nTotals right-aligned."
     },
     {
       "name": "long guidance is cut with an ellipsis",

@@ -1234,6 +1234,8 @@ export const questionCardOptionDescriptionsSchema = z
 export const PLAN_CARD_QUESTIONS_MAX = 10
 /** #EXP-2294: a paged plan's pages (plan-card.json `pages`). */
 export const PLAN_CARD_PAGES_MAX = 20
+/** #EXP-2331: genui pages per plan (plan-card.json GENUI PAGES). */
+export const PLAN_CARD_GENUI_PAGES_MAX = 4
 export const PLAN_CARD_OPTIONS_MAX = 12
 export const PLAN_CARD_PICTURES_MAX = 10
 export const PLAN_CARD_PROMPT_MAX = 500
@@ -1287,6 +1289,13 @@ export const planPageSchema = z.object({
   text: z.string().nullable(),
   pictures: z.array(pictureLabelSchema).max(PLAN_CARD_PICTURES_MAX),
   question: planCardQuestionSchema.nullable(),
+  // #EXP-2331 (plan-card.json GENUI PAGES): a genui page's draft and the
+  // design system version it renders with, pinned when the card was posted.
+  type: z.literal(`genui`).optional(),
+  surface: z
+    .object({ version: z.string().nullish(), root: z.record(z.string(), z.unknown()), data: z.record(z.string(), z.unknown()).nullish() })
+    .optional(),
+  designSystem: z.object({ id: z.string(), name: z.string().nullable(), version: z.number().int().min(1) }).nullish(),
 })
 export type PlanPage = z.infer<typeof planPageSchema>
 

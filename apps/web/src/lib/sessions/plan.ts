@@ -5,6 +5,7 @@ import { A2UI_VERSION } from "@exponential_app/eui"
 import {
   MESSAGE_BODY_MAX,
   PLAN_CARD_DESCRIPTION_MAX,
+  PLAN_CARD_GENUI_PAGES_MAX,
   PLAN_CARD_PAGES_MAX,
   PLAN_CARD_QUESTIONS_MAX,
   PLAN_CARD_UPLOAD_SCHEME,
@@ -13,7 +14,16 @@ import {
   type PlanCardQuestion,
   sealedBodyMax,
 } from "@exp/db-schema/domain"
-import { PLAN_CARD_COPY, legacyPlan, resolveUpload, type AskCardLike, type PlanPage, type PlanPageQuestion } from "@exp/domain-contract/plan-card"
+import {
+  PLAN_CARD_COPY,
+  genuiStoredText,
+  legacyPlan,
+  resolveUpload,
+  type AskCardLike,
+  type GenuiPagePin,
+  type PlanPage,
+  type PlanPageQuestion,
+} from "@exp/domain-contract/plan-card"
 import { isPrPictureCard } from "@exp/domain-contract/results-tab"
 import { parseSealedValue } from "@exp/domain-contract/sealed-content"
 import { db } from "@/db/connection"
@@ -36,6 +46,7 @@ import {
 } from "@/lib/storage/session-attachment-upload"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 import { buildAttachmentUrl } from "@/lib/storage/issue-attachments"
+import { resolveGenuiPin } from "@/lib/design-systems"
 
 // EXP-1280 custom plan mode: the plan / question card a session posts on
 // ITSELF over MCP (`exponential_plan_propose`, `exponential_sessions_ask`;
@@ -73,6 +84,11 @@ export interface PlanPageInput {
   /** Labels in `pictures`. */
   pictures?: string[]
   question?: PlanQuestionInput
+  /** #EXP-2331 (plan-card.json GENUI PAGES): an inline genUI draft. */
+  type?: `text` | `genui`
+  surface?: CardSurfaceInput
+  /** The design system version to render with (absent = the session's pin). */
+  designSystem?: { id: string; version?: number }
 }
 
 /** `plan` (the markdown, + `questions`) OR `pages` (+ `title`). */
@@ -290,23 +306,41 @@ export function buildPlanCard(input: PlanProposeInput): Extract<MessageCard, { k
     const list = input.pages ?? []
     if (list.length === 0) throw bad(`plan.pages: at least one page`)
     if (list.length > PLAN_CARD_PAGES_MAX) throw bad(`plan.pages: at most ${PLAN_CARD_PAGES_MAX} pages`)
-    pages = list.map((page, index) => {
+    const genuiCount = list.filter((page) => page.type === `genui`).length
+    if (genuiCount > PLAN_CARD_GENUI_PAGES_MAX) throw bad(`plan.pages: at most ${PLAN_CARD_GENUI_PAGES_MAX} genui pages`)
+    const built: PlanPage[] = list.map((page, index): PlanPage => {
       const where = `plan.pages[${index}]`
       const text = page.text?.trim() || null
       const labels = page.pictures ?? []
-      if (!text && labels.length === 0 && !page.question) throw bad(`${where} is empty: give it text, pictures or a question`)
+      const genui = page.type === `genui`
+      if (genui && !page.surface) throw bad(`${where} is a genui page: give it a surface {version: "1.0", root, data?}`)
+      if (!genui && page.surface) throw bad(`${where}.surface: only a genui page has one: add type: "genui"`)
+      if (!genui && page.designSystem) throw bad(`${where}.designSystem: only a genui page has one: add type: "genui"`)
+      if (!genui && !text && labels.length === 0 && !page.question) throw bad(`${where} is empty: give it text, pictures or a question`)
       if (text) for (const label of uploadEmbeds(text)) assertDeclared(declared, label, `${where}.text's ![…](upload:${label})`)
       const twice = duplicate(labels)
       if (twice) throw bad(`${where}.pictures: "${twice}" is listed twice`)
       for (const label of labels) assertDeclared(declared, label, `${where}.pictures`)
-      return {
+      const base: PlanPage = {
         title: page.title?.trim() || null,
         text,
         pictures: labels,
         question: page.question ? planQuestion(page.question, declared, `${where}.question`) : null,
       }
+      if (!genui) return base
+      let surface: ReturnType<typeof validateCardSurface>
+      try {
+        surface = validateCardSurface(page.surface)
+      } catch (e) {
+        throw bad(`${where}.${e instanceof Error ? e.message : String(e)}`)
+      }
+      // The pin is filled when the card is posted (`pinGenuiPages`); until
+      // then the request rides as a pin without a name (version 0 = newest).
+      const requested = page.designSystem ? { id: page.designSystem.id, name: null, version: page.designSystem.version ?? 0 } : null
+      return { ...base, type: `genui` as const, surface: { version: surface!.version ?? null, root: surface!.root, data: surface!.data ?? null }, designSystem: requested }
     })
-    const legacy = legacyPlan(title, pages)
+    pages = built
+    const legacy = legacyPlan(title, built)
     plan = legacy.plan
     questions = legacy.questions
     if (questions.length > PLAN_CARD_QUESTIONS_MAX) throw bad(`plan.pages: at most ${PLAN_CARD_QUESTIONS_MAX} questions over all pages`)
@@ -323,7 +357,8 @@ export function buildPlanCard(input: PlanProposeInput): Extract<MessageCard, { k
     kind: `plan`,
     plan,
     ...(title ? { title } : {}),
-    ...(pages ? { pages } : {}),
+    // #EXP-2331: a genui page stores its text + the older clients' notice.
+    ...(pages ? { pages: pages.map((page) => (page.type === `genui` ? { ...page, text: genuiStoredText(page.text) } : page)) } : {}),
     pictures,
     questions,
     surface: validateCardSurface(input.surface),
@@ -333,6 +368,25 @@ export function buildPlanCard(input: PlanProposeInput): Extract<MessageCard, { k
     answers: null,
     surfaceData: null,
   }
+}
+
+/** #EXP-2331: fills every genui page's `designSystem` (plan-card.json
+ *  GENUI PAGES: resolved ONCE, when the card is posted, so it never drifts). */
+export async function pinGenuiPages<T extends MessageCard>(card: T, session: { id: string; teamId: string }): Promise<T> {
+  const pages = (card as { pages?: PlanPage[] | null }).pages
+  if (card.kind !== `plan` || !pages?.some((page) => page.type === `genui`)) return card
+  let own: Promise<GenuiPagePin | null> | null = null
+  const pinned = await Promise.all(
+    pages.map(async (page) => {
+      if (page.type !== `genui`) return page
+      const requested = page.designSystem ?? null
+      const pin = requested
+        ? await resolveGenuiPin(session, { id: requested.id, version: requested.version })
+        : await (own ??= resolveGenuiPin(session, null))
+      return { ...page, designSystem: pin }
+    })
+  )
+  return { ...card, pages: pinned }
 }
 
 function planQuestion(
