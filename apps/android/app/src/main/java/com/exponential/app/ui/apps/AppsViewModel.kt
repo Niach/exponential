@@ -86,12 +86,19 @@ data class AppListEntry(
     val draftPackageJson: String? = null,
     /** #EXP-1850: the app's agent (the Events tab's triggers); null = none. */
     val agentId: String? = null,
+    /** #VAPP-324: the PUBLISHED format 7 envelope (JSON text): the only package the run view reads. */
+    val expressJson: String? = null,
+    /** #VAPP-324: the head's format 7 envelope while it is ahead of the published one. */
+    val expressDraftJson: String? = null,
 ) : Apps.ListLike {
     /** eApps V1: the two pointers (`Apps.shownVersion`, `listPill`, …). */
     val versions: Apps.Versions get() = Apps.Versions(headVersion, publishedVersion)
 
     /** eApps V1: the HEAD's package (the draft, else the published one). */
     val headPackageJson: String? get() = draftPackageJson ?: packageJson
+
+    /** #VAPP-324: the HEAD's format 7 envelope (`express_draft ?: express`): the editor preview's. */
+    val headExpressJson: String? get() = expressDraftJson ?: expressJson
 }
 
 fun AppEntity.toListEntry() = AppListEntry(
@@ -108,6 +115,8 @@ fun AppEntity.toListEntry() = AppListEntry(
     publishedVersion = publishedVersion ?: 0,
     draftPackageJson = draftPackageJson?.takeIf { it.isNotBlank() && it != "null" },
     agentId = agentId?.takeIf { it.isNotEmpty() },
+    expressJson = express?.takeIf { it.isNotBlank() && it != "null" },
+    expressDraftJson = expressDraft?.takeIf { it.isNotBlank() && it != "null" },
 )
 
 private fun Flow<ExponentialDatabase?>.isOwnerOf(team: Flow<String?>, userId: Flow<String?>): Flow<Boolean> =

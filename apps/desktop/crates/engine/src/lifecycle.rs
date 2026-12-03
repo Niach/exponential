@@ -705,7 +705,13 @@ pub(crate) fn failed_start_reason(error: Option<&str>, outcome: &str) -> String 
 /// out directly: the outbox is already closed.
 fn report_failed_start(ctx: &SessionCtx, trpc: &api::TrpcClient, reason: &str) -> Result<(), api::ApiError> {
     log::warn!("engine: session {} failed to start: {reason}", ctx.session_id);
-    let text = coding::pickup::start_failure(reason);
+    let mut text = coding::pickup::start_failure(reason);
+    // #EXP-2335: a start the device's memory failed waits for room and goes
+    // again by itself (`coding::memory_wait`); the reply says so, and it
+    // reaches the parent (or the owner's Needs you) like every failed start.
+    if let Some(text_more) = memory_wait_note(&ctx.data_dir, &ctx.session_id, reason) {
+        text.push_str(&text_more);
+    }
     // #EDE-97: never in clear: an unsealable reason stays in the log.
     // #FEED-297: with a copy for every listening tree (the Assistant that
     // started it reads the reason, not "A private chat replied.").
@@ -714,6 +720,16 @@ fn report_failed_start(ctx: &SessionCtx, trpc: &api::TrpcClient, reason: &str) -
     }
     let report = coding::pickup::start_failed_report(None, &coding::agent_accounts::now_iso());
     api::session_device::report(trpc, &ctx.session_id, &report)
+}
+
+/// #EXP-2335: a failed start whose reason is the device's memory, of a
+/// session with a run record here (the continuation resumes from it), is
+/// noted as waiting for memory; the line the failure reply gains.
+pub(crate) fn memory_wait_note(data_dir: &std::path::Path, session_id: &str, reason: &str) -> Option<String> {
+    let cgroup = coding::memory_wait::memory_cgroup(reason)?;
+    coding::run_registry::get(data_dir, session_id)?;
+    coding::memory_wait::set(data_dir, session_id, &cgroup);
+    Some(format!(" It starts again by itself once {cgroup} has memory to spare."))
 }
 
 /// NEW-17: how long the end sequence waits for the ticker task's
@@ -1635,6 +1651,26 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).expect("the scratch data dir is creatable");
         dir
+    }
+
+    /// #EXP-2335: a start the device's memory failed waits for room (its
+    /// reply says it starts by itself); any other failure, or a session
+    /// with no run record to resume, does not.
+    #[test]
+    fn a_memory_failed_start_waits_for_room() {
+        let dir = temp_data_dir("memory-wait");
+        let memory = "Device is under memory pressure (expbg.slice 24.3 GB of 24.0 GB; run-exp-x-1x2.scope holds 9.3 GB): claude did not start, it answered nothing at startup, 3 times in a row";
+        assert_eq!(memory_wait_note(&dir, "sess-mem", memory), None, "no run record");
+        seed_record(&dir, "sess-mem");
+        assert_eq!(
+            memory_wait_note(&dir, "sess-mem", memory).as_deref(),
+            Some(" It starts again by itself once expbg.slice has memory to spare.")
+        );
+        assert_eq!(coding::memory_wait::get(&dir, "sess-mem").as_deref(), Some("expbg.slice"));
+        seed_record(&dir, "sess-other");
+        assert_eq!(memory_wait_note(&dir, "sess-other", "the agent exited before its first turn"), None);
+        assert_eq!(coding::memory_wait::get(&dir, "sess-other"), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A record with only the fields `prepare` writes; the rest defaults.

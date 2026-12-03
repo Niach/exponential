@@ -6,13 +6,17 @@ import { openEnetSteer, type SteerCarrier } from "./steer-enet-viewer"
 
 // VAPP-33: tabs without the node reach it through the node tab.
 
-/** BroadcastChannel semantics: every OTHER member hears a post, async. */
+/** BroadcastChannel semantics: every OTHER member hears a post, async; a
+ *  post after `close()` throws InvalidStateError. */
 function bus() {
   const members = new Set<BridgeChannel>()
   return () => {
     const channel: BridgeChannel = {
       onmessage: null,
       postMessage: (data: BridgeMessage) => {
+        if (!members.has(channel)) {
+          throw new DOMException(`Failed to execute 'postMessage' on 'BroadcastChannel': Channel is closed`, `InvalidStateError`)
+        }
         for (const other of members) {
           if (other !== channel) setTimeout(() => other.onmessage?.({ data: structuredClone(data) }), 0)
         }
@@ -107,6 +111,32 @@ describe(`the bridge`, () => {
     node.hear(`d1`, new TextEncoder().encode(`a plain chat`))
     await vi.advanceTimersByTimeAsync(1)
     expect(heard).toEqual([`d1:keepalive`])
+  })
+
+  // #ERR-41 (GlitchTip WEB-B): a bridged send still on its way out when the
+  // node tab stops (sign-out, unmount) answered `sent` on the closed channel.
+  it(`a send that settles after the node tab stopped posts nothing`, async () => {
+    const open = bus()
+    const { node } = fakeNode()
+    let finish: () => void = () => {}
+    node.sendChat = () => new Promise<void>((resolve) => (finish = resolve))
+    const served = serveSteerBridge(node, open())
+    const client = new SteerBridgeClient(open())
+    const found = client.carrier()
+    await vi.advanceTimersByTimeAsync(1)
+    const carrier = (await found)!
+    void carrier.send(`d1`, new TextEncoder().encode(`a plain chat`)).catch(() => {})
+    await vi.advanceTimersByTimeAsync(1)
+    served.stop()
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown) => unhandled.push(reason)
+    process.on(`unhandledRejection`, onUnhandled)
+    finish()
+    await vi.advanceTimersByTimeAsync(1)
+    vi.useRealTimers()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    process.off(`unhandledRejection`, onUnhandled)
+    expect(unhandled).toEqual([])
   })
 
   it(`one tab's leave never ends another tab's feed; the last one leaves`, async () => {

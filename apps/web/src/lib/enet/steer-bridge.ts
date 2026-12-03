@@ -149,19 +149,25 @@ export class SteerRouter {
 /** The node tab: serves the others; returns its own carrier and the stop. */
 export function serveSteerBridge(node: SteerNode, channel: BridgeChannel) {
   const router = new SteerRouter(node)
+  // #ERR-41: a send settling after stop() answers on a closed channel, which
+  // throws InvalidStateError; once stopped, nothing more goes out.
+  let stopped = false
+  const post = (message: BridgeMessage) => {
+    if (!stopped) channel.postMessage(message)
+  }
   const offChat = node.onChat((from, body) => {
-    if (parseSteerEnvelope(body)) channel.postMessage({ op: `chat`, from, body, path: node.pathKind?.(from) ?? undefined })
+    if (parseSteerEnvelope(body)) post({ op: `chat`, from, body, path: node.pathKind?.(from) ?? undefined })
   })
-  const offGone = node.onPeerDisconnected?.((peer) => channel.postMessage({ op: `peerGone`, peer }))
+  const offGone = node.onPeerDisconnected?.((peer) => post({ op: `peerGone`, peer }))
   channel.onmessage = ({ data }) => {
     switch (data.op) {
       case `who`:
-        return channel.postMessage({ op: `here` })
+        return post({ op: `here` })
       case `send`:
         return void router.send(data.tab, data.to, data.body, data.sub).then(
-          () => channel.postMessage({ op: `sent`, tab: data.tab, req: data.req }),
+          () => post({ op: `sent`, tab: data.tab, req: data.req }),
           (error: unknown) =>
-            channel.postMessage({ op: `sent`, tab: data.tab, req: data.req, error: String(error) })
+            post({ op: `sent`, tab: data.tab, req: data.req, error: String(error) })
         )
       case `forget`:
         return router.forget(data.tab, data.to, data.sessionId, data.sub)
@@ -173,13 +179,14 @@ export function serveSteerBridge(node: SteerNode, channel: BridgeChannel) {
         return router.dropTab(data.tab)
     }
   }
-  channel.postMessage({ op: `here` })
+  post({ op: `here` })
   return {
     carrier: router.carrier(),
     stop() {
       offChat()
       offGone?.()
       router.dropTab(SELF)
+      stopped = true
       channel.onmessage = null
       channel.close()
     },
