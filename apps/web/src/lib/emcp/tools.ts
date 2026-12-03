@@ -2872,12 +2872,17 @@ export function registerExponentialTools(
     async ({ id, summary, sealedReport, copies }) => {
       try {
         let target = id ?? null
+        const caller = await loadCallerSession()
         if (target) {
           if (!access.full) await loadGrantedSession(target)
         } else {
-          target = (await loadCallerSession())?.id ?? null
+          target = caller?.id ?? null
           if (!target) throw new Error(noSessionMessage(`exponential_sessions_end`, `id`))
         }
+        // #EXP-2335: the end lines name the calling session (none = the person).
+        const [callerRow] = caller
+          ? await db.select({ title: sessions.title }).from(sessions).where(eq(sessions.id, caller.id)).limit(1)
+          : []
         if (copies?.length && !sealedReport) throw new Error(`copies go with sealedReport.`)
         if (sealedReport && !(sealedReport.kind === `report` && validSealedCard(sealedReport))) {
           throw new Error(`sealedReport must be {kind: "report", sealed: "v1:<epoch>:<b64url>"} plus clear fields only.`)
@@ -2891,6 +2896,7 @@ export function registerExponentialTools(
           userId: user.id,
           sessionId: target,
           summary: summary ?? null,
+          endedBy: caller ? { kind: `session`, id: caller.id, title: callerRow?.title ?? null } : null,
           ...(sealedReport
             ? {
                 sealedReport,
@@ -2903,6 +2909,8 @@ export function registerExponentialTools(
           id: target,
           // #FEED-192: it ended; only the words stayed out of the encrypted chat.
           ...(ended.summaryDropped ? { warning: SUMMARY_DROPPED_WARNING } : {}),
+          // #EXP-2335: working sessions below it keep running, told to finish, push and end.
+          ...(ended.sparedIds?.length ? { stillWorking: ended.sparedIds } : {}),
         })
       } catch (e) {
         return err(e)

@@ -36,7 +36,7 @@ export const appExtension: ExtensionDef = defineExtension(extensionJson as unkno
 /** The catalog ids a package may name. */
 export const APP_CATALOG_IDS: readonly string[] = supportedCatalogIds([appExtension.id])
 /** VAPP-161: what a package's `extensions` may declare (the app extension). */
-const APP_EXTENSIONS = availableExtensions([appExtension])
+export const APP_EXTENSIONS = availableExtensions([appExtension])
 
 /** #FEED-325: the clients whose app hosts paint the extension's natives. */
 export const APP_HOST_PLATFORMS = [`web`, `ios`, `android`, `desktop`] as const
@@ -281,7 +281,7 @@ export const APP_HOST_SOURCES: readonly { source: string; value: string }[] = [
   { source: `exp:me`, value: `{id, name, email, avatar, role, access}: the viewer; role = their team role (owner | member), access = their app access (read | write). Bind it to read in visible, e.g. {"@call": "eq", args: {a: {"@path": "/me/role"}, b: "owner"}}` },
   { source: `exp:team`, value: `{id, slug, name}: the app's team (records, ~/ links and the viewer all live in it); bind it (e.g. at /team) and read data.team.id in an action instead of hardcoding a team UUID` },
   { source: `exp:comments?issue=<identifier>&limit=<n>`, value: `{rows: [{id, body, author, authorName, parent, source, createdAt}], count}: an issue's comments, oldest first (null without the issue)` },
-  { source: `exp:attachments?issue=<identifier>&limit=<n>`, value: `{rows: [{id, name, type, size, url, width, height, uploader, uploaderName, createdAt}], count}: an issue's files; url loads through the media policy (Image src)` },
+  { source: `exp:attachments?issue=<identifier>&limit=<n>`, value: `{rows: [{id, name, type, size, url, width, height, durationMs, uploader, uploaderName, createdAt}], count}: an issue's files; url loads through the media policy (Image src, AudioPlayer src + durationMs)` },
   {
     source: `records:<kind>?mine=1&sort=<field>&order=asc|desc&limit=<n>&sum=<field>&by=<dateField>&month=YYYY-MM&<field>=<v>&<field>.gte=<v>`,
     value: `{rows: [{…data, id, createdAt, updatedAt, createdBy, authorId, author}], count, sum?, month?: {key, label, prev, next, days: [{date, day, weekday, count, sum}]}}: the app's OWN records of a kind, live (declare "records:*" or "records:<kind>" in sources; mine = the viewer's rows (by author); any other key filters a data field: equals, or .gt .gte .lt .lte; sum = Σ of a number field; by + month = one month's rows and every day of it; app=<slug> reads another app's records)`,

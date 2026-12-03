@@ -27,6 +27,10 @@ use crate::paint::parts::{part_visual, px_prop, spacing, theme_color};
 use crate::paint::PaintStyle;
 use crate::text;
 
+/// #PERF-16: how far past a windowed List's viewport a row still builds
+/// (an overflowing shadow or focus ring of the row at the edge).
+const LIST_CULL_MARGIN: f32 = 16.0;
+
 /// #EXP-2045: how soon a host's popup window draws again while something in
 /// the surface moves (its enter, a hover's transition).
 const HOSTED_FRAME: std::time::Duration = std::time::Duration::from_millis(16);
@@ -690,10 +694,22 @@ impl SurfaceView {
         let mut members = Vec::new();
         let pins = n.children.iter().any(|c| self.sticky.contains_key(c));
         let window_band = self.code_block_window(index, n);
+        let cull = self.list_cull_band(index);
+        let keep = if cull.is_some() { self.cull_keepers(index) } else { Vec::new() };
         for &c in &n.children {
             let Some(child) = self.cache.node(c) else { continue };
             if child.hidden || child.layer != layer {
                 continue;
+            }
+            // #PERF-16: a windowed List that scrolls itself builds only the
+            // rows its viewport (± a shadow margin) shows; the core's
+            // overscan rows stay laid out, unbuilt.
+            if let Some((lo, hi, horizontal)) = cull {
+                let f = self.frames.get(c as usize).copied().unwrap_or_default();
+                let (a, b) = if horizontal { (f.x, f.x + f.w) } else { (f.y, f.y + f.h) };
+                if (b < lo || a > hi) && !self.sticky.contains_key(&c) && !keep.contains(&c) {
+                    continue;
+                }
             }
             // #EXP-2204 §6: a self-scrolling CodeBlock past `windowThreshold`
             // lines builds only the lines in view ± `windowOverscan`.
@@ -717,6 +733,39 @@ impl SurfaceView {
         }
         if !members.is_empty() {
             out.push(super::pinned::PinnedStack::new(members).into_any_element());
+        }
+        out
+    }
+
+    /// #PERF-16: the band (surface space, unscrolled, on the list's axis)
+    /// a windowed List that scrolls itself builds its rows in: its viewport
+    /// ± `LIST_CULL_MARGIN` (`None` = build every row).
+    fn list_cull_band(&self, index: u32) -> Option<(f32, f32, bool)> {
+        let l = self.lists.get(&index).filter(|l| l.windowed)?;
+        let s = self.scrolls.get(&index)?;
+        let f = self.frames.get(index as usize).copied().unwrap_or_default();
+        // Children paint at `offset - end slack` (an end-anchored List).
+        let slack = if l.horizontal { 0.0 } else { self.end_slack(index) };
+        let (start, size, offset) = if l.horizontal { (f.x, f.w, s.offset_x) } else { (f.y - slack, f.h, s.offset_y) };
+        let lo = start + offset - LIST_CULL_MARGIN;
+        Some((lo, lo + size + 2.0 * LIST_CULL_MARGIN, l.horizontal))
+    }
+
+    /// The children of `index` a cull never drops: the one holding the
+    /// focused node, a dragged row's.
+    fn cull_keepers(&self, index: u32) -> Vec<u32> {
+        let mut out = Vec::new();
+        let starts = self.focused.into_iter().chain(self.list_paint.iter().map(|p| p.row));
+        for start in starts {
+            let mut at = Some(start);
+            while let Some(i) = at {
+                let Some(n) = self.cache.node(i) else { break };
+                if n.parent == Some(index) {
+                    out.push(i);
+                    break;
+                }
+                at = n.parent;
+            }
         }
         out
     }
@@ -1104,10 +1153,56 @@ impl SurfaceView {
     /// A Video / AudioPlayer press: its policed `src` to the system player
     /// (`media::play`); `None` when the media policy denies it (inert).
     fn media_play(&self, n: &PlacedNode, fallback: &'static str) -> natives::MediaPlay {
-        let src = n.props.get("src").and_then(Value::as_str).unwrap_or("").to_string();
+        self.media_play_src(n.props.get("src").and_then(Value::as_str).unwrap_or("").to_string(), fallback)
+    }
+
+    fn media_play_src(&self, src: String, fallback: &'static str) -> natives::MediaPlay {
         crate::media::handoff(self.host.as_ref(), &src)?;
         let host = self.host.clone();
         Some(Rc::new(move |cx: &mut gpui::App| crate::media::play(host.clone(), &src, fallback, cx)))
+    }
+
+    /// #FEED-323: an AudioPlayer's press, seek and state. With the `audio`
+    /// feature it plays INLINE (`crate::audio`: the policed request streamed
+    /// with its headers, decoded, the default output), keyed by the node and
+    /// its src; without it the press hands the src to the system player.
+    fn audio_controls(&self, id: &str, props: &serde_json::Map<String, Value>) -> natives::AudioControls {
+        let src = props.get("src").and_then(Value::as_str).unwrap_or("").to_string();
+        let start_ms = props.get("startMs").and_then(Value::as_f64).filter(|v| v.is_finite() && *v > 0.0).unwrap_or(0.0);
+        let failed_label = self.builtin_string("mediaFailed");
+        #[cfg(feature = "audio")]
+        {
+            let given = props.get("durationMs").and_then(Value::as_f64).filter(|v| v.is_finite() && *v > 0.0).map(|v| v as u64);
+            let key = format!("{id}\u{1f}{src}");
+            let allowed = crate::media::handoff(self.host.as_ref(), &src).is_some();
+            let state = crate::audio::snapshot(&key).map(|s| natives::AudioState {
+                playing: s.playing,
+                opening: s.opening,
+                position_ms: s.position_ms as f64,
+                duration_ms: s.duration_ms.map(|d| d as f64),
+                failed: s.failed,
+            });
+            let host = self.host.clone();
+            let k = key.clone();
+            let press = allowed.then(|| {
+                Rc::new(move |cx: &mut gpui::App| {
+                    crate::audio::toggle(&k, || crate::media::audio_source(host.as_ref(), &src), start_ms as u64);
+                    crate::audio::refresh(cx);
+                }) as Rc<dyn Fn(&mut gpui::App)>
+            });
+            let seek = allowed.then(|| {
+                Rc::new(move |fraction: f32, cx: &mut gpui::App| {
+                    crate::audio::seek(&key, fraction, given);
+                    cx.refresh_windows();
+                }) as Rc<dyn Fn(f32, &mut gpui::App)>
+            });
+            natives::AudioControls { press, seek, state, start_ms, failed_label }
+        }
+        #[cfg(not(feature = "audio"))]
+        {
+            let _ = id;
+            natives::AudioControls { press: self.media_play_src(src, "m4a"), seek: None, state: None, start_ms, failed_label }
+        }
     }
 
     /// #EXP-1947: an Image / ZoomableImage the host's
@@ -1175,7 +1270,9 @@ impl SurfaceView {
     fn paint_leaf(&self, index: u32, n: &PlacedNode, style: &PaintStyle, ink: Hsla, w: f32, h: f32, radii: [f32; 4], scale: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let i = index as usize;
         let theme = self.surface.theme().cloned();
-        let owner_props = self.owner_props(index);
+        // FEED-316: a control drawn inside another owner (a Menu `switch`
+        // entry's compact track) paints its parts under its OWN props.
+        let owner_props = if n.component == "Switch" && n.owner_component.as_deref() != Some("Switch") { n.props.clone() } else { self.owner_props(index) };
         let states = self.states_of(n);
         let mut text_style = self.texts.get(i).cloned().unwrap_or_default();
         if (scale - 1.0).abs() > 1e-4 {
@@ -1265,7 +1362,7 @@ impl SurfaceView {
             // #EDE-65: the nested surface in place (view/embed.rs).
             ("Embed", _) => self.embed_element(n, window, cx)?,
             ("Video", _) => natives::video(&lcx, self.media_play(n, "mp4")),
-            ("AudioPlayer", _) => natives::audio(&lcx, self.media_play(n, "m4a")),
+            ("AudioPlayer", _) => natives::audio(&lcx, self.audio_controls(&n.id, &n.props)),
             ("Spinner", _) => natives::spinner(&lcx),
             ("Ring", _) => natives::ring(&lcx),
             ("CountBadge", _) => natives::count_badge(&lcx),
@@ -1887,7 +1984,7 @@ impl SurfaceView {
             let leaf = LeafCx { node: &node, w, h: bx.height, style: &style, owner_props: &node.props, shimmer: None, font: lcx.font.clone(), radii: own.radii, ..*lcx };
             let el = match kind {
                 markdown::AttachmentKind::Video => natives::video(&leaf, self.media_play(&node, fallback)),
-                markdown::AttachmentKind::Audio => natives::audio(&leaf, self.media_play(&node, fallback)),
+                markdown::AttachmentKind::Audio => natives::audio(&leaf, self.audio_controls(&node.id, &node.props)),
                 markdown::AttachmentKind::File => natives::file_row(&leaf, name, &styles.attach, Some(href.clone()), self.host.clone()),
             };
             let x = if lcx.rtl { (width - w).max(0.0) } else { 0.0 };

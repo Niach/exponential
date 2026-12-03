@@ -648,6 +648,14 @@ pub struct Surface {
     /// are current (a full build ran).
     data_deps: HashMap<String, Vec<String>>,
     deps_ready: bool,
+    /// #PERF-16: the windowed Lists in `subtree_pending` only because their
+    /// window moved (a scroll, a re-measure, a clamp): a rebuild for these
+    /// alone keeps the rows still in the window (`reconcile::kept_rows`).
+    rewindow: BTreeSet<String>,
+    /// #PERF-16: the pending rebuilds being applied only re-window.
+    reuse_rows: bool,
+    /// #PERF-16: the rows the current build may keep, by row id.
+    kept_rows: HashMap<String, crate::layout_tree::KeptRow>,
     /// Hover overlays waiting for their close timer.
     hover_closing: HashSet<String>,
     /// What the last build knew that events and subtree rebuilds need: the
@@ -765,6 +773,9 @@ impl Surface {
             in_place_pending: false,
             data_deps: HashMap::new(),
             deps_ready: false,
+            rewindow: BTreeSet::new(),
+            reuse_rows: false,
+            kept_rows: HashMap::new(),
             hover_closing: HashSet::new(),
             seed: Default::default(),
             formatter: Arc::new(crate::format::EnglishFormatter),

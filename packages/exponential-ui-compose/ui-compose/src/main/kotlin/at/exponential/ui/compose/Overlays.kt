@@ -206,7 +206,8 @@ private fun Modifier.layerEnter(model: SurfaceModel, layer: LayerInfo): Modifier
  * overlay (Popover, a Menu and its open submenu, the core's picker popups)
  * in a `Popup` anchored at the core's anchor frame on the side it landed.
  * A Menu is the core's layer (round 3, as gpui and SwiftUI): its rows,
- * checkbox rows with the `Menu.check` glyph, the submenu indicator, and an
+ * checkbox rows with the `Menu.check` glyph, switch rows with the compact
+ * Switch track at their end, the submenu indicator, and an
  * open submenu as its own layer beside its row. Tooltips and toasts are
  * painted ([PaintedLayers]).
  */

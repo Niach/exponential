@@ -3914,3 +3914,47 @@ async fn a_resume_of_a_conversation_never_recorded_starts_fresh_under_the_same_i
         "a fresh start measures its own base, never the carried one: {bases:?}"
     );
 }
+
+/// #FEED-337: a server the `init` lists as `failed` (a startup
+/// `CONNECT_TIMEOUT`: 78e49265 lost `exponential` for its whole run) is
+/// reconnected with `mcp_reconnect`; a connected one never is.
+#[tokio::test]
+async fn a_failed_mcp_server_is_reconnected() {
+    let _session = one_session_at_a_time();
+    let work = workdir("mcp-reconnect");
+    let scenario = synthetic(
+        &work.0,
+        &[
+            r#"{"type":"system","subtype":"init","cwd":"/work/tree","session_id":"11111111-2222-3333-4444-555555555555","tools":["Bash"],"model":"claude-opus-5[1m]","permissionMode":"bypassPermissions","slash_commands":[],"agents":[],"mcp_servers":[{"name":"exponential","status":"failed"},{"name":"codemode","status":"connected"}],"uuid":"00000000-0000-4000-8000-000000000001"}"#,
+            r#"{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","result":"Done.","session_id":"11111111-2222-3333-4444-555555555555","uuid":"00000000-0000-4000-8000-000000000002","queued_turn_count":0}"#,
+        ],
+        &[],
+    );
+    // A second turn: the fake reads (and records) stdin only between turns,
+    // so the reconnect written during turn 1 is on record before turn 2's
+    // prompt, whatever the teardown's timing.
+    std::fs::write(
+        scenario.join("turn2.jsonl"),
+        concat!(
+            r#"{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","result":"Again.","session_id":"11111111-2222-3333-4444-555555555555","uuid":"00000000-0000-4000-8000-000000000003","queued_turn_count":0}"#,
+            "\n"
+        ),
+    )
+    .expect("turn 2");
+    let run = drive_turns_with(
+        scenario.to_str().expect("a utf-8 path"),
+        &work.0,
+        &["Go.", "Again."],
+        reject_all(),
+        cancel_elicitations(),
+        |_| {},
+    )
+    .await;
+    let reconnects: Vec<Value> = run
+        .stdin
+        .iter()
+        .filter(|line| line["request"]["subtype"] == "mcp_reconnect")
+        .map(|line| line["request"].clone())
+        .collect();
+    assert_eq!(reconnects, vec![serde_json::json!({ "subtype": "mcp_reconnect", "serverName": "exponential" })]);
+}

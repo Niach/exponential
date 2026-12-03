@@ -493,7 +493,7 @@ pub fn role_of(n: &PlacedNode, parent_component: Option<&str>, macro_root: Optio
         ("Text", Some("weekday")) => Role::ColumnHeader,
         ("Box", Some("content")) if owner == "Menu" => Role::Menu,
         ("Box", Some("item")) if owner == "Menu" => match kind {
-            "checkbox" => Role::MenuItemCheckBox,
+            "checkbox" | "switch" => Role::MenuItemCheckBox,
             _ => Role::MenuItem,
         },
         ("Box", Some("content")) if owner == "Tooltip" => Role::Tooltip,
