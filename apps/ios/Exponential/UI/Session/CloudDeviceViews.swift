@@ -1,0 +1,358 @@
+import ExpCore
+import ExpUI
+import SwiftUI
+
+// #EXP-2369 (fixtures/cloud-device.json, THE CREATE CARD + THE DEVICE PAGE):
+// the cloud device's surfaces, every one fed by ONE typed seam
+// (`CloudDeviceSource`). Live, the seam has no data until the cloud_devices
+// shape lands (#EXP-2363): the create card and the card's cloud pieces stay
+// hidden, and an action through it fails with the failed-action toast. The
+// `sg_cloud-device` specimen feeds it the fixture's `specimen` views.
+//
+//   CloudDeviceCreateCard — the FIRST card of the device-setup block: the
+//                           tier rows + Create, or the four create steps.
+//   CloudDeviceBadges     — a cloud card's status line: icon, tier, state.
+//   CloudDeviceUsage      — the limit Alert (+ its buttons) and the Usage
+//                           section's Meter rows, a genUI surface.
+//   DeviceCardMenu        — the card's `⋯` lists `menuItems(state)` first;
+//                           Reset and Delete confirm (`cloudDeviceConfirm`).
+
+/// THE seam: the person's own cloud device, a listed device's view, and the
+/// actions. `live` has no data and refuses every action.
+struct CloudDeviceSource: Sendable {
+    enum Action: Equatable, Sendable {
+        case create(tier: String)
+        case suspend, restart, reset, delete, upgrade, ownAccount
+
+        /// A menu or alert key (`menu[].key`, `limitAlert().actions[].key`).
+        init?(key: String) {
+            switch key {
+            case "suspend": self = .suspend
+            case "restart": self = .restart
+            case "reset": self = .reset
+            case "delete": self = .delete
+            case "upgrade": self = .upgrade
+            case "ownAccount": self = .ownAccount
+            default: return nil
+            }
+        }
+
+        /// The failed-action toast's title.
+        var failure: String {
+            let thing = CloudDevice.Copy.title.lowercased()
+            switch self {
+            case .create: return FeedbackStates.Errors.title(verb: "create", thing: "the \(thing)")
+            case .suspend: return FeedbackStates.Errors.title(verb: "suspend", thing: "the \(thing)")
+            case .restart: return FeedbackStates.Errors.title(verb: "restart", thing: "the \(thing)")
+            case .reset: return FeedbackStates.Errors.title(verb: "reset", thing: "the \(thing)")
+            case .delete: return FeedbackStates.Errors.title(verb: "delete", thing: "the \(thing)")
+            case .upgrade: return FeedbackStates.Errors.title(verb: "upgrade", thing: "the \(thing)")
+            case .ownAccount: return FeedbackStates.Errors.title(verb: "switch", thing: "to your own account")
+            }
+        }
+    }
+
+    struct Unavailable: Error {}
+
+    /// Whether the seam has data at all (false live until #EXP-2363: no card).
+    var available: Bool
+    /// The caller's cloud device (nil = none).
+    var mine: @Sendable () -> CloudDevice.View?
+    /// A listed device's view by its device id (nil = not a cloud device here).
+    var view: @Sendable (String) -> CloudDevice.View?
+    var perform: @Sendable (Action) async throws -> Void
+
+    /// No data until #EXP-2363; every action fails.
+    static let live = CloudDeviceSource(available: false, mine: { nil }, view: { _ in nil }, perform: { _ in throw Unavailable() })
+
+    /// Capture only: the fixture's views.
+    static func specimen(mine: CloudDevice.View?, devices: [String: CloudDevice.View] = [:]) -> CloudDeviceSource {
+        CloudDeviceSource(available: true, mine: { mine }, view: { devices[$0] }, perform: { _ in throw Unavailable() })
+    }
+
+    /// Runs `action`; a failure is the failed-action toast.
+    @MainActor
+    func run(_ action: Action, toaster: Toaster) {
+        Task {
+            do { try await perform(action) } catch { toaster.error(action.failure) }
+        }
+    }
+}
+
+private struct CloudDeviceSourceKey: EnvironmentKey {
+    static let defaultValue = CloudDeviceSource.live
+}
+
+extension EnvironmentValues {
+    var cloudDeviceSource: CloudDeviceSource {
+        get { self[CloudDeviceSourceKey.self] }
+        set { self[CloudDeviceSourceKey.self] = newValue }
+    }
+}
+
+enum CloudDeviceTone {
+    /// A fixture tone (`badges[].tone`) as the semantic colour.
+    static func color(_ tone: String) -> Color {
+        switch tone {
+        case "success": DesignTokens.Semantic.green
+        case "info": DesignTokens.Semantic.blue
+        case "warning": DesignTokens.Semantic.yellow
+        case "danger": DesignTokens.Semantic.red
+        default: DesignTokens.Semantic.neutral
+        }
+    }
+}
+
+// MARK: - The create card
+
+/// The device-setup block's first card (`createCard(state, step)`): `create`
+/// = the tier rows and the primary Create, `progress` = the bar over the four
+/// steps with the device-readiness marks, `none` = no card.
+struct CloudDeviceCreateCard: View {
+    @Environment(\.cloudDeviceSource) private var source
+    @Environment(\.toaster) private var toaster
+    /// The picked tier (nil = `defaultTier`).
+    @State private var tier: String?
+
+    var body: some View {
+        let view = source.mine()
+        if source.available {
+            switch CloudDevice.createCard(state: view?.state, step: view?.step) {
+            case "create":
+                chrome { createContent }
+            case "progress":
+                if let view {
+                    chrome { progressContent(view) }
+                }
+            default:
+                EmptyView()
+            }
+        }
+    }
+
+    /// The install cards' chrome: the title row, then the content.
+    private func chrome(@ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                AppIcon(AppIcons.uiCloud, size: AppIcon.Size.medium)
+                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                Text(CloudDevice.Copy.title)
+                    .font(.expSubheadline.weight(.medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+            }
+            content()
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("cloud-device-card")
+    }
+
+    private var createContent: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(CloudDevice.tierRows(selected: tier), id: \.key) { row in
+                Button { tier = row.key } label: {
+                    HStack(spacing: 10) {
+                        Text(row.label)
+                            .font(.expSubheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                        Text(row.spec)
+                            .font(.expSubheadline)
+                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        if row.selected {
+                            AppIcon(AppIcons.uiCheck, size: AppIcon.Size.small)
+                                .foregroundStyle(.white)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                    .glassRow(isActive: row.selected)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(row.selected ? .isSelected : [])
+                .accessibilityIdentifier("cloud-device-tier-\(row.key)")
+            }
+            GlassPill(CloudDevice.Copy.create, size: .sm, mode: .action {
+                source.run(.create(tier: tier ?? CloudDevice.defaultTier), toaster: toaster)
+            }, primary: true)
+            .fixedSize()
+            .padding(.top, 2)
+            .accessibilityIdentifier("cloud-device-create")
+        }
+    }
+
+    private func progressContent(_ view: CloudDevice.View) -> some View {
+        let progress = CloudDevice.createProgress(state: view.state, step: view.step, queued: view.queued)
+        return VStack(alignment: .leading, spacing: 0) {
+            AgentUsageTrack(percent: progress.value * 100, severity: .normal)
+                .padding(.vertical, 6)
+            ForEach(progress.steps, id: \.key) { step in
+                HStack(spacing: 8) {
+                    mark(step.status)
+                        .frame(width: 16, height: 16)
+                    Text(step.label)
+                        .font(.expSubheadline)
+                        .foregroundStyle(.white.opacity(step.status == "pending" ? TextOpacity.tertiary : TextOpacity.primary))
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    if let detail = step.detail {
+                        Text(detail)
+                            .font(.expCaption)
+                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.vertical, 6)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("cloud-device-step-\(step.key)")
+            }
+        }
+    }
+
+    /// The device-readiness marks: done = check, running = the spinner,
+    /// pending = the dashed circle, error = the error mark.
+    @ViewBuilder
+    private func mark(_ status: String) -> some View {
+        switch status {
+        case "done":
+            AppIcon(AppIcons.uiCheck, size: AppIcon.Size.small)
+                .foregroundStyle(DesignTokens.Semantic.green)
+        case "running":
+            InlineSpinner()
+        case "error":
+            AppIcon(AppIcons.uiError, size: AppIcon.Size.small)
+                .foregroundStyle(DesignTokens.Semantic.red)
+        default:
+            AppIcon(AppIcons.ciQueued, size: AppIcon.Size.small)
+                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+        }
+    }
+}
+
+// MARK: - The device card's pieces
+
+/// A cloud card's status line under the header (which already wears the
+/// kind's `cloud` icon and the version): the tier and the state badge.
+struct CloudDeviceBadges: View {
+    let view: CloudDevice.View
+
+    var body: some View {
+        HStack(spacing: 6) {
+            DeviceTag(CloudDevice.tiers[view.tier]?.label ?? view.tier.uppercased())
+            if let badge = CloudDevice.stateBadge(state: view.state, queued: view.queued) {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(CloudDeviceTone.color(badge.tone))
+                        .frame(width: 6, height: 6)
+                    Text(badge.label)
+                }
+                .font(.expCaption)
+                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .accessibilityIdentifier("cloud-device-state")
+            }
+        }
+    }
+}
+
+/// The limit Alert with its buttons, then the Usage section (a Meter per
+/// `usageRows` row): THE genUI components.
+struct CloudDeviceUsage: View {
+    let view: CloudDevice.View
+
+    @Environment(\.cloudDeviceSource) private var source
+    @Environment(\.toaster) private var toaster
+
+    static let alertEvent = "cloud-device-alert"
+
+    var body: some View {
+        CiSurface(surfaceId: "cloud-device-usage", tree: Self.tree(view)) { name, context, _ in
+            guard name == Self.alertEvent, case let .string(key)? = context?["action"],
+                  let action = CloudDeviceSource.Action(key: key) else { return }
+            source.run(action, toaster: toaster)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("cloud-device-usage")
+    }
+
+    private static func node(
+        _ id: String, _ component: String, _ props: [String: CardJSON], children: [CardJSON]? = nil, on: [String: CardJSON]? = nil
+    ) -> CardJSON {
+        var out: [String: CardJSON] = ["id": .string(id), "component": .string(component), "props": .object(props)]
+        if let children { out["children"] = .array(children) }
+        if let on { out["on"] = .object(on) }
+        return .object(out)
+    }
+
+    static func tree(_ view: CloudDevice.View) -> CardJSON {
+        var children: [CardJSON] = []
+        if let alert = CloudDevice.limitAlert(tier: view.tier, activeSeconds: view.activeSeconds, periodEnd: view.periodEnd) {
+            children.append(node("cloud-device-limit", "Alert", ["type": .string("warning"), "title": .string(alert.title)]))
+            children.append(node("cloud-device-limit-actions", "Toolbar", [:], children: alert.actions.enumerated().map { i, action in
+                node("cloud-device-limit-\(action.key)", "Button", [
+                    "label": .string(action.label), "size": .string("sm"), "variant": .string(i == 0 ? "default" : "outline"),
+                ], on: ["press": .object(["event": .object([
+                    "name": .string(alertEvent), "context": .object(["action": .string(action.key)]),
+                ])])])
+            }))
+        }
+        let rows = CloudDevice.usageRows(tier: view.tier, activeSeconds: view.activeSeconds, diskBytes: view.diskBytes, busySessions: view.busySessions)
+        children.append(node("cloud-device-usage-section", "Section", ["title": .string(CloudDevice.Copy.usage)], children: rows.map { row in
+            node("cloud-device-usage-\(row.key)", "Meter", [
+                "label": .string(row.label),
+                "value": .string(row.value),
+                "max": .number(1),
+                "segments": .array([.object(["value": .number(row.fraction), "tone": .string(row.tone)])]),
+            ])
+        }))
+        return node("cloud-device-usage", "Stack", ["direction": .string("vertical"), "gap": .string("md")], children: children)
+    }
+}
+
+/// A Reset or Delete waiting on its confirm.
+struct CloudDeviceConfirm: Identifiable {
+    let action: String
+    var id: String { action }
+}
+
+extension CloudDevice.MenuItem {
+    /// The menu's glyph by concept.
+    var icon: String {
+        switch key {
+        case "suspend": AppIcons.runPause
+        case "restart": AppIcons.uiRefresh
+        case "reset": AppIcons.runResume
+        default: AppIcons.uiDelete
+        }
+    }
+}
+
+extension View {
+    /// The destructive confirm of Reset and Delete (`copy.reset*`, `copy.delete*`).
+    func cloudDeviceConfirm(_ item: Binding<CloudDeviceConfirm?>, run: @escaping (String) -> Void) -> some View {
+        background(
+            Color.clear
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .glassAlert(item: item) { confirm in
+                    let reset = confirm.action == "reset"
+                    let copy = CloudDevice.Copy.self
+                    return GlassAlert(
+                        title: reset ? copy.resetTitle : copy.deleteTitle,
+                        message: reset ? copy.resetBody : copy.deleteBody,
+                        actions: [
+                            GlassAlertAction("Cancel", role: .outline, isDefault: true, isCancel: true, id: "cancel") {},
+                            GlassAlertAction(reset ? copy.resetConfirm : copy.deleteConfirm, role: .destructive, id: confirm.action) {
+                                run(confirm.action)
+                            },
+                        ]
+                    )
+                }
+        )
+    }
+}
