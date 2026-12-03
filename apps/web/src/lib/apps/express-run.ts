@@ -90,6 +90,8 @@ export interface ExpressRunDeps {
   /** The failed-action toast (the package's message, else the code). */
   failed: (message: string) => void
   device: string
+  /** #VAPP-328: the action inputs at `now` (`hostArgs`): the team's today, the member. */
+  inputs?: (now: Date) => { today?: string; me?: string }
   now?: () => Date
   rand?: () => string
   writeId?: () => string
@@ -106,11 +108,12 @@ export async function runExpressAction(app: ExpressApp, appId: string, action: s
     return { error: message }
   }
   const state = hostState({ body: app.body, rows: deps.rows })
+  const now = deps.now?.() ?? new Date()
   const invocation: Invocation = {
     action,
-    args: hostArgs({ body: app.body, action, args }),
+    args: hostArgs({ body: app.body, action, args, inputs: { now: now.toISOString(), ...deps.inputs?.(now) } }),
     origin: `gesture`,
-    now: (deps.now?.() ?? new Date()).toISOString(),
+    now: now.toISOString(),
     rand: deps.rand?.() ?? randHex(),
     device: deps.device,
   }

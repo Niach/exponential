@@ -308,6 +308,15 @@ fn stored_fields(k: &Json) -> Vec<(&str, &str)> {
         .unwrap_or_default()
 }
 
+/// #VAPP-328: the HOST-FILLED field (express-host.json): a kind's `authorId:
+/// Text?` is the row's author (`authorId`, else `createdBy`); never written
+/// back, never in the view's schema.
+pub const AUTHOR_FIELD: &str = "authorId";
+
+fn is_author_field(name: &str, ty: &str) -> bool {
+    name == AUTHOR_FIELD && ty == "Text?"
+}
+
 fn is_singleton(k: &Json) -> bool {
     k.get("singleton").and_then(Json::as_bool).unwrap_or(false)
 }
@@ -322,6 +331,9 @@ fn record_kind6(k: &Json) -> Json {
             let Some(ty) = f.get("type").and_then(Json::as_str) else { continue };
             if let Some(Json::String(c)) = f.get("computed") {
                 computed.insert(name.clone(), Json::String(c.clone()));
+                continue;
+            }
+            if is_author_field(name, ty) {
                 continue;
             }
             let mut field = schema_field(ty);
@@ -420,6 +432,8 @@ struct Row<'a> {
     id: &'a str,
     kind: &'a str,
     data: Option<&'a Map<String, Json>>,
+    /// The row's author: `authorId`, else `createdBy` (#VAPP-328).
+    author: Option<&'a str>,
 }
 
 fn rows_of(rows: &Json) -> Result<Vec<Row<'_>>, Bad> {
@@ -432,7 +446,8 @@ fn rows_of(rows: &Json) -> Result<Vec<Row<'_>>, Bad> {
         .map(|r| {
             let id = r.get("id").and_then(Json::as_str).ok_or("`rows[].id`: a string")?;
             let kind = r.get("kind").and_then(Json::as_str).ok_or("`rows[].kind`: a string")?;
-            Ok(Row { id, kind, data: r.get("data").and_then(Json::as_object) })
+            let author = r.get("authorId").and_then(Json::as_str).or_else(|| r.get("createdBy").and_then(Json::as_str));
+            Ok(Row { id, kind, data: r.get("data").and_then(Json::as_object), author })
         })
         .collect::<Result<_, &str>>()
         .map_err(ToOwned::to_owned)
@@ -464,7 +479,8 @@ fn state_of(body: &Json, rows: &[Row<'_>]) -> BTreeMap<String, Vec<Json>> {
         let mut rec = Map::new();
         rec.insert("id".into(), Json::String(id));
         for (name, ty) in stored_fields(k) {
-            rec.insert(name.to_owned(), to_engine(ty, row.data.and_then(|d| d.get(name))));
+            let v = if is_author_field(name, ty) { row.author.map_or(Json::Null, |a| Json::String(a.to_owned())) } else { to_engine(ty, row.data.and_then(|d| d.get(name))) };
+            rec.insert(name.to_owned(), v);
         }
         list.push(Json::Object(rec));
     }
@@ -524,7 +540,7 @@ pub fn changes(request: &Json) -> Result<Json, Bad> {
     let no_rows = Vec::new();
     for kind in all_kinds {
         let Some(k) = kinds.get(kind) else { continue };
-        let fields = stored_fields(k);
+        let fields: Vec<(&str, &str)> = stored_fields(k).into_iter().filter(|(n, t)| !is_author_field(n, t)).collect();
         let before: BTreeMap<String, &Json> = pre.get(kind).unwrap_or(&no_rows).iter().map(|r| (id_key(r), r)).collect();
         let after: BTreeMap<String, &Json> =
             post.get(kind).and_then(Json::as_array).unwrap_or(&no_rows).iter().map(|r| (id_key(r), r)).collect();
@@ -594,6 +610,20 @@ pub fn args(request: &Json) -> Result<Json, Bad> {
                 _ => to_engine(ty, Some(v)),
             };
             args.insert(name.to_owned(), converted);
+        }
+    }
+    // #VAPP-328: the action INPUTS (`inputs: {now, today, me}`): the param
+    // `_<input>`, else `<input>`, declared with exactly the input's type and
+    // absent from the args gets the host's value.
+    if let Some(inputs) = request.get("inputs").and_then(Json::as_object) {
+        for (input, ty) in [("now", "DateTime"), ("today", "Date"), ("me", "Text")] {
+            let Some(v) = inputs.get(input).filter(|v| v.is_string()) else { continue };
+            let declared = |n: &str| params.into_iter().flatten().any(|p| p.get("name").and_then(Json::as_str) == Some(n) && p.get("type").and_then(Json::as_str) == Some(ty));
+            let under = format!("_{input}");
+            let name = if declared(&under) { under } else if declared(input) { input.to_owned() } else { continue };
+            if !args.contains_key(&name) {
+                args.insert(name, to_engine(ty, Some(v)));
+            }
         }
     }
     Ok(Json::Object(args))

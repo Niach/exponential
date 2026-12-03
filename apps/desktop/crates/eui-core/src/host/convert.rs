@@ -393,13 +393,15 @@ struct Port {
     why: Option<String>,
 }
 
-/// A surface binding an action may read as a query.
+/// A surface binding an action may read as a query (a plain records binding,
+/// or a named query with a current-month window, #VAPP-328).
 #[derive(Clone)]
 struct SurfaceQuery {
     kind: String,
-    sort: String,
-    desc: bool,
+    order_by: Vec<(String, bool)>,
     limit: u64,
+    /// The month view's date field: the rows of the current month only.
+    month: Option<String>,
 }
 
 /// What one action being converted collects.
@@ -419,6 +421,10 @@ struct Ctx {
     surface: Vec<(String, SurfaceQuery)>,
     scope: Option<Scope>,
     last_surface: Vec<String>,
+    /// Format 6 kinds whose surface rows an action reads `.authorId` of (#VAPP-328).
+    author_kinds: Vec<String>,
+    /// The optional fields per format 6 kind (a month window's null guard).
+    optional: Vec<(String, Vec<String>)>,
     counter: usize,
     added_fns: Vec<String>,
 }
@@ -924,20 +930,39 @@ impl Ctx {
         let scope = self.scope.take().unwrap();
         let steps = steps?;
         let mut lets: Vec<Value> = vec![];
-        for p in &scope.surface {
+        let mut scope = scope;
+        let reads = Value::Array(steps.clone()).to_string();
+        for p in &scope.surface.clone() {
             let q = self.surface_of(p).cloned().unwrap();
-            let sorted = self.fields.iter().find(|(k, _)| *k == q.kind).is_some_and(|(_, f)| f.contains(&q.sort));
-            if !sorted {
+            let fields = self.fields.iter().find(|(k, _)| *k == q.kind).map(|(_, f)| f.clone()).unwrap_or_default();
+            let order_by: Vec<&(String, bool)> = q.order_by.iter().filter(|(f, _)| fields.contains(f)).collect();
+            if order_by.len() < q.order_by.len() {
                 self.warn(at, "surfaceOrder", Some(p));
             }
             let mut query = Map::new();
             query.insert("kind".into(), json!(self.kind7(&q.kind)));
-            if sorted {
-                query.insert("orderBy".into(), json!([{ "field": q.sort, "desc": q.desc }]));
+            // The month view: the rows whose field starts with this month (`${month}` = the host's today).
+            if let Some(m) = &q.month {
+                push(&mut scope.inputs, "today");
+                let today = names.iter().find(|(k, _)| k == "today").map(|(_, v)| v.clone()).unwrap();
+                // `self.` so an action param of the field's name does not shadow it.
+                let f = format!("self.{m}");
+                let mut wh = format!("startsWith(text({f}), formatDate({today}, \"yyyy-MM\"))");
+                if self.optional.iter().any(|(k, o)| *k == q.kind && o.contains(m)) {
+                    wh = format!("{f} != null && {wh}");
+                }
+                query.insert("where".into(), Value::String(wh));
+            }
+            if !order_by.is_empty() {
+                query.insert("orderBy".into(), Value::Array(order_by.iter().map(|(f, d)| json!({ "field": f, "desc": d })).collect()));
             }
             query.insert("limit".into(), json!(q.limit));
             lets.push(json!({ "op": "let", "name": format!("_d_{p}"), "query": query }));
             self.warn(at, "surfaceQuery", Some(p));
+            // A row's author (a format 6 row key): the host fills the kind's `authorId` (#VAPP-328).
+            if reads_author(&reads) {
+                push(&mut self.author_kinds, &q.kind);
+            }
         }
         for n in &scope.inputs {
             let name = names.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()).unwrap();
@@ -995,7 +1020,7 @@ impl Ctx {
     }
 
     /// The surface bindings an action may read as a query (see convert6to7.ts `surfaceQueries`).
-    fn surface_queries(&self, templates: Option<&Value>) -> Vec<(String, SurfaceQuery)> {
+    fn surface_queries(&self, templates: Option<&Value>, queries: Option<&Map<String, Value>>) -> Vec<(String, SurfaceQuery)> {
         let mut seen: Vec<(String, Option<String>)> = vec![];
         if let Some(t) = templates.and_then(Value::as_object) {
             for tpl in t.values() {
@@ -1024,6 +1049,12 @@ impl Ctx {
                 continue;
             }
             let params = form_params(query);
+            if params.len() == 1 && params[0].0 == "query" {
+                if let Some(q) = self.named_query(kind, queries.and_then(|q| q.get(&params[0].1))) {
+                    out.push((p, q));
+                }
+                continue;
+            }
             if params.iter().any(|(k, _)| k != "sort" && k != "order" && k != "limit") {
                 continue;
             }
@@ -1035,9 +1066,67 @@ impl Ctx {
                     _ => QUERY_LIMIT_DEFAULT,
                 },
             };
-            out.push((p, SurfaceQuery { kind: kind.into(), sort: get("sort").unwrap_or("createdAt".into()), desc: get("order").as_deref().unwrap_or("desc") != "asc", limit }));
+            out.push((p, SurfaceQuery { kind: kind.into(), order_by: vec![(get("sort").unwrap_or("createdAt".into()), get("order").as_deref().unwrap_or("desc") != "asc")], limit, month: None }));
         }
         out
+    }
+
+    /// A named format 6 query (`queries.<name>`) a surface query keeps (see convert6to7.ts `namedQuery`).
+    fn named_query(&self, kind: &str, q: Option<&Value>) -> Option<SurfaceQuery> {
+        let q = q?.as_object()?;
+        if q.get("from").and_then(Value::as_str) != Some(kind) || q.keys().any(|k| !["from", "sort", "limit", "month"].contains(&k.as_str())) {
+            return None;
+        }
+        let mut order_by = vec![];
+        match q.get("sort") {
+            None => order_by.push(("createdAt".to_string(), true)),
+            Some(sort) => {
+                let list: Vec<Value> = match sort {
+                    Value::String(_) => vec![sort.clone()],
+                    Value::Array(a) => a.clone(),
+                    _ => return None,
+                };
+                for e in &list {
+                    let (field, order) = match e {
+                        Value::String(f) => (Some(f.clone()), Some("asc".to_string())),
+                        Value::Array(a) if a.len() <= 2 => (a.first().and_then(Value::as_str).map(String::from), if a.len() > 1 { a[1].as_str().map(String::from) } else { Some("asc".into()) }),
+                        _ => (None, None),
+                    };
+                    let (Some(field), Some(order)) = (field, order) else { return None };
+                    if order != "asc" && order != "desc" {
+                        return None;
+                    }
+                    order_by.push((field, order == "desc"));
+                }
+            }
+        }
+        let limit = match q.get("limit") {
+            None => QUERY_LIMIT_DEFAULT,
+            Some(Value::Number(n)) => {
+                let f = n.as_f64()?;
+                if f.fract() != 0.0 || f < 1.0 {
+                    return None;
+                }
+                (f as u64).min(QUERY_LIMIT_MAX)
+            }
+            Some(_) => return None,
+        };
+        let month = match q.get("month") {
+            None => None,
+            Some(v) => {
+                let v = v.as_object()?;
+                let field = v.get("field").and_then(Value::as_str)?;
+                let known = self.fields.iter().find(|(k, _)| k == kind).is_some_and(|(_, f)| f.iter().any(|x| x == field));
+                if v.keys().any(|k| k != "field" && k != "key") || !known {
+                    return None;
+                }
+                if v.get("key").is_some_and(|k| k.as_str() != Some("${month}")) {
+                    return None;
+                }
+                Some(field.to_string())
+            }
+        };
+        Some(SurfaceQuery { kind: kind.into(), order_by, limit, month })
     }
 
     fn rewrite_ui(&self, v: &Value) -> Value {
@@ -1546,6 +1635,7 @@ pub fn convert_package6(input: &Value) -> Value {
             }
         }
         ctx.fields.push((kind.clone(), fields.keys().cloned().collect()));
+        ctx.optional.push((kind.clone(), fields.iter().filter(|(_, f)| f["type"].as_str().is_some_and(|t| t.ends_with('?'))).map(|(n, _)| n.clone()).collect()));
         let mut rec = Map::new();
         rec.insert("fields".into(), Value::Object(fields));
         for key in ["title", "description", "policy"] {
@@ -1553,12 +1643,12 @@ pub fn convert_package6(input: &Value) -> Value {
                 rec.insert(key.into(), v.clone());
             }
         }
-        if k.contains_key("transitions") {
-            ctx.issue(&format!("{at}/transitions"), "transitions", None);
+        if let Some(t) = k.get("transitions") {
+            transitions7(&mut ctx, t, rec["fields"].as_object().unwrap(), &kind7, &format!("{at}/transitions"), &mut invariants);
         }
         records.insert(kind7, Value::Object(rec));
     }
-    ctx.surface = ctx.surface_queries(pkg.get("templates"));
+    ctx.surface = ctx.surface_queries(pkg.get("templates"), pkg.get("queries").and_then(Value::as_object));
 
     // Ports from the capability manifest.
     if let Some(caps) = pkg.get("capabilities").and_then(Value::as_array) {
@@ -1730,6 +1820,17 @@ pub fn convert_package6(input: &Value) -> Value {
             let action = action_json(&params, &steps, Some(json!([on])), None);
             add_action(&mut ctx, &mut actions, &mut action_at, &base, &at, action);
         }
+    }
+
+    // #VAPP-328: the host-filled `authorId: Text?` on a kind whose surface rows an action reads `.authorId` of.
+    for kind in ctx.author_kinds.clone() {
+        let kind7 = ctx.kind7(&kind).unwrap();
+        let Some(fields) = records.get_mut(&kind7).and_then(|r| r.get_mut("fields")).and_then(Value::as_object_mut) else { continue };
+        if fields.contains_key("authorId") {
+            continue;
+        }
+        fields.insert("authorId".into(), json!({ "type": "Text?" }));
+        ctx.warn(&format!("/records/{}", escape(&kind)), "authorField", None);
     }
 
     // The typed rewrites: computed fields over their kind's fields, then the actions.
@@ -2382,6 +2483,7 @@ fn value_positions(ed: &mut Edits, env: &TypeEnv, want: &str, a: usize, b: usize
 
 /// The typed rewrites over a converted action (`celTyped` at `at`).
 fn type_fix_action(ctx: &mut Ctx, at: &str, action: &mut Value, kinds: &Kinds) {
+    retype_date_params(ctx, at, action, kinds);
     let mut notes: Vec<String> = vec![];
     let mut vars = Map::new();
     for p in action["params"].as_array().cloned().unwrap_or_default() {
@@ -2465,4 +2567,249 @@ fn type_fix_walk(steps: &mut [Value], vars: &mut Map<String, Value>, lists: &mut
             }
         }
     }
+}
+
+
+// ---- #VAPP-328: the twins of `transitions7`, `retypeDateParams`, the author read ----
+
+fn is_word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// `/\.authorId\b/` over the converted steps' JSON.
+fn reads_author(json: &str) -> bool {
+    json.match_indices(".authorId").any(|(i, m)| !json[i + m.len()..].starts_with(is_word))
+}
+
+/// A kind's format 6 `transitions` → the transition invariant (see convert6to7.ts `transitions7`).
+fn transitions7(ctx: &mut Ctx, t: &Value, fields: &Map<String, Value>, kind7: &str, at: &str, invariants: &mut Vec<Value>) {
+    let Some(t) = t.as_object() else { return ctx.issue(at, "transitions", None) };
+    let (Some(field), Some(from)) = (t.get("field").and_then(Value::as_str), t.get("from").and_then(Value::as_object)) else { return ctx.issue(at, "transitions", None) };
+    if t.keys().any(|k| !["field", "from", "initial", "who"].contains(&k.as_str())) {
+        return ctx.issue(at, "transitions", None);
+    }
+    let f = fields.get(field);
+    let states: Option<Vec<String>> = f.and_then(|f| f["type"].as_str()).and_then(|ty| {
+        let ty = ty.strip_suffix('?').unwrap_or(ty);
+        ty.strip_prefix("enum(").and_then(|r| r.strip_suffix(')')).map(|inner| inner.split(", ").map(String::from).collect())
+    });
+    let Some(states) = states else { return ctx.issue(at, "transitions", Some("field")) };
+    let mut keys: Vec<&String> = from.keys().collect();
+    keys.sort();
+    let mut edges: Vec<(String, String)> = vec![];
+    for a in &keys {
+        let Some(next) = from[a.as_str()].as_array() else { return ctx.issue(at, "transitions", Some("states")) };
+        if !states.contains(a) || next.iter().any(|b| !b.as_str().is_some_and(|b| states.iter().any(|s| s == b))) {
+            return ctx.issue(at, "transitions", Some("states"));
+        }
+        for b in next {
+            edges.push(((*a).clone(), b.as_str().unwrap().to_string()));
+        }
+    }
+    if let Some(init) = t.get("initial") {
+        let ok = init.as_array().is_some_and(|l| !l.is_empty() && l.iter().all(|s| s.as_str().is_some_and(|s| states.iter().any(|x| x == s))));
+        if !ok {
+            return ctx.issue(at, "transitions", Some("states"));
+        }
+    }
+    let from_states: Vec<String> = keys.iter().map(|k| (*k).clone()).collect();
+    let initial: Vec<String> = match t.get("initial").and_then(Value::as_array) {
+        Some(l) => {
+            let mut v: Vec<String> = l.iter().filter_map(Value::as_str).map(String::from).collect();
+            v.sort();
+            v.dedup();
+            v
+        }
+        None => {
+            let unentered: Vec<String> = from_states.iter().filter(|s| !edges.iter().any(|(_, b)| b == *s)).cloned().collect();
+            if unentered.is_empty() { from_states.clone() } else { unentered }
+        }
+    };
+    let mut kept: Vec<&str> = vec![];
+    match f.and_then(|f| f.get("default")).and_then(Value::as_str) {
+        Some(d) => {
+            if initial.len() != 1 || initial[0] != d {
+                return ctx.issue(at, "transitions", Some("initial"));
+            }
+        }
+        None => kept.push("initial"),
+    }
+    if t.contains_key("who") {
+        kept.push("who");
+    }
+    let edges: Vec<Value> = edges.into_iter().map(|(a, b)| json!([a, b])).collect();
+    invariants.push(json!({ "name": format!("{kind7}.{field}_transition"), "kind": kind7, "transition": { "field": field, "edges": edges } }));
+    if !kept.is_empty() {
+        ctx.warn(at, "transitionsKept", Some(&kept.join(", ")));
+    }
+}
+
+fn ident_at_end(s: &str) -> Option<(&str, &str)> {
+    let start = s.char_indices().rev().take_while(|(_, c)| is_word(*c)).last().map(|(i, _)| i)?;
+    let id = &s[start..];
+    (id.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')).then_some((&s[..start], id))
+}
+
+/// The param names a field value writes: a bare name, or the branches of a trailing `? a : b`.
+fn written_names(v: &str) -> Vec<String> {
+    let t = v.trim();
+    if !t.is_empty() && t.chars().all(is_word) && t.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') {
+        return vec![t.to_string()];
+    }
+    let Some((rest, b)) = ident_at_end(v.trim_end()) else { return vec![] };
+    let Some(rest) = rest.trim_end().strip_suffix(':') else { return vec![] };
+    let Some((rest, a)) = ident_at_end(rest.trim_end()) else { return vec![] };
+    if rest.trim_end().ends_with('?') { vec![a.to_string(), b.to_string()] } else { vec![] }
+}
+
+/// `x == ''` / `'' != x` (or `""`) for a retyped `x` → a null check (the TS regex's replace).
+fn empty_to_null(src: &str, names: &[String]) -> String {
+    let c: Vec<char> = src.chars().collect();
+    let text = |a: usize, b: usize| -> String { c[a..b].iter().collect() };
+    let ws = |mut i: usize| {
+        while i < c.len() && c[i].is_whitespace() {
+            i += 1;
+        }
+        i
+    };
+    let op = |i: usize| -> Option<&'static str> {
+        if i + 1 < c.len() && c[i + 1] == '=' {
+            match c[i] {
+                '=' => Some("=="),
+                '!' => Some("!="),
+                _ => None,
+            }
+        } else {
+            None
+        }
+    };
+    let empty = |i: usize| i + 1 < c.len() && ((c[i] == '\'' && c[i + 1] == '\'') || (c[i] == '"' && c[i + 1] == '"'));
+    // The names that start at `i` on a word boundary, in the alternation's order.
+    let names_at = |i: usize| -> Vec<&String> {
+        if i > 0 && is_word(c[i - 1]) {
+            return vec![];
+        }
+        names.iter().filter(|n| text(i, (i + n.chars().count()).min(c.len())) == **n).collect()
+    };
+    let mut out = String::new();
+    let mut i = 0;
+    'scan: while i < c.len() {
+        // name op ''
+        for n in names_at(i) {
+            let j = ws(i + n.chars().count());
+            if let Some(o) = op(j) {
+                let k = ws(j + 2);
+                if empty(k) {
+                    out.push_str(&format!("{n} {o} null"));
+                    i = k + 2;
+                    continue 'scan;
+                }
+            }
+        }
+        // '' op name
+        if empty(i) {
+            let j = ws(i + 2);
+            if let Some(o) = op(j) {
+                let k = ws(j + 2);
+                for n in names_at(k) {
+                    let e = k + n.chars().count();
+                    if e >= c.len() || !is_word(c[e]) {
+                        out.push_str(&format!("null {o} {n}"));
+                        i = e;
+                        continue 'scan;
+                    }
+                }
+            }
+        }
+        out.push(c[i]);
+        i += 1;
+    }
+    out
+}
+
+/// A Text param written into a Date/DateTime field takes that type (see convert6to7.ts `retypeDateParams`).
+fn retype_date_params(ctx: &mut Ctx, at: &str, action: &mut Value, kinds: &Kinds) {
+    let params: Vec<(String, String)> = action["params"].as_array().into_iter().flatten().filter_map(|p| Some((p["name"].as_str()?.to_string(), p["type"].as_str()?.to_string()))).collect();
+    let mut retyped: Vec<(String, String, String)> = vec![];
+    fn visit(steps: &[Value], params: &[(String, String)], kinds: &Kinds, retyped: &mut Vec<(String, String, String)>) {
+        for s in steps {
+            let kind = match s["op"].as_str() {
+                Some("insert") => s["kind"].as_str().map(String::from),
+                Some("update") => s["target"].as_str().and_then(|t| params.iter().find(|(n, _)| n == t)).and_then(|(_, ty)| {
+                    let ty = ty.strip_suffix('?').unwrap_or(ty);
+                    ty.strip_prefix("Ref<").and_then(|r| r.strip_suffix('>')).map(String::from)
+                }),
+                _ => None,
+            };
+            if let (Some(kind), Some(fields)) = (kind, s["fields"].as_object()) {
+                if let Some(kt) = kinds.get(&kind).and_then(Value::as_object) {
+                    for (field, v) in fields {
+                        let want = kt.get(field).and_then(Value::as_str).unwrap_or("");
+                        let want = want.strip_suffix('?').unwrap_or(want);
+                        let Some(v) = v.as_str() else { continue };
+                        if want != "Date" && want != "DateTime" {
+                            continue;
+                        }
+                        for name in written_names(v) {
+                            let Some((_, ty)) = params.iter().find(|(n, t)| *n == name && (t == "Text" || t == "Text?")) else { continue };
+                            if !retyped.iter().any(|(n, _, _)| *n == name) {
+                                let to = format!("{want}{}", if ty.ends_with('?') { "?" } else { "" });
+                                retyped.push((name, ty.clone(), to));
+                            }
+                        }
+                    }
+                }
+            }
+            for key in ["steps", "then", "else"] {
+                if let Some(inner) = s[key].as_array() {
+                    visit(inner, params, kinds, retyped);
+                }
+            }
+        }
+    }
+    visit(action["steps"].as_array().map(Vec::as_slice).unwrap_or(&[]), &params, kinds, &mut retyped);
+    if retyped.is_empty() {
+        return;
+    }
+    if let Some(ps) = action["params"].as_array_mut() {
+        for p in ps {
+            if let Some((_, _, to)) = retyped.iter().find(|(n, _, _)| p["name"].as_str() == Some(n)) {
+                p["type"] = Value::String(to.clone());
+            }
+        }
+    }
+    let names: Vec<String> = retyped.iter().map(|(n, _, _)| n.clone()).collect();
+    fn walk(steps: &mut [Value], names: &[String]) {
+        let fix = |v: &mut Value| {
+            if let Some(s) = v.as_str() {
+                *v = Value::String(empty_to_null(s, names));
+            }
+        };
+        for s in steps.iter_mut() {
+            for key in ["expr", "cond", "in"] {
+                if s.get(key).is_some() {
+                    fix(&mut s[key]);
+                }
+            }
+            for key in ["fields", "args"] {
+                if let Some(m) = s.get_mut(key).and_then(Value::as_object_mut) {
+                    for v in m.values_mut() {
+                        fix(v);
+                    }
+                }
+            }
+            if let Some(w) = s.get_mut("query").and_then(|q| q.get_mut("where")) {
+                fix(w);
+            }
+            for key in ["steps", "then", "else"] {
+                if let Some(inner) = s.get_mut(key).and_then(Value::as_array_mut) {
+                    walk(inner, names);
+                }
+            }
+        }
+    }
+    if let Some(steps) = action.get_mut("steps").and_then(Value::as_array_mut) {
+        walk(steps, &names);
+    }
+    ctx.warn(at, "paramRetyped", Some(&retyped.iter().map(|(n, from, to)| format!("{n}: {from} → {to}")).collect::<Vec<_>>().join(", ")));
 }
