@@ -7,7 +7,7 @@ import {
   teams,
   users,
 } from "@/db/schema"
-import { and, count, eq, gt, isNull, ne, sql } from "drizzle-orm"
+import { and, asc, count, eq, gt, isNull, ne, sql } from "drizzle-orm"
 import { randomBytes } from "crypto"
 import { TRPCError } from "@trpc/server"
 import { db } from "@/db/connection"
@@ -710,6 +710,11 @@ export const teamInvitesRouter = router({
           acceptedAt: teamInvites.acceptedAt,
           expiresAt: teamInvites.expiresAt,
           teamName: teams.name,
+          // #EXP-2277 (team-setup.json JOIN): the preview card's mark,
+          // invited-by line and members' AvatarGroup. The token is already a
+          // bearer secret granting membership, so its holder may see who is in.
+          teamIconUrl: teams.iconUrl,
+          invitedById: teamInvites.invitedById,
         })
         .from(teamInvites)
         .innerJoin(teams, eq(teamInvites.teamId, teams.id))
@@ -720,6 +725,20 @@ export const teamInvitesRouter = router({
         throw new TRPCError({ code: `NOT_FOUND`, message: `Invite not found` })
       }
 
-      return { invite }
+      const roster = await ctx.db
+        .select({ id: users.id, name: users.name, image: users.image })
+        .from(teamMembers)
+        .innerJoin(users, eq(users.id, teamMembers.userId))
+        .where(and(eq(teamMembers.teamId, invite.teamId), isNull(users.placeholderAt)))
+        .orderBy(asc(users.name))
+      const { invitedById, ...rest } = invite
+      return {
+        invite: {
+          ...rest,
+          inviterName: roster.find((m) => m.id === invitedById)?.name ?? null,
+          memberCount: roster.length,
+          members: roster.slice(0, 5).map((m) => ({ name: m.name, image: m.image })),
+        },
+      }
     }),
 })

@@ -9,7 +9,7 @@ import { For, Show, createComputed, createRenderEffect, createEffect, createMemo
 import { MEDIA_ASPECT_RATIO, MEDIA_INTRINSIC_WIDTH, seekFraction, waveformBars, WAVEFORM } from "@exponential_app/eui"
 import { createElementSize } from "../platform"
 import type { UiNode } from "@exponential_app/eui"
-import { imageSourceOf, mediaClock, type ImageSourceVerdict } from "@exponential_app/eui/web"
+import { imageSourceOf, audioClockReserve, mediaClock, type ImageSourceVerdict } from "@exponential_app/eui/web"
 import { AVATAR_PALETTE, avatarFallbackColors, avatarHueIndex, avatarHueKey, avatarInitials } from "@exponential_app/eui/web/primitives"
 import { useSurfaceContext } from "../context"
 import { CHROME, IconGlyph, PaintIcon } from "../icons"
@@ -199,54 +199,116 @@ function AudioWave(props: { peaks: unknown[]; progress: number; onSeek: (fractio
 
 /** AudioPlayer (×4 since EXP-1556, React's): the title over a bar of the
  *  round play/pause button, the progress track and `position / duration`;
- *  a hidden `<audio>` plays. */
+ *  a hidden `<audio>` plays. #FEED-324: `startMs` = the clock's first
+ *  position and where the first play starts; `size: compact` = the play
+ *  button + clock only, fit to its content, the title its name. */
 export function AudioPlayerNative(props: NativeProps): JSX.Element {
   const ctx = useSurfaceContext()
   const part = parts(props)
   const title = () => str(props.props.title)
+  const compact = () => str(props.props.size) === `compact`
   const url = createMediaSrc(() => ctx.host, () => str(props.props.src), `stream`)
   let audio: HTMLAudioElement | undefined
+  const start = () => {
+    const s = num(props.props.startMs, 0)
+    return s > 0 ? s : 0
+  }
   const [playing, setPlaying] = createSignal(false)
-  const [position, setPosition] = createSignal(0)
+  const [position, setPosition] = createSignal(start())
   const [loadedMs, setLoadedMs] = createSignal<number | null>(null)
-  const durationMs = () => (props.props.durationMs !== undefined ? num(props.props.durationMs) : (loadedMs() ?? 0))
+  // #FEED-323: a source that fails reads `mediaFailed`, never silence; a press retries.
+  const [failed, setFailed] = createSignal(false)
+  // The first play seeks to `startMs`; a new source or offset starts over.
+  let seeded = false
+  let attempted = false
+  createComputed(on([url, start], ([, s]) => {
+    seeded = false
+    attempted = false
+    setPosition(s)
+    setFailed(false)
+  }))
+  const given = () => (props.props.durationMs !== undefined && props.props.durationMs !== null ? num(props.props.durationMs) : undefined)
+  const durationMs = () => {
+    const g = given()
+    return (g !== undefined && g > 0 ? g : loadedMs()) ?? 0
+  }
   const toggle = () => {
     if (!audio) return
-    if (audio.paused) void audio.play()?.catch(() => setPlaying(false))
-    else audio.pause()
+    if (audio.paused) {
+      // A failure shows only after a press (natives load on the press).
+      attempted = true
+      if (failed() || audio.error) {
+        setFailed(false)
+        audio.load()
+      }
+      if (!seeded) {
+        seeded = true
+        if (start() > 0) audio.currentTime = start() / 1000
+      }
+      void audio.play()?.catch((e: unknown) => {
+        setPlaying(false)
+        if (!(e instanceof DOMException && (e.name === `NotAllowedError` || e.name === `AbortError`))) setFailed(true)
+      })
+    } else audio.pause()
+  }
+  const label = () => {
+    const verb = ctx.t(playing() ? `pause` : `play`)
+    return compact() && title() ? `${verb} ${title()}` : verb
   }
   return (
     <div {...props.rootProps} style={mergeStyle(props.rootProps, { flexDirection: `column`, gap: `var(--xui-spacing-xs)` })}>
-      <Show when={title()}>
+      <Show when={title() && !compact()}>
         <span {...part(`track`)}>{title()}</span>
       </Show>
-      <div {...part(`controls`)} data-duration-ms={props.props.durationMs !== undefined ? num(props.props.durationMs) : undefined}>
-        <button type="button" class="xui-media-play" data-size="sm" aria-label={ctx.t(playing() ? `pause` : `play`)} disabled={!url()} onClick={toggle}>
+      <div {...part(`controls`)} data-duration-ms={given()}>
+        <button type="button" class="xui-media-play" data-size="sm" aria-label={label()} disabled={!url()} onClick={toggle}>
           <PaintIcon icon={playing() ? CHROME.pause : CHROME.play} aria-hidden="true" />
         </button>
+        <Show when={!compact()}>
+          <Show
+            when={Array.isArray(props.props.peaks) && (props.props.peaks as unknown[]).length > 0}
+            fallback={
+              <span class="xui-audio-progress" aria-hidden="true">
+                <span style={{ width: `${durationMs() > 0 ? Math.min(100, (position() / durationMs()) * 100) : 0}%` }} />
+              </span>
+            }
+          >
+            <AudioWave peaks={props.props.peaks as unknown[]} progress={durationMs() > 0 ? position() / durationMs() : 0} onSeek={(f) => {
+              if (!audio || durationMs() <= 0) return
+              seeded = true
+              audio.currentTime = (f * durationMs()) / 1000
+              setPosition(f * durationMs())
+            }} />
+          </Show>
+        </Show>
         <Show
-          when={Array.isArray(props.props.peaks) && (props.props.peaks as unknown[]).length > 0}
+          when={!failed()}
           fallback={
-            <span class="xui-audio-progress" aria-hidden="true">
-              <span style={{ width: `${durationMs() > 0 ? Math.min(100, (position() / durationMs()) * 100) : 0}%` }} />
+            <span class="xui-audio-clock" data-failed="">
+              {ctx.t(`mediaFailed`)}
             </span>
           }
         >
-          <AudioWave peaks={props.props.peaks as unknown[]} progress={durationMs() > 0 ? position() / durationMs() : 0} onSeek={(f) => {
-            if (audio && durationMs() > 0) audio.currentTime = (f * durationMs()) / 1000
-          }} />
+          <Show when={compact()} fallback={<span class="xui-audio-clock">{`${mediaClock(position())} / ${mediaClock(durationMs())}`}</span>}>
+            <span class="xui-audio-clock" data-reserve={audioClockReserve(given())}>
+              <span>{`${mediaClock(position())} / ${mediaClock(durationMs())}`}</span>
+            </span>
+          </Show>
         </Show>
-        <span class="xui-audio-clock">{`${mediaClock(position())} / ${mediaClock(durationMs())}`}</span>
       </div>
       <audio
         ref={audio}
         src={url()}
-        preload="metadata"
+        preload="none"
         aria-label={title() || undefined}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
-        onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime * 1000)}
+        onError={() => {
+          setPlaying(false)
+          if (url() && attempted) setFailed(true)
+        }}
+        onTimeUpdate={(e) => { if (seeded) setPosition(e.currentTarget.currentTime * 1000) }}
         onLoadedMetadata={(e) => setLoadedMs(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration * 1000 : null)}
       />
     </div>

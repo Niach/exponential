@@ -702,7 +702,7 @@
           {
             "id": "contacts",
             "component": "RecordTable",
-            "kind": "contact",
+            "kind": "Contact",
             "query": "sort=name&order=asc&limit=500"
           }
         ]
@@ -1960,10 +1960,10 @@
       }
     ]
   },
-  "hash": "blake3:d1d05d33f99fc417c71b65e8e96e1b53ddde47180df01c1dbb3bc8bed721ae89",
+  "hash": "blake3:e953d3c00a2cec8ccf2cb0b7505f104d224064a3b8afe5c219a82bc1449ab3b6",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "B_OW6XJHna-CefQo6h4YovQVLtnD1y211WD2NtPHdyW_1K-K4mtLJ7MBD0mQNmnnHtkR9IpvK68o9Hddt12KDQ"
+    "sig": "3BFVKmbV9MjuppngFXgO4rVsEmi6QZTW03hInuFyoNGEjdefqllK6b1zLuKCOUetAfIXU6pZHrF91_D3u834BA"
   }
 }

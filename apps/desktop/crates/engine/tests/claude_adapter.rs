@@ -3926,20 +3926,34 @@ async fn a_failed_mcp_server_is_reconnected() {
         &work.0,
         &[
             r#"{"type":"system","subtype":"init","cwd":"/work/tree","session_id":"11111111-2222-3333-4444-555555555555","tools":["Bash"],"model":"claude-opus-5[1m]","permissionMode":"bypassPermissions","slash_commands":[],"agents":[],"mcp_servers":[{"name":"exponential","status":"failed"},{"name":"codemode","status":"connected"}],"uuid":"00000000-0000-4000-8000-000000000001"}"#,
+            // The reconnect is written on its own task. The fake reads stdin
+            // in order, so the result waits behind a permission answer that
+            // is sent after it.
+            "@@SLEEP 1",
+            r#"{"type":"control_request","request_id":"0f1c2d3e-4a5b-6c7d-8e9f-000000000337","request":{"subtype":"can_use_tool","tool_name":"Bash","display_name":"Bash","input":{"command":"rg todo","description":"Search for todos"},"description":"Search for todos","tool_use_id":"toolu_mcpreconnect"}}"#,
+        ],
+        &[
             r#"{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","result":"Done.","session_id":"11111111-2222-3333-4444-555555555555","uuid":"00000000-0000-4000-8000-000000000002","queued_turn_count":0}"#,
         ],
-        &[],
     );
-    // #EXP-2355 / #VAPP-332: the reconnect is sent off the turn, so on a
-    // loaded runner the turn settled before it reached the fake's stdin log;
-    // wait for it (the 30 s budget still fails a run that never sends one).
-    let run = drive_spec_until(
-        spec_env(&scenario, &work.0, false, &[]),
+    // A second turn: the fake reads (and records) stdin only between turns,
+    // so the reconnect written during turn 1 is on record before turn 2's
+    // prompt, whatever the teardown's timing.
+    std::fs::write(
+        scenario.join("turn2.jsonl"),
+        concat!(
+            r#"{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","result":"Again.","session_id":"11111111-2222-3333-4444-555555555555","uuid":"00000000-0000-4000-8000-000000000003","queued_turn_count":0}"#,
+            "\n"
+        ),
+    )
+    .expect("turn 2");
+    let run = drive_turns_with(
+        scenario.to_str().expect("a utf-8 path"),
         &work.0,
-        "Go.",
+        &["Go.", "Again."],
         reject_all(),
         cancel_elicitations(),
-        |stdin| stdin.iter().any(|line| line["request"]["subtype"] == "mcp_reconnect"),
+        |_| {},
     )
     .await;
     let reconnects: Vec<Value> = run
