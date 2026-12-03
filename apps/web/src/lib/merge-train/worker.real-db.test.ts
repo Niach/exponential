@@ -102,10 +102,15 @@ class FakeForge {
   /** The check runs the forge shows at a sha (public: #EXP-2090 sets a PR head's). */
   checks = new Map<string, TrainCheck[]>()
   checksReads = 0
+  /** #EXP-2334: the train refs the worker dropped (`exp-train/<id>`). */
+  released: string[] = []
 
   forge(): Forge {
     return partialForgeForTests({
       kind: `github`,
+      releasePipeline: async (_repo, trainId) => {
+        this.released.push(trainId)
+      },
       readPullRequest: async (_repo, number) => {
         const pr = this.prs.get(number)
         if (!pr) return null
@@ -357,6 +362,35 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect((await lines(w.children[101]!)).map((l) => l.body)).toEqual([`Merged #101 into main.`])
     const [run] = await db.select().from(mergeTrains).where(eq(mergeTrains.id, d!.inputs.train_id))
     expect(run!.state).toBe(`landed`)
+  })
+
+  // #EXP-2334: a GitHub train's `exp-train/<id>` branch outlived it (1,622
+  // of them on Niach/exponential): every finished run drops its own ref,
+  // landed, red, re-run or bisected; a live run's ref stays.
+  it(`#EXP-2334: every finished run drops its exp-train ref; a live run keeps it`, async () => {
+    const w = await world()
+    await w.pr(2341)
+    await w.pr(2342)
+    await w.idle()
+    fake.judge = (prs) => ({ red: prs.includes(2342) })
+    await pass(w.repoId, 6)
+    const runs = await db.select({ id: mergeTrains.id, state: mergeTrains.state }).from(mergeTrains).where(eq(mergeTrains.repositoryId, w.repoId))
+    expect(runs.length).toBe(4)
+    expect(runs.every((run) => run.state !== `testing` && run.state !== `dispatching`)).toBe(true)
+    expect([...fake.released].sort()).toEqual(runs.map((run) => run.id).sort())
+
+    const w2 = await world()
+    fake.judge = () => ({})
+    fake.hold = true
+    await w2.pr(2343)
+    await w2.idle()
+    await pass(w2.repoId, 2)
+    const [live] = await db.select({ id: mergeTrains.id, state: mergeTrains.state }).from(mergeTrains).where(eq(mergeTrains.repositoryId, w2.repoId))
+    expect(live!.state).toBe(`testing`)
+    expect(fake.released).not.toContain(live!.id)
+    fake.hold = false
+    await pass(w2.repoId)
+    expect(fake.released).toContain(live!.id)
   })
 
   // #FEED-340: a base naming no required check gates on every check of the

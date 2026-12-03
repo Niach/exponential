@@ -270,6 +270,38 @@ function DropdownMenuCheckboxItem(props: ItemProps & { checked?: CheckedState; o
   )
 }
 
+/** FEED-316: React's `DropdownMenuSwitchItem`: a checkbox item (a select
+ *  toggles it and the menu stays open) drawn with THE compact Switch at its
+ *  end instead of the check mark, a picture of the state (aria-hidden). */
+function DropdownMenuSwitchItem(props: ItemProps & { checked?: boolean; onCheckedChange?: (checked: boolean) => void }) {
+  const [local, handlers, rest] = splitProps(props, [`class`, `children`, `checked`, `onCheckedChange`], ITEM_KEYS)
+  const checked = () => local.checked ?? false
+  const state = () => (checked() ? `checked` : `unchecked`)
+  const item = createItem(handlers, (e) => {
+    handlers.onSelect?.(e)
+    local.onCheckedChange?.(!untrack(checked))
+    e.preventDefault()
+  })
+  return (
+    <div
+      ref={item.ref}
+      role="menuitemcheckbox"
+      aria-checked={checked() ? `true` : `false`}
+      {...item.attrs()}
+      data-slot="dropdown-menu-switch-item"
+      class={cn(DROPDOWN_MENU_CLASSES.switchItem, local.class)}
+      {...rest}
+      data-state={state()}
+      {...(item.handlers as JSX.HTMLAttributes<HTMLDivElement>)}
+    >
+      {local.children}
+      <span aria-hidden="true" data-slot="switch" data-size="compact" data-state={state()} class={DROPDOWN_MENU_CLASSES.switchTrack}>
+        <span data-slot="switch-thumb" data-state={state()} class={DROPDOWN_MENU_CLASSES.switchThumb} />
+      </span>
+    </div>
+  )
+}
+
 const RadioGroupContext = createContext<{ value: () => string | undefined; onValueChange: (value: string) => void }>({ value: () => undefined, onValueChange: () => {} })
 
 function DropdownMenuRadioGroup(props: Omit<ComponentProps<`div`>, `onChange`> & { value?: string; onValueChange?: (value: string) => void }) {
@@ -540,6 +572,7 @@ export {
   DropdownMenuLabel,
   DropdownMenuItem,
   DropdownMenuCheckboxItem,
+  DropdownMenuSwitchItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,

@@ -481,6 +481,7 @@ export const sessionsRouter = router({
         sessionId: input.sessionId,
         // #NEW-147: a person's End before its report fails its MCP tasks.
         failure: `killed`,
+        // #EXP-2335: no `endedBy`: its end lines name the person (users row).
       })
       return { txid }
     }),

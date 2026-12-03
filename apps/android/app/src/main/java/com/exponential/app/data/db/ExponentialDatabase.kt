@@ -145,7 +145,9 @@ import androidx.room.TypeConverters
     // v141 (#EXP-2329): the design_systems, design_system_versions and
     //      design_system_defaults tables (team design systems), explicit
     //      [MIGRATION_140_141]; the new shapes start fresh.
-    version = 141,
+    // v142 (#VAPP-324): apps.express, express_draft, express_hash (format 7
+    //      envelopes), explicit [MIGRATION_141_142]; only the apps shape refetches.
+    version = 142,
     exportSchema = false,
 )
 @TypeConverters(StringListConverters::class)

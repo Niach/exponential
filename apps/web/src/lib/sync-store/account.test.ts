@@ -1,6 +1,6 @@
 // @vitest-environment node
 // #EXP-2245: whose synced rows are on disk (account.ts). One database per
-// account under `exp-sync/<user id>/`; a page life is bound to the account
+// account under `exp-sync/<account dir>/` (#EXP-2266: `storeDirOf`); a page life is bound to the account
 // it opened; another account anywhere on the browser starts the page over;
 // a sign-out deletes every account's files, a session expiry none; a browser
 // that cannot keep a store plans none and remembers a failed open.
@@ -18,6 +18,7 @@ import {
   setSyncStoreAccount,
   signOutSyncStore,
   STORED_KEY,
+  storeDirOf,
   syncStoreDatabase,
   syncStorePlanned,
   syncStoreStats,
@@ -121,6 +122,11 @@ function setup(options: { files?: string[]; openFails?: boolean; local?: Record<
   return { opfs, local, session, database, open, env, locks, hide: () => hide.forEach((listener) => listener()), reload: env.reload as ReturnType<typeof vi.fn> }
 }
 
+/** #EXP-2266: each account's directory. */
+const ALICE = storeDirOf(`alice`)
+const BOB = storeDirOf(`bob`)
+const CAROL = storeDirOf(`carol`)
+
 beforeEach(() => vi.restoreAllMocks())
 
 describe(`the plan (OPFS unavailable = today's in-memory collections)`, () => {
@@ -166,8 +172,25 @@ describe(`one store per account`, () => {
     await syncStoreDatabase.execute(`SELECT 1`, [1])
     await syncStoreDatabase.execute(`SELECT 2`)
     expect(open).toHaveBeenCalledTimes(1)
-    expect(open).toHaveBeenCalledWith(`exp-sync/alice/rows.sqlite`)
+    expect(open).toHaveBeenCalledWith(`exp-sync/${ALICE}/rows.sqlite`)
     expect(database.execute).toHaveBeenCalledWith(`SELECT 1`, [1])
+  })
+
+  // #EXP-2266: wa-sqlite's OPFS VFS (mxPathname 64) opens a database name of
+  // at most 56 characters; `exp-sync/<36-character uuid>/rows.sqlite` is 57,
+  // so a placeholder member's store never opened. Every id gets a short,
+  // fixed-length directory.
+  it(`any account id opens a database name the OPFS VFS accepts`, async () => {
+    for (const id of [`ptobS12jrytMAoSNc7Jzi33t3aS8ucan`, `6f4f865b-aff9-49f0-af91-dbb5c6f1c269`, `x`.repeat(255)]) {
+      const { open } = setup()
+      setSyncStoreAccount(id)
+      await syncStoreDatabase.execute(`SELECT 1`)
+      const path = open.mock.calls[0]![0] as string
+      expect(path.length).toBeLessThanOrEqual(56)
+      expect(path).toBe(`exp-sync/${storeDirOf(id)}/rows.sqlite`)
+    }
+    expect(storeDirOf(`alice`)).not.toBe(storeDirOf(`alicf`))
+    expect(storeDirOf(`alice`)).toBe(storeDirOf(`alice`))
   })
 
   it(`a statement waits to learn who is signed in`, async () => {
@@ -176,7 +199,7 @@ describe(`one store per account`, () => {
     expect(open).not.toHaveBeenCalled()
     setSyncStoreAccount(`alice`)
     await pending
-    expect(open).toHaveBeenCalledWith(`exp-sync/alice/rows.sqlite`)
+    expect(open).toHaveBeenCalledWith(`exp-sync/${ALICE}/rows.sqlite`)
   })
 
   it(`a page nobody signs in on keeps nobody's (empty) store`, async () => {
@@ -195,10 +218,10 @@ describe(`one store per account`, () => {
   })
 
   it(`ACCOUNT SWITCH: opening one account's store deletes every other account's files`, async () => {
-    const { opfs } = setup({ files: [`exp-sync/alice/rows.sqlite`, `exp-sync/alice/rows.sqlite-journal`, `exp-sync/carol/rows.sqlite`, `chat-store/alice/x`] })
+    const { opfs } = setup({ files: [`exp-sync/${ALICE}/rows.sqlite`, `exp-sync/${ALICE}/rows.sqlite-journal`, `exp-sync/${CAROL}/rows.sqlite`, `chat-store/alice/x`] })
     setSyncStoreAccount(`bob`)
     await syncStoreDatabase.execute(`SELECT 1`)
-    await vi.waitFor(() => expect(opfs.accounts()).toEqual([`bob`]))
+    await vi.waitFor(() => expect(opfs.accounts()).toEqual([BOB]))
     // Nothing outside the store's own directory is touched.
     expect(opfs.dirs.has(`chat-store/alice`)).toBe(true)
   })
@@ -235,26 +258,26 @@ describe(`one store per account`, () => {
     const first = setup({ locks })
     setSyncStoreAccount(`alice`)
     await syncStoreDatabase.execute(`SELECT 1`)
-    expect(first.open).toHaveBeenCalledWith(`exp-sync/alice/rows.sqlite`)
+    expect(first.open).toHaveBeenCalledWith(`exp-sync/${ALICE}/rows.sqlite`)
     expect(locks.has(`exp-sync-store:alice`)).toBe(true)
     // A second tab of the same browser (the lock is taken).
-    const second = setup({ locks, files: [`exp-sync/alice/rows.sqlite`, `exp-sync/carol/rows.sqlite`] })
+    const second = setup({ locks, files: [`exp-sync/${ALICE}/rows.sqlite`, `exp-sync/${CAROL}/rows.sqlite`] })
     setSyncStoreAccount(`alice`)
     await syncStoreDatabase.execute(`SELECT 1`)
     expect(second.open).toHaveBeenCalledTimes(1)
     expect(second.open).toHaveBeenCalledWith(IN_MEMORY)
     // It deletes nobody's files and has nothing on disk to report or wipe.
-    expect(second.opfs.accounts()).toEqual([`alice`, `carol`])
+    expect(second.opfs.accounts()).toEqual([ALICE, CAROL].sort())
     expect(await syncStoreStats(second.env)).toBeNull()
     await recoverSyncStore()
-    expect(second.opfs.accounts()).toEqual([`alice`, `carol`])
+    expect(second.opfs.accounts()).toEqual([ALICE, CAROL].sort())
     expect(second.reload).toHaveBeenCalledTimes(1)
     // The owner is gone: the next page load owns the file.
     locks.clear()
     const third = setup({ locks })
     setSyncStoreAccount(`alice`)
     await syncStoreDatabase.execute(`SELECT 1`)
-    expect(third.open).toHaveBeenCalledWith(`exp-sync/alice/rows.sqlite`)
+    expect(third.open).toHaveBeenCalledWith(`exp-sync/${ALICE}/rows.sqlite`)
   })
 
   it(`a page that opened no store ignores the other tabs`, () => {
@@ -280,12 +303,12 @@ describe(`one store per account`, () => {
 
 describe(`the first fill (a file nobody vouches for)`, () => {
   it(`starts empty and unflushed, and is vouched for once sealed`, async () => {
-    const { open, database, local, opfs } = setup({ files: [`exp-sync/alice/rows.sqlite`, `exp-sync/alice/rows.sqlite-journal`] })
+    const { open, database, local, opfs } = setup({ files: [`exp-sync/${ALICE}/rows.sqlite`, `exp-sync/${ALICE}/rows.sqlite-journal`] })
     setSyncStoreAccount(`alice`)
     await syncStoreDatabase.execute(`SELECT 1`)
     // What was there (a fill that never finished) is gone before the open.
-    expect([...(opfs.dirs.get(`exp-sync/alice`) ?? [])]).toEqual([`rows.sqlite`])
-    expect(open).toHaveBeenCalledWith(`exp-sync/alice/rows.sqlite`)
+    expect([...(opfs.dirs.get(`exp-sync/${ALICE}`) ?? [])]).toEqual([`rows.sqlite`])
+    expect(open).toHaveBeenCalledWith(`exp-sync/${ALICE}/rows.sqlite`)
     expect(database.execute.mock.calls[0]).toEqual([`PRAGMA synchronous=OFF`])
     expect(local.getItem(STORED_KEY)).toBeNull()
     expect(await sealSyncStore()).toBe(true)
@@ -297,16 +320,16 @@ describe(`the first fill (a file nobody vouches for)`, () => {
   })
 
   it(`a vouched-for file opens as it is, flushed`, async () => {
-    const { database, opfs } = setup({ files: [`exp-sync/alice/rows.sqlite`, `exp-sync/alice/kept`], local: { [STORED_KEY]: `alice` } })
+    const { database, opfs } = setup({ files: [`exp-sync/${ALICE}/rows.sqlite`, `exp-sync/${ALICE}/kept`], local: { [STORED_KEY]: `alice` } })
     setSyncStoreAccount(`alice`)
     await syncStoreDatabase.execute(`SELECT 1`)
-    expect([...(opfs.dirs.get(`exp-sync/alice`) ?? [])].sort()).toEqual([`kept`, `rows.sqlite`])
+    expect([...(opfs.dirs.get(`exp-sync/${ALICE}`) ?? [])].sort()).toEqual([`kept`, `rows.sqlite`])
     expect(database.execute.mock.calls).toEqual([[`SELECT 1`, undefined]])
     expect(await sealSyncStore()).toBe(false)
   })
 
   it(`someone else's voucher is no voucher`, async () => {
-    const { database, local } = setup({ files: [`exp-sync/bob/rows.sqlite`], local: { [STORED_KEY]: `alice` } })
+    const { database, local } = setup({ files: [`exp-sync/${BOB}/rows.sqlite`], local: { [STORED_KEY]: `alice` } })
     setSyncStoreAccount(`bob`)
     await syncStoreDatabase.execute(`SELECT 1`)
     expect(database.execute.mock.calls[0]).toEqual([`PRAGMA synchronous=OFF`])
@@ -352,8 +375,8 @@ describe(`the first fill (a file nobody vouches for)`, () => {
   })
 
   it(`a file that would not go is opened as it is and never vouched for by this page`, async () => {
-    const { database, opfs } = setup({ files: [`exp-sync/alice/rows.sqlite`] })
-    opfs.held.add(`exp-sync/alice`)
+    const { database, opfs } = setup({ files: [`exp-sync/${ALICE}/rows.sqlite`] })
+    opfs.held.add(`exp-sync/${ALICE}`)
     setSyncStoreAccount(`alice`)
     await syncStoreDatabase.execute(`SELECT 1`)
     expect(database.execute.mock.calls).toEqual([[`SELECT 1`, undefined]])
@@ -361,12 +384,12 @@ describe(`the first fill (a file nobody vouches for)`, () => {
   })
 
   it(`a sign-out and a broken store take the voucher with them`, async () => {
-    const first = setup({ local: { [STORED_KEY]: `alice` }, files: [`exp-sync/alice/rows.sqlite`] })
+    const first = setup({ local: { [STORED_KEY]: `alice` }, files: [`exp-sync/${ALICE}/rows.sqlite`] })
     setSyncStoreAccount(`alice`)
     await syncStoreDatabase.execute(`SELECT 1`)
     await signOutSyncStore()
     expect(first.local.getItem(STORED_KEY)).toBeNull()
-    const second = setup({ local: { [STORED_KEY]: `alice` }, files: [`exp-sync/alice/rows.sqlite`] })
+    const second = setup({ local: { [STORED_KEY]: `alice` }, files: [`exp-sync/${ALICE}/rows.sqlite`] })
     setSyncStoreAccount(`alice`)
     await syncStoreDatabase.execute(`SELECT 1`)
     await recoverSyncStore(`issues`, new Error(`disk full`))
@@ -376,10 +399,10 @@ describe(`the first fill (a file nobody vouches for)`, () => {
 
 describe(`leaving`, () => {
   it(`SIGN-OUT: the store closes and every account's files go`, async () => {
-    const { opfs, database, reload } = setup({ files: [`exp-sync/carol/rows.sqlite`] })
+    const { opfs, database, reload } = setup({ files: [`exp-sync/${CAROL}/rows.sqlite`] })
     setSyncStoreAccount(`alice`)
     await syncStoreDatabase.execute(`SELECT 1`)
-    expect(opfs.accounts()).toContain(`alice`)
+    expect(opfs.accounts()).toContain(ALICE)
     await signOutSyncStore()
     expect(database.close).toHaveBeenCalledTimes(1)
     expect(opfs.accounts()).toEqual([])
@@ -395,16 +418,16 @@ describe(`leaving`, () => {
     vi.spyOn(console, `warn`).mockImplementation(() => {})
     setSyncStoreAccount(`alice`)
     await syncStoreDatabase.execute(`SELECT 1`)
-    opfs.held.add(`exp-sync/alice/rows.sqlite`)
+    opfs.held.add(`exp-sync/${ALICE}/rows.sqlite`)
     await signOutSyncStore()
-    expect(opfs.accounts()).toEqual([`alice`])
+    expect(opfs.accounts()).toEqual([ALICE])
     // Bob signs in on the next page life (the other tab is gone by then).
     opfs.held.clear()
     const { env } = { env: { ...setupEnvOver(opfs) } }
     resetSyncStoreForTest(env)
     setSyncStoreAccount(`bob`)
     await syncStoreDatabase.execute(`SELECT 1`)
-    await vi.waitFor(() => expect(opfs.accounts()).toEqual([`bob`]))
+    await vi.waitFor(() => expect(opfs.accounts()).toEqual([BOB]))
   })
 
   it(`SESSION EXPIRY: the files stay for the same person's next sign-in`, async () => {
@@ -412,14 +435,14 @@ describe(`leaving`, () => {
     setSyncStoreAccount(`alice`)
     await syncStoreDatabase.execute(`SELECT 1`)
     setSyncStoreAccount(null)
-    expect(opfs.accounts()).toEqual([`alice`])
+    expect(opfs.accounts()).toEqual([ALICE])
   })
 
   it(`deleteSyncStores keeps one account and reports what would not go`, async () => {
-    const { opfs, env } = setup({ files: [`exp-sync/alice/rows.sqlite`, `exp-sync/bob/rows.sqlite`, `exp-sync/carol/rows.sqlite`] })
-    opfs.held.add(`exp-sync/carol/rows.sqlite`)
-    expect(await deleteSyncStores(`alice`, env)).toEqual([`carol`])
-    expect(opfs.accounts()).toEqual([`alice`, `carol`])
+    const { opfs, env } = setup({ files: [`exp-sync/${ALICE}/rows.sqlite`, `exp-sync/${BOB}/rows.sqlite`, `exp-sync/${CAROL}/rows.sqlite`] })
+    opfs.held.add(`exp-sync/${CAROL}/rows.sqlite`)
+    expect(await deleteSyncStores(ALICE, env)).toEqual([CAROL])
+    expect(opfs.accounts()).toEqual([ALICE, CAROL].sort())
   })
 })
 
@@ -450,7 +473,7 @@ describe(`a store that breaks`, () => {
     await syncStoreDatabase.execute(`SELECT 1`)
     hide()
     await recoverSyncStore()
-    expect(opfs.accounts()).toEqual([`alice`])
+    expect(opfs.accounts()).toEqual([ALICE])
     expect(reload).not.toHaveBeenCalled()
     expect(session.values.size).toBe(0)
   })

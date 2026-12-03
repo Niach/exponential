@@ -164,6 +164,8 @@ android {
             it.systemProperty("exponential.steer.enetFixture", File(repoRoot, "packages/domain-contract/fixtures/steer-enet.json").absolutePath)
             // #EXP-1504: eCore's shared rules (ECoreTest).
             it.systemProperty("exponential.ecore.fixture", File(repoRoot, "packages/ecore/fixtures/ecore.json").absolutePath)
+            // #VAPP-324: the v7 time tracker (AppExpressTest).
+            it.systemProperty("exponential.apps.timeTracker7", File(repoRoot, "samples/apps/v7/time-tracker/package.json").absolutePath)
         }
     }
 

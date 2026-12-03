@@ -49,6 +49,9 @@ enum class ComposerMenuCondition(val wire: String) {
     /** #EXP-1661: the team has at least one skill. */
     Skills("skills"),
     ComputerUse("computerUse"),
+    /** #FEED-316: the computer use pick can change here (launch while
+     *  temporary or with an agent picked; an agent chat, always). */
+    ComputerUsePick("computerUsePick"),
     Prompts("prompts"),
     /** #EXP-1715: the message goes to the viewer's Assistant. */
     Assistant("assistant"),
@@ -71,6 +74,9 @@ data class ComposerMenuConditions(
     /** #EXP-1661: the team has at least one skill. */
     val skills: Boolean = false,
     val computerUse: Boolean = false,
+    /** #FEED-316: the computer use pick can change here (launch while
+     *  temporary or with an agent picked; an agent chat, always). */
+    val computerUsePick: Boolean = false,
     /** #EXP-1434: the team has at least one prompt. */
     val prompts: Boolean = false,
     /** #EXP-1715: the message goes to the viewer's Assistant. */
@@ -88,6 +94,7 @@ data class ComposerMenuConditions(
         ComposerMenuCondition.McpPick -> mcpPick
         ComposerMenuCondition.Skills -> skills
         ComposerMenuCondition.ComputerUse -> computerUse
+        ComposerMenuCondition.ComputerUsePick -> computerUsePick
         ComposerMenuCondition.Prompts -> prompts
         ComposerMenuCondition.Assistant -> assistant
         ComposerMenuCondition.Teams -> teams
@@ -170,6 +177,23 @@ object ComposerMenu {
     fun computerUseWire(pick: Boolean?, offered: Boolean): Boolean? =
         if (offered && pick == false) false else null
 
+    /** #FEED-316: who a send goes to (`computerUse.sendCases` `target`). */
+    enum class ComputerUseSendTarget { Temporary, Agent }
+
+    /**
+     * #FEED-316 (`computerUse.sendCases`): the `computerUse` key a send
+     * carries. A Temporary session's start only ever opts out (omitted =
+     * follows the switch); a message to an agent carries its pick only where
+     * it differs from the conversation's [seed] (none = off); no row = no key.
+     */
+    fun computerUseSendKey(target: ComputerUseSendTarget, offered: Boolean, on: Boolean, seed: Boolean? = null): Boolean? {
+        if (!offered) return null
+        return when (target) {
+            ComputerUseSendTarget.Agent -> if (on == (seed ?: false)) null else on
+            ComputerUseSendTarget.Temporary -> if (on) null else false
+        }
+    }
+
     val COMPUTER_USE_RUN_CAP: String = DomainContract.codingSessionComputerUseCap
 
     private val LAUNCH = setOf(ComposerMenuSurface.Launch)
@@ -225,8 +249,8 @@ object ComposerMenu {
         ),
         ComposerMenuEntry.Row(
             ComposerMenuRowId.ComputerUse, ComposerMenuRowKind.Toggle, "Computer use",
-            icon = "nav-computer", surfaces = LAUNCH,
-            conditions = listOf(ComposerMenuCondition.Temporary, ComposerMenuCondition.ComputerUse),
+            icon = "nav-computer", surfaces = LAUNCH_AND_AGENT,
+            conditions = listOf(ComposerMenuCondition.ComputerUsePick, ComposerMenuCondition.ComputerUse),
         ),
     )
 

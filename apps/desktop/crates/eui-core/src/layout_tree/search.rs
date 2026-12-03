@@ -214,7 +214,7 @@ impl Builder<'_, '_> {
             let label = entry.get("label").map(js).unwrap_or_default();
             let kind = entry.get("kind").and_then(Value::as_str).unwrap_or("item");
             let mut props = json!({"text": label, "value": entry.get("value").cloned().unwrap_or(Value::Null), "kind": kind, "disabled": disabled, "lines": 1, "position": pos});
-            if kind == "checkbox" {
+            if kind == "checkbox" || kind == "switch" {
                 props["checked"] = json!(entry.get("checked").and_then(Value::as_bool).unwrap_or(false));
             }
             let row = self.part_in(list, owner, "item", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": "$spacing.sm", "flexShrink": 0}), props, &row_suffix);
@@ -233,6 +233,10 @@ impl Builder<'_, '_> {
             if kind == "checkbox" && entry.get("checked").and_then(Value::as_bool) == Some(true) {
                 let glyph = format!("{}.check", owner.component);
                 self.icon_part(row, owner, "check", &glyph, &row_suffix);
+            }
+            if kind == "switch" {
+                let on = entry.get("checked").and_then(Value::as_bool) == Some(true);
+                self.menu_switch(row, owner, on, disabled, &row_suffix);
             }
         }
         if entries.is_empty() {
