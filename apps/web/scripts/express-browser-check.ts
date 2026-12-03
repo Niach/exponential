@@ -25,7 +25,7 @@
  *     auth: --bearer <session token> (EXP_CHECK_BEARER), or --email/--password (EXP_CHECK_EMAIL /
  *       EXP_CHECK_PASSWORD; `--sign-up` creates that user first: local stacks only)
  *     <path>: a package JSON (a format 7 envelope, a format 6 package, an app export file
- *       `{app, package, records}` whose records are IGNORED, or an `export` file), or a
+ *       `{app, package, records}` whose records are IGNORED, a signed template `{package, signature}`, or an `export` file), or a
  *       directory of them (`samples/apps/v7` = each `<id>/package.json`).
  *
  * Exit 1 when any app fails; the report lists every finding per app, form
@@ -147,8 +147,8 @@ async function candidatesOf(file: string): Promise<(Candidate | { label: string;
     return out.length ? out : [{ label: name, file, error: `no package to check` }]
   }
   if (json.format === `exponential-app`) return [{ label: typeof json.name === `string` ? json.name : typeof json.id === `string` ? json.id : file, file, envelope: json, held: [], warnings: 0 }]
-  // An app export file: its package; its records are never imported.
-  if (isObject(json.package) && isObject(json.app)) return [await inlinePackage(json.package, file)]
+  // An app export file (`{app, package, records}`) or a signed template (`{package, author, signature}`): its package; records are never imported.
+  if (isObject(json.package)) return [await inlinePackage(json.package, file)]
   if (json.formatVersion === 6) return [await fromFormat6(json, null, typeof json.id === `string` ? json.id : file, file)]
   return [{ label: file, file, error: `neither a format 7 envelope, a format 6 package, an app file nor an export` }]
 }
@@ -280,8 +280,16 @@ async function settleSurface(page: Page, timeout = 30_000): Promise<Awaited<Retu
 async function api<T>(page: Page, proc: string, input: unknown): Promise<T> {
   const answer = await page.evaluate(
     async ({ proc, input }) => {
-      const r = await fetch(`/api/trpc/${proc}`, { method: `POST`, headers: { "content-type": `application/json` }, body: JSON.stringify(input), credentials: `same-origin` })
-      return { status: r.status, body: await r.text() }
+      // One retry on a network-level failure (no answer at all), never on an HTTP error.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const r = await fetch(`/api/trpc/${proc}`, { method: `POST`, headers: { "content-type": `application/json` }, body: JSON.stringify(input), credentials: `same-origin` })
+          return { status: r.status, body: await r.text() }
+        } catch (error) {
+          if (attempt > 0) throw error
+          await new Promise((r) => setTimeout(r, 1_500))
+        }
+      }
     },
     { proc, input }
   )
