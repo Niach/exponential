@@ -1102,6 +1102,12 @@ private fun AuthenticatedNav(
                     onBack = back,
                     onOpenActivity = { navController.navigate(Routes.mcpActivity(teamId)) },
                 )
+                // #EXP-2329: Settings › Design systems (every member writes).
+                SettingsNav.DESIGN_SYSTEMS -> com.exponential.app.ui.designsystems.DesignSystemsSettingsScreen(
+                    onBack = back,
+                    onOpen = { id -> navController.navigate(Routes.designSystem(id)) },
+                    onOpenEditor = { id, tab -> navController.navigate(Routes.designSystemEditor(id, tab)) },
+                )
                 // #EXP-1661: Settings › Skills, read only on phones.
                 SettingsNav.SKILLS -> SkillsSettingsScreen(
                     onBack = back,
@@ -1110,6 +1116,7 @@ private fun AuthenticatedNav(
                 else -> TeamSettingsScreen(
                     onBack = back,
                     onOpenRepo = { id -> navController.navigate(Routes.repo(teamId, id)) },
+                    onLeftTeam = { navController.landAfterTeamLeave() },
                 )
             }
             } }
@@ -1374,6 +1381,27 @@ private fun AuthenticatedNav(
                 onBack = { navController.popBackStack() },
                 onCreated = {},
                 onDeleted = { navController.popBackStack() },
+            )
+        }
+        composable(Routes.DESIGN_SYSTEM_PATTERN) {
+            com.exponential.app.ui.designsystems.DesignSystemPageScreen(
+                onBack = { navController.popBackStack() },
+                onEdit = { id -> navController.navigate(Routes.designSystemEditor(id)) },
+            )
+        }
+        composable(
+            Routes.DESIGN_SYSTEM_EDITOR_PATTERN,
+            arguments = listOf(
+                navArgument("tab") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+            ),
+        ) {
+            com.exponential.app.ui.designsystems.DesignSystemEditorScreen(
+                onBack = { navController.popBackStack() },
+                onOpenSession = { id -> navController.navigate(Routes.session(id)) },
             )
         }
         composable(Routes.SKILL_SETTINGS_PATTERN) {

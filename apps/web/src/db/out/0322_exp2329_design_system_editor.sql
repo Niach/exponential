@@ -1,0 +1,2 @@
+ALTER TABLE "sessions" ADD COLUMN "design_system_id" uuid;--> statement-breakpoint
+ALTER TABLE "sessions" ADD CONSTRAINT "sessions_design_system_id_design_systems_id_fk" FOREIGN KEY ("design_system_id") REFERENCES "public"."design_systems"("id") ON DELETE set null ON UPDATE no action;

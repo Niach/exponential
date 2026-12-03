@@ -559,31 +559,18 @@ fn surface_view(message_id: &str, surface: &CardSurface, window: &mut Window, cx
 
 /// THE plan card surface painter's options (theme exponential, dark, the
 /// frame's width, Reduce motion): the card's surface, the surface card's,
-/// and #EXP-2067 every Express block surface of a chat.
+/// and #EXP-2067 every Express block surface of a chat. #EXP-2329: the
+/// THEMED RENDER's options ([`crate::themed_surface::themed_options`]) with
+/// the IDE's own look.
 pub(crate) fn surface_options(surface_id: &str, host: Rc<dyn HostPlugin>) -> SurfaceViewOptions {
-    SurfaceViewOptions {
-        surface_id: surface_id.to_string(),
-        theme: eui_core::themes::builtin_theme(crate::exponential_ui_host::THEME_ID),
-        mode: eui_core::theme::Mode::Dark,
-        host,
-        // `None`: the surface follows its frame's width (a fixed width
-        // left the surface's equal tile columns short of the frame).
-        width: None,
-        // Reduce motion (`theme::motion::reduce_motion`, the one place): the
-        // surface's own transitions become 0 ms.
-        settings: theme::motion::reduce_motion().then(|| eui_core::surface::SurfaceSettings {
-            mode: eui_core::theme::ModeSetting::Dark,
-            reduced_motion: true,
-            ..Default::default()
-        }),
-        ..Default::default()
-    }
+    crate::themed_surface::themed_options(surface_id, &crate::themed_surface::ThemedLook::ide(), host)
 }
 
 /// A card's inline surface (theme exponential, dark, the frame's width)
 /// behind `host`: the plan / question card's [`CardSurfaceHost`], the
 /// surface card's reply host ([`crate::surface_card`]). `None` when the
-/// surface is not 1.0 or its root does not parse.
+/// surface is not 1.0 or its root does not parse. #EXP-2329: THE THEMED
+/// RENDER's painter ([`crate::themed_surface::nested_surface_view`]).
 pub(crate) fn card_surface_view(
     surface_id: &str,
     surface: &CardSurface,
@@ -591,35 +578,7 @@ pub(crate) fn card_surface_view(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<Entity<SurfaceView>> {
-    if !surface.readable() {
-        return None;
-    }
-    let message_id = surface_id;
-    let tree: eui_core::NestedNode = match serde_json::from_value(surface.root.clone()) {
-        Ok(tree) => tree,
-        Err(error) => {
-            log::warn!("[plan card] the surface of {message_id} does not parse: {error}");
-            return None;
-        }
-    };
-    let options = surface_options(surface_id, host);
-    let data = surface.data.clone();
-    let view = cx.new(|cx| SurfaceView::new(options, window, cx));
-    view.update(cx, |view, cx| {
-        let outcome = view.set_nested(tree, cx);
-        if !outcome.issues.is_empty() {
-            log::warn!("[plan card] the surface of {message_id}: {:?}", outcome.issues);
-        }
-        if let Some(Value::Object(data)) = data {
-            for (key, value) in data {
-                let path = format!("/{}", key.replace('~', "~0").replace('/', "~1"));
-                if let Err(error) = view.set_data(&path, Some(value), cx) {
-                    log::warn!("[plan card] the surface data {path}: {error}");
-                }
-            }
-        }
-    });
-    Some(view)
+    crate::themed_surface::nested_surface_view(surface, surface_options(surface_id, host), window, cx)
 }
 
 /// The surface block: the `Preview` label (medium) ABOVE the surface in

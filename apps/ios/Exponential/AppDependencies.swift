@@ -73,6 +73,8 @@ final class AppDependencies: @unchecked Sendable {
     let promptsApi: PromptsApi
     /// #EXP-1661: a skill's SKILL.md body (`skills.get`); the rest syncs.
     let skillsApi: SkillsApi
+    /// #EXP-2329: Settings › Design systems.
+    let designSystemsApi: DesignSystemsApi
     /// VAPP-110: the team's apps (create, rename, delete, restore, a version's package).
     let appsApi: AppsApi
     /// VAPP-235: the app hosts' offline outbox of record writes (per
@@ -214,6 +216,7 @@ final class AppDependencies: @unchecked Sendable {
         self.ciApi = CiApi(trpc: trpc)
         self.promptsApi = PromptsApi(trpc: trpc)
         self.skillsApi = SkillsApi(trpc: trpc)
+        self.designSystemsApi = DesignSystemsApi(trpc: trpc)
         let appsApi = AppsApi(trpc: trpc)
         self.appsApi = appsApi
         let recordOutbox = AppRecordOutbox(db: db, api: appsApi, auth: auth)

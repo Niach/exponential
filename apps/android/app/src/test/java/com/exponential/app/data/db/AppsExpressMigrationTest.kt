@@ -5,12 +5,12 @@ import java.lang.reflect.Proxy
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** #VAPP-324: v141 adds the format 7 columns of `apps`, refetching ONLY the apps shape. */
+/** #VAPP-324: v142 adds the format 7 columns of `apps`, refetching ONLY the apps shape. */
 class AppsExpressMigrationTest {
     @Test
-    fun `v141 adds express, express_draft, express_hash and refetches only apps`() {
-        assertEquals(140, MIGRATION_140_141.startVersion)
-        assertEquals(141, MIGRATION_140_141.endVersion)
+    fun `v142 adds express, express_draft, express_hash and refetches only apps`() {
+        assertEquals(141, MIGRATION_141_142.startVersion)
+        assertEquals(142, MIGRATION_141_142.endVersion)
         val statements = mutableListOf<String>()
         val db = Proxy.newProxyInstance(SupportSQLiteDatabase::class.java.classLoader, arrayOf(SupportSQLiteDatabase::class.java)) { _, method, args ->
             if (method.name == "execSQL") {
@@ -20,7 +20,7 @@ class AppsExpressMigrationTest {
                 error("unexpected ${method.name}")
             }
         } as SupportSQLiteDatabase
-        MIGRATION_140_141.migrate(db)
+        MIGRATION_141_142.migrate(db)
         assertEquals(
             listOf(
                 "ALTER TABLE `apps` ADD COLUMN `express` TEXT",

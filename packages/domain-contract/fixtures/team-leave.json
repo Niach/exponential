@@ -1,0 +1,60 @@
+{
+  "$comment": "#FEED-328 LEAVING A TEAM ×4 (web components/team/members-section.tsx, desktop ui settings/members.rs + sync collections.rs, iOS TeamMembersSection + ExpCore TeamLeave, Android TeamSettingsViewModel/Screen + domain/TeamLeave.kt). When `teamMembers.remove` for the viewer's OWN membership (Leave team) SUCCEEDS, the client, in this order: (1) DROPS the team from its local store in one transaction: `teamLeaveDrops(tables)` over the account's SYNCED tables (each `{name, columns}`, in the client's own order) = the `teams` row (column `id`) and, in every other synced table that has a `team_id` column, that team's rows (column `team_id`); a table without `team_id` (users, issue_labels, …) is left to the refetch; local-only tables (outboxes, drafts the client keeps itself) are never touched. So the team leaves the team list, the switcher, the sidebar and Needs you AT ONCE, before any sync. (2) RESTARTS the account's sync pipeline, the same path as a team create or join (EXP-470): every team-scoped shape's where clause rotated with the membership, so each shape re-polls now, gets its 400/409 and re-snapshots, instead of waiting out its live hold (up to ~60 s); the snapshot keeps the team out for good. (3) LEAVES the team's screens (`landing`): phones pop back to the root (Home, the team list), the desktop closes the team's settings back to Home, web hard-navigates to `/t/default` (a reload restarts every collection; the server picks the next team, or onboarding when none is left). A FAILURE (`failure`) = the failed-action toast (feedback-states.json: `Couldn't leave the team` + the server's message), nothing is dropped and the screen stays. Removing ANOTHER member is unchanged: the Electric echo removes their row. `dropCases` are replayed whole by every mirror (TS team-leave.test.ts, desktop domain::team_leave, iOS TeamLeaveTests, Android TeamLeaveTest).",
+  "landing": {
+    "phone": "home",
+    "desktop": "home",
+    "web": "/t/default"
+  },
+  "failure": {
+    "verb": "leave",
+    "thing": "the team"
+  },
+  "dropCases": [
+    {
+      "name": "the teams row by id, team-scoped tables by team_id, the rest left to the refetch",
+      "tables": [
+        { "name": "teams", "columns": ["id", "name", "slug"] },
+        { "name": "boards", "columns": ["id", "team_id", "name"] },
+        { "name": "users", "columns": ["id", "name"] },
+        { "name": "issues", "columns": ["id", "board_id", "team_id"] },
+        { "name": "issue_labels", "columns": ["issue_id", "label_id"] },
+        { "name": "team_members", "columns": ["id", "team_id", "user_id"] },
+        { "name": "sessions", "columns": ["id", "team_id", "user_id", "parent_id"] }
+      ],
+      "drops": [
+        { "table": "teams", "column": "id" },
+        { "table": "boards", "column": "team_id" },
+        { "table": "issues", "column": "team_id" },
+        { "table": "team_members", "column": "team_id" },
+        { "table": "sessions", "column": "team_id" }
+      ]
+    },
+    {
+      "name": "the client's own order is kept",
+      "tables": [
+        { "name": "sessions", "columns": ["team_id", "id"] },
+        { "name": "teams", "columns": ["id"] },
+        { "name": "labels", "columns": ["id", "team_id"] }
+      ],
+      "drops": [
+        { "table": "sessions", "column": "team_id" },
+        { "table": "teams", "column": "id" },
+        { "table": "labels", "column": "team_id" }
+      ]
+    },
+    {
+      "name": "only an exact team_id column counts",
+      "tables": [
+        { "name": "devices", "columns": ["device_id", "user_id", "shared_team_ids"] },
+        { "name": "agents", "columns": ["id", "teamId"] },
+        { "name": "events", "columns": ["id", "team_id_hint"] }
+      ],
+      "drops": []
+    },
+    {
+      "name": "nothing synced, nothing dropped",
+      "tables": [],
+      "drops": []
+    }
+  ]
+}

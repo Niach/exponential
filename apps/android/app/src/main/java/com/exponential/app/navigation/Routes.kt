@@ -128,6 +128,13 @@ object Routes {
     /** #EXP-1661: one skill's read-only page (Settings › Skills). */
     const val SKILL_SETTINGS_PATTERN = "settings/skill/{skillId}"
     fun skillSettings(skillId: String): String = "settings/skill/$skillId"
+    /** #EXP-2329 (design-system-pages.json): one design system's SPECIMEN
+     *  PAGE (Settings › Design systems) and its EDITOR (`tab` = editorTab). */
+    const val DESIGN_SYSTEM_PATTERN = "settings/design-system/{designSystemId}"
+    fun designSystem(designSystemId: String): String = "settings/design-system/$designSystemId"
+    const val DESIGN_SYSTEM_EDITOR_PATTERN = "design-system-editor/{designSystemId}?tab={tab}"
+    fun designSystemEditor(designSystemId: String, tab: String? = null): String =
+        "design-system-editor/$designSystemId" + (tab?.let { "?tab=$it" } ?: "")
     /** #EXP-1616 (repo-page.json): one repository's page; `tab` = repoTab. */
     const val REPO_PATTERN = "team/{teamId}/repo/{repositoryId}?tab={tab}"
 

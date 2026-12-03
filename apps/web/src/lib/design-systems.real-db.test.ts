@@ -2,7 +2,7 @@
 import { afterAll, describe, expect, it } from "vitest"
 import { eq, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { designSystemVersions, sessions, teamMembers, teams } from "@/db/schema"
+import { designSystemVersions, devices, sessions, teamMembers, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
 import { ensureTestRepository } from "@/test/factories"
 import { FULL_ACCESS } from "@/lib/emcp/scope"
@@ -207,5 +207,47 @@ describe.skipIf(!ready.ok)(`design systems (real db, #EXP-2328)`, () => {
     expect(css.files[1]!.content).toContain(`Prefer Rows.`)
     const unknown = await call(`exponential_design_systems`, { op: `export`, id, target: `sketch` })
     expect(unknown.isError).toBe(true)
+  })
+
+  it(`#EXP-2329: New without a name, imports with warnings, the editor chat's brief, delete`, async () => {
+    const owner = await user()
+    const member = await user()
+    const teamId = await team(owner, member)
+    const trpc = caller(member)
+
+    // New = the server names it, de-duplicated.
+    const first = await trpc.create({ teamId })
+    const second = await trpc.create({ teamId })
+    expect(first.designSystem.name).toBe(`Untitled design system`)
+    expect(second.designSystem.name).toBe(`Untitled design system 2`)
+
+    // A CSS import: a valid draft whose one source lists the unmapped variable.
+    const css = await trpc.import({ teamId, kind: `css`, content: `:root { --primary: #2563eb; --sidebar: #fff }` })
+    expect(css.warnings).toBe(1)
+    expect(css.designSystem.draft).toMatchObject({
+      theme: { modes: { light: { color: { primary: `#2563eb` } } } },
+      sources: [{ kind: `css`, ref: `theme.css`, linked: false, warnings: [{ path: `--sidebar` }] }],
+    })
+    await expect(trpc.import({ teamId, kind: `package`, content: `{nope` })).rejects.toMatchObject({ code: `BAD_REQUEST` })
+    const shot = await trpc.import({ teamId, kind: `screenshot`, fileName: `home.png` })
+    expect(shot.designSystem.draft).toMatchObject({ sources: [{ kind: `screenshot`, ref: `home.png`, warnings: [{ path: `theme` }] }] })
+
+    // The viewer's editor chat: none yet, then the root naming it carries the brief section.
+    expect(await trpc.editorSession({ id: css.designSystem.id })).toEqual({ sessionId: null })
+    const sessionId = crypto.randomUUID()
+    const deviceId = `dev-${sessionId.slice(0, 8)}`
+    await db.insert(devices).values({ userId: member, deviceId, label: `mac`, kind: `desktop` })
+    await db.insert(sessions).values({ id: sessionId, teamId, rootId: sessionId, depth: 0, userId: member, deviceId, status: `idle`, designSystemId: css.designSystem.id })
+    expect(await trpc.editorSession({ id: css.designSystem.id })).toEqual({ sessionId })
+    expect(await caller(owner).editorSession({ id: css.designSystem.id })).toEqual({ sessionId: null })
+    const brief = await composeSessionBrief(sessionId)
+    expect(brief.teamPrompt).toContain(`## Design system editor`)
+    expect(brief.teamPrompt).toContain(css.designSystem.id)
+
+    // Delete (any member): gone, its chat stays a plain chat.
+    await trpc.delete({ id: css.designSystem.id })
+    await expect(trpc.get({ id: css.designSystem.id })).rejects.toMatchObject({ code: `NOT_FOUND` })
+    const [chat] = await db.select({ designSystemId: sessions.designSystemId }).from(sessions).where(eq(sessions.id, sessionId))
+    expect(chat!.designSystemId).toBeNull()
   })
 })

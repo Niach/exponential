@@ -40,6 +40,13 @@ struct CiSurface: View {
     /// #EXP-2235: a field focused each time it appears in the tree (Go to
     /// file opens typing).
     var focus: String? = nil
+    /// #EXP-2329: the theme, mode and settings the surface paints with (a
+    /// design system's stamped theme, `DesignSystemSurface`); nil = the
+    /// built-in `exponential` theme in dark, the default settings. Read once
+    /// when the model is built: a host changing them re-keys the view.
+    var theme: ThemeHandle? = nil
+    var mode: Mode = .dark
+    var settings: SurfaceSettings? = nil
     let onAction: (String, [String: CardJSON]?, [String: CardJSON]?) -> Void
 
     @State private var own = CiSurfaceHandle()
@@ -103,7 +110,7 @@ struct CiSurface: View {
         }
         guard let next = try? SurfaceModel(
             id: surfaceId,
-            options: SurfaceOptions(theme: ThemeHandle.builtin("exponential"), mode: .dark),
+            options: SurfaceOptions(theme: theme ?? ThemeHandle.builtin("exponential"), mode: mode, settings: settings),
             host: host
         ) else { return }
         _ = try? next.setNested(json: tree.compactString)

@@ -46,6 +46,30 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-leave-team-lands",
+    date: "2026-12-03",
+    title: "Leaving a team takes you out of it",
+    summary: "After Leave team the app goes back to Home or your team list, and the team disappears at once from the team list, the switcher, the sidebar and Needs you.",
+    body: r#"- **No empty Members page**: once you leave, the app leaves the team's screens instead of staying on its member list.
+- **Gone at once**: the team and its boards, sessions and members leave your device straight away and stay gone after sync.
+- **On every app**: web, desktop, iOS and Android behave the same; if leaving fails you see why and nothing changes."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_LEAVE_TEAM_LANDS: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-design-systems",
+    date: "2026-12-03",
+    title: "Design systems for your team",
+    summary: "Settings › Design systems: your team's look as tokens, guidance and extensions, with a live specimen, an editor chat and imports from CSS, Tailwind, apps and screenshots.",
+    body: r#"- **Specimen**: every design system shows its components and two sample screens in light and dark, painted with that version's tokens.
+- **Editor**: chat with an agent beside the live preview, or change colours, type, radius, spacing, motion and icons yourself; save a draft, publish a version, make it the team default.
+- **Imports**: paste CSS variables or a Tailwind config, pick an app or an App Express package, or attach a screenshot; each import lists what it could not map or had to guess."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_DESIGN_SYSTEMS: ChangelogEntry = ChangelogEntry {
     id: "2026-12-03-apps-format-7-native",
     date: "2026-12-03",
     title: "Desktop and phones run apps on App Express",

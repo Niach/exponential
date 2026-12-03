@@ -1866,6 +1866,11 @@ export const sessionsSendInputSchema = z
     // default device; an ended one continues). The app brief rides as the
     // first message's preface.
     appId: sendUuid.optional(),
+    // #EXP-2329 (design-system-pages.json EDITOR CHAT): a message to a
+    // DESIGN SYSTEM = into the caller's own editor chat for it (a new root
+    // on `deviceId`, else the caller's default device; an ended one
+    // continues); its brief carries the editor section. tRPC only.
+    designSystemId: sendUuid.optional(),
     // NEW-1: answer the target session's open question/plan card (first
     // answer wins: a parent answering what it knows, a person the rest).
     answer: sessionAnswerSchema.optional(),
@@ -1890,6 +1895,12 @@ export const sessionsSendInputSchema = z
       ctx.addIssue({ code: z.ZodIssueCode.custom, message })
     if (input.scopeTeamIds !== undefined && input.appId) issue(`a Teams pick is never a message to an app`)
     const rootFacets = input.promptId !== undefined || input.repositoryId !== undefined
+    if (input.designSystemId) {
+      if (input.sessionId || input.parentId || input.agentId || input.appId) issue(`designSystemId is a message to that design system's editor chat alone`)
+      if (rootFacets || input.name || input.scopeTeamIds !== undefined) issue(`a message to a design system takes no root facets`)
+      if (!input.text?.trim() && !input.attachmentIds?.length) issue(`a message needs text or attachments`)
+      return
+    }
     if (input.appId) {
       if (input.sessionId || input.parentId || input.agentId) issue(`appId is a message to that app's editor session alone`)
       if (rootFacets || input.name) issue(`a message to an app takes no root facets`)
