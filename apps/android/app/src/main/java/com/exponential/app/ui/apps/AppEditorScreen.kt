@@ -832,7 +832,7 @@ private fun AppPackageView(
         appId = appId,
         teamId = teamId,
         me = me,
-        themeId = parsed?.get("theme")?.string,
+        theme = parsed?.get("theme"),
         grants = grants,
         readOnly = readOnly,
         upstreams = upstreams,

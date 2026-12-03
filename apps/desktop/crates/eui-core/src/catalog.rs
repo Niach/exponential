@@ -146,22 +146,46 @@ impl CatalogView {
             owner: IndexMap::new(),
         };
         for ext in extensions {
-            for (k, v) in &ext.components {
-                view.components.to_mut().insert(k.clone(), v.clone());
-                view.owner.insert(k.clone(), ext.id.clone());
-            }
-            for (k, v) in ext.enums.iter().flatten() {
-                view.enums.to_mut().insert(k.clone(), v.clone());
-            }
-            for (k, v) in ext.defs.iter().flatten() {
-                view.defs.to_mut().insert(k.clone(), v.clone());
-            }
-            for (k, v) in ext.macros.iter().flatten() {
-                view.macros.to_mut().insert(k.clone(), v.clone());
-            }
-            view.extension_ids.push(ext.id.clone());
+            view.add(ext);
         }
         view
+    }
+
+    /// #VAPP-316: this view plus more extensions (a package's bundled
+    /// catalogs), itself when none.
+    pub fn extended(self: &Arc<Self>, extensions: &[ExtensionDef]) -> Arc<CatalogView> {
+        if extensions.is_empty() {
+            return self.clone();
+        }
+        let mut view = CatalogView {
+            components: self.components.clone(),
+            enums: self.enums.clone(),
+            defs: self.defs.clone(),
+            macros: self.macros.clone(),
+            extension_ids: self.extension_ids.clone(),
+            owner: self.owner.clone(),
+        };
+        for ext in extensions {
+            view.add(ext);
+        }
+        Arc::new(view)
+    }
+
+    fn add(&mut self, ext: &ExtensionDef) {
+        for (k, v) in &ext.components {
+            self.components.to_mut().insert(k.clone(), v.clone());
+            self.owner.insert(k.clone(), ext.id.clone());
+        }
+        for (k, v) in ext.enums.iter().flatten() {
+            self.enums.to_mut().insert(k.clone(), v.clone());
+        }
+        for (k, v) in ext.defs.iter().flatten() {
+            self.defs.to_mut().insert(k.clone(), v.clone());
+        }
+        for (k, v) in ext.macros.iter().flatten() {
+            self.macros.to_mut().insert(k.clone(), v.clone());
+        }
+        self.extension_ids.push(ext.id.clone());
     }
 
     /// The core alone (shared, built once).

@@ -23,3 +23,30 @@ test(`ids round-trip`, () => {
   expect(uuidOf(refOf(u))).toBe(u)
   expect(refOf(`singleton`)).toBe(`singleton`)
 })
+
+// #VAPP-316: the Invoices sample: an app that pins its `invoice` catalog
+// (kind catalog, delivered in body.catalogs) renders its screens' package
+// clean, with the catalog's macros expanding into core components only.
+test(`the Invoices sample's catalog rides in its view and expands to core`, async () => {
+  const { validatePackage } = await import(`@exponential_app/eui/host`)
+  const { reduceSurface, coreCatalog } = await import(`@exponential_app/eui`)
+  const env = await Bun.file(new URL(`../../../samples/apps/v7/invoices/package.json`, import.meta.url)).json()
+  const view = hostView(env)
+  if (!(`ok` in view)) throw new Error(`refused: ${view.refused}`)
+  expect(validatePackage(view.view)).toEqual([])
+  const catalogs = view.view.catalogs as { id: string }[]
+  expect(catalogs.map((c) => c.id)).toEqual([`https://ui.exponential.at/catalogs/packages/invoice/v1`])
+  expect((view.view.theme as { id: string }).id).toBe(`paper`)
+  expect(Object.keys(view.engineBody)).not.toContain(`catalogs`)
+  const template = (view.view.templates as Record<string, { components: never[] }>).invoice!
+  const reduced = reduceSurface(template.components, { catalogId: view.view.catalogId as string, extensions: catalogs as never, available: [view.view.catalogId as string, catalogs[0]!.id] })
+  expect(reduced.issues).toEqual([])
+  const names = new Set<string>()
+  const walk = (n: { component: string; children: unknown[]; slots?: Record<string, unknown> }) => {
+    names.add(n.component)
+    for (const c of n.children) walk(c as never)
+    for (const s of Object.values(n.slots ?? {})) walk(s as never)
+  }
+  walk(reduced.root as never)
+  for (const name of names) expect(coreCatalog.components[name]?.kind === `native` || name === `TreeGuides`).toBe(true)
+})

@@ -90,7 +90,8 @@
           "queries": { "type": "object" },
           "share": { "type": "array" },
           "exposes": { "type": "array", "$comment": "VAPP-315: format 6 records READ exposes (run.records list/get), served by the records service as in Part II §8" },
-          "queryTests": { "type": "array", "$comment": "VAPP-315: format 6 expression and query tests (Part II §11, exponential-ui host/tests.ts), kept for the UI side the format 6 runner checks" }
+          "queryTests": { "type": "array", "$comment": "VAPP-315: format 6 expression and query tests (Part II §11, exponential-ui host/tests.ts), kept for the UI side the format 6 runner checks" },
+          "catalogs": { "type": "array", "items": { "type": "object" }, "$comment": "#VAPP-316: the catalog envelopes (kind catalog) the app's `uses` pin, delivered with it (resolveCatalogUses)" }
         }
       },
       "record": {

@@ -216,6 +216,43 @@
         "sha256": "a964a805a6d4bfb9ec61e4647af384a9a43f4a8469ee4218bc60b23fdc09ea11"
       }
     },
+    "app-catalog": {
+      "android": {
+        "file": "shots/app-catalog/android.webp",
+        "width": 810,
+        "height": 1800,
+        "bytes": 36542,
+        "sha256": "1542927065ef47fcff68a381d0b46153cf6660fd07c8921348261a76a9b8ecdb"
+      },
+      "desktop": {
+        "file": "shots/app-catalog/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 58808,
+        "sha256": "ac7f3e1e0a05fa45a7b33d0b02ac904ac2a002baab6b61314aac97a04b3b1bd0"
+      },
+      "ios": {
+        "file": "shots/app-catalog/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 37770,
+        "sha256": "da5c554843146c6098e80103479922560834bc23afd0866e76f2f98b2fc98aeb"
+      },
+      "web": {
+        "file": "shots/app-catalog/web.webp",
+        "width": 1800,
+        "height": 1200,
+        "bytes": 66696,
+        "sha256": "622cad6a6556abb9ea6ebd0fe0a55d8006552988a4fc82870e3e61efa9a6482a"
+      },
+      "web-mobile": {
+        "file": "shots/app-catalog/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 39186,
+        "sha256": "12d1d98ff2ed90142eca961a958cce9c9ce11144e4d1dfc6ce6ed0d487e932cd"
+      }
+    },
     "app-connect": {
       "android": {
         "file": "shots/app-connect/android.webp",
