@@ -1,3 +1,5 @@
+import { TEAM_SETUP_COPY } from "@exp/domain-contract/team-setup"
+
 // EXP-725: the first-run wizard runs the SAME steps in the SAME order with the
 // SAME words on all four clients (team -> board -> invite -> devices), so the
 // copy for steps 2-4 is ONE table and `onboarding-copy.test.ts` reads the
@@ -15,27 +17,32 @@
 // apostrophes, backslashes and non-ASCII punctuation (no ellipsis, no em
 // dash): the drift test matches them as literals inside Swift/Kotlin/Rust
 // source, and in-flight labels like "Creating…" therefore stay inline.
+// #EXP-2277: the step strings ARE team-setup.json's `copy` (the fixture is the
+// source now); this table keeps the EXP-725 shape the drift test and the
+// device-setup block read.
+const C = TEAM_SETUP_COPY
+
 export const ONBOARDING_COPY = {
   board: {
-    title: `Create your first board`,
-    subtitle: `Boards hold your issues. Connect a GitHub repository to code on them. Everything can be changed later.`,
-    create: `Create board`,
+    title: C.board.title,
+    subtitle: C.board.subtitle,
+    create: C.board.create,
   },
   invite: {
-    title: `Invite your teammates`,
-    subtitle: `Teammates share boards, reviews and the inbox. You can also invite people later from team settings.`,
-    generate: `Generate invite link`,
-    copy: `Copy link`,
-    copied: `Copied`,
+    title: C.people.title,
+    subtitle: C.people.subtitle,
+    generate: C.people.generate,
+    copy: C.people.copy,
+    copied: C.people.copied,
   },
   devices: {
-    title: `Set up your devices`,
-    yours: `Your devices`,
-    none: `No devices yet. Sign in on the desktop app or a server and it shows up here.`,
+    title: C.devices.title,
+    yours: C.devices.yours,
+    none: C.devices.none,
   },
   nav: {
-    skip: `Skip for now`,
-    continue: `Continue`,
+    skip: C.skip,
+    continue: C.continue,
   },
 } as const
 

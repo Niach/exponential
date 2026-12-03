@@ -40,8 +40,10 @@ use crate::queries;
 /// Register the App-global [`CreateTeam`] handler (call once from
 /// `ui::init`).
 pub fn init(cx: &mut App) {
+    // #EXP-2298 (team-setup.json): New team is the team-setup flow in the
+    // window (the wizard owns it), no longer this dialog.
     cx.on_action(|_: &CreateTeam, cx| {
-        crate::navigation::on_active_window(cx, |window, cx| open(window, cx));
+        crate::navigation::on_active_window(cx, |window, cx| crate::onboarding::start_new_team(window, cx));
     });
 }
 
@@ -112,13 +114,6 @@ impl CreateTeamDialogView {
             on_back: None,
             _subscriptions: subscriptions,
         }
-    }
-
-    /// EXP-698 (embedded host only): give the footer a Back button that
-    /// returns the onboarding wizard to its choice page.
-    pub(crate) fn with_back(mut self, on_back: Rc<dyn Fn(&mut Window, &mut App)>) -> Self {
-        self.on_back = Some(on_back);
-        self
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {

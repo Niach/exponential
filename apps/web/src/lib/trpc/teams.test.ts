@@ -185,7 +185,7 @@ describe(`teams.create — open to every user (EXP-188)`, () => {
 
     const result = await caller().create({ name: `Ship It` })
 
-    expect(result).toEqual({ team: teamRow, txId: 42 })
+    expect(result).toEqual({ team: teamRow, txId: 42, linkedRepositories: 0 })
     // The only gate is the free-tier owned-team cap — no admin check.
     expect(assertCanCreateTeam).toHaveBeenCalledWith(`user-a`)
     // teams + teamMembers + the built-in skills (#VAPP-213) + the

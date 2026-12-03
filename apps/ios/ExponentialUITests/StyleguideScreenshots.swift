@@ -1200,9 +1200,9 @@ final class StyleguideScreenshots: XCTestCase {
                 extraArguments: ["-uiTestingOpenInvite", "screenshots-demo-invite"]
             )
             expect(
-                app.buttons["invite-accept"],
+                app.buttons["onboarding-advance"],
                 within: Wait.sync,
-                "The invite landing card never rendered its Accept invite button — reseed with `bun run seed:screenshots`"
+                "The join step never rendered its Join button — reseed with `bun run seed:screenshots`"
             )
             snapshot("sg_invite-accept", settle: 2)
         }
@@ -1230,9 +1230,9 @@ final class StyleguideScreenshots: XCTestCase {
         )
         // Gate on the real control, not just the container.
         expect(
-            app.buttons["invite-generate"],
+            app.buttons["team-setup-copy-link"],
             within: Wait.sync,
-            "The invite step never rendered its Generate button"
+            "The people step never rendered its invite link row"
         )
         snapshot("sg_onboarding-invite", settle: 2)
 
