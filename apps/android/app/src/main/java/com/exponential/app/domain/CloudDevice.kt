@@ -124,7 +124,11 @@ object CloudDevice {
         const val DELETE_TITLE = "Delete cloud device?"
         const val DELETE_BODY = "The device, its disk and its backups are deleted."
         const val DELETE_CONFIRM = "Delete"
+        const val CREATE = "Create cloud device"
+        const val TIER_SPEC = "{vcpu} vCPU · {ramGb} GB · {diskGb} GB"
     }
+
+    const val DEFAULT_TIER = "s"
 
     private fun tier(key: String) = TIERS[key] ?: TIERS.getValue("s")
 
@@ -294,4 +298,45 @@ object CloudDevice {
 
     /** A device's default icon by kind (no icon picked). */
     fun kindIcon(kind: String): String = KIND_ICONS[kind] ?: KIND_ICONS.getValue("desktop")
+
+    data class TierRow(val key: String, val label: String, val spec: String, val selected: Boolean)
+
+    /** The create card's tier rows: S then M, the picked (else default) one ticked. */
+    fun tierRows(selected: String?): List<TierRow> {
+        val pick = selected ?: DEFAULT_TIER
+        return TIERS.map { (key, t) ->
+            val spec = Copy.TIER_SPEC.replace("{vcpu}", "${t.vcpu}").replace("{ramGb}", "${t.ramGb}").replace("{diskGb}", "${t.diskGb}")
+            TierRow(key, t.label, spec, key == pick)
+        }
+    }
+
+    /** Which card the device-setup block shows: `create`, `progress` or `none`. */
+    fun createCard(state: String?, step: String?): String = when {
+        state == null || state == "deleted" -> "create"
+        state == "creating" || state == "resetting" -> "progress"
+        state == "failed" && step != null -> "progress"
+        else -> "none"
+    }
+
+    /** THE seam's record (#EXP-2369): what every cloud-device surface reads. */
+    data class View(
+        val tier: String,
+        val state: String,
+        val queued: Boolean,
+        val step: String?,
+        val activeSeconds: Long,
+        val diskBytes: Long,
+        val busySessions: Int,
+        val periodEnd: String,
+    )
+
+    /** The fixture's `specimen` views (create = null: no cloud device yet). */
+    object Specimen {
+        val create: View? = null
+        val progress = View("s", "creating", false, "signingIn", 0, 0, 0, "2027-01-03T00:00:00Z")
+        val queued = View("s", "creating", true, "reserving", 0, 0, 0, "2027-01-03T00:00:00Z")
+        val page = View("s", "running", false, null, 44640, 3_100_000_000, 1, "2027-01-03T00:00:00Z")
+        val limit = View("s", "suspended", false, null, 216000, 3_100_000_000, 0, "2027-01-03T00:00:00Z")
+        val all: Map<String, View?> = linkedMapOf("create" to create, "progress" to progress, "queued" to queued, "page" to page, "limit" to limit)
+    }
 }
