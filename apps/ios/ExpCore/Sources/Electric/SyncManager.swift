@@ -170,7 +170,7 @@ public final class SyncManager: @unchecked Sendable {
         "messages", "pull_requests", "pull_request_issues", "session_reads", "agents", "events", "prompts",
         "apps", "app_versions", "app_records", "pull_request_checks", "skills", "composer_drafts",
         "ci_runs", "ci_jobs", "sidebar_layout", "repositories", "merge_trains", "merge_train_events",
-        "design_systems", "design_system_versions", "design_system_defaults",
+        "design_systems", "design_system_versions", "design_system_defaults", "cloud_devices",
     ]
 
     /// #FEED-328 (team-leave.json): after the viewer's own leave succeeded,
@@ -687,6 +687,14 @@ public final class SyncManager: @unchecked Sendable {
             name: "design-system-defaults", path: "/api/shapes/design-system-defaults",
             table: "design_system_defaults",
             type: DesignSystemDefaultEntity.self, accountId: accountId, pool: pool, baseUrl: baseUrl, token: token,
+            session: session
+        ))
+        // #EXP-2363: the member's cloud device and the ones shared with their
+        // teams (cloud-device.json; `host_id`, `flags`, `vm_state` stay
+        // server-side): the device pages' cloud card.
+        tasks.append(makeShapeTask(
+            name: "cloud-devices", path: "/api/shapes/cloud-devices", table: "cloud_devices",
+            type: CloudDeviceEntity.self, accountId: accountId, pool: pool, baseUrl: baseUrl, token: token,
             session: session
         ))
 

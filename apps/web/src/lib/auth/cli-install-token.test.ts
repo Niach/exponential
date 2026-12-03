@@ -4,6 +4,7 @@ import { PgDialect } from "drizzle-orm/pg-core"
 import {
   createInstallToken,
   generateInstallToken,
+  mintCloudInstallToken,
   hashInstallToken,
   isInstallTokenShape,
 } from "./cli-install-token"
@@ -52,24 +53,51 @@ describe(`createInstallToken`, () => {
 
     expect(calls).toEqual([`delete`, `insert`])
     const { sql, params } = new PgDialect().sqlToQuery(deleteWhere as never)
-    // Every row of the caller, unused ones included — not just spent/expired.
-    expect(sql).toBe(`"cli_install_tokens"."user_id" = $1`)
+    // Every row of the caller, unused ones included — not just spent/expired;
+    // #EXP-2363: never a cloud device's guest token.
+    expect(sql).toBe(`("cli_install_tokens"."user_id" = $1 and "cli_install_tokens"."cloud_device_id" is null)`)
     expect(params).toEqual([`user-1`])
     expect(minted.expiresAt.getTime()).toBe(now.getTime() + 15 * 60 * 1000)
   })
 })
 
-function redeem(body: unknown, deps: Partial<RedeemDeps> = {}) {
+describe(`mintCloudInstallToken (#EXP-2363)`, () => {
+  it(`marks the token with its cloud device and revokes only that device's earlier one`, async () => {
+    let deleteWhere: unknown
+    let inserted: Record<string, unknown> | undefined
+    const database = {
+      delete: () => ({ where: async (cond: unknown) => void (deleteWhere = cond) }),
+      insert: () => ({ values: async (v: Record<string, unknown>) => void (inserted = v) }),
+    }
+    const now = new Date(`2026-12-03T10:00:00Z`)
+    const minted = await mintCloudInstallToken(database as never, `user-1`, `cd-1`, now)
+    expect(isInstallTokenShape(minted.token)).toBe(true)
+    const { sql, params } = new PgDialect().sqlToQuery(deleteWhere as never)
+    expect(sql).toBe(`"cli_install_tokens"."cloud_device_id" = $1`)
+    expect(params).toEqual([`cd-1`])
+    expect(inserted).toEqual({
+      userId: `user-1`,
+      cloudDeviceId: `cd-1`,
+      tokenHash: hashInstallToken(minted.token),
+      expiresAt: new Date(now.getTime() + 15 * 60 * 1000),
+    })
+  })
+})
+
+function redeem(body: unknown, deps: Partial<RedeemDeps> = {}, cloudDeviceId: string | null = null) {
   const claimed = new Set<string>()
   const valid = generateInstallToken().token
   const full: RedeemDeps = {
     // Single use, like the conditional UPDATE.
     claim: async (token) => {
-      if (token !== valid || claimed.has(token)) return null
-      claimed.add(token)
-      return `user-1`
+      if (token !== valid || claimed.has(token as string)) return null
+      claimed.add(token as string)
+      return { userId: `user-1`, cloudDeviceId }
     },
-    createSession: async (userId) => ({ token: `session-for-${userId}` }),
+    createSession: async (userId) => ({ token: `session-for-${userId}`, id: `sid-${userId}` }),
+    bindCloud: async () => {
+      throw new Error(`a dialog token binds nothing`)
+    },
     allow: () => true,
     ...deps,
   }
@@ -109,6 +137,13 @@ describe(`POST /api/cli/install-token/redeem`, () => {
       expect(res.status).toBe(400)
       expect(await res.json()).toEqual({ error: `invalid_token` })
     }
+  })
+
+  it(`binds the session of a cloud device's token to that device (#EXP-2363)`, async () => {
+    const bound: string[] = []
+    const res = await redeem(`VALID`, { bindCloud: async (cd, sid) => void bound.push(`${cd}:${sid}`) }, `cd-1`).send()
+    expect(res.status).toBe(200)
+    expect(bound).toEqual([`cd-1:sid-user-1`])
   })
 
   it(`is rate-limited per IP`, async () => {

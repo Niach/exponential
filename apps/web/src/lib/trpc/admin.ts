@@ -9,7 +9,9 @@ import {
   ilike,
   inArray,
   isNotNull,
+  isNull,
   lt,
+  ne,
   or,
   sql,
   type Column,
@@ -30,7 +32,10 @@ import {
   userClientPlatforms,
   sessions as agentSessions,
   repositories,
+  cloudDevices,
+  cloudEntitlements,
 } from "@/db/schema"
+import { cloudTierValues } from "@exp/db-schema/domain"
 import { suppressSesDestination } from "@/lib/email"
 import { clearDeviceKey, dropDeviceShare } from "@/lib/trpc/devices"
 import { escapeLikePattern } from "@/lib/like-pattern"
@@ -1187,6 +1192,84 @@ export const adminRouter = router({
     .mutation(async ({ ctx, input }) =>
       clearDeviceKey(ctx.db, { ...input, actorId: ctx.session.user.id })
     ),
+
+  // #EXP-2363: cloud device entitlements. A comp grant is an admin's free
+  // plan for one member (source `comp`); trials and Creem rows (#EXP-2286)
+  // come from billing. A revoke stamps `revoked_at`: the history stays.
+  cloudOfUser: adminProcedure
+    .input(z.object({ userId: z.string().min(1) }))
+    .query(async ({ ctx, input }) => {
+      const [entitlements, [device]] = await Promise.all([
+        ctx.db
+          .select({
+            id: cloudEntitlements.id,
+            tier: cloudEntitlements.tier,
+            source: cloudEntitlements.source,
+            startsAt: cloudEntitlements.startsAt,
+            endsAt: cloudEntitlements.endsAt,
+            revokedAt: cloudEntitlements.revokedAt,
+            note: cloudEntitlements.note,
+            createdAt: cloudEntitlements.createdAt,
+          })
+          .from(cloudEntitlements)
+          .where(eq(cloudEntitlements.userId, input.userId))
+          .orderBy(desc(cloudEntitlements.createdAt)),
+        ctx.db
+          .select({
+            id: cloudDevices.id,
+            tier: cloudDevices.tier,
+            state: cloudDevices.state,
+            queued: cloudDevices.queued,
+            activeSeconds: cloudDevices.activeSeconds,
+            createdAt: cloudDevices.createdAt,
+          })
+          .from(cloudDevices)
+          .where(and(eq(cloudDevices.userId, input.userId), ne(cloudDevices.state, `deleted`)))
+          .limit(1),
+      ])
+      return { entitlements, device: device ?? null }
+    }),
+
+  grantCloudEntitlement: adminProcedure
+    .input(
+      z.object({
+        userId: z.string().min(1),
+        tier: z.enum(cloudTierValues),
+        // null = until revoked.
+        endsAt: z.string().datetime().nullable().default(null),
+        note: z.string().trim().max(500).optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const [user] = await ctx.db.select({ id: users.id }).from(users).where(eq(users.id, input.userId)).limit(1)
+      if (!user) throw new TRPCError({ code: `NOT_FOUND`, message: `User not found` })
+      const [row] = await ctx.db
+        .insert(cloudEntitlements)
+        .values({
+          userId: input.userId,
+          tier: input.tier,
+          source: `comp`,
+          endsAt: input.endsAt ? new Date(input.endsAt) : null,
+          grantedBy: ctx.session.user.id,
+          note: input.note || null,
+        })
+        .returning({ id: cloudEntitlements.id })
+      return { id: row.id }
+    }),
+
+  revokeCloudEntitlement: adminProcedure
+    .input(z.object({ id: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      const updated = await ctx.db
+        .update(cloudEntitlements)
+        .set({ revokedAt: new Date() })
+        .where(and(eq(cloudEntitlements.id, input.id), isNull(cloudEntitlements.revokedAt)))
+        .returning({ id: cloudEntitlements.id })
+      if (updated.length === 0) {
+        throw new TRPCError({ code: `NOT_FOUND`, message: `Entitlement not found` })
+      }
+      return { ok: true }
+    }),
 })
 
 async function isTargetAdmin(
