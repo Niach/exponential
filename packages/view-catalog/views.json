@@ -3377,7 +3377,7 @@
       "group": "coding",
       "title": "App · package catalog",
       "blurb": "#VAPP-316: the Invoices sample (samples/apps/invoices.app.json) running: its bundled macro-only catalog (InvoicePaper, MappingTable, built from core components) in its own `paper` theme over `neutral`.",
-      "order": 107,
+      "order": 108,
       "web": {
         "route": "/t/$teamSlug/apps/invoices",
         "anchor": {
