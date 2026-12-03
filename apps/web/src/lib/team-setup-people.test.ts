@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test"
+import { describe, expect, it } from "vitest"
 import { rankSetupPeople } from "./team-setup-people"
 
 const row = (userId: string, name: string, team: string) => ({ userId, name, email: `${userId}@x.io`, image: null, team })
