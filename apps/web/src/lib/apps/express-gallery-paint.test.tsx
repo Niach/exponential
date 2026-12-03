@@ -44,9 +44,6 @@ const ME = `user-check`
 /** Envelopes the web cannot paint yet, each with the issue that fixes it.
  *  This test FAILS once one paints: then drop it from here. */
 const KNOWN_BROKEN: Record<string, string> = {
-  // #VAPP-328 (059417fa, PR #3915): the converter's RecordTable sources and text() in a computed field.
-  crm: `RecordTable reads records:contact: list it in sources`,
-  "leave-planner": `unknown function text`,
   // #VAPP-331 (erechner): the compiled bodies carry no catalogId, and a File field has no format 6 schema.
   rechnungen: `catalogId is a required string`,
   "shopify-rechnungen": `catalogId is a required string`,
