@@ -104,6 +104,8 @@ fun NavHostController.landAfterTeamLeave() {
     val current = currentTab()
     MainTabs.routes.forEach { if (it != MainTabs.CHATS && it != current) clearBackStack(it) }
     selectTab(MainTabs.TEAMS, restore = false)
+    // The tab the viewer left from was saved by the switch: drop it too.
+    if (current != null && current != MainTabs.CHATS && current != MainTabs.TEAMS) clearBackStack(current)
 }
 
 /**

@@ -755,7 +755,7 @@ fn ids_of(store: &ShapeStore, table: &str) -> Vec<String> {
 
 /// Leave team drops, in one transaction, the `teams` row by `id` and every
 /// synced table's rows of that team by `team_id`; the other team's rows, the
-/// tables without `team_id` (users, issue_labels) and the local-only outbox
+/// tables without `team_id` (users, issues), rows with no team and the local-only outbox
 /// stay; each table's dropped keys come back for the collections.
 #[test]
 fn drop_team_drops_the_left_teams_rows_and_keeps_the_rest() {
@@ -783,7 +783,6 @@ fn drop_team_drops_the_left_teams_rows_and_keeps_the_rest() {
         vec![
             ("teams", vec![RowKey::Single("t1".into())]),
             ("boards", vec![RowKey::Single("b1".into())]),
-            ("issues", vec![RowKey::Single("i1".into())]),
             ("team_members", vec![RowKey::Single("m1".into())]),
             ("sessions", vec![RowKey::Single("s1".into())]),
         ]
@@ -791,7 +790,8 @@ fn drop_team_drops_the_left_teams_rows_and_keeps_the_rest() {
 
     assert_eq!(ids_of(&store, "teams"), vec!["t2"]);
     assert_eq!(ids_of(&store, "boards"), vec!["b2"]);
-    assert_eq!(ids_of(&store, "issues"), vec!["i2"]);
+    // The local `issues` table has no `team_id` (board-scoped): the refetch drops them.
+    assert_eq!(ids_of(&store, "issues"), vec!["i1", "i2"]);
     assert_eq!(ids_of(&store, "team_members"), vec!["m2"]);
     assert_eq!(ids_of(&store, "sessions"), vec!["s2"]);
     assert_eq!(ids_of(&store, "users"), vec!["u1"]);
