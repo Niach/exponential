@@ -53,6 +53,7 @@ import {
   DEMO_ACTION_ID,
   DEMO_AGENT_ID,
   DEMO_SKILL_ID,
+  DEMO_DESIGN_SYSTEM_ID,
   DEMO_APP_SLUG,
   DEMO_OPS_SHARE_TOKEN,
   DEMO_APP_ID,
@@ -162,6 +163,8 @@ function resolveRoute(route: string, ctx: RecipeCtx, db: DbPlaceholders): string
     .replaceAll(`$chatId`, DEMO_CHAT_ID)
     .replaceAll(`$agentId`, DEMO_AGENT_ID)
     .replaceAll(`$skillId`, DEMO_SKILL_ID)
+    // #EXP-2329: the seeded Invoice design system.
+    .replaceAll(`$designSystemId`, DEMO_DESIGN_SYSTEM_ID)
     .replaceAll(`$appSlug`, DEMO_APP_SLUG)
     .replaceAll(`$shareToken`, DEMO_OPS_SHARE_TOKEN)
     .replaceAll(`$appId`, DEMO_APP_ID)

@@ -399,6 +399,7 @@ export function SessionComposer({
   sessionId,
   agentId,
   appId,
+  designSystemId,
   deviceId,
   deviceMenu,
   moveDevice = false,
@@ -427,6 +428,9 @@ export function SessionComposer({
   /** VAPP-110: or the app whose editor session a first message opens
    *  (`sessions.send({appId, deviceId})`). */
   appId?: string
+  /** #EXP-2329: or the design system whose editor chat a first message
+   *  opens (`sessions.send({designSystemId, deviceId})`). */
+  designSystemId?: string
   /** The device a fresh editor session runs on (an app send). */
   deviceId?: string
   /** #FEED-204: an app editor's Device › row (apps.json EDITOR DEVICE). */
@@ -674,7 +678,7 @@ export function SessionComposer({
       }
       const result = await sendSessionMessage({
         teamId,
-        ...(sessionId && !moveDevice ? { sessionId } : appId ? { appId, deviceId } : { agentId }),
+        ...(sessionId && !moveDevice ? { sessionId } : appId ? { appId, deviceId } : designSystemId ? { designSystemId, deviceId } : { agentId }),
         text: sentText.trim() || undefined,
         attachmentIds: attachmentIds.length > 0 ? attachmentIds : undefined,
         ...(ended && heldRunner ? heldRunner.send : {}),

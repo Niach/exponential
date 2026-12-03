@@ -20,6 +20,10 @@ enum AppRoute: Hashable {
     /// #EXP-1661: one skill's read-only page in Settings › Skills (phones
     /// never create or edit a skill).
     case skill(accountId: String, teamId: String, id: String)
+    /// #EXP-2329: Settings › Design systems › one system's specimen page.
+    case designSystem(accountId: String, teamId: String, id: String)
+    /// #EXP-2329: a design system's editor (`tab` = a requested tab id).
+    case designSystemEditor(accountId: String, teamId: String, id: String, tab: String?)
     /// NEW-2/NEW-3: a team agent's page = the CALLER's DM with it (the
     /// definition's id; the conversation is resolved — or, none yet, opened
     /// by the first message — on the page). #FEED-239: `settings` = the
@@ -131,7 +135,7 @@ enum AppRoute: Hashable {
     var phonePage: Chats.Shell.Page? {
         switch self {
         case .board: .board
-        case .teamSettings, .teamSettingsSection, .prompt, .skill, .mcpActivity, .repo, .repoCode, .repoCommits: .teamSettings
+        case .teamSettings, .teamSettingsSection, .prompt, .skill, .designSystem, .designSystemEditor, .mcpActivity, .repo, .repoCode, .repoCommits: .teamSettings
         case .devices: .devices
         case .serverDetail, .voiceSettings, .notificationSettings, .securitySettings, .assistantSettings,
              .syncDebug, .about, .thirdPartyLicenses: .settingsPage
@@ -834,8 +838,9 @@ struct MainNavigator: View {
         .onChange(of: teamState.boards.map(\.id)) { _, _ in
             if deps.deepLinkBus.pendingLaunch == .shortcut(.newIssue) { openLaunch() }
         }
-        // A team was deleted in-app (EXP-43): back to the Teams list so no
-        // pushed view (its page, its settings) still targets it.
+        // A team was deleted (EXP-43) or left (#FEED-328) in-app: back to
+        // the Teams list so no pushed view (its page, its settings) still
+        // targets it.
         .onReceive(NotificationCenter.default.publisher(for: .teamDeleted)) { _ in
             savedPaths = [:]
             tab = .teams
@@ -1489,6 +1494,14 @@ extension MainNavigator {
         case let .skill(accountId, _, id):
             SkillSettingsPage(skillId: id)
                 .environment(\.accountId, accountId)
+        case let .designSystem(accountId, teamId, id):
+            DesignSystemPage(teamId: teamId, designSystemId: id)
+                .id(id)
+                .environment(\.accountId, accountId)
+        case let .designSystemEditor(accountId, teamId, id, tab):
+            DesignSystemEditorScreen(teamId: teamId, designSystemId: id, requestedTab: tab)
+                .id(id)
+                .environment(\.accountId, accountId)
         case let .agentChannel(accountId, agentId, settings, details):
             AgentChatRoute(agentId: agentId, settings: settings, details: details)
                 .id(agentId)
@@ -1934,8 +1947,8 @@ extension Notification.Name {
     /// A sign-in method was linked outside the in-app auth sheet (EXP-1126)
     /// — the account's Sign-in methods section refetches.
     static let signInMethodsChanged = Notification.Name("signInMethodsChanged")
-    /// A team was deleted in-app (EXP-43) — MainNavigator pops to root so
-    /// no pushed view still targets the deleted team.
+    /// A team was deleted (EXP-43) or left (#FEED-328) in-app —
+    /// MainNavigator pops to root so no pushed view still targets it.
     static let teamDeleted = Notification.Name("teamDeleted")
 }
 

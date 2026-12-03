@@ -157,6 +157,7 @@
     "settings-models": "brain",
     "settings-import": "download",
     "settings-widget": "message-square-plus",
+    "settings-design-systems": "palette",
     "settings-repositories": "github",
     "settings-tools": "square-terminal",
     "settings-agents": "bot",

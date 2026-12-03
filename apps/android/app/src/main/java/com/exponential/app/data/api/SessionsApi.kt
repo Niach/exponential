@@ -59,6 +59,9 @@ data class SessionsSendInput(
     val agentId: String? = null,
     // VAPP-110: a message to an APP = into the caller's editor session with it.
     val appId: String? = null,
+    // #EXP-2329: a message to a DESIGN SYSTEM = into the caller's editor
+    // chat for it (a new root titled `editorTitle` on first use).
+    val designSystemId: String? = null,
     // EXP-1459 (contract addendum 2, #EXP-1458), set by [SessionsApi.send]
     // alone: the `@email` mentions as user ids (the server cannot read a
     // sealed text), and the tree key of a root that has none yet.
@@ -175,6 +178,24 @@ data class SessionsSendInput(
             attachmentIds: List<String>? = null,
         ): SessionsSendInput = SessionsSendInput(
             appId = appId,
+            deviceId = deviceId,
+            text = text,
+            attachmentIds = attachmentIds?.takeIf { it.isNotEmpty() },
+        )
+
+        /**
+         * #EXP-2329 (design-system-pages.json EDITOR CHAT): a message to the
+         * design system [designSystemId] = into the caller's OWN editor chat
+         * for it (created on first use on [deviceId]; an ended one continues
+         * server-side), exactly like [toApp].
+         */
+        fun toDesignSystem(
+            designSystemId: String,
+            text: String,
+            deviceId: String?,
+            attachmentIds: List<String>? = null,
+        ): SessionsSendInput = SessionsSendInput(
+            designSystemId = designSystemId,
             deviceId = deviceId,
             text = text,
             attachmentIds = attachmentIds?.takeIf { it.isNotEmpty() },

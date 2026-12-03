@@ -158,6 +158,7 @@ extension SessionsSendInput {
         case let .newChat(_, _, _, text, _, _, _, _, _): text
         case let .agent(_, text, _, _, _, _, _): text
         case let .app(_, _, text, _, _, _, _): text
+        case let .designSystem(_, _, _, text, _): text
         case let .child(_, _, _, text, _, _): text
         case let .message(_, text, _, _): text
         case .switchAccount, .moveDevice: nil
@@ -170,6 +171,7 @@ extension SessionsSendInput {
         case let .newChat(_, _, _, _, ids, _, _, _, _): ids ?? []
         case let .agent(_, _, ids, _, _, _, _): ids ?? []
         case let .app(_, _, _, ids, _, _, _): ids ?? []
+        case let .designSystem(_, _, _, _, ids): ids ?? []
         case let .message(_, _, ids, _): ids ?? []
         case .child, .switchAccount, .moveDevice: []
         }
@@ -204,6 +206,8 @@ extension SessionsSendInput {
             .agent(agentId: agentId, text: text, attachmentIds: attachmentIds, issueIds: issueIds, scope: scope, mcpServerIds: mcpServerIds, computerUse: computerUse)
         case let .app(appId, deviceId, _, attachmentIds, cli, account, model):
             .app(appId: appId, deviceId: deviceId, text: text, attachmentIds: attachmentIds, cli: cli, account: account, model: model)
+        case let .designSystem(designSystemId, teamId, deviceId, _, attachmentIds):
+            .designSystem(designSystemId: designSystemId, teamId: teamId, deviceId: deviceId, text: text, attachmentIds: attachmentIds)
         case let .child(parentId, deviceId, options, _, name, issueIds):
             .child(parentId: parentId, deviceId: deviceId, options: options, text: text, name: name, issueIds: issueIds)
         case let .message(sessionId, _, attachmentIds, scope):
@@ -312,6 +316,11 @@ public struct SendSealing: Sendable {
         case .switchAccount, .moveDevice:
             return PreparedSend(input: SealedSendInput(input: input), newKey: nil)
         case let .newChat(team, device, _, _, _, _, _, _, _):
+            teamId = team
+            steerDevice = device
+        case let .designSystem(_, team, device, _, _):
+            // #EXP-2329: always a NEW tree (an existing editor chat is
+            // messaged by its session id), keyed like a new chat.
             teamId = team
             steerDevice = device
         case let .agent(agentId, _, _, _, _, _, _):
