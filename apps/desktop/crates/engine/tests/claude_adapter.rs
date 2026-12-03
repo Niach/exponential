@@ -3930,7 +3930,26 @@ async fn a_failed_mcp_server_is_reconnected() {
         ],
         &[],
     );
-    let run = drive_at(&scenario, &work.0, "Go.", false, reject_all(), cancel_elicitations()).await;
+    // A second turn: the fake reads (and records) stdin only between turns,
+    // so the reconnect written during turn 1 is on record before turn 2's
+    // prompt, whatever the teardown's timing.
+    std::fs::write(
+        scenario.join("turn2.jsonl"),
+        concat!(
+            r#"{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","result":"Again.","session_id":"11111111-2222-3333-4444-555555555555","uuid":"00000000-0000-4000-8000-000000000003","queued_turn_count":0}"#,
+            "\n"
+        ),
+    )
+    .expect("turn 2");
+    let run = drive_turns_with(
+        scenario.to_str().expect("a utf-8 path"),
+        &work.0,
+        &["Go.", "Again."],
+        reject_all(),
+        cancel_elicitations(),
+        |_| {},
+    )
+    .await;
     let reconnects: Vec<Value> = run
         .stdin
         .iter()
