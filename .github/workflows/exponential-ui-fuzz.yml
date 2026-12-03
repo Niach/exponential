@@ -65,7 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/bun-install
       - name: Core package property tests (fast-check, nightly budget)
         env:
           FC_NUM_RUNS: '5000'

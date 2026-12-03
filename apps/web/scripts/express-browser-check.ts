@@ -11,6 +11,15 @@
  * or uncaught page error, any HTTP 4xx/5xx, an empty screen, a form opener
  * that does nothing. At the end it deletes the team (`--keep` keeps it).
  *
+ * `--submit` (submit parity, express-browser-check-submit.ts): each app is
+ * imported as the flag day leaves a migrated app (v1 = its format 6 package,
+ * the envelope to check published over it), a PLAIN MEMBER joins the team
+ * through an invite link, and presses the app's main create and edit action
+ * once through both runners (format 6 `runAction` on `apps.package`, format
+ * 7 engine on `apps.express`) with the same inputs; the stored rows are
+ * compared field by field. Any difference FAILS the app. `--no-walk` skips
+ * the screen walk.
+ *
  * `export`: one JSON per app from a database (one READ-ONLY transaction, no
  * records): the format 7 envelopes it serves (`express`, `express_draft`),
  * else its format 6 packages (`package`, `draft_package`) with the app
@@ -22,8 +31,10 @@
  *   bun scripts/express-browser-check.ts run --base-url https://next.exponential.at --bearer "$TOKEN" \
  *       [--form-factor web,web-mobile] [--report out.json] [--shots dir] [--keep] [--team-name name] \
  *       [--allow-console <regex>] [--allow-http <regex>] <path>...
+ *       [--submit [--no-walk] (--member-bearer <token> | --member-email <e> --member-password <p>)]
  *     auth: --bearer <session token> (EXP_CHECK_BEARER), or --email/--password (EXP_CHECK_EMAIL /
- *       EXP_CHECK_PASSWORD; `--sign-up` creates that user first: local stacks only)
+ *       EXP_CHECK_PASSWORD; `--sign-up` creates that user first: local stacks only); the member the same
+ *       with `--member-` (EXP_CHECK_MEMBER_BEARER / _EMAIL / _PASSWORD): another user, NOT in the team yet
  *     <path>: a package JSON (a format 7 envelope, a format 6 package, an app export file
  *       `{app, package, records}` whose records are IGNORED, a signed template `{package, signature}`, or an `export` file), or a
  *       directory of them (`samples/apps/v7` = each `<id>/package.json`).
@@ -38,6 +49,8 @@ import { chromium, type Browser, type BrowserContext, type Page } from "@playwri
 import { hostView } from "@exp/eengine/express-host"
 import { APPS_COPY, APPS_TEST_IDS, screenPath } from "@exp/domain-contract/apps"
 import { actionReaches, walkScreens, type ActionReach } from "@/lib/apps/express-walk"
+import { envelopeHash } from "@exponential_app/eui/host/package7"
+import { submitParity, type SubmitResult } from "./express-browser-check-submit"
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === `object` && !Array.isArray(v)
 
@@ -117,6 +130,10 @@ interface Candidate {
   /** Converted from format 6: the converter's issues outside /tests (the flag day HOLDS such an app). */
   held: string[]
   warnings: number
+  /** `--submit`: the format 6 package old clients run for this app (its
+   *  source, an export's stored `package`, or a format 6 app file with the
+   *  same id), else none. */
+  package6?: Record<string, unknown> | null
 }
 
 async function fromFormat6(pkg: unknown, triggers: unknown, label: string, file: string): Promise<Candidate | { label: string; file: string; error: string }> {
@@ -124,7 +141,7 @@ async function fromFormat6(pkg: unknown, triggers: unknown, label: string, file:
   const { convertStored, actionIssues } = await import(`@/lib/apps/express-migrate`)
   const c = await convertStored(pkg, triggers)
   if (`error` in c) return { label, file, error: c.error }
-  return { label, file, envelope: c.envelope, held: actionIssues(c.issues).map((i) => `${i.code} at ${i.path}`), warnings: c.warnings.length }
+  return { label, file, envelope: c.envelope, held: actionIssues(c.issues).map((i) => `${i.code} at ${i.path}`), warnings: c.warnings.length, package6: isObject(pkg) ? pkg : null }
 }
 
 async function candidatesOf(file: string): Promise<(Candidate | { label: string; file: string; error: string })[]> {
@@ -140,9 +157,9 @@ async function candidatesOf(file: string): Promise<(Candidate | { label: string;
     const name = `${e.source.slug}`
     const out: (Candidate | { label: string; file: string; error: string })[] = []
     // After the flag day: what the hosts serve. Before: the conversion the flag day will store.
-    if (e.express) out.push({ label: `${name} (published)`, file, envelope: e.express, held: [], warnings: 0 })
+    if (e.express) out.push({ label: `${name} (published)`, file, envelope: e.express, held: [], warnings: 0, package6: e.package })
     else if (e.package && e.source.publishedVersion > 0) out.push(await fromFormat6(e.package, e.triggers, `${name} (published)`, file))
-    if (e.expressDraft) out.push({ label: `${name} (head)`, file, envelope: e.expressDraft, held: [], warnings: 0 })
+    if (e.expressDraft) out.push({ label: `${name} (head)`, file, envelope: e.expressDraft, held: [], warnings: 0, package6: e.draftPackage ?? e.package })
     else if (!e.express && e.draftPackage) out.push(await fromFormat6(e.draftPackage, e.triggers, `${name} (head)`, file))
     return out.length ? out : [{ label: name, file, error: `no package to check` }]
   }
@@ -183,9 +200,9 @@ const FORM_FACTORS = {
 type FormFactor = keyof typeof FORM_FACTORS
 
 interface Finding {
-  formFactor: FormFactor | `import`
+  formFactor: FormFactor | `import` | `submit`
   step: string
-  kind: `needsUpdate` | `console` | `pageError` | `http` | `empty` | `opener` | `timeout` | `import` | `held`
+  kind: `needsUpdate` | `console` | `pageError` | `http` | `empty` | `opener` | `timeout` | `import` | `held` | `parity`
   detail: string
 }
 
@@ -200,6 +217,8 @@ interface AppResult {
   findings: Finding[]
   /** Not failures: a retried load. */
   notes: string[]
+  /** `--submit`: both paths' inputs, outcomes and stored rows. */
+  submit?: SubmitResult
 }
 
 const NETWORK_CUT = /^Failed to load resource: net::ERR_(NETWORK_CHANGED|ABORTED|INTERNET_DISCONNECTED)\b/
@@ -277,13 +296,16 @@ async function settleSurface(page: Page, timeout = 30_000): Promise<Awaited<Retu
   return { ...state, timedOut: true }
 }
 
-async function api<T>(page: Page, proc: string, input: unknown): Promise<T> {
+async function api<T>(page: Page, proc: string, input: unknown, method: `query` | `mutation` = `mutation`): Promise<T> {
   const answer = await page.evaluate(
-    async ({ proc, input }) => {
+    async ({ proc, input, method }) => {
       // One retry on a network-level failure (no answer at all), never on an HTTP error.
       for (let attempt = 0; ; attempt++) {
         try {
-          const r = await fetch(`/api/trpc/${proc}`, { method: `POST`, headers: { "content-type": `application/json` }, body: JSON.stringify(input), credentials: `same-origin` })
+          const r =
+            method === `query`
+              ? await fetch(`/api/trpc/${proc}?input=${encodeURIComponent(JSON.stringify(input))}`, { credentials: `same-origin` })
+              : await fetch(`/api/trpc/${proc}`, { method: `POST`, headers: { "content-type": `application/json` }, body: JSON.stringify(input), credentials: `same-origin` })
           return { status: r.status, body: await r.text() }
         } catch (error) {
           if (attempt > 0) throw error
@@ -291,7 +313,7 @@ async function api<T>(page: Page, proc: string, input: unknown): Promise<T> {
         }
       }
     },
-    { proc, input }
+    { proc, input, method }
   )
   let parsed: unknown = null
   try {
@@ -306,8 +328,11 @@ async function api<T>(page: Page, proc: string, input: unknown): Promise<T> {
   return (parsed.result as { data: T }).data
 }
 
-async function signIn(context: BrowserContext, page: Page, base: string, args: string[]): Promise<void> {
-  const bearer = valueOf(args, `--bearer`) ?? process.env.EXP_CHECK_BEARER
+/** Sign in as the run's user, or (`who` = `member`) the `--submit` pass's plain member (`--member-*` / EXP_CHECK_MEMBER_*). */
+async function signIn(context: BrowserContext, page: Page, base: string, args: string[], who: `owner` | `member` = `owner`): Promise<void> {
+  const flag = (name: string) => (who === `member` ? `--member-${name}` : `--${name}`)
+  const env = (name: string) => process.env[who === `member` ? `EXP_CHECK_MEMBER_${name}` : `EXP_CHECK_${name}`]
+  const bearer = valueOf(args, flag(`bearer`)) ?? env(`BEARER`)
   const origin = new URL(base).origin
   if (bearer) {
     // Only this origin's requests carry it (never fonts or the relay).
@@ -315,12 +340,22 @@ async function signIn(context: BrowserContext, page: Page, base: string, args: s
     await page.goto(`${base}/auth/login`)
     return
   }
-  const email = valueOf(args, `--email`) ?? process.env.EXP_CHECK_EMAIL
-  const password = valueOf(args, `--password`) ?? process.env.EXP_CHECK_PASSWORD
-  if (!email || !password) throw new Error(`run needs --bearer, or --email and --password`)
+  const email = valueOf(args, flag(`email`)) ?? env(`EMAIL`)
+  const password = valueOf(args, flag(`password`)) ?? env(`PASSWORD`)
+  if (!email || !password) throw new Error(`run needs ${flag(`bearer`)}, or ${flag(`email`)} and ${flag(`password`)}`)
   await page.goto(`${base}/auth/login`)
-  const post = (path: string, body: unknown) =>
-    page.evaluate(async ({ path, body }) => (await fetch(path, { method: `POST`, headers: { "content-type": `application/json` }, body: JSON.stringify(body), credentials: `same-origin` })).status, { path, body })
+  // From here, its cookies handed to the context (a fetch inside the page dies when the login route navigates;
+  // Playwright's request client breaks on Bun). `tls`: a local stack's Caddy certificate.
+  const post = async (path: string, body: unknown) => {
+    const r = await fetch(`${origin}${path}`, { method: `POST`, headers: { "content-type": `application/json`, origin }, body: JSON.stringify(body), redirect: `manual`, tls: { rejectUnauthorized: false } } as RequestInit)
+    const cookies = r.headers.getSetCookie().map((c) => {
+      const [pair] = c.split(`;`)
+      const at = pair!.indexOf(`=`)
+      return { name: pair!.slice(0, at).trim(), value: pair!.slice(at + 1).trim(), url: origin }
+    })
+    if (r.status < 400 && cookies.length) await context.addCookies(cookies)
+    return r.status
+  }
   let status = await post(`/api/auth/sign-in/email`, { email, password })
   if (status >= 400 && args.includes(`--sign-up`)) {
     await post(`/api/auth/sign-up/email`, { email, password, name: `Express browser check` })
@@ -416,11 +451,21 @@ async function runCheck(args: string[]): Promise<number> {
   if (shots) mkdirSync(shots, { recursive: true })
   const allowConsole = valueOf(args, `--allow-console`)
   const allowHttp = valueOf(args, `--allow-http`)
-  const flags = new Set([`--base-url`, `--bearer`, `--email`, `--password`, `--form-factor`, `--report`, `--shots`, `--allow-console`, `--allow-http`, `--team-name`])
+  const flags = new Set([`--base-url`, `--bearer`, `--email`, `--password`, `--member-bearer`, `--member-email`, `--member-password`, `--form-factor`, `--report`, `--shots`, `--allow-console`, `--allow-http`, `--team-name`])
+  const submit = args.includes(`--submit`)
+  const walk = !args.includes(`--no-walk`)
   const paths = args.filter((a, i) => !a.startsWith(`--`) && !flags.has(args[i - 1] ?? ``))
   if (!paths.length) throw new Error(`run needs at least one package path`)
 
   const loaded = (await Promise.all(paths.flatMap(filesOf).map(candidatesOf))).flat()
+  // `--submit`: a format 7 envelope file (a v7 template) pairs with a loaded
+  // format 6 package of the same id (`exponential.crm` = `exponential-crm`).
+  const sameId = (id: unknown) => (typeof id === `string` ? id.toLowerCase().replace(/[^a-z0-9]+/g, `-`) : null)
+  for (const c of loaded) {
+    if (`error` in c || c.package6 !== undefined) continue
+    const twin = loaded.find((o): o is Candidate => !(`error` in o) && isObject(o.package6) && sameId(o.package6.id) === sameId(c.envelope.id))
+    c.package6 = twin?.package6 ?? null
+  }
   const results: AppResult[] = []
   const recorder = new Recorder(allowConsole ? new RegExp(allowConsole) : null, allowHttp ? new RegExp(allowHttp) : null)
   const browser: Browser = await chromium.launch({ args: [`--ignore-certificate-errors`] })
@@ -436,8 +481,8 @@ async function runCheck(args: string[]): Promise<number> {
     const team = created.team.slug
     console.log(`team ${team} (${teamId}): ${loaded.length} package(s)`)
 
-    // Import every package as a fresh app (published v1, no records).
-    const apps: { result: AppResult; slug: string; envelope: Record<string, unknown> }[] = []
+    // Import every package as a fresh app (published, no records).
+    const apps: { result: AppResult; slug: string; envelope: Record<string, unknown>; id: string }[] = []
     for (const [i, c] of loaded.entries()) {
       const result: AppResult = { label: c.label, file: c.file, ok: false, held: `held` in c ? c.held : [], screens: 0, forms: [], findings: [], notes: [] }
       results.push(result)
@@ -447,16 +492,61 @@ async function runCheck(args: string[]): Promise<number> {
       }
       const slug = slugFor(c.label, i)
       try {
+        let id: string | null = null
+        if (submit && c.package6) {
+          // `--submit`: as the flag day leaves a migrated app: v1 = the format 6
+          // package (converted by the server; `apps.package` keeps it for old
+          // clients), then the envelope to check published as v2 when it is
+          // another one (apps.package stays format 6).
+          try {
+            const v1 = await api<{ app: { id: string; expressHash: string | null } }>(setupPage, `apps.create`, { teamId, slug, name: c.label.slice(0, 64), package: c.package6, note: `express browser check: format 6 source` })
+            id = v1.app.id
+            if (v1.app.expressHash !== (typeof c.envelope.hash === `string` ? c.envelope.hash : envelopeHash(c.envelope))) {
+              await api(setupPage, `apps.upsertPackage`, { id, package: c.envelope, note: `express browser check` })
+              await api(setupPage, `apps.publish`, { id })
+            }
+          } catch (error) {
+            if (id) throw error
+            result.notes.push(`submit: the format 6 package does not import (${error instanceof Error ? error.message.split(`\n`)[0]!.slice(0, 300) : String(error)}); imported as format 7 only`)
+          }
+        }
         // The server stamps the hash of an unsigned envelope; a signed one is checked as is.
-        await api(setupPage, `apps.create`, { teamId, slug, name: c.label.slice(0, 64), package: c.envelope, note: `express browser check` })
+        id ??= (await api<{ app: { id: string } }>(setupPage, `apps.create`, { teamId, slug, name: c.label.slice(0, 64), package: c.envelope, note: `express browser check` })).app.id
         result.slug = slug
-        apps.push({ result, slug, envelope: c.envelope })
+        apps.push({ result, slug, envelope: c.envelope, id })
       } catch (error) {
         result.findings.push({ formFactor: `import`, step: `apps.create`, kind: `import`, detail: error instanceof Error ? error.message : String(error) })
       }
     }
 
-    for (const ff of formFactors) {
+    if (submit) {
+      // The plain member: joins through an invite link (no mail), never an owner.
+      const context = await browser.newContext({ ignoreHTTPSErrors: true })
+      const page = await context.newPage()
+      await signIn(context, page, base, args, `member`)
+      const me = await page.evaluate(async () => ((await (await fetch(`/api/auth/get-session`, { credentials: `same-origin` })).json()) as { user?: { id?: string } } | null)?.user?.id ?? null)
+      if (!me) throw new Error(`the member is not signed in`)
+      const invite = await api<{ token: string }>(setupPage, `teamInvites.create`, { teamId, role: `member` })
+      await api(page, `teamInvites.accept`, { token: invite.token })
+      console.log(`member ${me} joined ${team}`)
+      for (const a of apps) {
+        process.stdout.write(`submit ${a.slug} … `)
+        try {
+          const s = await submitParity(api, page, a.id, me)
+          a.result.submit = s
+          if (s.skipped) a.result.notes.push(`submit: ${s.skipped}`)
+          for (const n of s.notes) a.result.notes.push(`submit: ${n}`)
+          for (const p of [s.create, s.edit]) if (p) for (const d of p.diff) a.result.findings.push({ formFactor: `submit`, step: `${p === s.create ? `create` : `edit`} ${p.action}`, kind: `parity`, detail: d })
+          console.log(s.skipped ? `skipped` : [s.create, s.edit].some((p) => p?.diff.length) ? `DIFFERS` : `same`)
+        } catch (error) {
+          a.result.findings.push({ formFactor: `submit`, step: `submit`, kind: `parity`, detail: error instanceof Error ? error.message.split(`\n`)[0]! : String(error) })
+          console.log(`error`)
+        }
+      }
+      await context.close()
+    }
+
+    for (const ff of walk ? formFactors : []) {
       const context = await browser.newContext({ ...FORM_FACTORS[ff], hasTouch: FORM_FACTORS[ff].isMobile, ignoreHTTPSErrors: true, colorScheme: `dark`, locale: `en-US`, timezoneId: `Europe/Berlin` })
       const page = await context.newPage()
       recorder.attach(context, base)
@@ -482,7 +572,8 @@ async function runCheck(args: string[]): Promise<number> {
   const failed = results.filter((r) => !r.ok)
   console.log(``)
   for (const r of results) {
-    console.log(`${r.ok ? `ok    ` : `FAILED`} ${r.label}${r.slug ? ` (${r.slug})` : ``}: ${r.screens} screen(s), forms ${r.forms.map((f) => `${f.action}:${f.kind}`).join(` `) || `none`}${r.held.length ? `; HELD by the flag day: ${r.held.join(`; `)}` : ``}`)
+    const sub = r.submit && !r.submit.skipped ? `; submit ${[r.submit.create, r.submit.edit].filter(Boolean).map((p) => `${p!.action}:${p!.diff.length ? `differs` : p!.six.ok ? `same` : `both refused`}`).join(` `)}` : ``
+    console.log(`${r.ok ? `ok    ` : `FAILED`} ${r.label}${r.slug ? ` (${r.slug})` : ``}: ${r.screens} screen(s), forms ${r.forms.map((f) => `${f.action}:${f.kind}`).join(` `) || `none`}${sub}${r.held.length ? `; HELD by the flag day: ${r.held.join(`; `)}` : ``}`)
     const grouped = new Map<string, number>()
     for (const f of r.findings) {
       const line = `${f.formFactor} · ${f.step} · ${f.kind}: ${f.detail.split(`\n`)[0]}`

@@ -257,6 +257,11 @@ export type HostChange =
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 
+/** A post-state field value as it is written: an OPTIONAL field's "" is no
+ *  value (null), as format 6's records_upsert stored it (VAPP-206): an
+ *  insert leaves it out, an update clears it; a required field keeps "". */
+const written = (type: string, v: unknown): unknown => (v === undefined || (v === `` && type.trim().endsWith(`?`)) ? null : v)
+
 /** A committed run's post state against the stored rows it ran on → the
  *  writes, by kind (sorted), then id (sorted): deletes, updates, inserts. */
 export function hostChanges(request: { app: string; body: unknown; rows: readonly StoredRow[]; post: EngineState }): { changes: HostChange[] } {
@@ -286,11 +291,17 @@ export function hostChanges(request: { app: string; body: unknown; rows: readonl
       if (a && !b) deletes.push({ op: `delete`, kind, id: storedId(kind, id) })
       else if (!a && b) {
         const data: Record<string, unknown> = {}
-        for (const [name, f] of fields) if (b[name] !== null && b[name] !== undefined) data[name] = toStored(f.type, b[name])
+        for (const [name, f] of fields) {
+          const v = written(f.type, b[name])
+          if (v !== null) data[name] = toStored(f.type, v)
+        }
         inserts.push({ op: `insert`, kind, id: storedId(kind, id), data })
       } else if (a && b) {
         const data: Record<string, unknown> = {}
-        for (const [name, f] of fields) if (!same(a[name] ?? null, b[name] ?? null)) data[name] = toStored(f.type, b[name] ?? null)
+        for (const [name, f] of fields) {
+          const v = written(f.type, b[name])
+          if (!same(a[name] ?? null, v)) data[name] = toStored(f.type, v)
+        }
         if (Object.keys(data).length) updates.push({ op: `update`, kind, id: storedId(kind, id), data })
       }
     }
