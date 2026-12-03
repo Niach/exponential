@@ -79,6 +79,8 @@ pub struct CloudDeviceCopy {
     pub delete_title: String,
     pub delete_body: String,
     pub delete_confirm: String,
+    pub create: String,
+    pub tier_spec: String,
 }
 
 /// The fixture's constants the clients read.
@@ -102,6 +104,66 @@ pub struct CloudDeviceSpec {
     pub badges: BTreeMap<String, CloudBadge>,
     pub kind_icons: BTreeMap<String, String>,
     pub copy: CloudDeviceCopy,
+    pub default_tier: String,
+    pub specimen: CloudSpecimen,
+}
+
+/// #EXP-2369: THE seam's record, what every cloud-device surface reads
+/// (TS `CloudDeviceView`). Until the cloud_devices shape (#EXP-2363) only
+/// the fixture's `specimen` feeds it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudDeviceView {
+    pub tier: String,
+    pub state: String,
+    pub queued: bool,
+    pub step: Option<String>,
+    pub active_seconds: u64,
+    pub disk_bytes: u64,
+    pub busy_sessions: u32,
+    pub period_end: String,
+}
+
+impl CloudDeviceView {
+    pub fn usage_rows(&self) -> Vec<UsageRow> {
+        usage_rows(&self.tier, self.active_seconds, self.disk_bytes, self.busy_sessions)
+    }
+
+    pub fn limit_alert(&self) -> Option<LimitAlert> {
+        limit_alert(&self.tier, self.active_seconds, &self.period_end)
+    }
+
+    pub fn state_badge(&self) -> Option<CloudBadge> {
+        state_badge(&self.state, self.queued)
+    }
+
+    pub fn create_progress(&self) -> CreateProgress {
+        create_progress(&self.state, self.step.as_deref(), self.queued)
+    }
+
+    pub fn menu_items(&self) -> Vec<CloudMenuItem> {
+        menu_items(&self.state)
+    }
+
+    /// `tiers[tier].label` (the header's tier badge).
+    pub fn tier_label(&self) -> &'static str {
+        tier(&self.tier).label.as_str()
+    }
+
+    /// Which card the device-setup block shows for it.
+    pub fn card(&self) -> CreateCard {
+        create_card(Some(&self.state), self.step.as_deref())
+    }
+}
+
+/// The fixture's `specimen` views (`create` = no device: the create card).
+#[derive(Debug, Clone, Deserialize)]
+pub struct CloudSpecimen {
+    pub create: Option<CloudDeviceView>,
+    pub progress: Option<CloudDeviceView>,
+    pub queued: Option<CloudDeviceView>,
+    pub page: Option<CloudDeviceView>,
+    pub limit: Option<CloudDeviceView>,
 }
 
 pub static CLOUD_DEVICE: LazyLock<CloudDeviceSpec> =
@@ -435,6 +497,68 @@ pub fn kind_icon(kind: &str) -> &'static str {
     CLOUD_DEVICE.kind_icons.get(kind).unwrap_or(&CLOUD_DEVICE.kind_icons["desktop"]).as_str()
 }
 
+/// One tier row of the create card.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TierRow {
+    pub key: String,
+    pub label: String,
+    pub spec: String,
+    pub selected: bool,
+}
+
+/// The tiers in the fixture's order (S then M): smallest first.
+fn tier_keys() -> Vec<&'static String> {
+    let mut keys: Vec<&String> = CLOUD_DEVICE.tiers.keys().collect();
+    keys.sort_by_key(|key| (CLOUD_DEVICE.tiers[*key].vcpu, CLOUD_DEVICE.tiers[*key].active_hours));
+    keys
+}
+
+/// The create card's tier rows: S then M, the picked (else default) one
+/// ticked.
+pub fn tier_rows(selected: Option<&str>) -> Vec<TierRow> {
+    let pick = selected.unwrap_or(CLOUD_DEVICE.default_tier.as_str());
+    tier_keys()
+        .into_iter()
+        .map(|key| {
+            let t = &CLOUD_DEVICE.tiers[key];
+            let spec = CLOUD_DEVICE
+                .copy
+                .tier_spec
+                .replace("{vcpu}", &t.vcpu.to_string())
+                .replace("{ramGb}", &t.ram_gb.to_string())
+                .replace("{diskGb}", &t.disk_gb.to_string());
+            TierRow { key: key.clone(), label: t.label.clone(), spec, selected: key == pick }
+        })
+        .collect()
+}
+
+/// Which card the device-setup block shows for the person's cloud device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CreateCard {
+    Create,
+    Progress,
+    None,
+}
+
+impl CreateCard {
+    pub fn key(self) -> &'static str {
+        match self {
+            CreateCard::Create => "create",
+            CreateCard::Progress => "progress",
+            CreateCard::None => "none",
+        }
+    }
+}
+
+pub fn create_card(state: Option<&str>, step: Option<&str>) -> CreateCard {
+    match state {
+        None | Some("deleted") => CreateCard::Create,
+        Some("creating" | "resetting") => CreateCard::Progress,
+        Some("failed") if step.is_some() => CreateCard::Progress,
+        _ => CreateCard::None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -586,6 +710,33 @@ mod tests {
             let want: Vec<CloudMenuItem> = serde_json::from_value(c["expected"].clone()).unwrap();
             assert_eq!(menu_items(s(&c["state"])), want, "{}", name(&c));
         }
+    }
+
+    #[test]
+    fn tier_row_cases() {
+        for c in cases("tierRowCases") {
+            let want: Vec<TierRow> = serde_json::from_value(c["expected"].clone()).unwrap();
+            assert_eq!(tier_rows(c["selected"].as_str()), want, "{}", name(&c));
+        }
+    }
+
+    #[test]
+    fn card_cases() {
+        for c in cases("cardCases") {
+            assert_eq!(create_card(c["state"].as_str(), c["step"].as_str()).key(), s(&c["expected"]), "{}", name(&c));
+        }
+    }
+
+    #[test]
+    fn the_specimen_views_parse() {
+        let sp = &CLOUD_DEVICE.specimen;
+        assert!(sp.create.is_none());
+        assert_eq!(sp.progress.as_ref().unwrap().card(), CreateCard::Progress);
+        assert_eq!(sp.queued.as_ref().unwrap().state_badge().unwrap().label, CLOUD_DEVICE.badges["queued"].label);
+        assert_eq!(sp.page.as_ref().unwrap().card(), CreateCard::None);
+        assert!(sp.page.as_ref().unwrap().limit_alert().is_none());
+        assert!(sp.limit.as_ref().unwrap().limit_alert().is_some());
+        assert_eq!(CLOUD_DEVICE.default_tier, "s");
     }
 
     #[test]

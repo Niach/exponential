@@ -173,6 +173,8 @@ pub(crate) struct TeamSetupView {
     ticked_devices: Option<Vec<String>>,
     doctor: Option<Entity<DoctorPanel>>,
     server_card: Option<Entity<crate::device_setup::ServerCard>>,
+    /// #EXP-2369: the devices step's cloud card.
+    cloud_card: Option<Entity<crate::cloud_device::CloudCard>>,
     // join step
     token: String,
     joined: bool,
@@ -245,6 +247,7 @@ impl TeamSetupView {
             ticked_devices: None,
             doctor: None,
             server_card: None,
+            cloud_card: None,
             token: token.clone().unwrap_or_default(),
             joined: false,
             preview: JoinPreview::None,
@@ -1378,7 +1381,12 @@ impl Render for TeamSetupView {
                 let card = (!has_server).then(|| {
                     self.server_card.get_or_insert_with(|| cx.new(|cx| crate::device_setup::ServerCard::new(window, cx))).clone()
                 });
-                (doctor.is_some() || card.is_some()).then(|| v_flex().w_full().gap_4().children(doctor).children(card).into_any_element())
+                // #EXP-2369: the cloud card FIRST among the block's cards
+                // (hidden live until the seam has data, #EXP-2363).
+                let cloud = crate::cloud_device::live_card_shows(cx)
+                    .then(|| self.cloud_card.get_or_insert_with(|| cx.new(|_| crate::cloud_device::CloudCard::live("team-setup-cloud"))).clone());
+                (doctor.is_some() || cloud.is_some() || card.is_some())
+                    .then(|| v_flex().w_full().gap_4().children(doctor).children(cloud).children(card).into_any_element())
             }
             _ => None,
         };
