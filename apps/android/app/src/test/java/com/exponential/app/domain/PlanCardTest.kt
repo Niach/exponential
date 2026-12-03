@@ -91,10 +91,93 @@ class PlanCardTest {
                     }
                     SessionTree.planQuestions(JsonObject(wrapped)).first()
                 }
-                PlanCard.Page(page.str("title"), page.str("text"), page.getValue("pictures").jsonArray.map { it.jsonPrimitive.content }, question)
+                expectedPage(page, card["pictures"])
             }
             assertEquals(case.str("name"), expected, PlanCard.pages(card))
         }
+    }
+
+    /** One expected page of the fixture (the genui fields only when present). */
+    private fun expectedPage(page: JsonObject, pictures: JsonElement?): PlanCard.Page {
+        val question = (page["question"] as? JsonObject)?.let { q ->
+            val wrapped = buildMap<String, JsonElement> {
+                put("questions", JsonArray(listOf(q)))
+                pictures?.let { put("pictures", it) }
+            }
+            SessionTree.planQuestions(JsonObject(wrapped)).first()
+        }
+        val surface = (page["surface"] as? JsonObject)?.let { s ->
+            CardSurface(root = s.getValue("root").jsonObject, data = s["data"] as? JsonObject, version = s.str("version"))
+        }
+        return PlanCard.Page(
+            title = page.str("title"),
+            text = page.str("text"),
+            pictures = page.getValue("pictures").jsonArray.map { it.jsonPrimitive.content },
+            question = question,
+            type = page.str("type"),
+            surface = surface,
+            designSystem = pin(page["designSystem"]),
+        )
+    }
+
+    private fun pin(raw: JsonElement?): PlanCard.GenuiPin? = (raw as? JsonObject)?.let {
+        PlanCard.GenuiPin(it.str("id")!!, it.str("name"), it.getValue("version").jsonPrimitive.content.toInt())
+    }
+
+    /** #EXP-2331: `legacyPlanCases`, the WHOLE {plan, questions}. */
+    @Test
+    fun `legacyPlan matches every fixture case`() {
+        val cases = cases("legacyPlanCases")
+        assertTrue(cases.any { c -> c.getValue("pages").jsonArray.any { it.jsonObject.str("type") == "genui" } })
+        for (case in cases) {
+            val pages = case.getValue("pages").jsonArray.map { expectedPage(it.jsonObject, null) }
+            val expected = case.getValue("expected").jsonObject
+            val questions = expected.getValue("questions").jsonArray.map { q ->
+                SessionTree.planQuestions(JsonObject(mapOf("questions" to JsonArray(listOf(q))))).first()
+            }
+            assertEquals(
+                case.str("name"),
+                PlanCard.LegacyPlan(expected.str("plan")!!, questions),
+                PlanCard.legacyPlan(case.str("title"), pages),
+            )
+        }
+    }
+
+    /** #EXP-2331: `fallbackCases` (`withoutGenuiFallback`). */
+    @Test
+    fun `withoutGenuiFallback matches every fixture case`() {
+        val cases = cases("fallbackCases")
+        assertTrue(cases.size >= 4)
+        for (case in cases) {
+            assertEquals(case.str("name"), case.str("expected"), PlanCard.withoutGenuiFallback(case.str("text")!!))
+        }
+    }
+
+    /** #EXP-2331: `genuiLabelCases` (the draft frame's caption). */
+    @Test
+    fun `genuiLabel matches every fixture case`() {
+        val cases = cases("genuiLabelCases")
+        assertTrue(cases.size >= 3)
+        for (case in cases) {
+            assertEquals(case.str("name"), case.str("expected"), PlanCard.genuiLabel(pin(case["designSystem"])))
+        }
+    }
+
+    /** #EXP-2331: a plan row's closed-card markdown loses the notice; its
+     *  genui page reaches the decision card's page with surface + pin. */
+    @Test
+    fun `a plan row drops the genui notice and keeps the draft`() {
+        val notice = PlanCard.Copy.GENUI_FALLBACK
+        val card = Json.parseToJsonElement(
+            """{"kind":"plan","plan":"## A\n\nOne.\n\n$notice","pages":[{"type":"genui","title":"A","text":"One.\n\n$notice","surface":{"version":"1.0","root":{"id":"s","component":"Text"}},"designSystem":{"id":"ds","name":"Acme","version":2}}]}""",
+        ).jsonObject
+        val message = SessionTree.Message("m", "s", "agent", null, "", card, null, null, "2026-12-03T00:00:00Z")
+        val row = SessionTree.askRow(message) as SessionTree.SessionChatRow.Plan
+        assertEquals("## A\n\nOne.", row.plan)
+        val page = DecisionCard.page(row.pages!!.single())
+        assertEquals("One.", page.text)
+        assertEquals(PlanCard.GenuiPin("ds", "Acme", 2), page.genui?.designSystem)
+        assertEquals(true, page.genui?.surface?.readable)
     }
 
     @Test
@@ -124,6 +207,9 @@ class PlanCardTest {
         assertEquals(copy.str("next"), PlanCard.Copy.NEXT)
         assertEquals(copy.str("decide"), PlanCard.Copy.DECIDE)
         assertEquals(copy.str("cancel"), PlanCard.Copy.CANCEL)
+        assertEquals(copy.str("genuiFallback"), PlanCard.Copy.GENUI_FALLBACK)
+        assertEquals(copy.str("genuiDraft"), PlanCard.Copy.GENUI_DRAFT)
+        assertEquals(copy.str("genuiDraftWith"), PlanCard.Copy.GENUI_DRAFT_WITH)
         val specimen = copy.getValue("specimen").jsonObject
         assertEquals(
             specimen.mapValues { it.value.jsonPrimitive.content },
@@ -153,6 +239,7 @@ class PlanCardTest {
                 "stepBack" to PlanCard.TestIds.STEP_BACK,
                 "stepNext" to PlanCard.TestIds.STEP_NEXT,
                 "decision" to PlanCard.TestIds.DECISION,
+                "genui" to PlanCard.TestIds.GENUI,
             ),
         )
         assertNumbers(
