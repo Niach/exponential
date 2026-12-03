@@ -21,3 +21,5 @@ base64 = "0.22"
 
 [dev-dependencies]
 tempfile = "3"
+# #VAPP-328: the gallery check projects each v7 envelope as the natives do (`host::view`).
+eengine-express = { path = "../eengine-express" }

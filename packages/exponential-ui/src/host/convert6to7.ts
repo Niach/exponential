@@ -754,13 +754,21 @@ function runSteps(ctx: Ctx, run: unknown, at: string, params: Param[], roots: Re
 }
 
 /** Every string of a template tree: `records:<kind>` → `records:<Kind>`;
- *  every `@call` name `harness_x` → `app_x`. */
+ *  every `@call` name `harness_x` → `app_x`; a RecordForm's or RecordTable's
+ *  `kind` naming a kind → its format 7 name (the view's records are keyed so). */
 function rewriteUi(ctx: Ctx, v: unknown): unknown {
   if (typeof v === `string`) return recordsSource(ctx, v)
   if (Array.isArray(v)) return v.map((x) => rewriteUi(ctx, x))
   if (isObject(v)) {
     const out: Record<string, unknown> = {}
-    for (const [k, x] of Object.entries(v)) out[k] = k === `@call` && typeof x === `string` && x.startsWith(`harness_`) ? `app_${x.slice(8)}` : rewriteUi(ctx, x)
+    const macro = v.component === `RecordForm` || v.component === `RecordTable`
+    for (const [k, x] of Object.entries(v))
+      out[k] =
+        k === `@call` && typeof x === `string` && x.startsWith(`harness_`)
+          ? `app_${x.slice(8)}`
+          : macro && k === `kind` && typeof x === `string` && own(ctx.kinds, x)
+            ? ctx.kinds[x]
+            : rewriteUi(ctx, x)
     return out
   }
   return v
