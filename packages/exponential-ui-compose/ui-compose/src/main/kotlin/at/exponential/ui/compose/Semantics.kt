@@ -181,7 +181,8 @@ internal fun Modifier.nodeSemantics(node: NodeInfo, model: SurfaceModel): Modifi
                 }
                 // Round 3 Menu rows: a checkbox row is a checkbox (its state),
                 // a submenu row expands / collapses its submenu (gpui: menuitemcheckbox).
-                if (menuKind == "checkbox") {
+                // FEED-316: a switch row is a checkbox entry too (a11y.json).
+                if (menuKind == "checkbox" || menuKind == "switch") {
                     role = Role.Checkbox
                     toggleableState = ToggleableState(menuChecked)
                 } else if (menuKind == "submenu") {

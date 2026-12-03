@@ -154,6 +154,31 @@ export function assertComputerUsePick(args: {
   if (args.pick === true && args.viaMcp && !(args.target && (args.caller ?? false))) refuse(`running`)
 }
 
+/** #FEED-316 (composer-menu.json `computerUse`): a send to an agent's
+ *  Computer use pick is the turn's, stored on its conversation (`target`,
+ *  on `deviceId` of `ownerId`): omitted = unchanged (undefined), false
+ *  always, true gated like any start ([`gatedComputerUse`]) and over MCP
+ *  only where it changes nothing ([`assertComputerUsePick`]). The roots the
+ *  conversation then starts over MCP inherit it (the caller's value in
+ *  [`computerUseAtStart`]). */
+export async function agentTurnComputerUse(
+  exec: Exec,
+  args: {
+    pick: boolean | undefined
+    viaMcp: boolean
+    caller: boolean | null
+    target: boolean
+    deviceId: string
+    ownerId: string
+    /** #EXP-2231: the conversation runs in the sandbox: stored false. */
+    sandboxed?: boolean
+  }
+): Promise<boolean | undefined> {
+  assertComputerUsePick(args)
+  if (args.pick === undefined) return undefined
+  return gatedComputerUse(exec, args.pick, args.deviceId, args.ownerId, args.sandboxed ?? false)
+}
+
 /** The value to STORE for a session on this device: a build without
  *  [`COMPUTER_USE_SWITCH_CAP`] lets the row win over its switch, so it gets
  *  `wanted` AND the server's copy of the switch. #EXP-2231: a sandboxed

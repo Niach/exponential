@@ -300,8 +300,12 @@ pub(crate) fn supervise(
         limits: limits.clone(),
     });
     let mut verdict: Option<Result<(Value, bool), ExecError>> = None;
-    if let Err(err) = write_line(&mut stdin, &start) {
-        verdict = Some(Err(ExecError::Script(format!("could not hand the script to the worker: {err}"))));
+    match write_line(&mut stdin, &start) {
+        // A worker that already exited closed its stdin: its `Exited` (the
+        // readers', with its stderr) is the verdict, not the broken pipe.
+        Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => {}
+        Err(err) => verdict = Some(Err(ExecError::Script(format!("could not hand the script to the worker: {err}")))),
+        Ok(()) => {}
     }
     let pid = child.id();
     let mut last_probe = Instant::now();
