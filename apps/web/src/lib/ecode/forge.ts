@@ -239,6 +239,9 @@ export interface Forge {
   /** #EXP-2192: drop the refs of every train but the `live` ones (eCode:
    *  `exp-train/<id>`, never an event); absent = the forge's pipeline cleans up. */
   releasePipelines?(repo: ForgeRepo, live: readonly string[]): Promise<void>
+  /** #EXP-2334: drop ONE finished train's ref (GitHub: the `exp-train/<id>`
+   *  branch its pipeline pushed), once its run is over. */
+  releasePipeline?(repo: ForgeRepo, trainId: string): Promise<void>
   /** Every check at `sha`, null = unreadable (no permission, rate limited). */
   checksAt(repo: ForgeRepo, sha: string): Promise<TrainCheck[] | null>
   /** #FEED-340: whether every check SUITE at `sha` that started a check
@@ -328,7 +331,7 @@ export function partialForgeForTests(ops: Partial<Forge> & Pick<Forge, `kind`>):
       if (key in target) return target[key as keyof Forge]
       if (key === `capabilities`) return []
       // An optional op not given is absent, never a throwing stub.
-      if (key === `releasePipelines` || key === `checksSettled`) return undefined
+      if (key === `releasePipelines` || key === `releasePipeline` || key === `checksSettled`) return undefined
       if (typeof key !== `string` || key === `then`) return undefined
       return () => {
         throw new Error(`fake forge: ${key} is not implemented`)

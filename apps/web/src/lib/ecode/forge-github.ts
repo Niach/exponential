@@ -515,6 +515,11 @@ export const githubForge: Forge & {
     return { ok: true, runRef }
   },
 
+  // #EXP-2334: the pipeline's branch goes with its run (404/422 = gone).
+  async releasePipeline(repo, trainId) {
+    await this.deleteBranch(repo, trainRef(trainId))
+  },
+
   async readPipeline(repo, trainId, runRef) {
     const ref = branchPath(trainRef(trainId))
     const { res } = await call(
