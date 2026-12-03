@@ -138,3 +138,39 @@ describe(`ChatDock decision card (#EXP-2293)`, () => {
     expect(screen.queryByTestId(`dock`)).toBeNull()
   })
 })
+
+// #EXP-2331 (decision-card.json GENUI STEP): a genui page draws its draft
+// read-only under its caption, themed with the pinned version (fetched once).
+describe(`ChatDock genui page (#EXP-2331)`, () => {
+  it(`draws the draft frame with the pinned design system's caption and loads its document`, async () => {
+    const { DesignSystemDocumentProvider } = await import(`./genui-page`)
+    const load = vi.fn(async () => ({ format: 1, theme: { extends: `exponential` }, density: `compact` }) as never)
+    const row: SessionChatRow = {
+      ...plan(`g1`, `## Draft\n\nThe screen.`, `a`),
+      title: `Drafts`,
+      pages: [
+        {
+          title: `Draft`,
+          text: `The screen.`,
+          pictures: [],
+          questionId: null,
+          genui: {
+            surface: { version: `1.0`, root: { id: `b`, component: `Button`, props: { label: `Ship it` } }, data: null },
+            designSystem: { id: `ds-1`, name: `Acme`, version: 3 },
+          },
+        },
+      ],
+    } as SessionChatRow
+    render(
+      <TooltipProvider>
+        <DesignSystemDocumentProvider value={{ load }}>
+          <ChatDock rows={[row]} sessionName={() => null} renderText={(text) => <p>{text}</p>} onDecide={vi.fn()} onAnswer={vi.fn()} onDismiss={vi.fn()} asks />
+        </DesignSystemDocumentProvider>
+      </TooltipProvider>
+    )
+    const frame = screen.getByTestId(`plan-card-genui`)
+    expect(within(frame).getByText(`Draft · Acme v3`)).toBeTruthy()
+    expect(await within(frame).findByText(`Ship it`)).toBeTruthy()
+    expect(load).toHaveBeenCalledWith(`ds-1`, 3)
+  })
+})

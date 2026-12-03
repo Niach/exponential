@@ -14,7 +14,7 @@ import {
   type DecisionStep,
 } from "@exp/domain-contract/decision-card"
 import { answerIssue, joinAnswers, optionRows, PLAN_CARD_COPY, planPages } from "@exp/domain-contract/plan-card"
-import type { ChatPlanQuestion, ChatQuestionOption, SessionChatRow } from "@exp/domain-contract/session-tree"
+import type { ChatPlanPage, ChatPlanQuestion, ChatQuestionOption, SessionChatRow } from "@exp/domain-contract/session-tree"
 import { Button } from "./button"
 import { useComposerFileDrop } from "./composer"
 import {
@@ -32,6 +32,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { conceptIcon } from "./icons.generated"
 import { Input } from "./input"
 import { PlanCardSurface, questionAnswer, stripPendingUploads, togglePick, useSurfaceDataRef } from "./plan-card"
+import { GenuiPageDraft } from "./genui-page"
 import { Textarea } from "./textarea"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
 import type { ChatPlanDecision, ChatQuestionAnswer } from "./session-chat-view"
@@ -51,6 +52,8 @@ export interface DecisionCardPage {
   title: string | null
   text: string | null
   question: ChatPlanQuestion | null
+  /** #EXP-2331: a genui page's draft and its pinned design system. */
+  genui?: ChatPlanPage[`genui`]
 }
 
 const H1_LINE = /^#\s+(.+?)\s*#*\s*$/
@@ -72,13 +75,13 @@ export function decisionPagesOf(row: DecisionRow): DecisionCardPage[] {
     ]
   }
   const byId = new Map(row.questions.map((question) => [question.id, question]))
-  const raw: { title: string | null; text: string | null; questionId: string | null }[] = row.pages
+  const raw: { title: string | null; text: string | null; questionId: string | null; genui?: ChatPlanPage[`genui`] }[] = row.pages
     ? row.pages.map((page) => {
         const pictures = page.pictures.map(
           (picture) => `![${picture.label}](${picture.attachmentId ? `/api/attachments/${picture.attachmentId}` : `upload:${picture.label}`})`
         )
         const text = [page.text, ...pictures].filter(Boolean).join(`\n\n`)
-        return { title: page.title, text: text === `` ? null : text, questionId: page.questionId }
+        return { title: page.title, text: text === `` ? null : text, questionId: page.questionId, ...(page.genui ? { genui: page.genui } : {}) }
       })
     : planPages({ kind: `plan`, plan: stripPendingUploads(row.plan), questions: [] }).map((page) => ({
         title: page.title,
@@ -89,6 +92,7 @@ export function decisionPagesOf(row: DecisionRow): DecisionCardPage[] {
     title: page.title,
     text: page.text,
     question: page.questionId ? (byId.get(page.questionId) ?? null) : null,
+    ...(page.genui ? { genui: page.genui } : {}),
   }))
   if (!row.pages) for (const question of row.questions) pages.push({ title: null, text: null, question })
   const first = pages[0]
@@ -100,7 +104,7 @@ export function decisionPagesOf(row: DecisionRow): DecisionCardPage[] {
       pages[0] = { ...first, title: h1[1]!.trim(), text: text === `` ? null : text }
     }
   }
-  return pages.filter((page) => page.title || page.text || page.question)
+  return pages.filter((page) => page.title || page.text || page.question || page.genui)
 }
 
 /** The card's title: the plan's title, or the question's first line. */
@@ -528,6 +532,8 @@ export function DecisionStepBody({
           {page.text && <div className={cn(`text-sm`, size === `card` && `text-muted-foreground`)}>{renderText(page.text)}</div>}
         </div>
       )}
+      {/* #EXP-2331: a genui page's draft, read-only, in its design system. */}
+      {page.genui && <GenuiPageDraft surface={page.genui.surface} pin={page.genui.designSystem} testKey={`${row.id}-${current.index}`} />}
       {/* The card's inline surface sits under its first page. */}
       {step === 0 && row.surface && (
         <PlanCardSurface
