@@ -206,6 +206,10 @@
       "os-linux"
     ]
   },
+  "deviceKind": {
+    "$comment": "devices.kind (a varchar, register writes it): desktop = the desktop app, server = the headless `exponential` daemon, cloud = the daemon inside a cloud device's VM (#EXP-2362, fixtures/cloud-device.json; its default icon is `cloud`, never pickable).",
+    "values": ["desktop", "server", "cloud"]
+  },
   "commentKind": {
     "values": ["regular"]
   },

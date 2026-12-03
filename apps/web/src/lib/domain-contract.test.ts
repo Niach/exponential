@@ -15,6 +15,7 @@ import {
   teamRoleValues,
   boardIconValues,
   deviceIconValues,
+  deviceKindValues,
   commentKindValues,
   commentSourceValues,
   commentAudienceValues,
@@ -176,6 +177,10 @@ describe(`domain-contract parity`, () => {
 
   it(`device icon values match the contract`, () => {
     expect([...deviceIconValues]).toEqual([...contract.deviceIcon.values])
+  })
+
+  it(`device kind values match the contract`, () => {
+    expect([...deviceKindValues]).toEqual([...contract.deviceKind.values])
   })
 
   it(`comment kind values match the contract`, () => {
