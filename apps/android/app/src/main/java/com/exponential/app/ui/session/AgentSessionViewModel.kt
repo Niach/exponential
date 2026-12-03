@@ -1575,6 +1575,19 @@ class AgentSessionViewModel @AssistedInject constructor(
         return current.takeIf { it.toSet() != agentMcpSeed().toSet() }
     }
 
+    // ── #FEED-316 (composer-menu.json `computerUsePick`): an agent chat's
+    // Computer use = the next send's pick, offered off the conversation's
+    // device, seeded from its synced `computer_use`.
+    private val agentComputerUsePick = com.exponential.app.ui.agent.AgentComputerUsePick(
+        viewModelScope,
+        offered = combine(agentChat, hostCanToggleComputerUse) { chat, can -> chat && can },
+        seed = session.map { it?.computerUse == true },
+        resetKey = flowOf(codingSessionId),
+    )
+    val agentComputerUse: StateFlow<Boolean> = agentComputerUsePick.on
+
+    fun setAgentComputerUse(value: Boolean) = agentComputerUsePick.set(value)
+
     /** After a send carried [pick]: it is the seed now. */
     private fun agentMcpSent(pick: List<String>) {
         _configurePicks.update { it.copy(mcpServerIds = pick) }
@@ -1664,6 +1677,7 @@ class AgentSessionViewModel @AssistedInject constructor(
         connection.settleSend(ComposerSend.Outcome.Sent, text, images)
         draftBinding.discard()
         val mcpPick = agentMcpSendPick()
+        val computerUse = agentComputerUsePick.sendKey()
         val move = appMove
         // #EXP-1729: an ended app editor root's Account / Model picks ride
         // its next send (the revive takes them).
@@ -1682,7 +1696,7 @@ class AgentSessionViewModel @AssistedInject constructor(
                     // its Teams pick (null = every team); #EXP-2122: a plain
                     // root's only once changed.
                     SessionsSendInput.message(codingSessionId, body, ids, scopeTeamIds = scope)
-                        .copy(mcpServerIds = mcpPick)
+                        .copy(mcpServerIds = mcpPick, computerUse = computerUse)
                 }
             },
             onSent = { mcpPick?.let(::agentMcpSent) },

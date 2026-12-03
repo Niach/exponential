@@ -3,6 +3,7 @@ import composerMenu from "@exp/domain-contract/fixtures/composer-menu.json"
 import deviceDoctor from "@exp/domain-contract/fixtures/device-doctor.json"
 import {
   agentStartVerdict,
+  agentTurnComputerUse,
   assertComputerUsePick,
   COMPUTER_USE_REFUSALS,
   COMPUTER_USE_SWITCH_CAP,
@@ -146,5 +147,28 @@ describe(`computer use: the fixture names the gate's cap`, () => {
     expect(composerMenu.computerUse.switchCap).toBe(`computer-use-switch`)
     expect(COMPUTER_USE_SWITCH_CAP).toBe(composerMenu.computerUse.switchCap)
     expect(composerMenu.computerUse.cap).toBe(`computer-use-run`)
+  })
+})
+
+// #FEED-316 (composer-menu.json `computerUse`): a send to an agent carries
+// the turn's pick onto its conversation; the roots it starts inherit it.
+describe(`computer use: a send to an agent (#FEED-316)`, () => {
+  // Never reached: only a true reads the device row.
+  const exec = {} as Parameters<typeof agentTurnComputerUse>[0]
+  const turn = { viaMcp: false, caller: null, target: false, deviceId: `d1`, ownerId: `u1` }
+
+  it(`omitted leaves the conversation as it is, false turns it off`, async () => {
+    expect(await agentTurnComputerUse(exec, { ...turn, pick: undefined })).toBeUndefined()
+    expect(await agentTurnComputerUse(exec, { ...turn, target: true, pick: false })).toBe(false)
+  })
+
+  it(`over MCP a true never raises the conversation`, async () => {
+    await expect(agentTurnComputerUse(exec, { ...turn, viaMcp: true, caller: true, pick: true })).rejects.toThrow(
+      COMPUTER_USE_REFUSALS.running
+    )
+  })
+
+  it(`the roots the conversation starts over MCP inherit the turn's pick`, () => {
+    expect(computerUseAtStart({ viaMcp: true, from: null, caller: true, pick: undefined })).toBe(true)
   })
 })

@@ -114,7 +114,8 @@ fun AppRunScreen(
             },
         ) { padding ->
             Box(Modifier.padding(padding).fillMaxSize()) {
-                val pkg = entry?.packageJson
+                // #VAPP-324: the run view reads ONLY the published format 7 envelope.
+                val pkg = entry?.expressJson
                 when {
                     entry == null -> SkeletonRows(modifier = Modifier.align(Alignment.TopCenter).padding(16.dp))
                     pkg == null || entry.publishedVersion == 0 -> EmptyState(
@@ -127,7 +128,7 @@ fun AppRunScreen(
                     // screen request outlives it (`resolveScreen`).
                     else -> key(pkg) {
                         AppPackageSurface(
-                            packageJson = pkg,
+                            envelopeJson = pkg,
                             appIcon = entry.icon?.let { ExpIcons.byName(it) } ?: ExpIcons.navApps,
                             onOpenTeamSettings = onOpenTeamSettings,
                             appId = viewModel.appId,

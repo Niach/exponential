@@ -54,7 +54,7 @@ export const ENUMS = {
   chartKind: ["bar","stackedBar","line","area","pie","donut","sparkline"],
   segmentedVariant: ["segmented","toggles","outline","bar"],
   liveTone: ["live","attention","done","unread","idle","muted"],
-  menuItemKind: ["item","checkbox","separator","label","submenu"],
+  menuItemKind: ["item","checkbox","separator","label","submenu","switch"],
   openOn: ["press","hover"],
   menuOpenOn: ["press","contextmenu"],
   live: ["off","polite","assertive"],

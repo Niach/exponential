@@ -26536,7 +26536,8 @@
             "checkbox",
             "separator",
             "label",
-            "submenu"
+            "submenu",
+            "switch"
           ],
           "description": "What the entry is.",
           "default": "item"

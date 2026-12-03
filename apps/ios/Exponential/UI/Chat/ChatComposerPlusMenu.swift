@@ -28,6 +28,8 @@ struct ChatComposerPlusMenu: View {
     var device: SessionComposerFooter.DeviceMenu?
     /// #EXP-1793: an agent chat's MCP servers page; nil = no row.
     var mcp: SessionComposerFooter.McpMenu?
+    /// #FEED-316: an agent chat's Computer use toggle; nil = no row.
+    var computerUse: SessionComposerFooter.ComputerUseMenu?
     /// The teams whose issues the Issue page searches (the chat's teams,
     /// #EXP-2079); empty = no page.
     var teamIds: [String] = []
@@ -145,9 +147,19 @@ struct ChatComposerPlusMenu: View {
 
     @ViewBuilder
     private func menuRow(_ row: ComposerMenu.Row) -> some View {
-        // A session's / agent chat's "+" never holds a toggle (those are
-        // the launch's work picks).
-        if row.kind != .toggle {
+        // #FEED-316: an agent chat's one toggle, THE launch composer's row.
+        if row.id == .computerUse, let computerUse {
+            GlassToggleRow(
+                row.label(codex: agent == "codex"),
+                isOn: Binding(get: { computerUse.on }, set: computerUse.onChange)
+            ) {
+                ComposerMenuRowIcon(concept: row.icon)
+            }
+            .font(.expBody)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 48)
+            .accessibilityIdentifier(ComposerMenu.rowTestId(row.id))
+        } else if row.kind != .toggle {
             let disabled = row.id == .addFile && !addFileEnabled
             Button {
                 if row.kind == .submenu {

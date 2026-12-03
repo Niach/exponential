@@ -8211,6 +8211,58 @@
                 ]
               }
             ]
+          },
+          {
+            "id": "specimen_menu_case_5",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "start"
+            },
+            "children": [
+              {
+                "id": "specimen_menu_case_5_label",
+                "component": "Text",
+                "props": {
+                  "text": "items · switch",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c5_switch_menu",
+                "component": "Menu",
+                "props": {
+                  "label": "Options",
+                  "items": [
+                    {
+                      "label": "Computer use",
+                      "value": "computer_use",
+                      "kind": "switch",
+                      "icon": "nav-computer",
+                      "checked": true
+                    },
+                    {
+                      "label": "Plan first",
+                      "value": "plan",
+                      "kind": "switch"
+                    }
+                  ]
+                },
+                "children": [
+                  {
+                    "id": "c5_switch_plus",
+                    "component": "Button",
+                    "props": {
+                      "icon": "ui-add",
+                      "label": "Options",
+                      "variant": "ghost",
+                      "size": "icon"
+                    }
+                  }
+                ]
+              }
+            ]
           }
         ]
       }

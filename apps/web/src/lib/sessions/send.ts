@@ -40,6 +40,7 @@ import { generateTxId } from "@/lib/trpc"
 import {
   assertComputerUsePick,
   computerUseStartLog,
+  agentTurnComputerUse,
   gatedComputerUse,
   resolveComputerUseAtStart,
 } from "@/lib/sessions/computer-use"
@@ -1804,12 +1805,25 @@ async function messageAgent(
       input.mcpServerIds === undefined ? undefined : await assertMcpServersInTeam(tx, pickTeams, input.mcpServerIds)
     const skillIds =
       input.skillIds === undefined ? undefined : await assertSkillsInTeam(tx, pickTeams, input.skillIds)
-    if (mcpServerIds !== undefined || skillIds !== undefined) {
+    // #FEED-316: the turn's Computer use pick = the conversation's; the roots it starts inherit it.
+    // #EXP-2231: never in the sandbox (FORBIDDEN over MCP, stored false else).
+    assertSandboxComputerUse({ sandboxed: session.sandboxed, pick: input.computerUse, viaMcp })
+    const computerUse = await agentTurnComputerUse(tx, {
+      pick: input.computerUse,
+      viaMcp,
+      caller: caller?.computerUse ?? null,
+      target: session.computerUse,
+      deviceId: session.deviceId,
+      ownerId: created?.ownerId ?? (await sessionDeviceOwner(session, tx)),
+      sandboxed: session.sandboxed,
+    })
+    if (mcpServerIds !== undefined || skillIds !== undefined || computerUse !== undefined) {
       await tx
         .update(sessions)
         .set({
           ...(mcpServerIds !== undefined ? { mcpServerIds } : {}),
           ...(skillIds !== undefined ? { skillIds } : {}),
+          ...(computerUse !== undefined ? { computerUse } : {}),
           updatedAt: new Date(),
         })
         .where(eq(sessions.id, session.id))

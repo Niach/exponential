@@ -223,6 +223,8 @@ pub(crate) enum PlusAction {
     McpServer(String),
     /// #EXP-1793: the MCP servers row: THE composer MCP picker opens at the +.
     McpServers,
+    /// #FEED-316: an agent chat's Computer use toggle flipped.
+    ComputerUse,
 }
 
 pub(crate) fn plus_action(value: &str) -> Option<PlusAction> {
@@ -236,6 +238,7 @@ pub(crate) fn plus_action(value: &str) -> Option<PlusAction> {
         (d::PLUS_MODEL, Some(id)) => PlusAction::Model(id.to_string()),
         (d::PLUS_MCP_SERVERS, Some(id)) => PlusAction::McpServer(id.to_string()),
         (d::PLUS_MCP_SERVERS, None) => PlusAction::McpServers,
+        (d::PLUS_COMPUTER_USE, None) => PlusAction::ComputerUse,
         _ => return None,
     })
 }
@@ -874,11 +877,15 @@ impl SteerSessionView {
         let editor_runner = self.editor_runner.as_ref().filter(|_| !self.configurable());
         // #EXP-1793: an agent chat's MCP servers (the conversation's pick).
         let mcp_servers = self.mcp.as_ref().map(|mcp| mcp.servers.as_slice()).unwrap_or_default();
+        // #FEED-316: an agent chat's Computer use (the turn's pick).
+        let computer_use = self.agent_computer_use(cx).map(|(on, _)| on);
         let rows = composer_menu_rows(
             surface,
             ComposerMenuConditions {
                 mcp: !mcp_servers.is_empty(),
                 mcp_pick: surface == ComposerSurface::Agent,
+                computer_use_pick: surface == ComposerSurface::Agent,
+                computer_use: computer_use.is_some(),
                 device: self.editor_device.is_some(),
                 account: account_switch.is_some() || editor_runner.is_some(),
                 model: self.configurable() || editor_runner.is_some(),
@@ -977,6 +984,11 @@ impl SteerSessionView {
                     let picked = self.mcp_pick();
                     let detail = if picked.is_empty() { String::new() } else { picked.len().to_string() };
                     ChatPlusRow { detail, ..d::plus_row(d::PLUS_MCP_SERVERS) }
+                }
+                // #FEED-316: THE Computer use toggle, a switch row of the menu.
+                Row::ComputerUse => {
+                    let Some(on) = computer_use else { continue };
+                    ChatPlusRow { checked: Some(on), ..d::plus_row(d::PLUS_COMPUTER_USE) }
                 }
                 // Launch-only rows never reach a session's surface.
                 _ => continue,
@@ -1215,6 +1227,10 @@ impl SteerSessionView {
             }
             PlusAction::McpServers => {
                 self.mcp_picker_open = true;
+                cx.notify();
+            }
+            PlusAction::ComputerUse => {
+                self.toggle_agent_computer_use(cx);
                 cx.notify();
             }
             PlusAction::Model(value) => {

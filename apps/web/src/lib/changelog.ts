@@ -34,6 +34,15 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Compact player**: a small play control with its clock fits at the end of a list row.`,
   },
   {
+    id: `2026-12-03-computer-use-to-agents`,
+    date: `2026-12-03`,
+    title: `Computer use when you message an agent`,
+    summary: `The composer's Computer use switch now also works when you message an agent, and the sessions it starts for you get it too.`,
+    body: `- **Message an agent with Computer use**: the + menu shows the Computer use switch when you message an agent whose device offers computer use, on the home composer and in the agent's chat.
+- **Kept for the conversation**: the switch starts from your conversation with that agent, and a change applies to it from that message on.
+- **Sessions it starts**: sessions the agent starts for you follow the same setting.`,
+  },
+  {
     id: `2026-12-03-leave-team-lands`,
     date: `2026-12-03`,
     title: `Leaving a team takes you out of it`,

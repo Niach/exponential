@@ -194,7 +194,8 @@
       "checkbox",
       "separator",
       "label",
-      "submenu"
+      "submenu",
+      "switch"
     ],
     "openOn": [
       "press",
