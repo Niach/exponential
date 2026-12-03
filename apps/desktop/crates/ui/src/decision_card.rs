@@ -198,9 +198,17 @@ pub(crate) fn model_of(row: &SessionChatRow, cx: &App) -> DecisionModel {
 
 /// The card's title: `planTitle` for a plan, the question's WHOLE prompt
 /// (#EXP-2326; [`decision_headline`] makes it the open or folded headline).
-pub(crate) fn card_title(row: &SessionChatRow, pages: &[DecisionPage]) -> String {
+pub(crate) fn card_title(row: &SessionChatRow, pages: &[DecisionPage], cx: &App) -> String {
     match row {
-        SessionChatRow::Plan { plan, .. } => domain::decision_card::plan_h1(plan).unwrap_or_else(|| plan_title(pages, plan)),
+        // #EXP-2294: the card's own title first (web `decisionFullTitle`).
+        SessionChatRow::Plan { plan, .. } => card_json(row, cx)
+            .get("title")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|title| !title.is_empty())
+            .map(str::to_string)
+            .or_else(|| domain::decision_card::plan_h1(plan))
+            .unwrap_or_else(|| plan_title(pages, plan)),
         SessionChatRow::Question { question, .. } => question.trim().to_string(),
         _ => String::new(),
     }
@@ -232,7 +240,7 @@ pub(crate) fn fold_row(dock: &mut DockRow, row: &SessionChatRow, session_name: O
     dock.tint = DockTint::Muted;
     dock.label = caption_line(kind, session_name);
     dock.caption = None;
-    let title = decision_headline(kind, &card_title(row, &pages), true).text;
+    let title = decision_headline(kind, &card_title(row, &pages, cx), true).text;
     if !title.is_empty() {
         dock.title = title;
     }
@@ -779,7 +787,7 @@ pub(crate) fn decision_card(
     let step = card::current_step(&message_id, cx).min(steps.len().saturating_sub(1));
     let interactive = answer && !crate::session_chat::answering(&message_id, cx);
     prepare(row, &questions, window, cx);
-    let title = card_title(row, &pages);
+    let title = card_title(row, &pages, cx);
     let theme = cx.theme();
     let (foreground, muted, border) = (theme.foreground, theme.muted_foreground, theme.border);
 

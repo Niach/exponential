@@ -448,7 +448,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                 .line_height(relative(1.25))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(foreground)
-                .child(SharedString::from(crate::decision_card::card_title(row, &pages))),
+                .child(SharedString::from(crate::decision_card::card_title(row, &pages, cx))),
         )
         .child(line);
 
@@ -467,7 +467,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
         Some(DecisionStepKind::Page) => {
             let page = &pages[step];
             // Omitted when it IS the plan's title (the header's).
-            let card_title = crate::decision_card::card_title(row, &pages);
+            let card_title = crate::decision_card::card_title(row, &pages, cx);
             if let Some(title) = page.title.as_deref().filter(|title| title.trim() != card_title.trim()) {
                 content = content.child(
                     div()
