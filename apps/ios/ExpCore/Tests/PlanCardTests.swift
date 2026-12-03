@@ -177,7 +177,8 @@ final class PlanCardTests: XCTestCase {
         }
     }
 
-    /// #EXP-2294: `planPagesCases`, the WHOLE page list.
+    /// #EXP-2294 + #EXP-2374: `planPagesCases`, the WHOLE page list (every
+    /// expected page spells `surface` out).
     func testPlanPagesCases() throws {
         let fixture = try fixture()
         let spec = try XCTUnwrap(fixture["pages"] as? [String: Any])
@@ -191,6 +192,7 @@ final class PlanCardTests: XCTestCase {
                     title: page["title"] as? String,
                     text: page["text"] as? String,
                     pictures: (page["pictures"] as? [String]) ?? [],
+                    surface: CardSurface.parse(page["surface"]),
                     question: page["question"].flatMap { ChatPlanQuestion.list([$0], pictures: pictures).first }
                 )
             }
