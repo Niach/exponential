@@ -224,7 +224,7 @@ export function OnboardingWizard({
 export function WizardFrame({ top, children }: { top?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen justify-center p-6 max-md:p-4" data-testid={TEAM_SETUP.testIds.frame}>
-      <div className="flex w-full flex-col justify-center gap-4" style={{ maxWidth: TEAM_SETUP.frame.maxWidth }}>
+      <div className="flex w-full flex-col justify-center gap-4 max-md:justify-start" style={{ maxWidth: TEAM_SETUP.frame.maxWidth }}>
         {top && <div className="flex min-h-9 items-center gap-2">{top}</div>}
         {children}
         <SignedInFooter />
