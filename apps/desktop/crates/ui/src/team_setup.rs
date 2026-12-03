@@ -26,7 +26,7 @@ use domain::team_setup::{
 use eui_gpui::host::{ActionEvent, HostPlugin};
 use eui_gpui::view::SurfaceView;
 use gpui::{div, px, AnyWindowHandle, App, AppContext as _, ClipboardItem, Entity, IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Window};
-use gpui_component::{h_flex, v_flex, ActiveTheme as _};
+use gpui_component::{v_flex, ActiveTheme as _};
 use serde_json::{json, Value};
 use sync::Store;
 
@@ -974,6 +974,11 @@ impl TeamSetupView {
             .collect();
         let chip_error = self.chip_errors.iter().map(|(email, message)| format!("{email}: {message}")).collect::<Vec<_>>().join("\n");
         let copy_from_label = self.source_team.as_ref().map(|(_, name)| copy_with("team.copyFrom", &[("team", name)])).unwrap_or_default();
+        let mark = match &self.preview {
+            JoinPreview::Ready(invite) if self.step == SetupStep::Join => invite.team_icon_url.clone(),
+            _ => self.team_icon(cx),
+        }
+        .filter(|src| !src.trim().is_empty());
         json!({
             "title": title,
             "subtitle": subtitle,
@@ -998,6 +1003,9 @@ impl TeamSetupView {
             "link": self.invite_url.clone().unwrap_or_default(),
             "devices": devices,
             "anyTicked": rows.iter().any(|r| r.checked),
+            "hasMark": mark.is_some(),
+            "noMark": mark.is_none(),
+            "markSrc": mark.unwrap_or_default(),
             "token": self.token,
         })
     }
@@ -1077,6 +1085,17 @@ fn stack(id: &str, gap: &str, children: Vec<Value>) -> Value {
     json!({"id": id, "component": "Stack", "props": {"direction": "vertical", "gap": gap, "align": "stretch"}, "children": children})
 }
 
+/// team-image.json's mark at `teamImage.markSize`: the bound image, else the
+/// group glyph.
+fn team_mark(id: &str, src: &str, has: &str, none: &str) -> Value {
+    let (side, mark) = (spec::team_image_mark_size(), &domain::team_image::TEAM_IMAGE.mark);
+    json!({"id": id, "component": "Box", "style": {"display": "flex", "alignItems": "center", "justifyContent": "center", "flexShrink": 0, "width": side, "height": side, "overflow": "hidden"}, "children": [
+        {"id": format!("{id}_picture"), "component": "Image", "visible": path(has), "props": {"src": path(src), "alt": "", "fit": "cover", "fallback": mark.glyph},
+            "style": {"width": side, "height": side, "borderRadius": side * mark.radius_fraction}},
+        {"id": format!("{id}_glyph"), "component": "Icon", "visible": path(none), "props": {"name": mark.glyph, "size": "xl"}, "style": {"width": side, "height": side}}
+    ]})
+}
+
 /// The head: newTeam's close, the Stepper (stepper steps only), the title
 /// and the muted subtitle.
 pub(crate) fn head_tree(shape: &Shape) -> Value {
@@ -1091,8 +1110,11 @@ pub(crate) fn head_tree(shape: &Shape) -> Value {
         let steps: Vec<Value> = stepper.iter().map(|s| json!({"label": s.label()})).collect();
         children.push(json!({"id": test_id("stepper"), "component": "Stepper", "props": {"steps": steps, "current": path("stepIndex"), "orientation": "horizontal"}}));
     }
-    // Under the team mark (drawn natively, `TeamSetupView::team_mark`).
+    // team-image.json: the team's mark over done and the invite preview.
     let centred = shape.shows_mark();
+    if centred {
+        children.push(json!({"id": "mark_row", "component": "Stack", "props": {"direction": "horizontal", "justify": "center"}, "children": [team_mark("team_mark", "markSrc", "hasMark", "noMark")]}));
+    }
     let mut title = json!({"id": "title", "component": "Heading", "props": {"text": path("title"), "level": "h2"}});
     let mut subtitle = text("subtitle", path("subtitle"), "muted");
     if centred {
@@ -1144,18 +1166,13 @@ pub(crate) fn body_tree(shape: &Shape) -> Value {
             children.push(stack("team_name_block", "xs", vec![name, text("team_slug", path("slug"), "muted")]));
             // team-image.json's row: the mark (the picked image, else the
             // group glyph), Upload, then Remove once picked.
-            let (side, mark_spec) = (spec::team_image_mark_size(), &domain::team_image::TEAM_IMAGE.mark);
-            let mark = json!({"id": "team_image_mark", "component": "Box", "style": {"display": "flex", "alignItems": "center", "justifyContent": "center", "flexShrink": 0, "width": side, "height": side, "overflow": "hidden"}, "children": [
-                {"id": "team_image_picture", "component": "Image", "visible": path("hasImage"), "props": {"src": path("imageSrc"), "alt": "", "fit": "cover", "fallback": mark_spec.glyph},
-                    "style": {"width": side, "height": side, "borderRadius": side * mark_spec.radius_fraction}},
-                {"id": "team_image_glyph", "component": "Icon", "visible": path("noImage"), "props": {"name": mark_spec.glyph, "size": "xl"}, "style": {"width": side, "height": side}}
-            ]});
-            children.push(json!({"id": "team_image", "component": "Row", "props": {"title": copy("team.image")}, "style": {"paddingLeft": 0, "paddingRight": 0},
-                "slots": {"trailing": {"id": "team_image_actions", "component": "Stack", "props": {"direction": "horizontal", "gap": "sm", "align": "center"}, "children": [
-                    mark,
-                    {"id": "team_image_upload", "component": "Button", "props": {"label": domain::team_image::TEAM_IMAGE.copy.upload, "variant": "outline", "size": "sm"}, "on": {"press": event("upload")}},
-                    {"id": "team_image_remove", "component": "Button", "visible": path("hasImage"), "props": {"icon": "ui-delete", "variant": "ghost", "size": "icon"}, "@accessibility": {"label": domain::team_image::TEAM_IMAGE.copy.remove}, "on": {"press": event("removeImage")}}
-                ]}}}));
+            let mark = team_mark("team_image_mark", "imageSrc", "hasImage", "noImage");
+            children.push(json!({"id": "team_image", "component": "Stack", "props": {"direction": "horizontal", "gap": "sm", "align": "center"}, "children": [
+                {"id": "team_image_label", "component": "Text", "props": {"text": copy("team.image"), "variant": "label"}, "style": {"flexGrow": 1}},
+                mark,
+                {"id": "team_image_upload", "component": "Button", "props": {"label": domain::team_image::TEAM_IMAGE.copy.upload, "variant": "outline", "size": "sm"}, "on": {"press": event("upload")}},
+                {"id": "team_image_remove", "component": "Button", "visible": path("hasImage"), "props": {"icon": "ui-delete", "variant": "ghost", "size": "icon"}, "@accessibility": {"label": domain::team_image::TEAM_IMAGE.copy.remove}, "on": {"press": event("removeImage")}}
+            ]}));
             if shape.copy_from {
                 children.push(json!({"id": "team_copy_from", "component": "Switch", "props": {"label": path("copyFromLabel"), "name": "copyFrom", "checked": path("copyFrom"), "description": copy("team.copyFromHint")}, "on": {"change": event("copyFrom")}}));
             }
@@ -1280,28 +1297,16 @@ impl Render for TeamSetupView {
                 let card = (!has_server).then(|| {
                     self.server_card.get_or_insert_with(|| cx.new(|cx| crate::device_setup::ServerCard::new(window, cx))).clone()
                 });
-                Some(v_flex().w_full().gap_4().children(doctor).children(card).into_any_element())
+                (doctor.is_some() || card.is_some()).then(|| v_flex().w_full().gap_4().children(doctor).children(card).into_any_element())
             }
             _ => None,
         };
-        // team-image.json: the team's mark over done and the invite preview.
-        let mark = shape.shows_mark().then(|| {
-            let icon = match &self.preview {
-                JoinPreview::Ready(invite) if self.step == SetupStep::Join => invite.team_icon_url.clone(),
-                _ => self.team_icon(cx),
-            };
-            h_flex()
-                .w_full()
-                .justify_center()
-                .child(crate::user_avatar::team_avatar(icon.as_deref(), spec::team_image_mark_size(), cx))
-        });
         // team-setup.json FRAME: the centred column at most `frame.maxWidth`.
         v_flex()
             .w_full()
             .max_w(px(spec::frame_max_width()))
             .gap_6()
             .text_color(cx.theme().foreground)
-            .children(mark)
             .child(div().w_full().min_w_0().child(self.head.clone()))
             .children(native)
             .child(div().w_full().min_w_0().child(self.body.clone()))
