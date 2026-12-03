@@ -46,6 +46,19 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-team-setup",
+    date: "2026-12-03",
+    title: "Setting up a team, step by step",
+    summary: "A new team now gets the same guided setup as your first one: name and image, board, people and devices, with anything optional skippable.",
+    body: r#"- **New team**: start it from the team switcher; take your linked GitHub repositories and shared servers over from the team you came from.
+- **People**: invite by email, by link, or pick people from your other teams.
+- **Devices**: choose which of your servers to share, with the sandbox shown before you share.
+- **Joining**: an invite shows the team, who invited you and its members, then walks you through your devices; the same steps on web, desktop, iOS and Android."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_TEAM_SETUP: ChangelogEntry = ChangelogEntry {
     id: "2026-12-03-leave-team-lands",
     date: "2026-12-03",
     title: "Leaving a team takes you out of it",

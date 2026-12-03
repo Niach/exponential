@@ -195,7 +195,7 @@ export function PeopleStep({
   }
 
   return (
-    <StepCard icon={InviteIcon} title={COPY.title} subtitle={COPY.subtitle} testId="onboarding-invite-step">
+    <StepCard icon={InviteIcon} title={COPY.title} testId="onboarding-invite-step">
       <div className="space-y-4 p-6 max-md:p-4">
         <div data-testid="team-setup-emails">
           <CiSurface
