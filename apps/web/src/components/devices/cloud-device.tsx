@@ -62,6 +62,7 @@ const SuspendIcon = conceptIcon(`run-pause`)
 const RestartIcon = conceptIcon(`ui-refresh`)
 const ResetIcon = conceptIcon(`ui-undo`)
 const DeleteIcon = conceptIcon(`ui-delete`)
+const WarningIcon = conceptIcon(`ui-warning`)
 
 // ── THE seam ────────────────────────────────────────────────────────────
 
@@ -118,24 +119,28 @@ async function runAction(source: CloudDeviceSource, action: CloudSeamAction, tie
 
 // ── badges ──────────────────────────────────────────────────────────────
 
-const TONE_CLASS: Record<CloudTone, string> = {
-  neutral: `border-border/60 text-muted-foreground`,
-  info: `border-sky-400/40 text-sky-400`,
-  success: `border-emerald-500/40 text-emerald-400`,
-  warning: `border-yellow-400/40 text-yellow-400`,
-  danger: `border-destructive/40 text-destructive`,
+// The state's tone is its DOT (the natives' and desktop's badge): the tag
+// stays neutral, the label muted.
+const TONE_DOT: Record<CloudTone, string> = {
+  neutral: `bg-muted-foreground`,
+  info: `bg-sky-400`,
+  success: `bg-emerald-500`,
+  warning: `bg-yellow-400`,
+  danger: `bg-destructive`,
 }
+const TAG = `border-border/60 text-muted-foreground`
 
 /** The header's tier badge ("S") + state badge ("Running"). */
 export function CloudDeviceBadges({ view }: { view: CloudDeviceView }) {
   const state = stateBadge(view.state, view.queued)
   return (
     <>
-      <span data-testid="cloud-device-tier" className={cn(DEVICE_TAG_CLASS, TONE_CLASS.neutral, `font-medium text-foreground`)}>
+      <span data-testid="cloud-device-tier" className={cn(DEVICE_TAG_CLASS, TAG, `font-medium text-foreground`)}>
         {CLOUD_TIERS[view.tier].label}
       </span>
       {state && (
-        <span data-testid="cloud-device-state" data-tone={state.tone} className={cn(DEVICE_TAG_CLASS, TONE_CLASS[state.tone])}>
+        <span data-testid="cloud-device-state" data-tone={state.tone} className={cn(DEVICE_TAG_CLASS, TAG)}>
+          <span aria-hidden className={cn(`size-1.5 shrink-0 rounded-full`, TONE_DOT[state.tone])} />
           {state.label}
         </span>
       )}
@@ -185,7 +190,8 @@ export function CloudLimitAlert({ view }: { view: CloudDeviceView }) {
   const alert = limitAlert(view)
   if (!alert) return null
   return (
-    <Alert data-testid="cloud-device-limit">
+    <Alert data-testid="cloud-device-limit" className="border-yellow-400/60">
+      <WarningIcon className="text-yellow-400" />
       <AlertTitle>{alert.title}</AlertTitle>
       <AlertDescription>
         <div className="flex flex-wrap gap-2 pt-1">
