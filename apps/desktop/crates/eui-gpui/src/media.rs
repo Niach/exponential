@@ -239,6 +239,39 @@ fn send(key: &MediaKey) -> Result<(reqwest::blocking::Response, String), String>
     Err(format!("{}: too many redirects", key.url))
 }
 
+/// #FEED-323: one byte range of a policed media request (the inline
+/// AudioPlayer's reader): `range` = the 206's start and total, `None` = the
+/// server answered the whole item (200).
+#[cfg(feature = "audio")]
+pub struct RangeFetch {
+    pub content_type: Option<String>,
+    pub range: Option<(u64, Option<u64>)>,
+    pub body: Vec<u8>,
+}
+
+/// GET `start..=end` of `key` (its headers plus `Range`), redirects
+/// re-policed per hop ([`send`]).
+#[cfg(feature = "audio")]
+pub fn fetch_range(key: &MediaKey, start: u64, end: u64) -> Result<RangeFetch, String> {
+    use std::io::Read;
+    let mut ranged = key.clone();
+    ranged.headers.retain(|(k, _)| !k.eq_ignore_ascii_case("range"));
+    ranged.headers.push(("Range".into(), format!("bytes={start}-{end}")));
+    let (mut res, _) = send(&ranged)?;
+    let content_type = content_type(&res);
+    let range = (res.status().as_u16() == 206).then(|| {
+        let header = res.headers().get(reqwest::header::CONTENT_RANGE).and_then(|v| v.to_str().ok()).unwrap_or("");
+        // `bytes a-b/total` (total `*` = unknown).
+        let spec = header.trim().strip_prefix("bytes").unwrap_or("").trim();
+        let (span, total) = spec.split_once('/').unwrap_or((spec, "*"));
+        let from = span.split('-').next().and_then(|a| a.trim().parse().ok()).unwrap_or(start);
+        (from, total.trim().parse().ok())
+    });
+    let mut body = Vec::new();
+    res.read_to_end(&mut body).map_err(|e| e.to_string())?;
+    Ok(RangeFetch { content_type, range, body })
+}
+
 #[cfg(not(feature = "net"))]
 fn send(key: &MediaKey) -> Result<(Response, String), String> {
     Err(format!("{}: http(s) media needs the `net` feature", key.url))
@@ -690,6 +723,26 @@ fn stream_to_file(key: &MediaKey, fallback: &str) -> Result<std::path::PathBuf, 
 #[cfg(not(feature = "net"))]
 fn stream_to_file(key: &MediaKey, _fallback: &str) -> Result<std::path::PathBuf, String> {
     Err(format!("{}: http(s) media needs the `net` feature", key.url))
+}
+
+/// #FEED-323: where an inline AudioPlayer reads a policed `src` (`None` =
+/// denied, or a `data:` url that does not decode): http(s) in ranges with
+/// the request's headers, `data:` from its bytes, a host-allowed `file:`.
+#[cfg(feature = "audio")]
+pub fn audio_source(host: &dyn HostPlugin, src: &str) -> Option<crate::audio::Source> {
+    use crate::audio::Source;
+    match handoff(host, src)? {
+        Handoff::Open(url) => {
+            let req = allowed_request(host, &url)?;
+            Some(Source::Http(MediaKey::new(&req, &host.media_options())))
+        }
+        Handoff::Fetch(key) if key.url.starts_with("data:") => {
+            let (bytes, mime) = data_payload(&key.url).map_err(|e| tracing::warn!("AudioPlayer: {e}")).ok()?;
+            Some(Source::Bytes(Arc::new(bytes), mime))
+        }
+        Handoff::Fetch(key) => Some(Source::Http(key)),
+        Handoff::File(path) => std::fs::metadata(&path).is_ok_and(|m| m.is_file()).then_some(Source::File(path)),
+    }
 }
 
 /// A Video / AudioPlayer press: hand `src` to the system player through

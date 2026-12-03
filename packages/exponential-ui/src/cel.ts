@@ -381,11 +381,11 @@ function size(v: unknown): number {
 }
 
 /** VAPP-206: `string(v)`: a number's or a bool's text, a string as it is. */
-function stringOf(v: unknown): string {
+function stringOf(v: unknown, fn = `string`): string {
   if (typeof v === `string`) return v
   if (typeof v === `number`) return numText(v)
   if (typeof v === `boolean`) return v ? `true` : `false`
-  return fail(`string needs a number, string or bool, got ${typeName(v)}`)
+  return fail(`${fn} needs a number, string or bool, got ${typeName(v)}`)
 }
 
 function listOf(fn: string, v: unknown): unknown[] {
@@ -507,6 +507,8 @@ export const EXPRESSION_FUNCTIONS: Readonly<Record<string, FunctionDef>> = {
   size: { params: [`sized`], args: [`value`], run: ([v]) => size(v), returns: always(`number`) },
   // VAPP-206: the Text and Arrays rows (CEL only, like size: `CEL_ONLY`).
   string: { params: [`any`], args: [`value`], run: ([v]) => stringOf(v), returns: always(`string`) },
+  // VAPP-328: engine 1's name for it (express-values.json `text`), so a converted computed field reads the same ×4.
+  text: { params: [`any`], args: [`value`], run: ([v]) => stringOf(v, `text`), returns: always(`string`) },
   trim: { params: [`string`], args: [`value`], run: ([v]) => trimText(text(`trim`, v)), returns: always(`string`) },
   lower: { params: [`string`], args: [`value`], run: ([v]) => text(`lower`, v).toLowerCase(), returns: always(`string`) },
   upper: { params: [`string`], args: [`value`], run: ([v]) => text(`upper`, v).toUpperCase(), returns: always(`string`) },
@@ -585,7 +587,7 @@ export const EXPRESSION_BIND_FUNCTIONS: Readonly<Record<string, (args: Record<st
 
 /** VAPP-206: reachable from CEL only (`{call: expr}`): the bind table and the
  *  catalog keep their names. */
-export const CEL_ONLY: readonly string[] = [`size`, `string`, `trim`, `lower`, `upper`, `split`, `join`, `sumOf`, `avgOf`, `minOf`, `maxOf`, `countOf`, `sortBy`, `groupOf`]
+export const CEL_ONLY: readonly string[] = [`size`, `string`, `text`, `trim`, `lower`, `upper`, `split`, `join`, `sumOf`, `avgOf`, `minOf`, `maxOf`, `countOf`, `sortBy`, `groupOf`]
 
 const MACROS = new Set([`map`, `filter`, `all`, `exists`])
 

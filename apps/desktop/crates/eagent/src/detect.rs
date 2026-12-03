@@ -253,7 +253,19 @@ pub fn parse_claude_auth_status_full(stdout: &str) -> Option<ClaudeAuthStatus> {
 /// out; anything else (no such subcommand on an old build) fails open.
 /// `config` = a profile's `(CODEX_HOME, dir)` pair (EXP-792); `None` = the
 /// ambient login.
+///
+/// #EXP-2312: a profile whose `config.toml` selects a custom provider that
+/// needs no OpenAI login (a gateway route, a local llama-server) is signed in
+/// by its config: `codex login status` says "Not logged in" there, yet runs
+/// work.
 pub fn probe_codex_auth_in(program: &str, path_env: &str, config: Option<(&str, &Path)>) -> Option<bool> {
+    let env = |key: &str| std::env::var(key).ok();
+    if crate::codex_trust::codex_home(config.map(|(_, dir)| dir))
+        .and_then(|home| crate::codex_provider::custom_provider(&home, &env))
+        .is_some_and(|provider| provider.needs_no_login())
+    {
+        return Some(true);
+    }
     let mut cmd = background_command(program);
     cmd.env("PATH", path_env).args(["login", "status"]);
     if let Some((key, dir)) = config {

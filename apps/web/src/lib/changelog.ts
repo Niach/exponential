@@ -25,6 +25,32 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-03-desktop-cli-0-14-194`,
+    date: `2026-12-03`,
+    title: `Desktop and CLI 0.14.194: steadier sessions`,
+    summary: `Desktop and CLI 0.14.194: a session's agent is decided once at start, memory comes back after a session ends, a start refused for memory starts again by itself, failed MCP servers reconnect, and resumes are picked up.`,
+    body: `- **The agent you chose**: a session's agent is decided once when it starts, never the machine's default.
+- **Memory comes back**: sessions that ended give their memory back, and a start refused for lack of memory starts again by itself once there is room.
+- **MCP servers reconnect**: a failed MCP server is reconnected and gets 90 seconds to connect.
+- **Resumes are picked up**, and a message that was left without a run gets a new one.`,
+  },
+  {
+    id: `2026-12-03-audio-player-inline`,
+    date: `2026-12-03`,
+    title: `Audio plays inline in chats and apps`,
+    summary: `An audio player in a chat card or an app plays right where it is on desktop, Android, iOS and the web, and can start at a given moment.`,
+    body: `- **Plays inline**: an uploaded recording in a chat card or an app plays in place on the desktop app and Android too; a file that can't play says so instead of staying silent.
+- **Start at a moment**: an app can start a recording at the point a sound happened, and attachments carry their length, so the clock shows it before you press play.
+- **Compact player**: a small play control with its clock fits at the end of a list row.`,
+  },
+  {
+    id: `2026-12-03-android-chats-faster`,
+    date: `2026-12-03`,
+    title: `The Android Chats list builds faster`,
+    summary: `On accounts with many chats, the Android app builds the Chats list in milliseconds while it syncs, instead of re-reading every message for every row.`,
+    body: `- **Chats list**: each row reads only its own chat's messages and read mark, so a sync on a busy account no longer redoes the whole list's work for every chat.`,
+  },
+  {
     id: `2026-12-03-end-spares-working-sessions`,
     date: `2026-12-03`,
     title: `Ending a session no longer stops its working children`,

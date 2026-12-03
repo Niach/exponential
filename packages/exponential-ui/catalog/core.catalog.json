@@ -2896,7 +2896,13 @@
         },
         "durationMs": {
           "type": "number",
+          "bindable": true,
           "description": "Known length for the scrubber."
+        },
+        "startMs": {
+          "type": "number",
+          "bindable": true,
+          "description": "Where the first play starts."
         },
         "peaks": {
           "type": "array",
@@ -2905,6 +2911,12 @@
           },
           "bindable": true,
           "description": "Waveform, 0 to 1."
+        },
+        "size": {
+          "type": "enum",
+          "enum": "switchSize",
+          "default": "default",
+          "description": "compact = play + clock, for a Row's trailing slot."
         }
       },
       "example": {

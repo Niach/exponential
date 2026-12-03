@@ -52,7 +52,7 @@ final class AppSourcesTests: XCTestCase {
             attachments: try list("attachments").map {
                 .init(id: s($0, "id"), issueId: o($0, "issueId"), commentId: o($0, "commentId"), uploaderId: o($0, "uploaderId"),
                       filename: s($0, "filename"), contentType: s($0, "contentType"), sizeBytes: n($0, "sizeBytes") ?? 0,
-                      width: n($0, "width"), height: n($0, "height"), createdAt: s($0, "createdAt"))
+                      width: n($0, "width"), height: n($0, "height"), durationMs: n($0, "durationMs"), createdAt: s($0, "createdAt"))
             },
             // FEED-243: who touched which issue, and when.
             issueEvents: try list("issueEvents").map {
