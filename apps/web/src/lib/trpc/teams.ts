@@ -10,8 +10,10 @@ import {
   publicProcedure,
   generateTxId,
 } from "@/lib/trpc"
-import { agents, teams, teamMembers } from "@/db/schema"
-import { and, asc, eq } from "drizzle-orm"
+import { agents, repositories, teamInvites, teams, teamMembers, users } from "@/db/schema"
+import { and, asc, eq, gt, inArray, isNull, ne } from "drizzle-orm"
+import { rankSetupPeople, type SetupPerson } from "@/lib/team-setup-people"
+import { connectRepositoryInTx } from "@/lib/trpc/repositories"
 import { teamColumns } from "@/lib/team-columns"
 import { deleteStorageObjects } from "@/lib/storage/issue-attachment-cleanup"
 import { collectTeamStorageKeys } from "@/lib/storage/team-storage-keys"
@@ -114,11 +116,17 @@ export const teamsRouter = router({
       z.object({
         name: z.string().min(1).max(255),
         iconUrl: z.string().url().max(2048).optional(),
+        // #EXP-2277 (team-setup.json): a New team started from another team
+        // links that team's GitHub repositories the caller's connection
+        // reaches. Hosted repositories stay where they are; devices are
+        // shared by the setup flow's devices step.
+        copyFromTeamId: z.string().uuid().optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
       const userId = ctx.session.user.id
       await assertCanCreateTeam(userId)
+      if (input.copyFromTeamId) await assertTeamMember(userId, input.copyFromTeamId)
 
       const result = await ctx.db.transaction(async (tx) => {
         const slug = await uniqueSlug(tx, input.name)
@@ -155,7 +163,21 @@ export const teamsRouter = router({
         userId,
         properties: { teamId: result.team.id },
       })
-      return result
+      const linkedRepositories = input.copyFromTeamId
+        ? await linkRepositoriesFrom(ctx.db, userId, input.copyFromTeamId, result.team.id)
+        : 0
+      return { ...result, linkedRepositories }
+    }),
+
+  // #EXP-2277 (team-setup.json PEOPLE): members of the caller's other teams
+  // who are neither members of nor invited to `teamId`, most shared teams
+  // first, then by name. Unclaimed placeholders never count.
+  setupPeople: authedProcedure
+    .input(z.object({ teamId: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      const userId = ctx.session.user.id
+      await assertTeamMember(userId, input.teamId)
+      return { people: await setupPeopleFor(ctx.db, userId, input.teamId) }
     }),
 
   // EXP-725: how many more invites the team can mint. Always `null`
@@ -345,3 +367,73 @@ export const teamsRouter = router({
       return { ...team, membership: member.role }
     }),
 })
+
+type Db = typeof import("@/db/connection").db
+
+/** #EXP-2277: links `fromTeamId`'s GitHub repositories into `toTeamId`, each
+ * in its own transaction, best effort (a repository the caller's GitHub
+ * connection no longer reaches is skipped). Returns how many were linked. */
+async function linkRepositoriesFrom(db: Db, userId: string, fromTeamId: string, toTeamId: string): Promise<number> {
+  const source = await db
+    .select({ fullName: repositories.fullName, defaultBranch: repositories.defaultBranch, private: repositories.private })
+    .from(repositories)
+    .where(
+      and(
+        eq(repositories.teamId, fromTeamId),
+        eq(repositories.provider, `github`),
+        isNull(repositories.archivedAt),
+        isNull(repositories.inaccessibleAt)
+      )
+    )
+  let linked = 0
+  for (const repo of source) {
+    try {
+      await db.transaction((tx) =>
+        connectRepositoryInTx(tx, {
+          userId,
+          teamId: toTeamId,
+          fullName: repo.fullName,
+          defaultBranch: repo.defaultBranch,
+          private: repo.private,
+        })
+      )
+      linked += 1
+    } catch {
+      // No access through the caller's connection: the person links it later.
+    }
+  }
+  return linked
+}
+
+async function setupPeopleFor(db: Db, userId: string, teamId: string): Promise<SetupPerson[]> {
+  const mine = await db
+    .select({ teamId: teamMembers.teamId })
+    .from(teamMembers)
+    .where(and(eq(teamMembers.userId, userId), ne(teamMembers.teamId, teamId)))
+  if (mine.length === 0) return []
+  const rows = await db
+    .select({ userId: users.id, name: users.name, email: users.email, image: users.image, team: teams.name })
+    .from(teamMembers)
+    .innerJoin(users, eq(users.id, teamMembers.userId))
+    .innerJoin(teams, eq(teams.id, teamMembers.teamId))
+    .where(
+      and(
+        inArray(
+          teamMembers.teamId,
+          mine.map((m) => m.teamId)
+        ),
+        ne(teamMembers.userId, userId),
+        isNull(users.placeholderAt)
+      )
+    )
+  const here = await db.select({ userId: teamMembers.userId }).from(teamMembers).where(eq(teamMembers.teamId, teamId))
+  const invited = await db
+    .select({ email: teamInvites.email })
+    .from(teamInvites)
+    .where(and(eq(teamInvites.teamId, teamId), isNull(teamInvites.acceptedAt), gt(teamInvites.expiresAt, new Date())))
+  const exclude = new Set<string>([
+    ...here.map((h) => h.userId),
+    ...invited.flatMap((i) => (i.email ? [i.email.toLowerCase()] : [])),
+  ])
+  return rankSetupPeople(rows, exclude)
+}

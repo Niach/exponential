@@ -102,7 +102,6 @@ import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.repo.ChecksPill
 import com.exponential.app.domain.RepoPage
 import com.exponential.app.ui.onboarding.CreateBoardSheet
-import com.exponential.app.ui.onboarding.TeamSetupSheet
 import com.exponential.app.ui.theme.TextEmphasis
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -149,6 +148,8 @@ fun TeamsScreen(
     onNewRepoChat: (teamId: String, repositoryId: String) -> Unit = { _, _ -> },
     /** New › Repository: its creation page. */
     onNewRepository: (teamId: String) -> Unit = {},
+    /** #EXP-2277: the team setup flow (New team, from = copy-from source; Join a team). */
+    onTeamSetup: (entry: com.exponential.app.domain.TeamSetup.Entry, from: String?) -> Unit = { _, _ -> },
     chats: ChatsViewModel,
     viewModel: TeamsViewModel = hiltViewModel(),
 ) {
@@ -164,7 +165,7 @@ fun TeamsScreen(
     val busy by viewModel.archiving.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
 
-    var setup by remember { mutableStateOf(false) }
+    val newTeam = { viewModel.lastOpenedTeam { from -> onTeamSetup(com.exponential.app.domain.TeamSetup.Entry.NewTeam, from) } }
     var createBoard by remember { mutableStateOf<String?>(null) }
     var archiving by remember { mutableStateOf<BoardEntity?>(null) }
     var menuFor by remember { mutableStateOf<TeamTreeRow?>(null) }
@@ -228,7 +229,11 @@ fun TeamsScreen(
             header = {
                 PageHeader(
                     title = Chats.Copy.HEADERS.getValue("teams"),
-                    ownActions = { TeamsAddMenu { setup = true } },
+                    ownActions = {
+                        TeamsAddMenu { id ->
+                            if (id == "join-team") onTeamSetup(com.exponential.app.domain.TeamSetup.Entry.Join, null) else newTeam()
+                        }
+                    },
                 )
             },
         ) {
@@ -255,7 +260,7 @@ fun TeamsScreen(
                                 icon = ExpIcons.uiAdd,
                                 size = PillSize.Md,
                                 mode = PillMode.Action,
-                                onClick = { setup = true },
+                                onClick = { onTeamSetup(com.exponential.app.domain.TeamSetup.Entry.NewTeam, null) },
                             )
                         },
                     )
@@ -313,13 +318,6 @@ fun TeamsScreen(
             title = row.name,
             groups = teamRowMenu(row, state, viewModel, actions),
             onDismiss = { menuFor = null },
-        )
-    }
-    if (setup) {
-        TeamSetupSheet(
-            onDismiss = { setup = false },
-            onCreated = { setup = false },
-            onJoined = { setup = false },
         )
     }
     createBoard?.let { teamId ->
@@ -626,12 +624,12 @@ private fun OtherServerTeams(group: TeamsGroup, onOpen: (TeamEntity) -> Unit) {
 
 /** The header's +: `teamsMenu` (New team, Join team: the one create-or-join sheet). */
 @Composable
-private fun TeamsAddMenu(onPick: () -> Unit) {
+private fun TeamsAddMenu(onPick: (id: String) -> Unit) {
     MenuAnchor(
         groups = {
             listOf(
                 SidebarTree.TEAMS_MENU.map { id ->
-                    menuItem("teams-$id", SidebarMenus.COPY.getValue(id), SidebarMenus.ICONS.getValue(id), onClick = onPick)
+                    menuItem("teams-$id", SidebarMenus.COPY.getValue(id), SidebarMenus.ICONS.getValue(id), onClick = { onPick(id) })
                 },
             )
         },
