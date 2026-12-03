@@ -22,7 +22,13 @@
 //! Opened by the sidebar's Boards `+` via the [`NewBoard`]
 //! action; [`init`] owns the handler.
 
+use std::rc::Rc;
+
 use crate::controls::PointerMenuButtonExt as _;
+use domain::team_setup::{copy as setup_copy, copy_with as setup_copy_with};
+use eui_gpui::host::ActionEvent;
+use eui_gpui::view::SurfaceView;
+use serde_json::{json, Value};
 use gpui::{
     div, px, size, App, AppContext as _, Entity, InteractiveElement as _, IntoElement,
     ParentElement, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled,
@@ -64,6 +70,9 @@ const DEFAULT_ICON: &str = "square-kanban";
 struct RepoOption {
     id: String,
     full_name: String,
+    /// `github` | `ecode`.
+    #[serde(default)]
+    provider: String,
     /// The repo's effective default branch (team pin folded in server-side) —
     /// EXP-712's Branch dropdown shows it when the board pins nothing.
     #[serde(default)]
@@ -171,7 +180,82 @@ pub fn open(window: &mut Window, cx: &mut App, team_id: String) {
 
 /// Emitted (embedded host only, EXP-367) once the created board is VISIBLE
 /// in the synced collection — the onboarding wizard advances on it.
-pub(crate) struct BoardCreated;
+pub(crate) struct BoardCreated {
+    pub prefix: String,
+    /// The backing repository's `owner/name` (a new hosted one: its name).
+    pub repository: Option<String>,
+}
+
+/// #EXP-2298 (team-setup.json BOARD): the Code choice of the team-setup
+/// flow's board step — one catalog Radio instead of the picker rows:
+/// newTeam's linked repositories first (`Use {repository}`), then a new
+/// hosted repository (the default when none is linked), a GitHub one, none.
+struct SetupCode {
+    /// newTeam: the linked repositories are offered.
+    offer_linked: bool,
+    /// The person's pick; `None` = the default.
+    choice: Option<CodeChoice>,
+    /// A hosted repository created by a try whose board then failed: reused.
+    hosted: Option<(String, String)>,
+    radio: Entity<SurfaceView>,
+    radio_last: Value,
+    data_last: Value,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum CodeChoice {
+    /// A linked repository's id.
+    Use(String),
+    Hosted,
+    Github,
+    None,
+}
+
+impl CodeChoice {
+    fn value(&self) -> String {
+        match self {
+            Self::Use(id) => format!("use:{id}"),
+            Self::Hosted => "hosted".into(),
+            Self::Github => "github".into(),
+            Self::None => "none".into(),
+        }
+    }
+
+    fn parse(value: &str) -> Option<Self> {
+        Some(match value {
+            "hosted" => Self::Hosted,
+            "github" => Self::Github,
+            "none" => Self::None,
+            other => Self::Use(other.strip_prefix("use:")?.to_string()),
+        })
+    }
+}
+
+/// The Radio's rows (`(value, label)`) over the linked `(id, full name)`s.
+pub(crate) fn code_options(linked: &[(String, String)]) -> Vec<(String, String)> {
+    let mut options: Vec<(String, String)> = linked
+        .iter()
+        .map(|(id, full_name)| (CodeChoice::Use(id.clone()).value(), setup_copy_with("board.repoUse", &[("repository", full_name)])))
+        .collect();
+    for (choice, key) in [(CodeChoice::Hosted, "board.repoHosted"), (CodeChoice::Github, "board.repoGithub"), (CodeChoice::None, "board.repoNone")] {
+        options.push((choice.value(), setup_copy(key).to_string()));
+    }
+    options
+}
+
+/// The picked choice: the person's, else the first linked repository, else a
+/// new hosted one.
+pub(crate) fn picked_code(choice: Option<&CodeChoice>, linked: &[(String, String)]) -> CodeChoice {
+    choice.cloned().unwrap_or_else(|| linked.first().map_or(CodeChoice::Hosted, |(id, _)| CodeChoice::Use(id.clone())))
+}
+
+/// The Radio's document (`/code/value` bound).
+pub(crate) fn code_tree(linked: &[(String, String)]) -> Value {
+    let options: Vec<Value> = code_options(linked).into_iter().map(|(value, label)| json!({"label": label, "value": value})).collect();
+    json!({"id": "team-setup-repo", "component": "Radio",
+        "props": {"label": setup_copy("board.repo"), "name": "team-setup-repo", "value": {"@path": "/code/value"}, "options": options},
+        "on": {"change": {"event": {"name": "code"}}}})
+}
 impl gpui::EventEmitter<BoardCreated> for CreateBoardDialogView {}
 
 pub struct CreateBoardDialogView {
@@ -211,6 +295,9 @@ pub struct CreateBoardDialogView {
     /// dialog window — success EMITS [`BoardCreated`] instead of closing a
     /// dialog.
     embedded: bool,
+    /// #EXP-2298: hosted by the team-setup flow (implies `embedded`): the
+    /// Code Radio, the footer and the submit are the flow's.
+    setup: Option<SetupCode>,
     focused_once: bool,
     /// EXP-369: the scrolling form pane, so the footer can stay pinned.
     /// Unused in `embedded` mode (the wizard column scrolls instead).
@@ -317,6 +404,7 @@ impl CreateBoardDialogView {
             pending: crate::feedback::Pending::default(),
             field_error: None,
             embedded,
+            setup: None,
             focused_once: false,
             body_scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
@@ -326,6 +414,65 @@ impl CreateBoardDialogView {
         // inline connect (a backing repo is required by the server, v4 §3.1).
         this.spawn_fetches(false, false, cx);
         this
+    }
+
+    /// #EXP-2298: the team-setup flow's board step: the name and prefix
+    /// default from the team's name, the repository is the Code Radio.
+    pub(crate) fn for_setup(
+        team_id: String,
+        team_name: &str,
+        offer_linked: bool,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> Self {
+        let mut this = Self::new(team_id, true, window, cx);
+        this.name.update(cx, |state, cx| state.set_value(team_name.to_string(), window, cx));
+        this.prefix.update(cx, |state, cx| state.set_value(derive_prefix(team_name), window, cx));
+        let weak = cx.entity().downgrade();
+        let on_action: Rc<dyn Fn(ActionEvent, &mut App)> = Rc::new(move |event, cx| {
+            let value = event.payload.as_ref().and_then(|p| p["value"].as_str()).and_then(CodeChoice::parse);
+            let Some(choice) = value else { return };
+            let _ = weak.update(cx, |this, cx| this.pick_code(choice, cx));
+        });
+        let radio = crate::ci_run::mount("team-setup-repo", on_action, window, cx);
+        this.setup = Some(SetupCode { offer_linked, choice: None, hosted: None, radio, radio_last: Value::Null, data_last: Value::Null });
+        this
+    }
+
+    fn pick_code(&mut self, choice: CodeChoice, cx: &mut gpui::Context<Self>) {
+        if let Some(setup) = &mut self.setup {
+            setup.choice = Some(choice);
+        }
+        cx.notify();
+    }
+
+    /// newTeam: the GitHub repositories `teams.create` linked.
+    fn linked_repositories(&self) -> Vec<(String, String)> {
+        match (&self.setup, &self.repos) {
+            (Some(setup), RepoLoad::Ready(repos)) if setup.offer_linked => {
+                repos.iter().filter(|r| r.provider == "github").map(|r| (r.id.clone(), r.full_name.clone())).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The Radio's current pick (`None` outside the team-setup flow).
+    fn code_choice(&self) -> Option<CodeChoice> {
+        let setup = self.setup.as_ref()?;
+        Some(picked_code(setup.choice.as_ref(), &self.linked_repositories()))
+    }
+
+    /// Whether Create board can go out: a name and a prefix, and the GitHub
+    /// choice names its repository.
+    pub(crate) fn can_submit(&self, cx: &App) -> bool {
+        !self.name.read(cx).value().trim().is_empty()
+            && !self.prefix.read(cx).value().trim().is_empty()
+            && !self.submitting
+            && (self.code_choice() != Some(CodeChoice::Github) || self.repo_choice.is_some())
+    }
+
+    pub(crate) fn is_submitting(&self) -> bool {
+        self.submitting
     }
 
     /// (Re)fetch both the registry repos and the installable GitHub-App repos.
@@ -378,10 +525,10 @@ impl CreateBoardDialogView {
         .detach();
     }
 
-    fn submit(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+    pub(crate) fn submit(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
         let name = self.name.read(cx).value().trim().to_string();
         let prefix = self.prefix.read(cx).value().trim().to_string();
-        if name.is_empty() || prefix.is_empty() || self.submitting {
+        if !self.can_submit(cx) {
             return;
         }
         let Some(trpc) = queries::trpc_client(cx) else {
@@ -396,18 +543,38 @@ impl CreateBoardDialogView {
 
         // A repository is optional on every board — send whatever was
         // picked, or nothing.
-        let repository = self.repo_choice.as_ref().map(RepoChoice::to_input);
+        // #EXP-2298: in the team-setup flow the Code Radio decides.
+        let mut repository = self.repo_choice.as_ref().map(RepoChoice::to_input);
+        let mut repository_name = self.repo_choice.as_ref().map(|choice| choice.full_name().to_string());
+        let mut hosted = None;
+        match self.code_choice() {
+            Some(CodeChoice::Use(id)) => {
+                repository_name = self.linked_repositories().into_iter().find(|(linked, _)| *linked == id).map(|(_, name)| name);
+                repository = Some(api::boards::BoardRepositoryInput::Registry { repository_id: id });
+            }
+            Some(CodeChoice::Hosted) => {
+                let repo_name = domain::team_setup::slug_preview(&name);
+                let made = self.setup.as_ref().and_then(|s| s.hosted.clone()).filter(|(made, _)| *made == repo_name);
+                repository = made.map(|(_, id)| api::boards::BoardRepositoryInput::Registry { repository_id: id });
+                hosted = repository.is_none().then(|| repo_name.clone());
+                repository_name = Some(repo_name);
+            }
+            Some(CodeChoice::None) => {
+                repository = None;
+                repository_name = None;
+            }
+            Some(CodeChoice::Github) | None => {}
+        }
         // EXP-712: only meaningful with a repository (the server ignores it
         // otherwise) — and only when the board pins something OTHER than the
         // repo's own default.
-        let default_branch = repository
-            .is_some()
+        let default_branch = (self.setup.is_none() && repository.is_some())
             .then(|| self.branch.clone())
             .flatten();
-        let input = api::boards::BoardsCreateInput {
+        let mut input = api::boards::BoardsCreateInput {
             team_id: self.team_id.clone(),
             name,
-            prefix,
+            prefix: prefix.clone(),
             icon: Some(self.icon.to_string()),
             color: Some(self.color.clone()),
             repository,
@@ -415,6 +582,35 @@ impl CreateBoardDialogView {
         };
 
         cx.spawn_in(window, async move |this, window| {
+            let trpc = std::sync::Arc::new(trpc);
+            // A new hosted repository comes first; a refusal keeps the form.
+            if let Some(repo_name) = hosted {
+                let (create_trpc, team_id, create_name) = (trpc.clone(), input.team_id.clone(), repo_name.clone());
+                let made = window
+                    .background_executor()
+                    .spawn(async move { api::repositories::create(&create_trpc, &team_id, &create_name, Some("main"), None, None, None) })
+                    .await;
+                match made {
+                    Ok(made) => {
+                        let id = made.repository.id;
+                        input.repository = Some(api::boards::BoardRepositoryInput::Registry { repository_id: id.clone() });
+                        let _ = this.update(window, |this, _| {
+                            if let Some(setup) = &mut this.setup {
+                                setup.hosted = Some((repo_name, id));
+                            }
+                        });
+                    }
+                    Err(err) => {
+                        let _ = this.update(window, |this, cx| {
+                            this.submitting = false;
+                            this.pending.finish();
+                            crate::action_error::failed_action_err("create", "the repository", &err, cx);
+                            cx.notify();
+                        });
+                        return;
+                    }
+                }
+            }
             let result = window
                 .background_executor()
                 .spawn(async move {
@@ -476,7 +672,7 @@ impl CreateBoardDialogView {
                             // on it once the wizard finishes.
                             view.submitting = false;
                             crate::navigation::set_active_board(window, cx, board_id.clone());
-                            cx.emit(BoardCreated);
+                            cx.emit(BoardCreated { prefix, repository: repository_name });
                             cx.notify();
                         } else {
                             // The server just completed onboarding — mirror
@@ -739,6 +935,54 @@ impl CreateBoardDialogView {
         block
             .child(crate::board_form::board_repo_note(cx))
             .into_any_element()
+    }
+
+    /// #EXP-2298 (team-setup.json BOARD): the Code Radio; the GitHub row's
+    /// connect flow (or its picked repository with Change) under it.
+    fn setup_code_field(&mut self, cx: &mut gpui::Context<Self>) -> gpui::AnyElement {
+        let linked = self.linked_repositories();
+        let picked = self.code_choice().unwrap_or(CodeChoice::Hosted);
+        if let Some(setup) = &mut self.setup {
+            let data = json!({"value": picked.value()});
+            crate::ci_run::show(&setup.radio, &mut setup.radio_last, code_tree(&linked), cx);
+            if setup.data_last != data {
+                crate::ci_run::set_data(&setup.radio, "/code", data.clone(), cx);
+                setup.data_last = data;
+            }
+        }
+        let mut column = v_flex().w_full().gap_4();
+        if let Some(setup) = &self.setup {
+            column = column.child(div().w_full().min_w_0().child(setup.radio.clone()));
+        }
+        if picked == CodeChoice::Github {
+            column = column.child(match &self.repo_choice {
+                Some(choice) => h_flex()
+                    .gap_2()
+                    .items_center()
+                    .px_3()
+                    .py_2()
+                    .rounded(cx.theme().radius)
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .text_sm()
+                    .child(Icon::new(registry::UI_GITHUB).xsmall().text_color(cx.theme().muted_foreground))
+                    .child(div().flex_1().min_w_0().truncate().child(SharedString::from(choice.full_name().to_string())))
+                    .child(
+                        crate::surface::glass_pill_button("board-repo-change", crate::surface::PillSize::Sm, cx)
+                            .label("Change")
+                            .on_click(cx.listener(|this, _, _, cx| this.pick_repo(None, cx))),
+                    )
+                    .into_any_element(),
+                None => {
+                    let github_result = match &self.github {
+                        GithubLoad::Ready(result) => Some(result),
+                        _ => None,
+                    };
+                    self.connect_section(github_result, cx)
+                }
+            });
+        }
+        column.into_any_element()
     }
 
     /// EXP-712's **Branch** row's VALUE — only once a repository is selected.
@@ -1104,10 +1348,8 @@ impl Render for CreateBoardDialogView {
             self.name.update(cx, |state, cx| state.focus(window, cx));
         }
 
-        let name_empty = self.name.read(cx).value().trim().is_empty();
-        let prefix_empty = self.prefix.read(cx).value().trim().is_empty();
         // A repository is optional — only name + prefix gate submit.
-        let disabled = name_empty || prefix_empty || self.submitting;
+        let disabled = !self.can_submit(cx);
 
         // EXP-862: one grouped form — identity (icon, colour, name) in ONE
         // row, then the prefix; the repository block brings its own group.
@@ -1118,10 +1360,15 @@ impl Render for CreateBoardDialogView {
                 self.identity_row(window, cx),
                 self.prefix_row(window, cx),
             ]))
-            .child(self.repository_field(cx));
+            .child(if self.setup.is_some() { self.setup_code_field(cx) } else { self.repository_field(cx) });
 
         if let Some(message) = self.field_error.clone() {
             form = form.child(crate::action_error::field_error(message, cx).px_1());
+        }
+
+        // The team-setup flow owns the footer (Back, Skip, Create board).
+        if self.setup.is_some() {
+            return form.into_any_element();
         }
 
         let footer = h_flex().flex_shrink_0().justify_end().child(
@@ -1232,6 +1479,22 @@ mod tests {
             Some(PREFIX_RULE)
         );
         assert_eq!(board_create_field_error("Internal server error"), None);
+    }
+
+    /// team-setup.json BOARD: linked repositories first, then hosted,
+    /// GitHub, none; the first linked (else hosted) is the default.
+    #[test]
+    fn the_code_radio_follows_the_fixture() {
+        let linked = vec![("r1".to_string(), "acme/web".to_string()), ("r2".to_string(), "acme/api".to_string())];
+        let labels: Vec<String> = code_options(&linked).into_iter().map(|(_, label)| label).collect();
+        assert_eq!(labels, ["Use acme/web", "Use acme/api", "New repository on Exponential", "Link a GitHub repository", "No code yet"]);
+        assert_eq!(picked_code(None, &linked), CodeChoice::Use("r1".into()));
+        assert_eq!(picked_code(None, &[]), CodeChoice::Hosted);
+        assert_eq!(picked_code(Some(&CodeChoice::None), &linked), CodeChoice::None);
+        for (value, _) in code_options(&linked) {
+            assert_eq!(CodeChoice::parse(&value).map(|c| c.value()).as_deref(), Some(value.as_str()));
+        }
+        assert!(serde_json::from_value::<eui_core::NestedNode>(code_tree(&linked)).is_ok());
     }
 
     #[test]

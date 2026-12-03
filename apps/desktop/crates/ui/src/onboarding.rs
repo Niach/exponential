@@ -1,67 +1,38 @@
-//! First-run onboarding wizard (EXP-367/EXP-725) — the desktop analog of
-//! mobile's server-gated flow, rendered by the Shell INSTEAD of the rail+dock
-//! whenever a step applies (like the login surface; the rail is the
-//! trunk-sync lifecycle driver, so no clone is attempted until the wizard
-//! finishes).
+//! First-run onboarding (EXP-367/EXP-725, #EXP-2298) — rendered by the
+//! Shell INSTEAD of the rail+dock whenever a step applies (like the login
+//! surface; the rail is the trunk-sync lifecycle driver, so no clone is
+//! attempted until the wizard finishes).
 //!
-//! EXP-725: the SAME four steps on every client, in this order —
+//! #EXP-2298: the account steps are the ONE team-setup flow of
+//! `packages/domain-contract/fixtures/team-setup.json` ([`TeamSetupView`]):
+//! `first` (welcome, team, board, people, devices, done) for a person
+//! without a team or a resumed owner, `join` for a claimed email invite or
+//! the welcome page's Join, and `newTeam` from the team switcher's New team
+//! ([`start_new_team`]). A run, once open, OUTRANKS the account state; its
+//! end (the done step's Open, or New team's close) stamps onboarding
+//! complete (server + the local mirror in accounts.json).
 //!
-//! 1. **Team** — the account has no team and `onboardingCompletedAt` is null:
-//!    create one (embedded [`CreateTeamDialogView`]) or join via invite link
-//!    (embedded [`JoinTeamView`]; the server stamps onboarding on accept).
-//! 2. **Board** — the first team has no board yet: the embedded
-//!    [`CreateBoardDialogView`] (repo picker + inline GitHub App connect ride
-//!    along untouched).
-//! 3. **Invite** — mint one invite link for the team ([`InviteLinkPanel`]);
-//!    skippable.
-//! 4. **Devices** — "Set up this device" (EXP-1196): the shared
-//!    [`crate::settings::doctor_section::DoctorPanel`], THIS device's
-//!    readiness block, alone; the footer (Skip for now, or a filled Continue
-//!    once an agent is runnable · Check again) is
-//!    pinned under it. LAST because it is the step that means leaving for
-//!    another machine. There is no download card: this IS the desktop app.
-//!
-//! Steps 3 and 4 run off a session latch (`post_board`), not off account
-//! state: creating the board already fires the server's `onboarding.complete`
-//! (the web wizard does the same), so the wizard would otherwise end there.
-//! Only finishing/skipping the devices step stamps the LOCAL mirror in
-//! accounts.json.
-//!
-//! The devices step ALSO stands alone (`Devices { team_id: None }`) on every
-//! fresh install of an already-onboarded account, and comes back at startup
-//! while coding is unusable (EXP-409) — that is the per-device
-//! `tools_setup_seen` gate, independent of the account.
-//!
-//! The account steps are skippable — skipping them marks onboarding complete
-//! (server + the local mirror) so the wizard never nags; the zero-team empty
-//! state in [`crate::screens`] stays as the fallback surface behind a skipped
-//! team step. The devices step is the ONE hard gate (EXP-369): without git
-//! its button is disabled and the wizard cannot be left; a missing agent CLI
-//! still skips. `EXP_SKIP_ONBOARDING=1` bypasses the whole wizard (dev/CI
-//! machines without agent CLIs).
+//! The standalone devices step (`WizardStep::Devices`) stays: on every fresh
+//! install of an already-onboarded account, and back at startup while coding
+//! is unusable (EXP-409) — the per-device `tools_setup_seen` gate,
+//! independent of the account. It is the ONE hard gate (EXP-369): without
+//! git its button is disabled. `EXP_SKIP_ONBOARDING=1` bypasses the whole
+//! wizard (dev/CI machines without agent CLIs) but never a New team.
 
-use std::rc::Rc;
-
+use domain::team_setup::{self as team_setup_spec, setup_entry, EntrySignals, SetupEntry, SetupStep};
 use gpui::{
     div, px, App, AppContext as _, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement, Render, StatefulInteractiveElement as _, Styled, Subscription, Window,
 };
-use gpui_component::{
-    button::{Button, ButtonVariants as _},
-    h_flex, v_flex, ActiveTheme as _, Disableable as _, Icon,
-};
+use gpui_component::{h_flex, v_flex, ActiveTheme as _, Disableable as _, Icon};
 use sync::Store;
 
 use crate::coding_flow::CodingHub;
-use crate::controls::WebControl as _;
-use crate::create_board_dialog::{BoardCreated, CreateBoardDialogView};
-use crate::create_team_dialog::{CreateTeamDialogView, TeamCreated};
-use crate::icons::{registry, ExpIcon};
-use crate::invite_link::{InviteLinkPanel, InviteMinted};
-use crate::join_team::{InviteAccepted, JoinTeamView};
+use crate::icons::registry;
 use crate::queries;
 use crate::session::AuthContext;
 use crate::settings::doctor_section::DoctorPanel;
+use crate::team_setup::{SetupClosed, SetupOutcome, TeamSetupView};
 
 /// EXP-725 — the wizard COPY, one place per platform and byte-identical
 /// across all four. Source of truth:
@@ -72,10 +43,11 @@ use crate::settings::doctor_section::DoctorPanel;
 /// Rules that drift test depends on: ONE single-line literal per constant, no
 /// escapes, no `"` inside a string. Step-1 (team choice/create/join) copy is
 /// NOT part of the shared set and stays inline below.
+#[allow(dead_code)]
 pub(crate) mod copy {
     pub const BOARD_TITLE: &str = "Create your first board";
     pub const BOARD_SUBTITLE: &str = "Boards hold your issues. Connect a GitHub repository to code on them. Everything can be changed later.";
-    /// The embedded [`super::CreateBoardDialogView`] owns its own submit
+    /// The embedded `CreateBoardDialogView` owns its own submit
     /// button, so the wizard never renders this one — it lives here because
     /// the shared contract (and its drift test) covers it.
     #[allow(dead_code)]
@@ -129,140 +101,119 @@ pub(crate) fn stamp_local_onboarding(cx: &mut App) {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum WizardStep {
     Syncing,
-    Team,
-    Board { team_id: String },
-    Invite { team_id: String },
-    /// `Some` = the wizard's fourth step (the board's team is in hand);
-    /// `None` = the standalone per-device tools gate (fresh install of an
-    /// onboarded account, or the EXP-409 re-entry).
-    Devices { team_id: Option<String> },
+    /// #EXP-2298: the team-setup flow (team-setup.json) runs `entry`.
+    Setup(SetupEntry),
+    /// The standalone per-device tools gate (fresh install of an onboarded
+    /// account, or the EXP-409 re-entry).
+    Devices,
 }
 
-/// Pure step resolution (unit-tested below). `first_team` is
-/// `(team_id, has_boards)` of the oldest team, `None` when the account has
-/// no team. `post_board` is the session latch set when the wizard's board was
-/// created — it OUTRANKS the account state, because creating the board is
-/// what fires the server's `onboarding.complete`, and the invite + devices
-/// steps still have to run.
+/// Pure step resolution (unit-tested below). `run` = the entry of the
+/// team-setup run already open in this window: it OUTRANKS the account
+/// state (creating the board, accepting an invite and New team all happen
+/// with the account already onboarded, and the run still has its later
+/// steps). `signals` = team-setup.json's entry signals, read only while the
+/// account's onboarding is pending.
 pub(crate) fn resolve_step(
     account_pending: bool,
     teams_ready: bool,
-    first_team: Option<(String, bool)>,
-    post_board: Option<&str>,
-    invite_done: bool,
+    signals: EntrySignals,
+    run: Option<SetupEntry>,
     tools_pending: bool,
 ) -> Option<WizardStep> {
-    if let Some(team_id) = post_board {
-        if !invite_done {
-            return Some(WizardStep::Invite {
-                team_id: team_id.to_string(),
-            });
-        }
-        return Some(WizardStep::Devices {
-            team_id: Some(team_id.to_string()),
-        });
+    if let Some(entry) = run {
+        return Some(WizardStep::Setup(entry));
     }
     if account_pending {
         if !teams_ready {
             return Some(WizardStep::Syncing);
         }
-        match first_team {
-            None => return Some(WizardStep::Team),
-            Some((team_id, false)) => return Some(WizardStep::Board { team_id }),
-            Some((_, true)) => {}
+        if let Some(entry) = setup_entry(EntrySignals { onboarded: false, ..signals }) {
+            return Some(WizardStep::Setup(entry));
         }
     }
     if tools_pending {
-        return Some(WizardStep::Devices { team_id: None });
+        return Some(WizardStep::Devices);
     }
     None
 }
 
-/// Which Team sub-page shows (EXP-470, web wizard parity): a choice screen
-/// first, then a dedicated create or join page with a Back button. Purely
-/// click-driven view state — deliberately NOT a [`WizardStep`] variant, so
-/// `resolve_step` stays a pure derivation of account/collection state.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum TeamPage {
-    #[default]
-    Choice,
-    Create,
-    Join,
-}
-
-/// DEV-ONLY (§11.4 headless verification, the EXP_DEV_* family) preset for a
-/// capture run: which page the wizard opens on, without synthetic input.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct DevOnboarding {
-    team_page: TeamPage,
-    /// Force the post-board tail on, resolving its team from `first_team` —
-    /// the starter identity owns a board-LESS team, so the wizard would sit
-    /// on the Board step otherwise.
-    post_board: bool,
-    invite_done: bool,
-}
-
-/// `EXP_DEV_ONBOARDING=choice|create|join|invite|devices` — the first three
-/// pick the Team step's sub-page, `invite` and `devices` jump to the
-/// post-board tail. Anything else (and unset) keeps the ordinary defaults, so
-/// a normal run can never land off the choice page. Never document for users.
-fn dev_onboarding() -> DevOnboarding {
-    match std::env::var("EXP_DEV_ONBOARDING").ok().as_deref().map(str::trim) {
-        Some("create") => DevOnboarding {
-            team_page: TeamPage::Create,
-            ..DevOnboarding::default()
-        },
-        Some("join") => DevOnboarding {
-            team_page: TeamPage::Join,
-            ..DevOnboarding::default()
-        },
-        Some("invite") => DevOnboarding {
-            post_board: true,
-            ..DevOnboarding::default()
-        },
-        Some("devices") => DevOnboarding {
-            post_board: true,
-            invite_done: true,
-            ..DevOnboarding::default()
-        },
-        _ => DevOnboarding::default(),
+/// DEV-ONLY (§11.4 headless verification, the EXP_DEV_* family): the step a
+/// capture run opens the wizard on, without synthetic input.
+/// `EXP_DEV_ONBOARDING=choice|create|join|invite|devices` (the shots
+/// pipeline's names; `invite` = the people step) or a team-setup.json step
+/// key. Anything else (and unset) keeps the ordinary start. Never document
+/// for users.
+fn dev_onboarding() -> Option<SetupStep> {
+    let value = std::env::var("EXP_DEV_ONBOARDING").ok()?;
+    match value.trim() {
+        "choice" => Some(SetupStep::Welcome),
+        "create" => Some(SetupStep::Team),
+        "invite" => Some(SetupStep::People),
+        other => SetupStep::from_key(other),
     }
+}
+
+/// #EXP-2298: a run asked for in a window — New team (the team switcher,
+/// the team picker, the zero-team empty state; the team the person came
+/// from is the copy-from source) or a pending invite (the
+/// `exponential://invite/<token>` deep link = `join`).
+#[derive(Clone, Debug)]
+enum SetupRequest {
+    NewTeam(Option<String>),
+    Join(String),
+}
+
+#[derive(Default)]
+struct SetupRequests(Vec<(Option<gpui::WindowId>, SetupRequest)>);
+impl gpui::Global for SetupRequests {}
+
+/// `window_id` `None` = the first window that can take it (a cold start's
+/// deep link arrives before the window opens).
+fn request(window_id: Option<gpui::WindowId>, cx: &mut App, request: SetupRequest) {
+    let requests = &mut cx.default_global::<SetupRequests>().0;
+    // A second invite link before the sign-in replaces the first.
+    if matches!(request, SetupRequest::Join(_)) {
+        requests.retain(|(_, queued)| !matches!(queued, SetupRequest::Join(_)));
+    }
+    requests.push((window_id, request));
+    cx.refresh_windows();
+}
+
+/// Open New team in `window` (the `CreateTeam` action's handler).
+pub(crate) fn start_new_team(window: &mut Window, cx: &mut App) {
+    let nav = crate::navigation::nav_for_window(window, cx);
+    let source = crate::navigation::screen_team_id(&nav, cx);
+    request(Some(window.window_handle().window_id()), cx, SetupRequest::NewTeam(source));
+}
+
+/// Open the join flow on a pending invite `token` in the window; signed out,
+/// it opens once the window's sign-in is through (the Shell draws the wizard
+/// only while signed in, the request stays queued).
+pub(crate) fn start_join(window_id: Option<gpui::WindowId>, cx: &mut App, token: String) {
+    request(window_id, cx, SetupRequest::Join(token));
 }
 
 pub struct OnboardingView {
     /// The account the session latches belong to — reset on account switch.
     account_id: Option<String>,
-    /// Session latch: the account steps finished (created/joined/skipped) —
-    /// advance immediately without waiting for the persistence round-trips.
+    /// This view's window (New team requests are per window).
+    window_id: gpui::WindowId,
+    /// Session latch: the account steps finished (the run ended) — never
+    /// re-enter without waiting for the persistence round-trips.
     account_steps_done: bool,
     /// Session latch for the tools step (persisted as `tools_setup_seen`).
     tools_step_done: bool,
-    /// EXP-725: the team whose first board was just created — the wizard's
-    /// invite + devices tail runs against it. Set on [`BoardCreated`],
-    /// cleared when the devices step finishes.
-    post_board: Option<String>,
-    /// The invite step was skipped or its link minted-and-continued.
-    invite_done: bool,
-    /// A link exists — the invite footer reads "Continue" instead of "skip".
-    invite_minted: bool,
-    /// The Team step's sub-page (EXP-470).
-    team_page: TeamPage,
-    /// DEV-ONLY page preset, re-read on every account switch.
-    dev: DevOnboarding,
-    create_team: Option<Entity<CreateTeamDialogView>>,
-    join_team: Option<Entity<JoinTeamView>>,
-    /// Keyed by team id — a different first team rebuilds the form.
-    create_board: Option<(String, Entity<CreateBoardDialogView>)>,
-    /// Keyed by team id, same rule as the board form.
-    invite_panel: Option<(String, Entity<InviteLinkPanel>)>,
+    /// The open team-setup run.
+    run: Option<(SetupEntry, Entity<TeamSetupView>)>,
+    /// DEV-ONLY start step, re-read on every account switch.
+    dev: Option<SetupStep>,
     doctor: Option<Entity<DoctorPanel>>,
-    /// Base subscriptions (session/collections/hub); page-event
-    /// subscriptions are pushed here as pages are lazily created.
     _subscriptions: Vec<Subscription>,
 }
 
 impl OnboardingView {
-    pub fn new(_window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut gpui::Context<Self>) -> Self {
         let store = Store::global(cx).clone();
         let mut subscriptions = store.observe_collections(cx);
         // Session flips (sign-in/out, account switch) re-evaluate the gate;
@@ -274,21 +225,16 @@ impl OnboardingView {
         // Settings/doctor changes (tools_setup_seen, report landing).
         let hub = CodingHub::global(cx);
         subscriptions.push(cx.observe(&hub, |_, _, cx| cx.notify()));
+        cx.default_global::<SetupRequests>();
+        subscriptions.push(cx.observe_global::<SetupRequests>(|_, cx| cx.notify()));
 
-        let dev = dev_onboarding();
         let mut this = Self {
             account_id: None,
+            window_id: window.window_handle().window_id(),
             account_steps_done: false,
             tools_step_done: false,
-            post_board: None,
-            invite_done: false,
-            invite_minted: false,
-            team_page: dev.team_page,
-            dev,
-            create_team: None,
-            join_team: None,
-            create_board: None,
-            invite_panel: None,
+            run: None,
+            dev: dev_onboarding(),
             doctor: None,
             _subscriptions: subscriptions,
         };
@@ -296,30 +242,23 @@ impl OnboardingView {
         this
     }
 
-    /// Reset the per-account latches (and the embedded pages) when the
-    /// signed-in account changes.
+    /// Reset the per-account latches (and the open run) when the signed-in
+    /// account changes.
     fn sync_account(&mut self, cx: &mut gpui::Context<Self>) {
         let current = queries::active_account(cx).map(|account| account.id);
         if current != self.account_id {
             self.account_id = current;
             self.account_steps_done = false;
             self.tools_step_done = false;
-            self.post_board = None;
-            self.invite_done = false;
-            self.invite_minted = false;
+            self.run = None;
             self.dev = dev_onboarding();
-            self.team_page = self.dev.team_page;
-            self.create_team = None;
-            self.join_team = None;
-            self.create_board = None;
-            self.invite_panel = None;
         }
     }
 
     /// Whether the Shell must render the wizard instead of the app.
     /// Read-only — safe from the Shell's render path.
     pub fn is_active(&self, cx: &App) -> bool {
-        if std::env::var("EXP_SKIP_ONBOARDING").as_deref() == Ok("1") {
+        if self.run.is_none() && std::env::var("EXP_SKIP_ONBOARDING").as_deref() == Ok("1") && !self.new_team_requested(cx) {
             return false;
         }
         // #EDE-227: eDE's component shows no onboarding (the shell's
@@ -327,7 +266,11 @@ impl OnboardingView {
         if crate::ede_component::is_component() {
             return false;
         }
-        self.desired_step(cx).is_some()
+        self.new_team_requested(cx) || self.desired_step(cx).is_some()
+    }
+
+    fn new_team_requested(&self, cx: &App) -> bool {
+        cx.try_global::<SetupRequests>().is_some_and(|requests| requests.0.iter().any(|(id, _)| id.is_none_or(|id| id == self.window_id)))
     }
 
     fn account_pending(&self, cx: &App) -> bool {
@@ -359,20 +302,27 @@ impl OnboardingView {
             .is_some_and(|report| !report.git.ok || !report.any_agent_ok())
     }
 
-    /// The post-board tail's team: the session latch, or — under the DEV
-    /// override — the resolved first team.
-    fn post_board_team(&self, cx: &App) -> Option<String> {
-        if let Some(team_id) = &self.post_board {
-            return Some(team_id.clone());
-        }
-        if !self.dev.post_board {
-            return None;
-        }
+    /// team-setup.json's entry signals from the synced collections, and the
+    /// team a resumed run opens on (an owned team for `first`, else the
+    /// oldest).
+    fn entry_signals(&self, cx: &App) -> (EntrySignals, Option<String>, Option<String>) {
         let collections = Store::global(cx).collections();
-        collections
-            .teams_sorted(cx)
-            .first()
-            .map(|team| team.id.clone())
+        let teams = collections.teams_sorted(cx);
+        let me = queries::active_account(cx).map(|account| account.user_id).unwrap_or_default();
+        let owned = teams.iter().find(|team| {
+            collections
+                .team_members
+                .read(cx)
+                .iter()
+                .any(|m| m.team_id == team.id && m.user_id == me && m.role.as_deref() == Some("owner"))
+        });
+        let signals = EntrySignals {
+            pending_invite: false,
+            has_team: !teams.is_empty(),
+            owns_team: owned.is_some(),
+            onboarded: false,
+        };
+        (signals, owned.map(|team| team.id.clone()), teams.first().map(|team| team.id.clone()))
     }
 
     fn desired_step(&self, cx: &App) -> Option<WizardStep> {
@@ -380,28 +330,61 @@ impl OnboardingView {
         queries::active_account(cx)?;
         let collections = Store::global(cx).collections();
         let teams_ready = collections.teams.read(cx).is_ready();
-        let first_team = collections.teams_sorted(cx).first().map(|team| {
-            let has_boards = !collections.boards_in_team(&team.id, cx).is_empty();
-            (team.id.clone(), has_boards)
-        });
+        let (signals, _, _) = self.entry_signals(cx);
         resolve_step(
             self.account_pending(cx),
             teams_ready,
-            first_team,
-            self.post_board_team(cx).as_deref(),
-            self.invite_done || self.dev.invite_done,
+            signals,
+            self.run.as_ref().map(|(entry, _)| *entry),
             self.tools_pending(cx),
         )
     }
 
-    /// The account steps are satisfied (board created / invite accepted /
-    /// user skipped / the account turned out to already have a boarded
-    /// team): latch, mirror the stamp locally, and fire the idempotent
-    /// server mutation best-effort.
-    fn complete_account_steps(&mut self, cx: &mut gpui::Context<Self>) {
-        if self.account_steps_done {
-            return;
+    /// Open the run for `entry` (on its existing team when resumed).
+    fn start_run(&mut self, entry: SetupEntry, source: Option<String>, token: Option<String>, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        let (signals, owned, oldest) = self.entry_signals(cx);
+        let team_id = match entry {
+            SetupEntry::NewTeam => None,
+            SetupEntry::Join if token.is_some() => None,
+            SetupEntry::First if signals.has_team => owned.or(oldest),
+            SetupEntry::Join if signals.has_team => oldest,
+            _ => None,
+        };
+        let dev = self.dev.take();
+        let view = cx.new(|cx| {
+            let mut view = TeamSetupView::new(entry, team_id, token, source, window, cx);
+            if let Some(step) = dev {
+                view.jump(step, cx);
+            }
+            view
+        });
+        self._subscriptions.push(cx.subscribe(&view, |this: &mut Self, _, closed: &SetupClosed, cx| {
+            this.close_run(closed.0.clone(), cx);
+        }));
+        self.run = Some((entry, view));
+    }
+
+    /// The run ended: open its team, stamp onboarding (team-setup.json: the
+    /// done step's open completes it too, so a skipped board never re-opens
+    /// the wizard), and close the device gate the run's devices step covered.
+    fn close_run(&mut self, outcome: SetupOutcome, cx: &mut gpui::Context<Self>) {
+        let Some((entry, _)) = self.run.take() else { return };
+        if let SetupOutcome::Open { team_id } = outcome {
+            if let Some(team_id) = team_id {
+                crate::navigation::remember_team(cx, team_id);
+            }
+            self.complete_account_steps(cx);
+            if entry != SetupEntry::NewTeam {
+                self.complete_tools_step(cx);
+            }
         }
+        cx.notify();
+    }
+
+    /// The account steps are satisfied (the run ended): latch, mirror the
+    /// stamp locally, and fire the idempotent server mutation best-effort.
+    fn complete_account_steps(&mut self, cx: &mut gpui::Context<Self>) {
+        let already = self.account_steps_done;
         self.account_steps_done = true;
         stamp_local_onboarding(cx);
         if let Some(trpc) = queries::trpc_client(cx) {
@@ -413,28 +396,9 @@ impl OnboardingView {
                 })
                 .detach();
         }
-        cx.notify();
-    }
-
-    /// Continue / skip on the invite step (EXP-725) — nothing to persist, the
-    /// link (if any) is already on the server.
-    fn complete_invite_step(&mut self, cx: &mut gpui::Context<Self>) {
-        self.invite_done = true;
-        self.dev.invite_done = true;
-        cx.notify();
-    }
-
-    /// Continue / skip on the devices step. `in_wizard` = the fourth step of
-    /// the four-step run (as opposed to the standalone per-device gate): it
-    /// also closes the account steps, which is where the LOCAL onboarding
-    /// stamp finally lands.
-    fn complete_devices_step(&mut self, in_wizard: bool, cx: &mut gpui::Context<Self>) {
-        if in_wizard {
-            self.post_board = None;
-            self.dev.post_board = false;
-            self.complete_account_steps(cx);
+        if !already {
+            cx.notify();
         }
-        self.complete_tools_step(cx);
     }
 
     /// Continue / "Set up later" on the tools step: latch + persist the
@@ -453,166 +417,8 @@ impl OnboardingView {
         cx.notify();
     }
 
-    // -- step pages (lazily created; events subscribed once) ----------------
-
-    /// EXP-470/EXP-1176: the create-or-join choice (web wizard parity): two
-    /// standard outline buttons, the same shape as the login method list. No
-    /// subtitles — "Create a team" and "Join a team" say it all.
-    fn team_choice_page(&mut self, cx: &mut gpui::Context<Self>) -> gpui::AnyElement {
-        v_flex()
-            .w_full()
-            .gap_2p5()
-            .child(
-                Button::new("onboarding-choice-create")
-                    .outline().web_md()
-                    .w_full()
-                    .icon(Icon::new(registry::UI_ADD))
-                    .label("Create a team")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.team_page = TeamPage::Create;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("onboarding-choice-join")
-                    .outline().web_md()
-                    .w_full()
-                    .icon(Icon::new(registry::EDITOR_LINK))
-                    .label("Join a team")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.team_page = TeamPage::Join;
-                        cx.notify();
-                    })),
-            )
-            .into_any_element()
-    }
-
-    /// The Back that returns an embedded form's footer to the choice page
-    /// (EXP-470/EXP-698 — the form owns the row, so it needs a handle back
-    /// into the wizard).
-    fn back_to_choice(&self, cx: &mut gpui::Context<Self>) -> Rc<dyn Fn(&mut Window, &mut App)> {
-        let this = cx.entity().downgrade();
-        Rc::new(move |_window, cx| {
-            let _ = this.update(cx, |this: &mut Self, cx| {
-                this.team_page = TeamPage::Choice;
-                cx.notify();
-            });
-        })
-    }
-
-    fn team_create_page(
-        &mut self,
-        window: &mut Window,
-        cx: &mut gpui::Context<Self>,
-    ) -> gpui::AnyElement {
-        if self.create_team.is_none() {
-            let on_back = self.back_to_choice(cx);
-            let view = cx.new(|cx| CreateTeamDialogView::new(true, window, cx).with_back(on_back));
-            self._subscriptions.push(cx.subscribe(
-                &view,
-                |_, _, _: &TeamCreated, cx| cx.notify(), // step advances via collections
-            ));
-            self.create_team = Some(view);
-        }
-        self.create_team
-            .clone()
-            .expect("created above")
-            .into_any_element()
-    }
-
-    fn team_join_page(
-        &mut self,
-        window: &mut Window,
-        cx: &mut gpui::Context<Self>,
-    ) -> gpui::AnyElement {
-        if self.join_team.is_none() {
-            let on_back = self.back_to_choice(cx);
-            let view = cx.new(|cx| JoinTeamView::new(None, true, window, cx).with_back(on_back));
-            self._subscriptions.push(cx.subscribe(
-                &view,
-                |this: &mut Self, _, _: &InviteAccepted, cx| {
-                    // The server stamped onboarding on accept; latch so the
-                    // board step never flashes for a joined boardless team.
-                    this.complete_account_steps(cx);
-                },
-            ));
-            self.join_team = Some(view);
-        }
-        self.join_team
-            .clone()
-            .expect("created above")
-            .into_any_element()
-    }
-
-    fn board_page(
-        &mut self,
-        team_id: &str,
-        window: &mut Window,
-        cx: &mut gpui::Context<Self>,
-    ) -> gpui::AnyElement {
-        let stale = self
-            .create_board
-            .as_ref()
-            .is_some_and(|(id, _)| id != team_id);
-        if stale {
-            self.create_board = None;
-        }
-        if self.create_board.is_none() {
-            let view = cx.new(|cx| CreateBoardDialogView::new(team_id.to_string(), true, window, cx));
-            let created_for = team_id.to_string();
-            self._subscriptions.push(cx.subscribe(
-                &view,
-                move |this: &mut Self, _, _: &BoardCreated, cx| {
-                    // EXP-725: the board does NOT end the wizard any more —
-                    // it opens its tail (invite → devices). The server-side
-                    // `onboarding.complete` already fired inside the form;
-                    // the LOCAL stamp waits for the devices step.
-                    this.post_board = Some(created_for.clone());
-                    cx.notify();
-                },
-            ));
-            self.create_board = Some((team_id.to_string(), view));
-        }
-        self.create_board
-            .clone()
-            .expect("created above")
-            .1
-            .into_any_element()
-    }
-
-    /// EXP-725 step 3 — one invite link, nothing else (no email field, no
-    /// pending list, no revoke: those live in Settings → Members).
-    fn invite_page(&mut self, team_id: &str, cx: &mut gpui::Context<Self>) -> gpui::AnyElement {
-        let stale = self
-            .invite_panel
-            .as_ref()
-            .is_some_and(|(id, _)| id != team_id);
-        if stale {
-            self.invite_panel = None;
-            self.invite_minted = false;
-        }
-        if self.invite_panel.is_none() {
-            let view = cx.new(|cx| InviteLinkPanel::new(team_id.to_string(), cx));
-            self._subscriptions.push(cx.subscribe(
-                &view,
-                |this: &mut Self, _, _: &InviteMinted, cx| {
-                    this.invite_minted = true;
-                    cx.notify();
-                },
-            ));
-            self.invite_panel = Some((team_id.to_string(), view));
-        }
-        self.invite_panel
-            .clone()
-            .expect("created above")
-            .1
-            .into_any_element()
-    }
-
-    /// EXP-725 step 4 / EXP-1196 — "Set up this device": THIS device's
-    /// readiness block and nothing else (the server card and the device list
-    /// live in the Add device dialog). NO download card: this IS the desktop
-    /// app.
+    /// EXP-1196 — "Set up this device": THIS device's readiness block and
+    /// nothing else (the standalone gate).
     fn devices_page(
         &mut self,
         window: &mut Window,
@@ -627,6 +433,76 @@ impl OnboardingView {
             .expect("created above")
             .into_any_element()
     }
+
+    /// The standalone tools gate's card (EXP-1196): the readiness block
+    /// scrolls inside a window-fitting card, its footer pinned under it.
+    fn render_devices_gate(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> gpui::AnyElement {
+        let body = self.devices_page(window, cx);
+        let (report, device, running) = CodingHub::global_ref(cx)
+            .map(|hub| {
+                let hub = hub.read(cx);
+                (hub.doctor.report.clone(), hub.doctor.device.clone(), hub.doctor.running)
+            })
+            .unwrap_or((None, None, false));
+        // EXP-369: git is a HARD gate — nothing the IDE does with a
+        // repository works without it. A missing agent CLI only blocks
+        // coding, so it keeps the skip. EXP-1196: the footer is exactly the
+        // two pills; the first one is a filled Continue once an agent is
+        // runnable.
+        let git_ok = report.as_ref().is_some_and(|report| report.git.ok);
+        let ready = crate::device_readiness::first_run_ready(device.as_ref());
+        let advance = if ready {
+            crate::surface::glass_pill_button_primary("onboarding-tools-continue", crate::surface::PillSize::Sm)
+                .label(crate::device_readiness::CONTINUE)
+        } else {
+            crate::surface::glass_pill_button("onboarding-tools-continue", crate::surface::PillSize::Sm, cx)
+                .label(crate::device_readiness::SKIP)
+                .disabled(!git_ok)
+        };
+        let footer = h_flex()
+            .items_center()
+            .justify_end()
+            .gap_2()
+            .child(advance.on_click(cx.listener(|this, _, _, cx| this.complete_tools_step(cx))))
+            .child(crate::settings::doctor_section::recheck_button("onboarding-tools-recheck", running, cx));
+        let head = v_flex()
+            .p_6()
+            .items_center()
+            .gap_1p5()
+            .text_center()
+            .child(
+                div()
+                    .size(px(48.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(cx.theme().primary.opacity(0.1))
+                    .child(Icon::new(registry::NAV_DEVICES).size(px(24.)).text_color(cx.theme().primary)),
+            )
+            .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child(crate::device_readiness::LOCAL_TITLE));
+        let column = v_flex().w_full().max_w(px(672.)).max_h_full().min_h_0().px_6().child(
+            crate::surface::glass_group()
+                .max_h_full()
+                .min_h_0()
+                .child(head)
+                .child(crate::surface::glass_row_divider(
+                    div().id("onboarding-devices-scroll").flex_1().min_h_0().overflow_y_scroll().p_6().child(body),
+                ))
+                .child(crate::surface::glass_row_divider(div().px_6().py_4().child(footer))),
+        );
+        div()
+            .size_full()
+            .py_8()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .text_color(cx.theme().foreground)
+            .child(column.min_h_0())
+            .children(signed_in_footer(cx))
+            .into_any_element()
+    }
 }
 
 impl Render for OnboardingView {
@@ -634,20 +510,20 @@ impl Render for OnboardingView {
         let _span = tracing::trace_span!("render", view = "OnboardingView").entered();
         self.sync_account(cx);
 
-        // A pending account that already owns a boarded team (joined on the
-        // web, second device…) needs no wizard pages — complete silently and
-        // fall through to whatever is next.
-        // …but never while the post-board tail is open: the LOCAL stamp is
-        // the devices step's to make (EXP-725).
-        if self.post_board_team(cx).is_none() && self.account_pending(cx) {
-            let collections = Store::global(cx).collections();
-            if collections.teams.read(cx).is_ready() {
-                let boarded = collections
-                    .teams_sorted(cx)
-                    .first()
-                    .is_some_and(|team| !collections.boards_in_team(&team.id, cx).is_empty());
-                if boarded {
-                    self.complete_account_steps(cx);
+        // A run asked for in this window opens (one at a time). An invite
+        // replaces a run without a team (the welcome page); one that has its
+        // team finishes first, the invite waits for it.
+        let request = cx.try_global::<SetupRequests>().and_then(|requests| requests.0.iter().position(|(id, _)| id.is_none_or(|id| id == self.window_id)));
+        if let Some(at) = request {
+            let joins = matches!(cx.global::<SetupRequests>().0[at].1, SetupRequest::Join(_));
+            let replaces = self.run.as_ref().is_none_or(|(_, view)| joins && !view.read(cx).has_team());
+            if replaces || !joins {
+                let (_, request) = cx.global_mut::<SetupRequests>().0.remove(at);
+                if replaces {
+                    match request {
+                        SetupRequest::NewTeam(source) => self.start_run(SetupEntry::NewTeam, source, None, window, cx),
+                        SetupRequest::Join(token) => self.start_run(SetupEntry::Join, None, Some(token), window, cx),
+                    }
                 }
             }
         }
@@ -658,310 +534,55 @@ impl Render for OnboardingView {
             return div().into_any_element();
         };
 
-        let muted = cx.theme().muted_foreground;
-        let pinned_footer = matches!(step, WizardStep::Devices { .. });
-        // EXP-1176: the welcome page (and the syncing frame before it) opens
-        // like the login screen — the mark over the title, no disc, no blurb,
-        // no card. Every form step keeps the card head below.
-        let bare = matches!(step, WizardStep::Syncing)
-            || (matches!(step, WizardStep::Team) && matches!(self.team_page, TeamPage::Choice));
-        // The card HEAD (web `OnboardingWizard` parity): a primary-tinted
-        // 48px disc, the step title, the muted blurb. No "Step x of y" —
-        // the web wizard never numbered its steps, and neither do we.
-        let (icon, title, subtitle): (crate::icons::ExpIcon, &'static str, &'static str) =
-            match &step {
-                WizardStep::Syncing => (
-                    registry::SETTINGS_MEMBERS,
-                    "Welcome to Exponential",
-                    "Syncing your account…",
-                ),
-                // Web parity: Create, Join and Invite carry the title alone —
-                // the web wizard dropped their blurbs, only the Board step
-                // keeps its subtitle (`copy::INVITE_SUBTITLE` stays defined
-                // for the ×4 copy drift test).
-                WizardStep::Team => match self.team_page {
-                    TeamPage::Choice => (registry::SETTINGS_MEMBERS, "Welcome to Exponential", ""),
-                    TeamPage::Create => (registry::SETTINGS_MEMBERS, "Create a team", ""),
-                    TeamPage::Join => (registry::EDITOR_LINK, "Join a team", ""),
-                },
-                WizardStep::Board { .. } => (
-                    registry::NAV_BOARDS,
-                    copy::BOARD_TITLE,
-                    copy::BOARD_SUBTITLE,
-                ),
-                WizardStep::Invite { .. } => (registry::UI_INVITE, copy::INVITE_TITLE, ""),
-                // EXP-1196: the fixture's title, no subtitle.
-                WizardStep::Devices { .. } => (
-                    registry::NAV_DEVICES,
-                    crate::device_readiness::LOCAL_TITLE,
-                    "",
-                ),
-            };
-
-        let body: gpui::AnyElement = match &step {
+        match step {
             // EXP-1259 D8: the team list's rows as placeholders.
-            WizardStep::Syncing => crate::feedback::skeleton_rows(
-                "onboarding-teams-skeleton",
-                crate::feedback::SKELETON_ROWS,
-                crate::settings::SETTINGS_ROW_H,
-                cx,
-            ),
-            WizardStep::Team => match self.team_page {
-                TeamPage::Choice => self.team_choice_page(cx),
-                TeamPage::Create => self.team_create_page(window, cx),
-                TeamPage::Join => self.team_join_page(window, cx),
-            },
-            WizardStep::Board { team_id } => {
-                let team_id = team_id.clone();
-                self.board_page(&team_id, window, cx)
-            }
-            WizardStep::Invite { team_id } => {
-                let team_id = team_id.clone();
-                self.invite_page(&team_id, cx)
-            }
-            WizardStep::Devices { .. } => self.devices_page(window, cx),
-        };
-
-        // Footer: the last row INSIDE the card body. The tools step's primary
-        // Continue appears once the report is fully green. The team step has
-        // none (×4: no "Set up later"; the escape is the signed-in row under
-        // every step) — Create/Join render their own Back / primary row.
-        let footer: Option<gpui::AnyElement> = match &step {
-            WizardStep::Syncing => None,
-            WizardStep::Team => None,
-            WizardStep::Board { .. } => Some(
-                h_flex()
-                    .justify_end()
-                    .child(
-                        Button::new("onboarding-skip-board")
-                            .ghost().web_sm()
-                            .label(copy::SKIP)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.complete_account_steps(cx);
-                            })),
-                    )
-                    .into_any_element(),
-            ),
-            // EXP-725: ONE button. It is a skip until a link exists, and the
-            // primary "done with this step" once one does.
-            WizardStep::Invite { .. } => {
-                let minted = self.invite_minted;
-                Some(
-                    h_flex()
-                        .justify_end()
-                        .child(if minted {
-                            Button::new("onboarding-invite-advance")
-                                .primary().web_md()
-                                .label(copy::CONTINUE)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.complete_invite_step(cx);
-                                }))
-                        } else {
-                            // ×4: the skip is the SECONDARY (outline) button.
-                            Button::new("onboarding-invite-advance")
-                                .outline().web_md()
-                                .label(copy::SKIP)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.complete_invite_step(cx);
-                                }))
-                        })
-                        .into_any_element(),
-                )
-            }
-            WizardStep::Devices { team_id } => {
-                let in_wizard = team_id.is_some();
-                let (report, device, running) = CodingHub::global_ref(cx)
-                    .map(|hub| {
-                        let hub = hub.read(cx);
-                        (hub.doctor.report.clone(), hub.doctor.device.clone(), hub.doctor.running)
-                    })
-                    .unwrap_or((None, None, false));
-                // EXP-369: git is a HARD gate — nothing the IDE does with a
-                // repository works without it, so there is no forward path
-                // out of this step (a still-running probe reads as not-ok and
-                // re-renders when it lands; `EXP_SKIP_ONBOARDING=1` is the
-                // dev/CI bypass for the whole wizard). A missing agent CLI
-                // only blocks coding, so it keeps the skip. EXP-1196: the
-                // footer is exactly the two pills, no sentence; the first one
-                // is a filled Continue once an agent is runnable.
-                let git_ok = report.as_ref().is_some_and(|report| report.git.ok);
-                let ready = crate::device_readiness::first_run_ready(device.as_ref());
-                let advance = if ready {
-                    crate::surface::glass_pill_button_primary(
-                        "onboarding-tools-continue",
-                        crate::surface::PillSize::Sm,
-                    )
-                    .label(crate::device_readiness::CONTINUE)
-                } else {
-                    crate::surface::glass_pill_button(
-                        "onboarding-tools-continue",
-                        crate::surface::PillSize::Sm,
-                        cx,
-                    )
-                    .label(crate::device_readiness::SKIP)
-                    .disabled(!git_ok)
-                };
-                Some(
-                    h_flex()
-                        .items_center()
-                        .justify_end()
-                        .gap_2()
-                        .child(advance.on_click(cx.listener(move |this, _, _, cx| {
-                            this.complete_devices_step(in_wizard, cx);
-                        })))
-                        .child(crate::settings::doctor_section::recheck_button(
-                            "onboarding-tools-recheck",
-                            running,
-                            cx,
-                        ))
-                        .into_any_element(),
-                )
-            }
-        };
-
-        // Full-window surface (login parity: floats on the Shell's page
-        // gradient); the column scrolls when a step (the board form) runs
-        // taller than the window.
-        //
-        // EXP-698 — ONE card, byte-for-byte the web wizard's: a 672px
-        // `GlassGroup` (radius 12, glass-row fill, no outer stroke) whose two
-        // sections — the head and the p-6 body — are split by the group's
-        // hairline. Title, blurb and footer all live INSIDE it; nothing
-        // floats above or below. EXP-1176: the welcome page is the exception
-        // (`bare`): a 384px column, the brand head over the body, no card.
-        let column = if bare {
-            let mut head = v_flex()
-                .items_center()
-                .gap_3()
-                .text_center()
-                .child(
-                    Icon::from(ExpIcon::Logo)
-                        .size(px(56.))
-                        .text_color(cx.theme().foreground),
-                )
-                .child(
-                    div()
-                        .text_size(px(theme::tokens::typography::size::XL2))
-                        .line_height(px(theme::tokens::typography::line_height::XL2))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
+            WizardStep::Syncing => {
+                let skeleton = crate::feedback::skeleton_rows(
+                    "onboarding-teams-skeleton",
+                    crate::feedback::SKELETON_ROWS,
+                    crate::settings::SETTINGS_ROW_H,
+                    cx,
                 );
-            if !subtitle.is_empty() {
-                head = head.child(div().text_sm().text_color(muted).child(subtitle));
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(v_flex().w_full().max_w(px(team_setup_spec::frame_max_width())).px_6().child(skeleton))
+                    .into_any_element()
             }
-            v_flex()
-                .w_full()
-                .max_w(px(384.))
-                .px_6()
-                .my_8()
-                .gap_6()
-                .items_center()
-                .child(head)
-                .child(v_flex().w_full().gap_4().child(body).children(footer))
-        } else {
-            let mut head = v_flex()
-                .p_6()
-                .items_center()
-                .gap_1p5()
-                .text_center()
-                .child(
-                    div()
-                        .size(px(48.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .bg(cx.theme().primary.opacity(0.1))
-                        .child(
-                            Icon::new(icon)
-                                .size(px(24.))
-                                .text_color(cx.theme().primary),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_xl()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
-                );
-            if !subtitle.is_empty() {
-                head = head.child(div().text_sm().text_color(muted).child(subtitle));
-            }
-            if pinned_footer {
-                // EXP-1196: the devices step's card fits the window — the
-                // block scrolls inside it and the footer stays pinned under
-                // the scroll area.
-                v_flex()
-                    .w_full()
-                    .max_w(px(672.))
-                    .max_h_full()
-                    .min_h_0()
-                    .px_6()
+            WizardStep::Devices => self.render_devices_gate(window, cx),
+            WizardStep::Setup(entry) => {
+                if self.run.is_none() {
+                    self.start_run(entry, None, None, window, cx);
+                }
+                let run = self.run.as_ref().map(|(_, view)| view.clone()).expect("started above");
+                // FRAME: the centred column (the wizard owns the window like
+                // the first run); it scrolls when a step runs taller than
+                // the window. The signed-in footer under every step.
+                div()
+                    .id("onboarding-scroll")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .text_color(cx.theme().foreground)
                     .child(
-                        crate::surface::glass_group()
-                            .max_h_full()
-                            .min_h_0()
-                            .child(head)
-                            .child(crate::surface::glass_row_divider(
-                                div()
-                                    .id("onboarding-devices-scroll")
-                                    .flex_1()
-                                    .min_h_0()
-                                    .overflow_y_scroll()
-                                    .p_6()
-                                    .child(body),
-                            ))
-                            .children(footer.map(|footer| {
-                                crate::surface::glass_row_divider(
-                                    div().px_6().py_4().child(footer),
-                                )
-                            })),
-                    )
-            } else {
-                v_flex()
-                    .w_full()
-                    .max_w(px(672.))
-                    .px_6()
-                    .my_8()
-                    .child(
-                        crate::surface::glass_group().child(head).child(
-                            crate::surface::glass_row_divider(
-                                v_flex().p_6().gap_4().child(body).children(footer),
-                            ),
+                        // min-height, not height: a step taller than the
+                        // window grows the scroll extent instead of being
+                        // centred past the top edge.
+                        div().w_full().min_h_full().flex().items_center().justify_center().child(
+                            v_flex()
+                                .w_full()
+                                .max_w(px(team_setup_spec::frame_max_width() + 48.))
+                                .px_6()
+                                .my_8()
+                                .items_center()
+                                .child(run)
+                                .children(signed_in_footer(cx)),
                         ),
                     )
+                    .into_any_element()
             }
-        };
-        // ×4: the muted "Signed in as {email} · Sign out" row under EVERY
-        // step (web `SignedInFooter`) — the wizard has no sidebar, so this is
-        // the wrong account's only way out.
-        let signed_in = signed_in_footer(cx);
-        if pinned_footer {
-            return div()
-                .size_full()
-                .py_8()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .text_color(cx.theme().foreground)
-                .child(column.min_h_0())
-                .children(signed_in)
-                .into_any_element();
         }
-        let column = column.children(signed_in);
-        div()
-            .id("onboarding-scroll")
-            .size_full()
-            .overflow_y_scroll()
-            .text_color(cx.theme().foreground)
-            .child(
-                // min-height, not height: a card taller than the window
-                // (the board step) must grow the scroll extent instead of
-                // being centred past the top edge.
-                div().w_full().min_h_full().flex().items_center().justify_center().child(column),
-            )
-            .into_any_element()
     }
 }
 
@@ -1015,131 +636,48 @@ mod tests {
         assert_eq!(SIGN_OUT, "Sign out");
     }
 
-    fn team(id: &str, has_boards: bool) -> Option<(String, bool)> {
-        Some((id.to_string(), has_boards))
+    fn signals(has_team: bool, owns_team: bool) -> EntrySignals {
+        EntrySignals { pending_invite: false, has_team, owns_team, onboarded: false }
     }
 
-    /// EXP-367/EXP-725: the step machine — account steps first (skeleton
-    /// while the teams shape loads, NEVER a "no team" flash), then the
-    /// post-board tail (invite → devices), and finally the per-device
-    /// devices/tools gate, independent of the account's state.
+    /// EXP-367/#EXP-2298: the step machine — a skeleton while the teams
+    /// shape loads (NEVER a "no team" flash), then team-setup.json's entry,
+    /// an open run outranking the account, and finally the per-device
+    /// tools gate, independent of the account's state.
     #[test]
     fn step_resolution() {
         // Fresh account, teams still syncing → hold.
-        assert_eq!(
-            resolve_step(true, false, None, None, false, true),
-            Some(WizardStep::Syncing)
-        );
-        // Fresh account, no team → Team.
-        assert_eq!(
-            resolve_step(true, true, None, None, false, true),
-            Some(WizardStep::Team)
-        );
-        // Team exists but has no board → Board.
-        assert_eq!(
-            resolve_step(true, true, team("t1", false), None, false, true),
-            Some(WizardStep::Board { team_id: "t1".into() })
-        );
-        // The board was just created → Invite, whatever the account says.
-        assert_eq!(
-            resolve_step(true, true, team("t1", true), Some("t1"), false, true),
-            Some(WizardStep::Invite { team_id: "t1".into() })
-        );
-        // …and the LOCAL stamp landing early (the server completed onboarding
-        // when the board was created) must not skip the tail.
-        assert_eq!(
-            resolve_step(false, true, team("t1", true), Some("t1"), false, false),
-            Some(WizardStep::Invite { team_id: "t1".into() })
-        );
-        // Invite done → the wizard's own devices step (team in hand).
-        assert_eq!(
-            resolve_step(true, true, team("t1", true), Some("t1"), true, true),
-            Some(WizardStep::Devices { team_id: Some("t1".into()) })
-        );
-        // It is step FOUR, so it runs even with the tools latch already set.
-        assert_eq!(
-            resolve_step(false, true, team("t1", true), Some("t1"), true, false),
-            Some(WizardStep::Devices { team_id: Some("t1".into()) })
-        );
-        // Boarded team, no tail latch → account steps satisfied → the
-        // STANDALONE devices gate.
-        assert_eq!(
-            resolve_step(true, true, team("t1", true), None, false, true),
-            Some(WizardStep::Devices { team_id: None })
-        );
-        // Onboarded account, fresh install → only that gate (teams readiness
-        // is irrelevant — nothing account-shaped is pending).
-        assert_eq!(
-            resolve_step(false, false, None, None, false, true),
-            Some(WizardStep::Devices { team_id: None })
-        );
+        assert_eq!(resolve_step(true, false, signals(false, false), None, true), Some(WizardStep::Syncing));
+        // No team → first.
+        assert_eq!(resolve_step(true, true, signals(false, false), None, true), Some(WizardStep::Setup(SetupEntry::First)));
+        // An owner not onboarded resumes first; a claimed invite joins.
+        assert_eq!(resolve_step(true, true, signals(true, true), None, false), Some(WizardStep::Setup(SetupEntry::First)));
+        assert_eq!(resolve_step(true, true, signals(true, false), None, false), Some(WizardStep::Setup(SetupEntry::Join)));
+        // An open run wins over a completed account (the board create
+        // already stamped it server-side) and over the tools gate.
+        assert_eq!(resolve_step(false, true, signals(true, true), Some(SetupEntry::First), true), Some(WizardStep::Setup(SetupEntry::First)));
+        assert_eq!(resolve_step(false, true, signals(true, true), Some(SetupEntry::NewTeam), false), Some(WizardStep::Setup(SetupEntry::NewTeam)));
+        // Onboarded account, fresh install → only the tools gate (teams
+        // readiness is irrelevant — nothing account-shaped is pending).
+        assert_eq!(resolve_step(false, false, signals(false, false), None, true), Some(WizardStep::Devices));
         // Everything satisfied → inactive.
-        assert_eq!(
-            resolve_step(false, true, team("t1", true), None, false, false),
-            None
-        );
-        // Account pending but tools seen: the account steps still run…
-        assert_eq!(
-            resolve_step(true, true, None, None, false, false),
-            Some(WizardStep::Team)
-        );
-        // …and a boarded team with tools seen means no wizard at all.
-        assert_eq!(
-            resolve_step(true, true, team("t1", true), None, false, false),
-            None
-        );
+        assert_eq!(resolve_step(false, true, signals(true, true), None, false), None);
     }
 
-    /// EXP-470: the Team step always re-enters on the choice page.
-    #[test]
-    fn team_page_defaults_to_choice() {
-        assert_eq!(TeamPage::default(), TeamPage::Choice);
-    }
-
-    /// EXP-642/EXP-725: the DEV-ONLY page override — unset/garbage keeps the
-    /// ordinary defaults, so a normal run can never land off the choice page,
-    /// and `invite`/`devices` force the post-board tail on (the starter
-    /// identity's team is board-less, so the wizard would sit on Board).
-    /// (Env-free: the parse is exercised through `dev_onboarding`'s match by
-    /// setting the variable for the duration of this single-threaded test.)
+    /// EXP-642/#EXP-2298: the DEV-ONLY start step — unset/garbage keeps the
+    /// ordinary start; the shots pipeline's names map onto the steps.
     #[test]
     fn dev_onboarding_reads_the_env_override() {
-        // Nothing else in this crate reads the variable, and it is restored
-        // before the test returns.
         std::env::remove_var("EXP_DEV_ONBOARDING");
-        assert_eq!(dev_onboarding(), DevOnboarding::default());
+        assert_eq!(dev_onboarding(), None);
         for (value, expected) in [
-            ("choice", DevOnboarding::default()),
-            (
-                "create",
-                DevOnboarding {
-                    team_page: TeamPage::Create,
-                    ..DevOnboarding::default()
-                },
-            ),
-            (
-                "join",
-                DevOnboarding {
-                    team_page: TeamPage::Join,
-                    ..DevOnboarding::default()
-                },
-            ),
-            (
-                "invite",
-                DevOnboarding {
-                    post_board: true,
-                    ..DevOnboarding::default()
-                },
-            ),
-            (
-                "devices",
-                DevOnboarding {
-                    post_board: true,
-                    invite_done: true,
-                    ..DevOnboarding::default()
-                },
-            ),
-            ("nonsense", DevOnboarding::default()),
+            ("choice", Some(SetupStep::Welcome)),
+            ("create", Some(SetupStep::Team)),
+            ("join", Some(SetupStep::Join)),
+            ("invite", Some(SetupStep::People)),
+            ("devices", Some(SetupStep::Devices)),
+            ("done", Some(SetupStep::Done)),
+            ("nonsense", None),
         ] {
             std::env::set_var("EXP_DEV_ONBOARDING", value);
             assert_eq!(dev_onboarding(), expected, "{value}");
@@ -1173,5 +711,10 @@ mod tests {
             assert!(!value.contains('\\'), "{name} carries an escape");
             assert_eq!(value.trim(), value, "{name} has edge whitespace");
         }
+        // team-setup.json carries the same words.
+        assert_eq!(team_setup_spec::copy("board.title"), copy::BOARD_TITLE);
+        assert_eq!(team_setup_spec::copy("people.title"), copy::INVITE_TITLE);
+        assert_eq!(team_setup_spec::copy("skip"), copy::SKIP);
+        assert_eq!(team_setup_spec::copy("continue"), copy::CONTINUE);
     }
 }

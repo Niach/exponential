@@ -64,9 +64,8 @@ import com.exponential.app.ui.theme.glassRow
 
 /**
  * THE device setup block (EXP-725, EXP-1169): one block, four hosts. The
- * wizard's devices step (create path), the join step every invite-accept
- * surface shows a caller who owns no machine (both via
- * [com.exponential.app.ui.onboarding.OnboardingDevicesStep]), the Devices
+ * team setup flow's devices step for a person with no server of their own
+ * (first and join, [com.exponential.app.ui.onboarding.TeamSetupFlow]), the Devices
  * tab's [AddDeviceSheet], and the coding readiness sheet's "Set up a server"
  * fix (the same sheet). Web and iOS draw the same block.
  *

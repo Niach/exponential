@@ -25,6 +25,16 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-03-team-setup`,
+    date: `2026-12-03`,
+    title: `Setting up a team, step by step`,
+    summary: `A new team now gets the same guided setup as your first one: name and image, board, people and devices, with anything optional skippable.`,
+    body: `- **New team**: start it from the team switcher; take your linked GitHub repositories and shared servers over from the team you came from.
+- **People**: invite by email, by link, or pick people from your other teams.
+- **Devices**: choose which of your servers to share, with the sandbox shown before you share.
+- **Joining**: an invite shows the team, who invited you and its members, then walks you through your devices; the same steps on web, desktop, iOS and Android.`,
+  },
+  {
     id: `2026-12-03-end-spares-working-sessions`,
     date: `2026-12-03`,
     title: `Ending a session no longer stops its working children`,

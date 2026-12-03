@@ -157,11 +157,13 @@ export function DeviceStatusLine({
 /**
  * The caller's OWN machines off the synced devices shape (user-scoped, so
  * they show regardless of the shape rotation a new membership just caused).
+ * Never team-scoped: a server shared only with another team is exactly what
+ * the team setup offers to share (#EXP-2277).
  * null while loading: `isReady` is the signal (the use-agents-data idiom), an
  * empty pre-snapshot array must not flash "No devices yet" at someone who has
  * a machine.
  */
-export function useOwnDevices(teamId: string): SteerDevice[] | null {
+export function useOwnDevices(): SteerDevice[] | null {
   const { data: session } = useSession()
   const currentUserId = session?.user?.id
   const { data: deviceRows, isReady } = useLiveQuery((query) =>
@@ -175,10 +177,9 @@ export function useOwnDevices(teamId: string): SteerDevice[] | null {
       deviceRows as Device[],
       new Map(),
       now,
-      currentUserId,
-      teamId
+      currentUserId
     ).filter(deviceIsMine)
-  }, [deviceRows, isReady, now, currentUserId, teamId])
+  }, [deviceRows, isReady, now, currentUserId])
 }
 
 interface MintedToken {
