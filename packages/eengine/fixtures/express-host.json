@@ -1,5 +1,5 @@
 {
-  "$comment": "VAPP-324 (docs/spec/apps-flag-day.md): THE HOST BOUNDARY of a synced format 7 app. Records stay in app_records in their format 6 JSON forms until the cutover (lowercase `kind`, uuid ids, Dec as JSON numbers); every host that reads format 7 (web: @exp/eengine/express-host; desktop, iOS, Android: crate eengine-express `host`) maps them with these three functions and nothing else. `hostView(envelope)` = the screens' package: refuses anything but format exponential-app, version 7, kind app with a body (`format` | `version` | `kind` | `body`); else {ok, id, hash, actions (sorted names), view}: view = {formatVersion 6, id, name (else id), version = packageVersion (else 0.0.0), description?, icon?, the body's catalogId, templates ({} if absent), screens, sources ([] if absent), queries, theme, share, exposes, upstreams, extensions unchanged, functions [\"records_*\"] (a template's own format 6 records presses, records_upsert/delete/batch, keep running through the host's records functions = the server's records service; every other Event runs the engine's action of that name, never a format 6 function), express {actions: the sorted action names} (THE marker every renderer's package check reads: a marked view accepts PascalCase record kinds and checks a press against express.actions, not format 6 actions), records {Kind: {schema, computed?, title?, description?, policy?}}}; a field's schema: Int integer, Dec/Money number, Bool boolean, Date string+date, DateTime string+date-time, enum(a, b) string+enum, List<T> array+items (+maxLength = max), File object, else string; `default` in stored form; required = not optional and no default; computed fields go to `computed`. {ok, …} also carries engineBody = the body restricted to the keys engine 1 parses (records, fns, invariants, ports, actions, screens, templates, tests, queryTests, catalogId, theme, sources, queries, share): a host runs the engine on engineBody, never the whole body (the converter keeps exposes/upstreams/extensions for the hosts and eengine-core refuses them as `ir`). `hostState({body, rows})` = the engine state {Kind: [records]}: a row's kind = kindName7(stored kind) (`time_entry` → `TimeEntry`, idempotent on PascalCase), undeclared kinds dropped, only declared non-computed fields (absent = null), values to engine JSON forms (Dec/Money number → plain decimal text without exponent; DateTime → toISOString ms Z; Ref<K> uuid → 32 lowercase hex; List<T> per item); a `singleton` kind's FIRST row (input order) is id `singleton`, later rows dropped; each kind's records sorted by id. `hostChanges({app, body, rows, post})` = the writes of a committed run: pre = hostState(rows); per kind sorted, ids sorted, deletes then updates then inserts; insert data = every non-null stored field, update data = only changed fields (null clears); an OPTIONAL field (type ending in `?`) holding \"\" is no value, as format 6's records_upsert stored it (VAPP-206): an insert leaves it out, an update writes null (a field that was null and is \"\" is unchanged), while a required field keeps its \"\"; values back to stored forms (Dec text → number, Ref hex → uuid); ids hex → uuid; `singleton` → the stored row's id, else singletonId = uuid of the first 32 hex of blake3(`exp.singleton.v1\\0<app>\\0<Kind>`). `storedKind(kind, stored)` = the first stored kind whose kindName7 is `kind`, else `kind` (the server stores a PascalCase write under the app's existing lowercase spelling until the cutover). `hostArgs({body, action, args})` = an action's args from a screen in the engine's JSON forms: each DECLARED param of that action by its type with hostState's rules (a NumberField's 7.5 → \"7.5\", a Ref uuid → hex), and a Text param whose value is a uuid → its 32 hex (a converted `id == (param)` by-id query compares engine ids); an OPTIONAL param (type ending in `?`) holding \"\" (an unpicked Select, an emptied Input) → null, as format 6 passed it as absent (VAPP-206), so an insert stores no value rather than an empty string; a required param's \"\" passes unchanged; undeclared args, absent params and an unknown action pass unchanged (the engine refuses what is wrong).",
+  "$comment": "VAPP-324 (docs/spec/apps-flag-day.md): THE HOST BOUNDARY of a synced format 7 app. Records stay in app_records in their format 6 JSON forms until the cutover (lowercase `kind`, uuid ids, Dec as JSON numbers); every host that reads format 7 (web: @exp/eengine/express-host; desktop, iOS, Android: crate eengine-express `host`) maps them with these three functions and nothing else. `hostView(envelope)` = the screens' package: refuses anything but format exponential-app, version 7, kind app with a body (`format` | `version` | `kind` | `body`); else {ok, id, hash, actions (sorted names), view}: view = {formatVersion 6, id, name (else id), version = packageVersion (else 0.0.0), description?, icon?, the body's catalogId, templates ({} if absent), screens, sources ([] if absent), queries, theme, share, exposes, upstreams, extensions unchanged, functions [\"records_*\"] (a template's own format 6 records presses, records_upsert/delete/batch, keep running through the host's records functions = the server's records service; every other Event runs the engine's action of that name, never a format 6 function), express {actions: the sorted action names} (THE marker every renderer's package check reads: a marked view accepts PascalCase record kinds and checks a press against express.actions, not format 6 actions), records {Kind: {schema, computed?, title?, description?, policy?}}}; a field's schema: Int integer, Dec/Money number, Bool boolean, Date string+date, DateTime string+date-time, enum(a, b) string+enum, List<T> array+items (+maxLength = max), File object, else string; `default` in stored form; required = not optional and no default; computed fields go to `computed`. {ok, …} also carries engineBody = the body restricted to the keys engine 1 parses (records, fns, invariants, ports, actions, screens, templates, tests, queryTests, catalogId, theme, sources, queries, share): a host runs the engine on engineBody, never the whole body (the converter keeps exposes/upstreams/extensions for the hosts and eengine-core refuses them as `ir`). `hostState({body, rows})` = the engine state {Kind: [records]}: a row's kind = kindName7(stored kind) (`time_entry` → `TimeEntry`, idempotent on PascalCase), undeclared kinds dropped, only declared non-computed fields (absent = null), values to engine JSON forms (Dec/Money number → plain decimal text without exponent; DateTime → toISOString ms Z; Ref<K> uuid → 32 lowercase hex; List<T> per item); a `singleton` kind's FIRST row (input order) is id `singleton`, later rows dropped; each kind's records sorted by id. `hostChanges({app, body, rows, post})` = the writes of a committed run: pre = hostState(rows); per kind sorted, ids sorted, deletes then updates then inserts; insert data = every non-null stored field, update data = only changed fields (null clears); an OPTIONAL field (type ending in `?`) holding \"\" is no value, as format 6's records_upsert stored it (VAPP-206): an insert leaves it out, an update writes null (a field that was null and is \"\" is unchanged), while a required field keeps its \"\"; values back to stored forms (Dec text → number, Ref hex → uuid); ids hex → uuid; `singleton` → the stored row's id, else singletonId = uuid of the first 32 hex of blake3(`exp.singleton.v1\\0<app>\\0<Kind>`). `storedKind(kind, stored)` = the first stored kind whose kindName7 is `kind`, else `kind` (the server stores a PascalCase write under the app's existing lowercase spelling until the cutover). `hostArgs({body, action, args})` = an action's args from a screen in the engine's JSON forms: each DECLARED param of that action by its type with hostState's rules (a NumberField's 7.5 → \"7.5\", a Ref uuid → hex), and a Text param whose value is a uuid → its 32 hex (a converted `id == (param)` by-id query compares engine ids); an OPTIONAL param (type ending in `?`) holding \"\" (an unpicked Select, an emptied Input) → null, as format 6 passed it as absent (VAPP-206), so an insert stores no value rather than an empty string; a required param's \"\" passes unchanged; undeclared args, absent params and an unknown action pass unchanged (the engine refuses what is wrong). #VAPP-328: THE HOST-FILLED FIELD: a kind's field `authorId` of type `Text?` (the converter declares it where an action reads a row's format 6 `authorId`) is the row's author: hostState fills it from the stored row's `authorId`, else `createdBy` (a value in `data` is ignored), hostChanges never writes it, hostView leaves it out of the schema. THE ACTION INPUTS: hostArgs takes `inputs` {now (ISO), today (the team's date), me (the member's id)}: for each, the param `_<input>`, else `<input>`, declared with exactly the input's type (now DateTime, today Date, me Text) and absent from the args gets it (now in the DateTime form).",
   "app": "5f0b6c1e-0000-4000-8000-000000000001",
   "body": {
     "records": {
@@ -55,6 +55,16 @@
             "type": "Dec?"
           }
         }
+      },
+      "Update": {
+        "fields": {
+          "date": {
+            "type": "Date"
+          },
+          "authorId": {
+            "type": "Text?"
+          }
+        }
       }
     },
     "actions": {
@@ -98,6 +108,28 @@
           {
             "name": "note",
             "type": "Text?"
+          }
+        ],
+        "uses": [],
+        "steps": []
+      },
+      "post": {
+        "params": [
+          {
+            "name": "today",
+            "type": "Text"
+          },
+          {
+            "name": "_today",
+            "type": "Date"
+          },
+          {
+            "name": "me",
+            "type": "Text"
+          },
+          {
+            "name": "now",
+            "type": "DateTime"
           }
         ],
         "uses": [],
@@ -548,6 +580,349 @@
       "expect": {
         "refused": "body"
       }
+    },
+    {
+      "id": "author-field",
+      "envelope": {
+        "format": "exponential-app",
+        "version": 7,
+        "kind": "app",
+        "id": "time-tracker",
+        "packageVersion": "1.2.0",
+        "engine": 1,
+        "name": "Time tracker",
+        "description": "Hours",
+        "icon": "clock",
+        "body": {
+          "records": {
+            "Entry": {
+              "title": "Time entry",
+              "policy": {
+                "update": "author"
+              },
+              "fields": {
+                "date": {
+                  "type": "Date"
+                },
+                "hours": {
+                  "type": "Dec"
+                },
+                "note": {
+                  "type": "Text?"
+                },
+                "at": {
+                  "type": "DateTime?"
+                },
+                "project": {
+                  "type": "Ref<Project>?"
+                },
+                "status": {
+                  "type": "enum(open, done)",
+                  "default": "open"
+                },
+                "minutes": {
+                  "type": "Dec",
+                  "computed": "round(hours * 60)"
+                },
+                "authorId": {
+                  "type": "Text?"
+                }
+              }
+            },
+            "Project": {
+              "fields": {
+                "name": {
+                  "type": "Text"
+                },
+                "rates": {
+                  "type": "List<Dec>",
+                  "max": 10
+                },
+                "count": {
+                  "type": "Int?"
+                }
+              }
+            },
+            "Settings": {
+              "singleton": true,
+              "fields": {
+                "hours_per_month": {
+                  "type": "Dec?"
+                }
+              }
+            }
+          },
+          "actions": {
+            "log": {
+              "params": [],
+              "uses": [],
+              "steps": []
+            },
+            "clear": {
+              "params": [],
+              "uses": [],
+              "steps": []
+            }
+          },
+          "templates": {
+            "main": {
+              "root": {
+                "id": "root",
+                "component": "Text",
+                "text": "hi"
+              }
+            }
+          },
+          "catalogId": "https://ui.exponential.at/catalogs/exponential-app/v1",
+          "sources": [
+            "records:Entry"
+          ],
+          "queries": {
+            "month": {
+              "from": "Entry",
+              "limit": 10
+            }
+          },
+          "exposes": [
+            {
+              "name": "week_summary",
+              "title": "Hours",
+              "description": "d",
+              "input": {
+                "type": "object",
+                "properties": {}
+              }
+            }
+          ]
+        },
+        "hash": "blake3:abababababababababababababababababababababababababababababababab"
+      },
+      "expect": {
+        "ok": true,
+        "id": "time-tracker",
+        "hash": "blake3:abababababababababababababababababababababababababababababababab",
+        "actions": [
+          "clear",
+          "log"
+        ],
+        "view": {
+          "formatVersion": 6,
+          "id": "time-tracker",
+          "name": "Time tracker",
+          "version": "1.2.0",
+          "description": "Hours",
+          "icon": "clock",
+          "catalogId": "https://ui.exponential.at/catalogs/exponential-app/v1",
+          "templates": {
+            "main": {
+              "root": {
+                "id": "root",
+                "component": "Text",
+                "text": "hi"
+              }
+            }
+          },
+          "sources": [
+            "records:Entry"
+          ],
+          "queries": {
+            "month": {
+              "from": "Entry",
+              "limit": 10
+            }
+          },
+          "exposes": [
+            {
+              "name": "week_summary",
+              "title": "Hours",
+              "description": "d",
+              "input": {
+                "type": "object",
+                "properties": {}
+              }
+            }
+          ],
+          "functions": [
+            "records_*"
+          ],
+          "records": {
+            "Entry": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "date": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "hours": {
+                    "type": "number"
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "project": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "done"
+                    ],
+                    "default": "open"
+                  }
+                },
+                "required": [
+                  "date",
+                  "hours"
+                ]
+              },
+              "computed": {
+                "minutes": "round(hours * 60)"
+              },
+              "title": "Time entry",
+              "policy": {
+                "update": "author"
+              }
+            },
+            "Project": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "rates": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxLength": 10
+                  },
+                  "count": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "name",
+                  "rates"
+                ]
+              }
+            },
+            "Settings": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "hours_per_month": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          },
+          "express": {
+            "actions": [
+              "clear",
+              "log"
+            ]
+          }
+        },
+        "engineBody": {
+          "records": {
+            "Entry": {
+              "title": "Time entry",
+              "policy": {
+                "update": "author"
+              },
+              "fields": {
+                "date": {
+                  "type": "Date"
+                },
+                "hours": {
+                  "type": "Dec"
+                },
+                "note": {
+                  "type": "Text?"
+                },
+                "at": {
+                  "type": "DateTime?"
+                },
+                "project": {
+                  "type": "Ref<Project>?"
+                },
+                "status": {
+                  "type": "enum(open, done)",
+                  "default": "open"
+                },
+                "minutes": {
+                  "type": "Dec",
+                  "computed": "round(hours * 60)"
+                },
+                "authorId": {
+                  "type": "Text?"
+                }
+              }
+            },
+            "Project": {
+              "fields": {
+                "name": {
+                  "type": "Text"
+                },
+                "rates": {
+                  "type": "List<Dec>",
+                  "max": 10
+                },
+                "count": {
+                  "type": "Int?"
+                }
+              }
+            },
+            "Settings": {
+              "singleton": true,
+              "fields": {
+                "hours_per_month": {
+                  "type": "Dec?"
+                }
+              }
+            }
+          },
+          "actions": {
+            "log": {
+              "params": [],
+              "uses": [],
+              "steps": []
+            },
+            "clear": {
+              "params": [],
+              "uses": [],
+              "steps": []
+            }
+          },
+          "templates": {
+            "main": {
+              "root": {
+                "id": "root",
+                "component": "Text",
+                "text": "hi"
+              }
+            }
+          },
+          "catalogId": "https://ui.exponential.at/catalogs/exponential-app/v1",
+          "sources": [
+            "records:Entry"
+          ],
+          "queries": {
+            "month": {
+              "from": "Entry",
+              "limit": 10
+            }
+          }
+        }
+      }
     }
   ],
   "stateCases": [
@@ -673,6 +1048,44 @@
           {
             "id": "singleton",
             "hours_per_month": "160"
+          }
+        ]
+      }
+    },
+    {
+      "id": "author-field",
+      "rows": [
+        {
+          "id": "22222222-3333-4444-8555-666666666666",
+          "kind": "update",
+          "data": {
+            "date": "2026-12-01"
+          },
+          "authorId": "u-1",
+          "createdBy": "u-2"
+        },
+        {
+          "id": "33333333-4444-4555-8666-777777777777",
+          "kind": "update",
+          "data": {
+            "date": "2026-12-02",
+            "authorId": "forged"
+          },
+          "authorId": null,
+          "createdBy": "u-3"
+        }
+      ],
+      "expect": {
+        "Update": [
+          {
+            "id": "22222222333344448555666666666666",
+            "date": "2026-12-01",
+            "authorId": "u-1"
+          },
+          {
+            "id": "33333333444445558666777777777777",
+            "date": "2026-12-02",
+            "authorId": "u-3"
           }
         ]
       }
@@ -971,6 +1384,69 @@
           }
         ]
       }
+    },
+    {
+      "id": "author-field-never-written",
+      "rows": [
+        {
+          "id": "22222222-3333-4444-8555-666666666666",
+          "kind": "update",
+          "data": {
+            "date": "2026-12-01"
+          },
+          "authorId": "u-1",
+          "createdBy": "u-2"
+        },
+        {
+          "id": "33333333-4444-4555-8666-777777777777",
+          "kind": "update",
+          "data": {
+            "date": "2026-12-02",
+            "authorId": "forged"
+          },
+          "authorId": null,
+          "createdBy": "u-3"
+        }
+      ],
+      "post": {
+        "Update": [
+          {
+            "id": "22222222333344448555666666666666",
+            "date": "2026-12-03",
+            "authorId": "u-9"
+          },
+          {
+            "id": "44444444555545558666888888888888",
+            "date": "2026-12-04",
+            "authorId": "u-1"
+          }
+        ]
+      },
+      "expect": {
+        "changes": [
+          {
+            "op": "delete",
+            "kind": "Update",
+            "id": "33333333-4444-4555-8666-777777777777"
+          },
+          {
+            "op": "update",
+            "kind": "Update",
+            "id": "22222222-3333-4444-8555-666666666666",
+            "data": {
+              "date": "2026-12-03"
+            }
+          },
+          {
+            "op": "insert",
+            "kind": "Update",
+            "id": "44444444-5555-4555-8666-888888888888",
+            "data": {
+              "date": "2026-12-04"
+            }
+          }
+        ]
+      }
     }
   ],
   "decCases": [
@@ -1117,6 +1593,62 @@
       "expect": {
         "entry": "",
         "note": null
+      }
+    },
+    {
+      "id": "inputs",
+      "action": "post",
+      "args": {
+        "today": "standup"
+      },
+      "inputs": {
+        "now": "2026-12-03T09:00:00Z",
+        "today": "2026-12-03",
+        "me": "u-1"
+      },
+      "expect": {
+        "today": "standup",
+        "now": "2026-12-03T09:00:00.000Z",
+        "_today": "2026-12-03",
+        "me": "u-1"
+      }
+    },
+    {
+      "id": "inputs-press-wins",
+      "action": "post",
+      "args": {
+        "today": "standup",
+        "me": "u-2"
+      },
+      "inputs": {
+        "now": "2026-12-03T09:00:00Z",
+        "today": "2026-12-03",
+        "me": "u-1"
+      },
+      "expect": {
+        "today": "standup",
+        "me": "u-2",
+        "now": "2026-12-03T09:00:00.000Z",
+        "_today": "2026-12-03"
+      }
+    },
+    {
+      "id": "inputs-none",
+      "action": "log",
+      "args": {
+        "date": "2026-11-12",
+        "hours": 1,
+        "rates": []
+      },
+      "inputs": {
+        "now": "2026-12-03T09:00:00Z",
+        "today": "2026-12-03",
+        "me": "u-1"
+      },
+      "expect": {
+        "date": "2026-11-12",
+        "hours": "1",
+        "rates": []
       }
     }
   ]

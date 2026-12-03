@@ -108,6 +108,12 @@ type Kinds = Record<string, { fields?: Fields; singleton?: boolean; title?: stri
 const kindsOf = (body: unknown): Kinds => (isObject(body) && isObject(body.records) ? (body.records as Kinds) : {})
 const storedFields = (k: Kinds[string]): [string, { type: string }][] =>
   Object.entries(k.fields ?? {}).filter(([, f]) => isObject(f) && typeof f.type === `string` && f.computed === undefined)
+/** #VAPP-328: the HOST-FILLED field: a kind's `authorId: Text?` is the row's
+ *  author (`authorId`, else `createdBy`; a format 6 row key the converter
+ *  declares where an action reads it). Never written back, never in the view's schema. */
+export const AUTHOR_FIELD = `authorId`
+const isAuthorField = (name: string, f: { type: string }) => name === AUTHOR_FIELD && f.type === `Text?`
+const writtenFields = (k: Kinds[string]) => storedFields(k).filter(([name, f]) => !isAuthorField(name, f))
 
 /** A format 7 kind → its format 6 record kind (schema, computed, title, description, policy). */
 function recordKind6(k: Kinds[string]): Record<string, unknown> {
@@ -120,6 +126,7 @@ function recordKind6(k: Kinds[string]): Record<string, unknown> {
       computed[name] = f.computed
       continue
     }
+    if (isAuthorField(name, f)) continue
     const field = schemaField(f.type)
     if (f.max !== undefined && field.type === `array`) field.maxLength = f.max
     if (f.default !== undefined) field.default = toStored(f.type, f.default)
@@ -179,7 +186,7 @@ export function hostView(envelope: unknown): HostView {
  *  32 hex (a converted `id == (param)` query compares engine ids); an
  *  optional param holding "" → null (format 6's VAPP-206 rule); undeclared args and an unknown action
  *  pass unchanged (the engine refuses them). */
-export function hostArgs(request: { body: unknown; action: string; args: Record<string, unknown> }): Record<string, unknown> {
+export function hostArgs(request: { body: unknown; action: string; args: Record<string, unknown>; inputs?: HostInputs }): Record<string, unknown> {
   const body = isObject(request.body) ? request.body : {}
   const action = isObject(body.actions) && isObject(body.actions[request.action]) ? (body.actions[request.action] as Record<string, unknown>) : null
   const params = action && Array.isArray(action.params) ? (action.params as { name?: unknown; type?: unknown }[]) : []
@@ -197,11 +204,25 @@ export function hostArgs(request: { body: unknown; action: string; args: Record<
     // row's uuid): the engine's ids are 32 hex, so `id == (param)` matches.
     out[p.name] = bare(p.type) === `Text` && typeof v === `string` && UUID.test(v) ? refOf(v) : toEngine(p.type, v)
   }
+  // #VAPP-328: the action INPUTS the converter declares (`now: DateTime`,
+  // `today: Date`, `me: Text`, named `_<input>` when a param has the name):
+  // the host's, unless the press passed one.
+  for (const [input, type] of Object.entries(INPUT_TYPES) as [keyof HostInputs, string][]) {
+    const v = request.inputs?.[input]
+    if (typeof v !== `string`) continue
+    const p = [`_${input}`, input].map((n) => params.find((x) => x.name === n && x.type === type)).find(Boolean)
+    if (p && typeof p.name === `string` && !own(out, p.name)) out[p.name] = type === `DateTime` ? toEngine(type, v) : v
+  }
   return out
 }
 
+/** The action inputs a host passes (`now` an ISO instant, `today` the team's
+ *  date, `me` the member's id). */
+export type HostInputs = { now?: string; today?: string; me?: string }
+const INPUT_TYPES = { now: `DateTime`, today: `Date`, me: `Text` } as const
+
 /** One stored record (an `app_records` row: `kind` as stored, lowercase or PascalCase). */
-export type StoredRow = { id: string; kind: string; data: Record<string, unknown> }
+export type StoredRow = { id: string; kind: string; data: Record<string, unknown>; authorId?: string | null; createdBy?: string | null }
 /** The engine's state: `{Kind: [{id, ...fields}]}`, ids ascending. */
 export type EngineState = Record<string, Record<string, unknown>[]>
 
@@ -219,7 +240,7 @@ export function hostState(request: { body: unknown; rows: readonly StoredRow[] }
     const id = k.singleton ? (list.length ? null : `singleton`) : refOf(row.id)
     if (id === null) continue
     const rec: Record<string, unknown> = { id }
-    for (const [name, f] of storedFields(k)) rec[name] = toEngine(f.type, own(row.data, name) ? row.data[name] : null)
+    for (const [name, f] of storedFields(k)) rec[name] = isAuthorField(name, f) ? (row.authorId ?? row.createdBy ?? null) : toEngine(f.type, own(row.data, name) ? row.data[name] : null)
     list.push(rec)
   }
   for (const list of Object.values(state)) list.sort((a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0))
@@ -257,7 +278,7 @@ export function hostChanges(request: { app: string; body: unknown; rows: readonl
   for (const kind of [...new Set([...Object.keys(pre), ...Object.keys(request.post ?? {})])].sort()) {
     const k = kinds[kind]
     if (!k) continue
-    const fields = storedFields(k)
+    const fields = writtenFields(k)
     const before = new Map((pre[kind] ?? []).map((r) => [String(r.id), r]))
     const after = new Map((request.post[kind] ?? []).map((r) => [String(r.id), r]))
     const ids = [...new Set([...before.keys(), ...after.keys()])].sort()

@@ -907,7 +907,7 @@ function expressRunner(host: AppHost, app: ExpressApp, scope: RecordsScope, runA
   const rows = appId
     ? incrementalTable(
         changes(appRecordCollection),
-        (r) => (r.appId === appId ? { id: r.id, kind: r.kind, data: (r.data ?? {}) as Record<string, unknown> } : null),
+        (r) => (r.appId === appId ? { id: r.id, kind: r.kind, data: (r.data ?? {}) as Record<string, unknown>, authorId: r.authorId ?? null, createdBy: r.createdBy ?? null } : null),
         () => {},
         (r: { appId: unknown }) => eq(r.appId, appId)
       )
@@ -946,6 +946,8 @@ function expressRunner(host: AppHost, app: ExpressApp, scope: RecordsScope, runA
       ui,
       failed,
       device: webDevice(),
+      // #VAPP-328: the action inputs a converted action declares (team zone's today, the member).
+      inputs: (now) => ({ today: zoneDay((at) => teamZoneOffset(scope.teamId, at), now.getTime()), ...(scope.me ? { me: scope.me } : {}) }),
     })
     return `ok` in result ? { decision: `allow`, result: { writes: result.writes.length } } : { decision: `allow`, error: result.error }
   }
