@@ -362,6 +362,46 @@ object ScopePicker {
     /** The checked teams' names, sidebar order (the pill's accessibility label). */
     fun multiNames(teams: List<Team>, teamIds: List<String>?): List<String> = checkedTeams(teams, teamIds).map { it.name }
 
+    // ── #EXP-2305 (`devicePick`): a device's teams, an explicit set (may be empty) ──
+
+    const val DEVICE_COPY_EMPTY = "No teams"
+    const val DEVICE_COPY_NONE = "None"
+    const val TEST_ID_SHORTCUT_NONE = "scope-shortcut-none"
+
+    private fun deviceChecked(teams: List<Team>, teamIds: List<String>): List<Team> {
+        val picked = teamIds.toSet()
+        return teams.filter { it.id in picked }
+    }
+
+    /** A row press: the new checked set over [teams] (their order), possibly empty. */
+    fun deviceToggle(teams: List<Team>, teamIds: List<String>, toggle: String): List<String> {
+        val checked = deviceChecked(teams, teamIds).map { it.id }.toMutableSet()
+        if (toggle in checked) checked -= toggle else if (teams.any { it.id == toggle }) checked += toggle
+        return teams.filter { it.id in checked }.map { it.id }
+    }
+
+    data class DeviceShortcut(val id: String, val label: String, val active: Boolean, val teamIds: List<String>)
+
+    /** The two chips over the rows: All teams, None. */
+    fun deviceShortcuts(teams: List<Team>, teamIds: List<String>): List<DeviceShortcut> {
+        val checked = deviceChecked(teams, teamIds)
+        return listOf(
+            DeviceShortcut("all", MULTI_COPY_ALL, active = teams.isNotEmpty() && checked.size == teams.size, teamIds = teams.map { it.id }),
+            DeviceShortcut("none", DEVICE_COPY_NONE, active = checked.isEmpty(), teamIds = emptyList()),
+        )
+    }
+
+    /** The pill: No teams, a name, `{name} +{n}`, All teams. */
+    fun deviceLabel(teams: List<Team>, teamIds: List<String>): String {
+        val checked = deviceChecked(teams, teamIds)
+        return when {
+            checked.isEmpty() -> DEVICE_COPY_EMPTY
+            checked.size == teams.size && checked.size > 1 -> COPY_ALL
+            checked.size == 1 -> checked[0].name
+            else -> COPY_MORE.replace("{name}", checked[0].name).replace("{n}", (checked.size - 1).toString())
+        }
+    }
+
     /** A successful create's destination leads the surface's recents. */
     fun recordUse(recents: List<Entry>, entry: Entry): List<Entry> =
         (listOf(entry) + recents.filter { it != entry }).take(RECENT_MAX)

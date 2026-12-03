@@ -642,3 +642,18 @@ val MIGRATION_139_140: Migration = object : Migration(139, 140) {
         )
     }
 }
+
+/**
+ * v141 (#EXP-2305, device-sharing.json): `devices.runner_team_ids` (the teams
+ * whose CI runs on the device). Only the devices shape refetches, so synced
+ * rows re-arrive carrying it.
+ */
+val MIGRATION_140_141: Migration = object : Migration(140, 141) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `devices` ADD COLUMN `runner_team_ids` TEXT NOT NULL DEFAULT '[]'")
+        db.execSQL(
+            "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
+                "`needs_refetch` = 1 WHERE `shape` = 'devices'",
+        )
+    }
+}

@@ -115,6 +115,7 @@ class DeviceSettingsViewModel @Inject constructor(
     holder: DatabaseHolder,
     private val devicesApi: DevicesApi,
     private val memberSpacesApi: com.exponential.app.data.api.MemberSpacesApi,
+    private val ciApi: com.exponential.app.data.api.CiApi,
 ) : ViewModel() {
 
     private val dbFlow = accountDatabaseFlow(auth, holder)
@@ -131,7 +132,7 @@ class DeviceSettingsViewModel @Inject constructor(
         boundRowId.value = deviceRowId
     }
 
-    /** The caller's teams — one sharing switch each (FEED-33). */
+    /** The caller's teams — the Teams section's pickers list them (#EXP-2305). */
     val teams: StateFlow<List<TeamEntity>> =
         dbFlow.scopedQuery(emptyList<TeamEntity>()) { it.teamDao().observeAll() }
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -140,8 +141,6 @@ class DeviceSettingsViewModel @Inject constructor(
     private val _nameBusy = MutableStateFlow(false)
     val nameBusy: StateFlow<Boolean> = _nameBusy
 
-    private val _shareBusy = MutableStateFlow(false)
-    val shareBusy: StateFlow<Boolean> = _shareBusy
     private val _defaultBusy = MutableStateFlow(false)
     val defaultBusy: StateFlow<Boolean> = _defaultBusy
 
@@ -252,17 +251,46 @@ class DeviceSettingsViewModel @Inject constructor(
         _defaultsBusy.value = false
     }
 
-    /** FEED-33: toggle ONE team in or out of the machine's share set. */
-    fun setShared(deviceId: String, teamId: String, shared: Boolean) {
+    // ── #EXP-2305 (device-sharing.json): the Teams section's writes ──────
+
+    private val _teamsBusy = MutableStateFlow(false)
+    val teamsBusy: StateFlow<Boolean> = _teamsBusy
+
+    /** One picker change, its confirms answered: `sessions` = one
+     *  `devices.setShared` per changed team (removals first), `ci` = ONE
+     *  `ci.setRunnerTeams` with the whole set, `assistants` = one
+     *  `devices.setAssistantTeam` per changed team. The rows render off the
+     *  synced row (no optimistic state). */
+    fun setTeams(
+        deviceId: String,
+        row: com.exponential.app.domain.DeviceSharing.RowId,
+        prev: List<String>,
+        next: List<String>,
+        onDone: () -> Unit = {},
+    ) {
+        if (_teamsBusy.value) return
         viewModelScope.launch {
             val accountId = auth.activeAccountId.value ?: return@launch
-            _shareBusy.value = true
-            runCatching { devicesApi.setShared(accountId, deviceId, teamId, shared) }
-                .onFailure { t ->
-                    if (t is CancellationException) throw t
-                    fail("update", "sharing", t) { setShared(deviceId, teamId, shared) }
+            val added = next.filter { it !in prev }
+            val removed = prev.filter { it !in next }
+            _teamsBusy.value = true
+            try {
+                when (row) {
+                    com.exponential.app.domain.DeviceSharing.RowId.Ci -> ciApi.setRunnerTeams(accountId, deviceId, next)
+                    com.exponential.app.domain.DeviceSharing.RowId.Sessions ->
+                        for (teamId in removed + added) devicesApi.setShared(accountId, deviceId, teamId, teamId in added)
+                    com.exponential.app.domain.DeviceSharing.RowId.Assistants -> {
+                        for (teamId in removed + added) devicesApi.setAssistantTeam(accountId, deviceId, teamId, teamId in added)
+                        reloadMembers()
+                    }
                 }
-            _shareBusy.value = false
+                onDone()
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                fail("update", "the device's teams", t) { setTeams(deviceId, row, prev, next) }
+            } finally {
+                _teamsBusy.value = false
+            }
         }
     }
 
@@ -302,29 +330,6 @@ class DeviceSettingsViewModel @Inject constructor(
     }
 
     // ── #EXP-2161 (member-space.json): members' Assistants on this machine ──
-
-    private val _assistantsBusy = MutableStateFlow(false)
-    val assistantsBusy: StateFlow<Boolean> = _assistantsBusy
-
-    /** The owner's opt-in per shared team (`devices.setAssistantTeam`):
-     *  turning it on confirms first (the sheet's prompt), off is one press. */
-    fun setAssistantTeam(deviceId: String, teamId: String, allowed: Boolean, onDone: () -> Unit = {}) {
-        if (_assistantsBusy.value) return
-        viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
-            _assistantsBusy.value = true
-            try {
-                devicesApi.setAssistantTeam(accountId, deviceId, teamId, allowed)
-                onDone()
-                reloadMembers()
-            } catch (t: Throwable) {
-                if (t is CancellationException) throw t
-                fail("update", "sharing", t)
-            } finally {
-                _assistantsBusy.value = false
-            }
-        }
-    }
 
     private val _members = MutableStateFlow<List<com.exponential.app.data.api.SpaceMember>>(emptyList())
 

@@ -516,7 +516,7 @@ object RunnerSettings {
             Notice.Unsupported to NoticeCopy(
                 "info",
                 "Not on this computer yet",
-                "A job could read this app's data on macOS and Windows. Run CI on Linux or a server.",
+                "CI runs only in a sandbox, and macOS and Windows have none yet. Run CI on Linux.",
             ),
             Notice.Phone to NoticeCopy(
                 "info",
@@ -590,10 +590,11 @@ object RunnerSettings {
 
     private val PHONES = setOf("ios", "android", "web-mobile")
 
-    /** #EXP-2193: the desktop app on macOS or Windows gets no runner yet (a
-     *  job could read the app's data there); a server daemon keeps it. */
+    /** #EXP-2193 / #EXP-2305: CI runs strictly in a sandbox, and macOS and
+     *  Windows have none yet: no runner there, the desktop app or a daemon. */
+    @Suppress("UNUSED_PARAMETER")
     fun unsupported(kind: String?, platform: String?): Boolean =
-        kind == "desktop" && platform in setOf("macos", "darwin", "windows")
+        platform in setOf("macos", "darwin", "windows")
 
     /** The section's notice: an unsupported desktop, phones never run jobs,
      *  an old app cannot. */

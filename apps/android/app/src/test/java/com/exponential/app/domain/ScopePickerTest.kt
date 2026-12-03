@@ -282,4 +282,51 @@ class ScopePickerTest {
             assertEquals(case.str("name"), case.getValue("expected"), json(ScopePicker.multiNames(teams, input.strings("teamIds"))))
         }
     }
+
+    // ── #EXP-2305 `devicePick` ───────────────────────────────────────────────
+
+    private fun deviceCases(key: String): List<JsonObject> =
+        fixture.getValue("devicePick").jsonObject.getValue(key).jsonArray.map { it.jsonObject }.also { assertTrue(key, it.isNotEmpty()) }
+
+    @Test
+    fun `devicePick copy and testIds are the fixture's`() {
+        val device = fixture.getValue("devicePick").jsonObject
+        val copy = device.getValue("copy").jsonObject
+        assertEquals(copy.str("empty"), ScopePicker.DEVICE_COPY_EMPTY)
+        assertEquals(copy.str("none"), ScopePicker.DEVICE_COPY_NONE)
+        assertEquals(device.getValue("testIds").jsonObject.str("none"), ScopePicker.TEST_ID_SHORTCUT_NONE)
+    }
+
+    @Test
+    fun `devicePick toggleCases match the fixture`() {
+        for (case in deviceCases("toggleCases")) {
+            val (teams, input) = mergedTeams(case)
+            val got = ScopePicker.deviceToggle(teams, input.strings("teamIds")!!, input.str("toggle")!!)
+            assertEquals(case.str("name"), case.getValue("expected"), json(got))
+        }
+    }
+
+    @Test
+    fun `devicePick shortcutCases match the fixture`() {
+        for (case in deviceCases("shortcutCases")) {
+            val (teams, input) = mergedTeams(case)
+            val got = ScopePicker.deviceShortcuts(teams, input.strings("teamIds")!!).map {
+                JsonObject(
+                    mapOf(
+                        "id" to json(it.id), "label" to json(it.label),
+                        "active" to JsonPrimitive(it.active), "teamIds" to json(it.teamIds),
+                    ),
+                )
+            }
+            assertEquals(case.str("name"), case.getValue("expected"), JsonArray(got))
+        }
+    }
+
+    @Test
+    fun `devicePick labelCases match the fixture`() {
+        for (case in deviceCases("labelCases")) {
+            val (teams, input) = mergedTeams(case)
+            assertEquals(case.str("name"), case.str("expected"), ScopePicker.deviceLabel(teams, input.strings("teamIds")!!))
+        }
+    }
 }

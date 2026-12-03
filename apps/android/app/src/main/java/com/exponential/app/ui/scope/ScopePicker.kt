@@ -62,6 +62,8 @@ fun ScopePill(
     flash: Int = 0,
     /** #EXP-2321: the accessibility label (multi: the checked teams' names). */
     description: String? = null,
+    /** #EXP-2305: the pill's test tag (a device's Teams rows carry their own). */
+    testTag: String = ScopePicker.TEST_ID_PILL,
 ) {
     var flashing by remember { mutableStateOf(false) }
     var flashed by remember { mutableIntStateOf(flash) }
@@ -94,7 +96,7 @@ fun ScopePill(
         shrinkLabel = true,
         flash = accent,
         modifier = modifier
-            .testTag(ScopePicker.TEST_ID_PILL)
+            .testTag(testTag)
             .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description }),
     )
 }
@@ -145,9 +147,47 @@ private fun RowScope.ScopeRowBody(source: ScopeSource, item: PickerItem<String>,
     }
 }
 
-/** #EXP-2321 (`multiPick`): the two shortcut chips over the rows. */
+/** One shortcut chip: what it reads, whether it is on, and what a press sets. */
+private data class ScopeShortcut(
+    val label: String,
+    val enabled: Boolean,
+    val active: Boolean,
+    val teamIds: List<String>?,
+    val testTag: String,
+)
+
+/** #EXP-2321 (`multiPick`): All teams / Only this team; #EXP-2305
+ *  (`devicePick`): All teams / None. */
+private fun shortcutsOf(
+    device: Boolean,
+    teams: List<ScopePicker.Team>,
+    checked: List<String>?,
+    current: String?,
+): List<ScopeShortcut> = if (device) {
+    ScopePicker.deviceShortcuts(teams, checked.orEmpty()).map {
+        ScopeShortcut(
+            it.label,
+            enabled = true,
+            active = it.active,
+            teamIds = it.teamIds,
+            testTag = if (it.id == "all") ScopePicker.TEST_ID_SHORTCUT_ALL else ScopePicker.TEST_ID_SHORTCUT_NONE,
+        )
+    }
+} else {
+    ScopePicker.multiShortcuts(teams, checked, current).map {
+        ScopeShortcut(
+            it.label,
+            enabled = it.enabled,
+            active = it.active,
+            teamIds = it.teamIds,
+            testTag = if (it.id == "all") ScopePicker.TEST_ID_SHORTCUT_ALL else ScopePicker.TEST_ID_SHORTCUT_ONLY,
+        )
+    }
+}
+
+/** The two shortcut chips over the rows. */
 @Composable
-private fun ScopeShortcuts(shortcuts: List<ScopePicker.MultiShortcut>, onSet: (List<String>?) -> Unit) {
+private fun ScopeShortcuts(shortcuts: List<ScopeShortcut>, onSet: (List<String>?) -> Unit) {
     androidx.compose.foundation.layout.Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -159,10 +199,8 @@ private fun ScopeShortcuts(shortcuts: List<ScopePicker.MultiShortcut>, onSet: (L
                 mode = PillMode.Select,
                 selected = shortcut.active,
                 enabled = shortcut.enabled,
-                onClick = { if (shortcut.enabled) onSet(shortcut.teamIds) },
-                modifier = Modifier.testTag(
-                    if (shortcut.id == "all") ScopePicker.TEST_ID_SHORTCUT_ALL else ScopePicker.TEST_ID_SHORTCUT_ONLY,
-                ),
+                onClick = { if (shortcut.enabled && !shortcut.active) onSet(shortcut.teamIds) },
+                modifier = Modifier.testTag(shortcut.testTag),
             )
         }
     }
@@ -173,6 +211,8 @@ private fun ScopeShortcuts(shortcuts: List<ScopePicker.MultiShortcut>, onSet: (L
  * option and close. Multi ([onToggle] set, #EXP-2321 `multiPick`) STAYS OPEN:
  * the shortcut chips under the search, every row press applies at once
  * ([ScopePicker.multiToggle]: the new set, null = every team), Done closes.
+ * #EXP-2305 [device] (`devicePick`): the multi arm over an EXPLICIT set that
+ * may be empty ([ScopePicker.deviceToggle]), shortcuts All teams + None.
  */
 @Composable
 fun ScopePickerSheet(
@@ -194,6 +234,8 @@ fun ScopePickerSheet(
     current: String? = null,
     /** The sheet's headline (a move must not read as a plain board switch). */
     title: String = if (mode == ScopePicker.Mode.TEAM_BOARD) "Board" else "Team",
+    /** #EXP-2305: a device's teams ([checked] explicit, may be empty). */
+    device: Boolean = false,
 ) {
     val multi = onToggle != null
     var query by remember { mutableStateOf("") }
@@ -214,7 +256,11 @@ fun ScopePickerSheet(
     val selected = if (mode == ScopePicker.Mode.TEAM_BOARD) value.boardId else value.teamId
     // null, or none of the viewer's teams left, = every team checked.
     val checkedTeams = source.world.teams.map { it.id }.let { all ->
-        all.filter { checked?.contains(it) == true }.ifEmpty { all }
+        if (device) {
+            all.filter { checked?.contains(it) == true }
+        } else {
+            all.filter { checked?.contains(it) == true }.ifEmpty { all }
+        }
     }
     val picked = options.filterValues { if (multi) it.team in checkedTeams else it.id == selected }.keys
     val hint = resolved?.reason
@@ -230,7 +276,15 @@ fun ScopePickerSheet(
             if (onToggle != null) {
                 // The pressed row is the one the set gained or lost.
                 val pressed = ((next - picked) + (picked - next)).firstOrNull()?.let { options[it] }
-                if (pressed != null) onToggle(ScopePicker.multiToggle(source.world.teams, checked, pressed.team, locked))
+                if (pressed != null) {
+                    onToggle(
+                        if (device) {
+                            ScopePicker.deviceToggle(source.world.teams, checked.orEmpty(), pressed.team)
+                        } else {
+                            ScopePicker.multiToggle(source.world.teams, checked, pressed.team, locked)
+                        },
+                    )
+                }
             } else {
                 next.firstOrNull()?.let { options[it] }?.let(onPick)
             }
@@ -244,7 +298,7 @@ fun ScopePickerSheet(
         open = true,
         onOpenChange = { open -> if (!open) onDismiss() },
         header = if (onToggle == null) null else {
-            { ScopeShortcuts(ScopePicker.multiShortcuts(source.world.teams, checked, current), onToggle) }
+            { ScopeShortcuts(shortcutsOf(device, source.world.teams, checked, current), onToggle) }
         },
         primaryAction = if (multi) {
             SheetPrimaryAction(ScopePicker.MULTI_COPY_DONE, onClick = onDismiss, testTag = ScopePicker.TEST_ID_DONE)

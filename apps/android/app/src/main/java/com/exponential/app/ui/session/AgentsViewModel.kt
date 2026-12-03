@@ -21,7 +21,6 @@ import com.exponential.app.data.db.scopedQuery
 import com.exponential.app.data.electric.SyncStats
 import com.exponential.app.domain.AgentAccountsRows
 import com.exponential.app.domain.AgentProfileUsageRow
-import com.exponential.app.domain.SessionDeviceMove
 import com.exponential.app.domain.WebLinks
 import com.exponential.app.domain.stableDeviceOrder
 import com.exponential.app.domain.toSteerDevice
@@ -458,13 +457,12 @@ fun composeDeviceList(
     // #EXP-2161 (member-space.json `listed`): a member space is never a device.
     val rows = allRows.listed()
     val usersById = users.associateBy { it.id }
-    // #EXP-1440: scoped to a team, an own machine shared only with OTHER
-    // teams is theirs and never listed (`deviceUsableInTeam`).
+    // #EXP-2305 (device-sharing.json): every own machine, whatever it is
+    // shared with (the owner is never restricted on their own devices).
     val own = rows
         .filter { it.userId == currentUserId }
         .sortedWith(stableDeviceOrder(nowMs))
         .map { it.toSteerDevice(nowMs, currentUserId) }
-        .filter { allTeams || teamId == null || SessionDeviceMove.deviceUsableInTeam(it, teamId) }
     val shared = rows
         .filter {
             it.userId != currentUserId &&

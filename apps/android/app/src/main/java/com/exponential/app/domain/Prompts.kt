@@ -285,6 +285,22 @@ object Prompts {
         fun prompt(name: String) = spec.render("title", "body", "name" to name)
     }
 
+    /** #EXP-2305 (device-sharing.json): a device's owner turns teams off
+     *  in its Sessions picker ({team} = the picker's label of the removed). */
+    object UnshareDevice {
+        val spec = destructiveSpec(
+            "unshare-device",
+            mapOf(
+                "title" to "Stop sharing with \"{team}\"?",
+                "body" to "Sessions their members started on this device end.",
+            ),
+            listOf("team"),
+            "unshare",
+            "Stop sharing",
+        )
+        fun prompt(team: String) = spec.render("title", "body", "team" to team)
+    }
+
     object DeleteTeam {
         val spec = destructiveSpec(
             "delete-team",
@@ -542,7 +558,7 @@ object Prompts {
         listOf(
             DeleteIssue.spec, DeleteIssues.spec, PurgeIssue.spec, DeleteFile.spec, MoveIssue.spec, MergeIssuePr.spec,
             MergeRunPr.spec, MergeNowPr.spec, StopRun.spec, ResumeRun.spec, DeleteTrigger.spec, DeleteAction.spec, RemoveDevice.spec,
-            RemoveDeviceShare.spec,
+            RemoveDeviceShare.spec, UnshareDevice.spec,
             DeleteTeam.spec, TrashBoard.spec, DeleteLabel.spec, RemoveMember.spec, LeaveTeam.spec,
             MakeOwner.spec, MakeMember.spec, RemoveRepository.spec, UnlinkSignInMethod.spec,
             RemovePassword.spec, RemovePasskey.spec, DeleteAccount.spec, RemoveServer.spec, RevokeMcpClient.spec,

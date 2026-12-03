@@ -43,6 +43,13 @@ internal data class CiSetRunnerInput(
     @SerialName("pauseWhenBusy") val pauseWhenBusy: Boolean,
 )
 
+/** #EXP-2305 (device-sharing.json `ci`): the WHOLE set of teams whose CI runs on the device. */
+@Serializable
+internal data class CiSetRunnerTeamsInput(
+    @SerialName("deviceId") val deviceId: String,
+    @SerialName("teamIds") val teamIds: List<String>,
+)
+
 /** #EXP-1617 (repo-ci.json): a repository's `ci_config`; absent keys = off / none. */
 @Serializable
 data class RepoCiConfig(
@@ -140,6 +147,16 @@ class CiApi @Inject constructor(private val trpc: TrpcClient) {
                 settings.pauseWhenBusy,
             ),
             inputSerializer = CiSetRunnerInput.serializer(),
+        )
+
+    /** `ci.setRunnerTeams{deviceId, teamIds}` (#EXP-2305): the teams whose CI
+     *  and hosted repository jobs the owner's device runs (empty = none). */
+    suspend fun setRunnerTeams(accountId: String, deviceId: String, teamIds: List<String>) =
+        trpc.mutationUnit(
+            accountId,
+            path = "ci.setRunnerTeams",
+            input = CiSetRunnerTeamsInput(deviceId, teamIds),
+            inputSerializer = CiSetRunnerTeamsInput.serializer(),
         )
 
     /** `ci.repoSettings{repositoryId}`: the repo's CI config + secret names (members). */

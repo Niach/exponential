@@ -514,6 +514,11 @@ data class DeviceEntity(
     // `{a,b}` inside a JSON string, hence the tolerant serializer.
     @ColumnInfo(name = "shared_team_ids") @SerialName("shared_team_ids") @JsonNames("sharedTeamIds")
     @Serializable(with = PgUuidArraySerializer::class) val sharedTeamIds: List<String> = emptyList(),
+    // #EXP-2305 (device-sharing.json, [MIGRATION_140_141]): the teams whose
+    // CI and hosted repositories' jobs run here (a Postgres uuid[] like
+    // [sharedTeamIds]); not empty = the runner is on.
+    @ColumnInfo(name = "runner_team_ids") @SerialName("runner_team_ids") @JsonNames("runnerTeamIds")
+    @Serializable(with = PgUuidArraySerializer::class) val runnerTeamIds: List<String> = emptyList(),
     // #EXP-2161 (member-space.json, [MIGRATION_134_135]): the teams whose
     // members may run their Assistant here (a subset of the shared ones), and
     // on a member SPACE row its host's row id and the team it was picked

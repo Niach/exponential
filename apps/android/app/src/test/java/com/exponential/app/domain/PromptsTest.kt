@@ -109,6 +109,7 @@ class PromptsTest {
             Prompts.DeleteAction.prompt("Triage"),
             Prompts.RemoveDevice.prompt("Mac"),
             Prompts.RemoveDeviceShare.prompt("Acme build server"),
+            Prompts.UnshareDevice.prompt("Feedback"),
             Prompts.DeleteTeam.prompt("Acme"),
             Prompts.TrashBoard.prompt("Web"),
             Prompts.DeleteLabel.prompt("bug"),
@@ -150,6 +151,7 @@ class PromptsTest {
         assertEquals("Delete your account on Cloud?", Prompts.DeleteAccount.prompt("Cloud").title)
         assertEquals("Move \"Web\" to trash?", Prompts.TrashBoard.prompt("Web").title)
         assertEquals("Delete \"Triage\"?", Prompts.DeleteAction.prompt("Triage").title)
+        assertEquals("Stop sharing with \"All teams\"?", Prompts.UnshareDevice.prompt("All teams").title)
     }
 
     /** VAPP-107: the destructive consent rule (web `destructiveTool`,

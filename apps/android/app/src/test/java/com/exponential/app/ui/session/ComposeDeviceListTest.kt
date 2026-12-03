@@ -89,8 +89,7 @@ class ComposeDeviceListTest {
     @Test
     fun `the Assistant's chat lists the viewer's own machines, whatever teams they are shared with (EXP-2079)`() {
         // agent-settings.json `assistant.chatTeams` DEVICES: no team rule
-        // (`sessionDeviceTeamFlow` = null), so no `deviceUsableInTeam` and no
-        // teammate's server.
+        // (`sessionDeviceTeamFlow` = null), so no teammate's server.
         val rows = listOf(
             device("personal", "me", "2026-08-11T10:00:00Z"),
             device("shared-mine", "me", "2026-08-10T10:00:00Z", sharedTeamIds = listOf("team-1")),
@@ -100,9 +99,9 @@ class ComposeDeviceListTest {
             listOf("steer-personal", "steer-shared-mine"),
             composeDeviceList(rows, users, null, "me", nowMs).map { it.deviceId },
         )
-        // The personal team's rule would drop the shared one.
+        // #EXP-2305: scoped to any team, the owner's machines all stay.
         assertEquals(
-            listOf("steer-personal"),
+            listOf("steer-personal", "steer-shared-mine"),
             composeDeviceList(rows, users, "p-me", "me", nowMs).map { it.deviceId },
         )
     }
@@ -123,14 +122,14 @@ class ComposeDeviceListTest {
     }
 
     @Test
-    fun `a team-scoped list drops own machines another team owns (EXP-1440)`() {
+    fun `a team-scoped list keeps every own machine, whatever it is shared with (EXP-2305)`() {
         val rows = listOf(
             device("personal", "me", iso(0)),
             device("here", "me", iso(0), sharedTeamIds = listOf("team-1")),
             device("theirs", "me", iso(0), sharedTeamIds = listOf("team-2")),
         )
         assertEquals(
-            listOf("steer-here", "steer-personal"),
+            listOf("steer-here", "steer-personal", "steer-theirs"),
             composeDeviceList(rows, users, "team-1", "me", nowMs).map { it.deviceId },
         )
         // Not team-scoped (the Devices page): every own machine stays.
