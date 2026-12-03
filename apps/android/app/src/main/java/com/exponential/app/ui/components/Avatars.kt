@@ -289,13 +289,20 @@ fun TeamImageRow(
     modifier: Modifier = Modifier,
     busy: Boolean = false,
     enabled: Boolean = true,
+    /** #EXP-2277: a picked image not uploaded yet (the team setup's Team
+     *  step uploads it once the team exists): a Uri the image loader reads. */
+    preview: Any? = null,
+    /** The team setup draws the mark at `TeamSetup.MARK_SIZE`. */
+    markSize: Dp = TeamImage.ROW_MARK_SIZE.dp,
+    /** The team setup's card owns the row's inset. */
+    inset: Dp = 16.dp,
 ) {
     var pickerOpen by remember { mutableStateOf(false) }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .testTag(TeamImage.TestIds.ROW)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = inset, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -307,8 +314,17 @@ fun TeamImageRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-            TeamAvatar(iconUrl, size = TeamImage.ROW_MARK_SIZE.dp)
+        if (preview != null) {
+            AsyncImage(
+                model = preview,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(markSize).clip(RoundedCornerShape(markSize * TeamImage.RADIUS_FRACTION)),
+            )
+        } else {
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                TeamAvatar(iconUrl, size = markSize)
+            }
         }
         Box {
             GlassPill(
@@ -339,7 +355,7 @@ fun TeamImageRow(
                 )
             }
         }
-        if (TeamImage.teamMark(iconUrl) is TeamImage.Mark.Image) {
+        if (preview != null || TeamImage.teamMark(iconUrl) is TeamImage.Mark.Image) {
             CircleIconButton(
                 ExpIcons.uiDelete,
                 contentDescription = TeamImage.Copy.REMOVE,
