@@ -12,6 +12,7 @@
 //!   desktop app and the headless daemon run ([`tailer::spawn`]).
 
 pub mod mask;
+pub mod pin;
 pub mod project;
 pub mod repair;
 pub mod retention;
@@ -25,3 +26,4 @@ pub use tailer::{index_path, spawn, Tailer};
 /// THE switch (`settings.json` `historyIndex`, on only when it is JSON
 /// `true`), shared with every PR of #EXP-2336.
 pub use retention::{enabled, enabled_in, ENABLED_KEY};
+pub use pin::disable;

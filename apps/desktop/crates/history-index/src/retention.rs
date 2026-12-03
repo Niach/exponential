@@ -29,30 +29,6 @@ pub fn enabled_in(data_dir: &std::path::Path) -> bool {
     enabled(&settings_root(data_dir))
 }
 
-/// Pin every claude profile of this data dir (`{data_dir}/agents/claude/<id>/`,
-/// a dir holding a `projects` entry, linked or not). Returns how many were
-/// written. Only the tailer calls it, so only while the feature is on.
-pub fn pin_profiles(data_dir: &std::path::Path) -> usize {
-    let root = data_dir.join("agents").join("claude");
-    let Ok(entries) = std::fs::read_dir(&root) else { return 0 };
-    let mut written = 0;
-    for entry in entries.flatten() {
-        let dir = entry.path();
-        if entry.file_name() == eagent::claude_store::STORE_DIR || !dir.is_dir() {
-            continue;
-        }
-        if std::fs::symlink_metadata(dir.join("projects")).is_err() {
-            continue;
-        }
-        match pin_cleanup_period(&dir) {
-            Ok(true) => written += 1,
-            Ok(false) => {}
-            Err(err) => log::warn!("history index: pinning {}: {err}", dir.display()),
-        }
-    }
-    written
-}
-
 /// `settings.json` key: the raw cap in GB.
 pub const CAP_SETTINGS_KEY: &str = "historyRawCapGb";
 pub const DEFAULT_CAP_GB: u64 = 20;

@@ -75,8 +75,123 @@ fn on_builds_the_index_and_pins_profiles() {
     }
     // Under the default 20 GB cap the old transcript stays.
     assert!(transcript.exists());
-    // Off again: the running tailer stops before its next pass (it sleeps a
-    // minute between passes; the process ending here ends it too).
+    // Off again: the running tailer sees it within a second, undoes the pin
+    // (the theme stays, the key goes), deletes the index and stops.
     fs::write(dir.join("settings.json"), r#"{"historyIndex":false}"#).unwrap();
-    assert!(!retention::enabled_in(&dir));
+    handle.unwrap().join().unwrap();
+    assert!(!dir.join("history").exists());
+    assert_eq!(fs::read_to_string(profile.join("settings.json")).unwrap().parse::<serde_json::Value>().unwrap(), serde_json::json!({"theme": "dark"}));
+    assert!(transcript.exists());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+// ── UNPIN (`history-index.json` `unpin.cases`) ─────────────────────────────
+
+fn fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/history-index.json")).unwrap()
+}
+
+fn write_json(path: &Path, value: &serde_json::Value) {
+    match value {
+        serde_json::Value::Null => {
+            let _ = fs::remove_file(path);
+        }
+        other => fs::write(path, serde_json::to_string(other).unwrap()).unwrap(),
+    }
+}
+
+fn read_json(path: &Path) -> serde_json::Value {
+    match fs::read_to_string(path) {
+        Ok(raw) => serde_json::from_str(&raw).unwrap(),
+        Err(_) => serde_json::Value::Null,
+    }
+}
+
+fn set_switch(dir: &Path, on: bool) {
+    fs::write(dir.join("settings.json"), format!("{{\"historyIndex\":{on}}}")).unwrap();
+}
+
+fn wait_for(what: &str, mut ready: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !ready() {
+        assert!(Instant::now() < deadline, "timed out waiting for: {what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn unpin_cases() {
+    for case in fixture()["unpin"]["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let dir = temp_dir("unpin");
+        let (transcript, profile) = layout(&dir);
+        let settings = profile.join("settings.json");
+        write_json(&settings, &case["before"]);
+        let history = dir.join("history");
+        let cycles = case.get("cycles").and_then(serde_json::Value::as_u64).unwrap_or(1);
+        for cycle in 0..cycles {
+            let pinned = || read_json(&settings)["cleanupPeriodDays"] == retention::CLEANUP_PERIOD_DAYS;
+            match case["offAt"].as_str().unwrap() {
+                "running" => {
+                    set_switch(&dir, true);
+                    let handle = spawn(dir.clone()).unwrap().expect("on: a tailer starts");
+                    wait_for(&format!("{name}: index + pin (cycle {cycle})"), || index_path(&dir).exists() && pinned());
+                    assert!(history.join("pins.json").exists(), "{name}: the pin is recorded");
+                    if !case["personEdit"].is_null() {
+                        write_json(&settings, &case["personEdit"]);
+                    }
+                    set_switch(&dir, false);
+                    // The running tailer sees the switch within a second,
+                    // undoes the pin, deletes the index and stops.
+                    handle.join().unwrap();
+                }
+                "startup" => {
+                    // An earlier run left a pin and an index; no host runs now.
+                    set_switch(&dir, true);
+                    let mut tailer = history_index::Tailer::open(&dir).unwrap();
+                    tailer.pass();
+                    history_index::pin::pin_profiles(&dir);
+                    drop(tailer);
+                    assert!(pinned() && index_path(&dir).exists(), "{name}: the earlier run");
+                    if !case["personEdit"].is_null() {
+                        write_json(&settings, &case["personEdit"]);
+                    }
+                    set_switch(&dir, false);
+                    // A host starts with the switch off.
+                    assert!(spawn(dir.clone()).unwrap().is_none(), "{name}: off starts nothing");
+                }
+                other => panic!("unknown offAt {other}"),
+            }
+            assert!(!history.exists(), "{name}: the index dir is gone (cycle {cycle})");
+            assert_eq!(read_json(&settings), case["expected"], "{name}: the profile after off (cycle {cycle})");
+        }
+        assert!(transcript.exists(), "{name}: raw transcripts stay");
+        // Off with nothing left over is a no-op.
+        assert!(spawn(dir.clone()).unwrap().is_none());
+        assert_eq!(read_json(&settings), case["expected"], "{name}: a second off changes nothing");
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn a_restart_while_on_keeps_the_first_record() {
+    let dir = temp_dir("restart");
+    let (_transcript, profile) = layout(&dir);
+    let settings = profile.join("settings.json");
+    fs::write(&settings, r#"{"cleanupPeriodDays":30}"#).unwrap();
+    history_index::pin::pin_profiles(&dir);
+    // A second host start while on: the profile already holds our value.
+    history_index::pin::pin_profiles(&dir);
+    let pins = history_index::pin::load_pins(&dir);
+    assert_eq!(pins.profiles["p1"], history_index::pin::Previous::Value(serde_json::json!(30)));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dir.join("history")), 0o700);
+        assert_eq!(mode(&dir.join("history/pins.json")), 0o600);
+    }
+    history_index::disable(&dir).unwrap();
+    assert_eq!(read_json(&settings), serde_json::json!({"cleanupPeriodDays": 30}));
+    let _ = fs::remove_dir_all(&dir);
 }

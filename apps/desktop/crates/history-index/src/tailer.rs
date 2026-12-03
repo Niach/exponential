@@ -17,6 +17,7 @@ use crate::store::HistoryIndex;
 pub const PASS_BUDGET_BYTES: u64 = 64 * 1024 * 1024;
 const IDLE: Duration = Duration::from_secs(60);
 const BACKLOG: Duration = Duration::from_secs(2);
+const SWITCH_POLL: Duration = Duration::from_secs(1);
 const CAP_EVERY: Duration = Duration::from_secs(60 * 60);
 
 /// `{data_dir}/history/index.sqlite`.
@@ -231,12 +232,17 @@ impl Tailer {
 /// Run the tailer on a background thread (lowest CPU priority on Linux)
 /// IF the feature is on (`settings.json` `historyIndex: true`); off, the
 /// default, starts nothing: no thread, no index file, no profile edits, no
-/// raw-file deletion (`Ok(None)`). The thread re-reads the switch before
-/// every pass and stops once it is off. Both hosts call this at start; two
+/// raw-file deletion (`Ok(None)`), and undoes what an earlier "on" left
+/// ([`crate::pin::disable`]). The thread re-reads the switch before every
+/// pass; once it is off it closes the index, undoes the pins, deletes the
+/// index and stops. Both hosts call this at start; two
 /// on one data dir share the work through the index's transactions.
 pub fn spawn(data_dir: PathBuf) -> std::io::Result<Option<std::thread::JoinHandle<()>>> {
     if !crate::retention::enabled_in(&data_dir) {
-        log::info!("history index: off (settings.json `{}` is not true)", crate::retention::ENABLED_KEY);
+        // Turned off while no host ran: undo what is left (pins, index).
+        if let Err(err) = crate::pin::disable(&data_dir) {
+            log::warn!("history index: cleaning up after the switch went off: {err}");
+        }
         return Ok(None);
     }
     std::thread::Builder::new().name("history-index".into()).spawn(move || {
@@ -251,16 +257,25 @@ pub fn spawn(data_dir: PathBuf) -> std::io::Result<Option<std::thread::JoinHandl
         let mut last_cap: Option<std::time::Instant> = None;
         loop {
             if !crate::retention::enabled_in(&data_dir) {
-                log::info!("history index: turned off; the tailer stops");
+                // Close the index first, then undo the pins and delete it.
+                drop(tailer);
+                if let Err(err) = crate::pin::disable(&data_dir) {
+                    log::warn!("history index: turning off: {err}");
+                }
                 return;
             }
             let pass = tailer.pass();
             if !pass.pending && last_cap.map_or(true, |at| at.elapsed() >= CAP_EVERY) {
-                crate::retention::pin_profiles(&data_dir);
+                crate::pin::pin_profiles(&data_dir);
                 tailer.enforce_cap(now_ms());
                 last_cap = Some(std::time::Instant::now());
             }
-            std::thread::sleep(if pass.pending { BACKLOG } else { IDLE });
+            // Wait in one-second steps so switching off is seen at once.
+            let wait = if pass.pending { BACKLOG } else { IDLE };
+            let until = std::time::Instant::now() + wait;
+            while std::time::Instant::now() < until && crate::retention::enabled_in(&data_dir) {
+                std::thread::sleep(SWITCH_POLL.min(until.saturating_duration_since(std::time::Instant::now())));
+            }
         }
     }).map(Some)
 }
