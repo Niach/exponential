@@ -39,6 +39,13 @@ Each is marked `Exponential patch (#ERR-…)` in the source.
   in `handle_destroy_msg`, while the handle is valid on every path, and the
   drop, `calculate_window_bounds`, `mouse_position` and the Direct
   Manipulation drop skip a handle `is_live_window` (`IsWindow`) reports gone.
+  Second part (0.14.193, bursts of up to 15 identical errors in one second):
+  a window stays in the platform's tracked list from `WM_DESTROY` until the
+  main thread handles `WM_GPUI_CLOSE_ONE_WINDOW`. Meanwhile the VSync
+  thread's `RedrawWindow` (every vsync) and `post_message` kept calling the
+  dead handle. Both now go through `unless_gone` (`src/util.rs`): a gone
+  window is skipped, and a call that fails because the window went away
+  during it is not logged.
 
 - **#EXP-1923, `src/util.rs`, `src/window.rs`:** `set_input_region` is
   implemented. Upstream ignored it off Linux. An empty region (the

@@ -24,6 +24,23 @@ pub(crate) fn is_live_window(hwnd: HWND) -> bool {
     unsafe { IsWindow(Some(hwnd)).as_bool() }
 }
 
+/// Exponential patch (#ERR-3): `call` on a window the platform still tracks,
+/// unless the window is already gone. A window is destroyed (`WM_DESTROY`)
+/// before the main thread drops it from the tracked list
+/// (`WM_GPUI_CLOSE_ONE_WINDOW`); in that gap the VSync thread's
+/// `RedrawWindow` (every vsync) and `post_message` still reached the dead
+/// handle and logged "Invalid window handle" (0x80070578) once per vsync:
+/// the bursts of DESKTOP-D. A window destroyed while `call` ran is gone too.
+pub(crate) fn unless_gone(hwnd: HWND, call: impl FnOnce() -> windows::core::Result<()>) -> windows::core::Result<()> {
+    if !is_live_window(hwnd) {
+        return Ok(());
+    }
+    match call() {
+        Err(_) if !is_live_window(hwnd) => Ok(()),
+        result => result,
+    }
+}
+
 pub(crate) trait HiLoWord {
     fn hiword(&self) -> u16;
     fn loword(&self) -> u16;
@@ -223,7 +240,7 @@ where
 #[cfg(test)]
 mod exponential_patch_tests {
     // Not `super::*`: that glob brings `gpui::test`, which shadows `#[test]`.
-    use super::{get_window_long, is_live_window, set_click_through};
+    use super::{get_window_long, is_live_window, set_click_through, unless_gone};
     use windows::Win32::Foundation::COLORREF;
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, GWL_EXSTYLE, GetLayeredWindowAttributes, HWND_MESSAGE,
@@ -254,6 +271,70 @@ mod exponential_patch_tests {
             assert!(is_live_window(hwnd));
             DestroyWindow(hwnd).unwrap();
             assert!(!is_live_window(hwnd));
+        }
+    }
+
+    /// #ERR-3: the VSync thread's repaint of a tracked window that was
+    /// destroyed (its list entry not yet dropped) fails with "invalid window
+    /// handle" when made; through `unless_gone` it is skipped, quietly. A
+    /// live window is still asked.
+    #[test]
+    fn a_destroyed_tracked_window_is_skipped_not_failed() {
+        use windows::Win32::Graphics::Gdi::{RDW_INVALIDATE, RedrawWindow};
+        unsafe {
+            let hwnd = CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("STATIC"),
+                w!("probe"),
+                WINDOW_STYLE::default(),
+                0,
+                0,
+                10,
+                10,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            let mut asked = 0;
+            unless_gone(hwnd, || {
+                asked += 1;
+                RedrawWindow(Some(hwnd), None, None, RDW_INVALIDATE).ok()
+            })
+            .unwrap();
+            assert_eq!(asked, 1, "a live window is repainted");
+            DestroyWindow(hwnd).unwrap();
+            // The diagnosis: the raw call on the dead handle is DESKTOP-D's error.
+            let raw = RedrawWindow(Some(hwnd), None, None, RDW_INVALIDATE).ok().unwrap_err();
+            assert_eq!(raw.code().0 as u32, 0x8007_0578);
+            let result = unless_gone(hwnd, || {
+                asked += 1;
+                RedrawWindow(Some(hwnd), None, None, RDW_INVALIDATE).ok()
+            });
+            assert!(result.is_ok());
+            assert_eq!(asked, 1, "a destroyed window is never asked");
+            // Destroyed while the call ran: no error either.
+            let hwnd = CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("STATIC"),
+                w!("probe"),
+                WINDOW_STYLE::default(),
+                0,
+                0,
+                10,
+                10,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            let result = unless_gone(hwnd, || {
+                DestroyWindow(hwnd).unwrap();
+                RedrawWindow(Some(hwnd), None, None, RDW_INVALIDATE).ok()
+            });
+            assert!(result.is_ok());
         }
     }
 
