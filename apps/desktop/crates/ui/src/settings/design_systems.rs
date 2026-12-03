@@ -858,8 +858,10 @@ impl DesignSystemPage {
 /// specimen (skeleton while it loads, the empty state on a failure), the
 /// sources and extensions.
 fn page_document(ink: &Ink, skeleton_fill: &str) -> Value {
+    // a11y: named by the caller ("Back", the node's accessibility label).
     let back = ink.ghost_icon_button("back", "ui-back", json!("Back"), json!({"name": "back"}), &ink.fill_active);
     let edit = json!({"id": spec::test_id("edit"), "component": "Button", "props": {"label": spec::copy("/edit"), "icon": "ui-edit", "size": "sm"}, "on": {"press": {"event": {"name": "edit"}}}});
+    // a11y: named by the caller ("More", the node's accessibility label).
     let more = ink.ghost_icon_button("more", "ui-more", json!("More"), Value::Null, &ink.fill_active);
     let mut more = more;
     more.as_object_mut().expect("the trigger").remove("on");

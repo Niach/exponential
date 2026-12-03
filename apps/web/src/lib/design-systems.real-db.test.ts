@@ -2,7 +2,7 @@
 import { afterAll, describe, expect, it } from "vitest"
 import { eq, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { designSystemVersions, sessions, teamMembers, teams } from "@/db/schema"
+import { designSystemVersions, devices, sessions, teamMembers, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
 import { ensureTestRepository } from "@/test/factories"
 import { FULL_ACCESS } from "@/lib/emcp/scope"
@@ -235,7 +235,9 @@ describe.skipIf(!ready.ok)(`design systems (real db, #EXP-2328)`, () => {
     // The viewer's editor chat: none yet, then the root naming it carries the brief section.
     expect(await trpc.editorSession({ id: css.designSystem.id })).toEqual({ sessionId: null })
     const sessionId = crypto.randomUUID()
-    await db.insert(sessions).values({ id: sessionId, teamId, rootId: sessionId, depth: 0, userId: member, status: `idle`, designSystemId: css.designSystem.id } as never)
+    const deviceId = `dev-${sessionId.slice(0, 8)}`
+    await db.insert(devices).values({ userId: member, deviceId, label: `mac`, kind: `desktop` })
+    await db.insert(sessions).values({ id: sessionId, teamId, rootId: sessionId, depth: 0, userId: member, deviceId, status: `idle`, designSystemId: css.designSystem.id })
     expect(await trpc.editorSession({ id: css.designSystem.id })).toEqual({ sessionId })
     expect(await caller(owner).editorSession({ id: css.designSystem.id })).toEqual({ sessionId: null })
     const brief = await composeSessionBrief(sessionId)

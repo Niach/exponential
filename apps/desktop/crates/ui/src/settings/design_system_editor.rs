@@ -527,6 +527,7 @@ fn field_of(key: &str) -> Option<&'static TokenField> {
 
 /// The header: Back, the name and its Draft pill, Save draft / Publish, `…`.
 fn header_document(ink: &Ink) -> Value {
+    // a11y: named by the caller ("Back", the node's accessibility label).
     let back = ink.ghost_icon_button("back", "ui-back", json!("Back"), json!({"name": "back"}), &ink.fill_active);
     let glyph = json!({"id": "glyph", "component": "Icon", "props": {"name": GLYPH}, "style": {"width": 16, "height": 16, "color": ink.muted_glyph, "flexShrink": 0}});
     let mut name = ink.text("name", path("/pane/name"), 1.0, &ink.foreground);
@@ -540,6 +541,7 @@ fn header_document(ink: &Ink) -> Value {
         "on": {"press": {"event": {"name": "save"}}}});
     let publish = json!({"id": spec::test_id("publish"), "component": "Button", "visible": path("/pane/canPublish"), "props": {"label": spec::copy("/publish"), "variant": "outline", "size": "sm"},
         "on": {"press": {"event": {"name": "publish"}}}});
+    // a11y: named by the caller ("More", the node's accessibility label).
     let mut more = ink.ghost_icon_button("more", "ui-more", json!("More"), Value::Null, &ink.fill_active);
     more.as_object_mut().expect("the trigger").remove("on");
     let menu = json!({"id": "menu", "component": "Menu", "props": {"items": path("/pane/menu"), "align": "end"}, "on": {"select": {"event": {"name": "menu"}}}, "children": [more]});
