@@ -24,7 +24,8 @@ fn constants_match_the_crate() {
     assert_eq!(c["readLimitMax"], history::READ_LIMIT_MAX as u64);
     assert_eq!(c["snippetChars"], history::SNIPPET_CHARS as u64);
     assert_eq!(c["snippetBefore"], history::SNIPPET_BEFORE as u64);
-    assert_eq!(c["regexScanRows"], history::REGEX_SCAN_ROWS as u64);
+    assert_eq!(c["scanRows"], history::SCAN_ROWS as u64);
+    assert_eq!(c["scopeNote"], history::SCOPE_NOTE);
     assert_eq!(c["rawMaxBytes"], history::RAW_MAX_BYTES as u64);
     assert_eq!(c["queryRows"], history::QUERY_ROWS as u64);
     assert_eq!(c["queryCellChars"], history::QUERY_CELL_CHARS as u64);
