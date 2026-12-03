@@ -136,6 +136,7 @@
     "statusRunning": "Running",
     "statusQueued": "Queued",
     "statusCancelled": "Cancelled",
-    "statusSkipped": "Skipped"
+    "statusSkipped": "Skipped",
+    "mediaFailed": "Can't play"
   }
 }

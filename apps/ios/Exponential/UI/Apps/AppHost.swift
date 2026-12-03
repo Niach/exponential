@@ -1002,7 +1002,8 @@ enum AppHostStore {
             store.attachments = try AttachmentEntity.filter(Column("team_id") == teamId).fetchAll(db).map {
                 .init(id: $0.id, issueId: $0.issueId, commentId: $0.commentId, uploaderId: $0.uploaderId,
                       filename: $0.filename, contentType: $0.contentType, sizeBytes: Double($0.sizeBytes),
-                      width: $0.width.map(Double.init), height: $0.height.map(Double.init), createdAt: iso($0.createdAt))
+                      width: $0.width.map(Double.init), height: $0.height.map(Double.init),
+                      durationMs: $0.durationMs.map(Double.init), createdAt: iso($0.createdAt))
             }
         }
         // FEED-243: only the actor's touches (events they acted, comments

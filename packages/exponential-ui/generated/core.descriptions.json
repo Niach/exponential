@@ -669,8 +669,14 @@
         "durationMs": {
           "description": "Known length for the scrubber."
         },
+        "startMs": {
+          "description": "Where the first play starts."
+        },
         "peaks": {
           "description": "Waveform, 0 to 1."
+        },
+        "size": {
+          "description": "compact = play + clock, for a Row's trailing slot."
         }
       },
       "description": "Audio with a play control.",
