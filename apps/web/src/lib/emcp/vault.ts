@@ -187,6 +187,11 @@ export function syncTokenSlot(id: string): VaultSlot {
   return { table: `repositories`, column: `sync_token_ciphertext`, rowId: id }
 }
 
+/** #EXP-2366: a cloud device's LUKS disk key (hex), handed to its host. */
+export function cloudDiskKeySlot(id: string): VaultSlot {
+  return { table: `cloud_devices`, column: `disk_key_ciphertext`, rowId: id }
+}
+
 export const ACCOUNT_TOKEN_COLUMNS = [`access_token`, `refresh_token`, `id_token`] as const
 export type AccountTokenColumn = (typeof ACCOUNT_TOKEN_COLUMNS)[number]
 

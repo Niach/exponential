@@ -64,6 +64,7 @@ import { startSessionAttachmentSweepScheduler } from "@/lib/session-attachment-s
 import { startAttachmentSizeBackfillScheduler } from "@/lib/attachment-size-backfill"
 import { startIssueEmbeddingScheduler } from "@/lib/issue-embeddings"
 import { startMemoryWatch } from "@/lib/memory-watch"
+import { isCloudHostUpgrade, upgradeCloudHost, withCloudHostSockets } from "@/lib/cloud/bun-socket"
 import {
   captureLanding,
   captureReturnVisit,
@@ -349,6 +350,19 @@ if (hasWebSocket && ws) {
   }
 }
 
+// #EXP-2366: the cloud hosts' WebSocket (lib/cloud/bun-socket.ts), before
+// anything else; a host authenticates by its signed hello, not a session.
+const _appFetch = _fetch
+_fetch = (req: Request) => {
+  if (isCloudHostUpgrade(req)) {
+    const server = (
+      req as unknown as { runtime: { bun: { server: Parameters<typeof upgradeCloudHost>[1] } } }
+    ).runtime.bun.server
+    return upgradeCloudHost(req, server) as Response
+  }
+  return _appFetch(req)
+}
+
 await bootstrapped
 
 const server = serve({
@@ -363,7 +377,7 @@ const server = serve({
   bun: {
     idleTimeout: 255,
     maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
-    websocket: hasWebSocket ? ws?.websocket : undefined,
+    websocket: withCloudHostSockets(hasWebSocket ? ws?.websocket : undefined) as never,
   },
 })
 
