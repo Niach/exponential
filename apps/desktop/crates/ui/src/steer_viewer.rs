@@ -690,6 +690,12 @@ pub(crate) struct SteerSessionView {
     /// seed, [`SessionMcp::picks`]); it rides the next send as
     /// `mcpServerIds`. `None` = the seed.
     mcp_draft: Option<Vec<String>>,
+    /// #FEED-316 (composer-menu.json `conditions.computerUsePick`): an agent
+    /// chat's "+" › Computer use pick while it differs from the
+    /// conversation's `computer_use` (the seed); it rides the next send as
+    /// `computerUse`. `None` = the seed; a Cell so the render can clear a
+    /// pick the synced row now holds.
+    computer_use_draft: std::cell::Cell<Option<bool>>,
     /// #EXP-1793: the "+" › MCP servers row opened THE composer MCP picker
     /// (`picker::mcp_server_picker::composer_mcp_picker`), hung off the +.
     pub(crate) mcp_picker_open: bool,
@@ -1190,6 +1196,7 @@ impl SteerSessionView {
             mcp_requested: false,
             mcp_attempts: 0,
             mcp_draft: None,
+            computer_use_draft: Default::default(),
             mcp_picker_open: false,
             option_picks: OptionPicks::default(),
             configure_queue: std::collections::VecDeque::new(),
@@ -4902,6 +4909,8 @@ impl SteerSessionView {
         let editor_move = (editor_move, editor_picks);
         // #EXP-1793: an agent chat's changed MCP servers pick rides the send.
         let mcp_ids = self.mcp_send_ids();
+        // #FEED-316: and its turn's Computer use pick.
+        let computer_use = self.computer_use_send(cx);
         // #FEED-237 (message-delivery.json): a message INTO this session
         // clears the field, its files and its synced draft at the press and
         // becomes an outbox bubble at the transcript's bottom; the uploads
@@ -4912,6 +4921,7 @@ impl SteerSessionView {
             let mut input = Self::message_input(&editor_move, &self.session_id, &text, Vec::new());
             input.scope_team_ids = scope;
             input.mcp_server_ids = mcp_ids;
+            input.computer_use = computer_use;
             if !self.pending_images.is_empty() && crate::queries::attachment_transport(cx).is_none() {
                 crate::action_error::failed_action("upload", "the attachment", None, cx);
                 return;
@@ -4934,6 +4944,7 @@ impl SteerSessionView {
             let mut input = Self::message_input(&editor_move, &self.session_id, &text, Vec::new());
             input.scope_team_ids = scope;
             input.mcp_server_ids = mcp_ids;
+            input.computer_use = computer_use;
             self.post_message(input, sent, window, cx);
             return;
         }
@@ -4972,6 +4983,7 @@ impl SteerSessionView {
                     let mut input = Self::message_input(&editor_move, &session_id, &message, ids);
                     input.scope_team_ids = scope;
                     input.mcp_server_ids = mcp_ids.clone();
+                    input.computer_use = computer_use;
                     match crate::sealing::send_blocking(&trpc, &input, &plan) {
                         Ok(_) => Ok(()),
                         Err(err) => Err(composer_images::UploadSendError::Send(resolved, err)),
@@ -10497,6 +10509,37 @@ impl SteerSessionView {
         }
         let next: Vec<String> = mcp.servers.iter().filter(|(server, _, _)| next.contains(server)).map(|(server, _, _)| server.clone()).collect();
         self.mcp_draft = (!same_ids(&next, &mcp.picks)).then_some(next);
+    }
+
+    /// #FEED-316 (composer-menu.json `conditions.computerUse`): an agent
+    /// chat's Computer use toggle `(on, seed)` while THE agent's device (the
+    /// conversation's) offers it; seeded from the conversation's
+    /// `computer_use`. A pick the synced row now holds is the seed again.
+    pub(crate) fn agent_computer_use(&self, cx: &App) -> Option<(bool, bool)> {
+        if !self.agent_chat() {
+            return None;
+        }
+        let row = self.row.as_ref()?;
+        let agent_id = row.agent_id.as_deref()?;
+        let state = crate::launch_options::agent_computer_use_seed(agent_id, Some(row), cx);
+        if self.computer_use_draft.get() == Some(state.seed) {
+            self.computer_use_draft.set(None);
+        }
+        state.offered.then(|| (self.computer_use_draft.get().unwrap_or(state.seed), state.seed))
+    }
+
+    /// #FEED-316: the "+" › Computer use toggle flipped.
+    pub(crate) fn toggle_agent_computer_use(&mut self, cx: &App) {
+        if let Some((on, _)) = self.agent_computer_use(cx) {
+            self.computer_use_draft.set(Some(!on));
+        }
+    }
+
+    /// #FEED-316 (`computerUse.sendCases`): what the next send carries as
+    /// `computerUse`: the pick only where it differs from the conversation's.
+    fn computer_use_send(&self, cx: &App) -> Option<bool> {
+        let (on, seed) = self.agent_computer_use(cx)?;
+        crate::launch_options::computer_use_send_key(crate::launch_options::ComputerUseTarget::Agent, true, on, Some(seed))
     }
 
     /// #EXP-1793: what the next send carries as `mcpServerIds`: the pick
