@@ -15,7 +15,6 @@
 //! owns no server, the device-setup server card.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use domain::device_sandbox::{sandbox_doctor_state, SandboxBadge};
@@ -24,10 +23,10 @@ use domain::team_setup::{
     resume_step, setup_steps, slug_preview, stepper_steps, test_id, ResumeSignals, SetupDevice, SetupEntry,
     SetupResult, SetupStep,
 };
-use eui_gpui::host::ActionEvent;
+use eui_gpui::host::{ActionEvent, HostPlugin};
 use eui_gpui::view::SurfaceView;
-use gpui::{div, px, App, AppContext as _, ClipboardItem, Entity, IntoElement, ParentElement, Render, Styled, Subscription, Window};
-use gpui_component::{v_flex, ActiveTheme as _};
+use gpui::{div, px, AnyWindowHandle, App, AppContext as _, ClipboardItem, Entity, IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Window};
+use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use serde_json::{json, Value};
 use sync::Store;
 
@@ -59,6 +58,72 @@ enum JoinPreview {
     Used(String),
 }
 
+/// The picked team image: what goes up after teams.create, and the preview
+/// the row draws (a `data:` url, a small PNG; an SVG as it is).
+#[derive(Clone)]
+struct PickedImage {
+    filename: String,
+    content_type: String,
+    bytes: std::sync::Arc<Vec<u8>>,
+    preview: String,
+}
+
+/// Reads a picked file; a refusal is the server's own sentence.
+fn pick_team_image(path: &std::path::Path) -> anyhow::Result<PickedImage> {
+    let (filename, content_type, bytes) = crate::markdown::image_paste::read_any_file(path)?;
+    if let Some(refusal) = crate::settings::team_general::team_image_refusal(&content_type, bytes.len()) {
+        anyhow::bail!(refusal);
+    }
+    use base64::Engine as _;
+    let encode = |mime: &str, bytes: &[u8]| format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes));
+    let preview = if content_type == "image/svg+xml" {
+        encode(&content_type, &bytes)
+    } else {
+        // Contain, like the server's own square (nothing is cropped).
+        let side = domain::team_setup::team_image_mark_size() as u32 * 2;
+        let picture = image::load_from_memory(&bytes)?.thumbnail(side, side);
+        let mut png = std::io::Cursor::new(Vec::new());
+        picture.write_to(&mut png, image::ImageFormat::Png)?;
+        encode("image/png", png.get_ref())
+    };
+    Ok(PickedImage { filename, content_type, bytes: std::sync::Arc::new(bytes), preview })
+}
+
+/// The documents' host: the IDE's icons, the instance's own pictures (the
+/// card host's media rule) and the picked image's `data:` preview.
+struct SetupHost {
+    on_action: Rc<dyn Fn(ActionEvent, &mut App)>,
+    media: crate::plan_card::CardSurfaceHost,
+}
+
+impl HostPlugin for SetupHost {
+    fn icon(&self, name: &str) -> Option<SharedString> {
+        crate::exponential_ui_host::icon_path(name)
+    }
+
+    fn on_action(&self, event: &ActionEvent, cx: &mut App) {
+        let (on_action, event) = (self.on_action.clone(), event.clone());
+        cx.defer(move |cx| on_action(event, cx));
+    }
+
+    fn media_allowed(&self, src: &str) -> bool {
+        src.starts_with("data:image/") || crate::plan_card::card_media_allowed(src)
+    }
+
+    fn media_options(&self) -> eui_core::host::MediaOptions {
+        let mut options = self.media.media_options();
+        options.schemes.get_or_insert_with(Vec::new).push("data".to_string());
+        options
+    }
+
+    fn media_request(&self, src: &str) -> Option<eui_core::host::MediaRequest> {
+        if src.starts_with("data:image/") {
+            return eui_core::host::media_request(src, &self.media_options());
+        }
+        self.media.media_request(src)
+    }
+}
+
 /// One invite chip's refusal.
 type ChipErrors = HashMap<String, String>;
 
@@ -75,7 +140,7 @@ pub(crate) struct TeamSetupView {
     busy: bool,
     // team step
     name: String,
-    image: Option<PathBuf>,
+    image: Option<PickedImage>,
     copy_from: bool,
     // board step
     board_created: bool,
@@ -101,6 +166,7 @@ pub(crate) struct TeamSetupView {
     head_last: Value,
     body_last: Value,
     data_last: Value,
+    window: AnyWindowHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -120,8 +186,9 @@ impl TeamSetupView {
         let on_action: Rc<dyn Fn(ActionEvent, &mut App)> = Rc::new(move |event, cx| {
             let _ = weak.update(cx, |this, cx| this.on_action(event, cx));
         });
-        let head = crate::ci_run::mount("team-setup-head", on_action.clone(), window, cx);
-        let body = crate::ci_run::mount(test_id("frame"), on_action, window, cx);
+        let host = Rc::new(SetupHost { on_action, media: crate::plan_card::CardSurfaceHost::new(cx) });
+        let head = crate::ci_run::mount_host("team-setup-head", host.clone(), window, cx);
+        let body = crate::ci_run::mount_host(test_id("frame"), host, window, cx);
         let store = Store::global(cx).clone();
         let subscriptions = store.observe_collections(cx);
         let collections = store.collections();
@@ -163,6 +230,7 @@ impl TeamSetupView {
             head_last: Value::Null,
             body_last: Value::Null,
             data_last: Value::Null,
+            window: window.window_handle(),
             _subscriptions: subscriptions,
         };
         if let Some(team_id) = team_id {
@@ -340,7 +408,14 @@ impl TeamSetupView {
                 _ => self.preview(cx),
             },
             SetupStep::Done => self.close(SetupOutcome::Open { team_id: self.team_id.clone() }, cx),
-            SetupStep::Welcome | SetupStep::Board => {}
+            // The board form submits itself (it needs its window).
+            SetupStep::Board => {
+                let (Some((_, form)), window) = (self.board_form.clone(), self.window) else { return };
+                cx.defer(move |cx| {
+                    let _ = window.update(cx, |_, window, cx| form.update(cx, |form, cx| form.submit(window, cx)));
+                });
+            }
+            SetupStep::Welcome => {}
         }
     }
 
@@ -368,8 +443,17 @@ impl TeamSetupView {
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = receiver.await else { return };
             let Some(path) = paths.into_iter().next() else { return };
+            let picked = cx.background_executor().spawn(async move { pick_team_image(&path) }).await;
             let _ = this.update(cx, |this, cx| {
-                this.image = Some(path);
+                match picked {
+                    Ok(image) => this.image = Some(image),
+                    Err(err) => crate::action_error::failed_action(
+                        "upload",
+                        "the team image",
+                        crate::action_error::description_of(&err.to_string()),
+                        cx,
+                    ),
+                }
                 cx.notify();
             });
         })
@@ -428,16 +512,12 @@ impl TeamSetupView {
             // The image goes up right AFTER the create (the upload path is
             // owner-only); a failure is the failed-action toast and the flow
             // continues.
-            if let (Some(path), Some(transport)) = (image, transport) {
+            if let (Some(image), Some(transport)) = (image, transport) {
                 let upload_team = team_id.clone();
                 let uploaded = cx
                     .background_executor()
                     .spawn(async move {
-                        let (filename, content_type, bytes) = crate::markdown::image_paste::read_any_file(&path)?;
-                        if let Some(refusal) = crate::settings::team_general::team_image_refusal(&content_type, bytes.len()) {
-                            anyhow::bail!(refusal);
-                        }
-                        transport.upload_team_image(&upload_team, &filename, &content_type, &bytes)
+                        transport.upload_team_image(&upload_team, &image.filename, &image.content_type, &image.bytes)
                     })
                     .await;
                 if let Err(err) = uploaded {
@@ -462,20 +542,13 @@ impl TeamSetupView {
             self.board_form = None;
         }
         if self.board_form.is_none() {
-            let view = cx.new(|cx| CreateBoardDialogView::new(team_id.to_string(), true, window, cx));
-            let created_for = team_id.to_string();
-            self._subscriptions.push(cx.subscribe(&view, move |this: &mut Self, _, _: &BoardCreated, cx| {
+            let (team_name, offer_linked) = (self.team_name.clone(), self.entry == SetupEntry::NewTeam);
+            let view = cx.new(|cx| CreateBoardDialogView::for_setup(team_id.to_string(), &team_name, offer_linked, window, cx));
+            // The footer's Create board follows the form.
+            self._subscriptions.push(cx.observe(&view, |_, _, cx| cx.notify()));
+            self._subscriptions.push(cx.subscribe(&view, move |this: &mut Self, _, created: &BoardCreated, cx| {
                 this.board_created = true;
-                let collections = Store::global(cx).collections();
-                let board = collections.boards_in_team(&created_for, cx).into_iter().next();
-                this.result.board = board.map(|board| {
-                    let repository = board
-                        .repository_id
-                        .as_deref()
-                        .and_then(|id| collections.repository(id, cx))
-                        .map(|repo| repo.full_name);
-                    (board.prefix.unwrap_or_default(), repository)
-                });
+                this.result.board = Some((created.prefix.clone(), created.repository.clone()));
                 let next = this.next_after(SetupStep::Board);
                 this.go(next, cx);
             }));
@@ -837,7 +910,7 @@ impl TeamSetupView {
             SetupStep::Team if self.entry == SetupEntry::NewTeam => (copy("team.newTitle").to_string(), String::new()),
             SetupStep::Team => (copy("team.title").to_string(), String::new()),
             SetupStep::Board => (copy("board.title").to_string(), copy("board.subtitle").to_string()),
-            SetupStep::People => (copy("people.title").to_string(), copy("people.subtitle").to_string()),
+            SetupStep::People => (copy("people.title").to_string(), String::new()),
             SetupStep::Devices if self.entry == SetupEntry::NewTeam => (copy_with("devices.shareTitle", &[("team", team)]), String::new()),
             SetupStep::Devices => (copy("devices.title").to_string(), String::new()),
             SetupStep::Done => (copy_with("done.title", &[("team", team)]), String::new()),
@@ -868,8 +941,11 @@ impl TeamSetupView {
             || match self.step {
                 SetupStep::Team => self.name.trim().is_empty(),
                 SetupStep::Join => crate::join_team::extract_token(&self.token).is_none(),
+                SetupStep::Board => self.board_form.as_ref().is_none_or(|(_, form)| !form.read(cx).can_submit(cx)),
                 _ => false,
             };
+        let busy = self.busy
+            || self.step == SetupStep::Board && self.board_form.as_ref().is_some_and(|(_, form)| form.read(cx).is_submitting());
         let stepper = stepper_steps(self.entry);
         let step_index = stepper.iter().position(|s| *s == self.step).unwrap_or(0);
         let origin = queries::active_account(cx).map(|a| a.instance_url).unwrap_or_default();
@@ -885,18 +961,7 @@ impl TeamSetupView {
             .map(|p| json!({"checked": self.ticked_people.contains(&p.user_id)}))
             .collect();
         let chip_error = self.chip_errors.iter().map(|(email, message)| format!("{email}: {message}")).collect::<Vec<_>>().join("\n");
-        let (copy_from_label, icon) = (
-            self.source_team.as_ref().map(|(_, name)| copy_with("team.copyFrom", &[("team", name)])).unwrap_or_default(),
-            self.team_icon(cx).unwrap_or_default(),
-        );
-        let invite_icon = match &self.preview {
-            JoinPreview::Ready(invite) => invite.team_icon_url.clone().unwrap_or_default(),
-            _ => String::new(),
-        };
-        let join_team = match &self.preview {
-            JoinPreview::Ready(invite) => invite.team_name.clone().unwrap_or_default(),
-            _ => String::new(),
-        };
+        let copy_from_label = self.source_team.as_ref().map(|(_, name)| copy_with("team.copyFrom", &[("team", name)])).unwrap_or_default();
         json!({
             "title": title,
             "subtitle": subtitle,
@@ -904,11 +969,13 @@ impl TeamSetupView {
             "stepIndex": step_index,
             "canBack": self.previous().is_some(),
             "primary": primary,
-            "primaryDisabled": primary_disabled,
+            "primaryDisabled": primary_disabled && !busy,
+            "busy": busy,
             "name": self.name,
             "slug": format!("{origin}/t/{}", slug_preview(&self.name)),
             "hasImage": self.image.is_some(),
-            "imageName": self.image.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+            "noImage": self.image.is_none(),
+            "imageSrc": self.image.as_ref().map(|image| image.preview.clone()).unwrap_or_default(),
             "copyFrom": self.copy_from,
             "copyFromLabel": copy_from_label,
             "chips": self.chips,
@@ -919,11 +986,7 @@ impl TeamSetupView {
             "link": self.invite_url.clone().unwrap_or_default(),
             "devices": devices,
             "anyTicked": rows.iter().any(|r| r.checked),
-            "team": self.team_name,
-            "teamIcon": icon,
             "token": self.token,
-            "joinTeam": join_team,
-            "joinIcon": invite_icon,
         })
     }
 }
@@ -971,6 +1034,17 @@ impl Default for Shape {
     }
 }
 
+impl Shape {
+    /// The steps under the team's mark: done and the invite preview.
+    fn shows_mark(&self) -> bool {
+        match self.step {
+            SetupStep::Done => true,
+            SetupStep::Join => matches!(self.join, JoinShape::Ready(_)),
+            _ => false,
+        }
+    }
+}
+
 fn path(p: &str) -> Value {
     json!({"@path": format!("/s/{p}")})
 }
@@ -1005,14 +1079,15 @@ pub(crate) fn head_tree(shape: &Shape) -> Value {
         let steps: Vec<Value> = stepper.iter().map(|s| json!({"label": s.label()})).collect();
         children.push(json!({"id": test_id("stepper"), "component": "Stepper", "props": {"steps": steps, "current": path("stepIndex"), "orientation": "horizontal"}}));
     }
-    if matches!(shape.step, SetupStep::Done) || matches!(shape.join, JoinShape::Ready(_)) && shape.step == SetupStep::Join {
-        let (name, src) = if shape.step == SetupStep::Done { (path("team"), path("teamIcon")) } else { (path("joinTeam"), path("joinIcon")) };
-        children.push(json!({"id": "mark_row", "component": "Stack", "props": {"direction": "horizontal", "justify": "center"}, "children": [
-            {"id": "team_mark", "component": "Avatar", "props": {"name": name, "src": src, "size": "xl"}}
-        ]}));
-    }
-    children.push(json!({"id": "title", "component": "Heading", "props": {"text": path("title"), "level": "h2"}}));
+    // Under the team mark (drawn natively, `TeamSetupView::team_mark`).
+    let centred = shape.shows_mark();
+    let mut title = json!({"id": "title", "component": "Heading", "props": {"text": path("title"), "level": "h2"}});
     let mut subtitle = text("subtitle", path("subtitle"), "muted");
+    if centred {
+        title["style"] = json!({"textAlign": "center"});
+        subtitle["style"] = json!({"textAlign": "center"});
+    }
+    children.push(title);
     subtitle["visible"] = path("hasSubtitle");
     children.push(subtitle);
     stack("head", "md", children)
@@ -1025,7 +1100,7 @@ fn footer(shape: &Shape, primary: bool) -> Value {
         trailing.push(json!({"id": test_id("skip"), "component": "Button", "props": {"label": copy("skip"), "variant": "ghost"}, "on": {"press": event("skip")}}));
     }
     if primary {
-        trailing.push(json!({"id": test_id("advance"), "component": "Button", "props": {"label": path("primary"), "disabled": path("primaryDisabled")}, "on": {"press": event("next")}}));
+        trailing.push(json!({"id": test_id("advance"), "component": "Button", "props": {"label": path("primary"), "disabled": path("primaryDisabled"), "loading": path("busy")}, "on": {"press": event("next")}}));
     }
     let mut row = vec![];
     if shape.can_back {
@@ -1055,17 +1130,26 @@ pub(crate) fn body_tree(shape: &Shape) -> Value {
             children.push(json!({"id": "team_name", "component": "Input", "props": {"label": copy("team.name"), "name": "teamName", "placeholder": copy("team.namePlaceholder"), "value": path("name")},
                 "on": {"change": event("name"), "submit": event("next")}}));
             children.push(text("team_slug", path("slug"), "muted"));
-            children.push(json!({"id": "team_image", "component": "Row", "props": {"title": copy("team.image"), "subtitle": path("imageName"), "icon": "image"},
-                "slots": {"trailing": {"id": "team_image_actions", "component": "Stack", "props": {"direction": "horizontal", "gap": "xs"}, "children": [
-                    {"id": "team_image_remove", "component": "Button", "visible": path("hasImage"), "props": {"icon": "ui-delete", "variant": "ghost", "size": "icon"}, "@accessibility": {"label": domain::team_image::TEAM_IMAGE.copy.remove}, "on": {"press": event("removeImage")}},
-                    {"id": "team_image_upload", "component": "Button", "props": {"label": domain::team_image::TEAM_IMAGE.copy.upload, "variant": "outline", "size": "sm"}, "on": {"press": event("upload")}}
+            // team-image.json's row: the mark (the picked image, else the
+            // group glyph), Upload, then Remove once picked.
+            let (side, mark_spec) = (spec::team_image_mark_size(), &domain::team_image::TEAM_IMAGE.mark);
+            let mark = json!({"id": "team_image_mark", "component": "Box", "style": {"display": "flex", "alignItems": "center", "justifyContent": "center", "flexShrink": 0, "width": side, "height": side, "overflow": "hidden"}, "children": [
+                {"id": "team_image_picture", "component": "Image", "visible": path("hasImage"), "props": {"src": path("imageSrc"), "alt": "", "fit": "cover", "fallback": mark_spec.glyph},
+                    "style": {"width": side, "height": side, "borderRadius": side * mark_spec.radius_fraction}},
+                {"id": "team_image_glyph", "component": "Icon", "visible": path("noImage"), "props": {"name": mark_spec.glyph, "size": "xl"}, "style": {"width": side, "height": side}}
+            ]});
+            children.push(json!({"id": "team_image", "component": "Row", "props": {"title": copy("team.image")},
+                "slots": {"trailing": {"id": "team_image_actions", "component": "Stack", "props": {"direction": "horizontal", "gap": "sm", "align": "center"}, "children": [
+                    mark,
+                    {"id": "team_image_upload", "component": "Button", "props": {"label": domain::team_image::TEAM_IMAGE.copy.upload, "variant": "outline", "size": "sm"}, "on": {"press": event("upload")}},
+                    {"id": "team_image_remove", "component": "Button", "visible": path("hasImage"), "props": {"icon": "ui-delete", "variant": "ghost", "size": "icon"}, "@accessibility": {"label": domain::team_image::TEAM_IMAGE.copy.remove}, "on": {"press": event("removeImage")}}
                 ]}}}));
             if shape.copy_from {
                 children.push(json!({"id": "team_copy_from", "component": "Switch", "props": {"label": path("copyFromLabel"), "name": "copyFrom", "checked": path("copyFrom"), "description": copy("team.copyFromHint")}, "on": {"change": event("copyFrom")}}));
             }
         }
-        // The native board form carries its own Create board.
-        SetupStep::Board => primary = false,
+        // The native board form sits above; Create board is the footer's.
+        SetupStep::Board => {}
         SetupStep::People => {
             children.push(json!({"id": "people_emails", "component": "ChipInput", "props": {"label": copy("people.emails"), "name": "emails", "values": path("chips"), "placeholder": copy("people.emailsPlaceholder")}, "on": {"change": event("chips")}}));
             let mut error = text("people_error", path("chipError"), "caption");
@@ -1187,12 +1271,24 @@ impl Render for TeamSetupView {
             }
             _ => None,
         };
+        // team-image.json: the team's mark over done and the invite preview.
+        let mark = shape.shows_mark().then(|| {
+            let icon = match &self.preview {
+                JoinPreview::Ready(invite) if self.step == SetupStep::Join => invite.team_icon_url.clone(),
+                _ => self.team_icon(cx),
+            };
+            h_flex()
+                .w_full()
+                .justify_center()
+                .child(crate::user_avatar::team_avatar(icon.as_deref(), spec::team_image_mark_size(), cx))
+        });
         // team-setup.json FRAME: the centred column at most `frame.maxWidth`.
         v_flex()
             .w_full()
             .max_w(px(spec::frame_max_width()))
             .gap_6()
             .text_color(cx.theme().foreground)
+            .children(mark)
             .child(div().w_full().min_w_0().child(self.head.clone()))
             .children(native)
             .child(div().w_full().min_w_0().child(self.body.clone()))

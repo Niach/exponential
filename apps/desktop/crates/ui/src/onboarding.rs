@@ -170,7 +170,12 @@ impl gpui::Global for SetupRequests {}
 
 fn request(window: &mut Window, cx: &mut App, request: SetupRequest) {
     let window_id = window.window_handle().window_id();
-    cx.default_global::<SetupRequests>().0.push((window_id, request));
+    let requests = &mut cx.default_global::<SetupRequests>().0;
+    // A second invite link before the sign-in replaces the first.
+    if matches!(request, SetupRequest::Join(_)) {
+        requests.retain(|(id, queued)| !(*id == window_id && matches!(queued, SetupRequest::Join(_))));
+    }
+    requests.push((window_id, request));
     cx.refresh_windows();
 }
 
@@ -181,7 +186,9 @@ pub(crate) fn start_new_team(window: &mut Window, cx: &mut App) {
     request(window, cx, SetupRequest::NewTeam(source));
 }
 
-/// Open the join flow on a pending invite `token` in `window`.
+/// Open the join flow on a pending invite `token` in `window`; signed out,
+/// it opens once the window's sign-in is through (the Shell draws the wizard
+/// only while signed in, the request stays queued).
 pub(crate) fn start_join(window: &mut Window, cx: &mut App, token: String) {
     request(window, cx, SetupRequest::Join(token));
 }
