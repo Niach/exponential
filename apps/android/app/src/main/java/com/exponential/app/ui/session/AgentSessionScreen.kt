@@ -6371,11 +6371,13 @@ internal fun SessionComposer(
     // `agent` surface, its MCP servers › = the conversation's pick.
     val agentChat by viewModel.agentChat.collectAsStateWithLifecycle()
     val agentMcpServerIds by viewModel.agentMcpServerIds.collectAsStateWithLifecycle()
+    // #FEED-316: an agent chat's Computer use = the next send's pick.
+    val agentComputerUse by viewModel.agentComputerUse.collectAsStateWithLifecycle()
     val menuSurface = if (agentChat) com.exponential.app.domain.ComposerMenuSurface.Agent else surface
     val plusMenu = SessionComposerMenu(
         agent = composerAgent,
         effort = picks.effort ?: session?.effort.orEmpty(),
-        computerUse = picks.computerUse ?: (session?.computerUse == true),
+        computerUse = if (agentChat) agentComputerUse else picks.computerUse ?: (session?.computerUse == true),
         canComputerUse = canComputerUse,
         mcpServers = mcpServers,
         // Until `sessions.mcpPicks` lands the row reads empty (web parity),
@@ -6389,6 +6391,7 @@ internal fun SessionComposer(
         onConfigure = viewModel::configure,
         surface = menuSurface,
         onToggleMcp = if (agentChat) viewModel::toggleAgentMcpServer else null,
+        onComputerUse = if (agentChat) viewModel::setAgentComputerUse else null,
         prompts = promptRows,
         onPickPrompt = { prompt -> viewModel.insertPrompt(prompt.id, at = promptCaret[0] to promptCaret[1]) },
         account = composerAccount,
@@ -7020,6 +7023,10 @@ internal data class SessionComposerMenu(
     /** #EXP-1793 (`mcpPick`): an agent chat's MCP servers › toggle (THE
      *  launch composer's picker rows over [mcpServers]); null = no row. */
     val onToggleMcp: ((String) -> Unit)? = null,
+    /** #FEED-316 (`computerUsePick`): an agent chat's Computer use toggle
+     *  (the next send's pick, [computerUse] its value, shown while
+     *  [canComputerUse]); null = no row. */
+    val onComputerUse: ((Boolean) -> Unit)? = null,
 )
 
 /**
@@ -7239,6 +7246,8 @@ private fun ExpandedSteerComposer(
                     prompts = menu.prompts.isNotEmpty(),
                     mcp = menu.mcpServers.isNotEmpty(),
                     mcpPick = menu.onToggleMcp != null,
+                    computerUsePick = menu.onComputerUse != null,
+                    computerUse = menu.onComputerUse != null && menu.canComputerUse,
                 ),
             ),
             codex = menu.agent == "codex",
@@ -7263,7 +7272,7 @@ private fun ExpandedSteerComposer(
                     else -> Unit
                 }
             },
-            onComputerUseChange = {},
+            onComputerUseChange = { on -> menu.onComputerUse?.invoke(on) },
             onDismiss = closePlus,
             // S-3: Issue › on a session's / an agent chat's composer = THE
             // issue search list; a pick inserts `#IDENT` at the caret.

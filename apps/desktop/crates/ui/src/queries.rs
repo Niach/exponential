@@ -1279,6 +1279,35 @@ pub(crate) fn own_device_id(cx: &mut App) -> String {
     id
 }
 
+/// #FEED-316 (composer-menu.json `conditions.computerUse`): whether the
+/// machine `device_id` offers computer use: this IDE off its own doctor and
+/// switch (this build takes the pick), another off its synced row (the
+/// `cap`, its doctor, else its launch_defaults switch). Unknown = no.
+pub(crate) fn device_computer_use_offered(device_id: &str, cx: &App) -> bool {
+    if device_id.is_empty() {
+        return false;
+    }
+    // The id is resolved once per process (the launch cluster asked first).
+    let own = cx.try_global::<OwnDeviceIdGlobal>().map(|global| global.0.as_str());
+    if own == Some(device_id) {
+        return crate::coding_flow::CodingHub::global_ref(cx).is_some_and(|hub| {
+            let hub = hub.read(cx);
+            crate::launch_options::computer_use_offered(true, hub.doctor.device.as_ref(), hub.settings.computer_use)
+        });
+    }
+    let Some(store) = Store::try_global(cx) else {
+        return false;
+    };
+    let devices = store.collections().devices.read(cx);
+    devices.iter().find(|row| row.device_id.as_deref() == Some(device_id)).is_some_and(|row| {
+        crate::launch_options::computer_use_offered(
+            row.has_cap(coding::doctor::COMPUTER_USE_RUN_CAP),
+            crate::device_readiness::parse(row.doctor.as_ref()).as_ref(),
+            device_launch_settings(row.launch_defaults.as_ref()).computer_use,
+        )
+    })
+}
+
 /// A test's device id: the real one reads `AuthContext`, which a test without
 /// a signed-in app has not set.
 #[cfg(test)]

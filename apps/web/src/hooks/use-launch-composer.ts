@@ -14,6 +14,8 @@ import type { Board, Issue, SyncedPrompt } from "@/db/schema"
 import { useMcpServers } from "@/hooks/use-mcp-servers"
 import { useTeamBoards, useTeamById, useTeamMemberships } from "@/hooks/use-team-data"
 import type { ComposerTeamsBinding } from "@/components/launch-dialog/team-pick"
+import type { ComposerComputerUseBinding } from "@/components/launch-dialog/composer-plus-menu"
+import { computerUseOffered, computerUseSendKey } from "@/components/launch-dialog/composer-menu"
 import { useTeamRepos } from "@/hooks/use-team-repos"
 import { usePrompts } from "@/hooks/use-prompts"
 import {
@@ -25,7 +27,7 @@ import {
   type ComposerAgentRowState,
 } from "@exp/domain-contract/composer-agent-row"
 import { issueCollection, sessionCollection } from "@/lib/collections"
-import { useTeamAgentRows } from "@/hooks/use-agent-row"
+import { useMyAgentConversation, useTeamAgentRows } from "@/hooks/use-agent-row"
 import {
   chatRepoOptions,
   defaultChatRepoId,
@@ -95,6 +97,8 @@ export interface ComposerAgent {
   ownerId: string
   /** #EXP-1714: the global Assistant's is the viewer's personal team. */
   teamId?: string
+  /** #FEED-316: the device its conversation runs on (the Computer use row). */
+  deviceId?: string | null
 }
 
 export type LaunchSubject =
@@ -154,12 +158,15 @@ export function buildSendInput(args: {
   issueIdentifiers?: readonly string[]
   /** #EXP-1715: the Assistant's Teams pick (undefined = not the Assistant). */
   scopeTeamIds?: readonly string[] | null
+  /** #FEED-316: a to-agent send's Computer use key (`computerUseSendKey`). */
+  agentComputerUse?: boolean
 }): SessionsSendInput {
   const { options, subject } = args
   const text = args.text.trim()
   // S-3 (composer-home.json `agentRow`): a picked agent = a message into the
   // caller's conversation with it. It runs on the agent's own device and
-  // login: no runner picks ride; picked issues forward onto it.
+  // login: no runner picks ride but the Computer use pick (#FEED-316);
+  // picked issues forward onto it.
   if (args.agentId) {
     // EXP-1686 (session-brief.json `forwardTextCases`): the refs lead the
     // person's text, the bubble's record of what was sent.
@@ -170,6 +177,9 @@ export function buildSendInput(args: {
       ...(body.trim() ? { text: body } : {}),
       ...(args.attachmentIds.length > 0 ? { attachmentIds: [...args.attachmentIds] } : {}),
       ...(subject?.kind === `issues` ? { issueIds: [...subject.ids] } : {}),
+      // #FEED-316 (composer-menu.json `computerUse`): the turn's pick rides
+      // to the agent, both ways; its new roots inherit it.
+      ...(args.agentComputerUse !== undefined ? { computerUse: args.agentComputerUse } : {}),
       ...(args.scopeTeamIds !== undefined
         ? { scopeTeamIds: args.scopeTeamIds === null ? null : [...args.scopeTeamIds] }
         : {}),
@@ -320,6 +330,9 @@ export interface LaunchComposerModel {
   repoOptions: { value: string; label: string }[]
 
   launch: LaunchOptions
+  /** #FEED-316: the Computer use toggle of a message to the picked agent
+   *  (null = Temporary session: `launch` holds the run's). */
+  agentComputerUse: ComposerComputerUseBinding | null
   /** Online machines with a runnable agent. */
   candidateDevices: SteerDevice[]
   /** EXP-836: why the machine a play button named is NOT the selected one. */
@@ -653,6 +666,23 @@ export function useLaunchComposer({
     setPickedRepo(id || null)
   }, [])
   const { device } = launch
+  // #FEED-316 (composer-menu.json `conditions.computerUsePick`): a message to
+  // an agent carries THE toggle's pick, offered off the agent's own device,
+  // seeded from the viewer's conversation with it (none yet = off); only a
+  // pick that differs from the seed rides.
+  const recipientDevice = recipient?.deviceId
+    ? (devices ?? []).find((candidate) => candidate.deviceId === recipient.deviceId)
+    : undefined
+  const agentComputerUseAvailable = computerUseOffered(recipientDevice)
+  const agentChat = useMyAgentConversation(recipient?.id ?? null, me)
+  const agentComputerUseSeed = agentChat?.computerUse ?? false
+  const [agentComputerUsePick, setAgentComputerUse] = useState<boolean | null>(null)
+  useEffect(() => setAgentComputerUse(null), [recipient?.id])
+  useEffect(
+    () => setAgentComputerUse((current) => (current === agentComputerUseSeed ? null : current)),
+    [agentComputerUseSeed]
+  )
+  const agentComputerUse = agentComputerUsePick ?? agentComputerUseSeed
   // EXP-836: a play button can name a machine the composer cannot start on.
   const deviceRequestNote = useMemo(() => {
     const requested = launch.unavailableRequestId
@@ -832,6 +862,7 @@ export function useLaunchComposer({
         repoId,
         issuesRepoId: spansRepos ? repoId : undefined,
         agentId: recipient?.id ?? null,
+        agentComputerUse: computerUseSendKey(`agent`, agentComputerUseAvailable, agentComputerUse, agentComputerUseSeed),
         issueIdentifiers: checkedIssues.map((issue) => issue.identifier),
         ...(toAssistant && teams
           ? { scopeTeamIds: teams.picked }
@@ -907,6 +938,9 @@ export function useLaunchComposer({
     setRepoId: pickRepo,
     repoOptions,
     launch,
+    agentComputerUse: recipient
+      ? { on: agentComputerUse, available: agentComputerUseAvailable, onChange: setAgentComputerUse }
+      : null,
     candidateDevices,
     deviceRequestNote,
     mcpServers: mcp.servers,
@@ -933,6 +967,7 @@ interface ComposerAgentSource {
   role?: string | null
   ownerId: string
   teamId?: string
+  deviceId?: string | null
 }
 
 function toComposerAgent(row: ComposerAgentSource): ComposerAgent {
@@ -945,5 +980,6 @@ function toComposerAgent(row: ComposerAgentSource): ComposerAgent {
     role: row.role ?? null,
     ownerId: row.ownerId,
     ...(row.teamId ? { teamId: row.teamId } : {}),
+    ...(row.deviceId ? { deviceId: row.deviceId } : {}),
   }
 }

@@ -282,6 +282,8 @@ describe(`DropdownMenu`, () => {
               h(R.DropdownMenuSeparator!, null),
               h(R.DropdownMenuCheckboxItem!, { checked: true, onCheckedChange: noop }, `On`),
               h(R.DropdownMenuCheckboxItem!, { checked: false, onCheckedChange: noop }, `Off`),
+              h(R.DropdownMenuSwitchItem!, { checked: true, onCheckedChange: noop }, `Switch on`),
+              h(R.DropdownMenuSwitchItem!, { checked: false, disabled: true, onCheckedChange: noop }, `Switch off`),
               h(R.DropdownMenuRadioGroup!, { value: `b`, onValueChange: noop }, h(R.DropdownMenuRadioItem!, { value: `a` }, `A`), h(R.DropdownMenuRadioItem!, { value: `b` }, `B`)),
               h(R.DropdownMenuSub!, subOpen ? { open: true, onOpenChange: noop } : { defaultOpen: true }, h(R.DropdownMenuSubTrigger!, { inset: true }, `More`), h(R.DropdownMenuSubContent!, null, h(R.DropdownMenuItem!, null, `Nested`)))
             )
@@ -306,6 +308,12 @@ describe(`DropdownMenu`, () => {
               <S.DropdownMenuCheckboxItem checked={false} onCheckedChange={noop}>
                 Off
               </S.DropdownMenuCheckboxItem>
+              <S.DropdownMenuSwitchItem checked onCheckedChange={noop}>
+                Switch on
+              </S.DropdownMenuSwitchItem>
+              <S.DropdownMenuSwitchItem checked={false} disabled onCheckedChange={noop}>
+                Switch off
+              </S.DropdownMenuSwitchItem>
               <S.DropdownMenuRadioGroup value="b" onValueChange={noop}>
                 <S.DropdownMenuRadioItem value="a">A</S.DropdownMenuRadioItem>
                 <S.DropdownMenuRadioItem value="b">B</S.DropdownMenuRadioItem>

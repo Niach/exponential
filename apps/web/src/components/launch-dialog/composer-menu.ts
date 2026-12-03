@@ -75,6 +75,21 @@ export function computerUseOffered(
   if (device.doctor) return row?.state === `ok` || row?.state === `action`
   return device.launchDefaults?.computerUse === true
 }
+/** #FEED-316 (`computerUse.sendCases`): the `computerUse` key a send
+ *  carries. A Temporary session's start only ever opts out (omitted =
+ *  follows the switch); a message to an agent carries its pick only where
+ *  it differs from the conversation's `seed`; no row = no key. */
+export function computerUseSendKey(
+  target: `temporary` | `agent`,
+  offered: boolean,
+  on: boolean,
+  seed: boolean | null = null
+): boolean | undefined {
+  if (!offered) return undefined
+  if (target === `agent`) return on === (seed ?? false) ? undefined : on
+  return on ? undefined : false
+}
+
 /** SLOP-28: the Implement issue submenu = the search list at
  *  ONE row height, at most this many rows visible before it scrolls. */
 export const COMPOSER_SUBMENU_ROW_HEIGHT = fixture.submenuRowHeight

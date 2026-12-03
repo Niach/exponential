@@ -21,7 +21,7 @@ import { For, Show, createContext, createEffect, createMemo, createSignal, creat
 import { Dynamic } from "solid-js/web"
 import type { VirtualElement } from "@floating-ui/dom"
 import { OVERLAY_OFFSET, OVERLAY_PADDING } from "@exponential_app/eui"
-import { absolutePath, findAnchor, isFieldAnchorElement, isPickerPopover, propColor, popoverPanelWidth, holdDialogBottom, isBinding, linkAnchor, markAnchor, overlayOpenFocus, tooltipFocusHost, tooltipPhysicalSide, watchAnchor, withinAnchor, withinOtherOverlay, hostedPopupOf, mountHostedPopup, imageMenuOwns, type AnchorLink, type HostedPopup } from "@exponential_app/eui/web"
+import { absolutePath, findAnchor, isFieldAnchorElement, isPickerPopover, propColor, popoverPanelWidth, holdDialogBottom, isBinding, linkAnchor, markAnchor, overlayOpenFocus, tooltipFocusHost, tooltipPhysicalSide, watchAnchor, withinAnchor, withinOtherOverlay, hostedPopupOf, mountHostedPopup, imageMenuOwns, menuSwitchParts, switchTravel, type AnchorLink, type HostedPopup } from "@exponential_app/eui/web"
 import { useSurfaceContext } from "../context"
 import { ClosePickerContext, CloseOnSubmitContext } from "../form"
 import { IconGlyph } from "../icons"
@@ -723,7 +723,7 @@ export function TooltipNative(props: NativeProps): JSX.Element {
 export interface MenuItem {
   label?: string
   value?: string
-  kind?: `item` | `checkbox` | `separator` | `label` | `submenu`
+  kind?: `item` | `checkbox` | `separator` | `label` | `submenu` | `switch`
   icon?: string
   /** #EXP-1629: the glyph's tint (`$color.<name>`, or the host's colour). */
   iconColor?: string
@@ -766,7 +766,8 @@ function MenuEntry(props: { item: MenuItem; raw: Record<string, unknown> | undef
         if (k === `separator`) return MenuSeparator
         if (k === `label`) return MenuLabel
         if (k === `submenu`) return MenuSub
-        if (k === `checkbox`) return MenuCheckbox
+        // FEED-316: a switch entry IS a checkbox entry with THE compact Switch at its end.
+        if (k === `checkbox` || k === `switch`) return MenuCheckbox
         return MenuPlainItem
       })()}
       item={props.item}
@@ -851,6 +852,9 @@ function MenuCheckbox(props: EntryProps): JSX.Element {
   const ctx = useSurfaceContext()
   const disabled = () => bool(props.item.disabled)
   const checked = () => bool(props.item.checked)
+  const isSwitch = () => props.item.kind === `switch`
+  const sw = createMemo(() => menuSwitchParts(ctx.compiled.scope, checked(), ctx.states))
+  const travel = createMemo(() => switchTravel(ctx.theme, `compact`))
   const row = createSelectable(disabled, (e) => {
     const next = !untrack(checked)
     const raw = props.raw?.checked
@@ -892,18 +896,25 @@ function MenuCheckbox(props: EntryProps): JSX.Element {
         pv.blur()
       }}
     >
-      <span {...props.root.part(`check`)}>
-        <Show when={checked()}>
-          <span data-state="checked">
-            <BuiltinIcon slot="Menu.check" />
-          </span>
-        </Show>
-      </span>
+      <Show when={!isSwitch()}>
+        <span {...props.root.part(`check`)}>
+          <Show when={checked()}>
+            <span data-state="checked">
+              <BuiltinIcon slot="Menu.check" />
+            </span>
+          </Show>
+        </span>
+      </Show>
       <ItemIcon name={props.item.icon} color={props.item.iconColor} />
       <Identifier text={props.item.identifier} part={props.root.part} />
       <span class="xui-menu-label">{str(props.item.label)}</span>
       <Detail text={props.item.detail} part={props.root.part} />
       <Shortcut text={props.item.shortcut} part={props.root.part} />
+      <Show when={isSwitch()}>
+        <span class={sw().track.class} {...sw().track.attrs} style={css({ "--xui-switch-travel": `${travel()}px` })}>
+          <span class={sw().thumb.class} {...sw().thumb.attrs} />
+        </span>
+      </Show>
     </div>
   )
 }
