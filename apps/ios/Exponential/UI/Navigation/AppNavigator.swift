@@ -485,6 +485,12 @@ struct AppNavigator: View {
         )) {
             DecisionCardSpecimens(kind: UITestingStyleguide.requested ?? "decision-card")
         }
+        // #EXP-2370: the weekly limit Alert + usage sheet (capture only).
+        .fullScreenCover(isPresented: .constant(
+            UITestingStyleguide.requested.map(WeeklyLimitSpecimens.kinds.contains) == true
+        )) {
+            WeeklyLimitSpecimens(kind: UITestingStyleguide.requested ?? "weekly-limit-s")
+        }
         // #EXP-1662: the `plan-page` specimen (capture only).
         .fullScreenCover(isPresented: .constant(
             UITestingStyleguide.requested.map(PlanPageSpecimenScreen.kinds.contains) == true
