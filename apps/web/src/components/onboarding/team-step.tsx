@@ -58,7 +58,7 @@ function CopyFromRow({
       .from({ r: repositoryCollection })
       .where(({ r }) => and(eq(r.teamId, sourceTeamId), eq(r.provider, `github`)))
   )
-  const devices = useOwnDevices(sourceTeamId)
+  const devices = useOwnDevices()
   const shared = (devices ?? []).filter((d) => d.sharedTeamIds?.includes(sourceTeamId)).length
   const offered = source !== null && offersCopyFrom({ linkedRepositories: repos?.length ?? 0, sharedDevices: shared })
   useEffect(() => {

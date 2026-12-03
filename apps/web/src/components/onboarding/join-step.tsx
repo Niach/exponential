@@ -111,7 +111,7 @@ export function InvitePreviewCard({
         <p className="text-sm text-muted-foreground">{fillPromptTemplate(COPY.invitedBy, { inviter: invite.inviterName })}</p>
       )}
       {people.length > 0 && (
-        <div className="flex justify-center">
+        <div className="w-fit">
           <CiSurface surfaceId="invite-members" tree={tree} />
         </div>
       )}
