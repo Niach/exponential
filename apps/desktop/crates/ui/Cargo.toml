@@ -36,6 +36,8 @@ blake3 = "1.8"
 sync = { path = "../sync" }
 # #EDE-105: every chat on disk + its search index.
 chat-store = { path = "../chat-store" }
+# #EXP-2340: the device history index (both hosts run its tailer).
+history-index = { path = "../history-index" }
 api = { path = "../api" }
 observability = { path = "../observability" }
 # #LOGS-2: the per-view render spans the lag instrumentation reads.

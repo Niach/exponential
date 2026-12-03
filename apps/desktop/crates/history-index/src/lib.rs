@@ -1,0 +1,24 @@
+//! #EXP-2340 THE DEVICE HISTORY INDEX (`packages/domain-contract/fixtures/
+//! history-index.json`, whose `$comment` is the spec).
+//!
+//! Every agent transcript on this device (the claude CLI store, codex
+//! rollouts, the engine journals) projected into SQLite with FTS5 trigram,
+//! masked, with a byte-range pointer back to the raw line. Devices only:
+//! nothing here ever reaches the server.
+//!
+//! * The CORE ([`mask`], [`repair`], [`project`], [`retention`]) is pure
+//!   and replays the fixture.
+//! * [`store::HistoryIndex`] is the SQLite adapter; [`tailer`] the loop the
+//!   desktop app and the headless daemon run ([`tailer::spawn`]).
+
+pub mod mask;
+pub mod project;
+pub mod repair;
+pub mod retention;
+pub mod store;
+pub mod tailer;
+
+pub use mask::Masker;
+pub use project::{Agent, Meta, Pointer, Projector, Row, Stats};
+pub use store::{Counts, Hit, HistoryIndex, Ingest};
+pub use tailer::{index_path, spawn, Tailer};

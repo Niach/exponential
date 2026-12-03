@@ -181,6 +181,17 @@ pub fn start_control_channel(account: &api::Account, cx: &mut App) {
             })
             .detach();
     }
+    // #EXP-2340: the device history index (`history-index.json`), the
+    // same tailer the headless daemon runs, once per process.
+    {
+        static STARTED: std::sync::Once = std::sync::Once::new();
+        let index_dir = history_dir.clone();
+        STARTED.call_once(move || {
+            if let Err(err) = history_index::spawn(index_dir) {
+                log::warn!("history index: not started: {err}");
+            }
+        });
+    }
     cx.spawn(async move |cx| {
         // EXP-484: the REPORT is kept, not just the advertisement it
         // derives — `devices.register` also carries the per-agent accounts.

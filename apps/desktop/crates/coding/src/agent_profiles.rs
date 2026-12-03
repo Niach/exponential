@@ -340,6 +340,11 @@ pub fn remove(data_dir: &Path, agent: CodingAgent, id: &str) -> io::Result<()> {
 fn link_conversation_store(agent: CodingAgent, dir: &Path) -> io::Result<()> {
     if agent == CodingAgent::Claude {
         eagent::claude_store::link_store(dir)?;
+        // #EXP-2340: claude never prunes the transcripts the device history
+        // index keeps.
+        if let Err(err) = eagent::claude_store::pin_cleanup_period(dir) {
+            log::warn!("claude profile: pinning cleanupPeriodDays: {err}");
+        }
     }
     Ok(())
 }
@@ -351,6 +356,16 @@ fn link_conversation_store(agent: CodingAgent, dir: &Path) -> io::Result<()> {
 pub fn migrate_claude_store(data_dir: &Path) -> eagent::claude_store::MigrationReport {
     let agent = CodingAgent::Claude;
     let ids: Vec<String> = list(data_dir, agent).into_iter().map(|profile| profile.id).collect();
+    // #EXP-2340: every profile pins claude's transcript pruning off (the
+    // device history index keeps raw logs forever under its own cap).
+    for id in &ids {
+        let dir = agent_root(data_dir, agent).join(id);
+        if dir.is_dir() {
+            if let Err(err) = eagent::claude_store::pin_cleanup_period(&dir) {
+                log::warn!("claude profile {id}: pinning cleanupPeriodDays: {err}");
+            }
+        }
+    }
     let report = eagent::claude_store::migrate(&agent_root(data_dir, agent), &ids, &crate::process::is_alive);
     if !report.is_noop() {
         log::info!(

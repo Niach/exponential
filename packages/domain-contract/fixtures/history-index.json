@@ -1,0 +1,711 @@
+{
+  "$comment": "EXP-2340 (part of EXP-2336, plan approved 2026-12-03; eval EXP-2339 passed: search over this projection scored 100/93 % exact recall against 35 % for summaries, plain rg over raw JSONL left Haiku at the 30-turn cap). THE DEVICE HISTORY INDEX: every agent transcript on this device, projected, masked and full-text indexed, so an agent can search what it and its tree did (the MCP `history` op, EXP-2341, reads it; cross-device later, EXP-2343). DEVICES ONLY: transcripts and this index NEVER touch the server (chat-store.json's rule; sealed stays sealed). Rust crate `apps/desktop/crates/history-index` (a pure core: masking, line repair, projection, the retention plan, the settings and pin rules; plus a SQLite adapter and a tailer), replayed here case by case; BOTH hosts run it: the desktop app and the headless CLI daemon (which keeps no chat store), on the shared data dir, either one at a time per source file (each file's batch is one IMMEDIATE transaction that re-reads the file's offset, so two hosts never double a row). Phones and the web do not build it. WHERE: one SQLite file per device, `{data_dir}/history/index.sqlite` (dir 0700, file 0600, WAL), beside the raw stores it reads. It holds no more than the raw files already on the device (a masked subset of them), so it is per device, not per account; the op filters by scope (own sessions + shared trees, treeReachOfRoot, EXP-2341). SOURCES (an incremental tailer, every minute, a bounded number of bytes per pass): (1) the claude CLI JSONL in the device's one conversation store `{data_dir}/agents/claude/store/projects/<project>/<nativeId>.jsonl` and its subagents `<project>/<nativeId>/subagents/<agent>.jsonl`; (2) codex rollouts `{data_dir}/agents/codex/<profile>/sessions/**/rollout-*.jsonl`; (3) the engine journals `{data_dir}/journal/<sessionId>.jsonl` (the wire events, already scrubbed by the emitter). A source remembers the byte offset after its last COMPLETE line ('\\n'-terminated; a trailing partial line waits for its newline); a file that shrank or was replaced is projected again from 0 (its rows replaced). The session a source belongs to: a journal's file name; a CLI transcript's native id through `runs.json` (`agentNativeSessionId` → `sessionId`), else unresolved until a later pass finds it; cwd and branch from the transcript itself. RAW JSONL IS THE SOURCE OF TRUTH and stays untouched (owner-only, never masked in place); every row carries a POINTER to it: `line` (0-based), `start` (byte offset of the line in the file) and `len` (its bytes without the newline), so a reader can open the verbatim original while the raw file exists. PROJECTION (`project.cases`, one case = one file's lines in order, output = the rows in order): REPAIR first: NUL bytes and a trailing CR are stripped, invalid UTF-8 is replaced; a line that does not parse as one JSON value is read as a stream of values (two records glued together) and, after an unparsable stretch, from the next `{\"` on: every value parsed that way counts the line as `repaired`; a line that yields nothing (a record cut by a crash) is `skipped`; blank lines count as neither. CLAUDE: only `type` `user` / `assistant` lines are read: API-request lines (`api-request`, `api-request-blob`, `api-request-shape`), attachments, queue operations and every other bookkeeping line are dropped as envelope duplicates, so is a user line's `toolUseResult` (the tool result's second copy) and every `isMeta` line (injected caveats); thinking blocks are never indexed. A string content or a `text` block = a `turn` (`kind` `prose`, `role` = the line's type); a line with `isCompactSummary` = one `turn` of kind `summary` (its text blocks joined by '\\n'); `tool_use` = a `call` (`callId` = its id, `name`, `input` = the input as compact JSON); `tool_result` = a `result` for `tool_use_id` (a string content as is, a block list joined by '\\n' with `text` blocks as their text and any other block as `[image]`). `at` = the line's `timestamp` (RFC 3339) in ms, null when absent. `meta`: `nativeId` = the first `sessionId`, `cwd`, `branch` = the first `gitBranch`. CODEX: only `response_item` lines are read (`event_msg` repeats them, `turn_context`, `token_usage_record`, `world_state` are dropped); `session_meta` gives `meta` (`nativeId` = payload.id, `cwd`); a `message` of role `user` or `assistant` = a `turn` per `input_text` / `output_text` block, except injected context (a user text that, trimmed, starts with '<' and ends with '>'); `developer` / `system` messages and `reasoning` are dropped; `function_call` / `custom_tool_call` = a `call` (`input` = `arguments` or `input` as written); `function_call_output` / `custom_tool_call_output` = a `result` (`output` as a string; an object's string `output` (else `content`) field; else compact JSON). JOURNAL: `user_message` = a user `turn`, `narration` = an assistant `turn`, `tool` = a `call` (`input` = `detail`, else empty; a repeated `tool` id in the same file is dropped: the first wins), `tool_update` = a `result` (`output`, else `diff`); every other kind is dropped. TEXT HEAD: every stored text (a turn's text, a call's input, a result) is MASKED and cut to a head of at most `headBytes` UTF-8 bytes on a char boundary: the first `headBytes + maskSlackBytes` bytes are masked, then cut; `truncated` = the original was longer than that slice or the masked slice longer than the head; the full text stays reachable through the pointer. DEDUPE: a result's `hash` = the first `hashHexChars` hex of SHA-256 over the FULL unmasked result text; a result whose hash an EARLIER result of another call in the same source already has keeps no text (`text` null, `dupOf` = that first call's id, never indexed); a result repeating its own call's hash is dropped; a later result of the same call replaces the earlier one in the store. A result whose call was never seen is stored on its own (name null). MASKING (`mask.cases`, applied to every stored text, never to the raw files): (1) eagent's `Redactor` (the gitleaks-style patterns every published string already passes: PEM blocks, GitHub tokens, `sk-` keys, AWS ids, bearer tokens, `expu_` / `expw_` keys) = `[redacted]`; (2) more patterns: `sk-ant-` keys, Slack `xox?-`, Google `AIza`, GitLab `glpat-`, npm `npm_`, JWTs, an open-ended PEM header = `[redacted]`; URL credentials keep `scheme://user:` and `@host` around `[redacted]`; `key = value` secrets (password, passwd, pwd, secret, token, api key, client secret, private key, access key, seed, passphrase; `:` or `=`, optional quotes) keep the key and quotes and mask a value of 6+ chars unless it starts with `$`, `<` or `[redacted` or is all digits; (3) every email = `[redacted email]` except `keepEmails` (case-insensitive); (4) ENTROPY: a run of 32+ chars of `[A-Za-z0-9+/_=-]` that has a lowercase letter, an uppercase letter and a digit and a Shannon entropy of at least 4.2 bits per char = `[redacted]` (`[redacted blob]` past 200 chars), except all-hex-and-dash runs (hashes, uuids) and path-like runs (3+ '/', under 5.0 bits). INDEX: tables `sources` (one per raw file: path, agent `claude|codex|journal`, nativeId, sessionId, subagent, cwd, branch, offset, size, mtime, first/last at, repaired / skipped counts, `rawDroppedAt`), `turns` (source, pointer, at, role, kind, text, truncated) and `tool_calls` (source, callId, name, the call's pointer + at + input, the result's pointer + at + text + hash + dupOf); FTS5 `trigram` tables over `turns.text` and `tool_calls` name + input + result (a query under 3 chars falls back to LIKE). RETENTION (`retention.cases`, `settings.cases`): raw logs are kept FOREVER under a disk cap: `settings.json` `historyRawCapGb` (a positive integer of GB = 10^9 bytes; absent or anything else = `defaultCapGb`); the raw files the tailer reads (the three sources) count against it; over the cap the OLDEST raw files (by mtime, then path) are deleted first until the total fits, but never a file written within `liveGuardMs` of now and never one not fully indexed yet; a dropped file's source row gets `rawDroppedAt` and ALL ITS INDEX ROWS STAY (the index is never pruned). `sessionRetentionDays` (session_retention.rs) still applies to journals when a person sets it. PIN (`pinCleanup.cases`): claude CLI deletes transcripts older than its `cleanupPeriodDays` (default 30) on start; every claude profile's `settings.json` gets `cleanupPeriodDays` = `cleanupPeriodDays` (100 years) when the key is absent or smaller; other keys stay; a file that is not a JSON object is left alone; written on every host start (the claude store migration) and for a fresh profile. It lives and dies with the raw stores it indexes (a device reset removes both; a sign-out keeps the raw stores, so it keeps the index too); it is never synced, uploaded or backed up by Exponential.",
+  "constants": {
+    "headBytes": 2048,
+    "maskSlackBytes": 256,
+    "hashHexChars": 16,
+    "capSettingsKey": "historyRawCapGb",
+    "defaultCapGb": 20,
+    "bytesPerGb": 1000000000,
+    "liveGuardMs": 86400000,
+    "cleanupPeriodDays": 36500,
+    "entropy": {
+      "minLen": 32,
+      "minBits": 4.2,
+      "pathMaxBits": 5.0,
+      "blobMinLen": 200
+    },
+    "markers": {
+      "secret": "[redacted]",
+      "email": "[redacted email]",
+      "blob": "[redacted blob]"
+    },
+    "keepEmails": [
+      "noreply@anthropic.com"
+    ],
+    "index": "{data_dir}/history/index.sqlite"
+  },
+  "mask": {
+    "cases": [
+      {
+        "name": "ordinary text stays",
+        "input": "Editing src/main.rs to fix the parser (see EXP-42).",
+        "expected": "Editing src/main.rs to fix the parser (see EXP-42)."
+      },
+      {
+        "name": "redactor patterns",
+        "input": "a ghp_abcdefghijklmnopqrstuvwxyz012345 b AKIAIOSFODNN7EXAMPLE c expu_abcdefghijklmnop0123456789",
+        "expected": "a [redacted] b [redacted] c [redacted]"
+      },
+      {
+        "name": "anthropic + slack + google + gitlab + npm",
+        "input": "sk-ant-api03-abcdefghij xoxb-1234567890-abcdef AIzaabcdefghijklmnopqrstuvwxyz0123456 glpat-abcdefghijklmnop1234 npm_abcdefghijklmnopqrstuvwxyz0123",
+        "expected": "[redacted] [redacted] [redacted] [redacted] [redacted]"
+      },
+      {
+        "name": "jwt",
+        "input": "token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.abcdefghijk done",
+        "expected": "token [redacted] done"
+      },
+      {
+        "name": "bearer",
+        "input": "Authorization: Bearer abcdef0123456789ABCDEF",
+        "expected": "Authorization: [redacted]"
+      },
+      {
+        "name": "url credentials keep user and host",
+        "input": "git clone https://x-access:hunter2hunter2@github.com/o/r.git",
+        "expected": "git clone https://x-access:[redacted]@github.com/o/r.git"
+      },
+      {
+        "name": "key=value secrets keep the key",
+        "input": "password=correcthorse api_key: \"s3cr3tvalue\" token=$TOKEN secret=<placeholder> max_token=128000",
+        "expected": "password=[redacted] api_key: \"[redacted]\" token=$TOKEN secret=<placeholder> max_token=128000"
+      },
+      {
+        "name": "pem block",
+        "input": "key -----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAA\n-----END RSA PRIVATE KEY----- end",
+        "expected": "key [redacted] end"
+      },
+      {
+        "name": "emails, except the allow list",
+        "input": "from Dev.One+x@mail.example.org, Co-Authored-By: Claude <noreply@anthropic.com>",
+        "expected": "from [redacted email], Co-Authored-By: Claude <noreply@anthropic.com>"
+      },
+      {
+        "name": "high entropy token",
+        "input": "cookie Zx81Qp0LmN7vR2tY9wK4sJ6hG3fD5aB1cE8u done",
+        "expected": "cookie [redacted] done"
+      },
+      {
+        "name": "long high entropy blob",
+        "input": "img Zx81Qp0LmN7vR2tY9wK4sJ6hG3fD5aB1cE8uZx81Qp0LmN7vR2tY9wK4sJ6hG3fD5aB1cE8uZx81Qp0LmN7vR2tY9wK4sJ6hG3fD5aB1cE8uZx81Qp0LmN7vR2tY9wK4sJ6hG3fD5aB1cE8uZx81Qp0LmN7vR2tY9wK4sJ6hG3fD5aB1cE8uZx81Qp0LmN7vR2tY9wK4sJ6hG3fD5aB1cE8u end",
+        "expected": "img [redacted blob] end"
+      },
+      {
+        "name": "hex, uuids, paths and one-class words stay",
+        "input": "sha 3f2a9c4e1b7d6058a9e3c2f1b0d4e7a6c5b8f9e0 id 0b5e1c7a-2f3d-4e6a-9b8c-1d2e3f4a5b6c path /home/me/src/Some/project/apps/desktop/crates/x y abcdefghijklmnopqrstuvwxyzabcdefghij",
+        "expected": "sha 3f2a9c4e1b7d6058a9e3c2f1b0d4e7a6c5b8f9e0 id 0b5e1c7a-2f3d-4e6a-9b8c-1d2e3f4a5b6c path /home/me/src/Some/project/apps/desktop/crates/x y abcdefghijklmnopqrstuvwxyzabcdefghij"
+      }
+    ]
+  },
+  "project": {
+    "cases": [
+      {
+        "name": "claude: envelopes dropped, thinking dropped, results deduped",
+        "agent": "claude",
+        "lines": [
+          "{\"type\":\"queue-operation\",\"operation\":\"enqueue\",\"timestamp\":\"2026-11-02T10:00:00.000Z\"}",
+          "{\"type\":\"user\",\"cwd\":\"/repo/wt\",\"gitBranch\":\"exp/session-0a1b2c3d\",\"sessionId\":\"c-1\",\"timestamp\":\"2026-11-02T10:00:01.000Z\",\"message\":{\"role\":\"user\",\"content\":\"Find the parser bug\"}}",
+          "{\"type\":\"api-request-blob\",\"timestamp\":\"2026-11-02T10:00:02.000Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Find the parser bug\"}]}}",
+          "{\"type\":\"assistant\",\"timestamp\":\"2026-11-02T10:00:03.000Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"private chain\"},{\"type\":\"text\",\"text\":\"Reading the parser.\"}]}}",
+          "{\"type\":\"assistant\",\"timestamp\":\"2026-11-02T10:00:04.000Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"tu1\",\"name\":\"Bash\",\"input\":{\"command\":\"cargo test -p parser\"}}]}}",
+          "{\"type\":\"user\",\"timestamp\":\"2026-11-02T10:00:05.000Z\",\"toolUseResult\":{\"stdout\":\"test result: FAILED. 1 failed\"},\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tu1\",\"content\":\"test result: FAILED. 1 failed\"}]}}",
+          "{\"type\":\"attachment\",\"timestamp\":\"2026-11-02T10:00:05.500Z\",\"attachment\":{\"type\":\"file\",\"content\":\"duplicate\"}}",
+          "{\"type\":\"assistant\",\"timestamp\":\"2026-11-02T10:00:06.000Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"tu2\",\"name\":\"Bash\",\"input\":{\"command\":\"cargo test -p parser\"}}]}}",
+          "{\"type\":\"user\",\"timestamp\":\"2026-11-02T10:00:07.000Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tu2\",\"content\":[{\"type\":\"text\",\"text\":\"test result: FAILED. 1 failed\"}]}]}}",
+          "{\"type\":\"user\",\"isMeta\":true,\"timestamp\":\"2026-11-02T10:00:08.000Z\",\"message\":{\"role\":\"user\",\"content\":\"<local-command-caveat>ignore</local-command-caveat>\"}}",
+          "{\"type\":\"user\",\"isCompactSummary\":true,\"timestamp\":\"2026-11-02T10:00:09.000Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Summary: parser test fails on empty input\"}]}}"
+        ],
+        "expected": {
+          "rows": [
+            {
+              "type": "turn",
+              "line": 1,
+              "at": 1793613601000,
+              "role": "user",
+              "kind": "prose",
+              "text": "Find the parser bug",
+              "truncated": false,
+              "start": 88,
+              "len": 182
+            },
+            {
+              "type": "turn",
+              "line": 3,
+              "at": 1793613603000,
+              "role": "assistant",
+              "kind": "prose",
+              "text": "Reading the parser.",
+              "truncated": false,
+              "start": 421,
+              "len": 194
+            },
+            {
+              "type": "call",
+              "line": 4,
+              "at": 1793613604000,
+              "callId": "tu1",
+              "name": "Bash",
+              "input": "{\"command\":\"cargo test -p parser\"}",
+              "truncated": false,
+              "start": 616,
+              "len": 190
+            },
+            {
+              "type": "result",
+              "line": 5,
+              "at": 1793613605000,
+              "callId": "tu1",
+              "text": "test result: FAILED. 1 failed",
+              "truncated": false,
+              "hash": "819962086dbde683",
+              "dupOf": null,
+              "start": 807,
+              "len": 236
+            },
+            {
+              "type": "call",
+              "line": 7,
+              "at": 1793613606000,
+              "callId": "tu2",
+              "name": "Bash",
+              "input": "{\"command\":\"cargo test -p parser\"}",
+              "truncated": false,
+              "start": 1156,
+              "len": 190
+            },
+            {
+              "type": "result",
+              "line": 8,
+              "at": 1793613607000,
+              "callId": "tu2",
+              "text": null,
+              "truncated": false,
+              "hash": "819962086dbde683",
+              "dupOf": "tu1",
+              "start": 1347,
+              "len": 202
+            },
+            {
+              "type": "turn",
+              "line": 10,
+              "at": 1793613609000,
+              "role": "user",
+              "kind": "summary",
+              "text": "Summary: parser test fails on empty input",
+              "truncated": false,
+              "start": 1709,
+              "len": 183
+            }
+          ],
+          "meta": {
+            "nativeId": "c-1",
+            "cwd": "/repo/wt",
+            "branch": "exp/session-0a1b2c3d"
+          },
+          "stats": {
+            "repaired": 0,
+            "skipped": 0
+          }
+        }
+      },
+      {
+        "name": "claude: a big result keeps a 2 KB head, images become [image]",
+        "agent": "claude",
+        "lines": [
+          "{\"type\":\"assistant\",\"timestamp\":\"2026-11-02T11:00:00Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"tu9\",\"name\":\"Read\",\"input\":{\"file_path\":\"/repo/big.txt\"}}]}}",
+          "{\"type\":\"user\",\"timestamp\":\"2026-11-02T11:00:01Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tu9\",\"content\":\"lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem \"}]}}",
+          "{\"type\":\"user\",\"timestamp\":\"2026-11-02T11:00:02Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tu10\",\"content\":[{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"data\":\"AAAA\"}},{\"type\":\"text\",\"text\":\"after the picture\"}]}]}}"
+        ],
+        "expected": {
+          "rows": [
+            {
+              "type": "call",
+              "line": 0,
+              "at": 1793617200000,
+              "callId": "tu9",
+              "name": "Read",
+              "input": "{\"file_path\":\"/repo/big.txt\"}",
+              "truncated": false,
+              "start": 0,
+              "len": 181
+            },
+            {
+              "type": "result",
+              "line": 1,
+              "at": 1793617201000,
+              "callId": "tu9",
+              "text": "lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lorem lo",
+              "truncated": true,
+              "hash": "fae81e17adff415b",
+              "dupOf": null,
+              "start": 182,
+              "len": 3144
+            },
+            {
+              "type": "result",
+              "line": 2,
+              "at": 1793617202000,
+              "callId": "tu10",
+              "text": "[image]\nafter the picture",
+              "truncated": false,
+              "hash": "8f0039cb83da2fd9",
+              "dupOf": null,
+              "start": 3327,
+              "len": 245
+            }
+          ],
+          "meta": {},
+          "stats": {
+            "repaired": 0,
+            "skipped": 0
+          }
+        }
+      },
+      {
+        "name": "claude: broken lines are repaired or skipped",
+        "agent": "claude",
+        "lines": [
+          "{\"type\":\"user\",\"timestamp\":\"2026-11-03T08:00:00Z\",\"message\":{\"role\":\"user\",\"content\":\"first\"}}{\"type\":\"assistant\",\"timestamp\":\"2026-11-03T08:00:01Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"second\"}]}}",
+          "{\"type\":\"user\",\"timestamp\":\"2026-11-03T08:00:02Z\",\"message\":{\"role\":\"us",
+          "\u0000\u0000{\"type\":\"assistant\",\"timestamp\":\"2026-11-03T08:00:03Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"after the padding\"}]}}",
+          "",
+          "{\"type\":\"user\",\"timestamp\":\"2026-11-03T08:00:04Z\",\"message\":{\"role\":\"user\",\"content\":\"cut{\"type\":\"assistant\",\"timestamp\":\"2026-11-03T08:00:05Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"resumed\"}]}}"
+        ],
+        "expected": {
+          "rows": [
+            {
+              "type": "turn",
+              "line": 0,
+              "at": 1793692800000,
+              "role": "user",
+              "kind": "prose",
+              "text": "first",
+              "truncated": false,
+              "start": 0,
+              "len": 224
+            },
+            {
+              "type": "turn",
+              "line": 0,
+              "at": 1793692801000,
+              "role": "assistant",
+              "kind": "prose",
+              "text": "second",
+              "truncated": false,
+              "start": 0,
+              "len": 224
+            },
+            {
+              "type": "turn",
+              "line": 2,
+              "at": 1793692803000,
+              "role": "assistant",
+              "kind": "prose",
+              "text": "after the padding",
+              "truncated": false,
+              "start": 297,
+              "len": 143
+            },
+            {
+              "type": "turn",
+              "line": 4,
+              "at": 1793692805000,
+              "role": "assistant",
+              "kind": "prose",
+              "text": "resumed",
+              "truncated": false,
+              "start": 442,
+              "len": 220
+            }
+          ],
+          "meta": {},
+          "stats": {
+            "repaired": 3,
+            "skipped": 1
+          }
+        }
+      },
+      {
+        "name": "claude: masked before it is stored",
+        "agent": "claude",
+        "lines": [
+          "{\"type\":\"user\",\"timestamp\":\"2026-11-04T09:00:00Z\",\"message\":{\"role\":\"user\",\"content\":\"use sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789 and mail dev@example.org\"}}",
+          "{\"type\":\"assistant\",\"timestamp\":\"2026-11-04T09:00:01Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"tu1\",\"name\":\"Bash\",\"input\":{\"command\":\"export API_KEY=abcdef123456\"}}]}}"
+        ],
+        "expected": {
+          "rows": [
+            {
+              "type": "turn",
+              "line": 0,
+              "at": 1793782800000,
+              "role": "user",
+              "kind": "prose",
+              "text": "use [redacted] and mail [redacted email]",
+              "truncated": false,
+              "start": 0,
+              "len": 167
+            },
+            {
+              "type": "call",
+              "line": 1,
+              "at": 1793782801000,
+              "callId": "tu1",
+              "name": "Bash",
+              "input": "{\"command\":\"export API_KEY=[redacted]\"}",
+              "truncated": false,
+              "start": 168,
+              "len": 193
+            }
+          ],
+          "meta": {},
+          "stats": {
+            "repaired": 0,
+            "skipped": 0
+          }
+        }
+      },
+      {
+        "name": "codex: response items only, injected context and reasoning dropped",
+        "agent": "codex",
+        "lines": [
+          "{\"timestamp\":\"2026-11-05T12:00:00.000Z\",\"type\":\"session_meta\",\"payload\":{\"id\":\"cx-1\",\"cwd\":\"/repo/cx\"}}",
+          "{\"timestamp\":\"2026-11-05T12:00:01.000Z\",\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":\"system rules\"}]}}",
+          "{\"timestamp\":\"2026-11-05T12:00:02.000Z\",\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<environment_context>cwd</environment_context>\"}]}}",
+          "{\"timestamp\":\"2026-11-05T12:00:03.000Z\",\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Rename the flag\"}]}}",
+          "{\"timestamp\":\"2026-11-05T12:00:03.100Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"Rename the flag\"}}",
+          "{\"timestamp\":\"2026-11-05T12:00:04.000Z\",\"type\":\"response_item\",\"payload\":{\"type\":\"reasoning\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"think\"}]}}",
+          "{\"timestamp\":\"2026-11-05T12:00:05.000Z\",\"type\":\"response_item\",\"payload\":{\"type\":\"function_call\",\"name\":\"shell\",\"call_id\":\"c1\",\"arguments\":\"{\\\"command\\\":[\\\"rg\\\",\\\"--old-flag\\\"]}\"}}",
+          "{\"timestamp\":\"2026-11-05T12:00:06.000Z\",\"type\":\"response_item\",\"payload\":{\"type\":\"function_call_output\",\"call_id\":\"c1\",\"output\":\"src/main.rs:3: --old-flag\"}}",
+          "{\"timestamp\":\"2026-11-05T12:00:07.000Z\",\"type\":\"response_item\",\"payload\":{\"type\":\"custom_tool_call\",\"name\":\"apply_patch\",\"call_id\":\"c2\",\"input\":\"*** Begin Patch\"}}",
+          "{\"timestamp\":\"2026-11-05T12:00:08.000Z\",\"type\":\"response_item\",\"payload\":{\"type\":\"custom_tool_call_output\",\"call_id\":\"c2\",\"output\":{\"output\":\"Success\",\"metadata\":{\"exit_code\":0}}}}",
+          "{\"timestamp\":\"2026-11-05T12:00:09.000Z\",\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Renamed it.\"}]}}",
+          "{\"timestamp\":\"2026-11-05T12:00:09.100Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"agent_message\",\"message\":\"Renamed it.\"}}"
+        ],
+        "expected": {
+          "rows": [
+            {
+              "type": "turn",
+              "line": 3,
+              "at": 1793880003000,
+              "role": "user",
+              "kind": "prose",
+              "text": "Rename the flag",
+              "truncated": false,
+              "start": 469,
+              "len": 165
+            },
+            {
+              "type": "call",
+              "line": 6,
+              "at": 1793880005000,
+              "callId": "c1",
+              "name": "shell",
+              "input": "{\"command\":[\"rg\",\"--old-flag\"]}",
+              "truncated": false,
+              "start": 903,
+              "len": 180
+            },
+            {
+              "type": "result",
+              "line": 7,
+              "at": 1793880006000,
+              "callId": "c1",
+              "text": "src/main.rs:3: --old-flag",
+              "truncated": false,
+              "hash": "75b4fa88a8d46fbd",
+              "dupOf": null,
+              "start": 1084,
+              "len": 157
+            },
+            {
+              "type": "call",
+              "line": 8,
+              "at": 1793880007000,
+              "callId": "c2",
+              "name": "apply_patch",
+              "input": "*** Begin Patch",
+              "truncated": false,
+              "start": 1242,
+              "len": 163
+            },
+            {
+              "type": "result",
+              "line": 9,
+              "at": 1793880008000,
+              "callId": "c2",
+              "text": "Success",
+              "truncated": false,
+              "hash": "c88a0b907419a70c",
+              "dupOf": null,
+              "start": 1406,
+              "len": 180
+            },
+            {
+              "type": "turn",
+              "line": 10,
+              "at": 1793880009000,
+              "role": "assistant",
+              "kind": "prose",
+              "text": "Renamed it.",
+              "truncated": false,
+              "start": 1587,
+              "len": 167
+            }
+          ],
+          "meta": {
+            "nativeId": "cx-1",
+            "cwd": "/repo/cx"
+          },
+          "stats": {
+            "repaired": 0,
+            "skipped": 0
+          }
+        }
+      },
+      {
+        "name": "journal: the wire events of one session",
+        "agent": "journal",
+        "lines": [
+          "{\"kind\":\"turn\",\"state\":\"running\",\"at\":1793966400000}",
+          "{\"kind\":\"user_message\",\"text\":\"Ship the fix\",\"at\":1793966400001}",
+          "{\"kind\":\"narration\",\"text\":\"Opening the PR.\",\"at\":1793966400002}",
+          "{\"kind\":\"tool\",\"id\":\"t1\",\"name\":\"Bash\",\"detail\":\"git push\",\"status\":\"running\",\"at\":1793966400003}",
+          "{\"kind\":\"tool_update\",\"id\":\"t1\",\"output\":\"Everything up-to-date\",\"at\":1793966400004}",
+          "{\"kind\":\"tool\",\"id\":\"t1\",\"name\":\"Bash\",\"detail\":\"git push\",\"status\":\"done\",\"at\":1793966400005}",
+          "{\"kind\":\"tool\",\"id\":\"t2\",\"name\":\"Edit\",\"at\":1793966400006}",
+          "{\"kind\":\"tool_update\",\"id\":\"t2\",\"diff\":\"-a\\n+b\",\"at\":1793966400007}"
+        ],
+        "expected": {
+          "rows": [
+            {
+              "type": "turn",
+              "line": 1,
+              "at": 1793966400001,
+              "role": "user",
+              "kind": "prose",
+              "text": "Ship the fix",
+              "truncated": false,
+              "start": 53,
+              "len": 64
+            },
+            {
+              "type": "turn",
+              "line": 2,
+              "at": 1793966400002,
+              "role": "assistant",
+              "kind": "prose",
+              "text": "Opening the PR.",
+              "truncated": false,
+              "start": 118,
+              "len": 64
+            },
+            {
+              "type": "call",
+              "line": 3,
+              "at": 1793966400003,
+              "callId": "t1",
+              "name": "Bash",
+              "input": "git push",
+              "truncated": false,
+              "start": 183,
+              "len": 97
+            },
+            {
+              "type": "result",
+              "line": 4,
+              "at": 1793966400004,
+              "callId": "t1",
+              "text": "Everything up-to-date",
+              "truncated": false,
+              "hash": "2a2298fdf36b4a5e",
+              "dupOf": null,
+              "start": 281,
+              "len": 84
+            },
+            {
+              "type": "call",
+              "line": 6,
+              "at": 1793966400006,
+              "callId": "t2",
+              "name": "Edit",
+              "input": "",
+              "truncated": false,
+              "start": 461,
+              "len": 58
+            },
+            {
+              "type": "result",
+              "line": 7,
+              "at": 1793966400007,
+              "callId": "t2",
+              "text": "-a\n+b",
+              "truncated": false,
+              "hash": "6ac335e92334b639",
+              "dupOf": null,
+              "start": 520,
+              "len": 67
+            }
+          ],
+          "meta": {},
+          "stats": {
+            "repaired": 0,
+            "skipped": 0
+          }
+        }
+      }
+    ]
+  },
+  "retention": {
+    "cases": [
+      {
+        "name": "under the cap nothing goes",
+        "capBytes": 100,
+        "now": 1000000000000,
+        "files": [
+          {
+            "path": "a",
+            "bytes": 60,
+            "mtime": 1,
+            "indexed": true
+          },
+          {
+            "path": "b",
+            "bytes": 40,
+            "mtime": 2,
+            "indexed": true
+          }
+        ],
+        "expected": []
+      },
+      {
+        "name": "over the cap the oldest raw goes first",
+        "capBytes": 100,
+        "now": 1000000000000,
+        "files": [
+          {
+            "path": "new",
+            "bytes": 50,
+            "mtime": 30,
+            "indexed": true
+          },
+          {
+            "path": "old",
+            "bytes": 50,
+            "mtime": 10,
+            "indexed": true
+          },
+          {
+            "path": "mid",
+            "bytes": 50,
+            "mtime": 20,
+            "indexed": true
+          }
+        ],
+        "expected": [
+          "old"
+        ]
+      },
+      {
+        "name": "a file not fully indexed or written in the last day is never dropped",
+        "capBytes": 10,
+        "now": 1000000000000,
+        "files": [
+          {
+            "path": "unindexed",
+            "bytes": 50,
+            "mtime": 1,
+            "indexed": false
+          },
+          {
+            "path": "live",
+            "bytes": 50,
+            "mtime": 999990000000,
+            "indexed": true
+          },
+          {
+            "path": "b",
+            "bytes": 50,
+            "mtime": 3,
+            "indexed": true
+          },
+          {
+            "path": "a",
+            "bytes": 50,
+            "mtime": 3,
+            "indexed": true
+          }
+        ],
+        "expected": [
+          "a",
+          "b"
+        ]
+      }
+    ]
+  },
+  "settings": {
+    "cases": [
+      {
+        "name": "absent = the default",
+        "settings": {},
+        "expectedCapBytes": 20000000000
+      },
+      {
+        "name": "a positive integer of GB",
+        "settings": {
+          "historyRawCapGb": 50
+        },
+        "expectedCapBytes": 50000000000
+      },
+      {
+        "name": "garbage = the default",
+        "settings": {
+          "historyRawCapGb": "lots"
+        },
+        "expectedCapBytes": 20000000000
+      },
+      {
+        "name": "zero or negative = the default",
+        "settings": {
+          "historyRawCapGb": 0
+        },
+        "expectedCapBytes": 20000000000
+      }
+    ]
+  },
+  "pinCleanup": {
+    "cases": [
+      {
+        "name": "absent file gets the pin",
+        "before": null,
+        "expected": {
+          "cleanupPeriodDays": 36500
+        }
+      },
+      {
+        "name": "other keys stay",
+        "before": {
+          "skipDangerousModePermissionPrompt": true
+        },
+        "expected": {
+          "skipDangerousModePermissionPrompt": true,
+          "cleanupPeriodDays": 36500
+        }
+      },
+      {
+        "name": "a shorter window is raised",
+        "before": {
+          "cleanupPeriodDays": 30
+        },
+        "expected": {
+          "cleanupPeriodDays": 36500
+        }
+      },
+      {
+        "name": "a longer window stays",
+        "before": {
+          "cleanupPeriodDays": 100000
+        },
+        "expected": {
+          "cleanupPeriodDays": 100000
+        }
+      },
+      {
+        "name": "an unreadable file is left alone",
+        "before": "{not json",
+        "expected": "{not json"
+      }
+    ]
+  }
+}
