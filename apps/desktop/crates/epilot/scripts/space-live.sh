@@ -98,7 +98,7 @@ for tool in ("screenshot", "launch_app", "list_windows"):
     reply = replies.get(tool)
     assert reply is not None, f"no {tool} reply"
     assert not reply.get("isError") and "error" not in reply, f"{tool}: {reply}"
-shot = replies["screenshot"]["structuredContent"]
+shot = json.loads([c for c in replies["screenshot"]["content"] if c["type"] == "text"][-1]["text"])
 assert (shot["width"], shot["height"]) == (1280, 800), shot
 assert replies["list_windows"]["structuredContent"]["windows"] == [], "the person's windows were listed"
 # The space shows its background, never the person's screen: the first pixel.
