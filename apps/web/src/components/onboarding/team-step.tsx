@@ -34,6 +34,8 @@ export type CreatedTeam = {
   linkedRepositories: number
   /** The source team the devices step pre-ticks from (copy-from on). */
   copiedFrom: string | null
+  /** The uploaded image as picked (an object URL), until the team syncs in. */
+  imageUrl: string | null
 }
 
 /** newTeam's copy-from switch: shown only when the source team has a linked
@@ -126,6 +128,7 @@ export function TeamStep({
         { name: trimmed, ...(copiesFrom ? { copyFromTeamId: copiesFrom } : {}) },
         SKIP_ERROR_TOAST
       )
+      let imageUrl: string | null = null
       if (image) {
         try {
           const body = new FormData()
@@ -139,6 +142,7 @@ export function TeamStep({
             const result = (await response.json().catch(() => null)) as { error?: string } | null
             throw new Error(result?.error ?? `Upload failed`)
           }
+          imageUrl = URL.createObjectURL(image)
         } catch (uploadError) {
           // The flow goes on: the image can be set in Settings › General.
           failedAction(`upload`, `the team image`, uploadError)
@@ -148,6 +152,7 @@ export function TeamStep({
         team: { id: team.id, slug: team.slug, name: team.name },
         linkedRepositories,
         copiedFrom: copiesFrom,
+        imageUrl,
       })
     } catch (err) {
       if (err instanceof TRPCClientError && err.data?.code === `BAD_REQUEST`) {

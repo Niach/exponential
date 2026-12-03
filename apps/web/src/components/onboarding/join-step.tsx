@@ -100,7 +100,12 @@ export function InvitePreviewCard({
     [invite]
   )
   const tree = useMemo<NestedNode>(
-    () => ({ id: `invite-members`, component: `AvatarGroup`, props: { people, max: 5 } }),
+    () => ({
+      id: `invite-members`,
+      component: `Stack`,
+      props: { direction: `horizontal`, justify: `center` },
+      children: [{ id: `invite-members-group`, component: `AvatarGroup`, props: { people, max: 5 } }],
+    }),
     [people]
   )
   return (
@@ -111,7 +116,7 @@ export function InvitePreviewCard({
         <p className="text-sm text-muted-foreground">{fillPromptTemplate(COPY.invitedBy, { inviter: invite.inviterName })}</p>
       )}
       {people.length > 0 && (
-        <div className="w-fit">
+        <div className="w-full">
           <CiSurface surfaceId="invite-members" tree={tree} />
         </div>
       )}

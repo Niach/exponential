@@ -62,6 +62,7 @@ export function OnboardingWizard({
   const [step, setStep] = useState<SetupStep>(initialStep ?? setupSteps(initialEntry)[0])
   const [team, setTeam] = useState<WizardTeam | null>(initialTeam)
   const [linkedRepositories, setLinkedRepositories] = useState(0)
+  const [imageUrl, setImageUrl] = useState<string | null>(null)
   const [copiedFrom, setCopiedFrom] = useState<string | null>(null)
   const [boardCreated, setBoardCreated] = useState(false)
   const [people, setPeople] = useState<PeopleDraft>(EMPTY_PEOPLE_DRAFT)
@@ -111,6 +112,7 @@ export function OnboardingWizard({
     setTeam(created.team)
     setLinkedRepositories(created.linkedRepositories)
     setCopiedFrom(created.copiedFrom)
+    setImageUrl(created.imageUrl)
     setResult((r) => ({ ...r, team: created.team.name }))
     advance()
   }
@@ -205,6 +207,7 @@ export function OnboardingWizard({
       {step === `done` && team && (
         <DoneStep
           teamId={team.id}
+          imageUrl={imageUrl}
           entry={entry}
           result={{ ...result, team: result.team || team.name }}
           opening={opening}
