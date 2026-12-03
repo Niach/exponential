@@ -35,6 +35,13 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Joining**: an invite shows the team, who invited you and its members, then walks you through your devices; the same steps on web, desktop, iOS and Android.`,
   },
   {
+    id: `2026-12-03-android-chats-faster`,
+    date: `2026-12-03`,
+    title: `The Android Chats list builds faster`,
+    summary: `On accounts with many chats, the Android app builds the Chats list in milliseconds while it syncs, instead of re-reading every message for every row.`,
+    body: `- **Chats list**: each row reads only its own chat's messages and read mark, so a sync on a busy account no longer redoes the whole list's work for every chat.`,
+  },
+  {
     id: `2026-12-03-end-spares-working-sessions`,
     date: `2026-12-03`,
     title: `Ending a session no longer stops its working children`,
