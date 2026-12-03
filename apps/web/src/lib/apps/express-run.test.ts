@@ -128,3 +128,34 @@ describe(`runExpressAction`, () => {
     expect(h.log).toEqual([`commit`, `failed`])
   })
 })
+
+// #VAPP-328: the converted standup's `post` reads this month's updates (a
+// named month query) and each row's author (the host-filled `authorId`), and
+// takes the host's inputs (`_today`, `me`): one update per member and day.
+describe(`standup's post (inputs + authorId)`, async () => {
+  const standupEnvelope = (await import(`../../../../../samples/apps/v7/standup/package.json`)).default
+  const standup = expressApp(standupEnvelope)!
+  const ME = `user-me`
+  const mine = { id: `7d2b8f3e-1a4c-4e6b-8f9a-0c1d2e3f4a5b`, kind: `update`, data: { date: `2026-12-02`, yesterday: `a`, today: `b` }, authorId: ME, createdBy: ME }
+  const theirs = { ...mine, id: `8d2b8f3e-1a4c-4e6b-8f9a-0c1d2e3f4a5b`, authorId: `user-other`, createdBy: `user-other` }
+  const press = { yesterday: `Shipped`, today: `Ship more` }
+  const run = (rows: ExpressRunDeps[`rows`]) => {
+    const h = harness(rows)
+    h.deps.inputs = () => ({ today: `2026-12-02`, me: ME })
+    return h
+  }
+
+  test(`another member's update today: posted`, async () => {
+    const h = run([theirs])
+    expect(await runExpressAction(standup, APP, `post`, press, h.deps)).toMatchObject({ ok: true })
+    expect(h.commits[0]!.writes).toEqual([expect.objectContaining({ op: `upsert`, kind: `Update`, data: expect.objectContaining({ date: `2026-12-02`, today: `Ship more` }) })])
+    // The author is the records service's: never written back.
+    expect(JSON.stringify(h.commits[0]!.writes)).not.toContain(`authorId`)
+  })
+
+  test(`my own update today: refused with the package's message`, async () => {
+    const h = run([theirs, mine])
+    expect(await runExpressAction(standup, APP, `post`, press, h.deps)).toEqual({ error: `You already posted for this day: edit that update` })
+    expect(h.commits).toEqual([])
+  })
+})

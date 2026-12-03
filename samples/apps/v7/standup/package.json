@@ -33,6 +33,9 @@
           },
           "blockers": {
             "type": "Text?"
+          },
+          "authorId": {
+            "type": "Text?"
           }
         },
         "title": "Standup update",
@@ -87,13 +90,28 @@
         ],
         "steps": [
           {
+            "op": "let",
+            "name": "_d_recent",
+            "query": {
+              "kind": "Update",
+              "where": "startsWith(text(self.date), formatDate(_today, \"yyyy-MM\"))",
+              "orderBy": [
+                {
+                  "field": "date",
+                  "desc": true
+                }
+              ],
+              "limit": 500
+            }
+          },
+          {
             "op": "require",
             "expr": "size(today) > 0",
             "else": "\"Say what you will do today\""
           },
           {
             "op": "require",
-            "expr": "!orElse(data.recent.rows, []).exists(u, u.date == orElse(date, _today) && u.authorId == me)",
+            "expr": "!orElse(_d_recent, []).exists(u, u.date == orElse(date, _today) && u.authorId == me)",
             "else": "\"You already posted for this day: edit that update\""
           },
           {
@@ -1035,6 +1053,47 @@
     },
     "tests": [
       {
+        "name": "posting lands today's update",
+        "given": {
+          "state": {}
+        },
+        "run": {
+          "action": "post",
+          "args": {
+            "yesterday": "Wrote tests",
+            "today": "Ship it",
+            "blockers": "",
+            "_today": "2026-11-04",
+            "me": "member"
+          },
+          "origin": "gesture",
+          "now": "2026-11-04T08:30:00.000Z",
+          "rand": "0000000000000000000000000000000000000000000000000000000000000000",
+          "device": "test"
+        },
+        "expect": {
+          "outcome": "committed",
+          "records": {
+            "Update": [
+              {
+                "date": "2026-11-04",
+                "today": "Ship it",
+                "blockers": null
+              }
+            ]
+          },
+          "effects": [
+            {
+              "port": "ui",
+              "op": "toast",
+              "args": {
+                "message": "Posted"
+              }
+            }
+          ]
+        }
+      },
+      {
         "name": "an empty today is refused",
         "given": {
           "state": {}
@@ -1423,10 +1482,10 @@
       }
     ]
   },
-  "hash": "blake3:bbf07e80bdb516b667e0873431307dc2fc28faf3753602dd86d63b1a744e988c",
+  "hash": "blake3:561944c1c8df425fb5beb4a4c1397f37e246c1040d3f3e962f377a73a346ccd1",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "_vNfhfahWSc0FoZ0XZcgrYHd52emWZg-nIKO3CSR-_BG4ROLedzAjTWg7L79wp6jZCJt5qnqueTOvUKk0lglDg"
+    "sig": "ebjt4ZpP9ghhGIDjip7BUd9mpbVobb7botxqsiXtDEInjRfy-8xU3vgJfpgfpgC9fZbyUuDMeP_GddfC895CAQ"
   }
 }

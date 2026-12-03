@@ -8,13 +8,16 @@ const ROOT = join(__dirname, `..`, `..`, `..`, `..`, `..`, `..`)
 const v7 = (id: string) => JSON.parse(readFileSync(join(ROOT, `samples/apps/v7/${id}/package.json`), `utf8`))
 
 describe(`engineFindings`, () => {
-  it(`passes a converted template that runs (time tracker, CRM)`, async () => {
-    expect(await engineFindings(v7(`time-tracker`))).toEqual([])
-    expect(await engineFindings(v7(`crm`))).toEqual([])
+  // #VAPP-328: standup (a named month query + the host-filled authorId) and
+  // leave planner (its Text param retyped Date?) run too.
+  it.each([`time-tracker`, `crm`, `standup`, `leave-planner`])(`passes the converted template %s`, async (id) => {
+    expect(await engineFindings(v7(id))).toEqual([])
   })
-  it(`names what keeps one from running (leave planner: a Text param into a Date field)`, async () => {
-    const found = await engineFindings(v7(`leave-planner`))
-    expect(found.length).toBeGreaterThan(0)
+  it(`names what keeps one from running (a Text param into a Date field)`, async () => {
+    const env = v7(`leave-planner`)
+    const request = env.body.actions.request
+    const broken = { ...env, body: { ...env.body, actions: { ...env.body.actions, request: { ...request, params: request.params.map((p: { name: string; type: string }) => (p.name === `end` ? { ...p, type: `Text?` } : p)) } } } }
+    expect((await engineFindings(broken)).join(`; `)).toMatch(/typeMismatch at \/actions\/request/)
   })
   it(`fails a test whose run rolls back`, async () => {
     const env = v7(`time-tracker`)

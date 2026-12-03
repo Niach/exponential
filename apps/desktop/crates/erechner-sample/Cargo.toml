@@ -23,3 +23,5 @@ base64 = "0.22"
 tempfile = "3"
 # #VAPP-328: the gallery check projects each v7 envelope as the natives do (`host::view`).
 eengine-express = { path = "../eengine-express" }
+# The natives build eui-core with its built-in themes (a template may extend `neutral`).
+eui-core = { path = "../eui-core", default-features = false, features = ["builtin-themes"] }

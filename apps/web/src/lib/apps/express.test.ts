@@ -30,7 +30,10 @@ describe(`versionWrite`, () => {
   })
 
   it(`a format 6 package whose ACTIONS lose something is refused, naming the issue`, async () => {
-    await expect(versionWrite(sample(`standup`))).rejects.toThrow(/surfaceVar/)
+    // #VAPP-328: standup's month-query read converts now; a read of plain surface state does not.
+    const std = sample(`standup`)
+    const pkg = { ...std, actions: { ...std.actions, post: { ...std.actions.post, steps: [{ require: `size(orElse(data.draft.today, '')) > 0`, message: `x` }, ...std.actions.post.steps] } }, tests: [] }
+    await expect(versionWrite(pkg)).rejects.toThrow(/surfaceVar/)
   })
 
   it(`a wrong content address is refused`, async () => {

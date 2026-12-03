@@ -44,8 +44,8 @@ bun scripts/express-flag-day.ts --apply --publish-held <app id|slug>,...  # publ
 - **Statuses:**
   - `migrate`: written, or would be.
   - `current`: already migrated.
-  - `held`: converted, but its actions lose something. It gets a draft only and stays unpublished on format 7 hosts; old clients keep running it. Its editor reworks it.
-  - `skip`: no version.
+  - `held`: converted, but its actions lose something, the engine refuses it, or (#VAPP-328) the web renderer would show "This app needs an update" for it (the same package check, `express-migrate/renderer-check.ts`). It gets a draft only and stays unpublished on format 7 hosts; old clients keep running it. Its editor reworks it.
+  - `skip`: no version, or (#VAPP-328) a trashed app whose package predates format 6 (no `formatVersion`), noted as such.
   - `failed`: nothing is written for that app.
 - **Over the package cap (#VAPP-328):** the cap (`packageMaxBytes`, 131,072 B) is a write rule, and the migration is no one's write. So an app whose conversion grows past it is still `migrate`d and published whole; its line shows `overCap: <bytes>`, and no client checks the cap at load. Its next save by a person or an agent is refused with the cap's message until it is trimmed. Prod `arbeitsstunden` is one (134,539 B).
 - **Each line shows:** published `vP→vN`, head `vH→vM`, the hashes, the converter issues and warnings, the kind mapping (`entry→Entry`), record counts per kind (unchanged), and the format 6 versions kept as superseded.
