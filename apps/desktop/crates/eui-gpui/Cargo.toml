@@ -38,6 +38,12 @@ overlay-anchor = []
 # workspace's crates turn this on, an outside consumer on crates.io
 # gpui-component leaves it off (its Spinner keeps its own glyph).
 vendored-spinner = []
+# #FEED-323: inline AudioPlayer playback (`audio`): symphonia decodes the
+# policed stream (AAC in MP4/M4A, MP3, WAV, FLAC, Ogg Vorbis); Linux pipes the
+# PCM into pw-play / paplay (Voice's path: no ALSA headers), macOS and
+# Windows play through cpal. Off = a press hands the src to the system
+# player (`HostPlugin::open_media_file`).
+audio = ["net", "dep:symphonia", "dep:cpal"]
 
 [dependencies]
 # #LOGS-2: lag spans (no subscriber = no cost).
@@ -78,6 +84,8 @@ url = "2.5"
 # `net`: the blocking client on transport threads (its own private runtime,
 # never gpui's executors), a current-thread tokio runtime per WebSocket.
 reqwest = { workspace = true, optional = true }
+# #FEED-323 `audio`: the decoder (MPL-2.0, pure Rust).
+symphonia = { version = "0.5.4", optional = true, default-features = false, features = ["aac", "isomp4", "mp3", "wav", "pcm", "flac", "ogg", "vorbis"] }
 # reqwest 0.13 without a bundled provider: ring, installed as the process
 # default unless the host installed one already.
 rustls = { workspace = true, optional = true }
@@ -133,3 +141,8 @@ path = "examples/bench_suite.rs"
 [[example]]
 name = "bench_delta"
 path = "examples/bench_delta.rs"
+
+# #FEED-323 `audio`: the default output device on macOS and Windows (the
+# version Voice's engine already locks); Linux pipes into the sound server.
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+cpal = { version = "0.16", optional = true }

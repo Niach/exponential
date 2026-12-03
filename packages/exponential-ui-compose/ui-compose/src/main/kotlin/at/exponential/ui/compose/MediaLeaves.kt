@@ -547,6 +547,9 @@ private fun rememberPlayback(model: at.exponential.ui.model.SurfaceModel, src: S
     val context = LocalContext.current
     val playback = remember { MediaPlayback(context.applicationContext ?: context) }
     DisposableEffect(playback) { onDispose { playback.stop() } }
+    // The leaf's identity (enabled, a src change stops); a press asks
+    // `model.mediaRequest(src)` AGAIN (#FEED-323): a host's auth header is read
+    // when playback starts, never frozen at first composition.
     val request = remember(src, model.host) { if (src.isEmpty()) null else model.mediaRequest(src) }
     return playback to request
 }
@@ -611,7 +614,7 @@ internal fun VideoView(
                 .size(44.dp)
                 .background(Color.White.copy(alpha = 0.18f), CircleShape)
                 .clickable(enabled = request != null && !playback.loading, role = Role.Button) {
-                    scope.launch { playback.play(request, police = model::mediaRequest) }
+                    scope.launch { playback.play(model.mediaRequest(src) ?: request, police = model::mediaRequest) }
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -637,7 +640,9 @@ internal fun VideoView(
  * through the policed media request: play / pause (a spinner, inert,
  * while the source opens), the track fills with
  * the position (a press seeks), `elapsed / length` (the item's, else
- * `durationMs`). A denied src keeps the controls inert.
+ * `durationMs`). A denied src keeps the controls inert. #FEED-324
+ * `size: compact` = the play control and the clock only, the capsule sized
+ * to them at the start edge (a Row's trailing slot), the title its name.
  */
 @Composable
 internal fun AudioLeaf(cx: LeafContext) {
@@ -647,11 +652,26 @@ internal fun AudioLeaf(cx: LeafContext) {
             cx,
             src = cx.props.str("src"),
             title = title,
-            durationMs = cx.props.num("durationMs")?.toLong(),
+            durationMs = cx.props.num("durationMs")?.toLong()?.takeIf { it > 0 },
+            // The `AudioPlayer/controls` recipe height (`$control.row`; compact `$control.buttonSm`).
+            rowHeight = cx.part("AudioPlayer", "controls", cx.props).px("height") ?: cx.control("row", 40f),
+            startMs = cx.props.num("startMs")?.toLong()?.coerceAtLeast(0) ?: 0L,
             peaks = cx.props.list("peaks").map { it.number },
+            compact = cx.props.str("size") == "compact",
             titleLine = { LeafLine(cx, it, color = cx.part("AudioPlayer", "track").color ?: cx.ink) },
         )
     }
+}
+
+/**
+ * #FEED-324: a compact AudioPlayer's reserved clock text (web
+ * `audioClockReserve`, gpui `audio_compact_clock`): the given length twice,
+ * else `00:00 / 00:00`.
+ */
+internal fun audioClockReserve(durationMs: Long?): String {
+    if (durationMs == null || durationMs <= 0) return "00:00 / 00:00"
+    val t = DateModel.formatDuration(durationMs.toDouble())
+    return "$t / $t"
 }
 
 /**
@@ -667,6 +687,8 @@ internal fun AudioView(
     durationMs: Long?,
     rowHeight: Float = 40f,
     peaks: List<Double?> = emptyList(),
+    startMs: Long = 0,
+    compact: Boolean = false,
     titleLine: @Composable (String) -> Unit,
 ) {
     val model = cx.model
@@ -685,13 +707,19 @@ internal fun AudioView(
     val mutedFg = cx.themeColor("mutedForeground") ?: cx.ink.copy(alpha = 0.6f)
     val known = durationMs
     val length = playback.durationMs ?: known
-    val progress = length?.takeIf { it > 0 }?.let { (playback.positionMs.toFloat() / it).coerceIn(0f, 1f) } ?: 0f
-    val elapsed = DateModel.formatDuration(playback.positionMs.toDouble())
+    // #FEED-324: `startMs` is the clock until the first play opens.
+    val position = if (playback.player == null && !playback.loading) startMs else playback.positionMs
+    val progress = length?.takeIf { it > 0 }?.let { (position.toFloat() / it).coerceIn(0f, 1f) } ?: 0f
+    val elapsed = DateModel.formatDuration(position.toDouble())
     run {
         Column(verticalArrangement = Arrangement.spacedBy(cx.spacing("xs").dp)) {
-            if (title.isNotEmpty()) titleLine(title)
+            if (title.isNotEmpty() && !compact) titleLine(title)
             Row(
-                Modifier.fillMaxWidth().height(rowHeight.dp).background(muted, CircleShape).padding(horizontal = 8.dp),
+                if (compact) {
+                    Modifier.height(rowHeight.dp).background(muted, CircleShape).padding(start = 2.dp, end = 10.dp)
+                } else {
+                    Modifier.fillMaxWidth().height(rowHeight.dp).background(muted, CircleShape).padding(horizontal = 8.dp)
+                },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -700,14 +728,16 @@ internal fun AudioView(
                         .size(28.dp)
                         .background(cx.ink, CircleShape)
                         .clickable(enabled = request != null && !playback.loading, role = Role.Button) {
-                            if (playback.playing) playback.pause() else scope.launch { playback.play(request, police = model::mediaRequest) }
-                        },
+                            if (playback.playing) playback.pause() else scope.launch { playback.play(model.mediaRequest(src) ?: request, police = model::mediaRequest, startMs = startMs) }
+                        }
+                        // The web's aria-label; compact hides the title line, so the control carries it.
+                        .semantics { contentDescription = model.string(if (playback.playing) "pause" else "play") + if (compact && title.isNotEmpty()) " $title" else "" },
                     contentAlignment = Alignment.Center,
                 ) {
                     val glyphInk = cx.themeColor("background") ?: Color.White
                     if (playback.loading) SpinnerView(14f, glyphInk) else GlyphView(if (playback.playing) Glyph.Pause else Glyph.Play, 14f, glyphInk)
                 }
-                Box(
+                if (!compact) Box(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -745,11 +775,23 @@ internal fun AudioView(
                         if (progress > 0f) Box(Modifier.fillMaxWidth(progress).height(4.dp).background(mutedFg, CircleShape))
                     }
                 }
-                ShapedText(
-                    "$elapsed / ${length?.let { DateModel.formatDuration(it.toDouble()) } ?: "0:00"}",
-                    style = cx.composeTextStyle(ts = ResolvedTextStyle(12f, 400, 16f, cx.textStyle.fontFamily), color = mutedFg),
-                    maxLines = 1,
-                )
+                // #FEED-323: a failed source reads `mediaFailed` (a press retries), never silence.
+                val failed = playback.error != null
+                val clockStyle = { color: Color -> cx.composeTextStyle(ts = ResolvedTextStyle(12f, 400, 16f, cx.textStyle.fontFamily), color = color) }
+                val clock = @Composable {
+                    ShapedText(
+                        if (failed) model.string("mediaFailed") else "$elapsed / ${length?.let { DateModel.formatDuration(it.toDouble()) } ?: "0:00"}",
+                        style = clockStyle(if (failed) cx.themeColor("destructive") ?: mutedFg else mutedFg),
+                        maxLines = 1,
+                    )
+                }
+                if (compact && !failed) {
+                    // #FEED-324: the reserved clock (web `data-reserve`) keeps the capsule's width while the position ticks.
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        ShapedText(audioClockReserve(durationMs), style = clockStyle(Color.Transparent), maxLines = 1)
+                        clock()
+                    }
+                } else clock()
             }
         }
     }
