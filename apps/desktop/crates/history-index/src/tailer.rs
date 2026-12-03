@@ -236,6 +236,8 @@ impl Tailer {
 /// (lowest CPU priority on Linux). Both hosts call this at start; two on
 /// one data dir share the work through the index's transactions.
 pub fn spawn(data_dir: PathBuf) -> std::io::Result<std::thread::JoinHandle<()>> {
+    // #EXP-2341: the `history` op reads this index (`history::shared_index`).
+    crate::history::note_index(index_path(&data_dir));
     std::thread::Builder::new().name("history-index".into()).spawn(move || {
         lower_priority();
         let mut tailer = match Tailer::open(&data_dir) {

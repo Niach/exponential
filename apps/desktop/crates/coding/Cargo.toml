@@ -31,6 +31,9 @@ epilot = { path = "../epilot" }
 # EXP-1236: the device's code-mode MCP server (scripts over the run's other
 # MCP servers), wired into every run beside the team servers.
 codemode = { path = "../codemode" }
+# #EXP-2341: the `history` op answered from the device history index
+# (`sessions-history.json`): transcripts never leave the device.
+history-index = { path = "../history-index" }
 # #NEW-148: the device's MCP hub (`team_hub.rs`): the run's team MCP servers
 # mounted behind ONE entry, the hub their MCP client (elicitation, tasks,
 # skills).

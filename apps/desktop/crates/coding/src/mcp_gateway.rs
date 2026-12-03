@@ -14,6 +14,11 @@
 //!   buildSurfaceCard and the show tool's checks) and sent as
 //!   `{sealedCard, kind, replace?, result?}`.
 //! - `exponential_sessions {op: "end", summary}` → `{sealedReport, copies}`.
+//! - `exponential_sessions {op: "history"}` (#EXP-2341, `sessions-history.json`):
+//!   NOT sealed but answered HERE: the call goes up with `reach` (the sessions
+//!   this device's history index could answer from), the server keeps the
+//!   ones the caller may see, and the result is the index's answer over
+//!   those, merged with the server's own hits. Transcripts never leave.
 //! - `exponential_sessions {op: "escalate"}` → `+ sealedCard` for the target.
 //! - `exponential_session_self {op: "suggest"}` → `{sealed}`.
 //!
@@ -809,6 +814,7 @@ impl GatewayTransform for SealingTransform {
             (SHOW_TOOL, _) => self.seal_show(args),
             (SESSIONS_TOOL | SESSIONS_WRITE_TOOL, "end") => self.seal_end(args),
             (SELF_TOOL, "suggest") => self.seal_suggest(args),
+            (SESSIONS_TOOL, HISTORY_OP) => history_request(args),
             _ => Ok(args),
         }
     }
@@ -834,6 +840,9 @@ impl GatewayTransform for SealingTransform {
 
     fn result(&self, tool: &str, args_sent: &Value, mut result: Value) -> Value {
         let failed = result.get("isError") == Some(&Value::Bool(true));
+        if tool == SESSIONS_TOOL && !failed && args_sent.get("op").and_then(Value::as_str) == Some(HISTORY_OP) {
+            return history_result(args_sent, result);
+        }
         // #EXP-2123 (`keyMaker`): the server refused a new root's inline key
         // (this install waits for approval): the send failed with the
         // no-key refusal, never the raw text; its seal is dropped.
@@ -882,6 +891,51 @@ impl GatewayTransform for SealingTransform {
             *structured = self.open_tree(taken, &self.root_id, 0);
         }
         result
+    }
+}
+
+/// #EXP-2341: the sessions noun's op the gateway answers from the device.
+pub const HISTORY_OP: &str = "history";
+
+/// The `history` call on its way up: checked, `reach` = the sessions the
+/// device index could answer from (an agent's own `reach` is dropped). No
+/// index on this host: a search still asks the server for its own hits;
+/// read and query are refused.
+fn history_request(mut args: Value) -> Result<Value, String> {
+    use history_index::history;
+    let parsed = history::parse(&args)?;
+    if let Some(obj) = args.as_object_mut() {
+        obj.remove("reach");
+    }
+    let Some(path) = history::shared_index() else {
+        return match parsed.mode {
+            history::Mode::Search => Ok(args),
+            _ => Err(format!("history {}: this device keeps no history index.", parsed.mode.as_str())),
+        };
+    };
+    let conn = history::open_read_only(&path).map_err(|err| format!("history: the index could not be opened ({err})."))?;
+    args["reach"] = json!(history::reach(&conn, &parsed)?);
+    Ok(args)
+}
+
+/// The `history` result on its way back: the device's answer over the
+/// sessions the server kept (`sessions-history.json` `device`).
+fn history_result(args_sent: &Value, result: Value) -> Value {
+    use history_index::history;
+    let Some(server) = result_json(&result) else { return result };
+    let answer = if args_sent.get("reach").is_some() {
+        history::parse(args_sent).and_then(|parsed| {
+            let path = history::shared_index().ok_or_else(|| history::NO_INDEX.to_string())?;
+            let mut conn =
+                history::open_read_only(&path).map_err(|err| format!("history: the index could not be opened ({err})."))?;
+            history::answer(&mut conn, &parsed, &server)
+        })
+    } else {
+        Ok(history::without_index(server))
+    };
+    match answer {
+        Ok(out) => json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&out).unwrap_or_default() }] }),
+        Err(text) => json!({ "content": [{ "type": "text", "text": text }], "isError": true }),
     }
 }
 
@@ -2015,6 +2069,49 @@ mod tests {
     }
     use crate::sealing::test_support::{install_fake, serial};
     use crate::sealing::Keyring;
+
+    /// #EXP-2341 (`sessions-history.json`): `history` goes up with the
+    /// device's `reach` and comes back as the index's answer over the
+    /// sessions the server kept, merged with the server's own hits.
+    #[test]
+    fn history_is_answered_on_the_device() {
+        let dir = std::env::temp_dir().join(format!("exp-gateway-history-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = history_index::index_path(&dir);
+        let (mine, theirs) = ("5f0c2a1e-0000-4000-8000-000000000001", "5f0c2a1e-0000-4000-8000-000000000003");
+        {
+            let index = history_index::HistoryIndex::open(&path).unwrap();
+            let conn = index.connection();
+            for (id, session) in [(1, mine), (2, theirs)] {
+                conn.execute_batch(&format!(
+                    "INSERT INTO sources(id, path, agent, session_id, last_at) VALUES({id}, '/j/{session}.jsonl', 'journal', '{session}', {id});
+                     INSERT INTO turns(id, source_id, line, byte_start, byte_len, at, role, kind, text, truncated)
+                       VALUES({id}, {id}, 0, 0, 0, {id}, 'assistant', 'prose', 'the relay backoff, row {id}', 0);
+                     INSERT INTO turns_fts(rowid, text) SELECT id, text FROM turns WHERE id = {id};"
+                ))
+                .unwrap();
+            }
+        }
+        history_index::history::note_index(path.clone());
+        let gateway = SealingTransform::new(mine, mine, None);
+        let sent = gateway
+            .request(SESSIONS_TOOL, json!({ "op": "history", "mode": "search", "query": "backoff", "reach": [theirs] }))
+            .unwrap();
+        assert_eq!(sent["reach"], json!([theirs, mine]), "the device names the reach, never the agent");
+        let server = json!({ "mode": "search", "hits": [{ "source": "issue", "ref": "EXP-1" }], "more": false, "reach": [mine] });
+        let reply = json!({ "content": [{ "type": "text", "text": server.to_string() }] });
+        let out = gateway.result(SESSIONS_TOOL, &sent, reply);
+        let text = out["content"][0]["text"].as_str().unwrap();
+        let answer: Value = serde_json::from_str(text).unwrap();
+        let refs: Vec<&str> = answer["hits"].as_array().unwrap().iter().map(|h| h["ref"].as_str().unwrap()).collect();
+        assert_eq!(refs, ["t1", "EXP-1"], "only the kept session, then the tracker");
+        assert!(!text.contains("row 2"), "a dropped session's text never reaches the agent");
+        assert!(answer.get("reach").is_none());
+        // Refused before anything is sent: an unknown row.
+        let refused = gateway.request(SESSIONS_TOOL, json!({ "op": "history", "mode": "read", "ref": "t9" }));
+        assert_eq!(refused, Err("history: no row t9 on this device.".to_string()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn fixture() -> Value {
         serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/sealed-content.json")).unwrap()

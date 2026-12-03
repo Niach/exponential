@@ -1838,6 +1838,7 @@ dependencies = [
  "exp-http",
  "flate2",
  "git-remote-exp",
+ "history-index",
  "libc",
  "log",
  "member-space",

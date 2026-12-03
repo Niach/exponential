@@ -145,6 +145,8 @@ const READ_ONLY_EXTRA = new Set([
   // #EXP-2172: the CI list and a job's log are reads.
   `exponential_repositories_runs`,
   `exponential_repositories_run_log`,
+  // #EXP-2341: session history is a read.
+  `exponential_sessions_history`,
 ])
 function isRead(name: string): boolean {
   return /_(get|list)$/.test(name) || READ_ONLY_EXTRA.has(name)
