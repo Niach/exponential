@@ -72,7 +72,7 @@ export function DoneStep({
           <GlassSectionHeader label={COPY.setUp} />
           {rows.map((row) => (
             <div key={row.title} className="flex items-center gap-3 px-4 py-2.5">
-              <DoneIcon className="size-4 shrink-0 text-green-500" />
+              <DoneIcon className="size-4 shrink-0 text-muted-foreground" />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm">{row.title}</div>
                 {row.subtitle && <div className="truncate text-xs text-muted-foreground">{row.subtitle}</div>}

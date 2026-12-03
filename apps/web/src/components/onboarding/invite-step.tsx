@@ -22,9 +22,8 @@ import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { trpc } from "@/lib/trpc-client"
 import type { SetupPerson } from "@/lib/team-setup-people"
 import { CiSurface } from "@/components/ci/ci-surface"
-import { StepCard, StepNav } from "@/components/onboarding/step-card"
+import { StepBody, StepCard, StepNav } from "@/components/onboarding/step-card"
 
-const InviteIcon = conceptIcon(`ui-invite`)
 const LinkIcon = conceptIcon(`ui-link`)
 const CopyIcon = conceptIcon(`ui-copy`)
 const CheckIcon = conceptIcon(`ui-check`)
@@ -195,8 +194,8 @@ export function PeopleStep({
   }
 
   return (
-    <StepCard icon={InviteIcon} title={COPY.title} testId="onboarding-invite-step">
-      <div className="space-y-4 p-6 max-md:p-4">
+    <StepCard title={COPY.title} testId="onboarding-invite-step">
+      <StepBody>
         <div data-testid="team-setup-emails">
           <CiSurface
             surfaceId={`team-setup-emails-${teamId}`}
@@ -262,7 +261,7 @@ export function PeopleStep({
             {copied ? COPY.copied : COPY.copy}
           </Pill>
         </div>
-      </div>
+      </StepBody>
       <StepNav
         onBack={onBack}
         onSkip={onSkip}

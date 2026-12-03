@@ -10,6 +10,8 @@ import {
   type SetupResult,
   type SetupStep,
 } from "@exp/domain-contract/team-setup"
+import type { NestedNode } from "@exponential_app/eui"
+import { CiSurface } from "@/components/ci/ci-surface"
 import { conceptIcon, BrandHeading, Button } from "@exp/ui"
 import { trpc } from "@/lib/trpc-client"
 import { invalidateSessionCache } from "@/lib/auth/client"
@@ -25,8 +27,6 @@ import { JoinLinkStep } from "@/components/onboarding/join-step"
 
 export { extractInviteToken } from "@/components/onboarding/join-step"
 
-const AddIcon = conceptIcon(`ui-add`)
-const LinkIcon = conceptIcon(`ui-link`)
 const CloseIcon = conceptIcon(`ui-close`)
 
 // #EXP-2277 (fixtures/team-setup.json): THE team setup flow ×4, evolving the
@@ -266,22 +266,39 @@ function SignedInFooter() {
   )
 }
 
+const CHOICE_TREE: NestedNode = {
+  id: `choice`,
+  component: `Section`,
+  props: {},
+  children: [
+    {
+      id: `choice-create`,
+      component: `Row`,
+      props: { title: TEAM_SETUP_COPY.welcome.create, subtitle: TEAM_SETUP_COPY.welcome.createHint, icon: `ui-add`, chevron: `right`, pressable: true },
+      on: { press: { event: { name: `create` } } },
+    },
+    {
+      id: `choice-join`,
+      component: `Row`,
+      props: { title: TEAM_SETUP_COPY.welcome.join, subtitle: TEAM_SETUP_COPY.welcome.joinHint, icon: `ui-link`, chevron: `right`, pressable: true },
+      on: { press: { event: { name: `join` } } },
+    },
+  ],
+}
+
 function ChoiceStep({ onCreate, onJoin }: { onCreate: () => void; onJoin: () => void }) {
-  // EXP-1176: the same frame as the login page. The mark over the title,
-  // two standard buttons, no card and no line explaining what a team is.
+  // EXP-1176: the same frame as the login page: the mark over the title; then
+  // the two catalog rows every platform draws (#EXP-2277).
   const copy = TEAM_SETUP_COPY.welcome
   return (
-    <div className="mx-auto w-full max-w-sm space-y-6">
+    <div className="w-full space-y-6">
       <BrandHeading title={copy.title} />
-      <div className="space-y-2.5">
-        <Button variant="outline" className="w-full" onClick={onCreate} data-testid="team-setup-create">
-          <AddIcon />
-          {copy.create}
-        </Button>
-        <Button variant="outline" className="w-full" onClick={onJoin} data-testid="team-setup-join">
-          <LinkIcon />
-          {copy.join}
-        </Button>
+      <div data-testid="team-setup-choice">
+        <CiSurface
+          surfaceId="team-setup-choice"
+          tree={CHOICE_TREE}
+          onAction={(event) => (event.name === `create` ? onCreate() : onJoin())}
+        />
       </div>
     </div>
   )

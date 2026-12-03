@@ -164,9 +164,13 @@ pub(crate) struct TeamSetupView {
     preview: JoinPreview,
     result: SetupResult,
     head: Entity<SurfaceView>,
+    title: Entity<SurfaceView>,
     body: Entity<SurfaceView>,
+    foot: Entity<SurfaceView>,
     head_last: Value,
+    title_last: Value,
     body_last: Value,
+    foot_last: Value,
     data_last: Value,
     window: AnyWindowHandle,
     _subscriptions: Vec<Subscription>,
@@ -190,7 +194,9 @@ impl TeamSetupView {
         });
         let host = Rc::new(SetupHost { on_action, media: crate::plan_card::CardSurfaceHost::new(cx) });
         let head = crate::ci_run::mount_host("team-setup-head", host.clone(), window, cx);
-        let body = crate::ci_run::mount_host(test_id("frame"), host, window, cx);
+        let title = crate::ci_run::mount_host("team-setup-title", host.clone(), window, cx);
+        let body = crate::ci_run::mount_host(test_id("frame"), host.clone(), window, cx);
+        let foot = crate::ci_run::mount_host("team-setup-foot", host, window, cx);
         let store = Store::global(cx).clone();
         let subscriptions = store.observe_collections(cx);
         let collections = store.collections();
@@ -229,9 +235,13 @@ impl TeamSetupView {
             preview: JoinPreview::None,
             result: SetupResult { team: team_name, ..SetupResult::default() },
             head,
+            title,
             body,
+            foot,
             head_last: Value::Null,
+            title_last: Value::Null,
             body_last: Value::Null,
+            foot_last: Value::Null,
             data_last: Value::Null,
             window: window.window_handle(),
             _subscriptions: subscriptions,
@@ -921,7 +931,7 @@ impl TeamSetupView {
             SetupStep::Welcome => (copy("welcome.title").to_string(), String::new()),
             SetupStep::Team if self.entry == SetupEntry::NewTeam => (copy("team.newTitle").to_string(), String::new()),
             SetupStep::Team => (copy("team.title").to_string(), String::new()),
-            SetupStep::Board => (copy("board.title").to_string(), copy("board.subtitle").to_string()),
+            SetupStep::Board => (copy("board.title").to_string(), String::new()),
             SetupStep::People => (copy("people.title").to_string(), String::new()),
             SetupStep::Devices if self.entry == SetupEntry::NewTeam => (copy_with("devices.shareTitle", &[("team", team)]), String::new()),
             SetupStep::Devices => (copy("devices.title").to_string(), String::new()),
@@ -999,7 +1009,7 @@ impl TeamSetupView {
             "hasChipError": !chip_error.is_empty(),
             "chipError": chip_error,
             "people": people,
-            "linkLabel": if self.copied { copy("people.copied") } else if self.invite_url.is_some() { copy("people.copy") } else { copy("people.generate") },
+            "linkLabel": if self.copied { copy("people.copied") } else { copy("people.copy") },
             "link": self.invite_url.clone().unwrap_or_default(),
             "devices": devices,
             "anyTicked": rows.iter().any(|r| r.checked),
@@ -1099,32 +1109,48 @@ fn team_mark(id: &str, src: &str, has: &str, none: &str) -> Value {
 /// The head: newTeam's close, the Stepper (stepper steps only), the title
 /// and the muted subtitle.
 pub(crate) fn head_tree(shape: &Shape) -> Value {
-    let mut children = Vec::new();
-    if shape.entry == SetupEntry::NewTeam {
-        children.push(json!({"id": "close_row", "component": "Stack", "props": {"direction": "horizontal", "justify": "end"}, "children": [
-            {"id": test_id("close"), "component": "Button", "props": {"icon": "ui-close", "variant": "ghost", "size": "icon"}, "@accessibility": {"label": copy("close")}, "on": {"press": event("close")}}
-        ]}));
-    }
     let stepper = stepper_steps(shape.entry);
+    let mut row = Vec::new();
     if stepper.contains(&shape.step) {
         let steps: Vec<Value> = stepper.iter().map(|s| json!({"label": s.label()})).collect();
-        children.push(json!({"id": test_id("stepper"), "component": "Stepper", "props": {"steps": steps, "current": path("stepIndex"), "orientation": "horizontal"}}));
+        row.push(json!({"id": "stepper_slot", "component": "Box", "style": {"flexGrow": 1, "flexBasis": 0, "minWidth": 0}, "children": [
+            {"id": test_id("stepper"), "component": "Stepper", "props": {"steps": steps, "current": path("stepIndex"), "orientation": "horizontal"}}
+        ]}));
+    }
+    if shape.entry == SetupEntry::NewTeam {
+        row.push(json!({"id": test_id("close"), "component": "Button", "props": {"icon": "ui-close", "variant": "ghost", "size": "icon"}, "@accessibility": {"label": copy("close")}, "on": {"press": event("close")}}));
+    }
+    let mut children = Vec::new();
+    if !row.is_empty() {
+        children.push(json!({"id": "head_row", "component": "Stack", "props": {"direction": "horizontal", "gap": "sm", "align": "center", "justify": "end"}, "children": row}));
+    }
+    stack("head", "md", children)
+}
+
+/// The step's title and muted line: in the card, centred under the mark on
+/// the welcome, the invite preview and done.
+pub(crate) fn title_tree(shape: &Shape) -> Value {
+    let mut children = Vec::new();
+    let welcome = shape.step == SetupStep::Welcome;
+    if welcome {
+        children.push(json!({"id": "brand_row", "component": "Stack", "props": {"direction": "horizontal", "justify": "center"}, "children": [{"id": "brand", "component": "Icon", "props": {"name": "brand-exponential", "size": "xl"}}]}));
     }
     // team-image.json: the team's mark over done and the invite preview.
     let centred = shape.shows_mark();
     if centred {
         children.push(json!({"id": "mark_row", "component": "Stack", "props": {"direction": "horizontal", "justify": "center"}, "children": [team_mark("team_mark", "markSrc", "hasMark", "noMark")]}));
     }
-    let mut title = json!({"id": "title", "component": "Heading", "props": {"text": path("title"), "level": "h2"}});
+    let level = if centred || welcome { "h2" } else { "h3" };
+    let mut title = json!({"id": "title", "component": "Heading", "props": {"text": path("title"), "level": level}});
     let mut subtitle = text("subtitle", path("subtitle"), "muted");
-    if centred {
+    if centred || welcome {
         title["style"] = json!({"textAlign": "center"});
         subtitle["style"] = json!({"textAlign": "center"});
     }
     children.push(title);
     subtitle["visible"] = path("hasSubtitle");
     children.push(subtitle);
-    stack("head", "md", children)
+    stack("title_block", "sm", children)
 }
 
 /// The footer: Back (ghost, leading), Skip (ghost) and the primary.
@@ -1149,15 +1175,13 @@ fn footer(shape: &Shape, primary: bool) -> Value {
 /// the board and devices steps).
 pub(crate) fn body_tree(shape: &Shape) -> Value {
     let mut children: Vec<Value> = Vec::new();
-    let mut primary = true;
     match shape.step {
         SetupStep::Welcome => {
-            primary = false;
             for (id, title, hint, icon) in [
                 ("create", copy("welcome.create"), copy("welcome.createHint"), "ui-add"),
                 ("join", copy("welcome.join"), copy("welcome.joinHint"), "link"),
             ] {
-                children.push(json!({"id": format!("welcome_{id}"), "component": "Row", "props": {"title": title, "subtitle": hint, "icon": icon, "chevron": "right", "surface": "card", "pressable": true}, "on": {"press": event(id)}}));
+                children.push(json!({"id": format!("welcome_{id}"), "component": "Row", "props": {"title": title, "subtitle": hint, "icon": icon, "chevron": "right", "pressable": true}, "on": {"press": event(id)}}));
             }
         }
         SetupStep::Team => {
@@ -1223,14 +1247,13 @@ pub(crate) fn body_tree(shape: &Shape) -> Value {
             }
         }
         SetupStep::Done => {
-            primary = false;
             if !shape.done.is_empty() {
                 let rows: Vec<Value> = shape
                     .done
                     .iter()
                     .enumerate()
                     .map(|(i, (title, subtitle))| {
-                        let mut row = json!({"id": format!("done_{i}"), "component": "Row", "props": {"title": title, "icon": "check"}});
+                        let mut row = json!({"id": format!("done_{i}"), "component": "Row", "props": {"title": title, "icon": "circle-check"}});
                         if let Some(subtitle) = subtitle {
                             row["props"]["subtitle"] = json!(subtitle);
                         }
@@ -1264,15 +1287,18 @@ pub(crate) fn body_tree(shape: &Shape) -> Value {
                 }
             }
             JoinShape::Refused(message) => {
-                primary = false;
-                children.push(json!({"id": "join_refused", "component": "Alert", "props": {"title": message, "type": "warning"}}));
+                    children.push(json!({"id": "join_refused", "component": "Alert", "props": {"title": message, "type": "warning"}}));
             }
         },
     }
-    if shape.step != SetupStep::Done && shape.step != SetupStep::Welcome || shape.can_back {
-        children.push(footer(shape, primary));
-    }
     stack("body", "lg", children)
+}
+
+/// The buttons under the card; nothing on the welcome and done.
+pub(crate) fn foot_tree(shape: &Shape) -> Value {
+    let shown = shape.step != SetupStep::Done && shape.step != SetupStep::Welcome || shape.can_back;
+    let primary = !matches!(shape.step, SetupStep::Welcome | SetupStep::Done) && !(shape.step == SetupStep::Join && matches!(shape.join, JoinShape::Refused(_)));
+    stack("foot", "lg", if shown { vec![footer(shape, primary)] } else { Vec::new() })
 }
 
 impl Render for TeamSetupView {
@@ -1281,10 +1307,18 @@ impl Render for TeamSetupView {
         let shape = self.shape(cx);
         let data = self.data(cx);
         crate::ci_run::show(&self.head, &mut self.head_last, head_tree(&shape), cx);
-        crate::ci_run::show(&self.body, &mut self.body_last, body_tree(&shape), cx);
+        crate::ci_run::show(&self.title, &mut self.title_last, title_tree(&shape), cx);
+        let body_tree = body_tree(&shape);
+        let has_body = body_tree["children"].as_array().is_some_and(|c| !c.is_empty());
+        let foot_tree = foot_tree(&shape);
+        let has_foot = foot_tree["children"].as_array().is_some_and(|c| !c.is_empty());
+        crate::ci_run::show(&self.body, &mut self.body_last, body_tree, cx);
+        crate::ci_run::show(&self.foot, &mut self.foot_last, foot_tree, cx);
         if data != self.data_last {
             crate::ci_run::set_data(&self.head, "/s", data.clone(), cx);
-            crate::ci_run::set_data(&self.body, "/s", data.clone(), cx);
+            for surface in [&self.title, &self.body, &self.foot] {
+                crate::ci_run::set_data(surface, "/s", data.clone(), cx);
+            }
             self.data_last = data;
         }
         // The native block between the head and the step's document.
@@ -1305,11 +1339,27 @@ impl Render for TeamSetupView {
         v_flex()
             .w_full()
             .max_w(px(spec::frame_max_width()))
-            .gap_6()
+            .gap_4()
             .text_color(cx.theme().foreground)
             .child(div().w_full().min_w_0().child(self.head.clone()))
-            .children(native)
-            .child(div().w_full().min_w_0().child(self.body.clone()))
+            .child(
+                // ONE card ×4: the title, the native block, the document. The
+                // welcome and done wear none.
+                if matches!(self.step, SetupStep::Welcome | SetupStep::Done) {
+                    div()
+                } else {
+                    crate::surface::glass_card().p_5()
+                }
+                .flex()
+                .flex_col()
+                .w_full()
+                .min_w_0()
+                .gap_4()
+                .child(div().w_full().min_w_0().child(self.title.clone()))
+                .children(native)
+                .children(has_body.then(|| div().w_full().min_w_0().child(self.body.clone()))),
+            )
+            .children(has_foot.then(|| div().w_full().min_w_0().child(self.foot.clone())))
     }
 }
 
@@ -1330,8 +1380,8 @@ mod tests {
         }
     }
 
-    fn trees(shape: &Shape) -> [Value; 2] {
-        [head_tree(shape), body_tree(shape)]
+    fn trees(shape: &Shape) -> [Value; 4] {
+        [head_tree(shape), title_tree(shape), body_tree(shape), foot_tree(shape)]
     }
 
     /// Every step's documents parse as catalog trees and name each node once.
@@ -1370,7 +1420,7 @@ mod tests {
     #[test]
     fn footer_carries_the_fixture_test_ids() {
         let shape = Shape { entry: SetupEntry::NewTeam, step: SetupStep::People, can_back: true, ..Shape::default() };
-        let body = body_tree(&shape).to_string();
+        let body = foot_tree(&shape).to_string();
         for key in ["advance", "skip", "back"] {
             assert!(body.contains(test_id(key)), "{key}");
         }
@@ -1379,6 +1429,6 @@ mod tests {
         // The welcome page has no stepper and no footer.
         let welcome = Shape::default();
         assert!(!head_tree(&welcome).to_string().contains(test_id("stepper")));
-        assert!(!body_tree(&welcome).to_string().contains(test_id("advance")));
+        assert!(!foot_tree(&welcome).to_string().contains(test_id("advance")));
     }
 }

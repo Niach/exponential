@@ -9,15 +9,13 @@ import {
 } from "@exp/domain-contract/team-setup"
 import { sandboxDoctorState, type SandboxBadge as SandboxBadgeKind } from "@exp/domain-contract/device-sandbox"
 import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-  conceptIcon,
   getDeviceIcon,
   GlassGroup,
   SkeletonRows,
   Switch,
 } from "@exp/ui"
+import type { NestedNode } from "@exponential_app/eui"
+import { CiSurface } from "@/components/ci/ci-surface"
 import { AgentLoginDialogHost } from "@/components/agent-login-dialog"
 import {
   DeviceSetup,
@@ -30,11 +28,15 @@ import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { fillPromptTemplate } from "@/lib/prompts"
 import { deviceIsOnline, type SteerDevice } from "@/lib/steer-devices"
 import { trpc } from "@/lib/trpc-client"
-import { StepCard, StepNav } from "@/components/onboarding/step-card"
+import { StepBody, StepCard, StepNav } from "@/components/onboarding/step-card"
 
-const DevicesIcon = conceptIcon(`nav-devices`)
-const InfoIcon = conceptIcon(`ui-info`)
 const COPY = TEAM_SETUP_COPY.devices
+
+const SANDBOX_ALERT: NestedNode = {
+  id: `team-setup-sandbox-alert`,
+  component: `Alert`,
+  props: { title: COPY.sandboxTitle, message: COPY.sandboxBody, type: `info` },
+}
 
 export type SharedDevice = { label: string; badge: SandboxBadgeKind | null }
 
@@ -130,8 +132,8 @@ export function DevicesStep({
 
   if (devices === null || setupBlock) {
     return (
-      <StepCard icon={DevicesIcon} title={COPY.title} testId="onboarding-devices-step">
-        <div className="space-y-4 p-6 max-md:p-4">
+      <StepCard title={COPY.title} testId="onboarding-devices-step">
+        <StepBody>
           {devices === null ? (
             <SkeletonRows rowHeight={56} dot={false} />
           ) : (
@@ -140,7 +142,7 @@ export function DevicesStep({
               <OwnDevicesList devices={devices} />
             </>
           )}
-        </div>
+        </StepBody>
         <StepNav
           onBack={onBack}
           onSkip={onSkip}
@@ -153,11 +155,10 @@ export function DevicesStep({
 
   return (
     <StepCard
-      icon={DevicesIcon}
       title={fillPromptTemplate(COPY.shareTitle, { team: teamName })}
       testId="onboarding-devices-step"
     >
-      <div className="space-y-4 p-6 max-md:p-4">
+      <StepBody>
         {rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">{COPY.none}</p>
         ) : (
@@ -190,13 +191,11 @@ export function DevicesStep({
           </GlassGroup>
         )}
         {anyTicked && (
-          <Alert data-testid="team-setup-sandbox">
-            <InfoIcon />
-            <AlertTitle>{COPY.sandboxTitle}</AlertTitle>
-            <AlertDescription>{COPY.sandboxBody}</AlertDescription>
-          </Alert>
+          <div data-testid="team-setup-sandbox">
+            <CiSurface surfaceId="team-setup-sandbox" tree={SANDBOX_ALERT} />
+          </div>
         )}
-      </div>
+      </StepBody>
       <StepNav
         onBack={onBack}
         onSkip={onSkip}

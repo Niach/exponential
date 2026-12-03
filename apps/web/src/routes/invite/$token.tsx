@@ -204,7 +204,6 @@ function InviteAcceptPage() {
         action={
           viewerLoggedIn ? (
             <Button
-              className="w-full"
               onClick={handleAccept}
               pending={accepting}
               data-testid={TEAM_SETUP.testIds.advance}
@@ -214,7 +213,7 @@ function InviteAcceptPage() {
           ) : (
             /* Signup and login are one merged page (EXP-188), so a
                single button covers both. */
-            <Button className="w-full" asChild>
+            <Button asChild>
               <Link to="/auth/login" search={{ redirect: `/invite/${token}` }}>
                 Sign in or create account
               </Link>

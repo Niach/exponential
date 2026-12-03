@@ -5,9 +5,8 @@ import { TEAM_SETUP, TEAM_SETUP_COPY } from "@exp/domain-contract/team-setup"
 import { conceptIcon, FieldError, GlassCard, Input, Label, TeamAvatar } from "@exp/ui"
 import { fillPromptTemplate } from "@/lib/prompts"
 import { CiSurface } from "@/components/ci/ci-surface"
-import { StepCard, StepNav } from "@/components/onboarding/step-card"
+import { StepBody, StepCard, StepNav } from "@/components/onboarding/step-card"
 
-const LinkIcon = conceptIcon(`ui-link`)
 const WarningIcon = conceptIcon(`ui-warning`)
 const COPY = TEAM_SETUP_COPY.join
 
@@ -43,9 +42,9 @@ export function JoinLinkStep({ onBack }: { onBack?: () => void }) {
   }
 
   return (
-    <StepCard icon={LinkIcon} title={TEAM_SETUP_COPY.welcome.join} testId="onboarding-join-step">
-      <form onSubmit={handleContinue} className="contents">
-        <div className="space-y-2 p-6 max-md:p-4">
+    <StepCard title={TEAM_SETUP_COPY.welcome.join} testId="onboarding-join-step">
+      <form onSubmit={handleContinue} className="flex flex-col gap-4">
+        <StepBody>
           <Label htmlFor="onb-invite-link">{COPY.link}</Label>
           <Input
             id="onb-invite-link"
@@ -61,7 +60,7 @@ export function JoinLinkStep({ onBack }: { onBack?: () => void }) {
             aria-describedby={error ? `onb-invite-link-error` : undefined}
           />
           <FieldError id="onb-invite-link-error">{error}</FieldError>
-        </div>
+        </StepBody>
         <StepNav
           onBack={onBack}
           primary={{ label: TEAM_SETUP_COPY.continue, submit: true, disabled: !link.trim() }}
@@ -109,6 +108,7 @@ export function InvitePreviewCard({
     [people]
   )
   return (
+    <div className="flex flex-col gap-4">
     <GlassCard className="flex flex-col items-center gap-3 px-6 py-6 text-center" data-testid="invite-accept-card">
       <TeamAvatar iconUrl={invite.teamIconUrl} size={TEAM_SETUP.teamImage.markSize} />
       <h2 className="text-xl font-semibold">{fillPromptTemplate(COPY.title, { team: invite.teamName })}</h2>
@@ -126,7 +126,8 @@ export function InvitePreviewCard({
           {state === `expired` ? COPY.expired : COPY.used}
         </div>
       )}
-      {state === `open` && action && <div className="w-full pt-2">{action}</div>}
     </GlassCard>
+      {state === `open` && action && <div className="flex justify-end">{action}</div>}
+    </div>
   )
 }

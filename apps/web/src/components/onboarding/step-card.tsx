@@ -1,39 +1,45 @@
-import type { LucideIcon } from "lucide-react"
+import { createContext, useContext } from "react"
 import { TEAM_SETUP, TEAM_SETUP_COPY } from "@exp/domain-contract/team-setup"
-import { Button, conceptIcon, GlassGroup, IconDisc } from "@exp/ui"
+import { Button, conceptIcon, GlassCard } from "@exp/ui"
 
 const BackIcon = conceptIcon(`ui-back`)
 
-// The wizard card the form steps share (EXP-698 r6 style contract: this is
-// the desktop IDE's reference, `onboarding.rs` mirrors the chrome): a primary-
-// tinted disc with the step's concept icon, the title, a muted subtitle,
-// then the body section. The welcome step does NOT wear it (EXP-1176): it
-// opens like the login page, `BrandHeading` over two buttons.
+const StepTitle = createContext<{ title: string; subtitle?: string }>({ title: `` })
+
+// The frame every form step shares ×4 (#EXP-2277): ONE card (`StepBody`:
+// the title, an optional muted line, the fields) with the step's buttons
+// (`StepNav`) under it. The welcome, join preview and done steps wear none.
 export function StepCard({
-  icon: Icon,
   title,
   subtitle,
   testId,
   children,
 }: {
-  icon: LucideIcon
   title: string
+  subtitle?: string
   /** The capture lanes' anchor (`onboarding-<step>-step`). */
   testId?: string
-  /** EXP-1196: optional — a step whose body speaks for itself (devices)
-   *  wears no explanatory line. */
-  subtitle?: string
   children: React.ReactNode
 }) {
   return (
-    <GlassGroup data-testid={testId}>
-      <div className="flex flex-col gap-1.5 p-6 text-center max-md:p-4">
-        <IconDisc icon={Icon} className="mx-auto" />
-        <h2 className="text-xl font-semibold">{title}</h2>
+    <StepTitle.Provider value={{ title, subtitle }}>
+      <div className="flex flex-col gap-4" data-testid={testId}>
+        {children}
+      </div>
+    </StepTitle.Provider>
+  )
+}
+
+export function StepBody({ children }: { children: React.ReactNode }) {
+  const { title, subtitle } = useContext(StepTitle)
+  return (
+    <GlassCard className="flex flex-col gap-4 p-5 max-md:p-4">
+      <div className="space-y-1">
+        <h2 className="text-lg font-semibold">{title}</h2>
         {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
       </div>
       {children}
-    </GlassGroup>
+    </GlassCard>
   )
 }
 
@@ -58,7 +64,7 @@ export function StepNav({
   } | null
 }) {
   return (
-    <div className="flex items-center gap-1 px-6 py-4 max-md:px-4">
+    <div className="flex items-center gap-1">
       {onBack && (
         <Button
           type="button"

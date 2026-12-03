@@ -10,7 +10,6 @@ import {
   type SetupEntry,
 } from "@exp/domain-contract/team-setup"
 import {
-  conceptIcon,
   FieldError,
   Input,
   Label,
@@ -23,9 +22,8 @@ import { trpc } from "@/lib/trpc-client"
 import { useTeamById } from "@/hooks/use-team-data"
 import { useOwnDevices } from "@/components/device-setup"
 import { fillPromptTemplate } from "@/lib/prompts"
-import { StepCard, StepNav } from "@/components/onboarding/step-card"
+import { StepBody, StepCard, StepNav } from "@/components/onboarding/step-card"
 
-const TeamIcon = conceptIcon(`ui-team`)
 const COPY = TEAM_SETUP_COPY.team
 
 export type CreatedTeam = {
@@ -165,9 +163,9 @@ export function TeamStep({
   }
 
   return (
-    <StepCard icon={TeamIcon} title={entry === `newTeam` ? COPY.newTitle : COPY.title} testId="onboarding-team-step">
-      <form onSubmit={(e) => void handleCreate(e)} className="contents">
-        <div className="space-y-4 p-6 max-md:p-4">
+    <StepCard title={entry === `newTeam` ? COPY.newTitle : COPY.title} testId="onboarding-team-step">
+      <form onSubmit={(e) => void handleCreate(e)} className="flex flex-col gap-4">
+        <StepBody>
           <div className="space-y-2">
             <Label htmlFor="onb-team-name">{COPY.name}</Label>
             <Input
@@ -205,7 +203,7 @@ export function TeamStep({
               onOffered={setOffered}
             />
           )}
-        </div>
+        </StepBody>
         <StepNav
           onBack={onBack}
           busy={saving}

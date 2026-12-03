@@ -4,7 +4,7 @@ import type { NestedNode } from "@exponential_app/eui"
 import type { SurfaceActionEvent } from "@exponential_app/eui-react"
 import type { BoardIcon } from "@exp/db-schema/domain"
 import { slugPreview, TEAM_SETUP_COPY, type SetupEntry } from "@exp/domain-contract/team-setup"
-import { Button, conceptIcon, GlassGroup, Pill } from "@exp/ui"
+import { Button, GlassGroup, Pill } from "@exp/ui"
 import { trpc } from "@/lib/trpc-client"
 import { invalidateSessionCache } from "@/lib/auth/client"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
@@ -18,9 +18,8 @@ import {
 import { derivePrefix } from "@/lib/board"
 import { fillPromptTemplate } from "@/lib/prompts"
 import { CiSurface } from "@/components/ci/ci-surface"
-import { StepCard, StepNav } from "@/components/onboarding/step-card"
+import { StepBody, StepCard, StepNav } from "@/components/onboarding/step-card"
 
-const BoardsIcon = conceptIcon(`nav-boards`)
 const COPY = TEAM_SETUP_COPY.board
 
 type LinkedRepo = { id: string; fullName: string }
@@ -178,8 +177,8 @@ export function BoardStep({
   }
 
   return (
-    <StepCard icon={BoardsIcon} title={COPY.title} subtitle={COPY.subtitle} testId="onboarding-board-step">
-      <div className="space-y-4 p-6 max-md:p-4">
+    <StepCard title={COPY.title} testId="onboarding-board-step">
+      <StepBody>
         {/* EXP-862: the board form is ONE glass group on every client —
             identity (icon, colour, name) in one row, then the prefix. */}
         <GlassGroup>
@@ -226,7 +225,7 @@ export function BoardStep({
               {COPY.repoGithub}
             </Button>
           ))}
-      </div>
+      </StepBody>
       <StepNav
         onBack={onBack}
         onSkip={onSkip}
