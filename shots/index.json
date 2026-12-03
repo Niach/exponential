@@ -217,6 +217,13 @@
       }
     },
     "app-catalog": {
+      "android": {
+        "file": "shots/app-catalog/android.webp",
+        "width": 810,
+        "height": 1800,
+        "bytes": 36542,
+        "sha256": "1542927065ef47fcff68a381d0b46153cf6660fd07c8921348261a76a9b8ecdb"
+      },
       "desktop": {
         "file": "shots/app-catalog/desktop.webp",
         "width": 1800,
