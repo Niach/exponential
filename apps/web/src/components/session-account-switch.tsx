@@ -109,14 +109,23 @@ export function useSessionAccountSwitch(session: SwitchSession | null) {
   }
 }
 
-export function SessionAccountSwitchButton({ session }: { session: SwitchSession }) {
+export function SessionAccountSwitchButton({
+  session,
+  label = WALL_SWITCH_LABEL,
+  variant = `outline`,
+}: {
+  session: SwitchSession
+  /** #EXP-2370: the weekly-limit Alert words it `Use own account`. */
+  label?: string
+  variant?: `outline` | `secondary`
+}) {
   const { canSteer, blocked, switching, options, value, switchTo } =
     useSessionAccountSwitch(session)
   if (!canSteer) return null
 
   const button = (
     <Button
-      variant="outline"
+      variant={variant}
       size="xs"
       className="shrink-0"
       disabled={blocked !== null || switching}
@@ -124,8 +133,8 @@ export function SessionAccountSwitchButton({ session }: { session: SwitchSession
       title={blocked ? undefined : SWITCH_COST_NOTE}
       data-testid="session-account-switch"
     >
-      <SwapIcon />
-      {WALL_SWITCH_LABEL}
+      {label === WALL_SWITCH_LABEL && <SwapIcon />}
+      {label}
     </Button>
   )
   // A refused switch keeps its control and says why, on the control.
@@ -136,7 +145,7 @@ export function SessionAccountSwitchButton({ session }: { session: SwitchSession
       value={value}
       options={options}
       onChange={(key) => void switchTo(key)}
-      mobileTitle={WALL_SWITCH_LABEL}
+      mobileTitle={label}
       align="end"
       trigger={button}
       data-testid="session-account-switch-picker"

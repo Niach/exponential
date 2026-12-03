@@ -53,6 +53,8 @@ import { useTeamMemberships, useTeamsUsers } from "@/hooks/use-team-data"
 import { useSessionChatTeams, type ChatTeams } from "@/hooks/use-chat-teams"
 import { ChatTeamsScope } from "@/components/chat/chat-teams-scope"
 import { useSessionAccountSwitch } from "@/components/session-account-switch"
+import { WeeklyLimitAlert, WeeklyUsageBlock } from "@/components/weekly-usage-block"
+import { useWeeklyUsage } from "@/hooks/use-weekly-usage"
 import {
   computerUseOffered,
   computerUseSendKey,
@@ -487,6 +489,10 @@ export function SessionComposer({
 
   const { store, row, config, usage, contextLayout, fallback } = useComposerSession(sessionId)
   const accountSwitch = useSessionAccountSwitch(row)
+  // #EXP-2370 (weekly-usage.json): the Exponential AI account's week; the
+  // overlay opening refetches it.
+  const weekly = useWeeklyUsage(sessionId, usageOpen)
+  const weeklyWalled = weekly?.sendDisabled === true
   // EXP-1211: the agent's quick replies, above the card.
   const quick = useComposerReplies(sessionId ?? ``)
   // EXP-1342: a Stop (here or the header's) hands the unread messages' text
@@ -614,7 +620,7 @@ export function SessionComposer({
   const empty = text.trim().length === 0 && files.length === 0
 
   const send = async (confirmed = false) => {
-    if (sending || empty || disabled) return
+    if (sending || empty || disabled || weeklyWalled) return
     // A slash command is the WHOLE message: no attachments around it, and a
     // context-discarding one asks first (the device runs what it receives).
     const command = parseSteerCommand(text, commands)
@@ -743,15 +749,17 @@ export function SessionComposer({
       data-testid={testId}
       className={cn(`w-full`, className)}
       replies={
-        !hideReplies &&
-        quick.replies && (
-          <ComposerReplies
-            replies={quick.replies}
-            pending={quick.pending}
-            onSend={(messageId, itemId) => quick.send(messageId, itemId)}
-            onDismiss={quick.dismiss}
-          />
-        )
+        <>
+          {weekly?.alert && <WeeklyLimitAlert view={weekly} session={row} />}
+          {!hideReplies && quick.replies && (
+            <ComposerReplies
+              replies={quick.replies}
+              pending={quick.pending}
+              onSend={(messageId, itemId) => quick.send(messageId, itemId)}
+              onDismiss={quick.dismiss}
+            />
+          )}
+        </>
       }
     >
       {/* N-14: the one-row card is a ROW host: inside a dialog or a sheet an
@@ -829,10 +837,13 @@ export function SessionComposer({
         }
         submit={
           <>
-            {percent !== null && (
+            {(percent !== null || weekly !== null) && (
               <MobilePopover open={usageOpen} onOpenChange={setUsageOpen}>
                 <MobilePopoverTrigger asChild>
-                  <ContextRing percent={percent} tone={severity(percent)} />
+                  <ContextRing
+                    percent={percent ?? weekly?.percent ?? 0}
+                    tone={severity(percent ?? weekly?.percent ?? 0)}
+                  />
                 </MobilePopoverTrigger>
                 <MobilePopoverContent
                   align="end"
@@ -842,6 +853,12 @@ export function SessionComposer({
                   mobileTitle="Usage"
                   data-testid="session-usage-popover"
                 >
+                  {weekly && (
+                    <WeeklyUsageBlock
+                      view={weekly}
+                      className={percent !== null ? `border-b border-glass-stroke` : undefined}
+                    />
+                  )}
                   <ContextWindowBlock
                     sessionUsage={usage}
                     contextLayout={contextLayout}
@@ -853,7 +870,7 @@ export function SessionComposer({
             <ComposerSubmit
               stop={showStop}
               aria-label={showStop ? `Stop` : `Send`}
-              disabled={!showStop && (empty || sending || disabled)}
+              disabled={!showStop && (empty || sending || disabled || weeklyWalled)}
               onClick={showStop ? stop : () => void send()}
             >
               {sending ? <Spinner size={16} label="Sending" /> : undefined}
