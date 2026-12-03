@@ -977,6 +977,7 @@ impl Surface {
                         w.scroll_offset = oy;
                         if (ay - oy).abs() > 0.01 && self.lists.iter().any(|l| l.id == id && l.windowed) {
                             self.subtree_pending.insert(id.clone());
+                            self.rewindow.insert(id.clone());
                             reclamped = true;
                         }
                     }
@@ -1035,6 +1036,7 @@ impl Surface {
                 // window does not hold.
                 if (changed && (range != spec.range || pad(&offsets, range) != pad(&spec.offsets, spec.range))) || !covered {
                     self.subtree_pending.insert(spec.id.clone());
+                    self.rewindow.insert(spec.id.clone());
                     rewindow |= !covered;
                 }
             }
