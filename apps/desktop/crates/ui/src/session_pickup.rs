@@ -277,6 +277,9 @@ pub(crate) fn install(cx: &mut App) {
                 // #FEED-331: a leftover scope holding the slice over its
                 // limit no longer refuses every start.
                 coding::session_teardown::reap_scope_under_pressure(&data_dir, &live_ids);
+                // #EXP-2335: what an idle-released, stalled or failed run
+                // left in its scope goes once no run drove it for a while.
+                coding::session_teardown::sweep_leftover_scopes(&data_dir, &live_ids);
                 done.store(false, std::sync::atomic::Ordering::SeqCst);
             });
             if spawned.is_err() {
