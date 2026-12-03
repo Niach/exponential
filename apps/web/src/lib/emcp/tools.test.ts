@@ -2931,6 +2931,7 @@ describe(`exponential_sessions_send stop / sessions_end`, () => {
     })
     expect(parseOk(result)).toEqual({ ok: true, id: SESSION })
     expect(sessionsCore.endSession).toHaveBeenCalledWith({
+      endedBy: { kind: `session`, id: SESSION, title: null },
       userId: USER.id,
       sessionId: SESSION,
       summary: `Shipped the fix.`,
@@ -2953,6 +2954,7 @@ describe(`exponential_sessions_send stop / sessions_end`, () => {
     const end = collectTools(USER, SESSION).get(`exponential_sessions_end`)!
     expect(parseOk(await end({ sealedReport: report, copies: [{ rootId: CHILD, sealedReport: copy }] }))).toEqual({ ok: true, id: SESSION })
     expect(sessionsCore.endSession).toHaveBeenCalledWith({
+      endedBy: { kind: `session`, id: SESSION, title: null },
       userId: USER.id,
       sessionId: SESSION,
       summary: null,
@@ -2972,6 +2974,7 @@ describe(`exponential_sessions_send stop / sessions_end`, () => {
       userId: USER.id,
       sessionId: CHILD,
       summary: null,
+      endedBy: null,
     })
   })
 })
