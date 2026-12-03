@@ -13,7 +13,7 @@ use serde::Serialize;
 use crate::mask::Masker;
 use crate::project::{Agent, Meta, Pointer, Projector, Row, Stats};
 
-/// 2 = `tool_calls_fts` on `porter unicode61`, FTS5 secure-delete, the
+/// 2 = `tool_calls_fts` on `porter unicode61`, `secure_delete`, the
 /// masker of the real-store scan. An older index is migrated on open.
 pub const SCHEMA_VERSION: i64 = 2;
 
@@ -88,9 +88,19 @@ CREATE VIRTUAL TABLE IF NOT EXISTS turns_fts USING fts5(
   text, content='turns', content_rowid='id', tokenize='trigram');
 CREATE VIRTUAL TABLE IF NOT EXISTS tool_calls_fts USING fts5(
   name, input, result, content='tool_calls', content_rowid='id', tokenize='porter unicode61', detail='full');
-INSERT INTO turns_fts(turns_fts, rank) VALUES('secure-delete', 1);
-INSERT INTO tool_calls_fts(tool_calls_fts, rank) VALUES('secure-delete', 1);
 "#;
+
+/// FTS5 `secure-delete` (a delete rewrites the index leaves instead of
+/// adding a tombstone) for the deletes that DROP content: a replaced file
+/// and a replaced result. Off otherwise: a call row is deleted and
+/// re-inserted with the same text when its result arrives (nothing
+/// dropped), and secure-delete there made the build 7x slower.
+fn fts_secure_delete(tx: &Connection, on: bool) -> rusqlite::Result<()> {
+    let on = i64::from(on);
+    tx.execute("INSERT INTO turns_fts(turns_fts, rank) VALUES('secure-delete', ?1)", params![on])?;
+    tx.execute("INSERT INTO tool_calls_fts(tool_calls_fts, rank) VALUES('secure-delete', ?1)", params![on])?;
+    Ok(())
+}
 
 /// What one [`HistoryIndex::ingest_file`] call did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -673,6 +683,7 @@ fn sql(err: rusqlite::Error) -> io::Error {
 }
 
 fn reset_source(tx: &Connection, source_id: i64) -> rusqlite::Result<()> {
+    fts_secure_delete(tx, true)?;
     tx.execute(
         "INSERT INTO turns_fts(turns_fts, rowid, text) SELECT 'delete', id, text FROM turns WHERE source_id = ?1",
         params![source_id],
@@ -682,8 +693,15 @@ fn reset_source(tx: &Connection, source_id: i64) -> rusqlite::Result<()> {
            SELECT 'delete', id, COALESCE(name, ''), COALESCE(input, ''), COALESCE(result, '') FROM tool_calls WHERE source_id = ?1",
         params![source_id],
     )?;
+    fts_secure_delete(tx, false)?;
     tx.execute("DELETE FROM turns WHERE source_id = ?1", params![source_id])?;
-    tx.execute("DELETE FROM tool_calls WHERE source_id = ?1", params![source_id])?;
+    let calls = tx.execute("DELETE FROM tool_calls WHERE source_id = ?1", params![source_id])?;
+    if calls > 0 {
+        // A call's first version (no result yet) left a tombstone when its
+        // result came: its terms stay in an old segment until a merge. A
+        // replaced file is rare; merge now so none of its words survive.
+        tx.execute("INSERT INTO tool_calls_fts(tool_calls_fts) VALUES('optimize')", [])?;
+    }
     tx.execute(
         "UPDATE sources SET offset = 0, line = 0, native_id = NULL, cwd = NULL, branch = NULL, repaired = 0, skipped = 0,
            first_at = NULL, last_at = NULL WHERE id = ?1",
@@ -725,10 +743,18 @@ fn store_row(tx: &Connection, source_id: i64, row: &Row) -> rusqlite::Result<()>
                 .optional()?;
             let id = match existing {
                 Some((id, name, input, result)) => {
+                    // A result replacing an earlier one drops its text.
+                    let drops = result.as_deref().is_some_and(|r| !r.is_empty());
+                    if drops {
+                        fts_secure_delete(tx, true)?;
+                    }
                     tx.execute(
                         "INSERT INTO tool_calls_fts(tool_calls_fts, rowid, name, input, result) VALUES('delete', ?1, ?2, ?3, ?4)",
                         params![id, name.unwrap_or_default(), input.unwrap_or_default(), result.unwrap_or_default()],
                     )?;
+                    if drops {
+                        fts_secure_delete(tx, false)?;
+                    }
                     tx.execute(
                         "UPDATE tool_calls SET result_line = ?2, result_start = ?3, result_len = ?4, result_at = ?5, result = ?6,
                            result_truncated = ?7, result_hash = ?8, result_dup_of = ?9 WHERE id = ?1",
