@@ -2910,7 +2910,7 @@ export function registerExponentialTools(
           // #FEED-192: it ended; only the words stayed out of the encrypted chat.
           ...(ended.summaryDropped ? { warning: SUMMARY_DROPPED_WARNING } : {}),
           // #EXP-2335: working sessions below it keep running, told to finish, push and end.
-          ...(ended.sparedIds.length ? { stillWorking: ended.sparedIds } : {}),
+          ...(ended.sparedIds?.length ? { stillWorking: ended.sparedIds } : {}),
         })
       } catch (e) {
         return err(e)
