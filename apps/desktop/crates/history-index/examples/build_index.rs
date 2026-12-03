@@ -64,6 +64,8 @@ fn main() {
             "indexBytes": index_bytes,
             "indexPercentOfRaw": if bytes > 0 { (index_bytes as f64 / bytes as f64 * 1000.0).round() / 10.0 } else { 0.0 },
             "counts": counts,
+            // Masks applied per rule (counts only).
+            "masked": tailer.stats.masked,
             "probes": probes,
         }))
         .unwrap()

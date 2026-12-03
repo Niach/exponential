@@ -35,6 +35,27 @@ fn constants_match_the_crate() {
     assert_eq!(c["markers"]["blob"], mask::BLOB);
     let keep: Vec<&str> = c["keepEmails"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
     assert_eq!(keep, mask::KEEP_EMAILS);
+    let t = &c["throttle"];
+    assert_eq!(t["nice"], history_index::throttle::NICE);
+    assert_eq!(t["ioClass"], "idle");
+    assert_eq!(t["memMinBytes"], history_index::throttle::MEM_MIN_BYTES);
+    assert_eq!(t["recheckMs"], history_index::throttle::RECHECK_MS);
+    assert_eq!(t["unitsSettingsKey"], history_index::throttle::UNITS_KEY);
+    let units: Vec<&str> = t["defaultUnits"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+    assert_eq!(units, history_index::throttle::DEFAULT_UNITS);
+    assert_eq!(
+        t["unitsDir"].as_str().unwrap().replace("{uid}", "1000"),
+        history_index::throttle::units_dir(1000).to_string_lossy()
+    );
+    let s = &c["stats"];
+    assert_eq!(s["version"], history_index::stats::VERSION);
+    assert_eq!(s["maxPassDurations"], history_index::stats::MAX_PASS_DURATIONS as u64);
+    let rules: Vec<&str> = s["maskRules"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+    assert_eq!(rules, mask::RULES);
+    assert_eq!(
+        history_index::stats::stats_path(std::path::Path::new("/d")),
+        std::path::Path::new("/d/history/stats.json")
+    );
     assert_eq!(
         history_index::index_path(std::path::Path::new("/d")),
         std::path::Path::new("/d/history/index.sqlite")
@@ -250,4 +271,39 @@ fn pin_cleanup_cases() {
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn throttle_cases() {
+    use history_index::throttle::{decide, unit_patterns, Gate, Governor, PauseTotal};
+    use std::collections::BTreeMap;
+    for case in fixture()["throttle"]["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let patterns = unit_patterns(&case["settings"]);
+        let mut governor = Governor::default();
+        let mut pauses: BTreeMap<String, PauseTotal> = BTreeMap::new();
+        for step in case["steps"].as_array().unwrap() {
+            let units: Vec<String> = serde_json::from_value(step["units"].clone()).unwrap();
+            let gate = decide(step["memAvailableBytes"].as_u64(), &units, &patterns);
+            let (gate, _) = governor.step(step["at"].as_i64().unwrap(), gate, &mut pauses);
+            let got = match gate {
+                Gate::Run => "run",
+                Gate::Pause(reason) => reason.as_str(),
+            };
+            assert_eq!(got, step["expected"].as_str().unwrap(), "case `{name}` at {}", step["at"]);
+        }
+        assert_eq!(serde_json::to_value(&pauses).unwrap(), case["expectedPauses"], "case `{name}`: pauses");
+    }
+}
+
+#[test]
+fn stats_cases() {
+    use history_index::stats::{merge, Stats};
+    for case in fixture()["stats"]["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let existing: Option<Stats> = serde_json::from_value(case["existing"].clone()).unwrap();
+        let delta: Stats = serde_json::from_value(case["delta"].clone()).unwrap();
+        let merged = merge(existing, &delta, case["now"].as_i64().unwrap());
+        assert_eq!(serde_json::to_value(&merged).unwrap(), case["expected"], "case `{name}`");
+    }
 }
