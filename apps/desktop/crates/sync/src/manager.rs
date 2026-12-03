@@ -449,7 +449,10 @@ pub fn spawn_wake_watchdog(manager: &Arc<SyncManager>) {
                 let Some(manager) = weak.upgrade() else {
                     return;
                 };
-                if watchdog.tick(SystemTime::now(), Instant::now()) {
+                // Always tick (the baseline must advance), then fold in an
+                // explicit request (#EXP-2365: a cloud guest's resume ping).
+                let jumped = watchdog.tick(SystemTime::now(), Instant::now());
+                if crate::wake::take_wake_request() || jumped {
                     manager.on_wake_jump();
                 }
             }

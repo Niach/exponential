@@ -1,0 +1,21 @@
+# #EXP-2365: the normal CLI daemon, as the unprivileged `exp` user, once the
+# boot helper signed it in. The label and instance come from MMDS
+# (/etc/exponential/daemon.env, written every boot).
+[Unit]
+Description=Exponential device daemon
+Requires=exponential-cloud-boot.service
+After=exponential-cloud-boot.service network.target
+ConditionPathExists=/var/lib/exponential-cloud/logged-in
+
+[Service]
+User=exp
+Group=exp
+WorkingDirectory=/home/exp
+Environment=HOME=/home/exp
+EnvironmentFile=/etc/exponential/daemon.env
+ExecStart=/usr/local/bin/exponential daemon --foreground --label ${EXP_DAEMON_LABEL}
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

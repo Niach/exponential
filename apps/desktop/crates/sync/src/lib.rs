@@ -54,4 +54,4 @@ pub use kill_watch::{session_row_fires_kill, session_row_is_ended, EndedFacts};
 #[cfg(feature = "gpui")]
 pub use kill_watch::{KillWatch, OnSessionEnded};
 pub use manager::{spawn_wake_watchdog, AccountSyncConfig, SyncManager};
-pub use wake::{WakeWatchdog, WAKE_JUMP};
+pub use wake::{request_wake, take_wake_request, WakeWatchdog, WAKE_JUMP};
