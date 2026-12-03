@@ -11,6 +11,7 @@ import {
   type MessageCard,
   type PlanCardPicture,
   type PlanCardQuestion,
+  type PlanPage,
   sealedBodyMax,
 } from "@exp/db-schema/domain"
 import { PLAN_CARD_COPY, legacyPlan, resolveUpload, type AskCardLike, type PlanPageQuestion, type StoredPlanPage } from "@exp/domain-contract/plan-card"
@@ -329,7 +330,8 @@ export function buildPlanCard(input: PlanProposeInput): Extract<MessageCard, { k
     kind: `plan`,
     plan,
     ...(title ? { title } : {}),
-    ...(pages ? { pages } : {}),
+    // The domain-contract page types `root` loosely (unknown); db-schema a record.
+    ...(pages ? { pages: pages as PlanPage[] } : {}),
     pictures,
     questions,
     surface: validateCardSurface(input.surface),
