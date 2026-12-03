@@ -5,7 +5,8 @@
 //! passes), then the extra patterns the eval corpus needed, emails, and the
 //! entropy rule for the secrets no pattern knows.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use eagent::wire::Redactor;
 use regex::{Captures, Regex};
@@ -33,19 +34,22 @@ const WHOLE: &[&str] = &[
 /// (`\n`, `\t`, `\r`) or an ANSI colour (`ESC[31m`): the Redactor's `\b`
 /// misses `\nghp_…` in an escaped string and `[31msk-ant-…` in coloured
 /// terminal output, so every prefix is repeated here escape-aware.
-const TOKENS: &[&str] = &[
-    r"sk-ant-[A-Za-z0-9_\-]{8,}",
-    r"sk-(?:proj-)?[A-Za-z0-9_\-]{20,}",
-    r"(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}",
-    r"github_pat_[A-Za-z0-9_]{20,}",
-    r"(?:AKIA|ASIA)[0-9A-Z]{16}",
-    r"xox[abposr]-[A-Za-z0-9\-]{8,}",
-    r"AIza[0-9A-Za-z_\-]{30,}",
-    r"glpat-[A-Za-z0-9_\-]{16,}",
-    r"npm_[A-Za-z0-9]{30,}",
-    r"(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}",
-    r"exp[uw]_[A-Za-z0-9]{16,}",
-    r"eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{4,}",
+/// (rule name in the stats, pattern); the first that matches names a mask.
+const TOKENS: &[(&str, &str)] = &[
+    ("token.anthropic", r"sk-ant-[A-Za-z0-9_\-]{8,}"),
+    ("token.openai", r"sk-(?:proj-)?[A-Za-z0-9_\-]{20,}"),
+    ("token.github", r"(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}"),
+    ("token.githubPat", r"github_pat_[A-Za-z0-9_]{20,}"),
+    ("token.aws", r"(?:AKIA|ASIA)[0-9A-Z]{16}"),
+    ("token.slack", r"xox[abposr]-[A-Za-z0-9\-]{8,}"),
+    ("token.google", r"AIza[0-9A-Za-z_\-]{30,}"),
+    ("token.gitlab", r"glpat-[A-Za-z0-9_\-]{16,}"),
+    ("token.npm", r"npm_[A-Za-z0-9]{30,}"),
+    // 8+ after the prefix: the real-store rescan (#EXP-2340) found a
+    // 19-char one the old 16 floor let through.
+    ("token.stripe", r"(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}"),
+    ("token.exponential", r"exp[uw]_[A-Za-z0-9]{16,}"),
+    ("token.jwt", r"eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{4,}"),
 ];
 
 const URL_CREDENTIALS: &str = r#"(://[^/\s:@"\\]{1,64}:)[^/\s@"\\]{1,128}(@)"#;
@@ -64,8 +68,46 @@ const DEFAULT_LITERAL: &str = r#"(?i)([A-Za-z0-9_.]*(?:secret|token|password|pas
 /// 32+ hex digits (an optional `0x`) ending a word, within 8 non-alphanumeric
 /// chars after a key word (or a `_`-joined name holding one).
 const KEYED_HEX: &str = r"(?i)((?:secret|key|token|password|passwd|private)(?:_[A-Za-z0-9]+)*[^A-Za-z0-9\n]{1,8})((?:0x)?[0-9a-f]{32,})\b";
+/// The Cloudflare Access service-token pair (`CF-Access-Client-Id` /
+/// `-Secret`) as a header, a curl `-H`, a JSON key, an env line or a
+/// grepped notes line: the id is half the credential and no other rule
+/// knows it.
+const CF_ACCESS: &str = r#"(?i)(cf[-_]access[-_]client[-_](?:id|secret)\\*["']?\s*[:=]\s*\\*["']?)([^\s"'\\,;&]{8,})"#;
 const EMAIL_RE: &str = r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b";
 const CANDIDATE: &str = r"[A-Za-z0-9+/_=\-]{32,}";
+
+/// Every rule a mask is counted under (`constants.stats.maskRules`), in
+/// the order [`Masker::mask`] applies them.
+pub const RULES: &[&str] = &[
+    "redactor",
+    "pemOpen",
+    "token.anthropic",
+    "token.openai",
+    "token.github",
+    "token.githubPat",
+    "token.aws",
+    "token.slack",
+    "token.google",
+    "token.gitlab",
+    "token.npm",
+    "token.stripe",
+    "token.exponential",
+    "token.jwt",
+    "urlCredentials",
+    "keyedHex",
+    "flag",
+    "queryKey",
+    "basicAuth",
+    "defaultLiteral",
+    "cfAccess",
+    "keyValue",
+    "email",
+    "entropy",
+];
+
+fn rule(name: &str) -> usize {
+    RULES.iter().position(|r| *r == name).expect("known rule")
+}
 
 pub struct Masker {
     redactor: Redactor,
@@ -73,12 +115,16 @@ pub struct Masker {
     tokens: Regex,
     url_credentials: Regex,
     key_value: Regex,
-    /// Masked like `key_value`: the flags, the query key, basic auth and
-    /// default literals (group 1 kept, group 2 masked).
-    keyed: Vec<Regex>,
+    /// Masked like `key_value`: the flags, the query key, basic auth,
+    /// default literals and the Cloudflare Access pair (group 1 kept,
+    /// group 2 masked), with their rule index.
+    keyed: Vec<(usize, Regex)>,
     keyed_hex: Regex,
     email: Regex,
     candidate: Regex,
+    /// Masks applied per [`RULES`] entry since the last [`Masker::take_counts`]
+    /// (counts only, for `stats.json`).
+    counts: Vec<AtomicU64>,
 }
 
 impl Default for Masker {
@@ -91,23 +137,56 @@ impl Masker {
     /// `exact` = secrets known by value (a host's own keys); empty is fine.
     pub fn new(exact: Vec<String>) -> Self {
         let compile = |p: &str| Regex::new(&format!("(?s){p}")).expect("static pattern");
+        let tokens = TOKENS.iter().enumerate().map(|(i, (_, p))| format!("(?P<t{i}>{p})")).collect::<Vec<_>>();
         Self {
             redactor: Redactor::new(exact),
             whole: WHOLE.iter().map(|p| compile(p)).collect(),
-            tokens: compile(&format!(r"(\\[nrt]|\[[0-9;]*m)?(?:{})", TOKENS.join("|"))),
+            tokens: compile(&format!(r"(\\[nrt]|\[[0-9;]*m)?(?:{})", tokens.join("|"))),
             url_credentials: compile(URL_CREDENTIALS),
             key_value: compile(KEY_VALUE),
-            keyed: [FLAG, QUERY_KEY, BASIC_AUTH, DEFAULT_LITERAL].iter().map(|p| compile(p)).collect(),
+            keyed: [
+                ("flag", FLAG),
+                ("queryKey", QUERY_KEY),
+                ("basicAuth", BASIC_AUTH),
+                ("defaultLiteral", DEFAULT_LITERAL),
+                ("cfAccess", CF_ACCESS),
+            ]
+            .iter()
+            .map(|(name, p)| (rule(name), compile(p)))
+            .collect(),
             keyed_hex: compile(KEYED_HEX),
             email: compile(EMAIL_RE),
             candidate: compile(CANDIDATE),
+            counts: RULES.iter().map(|_| AtomicU64::new(0)).collect(),
         }
+    }
+
+    fn count(&self, rule: usize, n: u64) {
+        if n > 0 {
+            self.counts[rule].fetch_add(n, Ordering::Relaxed);
+        }
+    }
+
+    /// The masks applied per rule since the last call (non-zero only), and
+    /// reset: counts, never a masked value.
+    pub fn take_counts(&self) -> BTreeMap<String, u64> {
+        RULES
+            .iter()
+            .zip(&self.counts)
+            .filter_map(|(name, n)| {
+                let n = n.swap(0, Ordering::Relaxed);
+                (n > 0).then(|| (name.to_string(), n))
+            })
+            .collect()
     }
 
     pub fn mask(&self, input: &str) -> String {
         let mut out = self.redactor.redact(input);
+        let markers = |s: &str| s.matches(SECRET).count() as u64;
+        self.count(rule("redactor"), markers(&out).saturating_sub(markers(input)));
         for re in &self.whole {
             if re.is_match(&out) {
+                self.count(rule("pemOpen"), re.find_iter(&out).count() as u64);
                 out = re.replace_all(&out, SECRET).into_owned();
             }
         }
@@ -115,44 +194,68 @@ impl Masker {
             .tokens
             .replace_all(&out, |c: &Captures| {
                 let whole = c.get(0).expect("match");
+                let which = (0..TOKENS.len()).find(|i| c.name(&format!("t{i}")).is_some()).unwrap_or(0);
+                let counted = rule(TOKENS[which].0);
                 if let Some(escape) = c.get(1) {
+                    self.count(counted, 1);
                     return format!("{}{SECRET}", escape.as_str());
                 }
                 let starts_word = out[..whole.start()]
                     .chars()
                     .next_back()
                     .is_none_or(|prev| !(prev.is_ascii_alphanumeric() || prev == '_'));
-                if starts_word { SECRET.to_string() } else { whole.as_str().to_string() }
+                if starts_word {
+                    self.count(counted, 1);
+                    SECRET.to_string()
+                } else {
+                    whole.as_str().to_string()
+                }
             })
             .into_owned();
         out = self
             .url_credentials
-            .replace_all(&out, |c: &Captures| format!("{}{SECRET}{}", &c[1], &c[2]))
+            .replace_all(&out, |c: &Captures| {
+                self.count(rule("urlCredentials"), 1);
+                format!("{}{SECRET}{}", &c[1], &c[2])
+            })
             .into_owned();
         // The narrow rules before the generic `key = value`: that one may
         // take a secret-ish NAME as a value (`"SECRET":"X_KEY = '0x…'"`) and
         // leave the narrow rule nothing to anchor on.
         out = self
             .keyed_hex
-            .replace_all(&out, |c: &Captures| format!("{}{SECRET}", &c[1]))
+            .replace_all(&out, |c: &Captures| {
+                self.count(rule("keyedHex"), 1);
+                format!("{}{SECRET}", &c[1])
+            })
             .into_owned();
-        for re in &self.keyed {
-            out = mask_key_values(re, &out, false);
+        for (counted, re) in &self.keyed {
+            let (next, n) = mask_key_values(re, &out, false);
+            self.count(*counted, n);
+            out = next;
         }
-        out = mask_key_values(&self.key_value, &out, true);
+        let (next, n) = mask_key_values(&self.key_value, &out, true);
+        self.count(rule("keyValue"), n);
         out = self
             .email
-            .replace_all(&out, |c: &Captures| {
+            .replace_all(&next, |c: &Captures| {
                 let email = &c[0];
                 if KEEP_EMAILS.iter().any(|keep| keep.eq_ignore_ascii_case(email)) {
                     email.to_string()
                 } else {
+                    self.count(rule("email"), 1);
                     EMAIL.to_string()
                 }
             })
             .into_owned();
         self.candidate
-            .replace_all(&out, |c: &Captures| entropy_mask(&c[0]))
+            .replace_all(&out, |c: &Captures| {
+                let masked = entropy_mask(&c[0]);
+                if masked != c[0] {
+                    self.count(rule("entropy"), 1);
+                }
+                masked
+            })
             .into_owned()
     }
 }
@@ -162,10 +265,11 @@ impl Masker {
 /// (`"SECRET":"FOO_TOKEN=\"v\""` reads `FOO_TOKEN=` as SECRET's value) is
 /// not masked; the scan resumes inside it so the inner key's real value is.
 /// (`nested`; the narrow rules' values are never keys). A value starting
-/// with `$`, `<`, `-` or `[redacted`, or all digits, stays.
-fn mask_key_values(re: &Regex, text: &str, nested: bool) -> String {
+/// with `$`, `<`, `-` or `[redacted`, or all digits, stays. Returns the
+/// text and the number of values masked.
+fn mask_key_values(re: &Regex, text: &str, nested: bool) -> (String, u64) {
     let mut out = String::with_capacity(text.len());
-    let (mut pos, mut last) = (0usize, 0usize);
+    let (mut pos, mut last, mut masked) = (0usize, 0usize, 0u64);
     while let Some(c) = re.captures_at(text, pos) {
         let whole = c.get(0).expect("match");
         let value = c.get(2).expect("value group");
@@ -181,9 +285,10 @@ fn mask_key_values(re: &Regex, text: &str, nested: bool) -> String {
         out.push_str(&text[last..value.start()]);
         out.push_str(SECRET);
         last = value.end();
+        masked += 1;
     }
     out.push_str(&text[last..]);
-    out
+    (out, masked)
 }
 
 fn entropy_mask(token: &str) -> String {

@@ -9,7 +9,21 @@ use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
 use common::temp_dir;
-use history_index::{index_path, retention, spawn};
+use history_index::throttle::Probes;
+use history_index::{index_path, retention, spawn, spawn_with};
+
+/// Plenty of memory and no game, whatever the test machine has: the
+/// resource cap never pauses these tailers (`tests/throttle.rs` covers it).
+struct Roomy;
+
+impl Probes for Roomy {
+    fn mem_available(&self) -> Option<u64> {
+        Some(64_000_000_000)
+    }
+    fn units(&self) -> Vec<String> {
+        Vec::new()
+    }
+}
 
 /// A data dir with a claude profile, an old transcript in the store and a
 /// cap far below it (were anything running, the transcript would go).
@@ -60,7 +74,7 @@ fn on_builds_the_index_and_pins_profiles() {
     let (transcript, profile) = layout(&dir);
     fs::write(dir.join("settings.json"), r#"{"historyIndex":true}"#).unwrap();
     assert!(retention::enabled_in(&dir));
-    let handle = spawn(dir.clone()).unwrap();
+    let handle = spawn_with(dir.clone(), Box::new(Roomy)).unwrap();
     assert!(handle.is_some());
     let deadline = Instant::now() + Duration::from_secs(20);
     let pinned = || {
@@ -134,7 +148,7 @@ fn unpin_cases() {
             match case["offAt"].as_str().unwrap() {
                 "running" => {
                     set_switch(&dir, true);
-                    let handle = spawn(dir.clone()).unwrap().expect("on: a tailer starts");
+                    let handle = spawn_with(dir.clone(), Box::new(Roomy)).unwrap().expect("on: a tailer starts");
                     wait_for(&format!("{name}: index + pin (cycle {cycle})"), || index_path(&dir).exists() && pinned());
                     assert!(history.join("pins.json").exists(), "{name}: the pin is recorded");
                     if !case["personEdit"].is_null() {
