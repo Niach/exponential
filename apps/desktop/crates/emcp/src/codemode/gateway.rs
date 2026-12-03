@@ -47,6 +47,13 @@ pub trait GatewayTransform: Send + Sync {
     fn request_with(&self, tool: &str, args: Value, _upstream: &dyn GatewayUpstream) -> Result<Value, String> {
         self.request(tool, args)
     }
+    /// Extra headers for EVERY message forwarded upstream (`tools/list`
+    /// included), asked per request, so a capability the host gains or
+    /// loses mid-run is what the server sees next (#EXP-2341: the device's
+    /// history index). The default adds none.
+    fn upstream_headers(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
 }
 
 /// The run's upstream MCP server, for a transform's own reads: one
@@ -264,6 +271,9 @@ pub(crate) fn handle(run: &GatewayRun, body: &str, passed: &Passed) -> Reply {
     for (name, value) in &run.upstream.headers {
         request = request.header(name.as_str(), value.as_str());
     }
+    for (name, value) in run.transform.upstream_headers() {
+        request = request.header(name, value);
+    }
     if let Some(session) = &passed.session {
         request = request.header("Mcp-Session-Id", session.as_str());
     }
@@ -381,6 +391,9 @@ mod tests {
             }
             self.request(tool, args)
         }
+        fn upstream_headers(&self) -> Vec<(String, String)> {
+            vec![("X-Exp-Fake".into(), "on".into())]
+        }
     }
 
     /// A fake upstream echoing the call's `text` (SSE when asked for
@@ -392,12 +405,15 @@ mod tests {
         let port = server.server_addr().to_ip().unwrap().port();
         std::thread::spawn(move || {
             for mut request in server.incoming_requests() {
-                let auth = request
-                    .headers()
-                    .iter()
-                    .find(|h| h.field.equiv("Authorization"))
-                    .map(|h| h.value.to_string())
-                    .unwrap_or_default();
+                let header = |name: &str| {
+                    request.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.to_string()).unwrap_or_default()
+                };
+                let auth = header("Authorization");
+                // The transform's own headers ride as `auth|header`.
+                let auth = match header("X-Exp-Fake") {
+                    extra if extra.is_empty() => auth,
+                    extra => format!("{auth}|{extra}"),
+                };
                 let mut body = String::new();
                 request.as_reader().read_to_string(&mut body).unwrap();
                 // A client's GET stream or session DELETE: not served.
@@ -475,7 +491,7 @@ mod tests {
         assert_eq!(reply["result"]["sentWas"]["text"], "sealed:hi");
         {
             let seen = seen.lock().unwrap();
-            assert_eq!(seen[0].0, "Bearer expu_real", "the real key rides upstream, never the loopback token");
+            assert_eq!(seen[0].0, "Bearer expu_real|on", "the real key rides upstream, never the loopback token, + the transform's headers");
             assert!(seen[0].1.contains("sealed:hi") && !seen[0].1.contains("\"hi\""));
         }
         // A refused call never reaches the upstream.
