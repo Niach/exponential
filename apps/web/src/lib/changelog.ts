@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-03-leave-team-lands`,
+    date: `2026-12-03`,
+    title: `Leaving a team takes you out of it`,
+    summary: `After Leave team the app goes back to Home or your team list, and the team disappears at once from the team list, the switcher, the sidebar and Needs you.`,
+    body: `- **No empty Members page**: once you leave, the app leaves the team's screens instead of staying on its member list.
+- **Gone at once**: the team and its boards, sessions and members leave your device straight away and stay gone after sync.
+- **On every app**: web, desktop, iOS and Android behave the same; if leaving fails you see why and nothing changes.`,
+  },
+  {
     id: `2026-12-03-design-systems`,
     date: `2026-12-03`,
     title: `Design systems for your team`,

@@ -106,6 +106,7 @@
     "./steer-enet": "./src/steer-enet.ts",
     "./fixtures/*": "./fixtures/*",
     "./team-image": "./src/team-image.ts",
+    "./team-leave": "./src/team-leave.ts",
     "./team-import": "./src/team-import.ts",
     "./local-parity": "./src/local-parity.ts",
     "./team-zone": "./src/team-zone.ts",
