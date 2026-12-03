@@ -46,6 +46,18 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-audio-player-inline",
+    date: "2026-12-03",
+    title: "Audio plays inline in chats and apps",
+    summary: "An audio player in a chat card or an app plays right where it is on desktop, Android, iOS and the web, and can start at a given moment.",
+    body: r#"- **Plays inline**: an uploaded recording in a chat card or an app plays in place on the desktop app and Android too; a file that can't play says so instead of staying silent.
+- **Start at a moment**: an app can start a recording at the point a sound happened, and attachments carry their length, so the clock shows it before you press play.
+- **Compact player**: a small play control with its clock fits at the end of a list row."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_AUDIO_PLAYER: ChangelogEntry = ChangelogEntry {
     id: "2026-12-03-apps-format-7-native",
     date: "2026-12-03",
     title: "Desktop and phones run apps on App Express",
