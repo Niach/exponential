@@ -26,7 +26,7 @@ const root = join(import.meta.dir, `..`, `..`, `..`)
 const pathOf = (id: string) => join(root, fixture.dir, `${id}${fixture.fileSuffix}`)
 
 /** The signed samples outside the gallery, by id (`<dir>/<id><fileSuffix>`). */
-export const SIGNED_SAMPLES: readonly string[] = [`photobook`]
+export const SIGNED_SAMPLES: readonly string[] = [`photobook`, `invoices`]
 
 async function problemsOf(id: string): Promise<{ problem: string | null; unsigned: boolean }> {
   const verified = await verifyPackageFile(JSON.parse(readFileSync(pathOf(id), `utf8`)))
