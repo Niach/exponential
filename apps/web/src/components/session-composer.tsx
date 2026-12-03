@@ -356,8 +356,7 @@ function useAgentComputerUse({
     (query) =>
       lookup
         ? query.from({ devices: deviceCollection }).where(({ devices }) => eq(devices.deviceId, lookup))
-        : undefined,
-    [lookup]
+        : undefined
   )
   const [picked, setPicked] = useState<boolean | null>(null)
   useEffect(() => setPicked(null), [chatKey])
