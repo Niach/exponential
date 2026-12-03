@@ -856,7 +856,7 @@ impl AppScreenView {
             old.ide.host.update(cx, |host, cx| host.close(cx));
         }
         let Some(pkg) = pkg else { return };
-        let theme = pkg.get("theme").and_then(Value::as_str).unwrap_or(THEME_ID).to_string();
+        let theme = pkg.get("theme").cloned().unwrap_or_else(|| Value::String(THEME_ID.to_string()));
         let migrate_from = self.migrate_from(cx);
         // VAPP-122: the editor's app keeps its records (`records:<kind>`,
         // `records_*`).
