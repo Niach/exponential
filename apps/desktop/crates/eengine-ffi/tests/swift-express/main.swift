@@ -515,7 +515,10 @@ if let sync = AppExpressHost.App(envelope: linearSync, viewAnswer: try! expressH
     case let .commit(writes, calls, effects):
         check(log.lines == ["gate:exponential_sessions_send"], "sync start: gated once \(log.lines)")
         check(writes.count == 1 && writes.first?.kind == "Run", "sync start: the run's insert \(writes.map(\.json))")
-        check(calls.map(\.function) == ["exponential_sessions_send"] && J.parse(calls.first?.args ?? "") == J.parse(#"{"deviceId":"\#(device)","text":"Sync Linear now"}"#), "sync start: the call \(calls)")
+        // The device id as hostArgs hands it over (#VAPP-337 keeps a Text uuid naming no stored row as it is).
+        let sent = J.parse(calls.first?.args ?? "")
+        check(calls.map(\.function) == ["exponential_sessions_send"] && sent["text"] == .str("Sync Linear now")
+            && sent["deviceId"].s?.replacingOccurrences(of: "-", with: "") == device.replacingOccurrences(of: "-", with: ""), "sync start: the call \(calls)")
         check(effects.map(\.op) == ["toast"], "sync start: effects \(effects)")
     case let other: check(false, "sync start: \(other)")
     }
