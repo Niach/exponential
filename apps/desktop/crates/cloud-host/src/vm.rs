@@ -11,6 +11,7 @@ use std::time::Duration;
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::abuse::{self, AuditEvent, Step, WatchState};
 use crate::config::{rel, Encryption, HostConfig, Launch, Network, Restore};
 use crate::fc_api::Fc;
 use crate::guest_contract::{self, MmdsDocument, VsockMessage, CONTRACT_VERSION, RESUME_ACK_TIMEOUT_MS, RESUME_VSOCK_PORT};
@@ -63,6 +64,13 @@ pub struct VmRecord {
     pub snapshot_at_ms: Option<u64>,
     /// Resumes that fell back to a cold boot (broken snapshot, new image).
     pub cold_boots: u32,
+    /// The server says a session of this device is busy (a running turn or
+    /// background tasks): the miner watchdog leaves it alone.
+    #[serde(default)]
+    pub session_busy: bool,
+    /// The miner watchdog's state ([`abuse`]).
+    #[serde(default)]
+    pub watch: WatchState,
 }
 
 /// What the scheduler sends for a create.
@@ -85,7 +93,7 @@ pub struct MeterReport {
     pub state: VmState,
     pub running_seconds: u64,
     pub egress_bytes: u64,
-    /// cgroup CPU time (jailed hosts), for the miner watchdog (package 6).
+    /// The VMM's CPU time (the jail's cgroup, else /proc/<pid>/stat).
     pub cpu_usec: Option<u64>,
     pub throttled: bool,
 }
@@ -94,6 +102,8 @@ pub struct Host {
     pub cfg: HostConfig,
     p: Arc<dyn Platform>,
     vms: Mutex<BTreeMap<String, Arc<Mutex<VmRecord>>>>,
+    /// Audit events not yet sent to the server (also in `audit.jsonl`).
+    outbox: Mutex<Vec<AuditEvent>>,
 }
 
 fn valid_id(id: &str) -> bool {
@@ -115,13 +125,15 @@ impl Host {
                 }
             }
         }
-        Ok(Self { cfg, p, vms: Mutex::new(vms) })
+        Ok(Self { cfg, p, vms: Mutex::new(vms), outbox: Mutex::new(vec![]) })
     }
 
-    /// Once per boot of the box: forwarding, the resolver address, the host ruleset.
+    /// Once per boot of the box: forwarding, the resolver address, the host
+    /// ruleset, the resolver's mining-pool denylist.
     pub fn setup_host(&self) -> Result<()> {
+        std::fs::create_dir_all(&self.cfg.data_dir)?;
+        std::fs::write(self.cfg.data_dir.join("unbound-denylist.conf"), crate::resolver::unbound_denylist())?;
         if let Network::Netns { uplink, resolver_ip, .. } = &self.cfg.network {
-            std::fs::create_dir_all(&self.cfg.data_dir)?;
             let path = self.cfg.data_dir.join("host.nft");
             std::fs::write(&path, network::host_ruleset(uplink, resolver_ip))?;
             for cmd in network::host_setup(&self.cfg.network, &path.to_string_lossy()) {
@@ -205,6 +217,8 @@ impl Host {
             throttled: false,
             snapshot_at_ms: None,
             cold_boots: 0,
+            session_busy: false,
+            watch: WatchState::default(),
         };
         let cell = Arc::new(Mutex::new(rec.clone()));
         self.vms.lock().unwrap().insert(req.id.clone(), cell.clone());
@@ -238,11 +252,7 @@ impl Host {
 
     fn setup_network(&self, rec: &VmRecord) -> Result<()> {
         let rules = self.netns_rules_path(&rec.id);
-        let hosts = match &self.cfg.network {
-            Network::Netns { host_addresses, .. } => host_addresses.clone(),
-            Network::Test { .. } => vec![],
-        };
-        std::fs::write(&rules, network::vm_ruleset(self.cfg.network.resolver_ip(), &hosts))?;
+        std::fs::write(&rules, network::vm_ruleset(self.cfg.network.resolver_ip(), self.cfg.network.host_addresses()))?;
         if let Network::Netns { .. } = self.cfg.network {
             let (uid, gid) = jail::vm_ids(&self.cfg, Slot(rec.slot));
             self.run(network::vm_setup(Slot(rec.slot), uid, gid, &rules.to_string_lossy()))?;
@@ -323,6 +333,8 @@ impl Host {
         }
         self.run(storage::close(self.cfg.encryption, id))?;
         self.stop_meter(&mut rec);
+        // The VMM and its cgroup (a throttle with them) are gone.
+        rec.watch = WatchState::default();
         rec.state = VmState::Suspended;
         rec.snapshot_at_ms = Some(self.p.now_unix_ms());
         self.save(&rec)?;
@@ -488,18 +500,24 @@ impl Host {
         if rec.state == VmState::Running {
             self.read_egress(&mut rec);
         }
-        if !rec.throttled && rec.meter.egress_bytes >= rec.tier.limits().egress_month_bytes {
+        let cap = rec.tier.limits().egress_month_bytes;
+        if !rec.throttled && rec.meter.egress_bytes >= cap {
             if rec.state == VmState::Running {
                 let sock = self.cfg.layout(id).host(rel::API_SOCK);
                 Fc { platform: &*self.p, sock: &sock }.set_egress_mbit(THROTTLED_MBIT)?;
             }
             rec.throttled = true;
+            self.audit(vec![AuditEvent {
+                vm_id: id.to_string(),
+                at_ms: self.p.now_unix_ms(),
+                kind: "egress".into(),
+                action: "throttled".into(),
+                detail: format!("{} of {cap} bytes this period, {THROTTLED_MBIT} Mbit/s", rec.meter.egress_bytes),
+            }]);
         }
         let now = self.p.now_unix_ms();
         let running_ms = rec.meter.running_ms + rec.meter.running_since_ms.map(|s| now.saturating_sub(s)).unwrap_or(0);
-        let cpu_usec = jail::cgroup_dir(&self.cfg, id)
-            .and_then(|d| self.p.read_to_string(&d.join("cpu.stat")).ok())
-            .and_then(|s| parse_cpu_usage_usec(&s));
+        let cpu_usec = if rec.state == VmState::Running { self.cpu_usec(&rec) } else { None };
         self.save(&rec)?;
         Ok(MeterReport {
             vm_id: id.to_string(),
@@ -530,6 +548,114 @@ impl Host {
         }
         rec.throttled = false;
         self.save(&rec)
+    }
+
+    /// The server's view of the device's sessions (the watchdog's exemption).
+    pub fn set_session_busy(&self, id: &str, busy: bool) -> Result<()> {
+        let cell = self.vm(id)?;
+        let mut rec = cell.lock().unwrap();
+        rec.session_busy = busy;
+        self.save(&rec)
+    }
+
+    /// The VMM's CPU time: the jail's cgroup, else the process's own.
+    fn cpu_usec(&self, rec: &VmRecord) -> Option<u64> {
+        if let Some(dir) = jail::cgroup_dir(&self.cfg, &rec.id) {
+            return self.p.read_to_string(&dir.join("cpu.stat")).ok().and_then(|s| parse_cpu_usage_usec(&s));
+        }
+        let stat = self.p.read_to_string(Path::new(&format!("/proc/{}/stat", rec.pid?))).ok()?;
+        // SAFETY: sysconf has no preconditions.
+        let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as u64;
+        abuse::parse_proc_stat_usec(&stat, ticks)
+    }
+
+    fn write_cpu_max(&self, id: &str, value: &str) -> String {
+        match jail::cgroup_dir(&self.cfg, id) {
+            Some(dir) => match self.p.write_file(&dir.join("cpu.max"), value) {
+                Ok(()) => format!("cpu.max {value}"),
+                Err(e) => {
+                    log::warn!("vm {id}: cpu.max: {e:#}");
+                    format!("cpu.max {value} failed: {e:#}")
+                }
+            },
+            None => "no cgroup (direct launch)".into(),
+        }
+    }
+
+    /// One miner-watchdog sample of one VM; acts on the result (throttle,
+    /// lift, suspend) and audits it. Returns the step taken.
+    pub fn watch(&self, id: &str) -> Result<Step> {
+        let cell = self.vm(id)?;
+        let (step, event) = {
+            let mut rec = cell.lock().unwrap();
+            if rec.state != VmState::Running {
+                return Ok(Step::Nothing);
+            }
+            let Some(cpu) = self.cpu_usec(&rec) else { return Ok(Step::Nothing) };
+            let now = self.p.now_unix_ms();
+            let (vcpus, busy) = (rec.tier.limits().vcpus, rec.session_busy);
+            let (step, load) = rec.watch.step(&self.cfg.watchdog, now, cpu, vcpus, busy);
+            let load = load.map(|l| format!("load {l}‰")).unwrap_or_default();
+            let action = match step {
+                Step::Nothing => None,
+                Step::Flag => Some(("flagged", format!("{load}, no busy session"))),
+                Step::Throttle => Some(("throttled", format!("{load}, {}", self.write_cpu_max(id, &self.cfg.watchdog.throttled_cpu_max())))),
+                Step::Suspend => Some(("suspended", format!("{load} while throttled"))),
+                Step::Clear { unthrottle } => {
+                    let lifted = if unthrottle { format!(", {}", self.write_cpu_max(id, &rec.tier.limits().cpu_max())) } else { String::new() };
+                    Some(("cleared", format!("{load}{}{lifted}", if busy { ", a session is busy" } else { "" })))
+                }
+            };
+            self.save(&rec)?;
+            let event = action.map(|(action, detail)| AuditEvent { vm_id: id.to_string(), at_ms: now, kind: "miner".into(), action: action.into(), detail });
+            (step, event)
+        };
+        if let Some(e) = event {
+            log::warn!("vm {id}: miner watchdog {}: {}", e.action, e.detail);
+            self.audit(vec![e]);
+        }
+        if step == Step::Suspend {
+            self.suspend(id)?;
+        }
+        Ok(step)
+    }
+
+    /// The host's own tick (every `watchdog.sampleSecs`, with or without the
+    /// server): egress meters (the monthly throttle) and the miner watchdog.
+    pub fn watch_all(&self) {
+        for id in self.ids() {
+            if let Err(e) = self.meter(&id) {
+                log::warn!("vm {id}: meter: {e:#}");
+            }
+            if let Err(e) = self.watch(&id) {
+                log::warn!("vm {id}: watchdog: {e:#}");
+            }
+        }
+    }
+
+    fn audit(&self, events: Vec<AuditEvent>) {
+        if let Err(e) = abuse::append(&self.audit_log(), &events) {
+            log::warn!("audit.jsonl: {e:#}");
+        }
+        self.outbox.lock().unwrap().extend(events);
+    }
+
+    /// `<dataDir>/audit.jsonl`.
+    pub fn audit_log(&self) -> PathBuf {
+        self.cfg.data_dir.join("audit.jsonl")
+    }
+
+    /// Audit events for the server (drains the outbox).
+    pub fn take_audit(&self) -> Vec<AuditEvent> {
+        std::mem::take(&mut *self.outbox.lock().unwrap())
+    }
+
+    /// Put back events a failed send did not deliver.
+    pub fn requeue_audit(&self, events: Vec<AuditEvent>) {
+        let mut out = self.outbox.lock().unwrap();
+        let later = std::mem::take(&mut *out);
+        out.extend(events);
+        out.extend(later);
     }
 
     fn start_meter(&self, rec: &mut VmRecord) {
@@ -796,6 +922,92 @@ mod tests {
         p.fail_exec("ip link add expdns0", "RTNETLINK answers: File exists");
         h.setup_host().unwrap();
         assert!(p.log().iter().any(|l| l.starts_with("nft -f") && l.ends_with("host.nft")));
+    }
+
+    fn fast_watchdog() -> abuse::WatchdogConfig {
+        abuse::WatchdogConfig { sample_secs: 60, busy_permille: 500, flag_after_secs: 120, throttle_after_secs: 120, suspend_after_secs: 120, throttle_permille: 100 }
+    }
+
+    /// One minute of a pegged vCPU per sample; the steps that did something.
+    fn mine(h: &Host, p: &FakePlatform, cpu: &mut u64, minutes: u32) -> Vec<Step> {
+        let mut out = vec![];
+        for _ in 0..minutes {
+            p.advance(60_000);
+            *cpu += 60_000_000;
+            p.set_cpu_usec(*cpu);
+            let step = h.watch("vm1").unwrap();
+            if step != Step::Nothing {
+                out.push(step);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_miner_watchdog_flags_throttles_suspends_and_audits() {
+        let (_d, p, mut h) = host(true);
+        h.cfg.watchdog = fast_watchdog();
+        h.create(req("vm1")).unwrap();
+        let mut cpu = 1;
+        p.set_cpu_usec(cpu);
+        assert_eq!(h.watch("vm1").unwrap(), Step::Nothing, "the baseline");
+        p.clear();
+        assert_eq!(mine(&h, &p, &mut cpu, 6), vec![Step::Flag, Step::Throttle, Step::Suspend]);
+        let log = p.log();
+        let cpu_max = log.iter().position(|l| l.ends_with("/sys/fs/cgroup/exponential-cloud/vm1/cpu.max 10000 100000")).expect("throttled cpu.max");
+        let snap = log.iter().position(|l| l.starts_with("PUT /snapshot/create")).expect("suspended");
+        assert!(cpu_max < snap);
+        let rec = h.get("vm1").unwrap();
+        assert_eq!((rec.state, rec.watch.stage), (VmState::Suspended, abuse::Stage::Clear));
+        let events = h.take_audit();
+        let actions: Vec<_> = events.iter().map(|e| (e.kind.as_str(), e.action.as_str())).collect();
+        assert_eq!(actions, vec![("miner", "flagged"), ("miner", "throttled"), ("miner", "suspended")]);
+        assert!(events[1].detail.contains("cpu.max 10000 100000"), "{:?}", events[1]);
+        assert!(h.take_audit().is_empty(), "drained");
+        assert_eq!(std::fs::read_to_string(h.audit_log()).unwrap().lines().count(), 3, "kept on the box");
+        assert_eq!(h.watch("vm1").unwrap(), Step::Nothing, "a suspended VM is not watched");
+    }
+
+    #[test]
+    fn a_busy_session_exempts_the_vm_and_lifts_a_throttle() {
+        let (_d, p, mut h) = host(true);
+        h.cfg.watchdog = fast_watchdog();
+        h.create(req("vm1")).unwrap();
+        let mut cpu = 1;
+        p.set_cpu_usec(cpu);
+        h.watch("vm1").unwrap();
+        h.set_session_busy("vm1", true).unwrap();
+        assert_eq!(mine(&h, &p, &mut cpu, 30), vec![], "a long build in a session");
+        h.set_session_busy("vm1", false).unwrap();
+        assert_eq!(mine(&h, &p, &mut cpu, 4), vec![Step::Flag, Step::Throttle]);
+        h.set_session_busy("vm1", true).unwrap();
+        p.clear();
+        assert_eq!(mine(&h, &p, &mut cpu, 1), vec![Step::Clear { unthrottle: true }]);
+        assert!(p.log().iter().any(|l| l.ends_with("/vm1/cpu.max 200000 100000")), "the tier's cpu.max is back");
+        assert_eq!(h.take_audit().last().unwrap().action, "cleared");
+        assert!(h.get("vm1").unwrap().session_busy, "persisted");
+    }
+
+    #[test]
+    fn watch_all_applies_the_egress_cap_without_the_server() {
+        let (_d, p, h) = host(true);
+        h.create(req("vm1")).unwrap();
+        p.set_egress(100_000_000_001);
+        h.watch_all();
+        assert!(h.get("vm1").unwrap().throttled);
+        let e = h.take_audit();
+        assert_eq!((e[0].kind.as_str(), e[0].action.as_str()), ("egress", "throttled"));
+        assert!(e[0].detail.contains("of 100000000000 bytes"), "{:?}", e[0]);
+        h.watch_all();
+        assert!(h.take_audit().is_empty(), "audited once");
+    }
+
+    #[test]
+    fn setup_host_writes_the_resolver_denylist() {
+        let (_d, _p, h) = host(false);
+        h.setup_host().unwrap();
+        let conf = std::fs::read_to_string(h.cfg.data_dir.join("unbound-denylist.conf")).unwrap();
+        assert!(conf.contains("local-zone: \"supportxmr.com.\" always_nxdomain"));
     }
 
     #[test]

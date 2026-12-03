@@ -1,6 +1,7 @@
 //! The recording fake the lifecycle's unit tests drive. Log lines:
 //! `<cmd>` for exec, `spawn <program> <args>`, `<METHOD> <path>[ <json>]`
-//! for API calls, `kill <pid>`, `vsock <port> <line>`, `serve_uffd <socket> <mem>`.
+//! for API calls, `kill <pid>`, `vsock <port> <line>`, `serve_uffd <socket> <mem>`,
+//! `write <path> <contents>`.
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -17,6 +18,7 @@ pub struct FakePlatform {
     log: Mutex<Vec<String>>,
     now: Mutex<u64>,
     egress: Mutex<u64>,
+    cpu_usec: Mutex<u64>,
     fail_api: Mutex<Option<String>>,
     fail_exec: Mutex<Option<(String, String)>>,
     next_pid: Mutex<u32>,
@@ -34,6 +36,9 @@ impl FakePlatform {
     }
     pub fn set_egress(&self, bytes: u64) {
         *self.egress.lock().unwrap() = bytes;
+    }
+    pub fn set_cpu_usec(&self, usec: u64) {
+        *self.cpu_usec.lock().unwrap() = usec;
     }
     pub fn fail_api(&self, path: &str) {
         *self.fail_api.lock().unwrap() = Some(path.into());
@@ -108,9 +113,18 @@ impl Platform for FakePlatform {
             return Ok("4242\n".into());
         }
         if path.ends_with("cpu.stat") {
-            return Ok("usage_usec 123456\nuser_usec 100000\n".into());
+            let usec = match *self.cpu_usec.lock().unwrap() {
+                0 => 123456,
+                n => n,
+            };
+            return Ok(format!("usage_usec {usec}\nuser_usec 100000\n"));
         }
         bail!("no fake file {}", path.display())
+    }
+
+    fn write_file(&self, path: &Path, contents: &str) -> Result<()> {
+        self.push(format!("write {} {contents}", path.display()));
+        Ok(())
     }
 
     fn serve_uffd(&self, socket: &Path, mem_file: &Path) -> Result<()> {
