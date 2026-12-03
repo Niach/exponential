@@ -84,8 +84,9 @@ pub use context_layout::{
     CONTEXT_LAYOUT_META_KEY,
 };
 pub use compaction::{
-    compact_command, CompactionPolicy, CompactionStep, COMPACT_CONTINUE_PROMPT, COMPACT_COOLDOWN,
-    COMPACT_COOLDOWN_TURNS, COMPACT_MIN_CONTEXT_FRACTION,
+    compact_command, continue_prompt, history_on, CompactionPolicy, CompactionStep,
+    COMPACT_CONTINUE_PROMPT, COMPACT_COOLDOWN, COMPACT_COOLDOWN_TURNS,
+    COMPACT_MIN_CONTEXT_FRACTION, COMPACT_POINTERS_INSTRUCTION, HISTORY_SETTINGS_KEY,
 };
 pub use host::{
     client_capabilities, ChildExitLink, EngineExit, EngineHost, KillFeed, KillReason, LocalSink,

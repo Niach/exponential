@@ -1354,6 +1354,41 @@ fn a_compaction_ask_runs_compact_then_continue_at_the_turn_boundaries() {
     harness.session.kill("killed");
 }
 
+/// #EXP-2342: with the history index switched on in `settings.json`, the
+/// `/compact` line asks the summary for pointers and the continuation names
+/// the `history` op over this session's own log.
+#[test]
+fn with_the_history_index_on_compaction_hands_off_to_history_search() {
+    let harness = start_fake_with("compact-ask-history", |dir| {
+        std::fs::write(dir.join("settings.json"), r#"{"historyIndex": true}"#).unwrap();
+    });
+    let signal = harness.session.turn_signal();
+    let prompts = || harness.state.prompts.lock().expect("the prompt log is not poisoned").clone();
+    until("the session to be live", || signal.is_idle());
+    harness.session.send_prompt("usage-high".to_string());
+    until("the meter", || {
+        events_of(&harness.sink, "usage")
+            .last()
+            .is_some_and(|event| event["contextUsed"] == 150_000)
+    });
+    assert_eq!(
+        harness.session.request_compaction(Some("open threads".to_string())),
+        steer::CompactVerdict::Accepted
+    );
+    harness.state.released.store(true, Ordering::SeqCst);
+    until("the /compact and the continuation", || prompts().len() >= 3);
+    assert_eq!(
+        prompts(),
+        vec![
+            "usage-high".to_string(),
+            engine::compact_command(Some("open threads"), true),
+            engine::continue_prompt("sess-compact-ask-history", true),
+        ]
+    );
+    assert!(prompts()[2].contains("op: \"history\""));
+    harness.session.kill("killed");
+}
+
 /// EXP-861: the × on the bar — an `unqueue` drops a HELD message; the slot
 /// says so and the agent never sees it. EXP-873: a SENT line cannot be taken
 /// back from the agent, so the slot is republished as it stands and the line
