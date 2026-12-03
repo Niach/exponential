@@ -19,6 +19,7 @@ import com.exponential.app.data.db.DeviceEntity
 import com.exponential.app.data.ownedTeamIdsFlow
 import com.exponential.app.data.db.IssueEntity
 import com.exponential.app.data.db.IssueStatusEntity
+import com.exponential.app.data.db.MappedRows
 import com.exponential.app.data.db.PullRequestEntity
 import com.exponential.app.data.db.SessionEntity
 import com.exponential.app.data.db.TeamEntity
@@ -125,6 +126,13 @@ class HomeWidgetsRefresher @Inject constructor(
     }
 
     private fun widgetData(): Flow<Data> {
+        // #ERR-35: only a CHANGED session row is mapped and its digest parsed
+        // again (the Chats list's #ERR-28 caches). Every pass (each synced
+        // write and once a minute) re-parsed every digest: ~23 MB of garbage
+        // per pass on a 4,500-session account. Made per subscription, so a
+        // removed widget lets them go.
+        val sessionCache = MappedRows(SessionEntity::id, SessionTree::session)
+        val digestCache = Chats.DigestMessagesCache()
         val sessions = dbFlow.scopedQuery(emptyList<SessionEntity>()) { it.sessionDao().observeAll() }
         val issueInputs = combine(
             dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAll() },
@@ -144,7 +152,7 @@ class HomeWidgetsRefresher @Inject constructor(
             chatInputs,
             combine(auth.userId, auth.token.map { it != null }.distinctUntilChanged()) { me, signedIn -> me.takeIf { signedIn } },
             minuteClock,
-        ) { issues, chats, me, now -> build(issues, chats, me, now) }
+        ) { issues, chats, me, now -> build(issues, chats, me, now, sessionCache, digestCache) }
             .debounce(DEBOUNCE_MS)
             .distinctUntilChanged()
     }
@@ -164,7 +172,14 @@ class HomeWidgetsRefresher @Inject constructor(
         val devices: List<DeviceEntity>,
     )
 
-    private fun build(issueInputs: IssueInputs, chats: ChatInputs, me: String?, now: Long): Data {
+    private fun build(
+        issueInputs: IssueInputs,
+        chats: ChatInputs,
+        me: String?,
+        now: Long,
+        sessionCache: MappedRows<SessionEntity, SessionTree.Session>,
+        digestCache: Chats.DigestMessagesCache,
+    ): Data {
         if (me == null) return Data(null, emptyList(), emptyList(), emptyMap(), emptyList(), emptyList(), emptySet())
         val boards = issueInputs.boards.filter { it.deletedAt == null }
         val boardById = boards.associateBy { it.id }
@@ -207,8 +222,9 @@ class HomeWidgetsRefresher @Inject constructor(
         }
         // THE Needs you rows (the Chats page's read; a widget row names no
         // chat, so no issue links).
-        val sessionRows = chats.sessions.map(SessionTree::session)
-        val messages = chats.sessions.flatMap { row -> Chats.digestMessages(row.id, Chats.parseDigest(row.digest)) }
+        val sessionRows = sessionCache.read(chats.sessions)
+        val byId = digestCache.read(chats.sessions.map { it.id to it.digest })
+        val messages = chats.sessions.flatMap { row -> byId[row.id].orEmpty() }
         val rows = needsYouRead(
             sessions = sessionRows,
             links = emptyList(),

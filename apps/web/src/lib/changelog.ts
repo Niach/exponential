@@ -25,6 +25,14 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-03-web-chats-faster`,
+    date: `2026-12-03`,
+    title: `The web Chats list builds faster`,
+    summary: `On accounts with many chats, the web app builds the Chats list without re-reading every message for every row, and the Android home-screen widget no longer re-reads every chat on each refresh.`,
+    body: `- **Chats list (web)**: each row reads only its own chat's messages and read mark.
+- **Android widget**: only a chat that changed is read again when the widget refreshes.`,
+  },
+  {
     id: `2026-12-03-android-chats-faster`,
     date: `2026-12-03`,
     title: `The Android Chats list builds faster`,
