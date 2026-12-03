@@ -37,6 +37,7 @@ pub mod runtime;
 pub mod session;
 pub mod sink;
 pub mod stall;
+pub mod stall_diag;
 pub mod starved;
 pub mod transport;
 pub mod wall_resume;
