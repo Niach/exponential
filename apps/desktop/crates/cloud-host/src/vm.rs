@@ -71,6 +71,9 @@ pub struct VmRecord {
     /// The miner watchdog's state ([`abuse`]).
     #[serde(default)]
     pub watch: WatchState,
+    /// The last finished backup (#EXP-2368).
+    #[serde(default)]
+    pub backup_at_ms: Option<u64>,
 }
 
 /// What the scheduler sends for a create.
@@ -100,10 +103,28 @@ pub struct MeterReport {
 
 pub struct Host {
     pub cfg: HostConfig,
-    p: Arc<dyn Platform>,
+    pub(crate) p: Arc<dyn Platform>,
     vms: Mutex<BTreeMap<String, Arc<Mutex<VmRecord>>>>,
     /// Audit events not yet sent to the server (also in `audit.jsonl`).
     outbox: Mutex<Vec<AuditEvent>>,
+    /// Per-VM operations that may outlast the record lock (backup, restore,
+    /// reset, delete): one at a time per VM, taken BEFORE the record lock.
+    gates: (Mutex<std::collections::BTreeSet<String>>, std::sync::Condvar),
+    /// One restic upload or download at a time on this box.
+    pub(crate) upload: Mutex<()>,
+}
+
+/// Held while a gated operation runs on one VM.
+pub(crate) struct Gate<'a> {
+    host: &'a Host,
+    id: String,
+}
+
+impl Drop for Gate<'_> {
+    fn drop(&mut self) {
+        self.host.gates.0.lock().unwrap().remove(&self.id);
+        self.host.gates.1.notify_all();
+    }
 }
 
 fn valid_id(id: &str) -> bool {
@@ -125,7 +146,7 @@ impl Host {
                 }
             }
         }
-        Ok(Self { cfg, p, vms: Mutex::new(vms), outbox: Mutex::new(vec![]) })
+        Ok(Self { cfg, p, vms: Mutex::new(vms), outbox: Mutex::new(vec![]), gates: Default::default(), upload: Mutex::new(()) })
     }
 
     /// Once per boot of the box: forwarding, the resolver address, the host
@@ -156,18 +177,27 @@ impl Host {
         self.vms.lock().unwrap().get(id).map(|r| r.lock().unwrap().clone())
     }
 
-    fn vm(&self, id: &str) -> Result<Arc<Mutex<VmRecord>>> {
+    pub(crate) fn vm_gate(&self, id: &str) -> Gate<'_> {
+        let mut held = self.gates.0.lock().unwrap();
+        while held.contains(id) {
+            held = self.gates.1.wait(held).unwrap();
+        }
+        held.insert(id.to_string());
+        Gate { host: self, id: id.to_string() }
+    }
+
+    pub(crate) fn vm(&self, id: &str) -> Result<Arc<Mutex<VmRecord>>> {
         self.vms.lock().unwrap().get(id).cloned().ok_or_else(|| anyhow!("unknown vm {id}"))
     }
 
-    fn run(&self, cmds: Vec<Cmd>) -> Result<()> {
+    pub(crate) fn run(&self, cmds: Vec<Cmd>) -> Result<()> {
         for c in cmds {
             self.p.exec(&c)?;
         }
         Ok(())
     }
 
-    fn save(&self, rec: &VmRecord) -> Result<()> {
+    pub(crate) fn save(&self, rec: &VmRecord) -> Result<()> {
         let layout = self.cfg.layout(&rec.id);
         std::fs::create_dir_all(&layout.vm_dir)?;
         let tmp = layout.vm_dir.join("record.json.tmp");
@@ -186,20 +216,37 @@ impl Host {
     }
 
     pub fn create(&self, req: CreateVm) -> Result<VmRecord> {
-        if !valid_id(&req.id) {
-            bail!("bad vm id {:?}", req.id);
+        let key = req.key;
+        self.place(&req.id, req.tier, &req.image_version, &req.device_name, Some(&req.install_token), |rec| {
+            self.new_disk(rec, key.as_ref())
+        })
+    }
+
+    /// A new VM on this box: the record, its disk (`disk`: a new one, or a
+    /// restored backup, left open), the network, a cold boot.
+    pub(crate) fn place(
+        &self,
+        id: &str,
+        tier: Tier,
+        image_version: &str,
+        device_name: &str,
+        install_token: Option<&str>,
+        disk: impl FnOnce(&VmRecord) -> Result<()>,
+    ) -> Result<VmRecord> {
+        if !valid_id(id) {
+            bail!("bad vm id {id:?}");
         }
-        if self.vms.lock().unwrap().contains_key(&req.id) {
-            bail!("vm {} exists", req.id);
+        if self.vms.lock().unwrap().contains_key(id) {
+            bail!("vm {id} exists");
         }
-        if !self.cfg.image_dir(&req.image_version).join("rootfs.ext4").exists() {
-            bail!("image {} is not on this host", req.image_version);
+        if !self.cfg.image_dir(image_version).join("rootfs.ext4").exists() {
+            bail!("image {image_version} is not on this host");
         }
         let slot = self.free_slot()?;
         let mut rec = VmRecord {
-            id: req.id.clone(),
-            tier: req.tier,
-            image_version: req.image_version.clone(),
+            id: id.to_string(),
+            tier,
+            image_version: image_version.to_string(),
             slot,
             state: VmState::Creating,
             pid: None,
@@ -207,10 +254,10 @@ impl Host {
                 v: CONTRACT_VERSION,
                 install_token: None,
                 server_url: self.cfg.guest_server_url.clone(),
-                device_name: req.device_name.clone(),
-                cloud_device_id: req.id.clone(),
-                tier: req.tier,
-                image_version: req.image_version.clone(),
+                device_name: device_name.to_string(),
+                cloud_device_id: id.to_string(),
+                tier,
+                image_version: image_version.to_string(),
                 nameserver: self.cfg.network.resolver_ip().to_string(),
             },
             meter: Meter::default(),
@@ -219,14 +266,16 @@ impl Host {
             cold_boots: 0,
             session_busy: false,
             watch: WatchState::default(),
+            backup_at_ms: None,
         };
         let cell = Arc::new(Mutex::new(rec.clone()));
-        self.vms.lock().unwrap().insert(req.id.clone(), cell.clone());
+        self.vms.lock().unwrap().insert(id.to_string(), cell.clone());
+        std::fs::create_dir_all(self.cfg.layout(id).vm_dir)?;
         self.save(&rec)?;
         let result = (|| -> Result<()> {
-            self.new_disk(&rec, req.key.as_ref())?;
+            disk(&rec)?;
             self.setup_network(&rec)?;
-            self.cold_boot(&mut rec, Some(&req.install_token))
+            self.cold_boot(&mut rec, install_token)
         })();
         if let Err(e) = result {
             rec.state = VmState::Failed;
@@ -419,12 +468,16 @@ impl Host {
     }
 
     /// Reset to a clean image: a new disk (new key), nothing kept.
+    /// The device's backups go too: they hold the old disk, under the old key.
     pub fn reset(&self, id: &str, key: Option<Secret>, image_version: &str, install_token: &str) -> Result<VmRecord> {
+        let _gate = self.vm_gate(id);
         let cell = self.vm(id)?;
         let mut rec = cell.lock().unwrap();
         rec.state = VmState::Resetting;
         self.save(&rec)?;
         self.stop_vm(&mut rec)?;
+        self.wipe_backups(id)?;
+        rec.backup_at_ms = None;
         let layout = self.cfg.layout(id);
         let _ = std::fs::remove_dir_all(layout.snapshot_dir());
         let _ = std::fs::remove_file(layout.overlay_file());
@@ -453,7 +506,25 @@ impl Host {
         Ok(())
     }
 
+    /// The VM, its disk and its backups (the fixture's delete). Idempotent,
+    /// and any host with backups configured deletes a device whose host was
+    /// lost (only its backups are left).
     pub fn delete(&self, id: &str) -> Result<()> {
+        if !valid_id(id) {
+            bail!("bad vm id {id:?}");
+        }
+        let _gate = self.vm_gate(id);
+        if self.vm(id).is_ok() {
+            self.remove_local(id)?;
+        } else if self.cfg.backup.is_none() {
+            bail!("unknown vm {id}");
+        }
+        self.wipe_backups(id)
+    }
+
+    /// The VM off this box (process, mapping, netns, files); its backups stay.
+    /// The caller holds the VM's gate.
+    pub(crate) fn remove_local(&self, id: &str) -> Result<()> {
         let cell = self.vm(id)?;
         {
             let mut rec = cell.lock().unwrap();

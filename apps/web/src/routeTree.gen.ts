@@ -82,6 +82,7 @@ import { Route as ApiShapesAttachmentsRouteImport } from './routes/api/shapes/at
 import { Route as ApiShapesBoardsRouteImport } from './routes/api/shapes/boards'
 import { Route as ApiShapesCiJobsRouteImport } from './routes/api/shapes/ci-jobs'
 import { Route as ApiShapesCiRunsRouteImport } from './routes/api/shapes/ci-runs'
+import { Route as ApiShapesCloudDevicesRouteImport } from './routes/api/shapes/cloud-devices'
 import { Route as ApiShapesCommentsRouteImport } from './routes/api/shapes/comments'
 import { Route as ApiShapesComposerDraftsRouteImport } from './routes/api/shapes/composer-drafts'
 import { Route as ApiShapesConversationsRouteImport } from './routes/api/shapes/conversations'
@@ -585,6 +586,11 @@ const ApiShapesCiJobsRoute = ApiShapesCiJobsRouteImport.update({
 const ApiShapesCiRunsRoute = ApiShapesCiRunsRouteImport.update({
   id: '/api/shapes/ci-runs',
   path: '/api/shapes/ci-runs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiShapesCloudDevicesRoute = ApiShapesCloudDevicesRouteImport.update({
+  id: '/api/shapes/cloud-devices',
+  path: '/api/shapes/cloud-devices',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiShapesCommentsRoute = ApiShapesCommentsRouteImport.update({
@@ -1359,6 +1365,7 @@ export interface FileRoutesByFullPath {
   '/api/shapes/boards': typeof ApiShapesBoardsRoute
   '/api/shapes/ci-jobs': typeof ApiShapesCiJobsRoute
   '/api/shapes/ci-runs': typeof ApiShapesCiRunsRoute
+  '/api/shapes/cloud-devices': typeof ApiShapesCloudDevicesRoute
   '/api/shapes/comments': typeof ApiShapesCommentsRoute
   '/api/shapes/composer-drafts': typeof ApiShapesComposerDraftsRoute
   '/api/shapes/conversations': typeof ApiShapesConversationsRoute
@@ -1557,6 +1564,7 @@ export interface FileRoutesByTo {
   '/api/shapes/boards': typeof ApiShapesBoardsRoute
   '/api/shapes/ci-jobs': typeof ApiShapesCiJobsRoute
   '/api/shapes/ci-runs': typeof ApiShapesCiRunsRoute
+  '/api/shapes/cloud-devices': typeof ApiShapesCloudDevicesRoute
   '/api/shapes/comments': typeof ApiShapesCommentsRoute
   '/api/shapes/composer-drafts': typeof ApiShapesComposerDraftsRoute
   '/api/shapes/conversations': typeof ApiShapesConversationsRoute
@@ -1762,6 +1770,7 @@ export interface FileRoutesById {
   '/api/shapes/boards': typeof ApiShapesBoardsRoute
   '/api/shapes/ci-jobs': typeof ApiShapesCiJobsRoute
   '/api/shapes/ci-runs': typeof ApiShapesCiRunsRoute
+  '/api/shapes/cloud-devices': typeof ApiShapesCloudDevicesRoute
   '/api/shapes/comments': typeof ApiShapesCommentsRoute
   '/api/shapes/composer-drafts': typeof ApiShapesComposerDraftsRoute
   '/api/shapes/conversations': typeof ApiShapesConversationsRoute
@@ -1966,6 +1975,7 @@ export interface FileRouteTypes {
     | '/api/shapes/boards'
     | '/api/shapes/ci-jobs'
     | '/api/shapes/ci-runs'
+    | '/api/shapes/cloud-devices'
     | '/api/shapes/comments'
     | '/api/shapes/composer-drafts'
     | '/api/shapes/conversations'
@@ -2164,6 +2174,7 @@ export interface FileRouteTypes {
     | '/api/shapes/boards'
     | '/api/shapes/ci-jobs'
     | '/api/shapes/ci-runs'
+    | '/api/shapes/cloud-devices'
     | '/api/shapes/comments'
     | '/api/shapes/composer-drafts'
     | '/api/shapes/conversations'
@@ -2368,6 +2379,7 @@ export interface FileRouteTypes {
     | '/api/shapes/boards'
     | '/api/shapes/ci-jobs'
     | '/api/shapes/ci-runs'
+    | '/api/shapes/cloud-devices'
     | '/api/shapes/comments'
     | '/api/shapes/composer-drafts'
     | '/api/shapes/conversations'
@@ -2549,6 +2561,7 @@ export interface RootRouteChildren {
   ApiShapesBoardsRoute: typeof ApiShapesBoardsRoute
   ApiShapesCiJobsRoute: typeof ApiShapesCiJobsRoute
   ApiShapesCiRunsRoute: typeof ApiShapesCiRunsRoute
+  ApiShapesCloudDevicesRoute: typeof ApiShapesCloudDevicesRoute
   ApiShapesCommentsRoute: typeof ApiShapesCommentsRoute
   ApiShapesComposerDraftsRoute: typeof ApiShapesComposerDraftsRoute
   ApiShapesConversationsRoute: typeof ApiShapesConversationsRoute
@@ -3123,6 +3136,13 @@ declare module '@tanstack/react-router' {
       path: '/api/shapes/ci-runs'
       fullPath: '/api/shapes/ci-runs'
       preLoaderRoute: typeof ApiShapesCiRunsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/shapes/cloud-devices': {
+      id: '/api/shapes/cloud-devices'
+      path: '/api/shapes/cloud-devices'
+      fullPath: '/api/shapes/cloud-devices'
+      preLoaderRoute: typeof ApiShapesCloudDevicesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/shapes/comments': {
@@ -4349,6 +4369,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiShapesBoardsRoute: ApiShapesBoardsRoute,
   ApiShapesCiJobsRoute: ApiShapesCiJobsRoute,
   ApiShapesCiRunsRoute: ApiShapesCiRunsRoute,
+  ApiShapesCloudDevicesRoute: ApiShapesCloudDevicesRoute,
   ApiShapesCommentsRoute: ApiShapesCommentsRoute,
   ApiShapesComposerDraftsRoute: ApiShapesComposerDraftsRoute,
   ApiShapesConversationsRoute: ApiShapesConversationsRoute,

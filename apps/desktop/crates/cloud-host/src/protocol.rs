@@ -11,6 +11,7 @@ use ring::signature::{Ed25519KeyPair, KeyPair};
 use serde::{Deserialize, Serialize};
 
 use crate::abuse::AuditEvent;
+use crate::backup::BackupReport;
 use crate::tier::Tier;
 use crate::vm::{MeterReport, VmState};
 
@@ -23,6 +24,8 @@ pub enum ServerToHost {
     Suspend { cmd_id: String, vm_id: String },
     Resume { cmd_id: String, vm_id: String, image_version: String, disk_key: String },
     Reset { cmd_id: String, vm_id: String, image_version: String, install_token: String, disk_key: String },
+    /// The VM, its disk and its backups; on any host when the device's host
+    /// was lost (only the backups are left then).
     Delete { cmd_id: String, vm_id: String },
     ClearInstallToken { cmd_id: String, vm_id: String },
     SetBalloon { cmd_id: String, vm_id: String, amount_mib: u32 },
@@ -31,9 +34,24 @@ pub enum ServerToHost {
     /// tasks): the miner watchdog's exemption (#EXP-2367). Sent on every change
     /// and again after a reconnect.
     SessionBusy { cmd_id: String, vm_id: String, busy: bool },
+    /// Nightly (#EXP-2368): snapshot the overlay to the device's restic
+    /// repository, keep the newest 7. The result carries `backup`; an error
+    /// starting `deferred:` = a running VM on a data dir without reflink,
+    /// retry after its next suspend.
+    Backup { cmd_id: String, vm_id: String, disk_key: String },
+    /// Host lost (#EXP-2368): the next wake places the device on this host
+    /// from its newest backup and boots it (no install token: the guest is
+    /// registered). Fails when it has no backup (the scheduler resets).
+    RestoreBackup { cmd_id: String, vm_id: String, tier: Tier, image_version: String, device_name: String, disk_key: String },
 }
 
 impl ServerToHost {
+    /// Long transfers run beside the command loop: one VM's backup never
+    /// holds up another VM's wake.
+    pub fn in_background(&self) -> bool {
+        matches!(self, Self::Backup { .. } | Self::RestoreBackup { .. })
+    }
+
     pub fn cmd_id(&self) -> &str {
         match self {
             Self::Create { cmd_id, .. }
@@ -44,7 +62,9 @@ impl ServerToHost {
             | Self::ClearInstallToken { cmd_id, .. }
             | Self::SetBalloon { cmd_id, .. }
             | Self::NewPeriod { cmd_id, .. }
-            | Self::SessionBusy { cmd_id, .. } => cmd_id,
+            | Self::SessionBusy { cmd_id, .. }
+            | Self::Backup { cmd_id, .. }
+            | Self::RestoreBackup { cmd_id, .. } => cmd_id,
         }
     }
 }
@@ -68,7 +88,15 @@ pub struct VmSummary {
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum HostToServer {
     Hello { host_id: String, protocol: u32, version: String, public_key: String, capacity: Capacity, vms: Vec<VmSummary> },
-    Result { cmd_id: String, ok: bool, error: Option<String>, state: Option<VmState> },
+    Result {
+        cmd_id: String,
+        ok: bool,
+        error: Option<String>,
+        state: Option<VmState>,
+        /// A finished `backup`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        backup: Option<BackupReport>,
+    },
     Meters { reports: Vec<MeterReport> },
     /// Abuse actions the host took (miner watchdog, egress cap): the server
     /// writes one audit row each (#EXP-2367).
@@ -147,7 +175,7 @@ mod tests {
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         let again = HostKey::load_or_create(&path).unwrap();
         assert_eq!(key.public_hex(), again.public_hex(), "the key is kept");
-        let env = key.seal(&HostToServer::Result { cmd_id: "c1".into(), ok: true, error: None, state: Some(VmState::Running) }, 42);
+        let env = key.seal(&HostToServer::Result { cmd_id: "c1".into(), ok: true, error: None, state: Some(VmState::Running), backup: None }, 42);
         assert_eq!(env.payload, r#"{"type":"result","cmdId":"c1","ok":true,"error":null,"state":"running"}"#);
         verify(&key.public_hex(), &env).unwrap();
         let mut bad = env.clone();
@@ -172,5 +200,22 @@ mod tests {
             r#"{"type":"audit","events":[{"vmId":"vm1","atMs":5,"kind":"miner","action":"suspended","detail":"load 10000‰ while throttled"}]}"#
         );
         assert_eq!(unhex("00ff").unwrap(), vec![0, 255]);
+        let b: ServerToHost = serde_json::from_str(r#"{"type":"backup","cmdId":"c10","vmId":"vm1","diskKey":"00ff"}"#).unwrap();
+        assert!(b.in_background() && !c.in_background());
+        let r: ServerToHost = serde_json::from_str(
+            r#"{"type":"restoreBackup","cmdId":"c11","vmId":"vm1","tier":"s","imageVersion":"v1","deviceName":"Cloud S","diskKey":"00ff"}"#,
+        )
+        .unwrap();
+        assert_eq!(r.cmd_id(), "c11");
+    }
+
+    #[test]
+    fn a_backup_result_carries_the_report() {
+        let report = BackupReport { snapshot_id: "6e60".into(), at_ms: 5, data_added: 7, total_bytes: 9, keep: 7 };
+        let msg = HostToServer::Result { cmd_id: "c1".into(), ok: true, error: None, state: Some(VmState::Suspended), backup: Some(report) };
+        assert_eq!(
+            serde_json::to_string(&msg).unwrap(),
+            r#"{"type":"result","cmdId":"c1","ok":true,"error":null,"state":"suspended","backup":{"snapshotId":"6e60","atMs":5,"dataAdded":7,"totalBytes":9,"keep":7}}"#
+        );
     }
 }

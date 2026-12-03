@@ -505,7 +505,7 @@ const cardSurfaceInput = z
 // S-3: the show tool's description (always-loaded bytes; its own per-tool
 // cap in context-budget.test.ts): the nested node syntax, one example, the
 // reply rule and the component names; props come from the apps catalog.
-const SHOW_TOOL_DESCRIPTION = `ONE chat card a turn; replace: true edits it. surface = {version:"1.0", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {"@path":"/x"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:"1.0",root:{id:"s",component:"Stack",children:[{id:"r",component:"Row",props:{title:"Tests"},slots:{trailing:{id:"g",component:"Badge",props:{text:"Green"}}}},{id:"b",component:"Button",props:{label:"Ship"},on:{press:{event:{name:"reply",context:{text:"Ship"}}}}}]}}: a reply event = the answer. Components: Box Stack Grid Card Separator List Row Section Text Heading Markdown CodeBlock Label Image Icon Avatar Carousel Tabs Accordion Stepper Badge Alert Chip Progress Meter Ring EmptyState Table Chart Sparkline StatTile Button Link Toggle Form Input Textarea Checkbox Radio ChoiceTiles Switch Select Slider; props: exponential_apps {op:"catalog", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, question {id, prompt, options}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.`
+const SHOW_TOOL_DESCRIPTION = `ONE chat card a turn; replace: true edits it. surface = {version:"1.0", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {"@path":"/x"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:"1.0",root:{id:"s",component:"Stack",children:[{id:"r",component:"Row",props:{title:"Tests"},slots:{trailing:{id:"g",component:"Badge",props:{text:"Green"}}}},{id:"b",component:"Button",props:{label:"Ship"},on:{press:{event:{name:"reply",context:{text:"Ship"}}}}}]}}: a reply event = the answer. Components: Box Stack Grid Card Separator List Row Section Text Heading Markdown CodeBlock Label Image Icon Avatar Carousel Tabs Accordion Stepper Badge Alert Chip Progress Meter Ring EmptyState Table Chart Sparkline StatTile Button Link Toggle Form Input Textarea Checkbox Radio ChoiceTiles Switch Select Slider; props: exponential_apps {op:"catalog", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.`
 
 // EXP-1445: the chat already draws every surface in a card, so a Card root
 // is a card in a card; a surface of text alone adds nothing over a plain
@@ -3807,6 +3807,63 @@ export function registerExponentialTools(
       }
     }
   )
+
+  // #EXP-2363 (fixtures/cloud-device.json): the caller's cloud device, the
+  // same procedures as the clients (tRPC `cloud.*`), so the same refusals
+  // (the fixture's copy). A paid machine of the person: full access only.
+  server.registerTool(
+    `exponential_devices_cloud`,
+    {
+      description: `Your cloud device: your plan (tier, null = none), the device (state, tier, queued; null = none) and this period's active hours (periodEnd, hoursUsedUp).`,
+      inputSchema: strictInput({}),
+      annotations: READ_ONLY,
+    },
+    async () => {
+      try {
+        assertFullAccess(access)
+        return ok(await caller(user, request).cloud.status())
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+  server.registerTool(
+    `exponential_devices_cloud_create`,
+    {
+      description: `Create your cloud device on your plan's tier (one per person). No free host = it waits as Queued.`,
+      inputSchema: strictInput({}),
+    },
+    async () => {
+      try {
+        assertFullAccess(access)
+        const { device, queued } = await caller(user, request).cloud.create()
+        return ok({ device, queued })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+  const cloudOps = {
+    suspend: `Suspend your cloud device (its hours stop counting; a session sent to it wakes it).`,
+    restart: `Restart your cloud device.`,
+    reset: `Reset your cloud device to a clean image: a new disk, nothing kept.`,
+    delete: `Delete your cloud device, its disk and its backups.`,
+  } as const
+  for (const [action, description] of Object.entries(cloudOps) as Array<[keyof typeof cloudOps, string]>) {
+    server.registerTool(
+      `exponential_devices_cloud_${action}`,
+      { description, inputSchema: strictInput({ id: uuidString }) },
+      async ({ id }: { id: string }) => {
+        try {
+          assertFullAccess(access)
+          const { device } = await caller(user, request).cloud[action]({ id })
+          return ok({ device })
+        } catch (e) {
+          return err(e)
+        }
+      }
+    )
+  }
 
   // -----------------------------------------------------------------------
   // Transfers (#FEED-295): a file or directory copied between two of YOUR

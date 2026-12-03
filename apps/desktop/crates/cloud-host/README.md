@@ -25,6 +25,18 @@ v1.18 microVM and dials out to apps/web. The guest side is in
   on the kept overlay.
 - **Reset:** a new disk and a new install token, nothing kept.
 - **Metering:** running seconds, cgroup CPU time, the nft egress counter.
+- **Backups (#EXP-2368, `backup.rs`):** the scheduler sends `backup` nightly
+  with the device key; restic, one repository per device
+  (`<target>/<vmId>`), the password derived from the key (HMAC, never
+  stored), the overlay uploaded as its LUKS ciphertext, `forget --keep-last 7
+  --prune`. A suspended overlay is copied sparse under the VM's lock; a
+  running one is paused for a reflink copy only (put `dataDir` on XFS or
+  btrfs), else the result is `deferred:` and it backs up after its next
+  suspend. Uploads run one at a time per box, beside the command loop.
+  **Reset** wipes the repository (nothing kept); **delete** wipes it too, on
+  any host when the device's host is gone. **Host lost:** `restoreBackup`
+  places the device on this host from its newest snapshot and boots it
+  without an install token; no backup = an error (the scheduler resets).
 
 ## Abuse controls (#EXP-2367)
 
@@ -50,7 +62,7 @@ throttleAfterSecs, suspendAfterSecs, throttlePermille}`.
 
 ## Box setup (operator, once)
 
-Firecracker + jailer v1.18 from the release tarball, `cryptsetup`, `nft`,
+Firecracker + jailer v1.18 from the release tarball, restic ≥ 0.17, `cryptsetup`, `nft`,
 `iproute2`; `/dev/kvm`; a resolver (unbound with the mining-pool denylist)
 listening on `resolverIp`, which the daemon puts on the `expdns0` dummy link;
 the config at `/etc/exponential-cloud-host/config.json`:
@@ -68,7 +80,13 @@ the config at `/etc/exponential-cloud-host/config.json`:
   "network": {"kind": "netns", "uplink": "enp5s0", "hostAddresses": ["<public IPv4>"], "resolverIp": "10.199.0.1"},
   "encryption": "luks",
   "restore": "uffd",
-  "maxVms": 150
+  "maxVms": 150,
+  "backup": {
+    "resticBin": "/usr/local/bin/restic",
+    "target": {"kind": "sftp", "user": "u123456", "host": "u123456.your-storagebox.de", "port": 23, "path": "/exp-cloud",
+               "identityFile": "/etc/exponential-cloud-host/backup.key", "knownHosts": "/etc/exponential-cloud-host/backup.known_hosts"},
+    "keep": 7
+  }
 }
 ```
 
@@ -79,6 +97,8 @@ the config at `/etc/exponential-cloud-host/config.json`:
 ## Tests
 
 - `cargo test -p cloud-host`: unit tests with a recording fake platform (the gate).
+- Backups against a real restic and a local repository (`tests/restic.rs`; skips
+  without one): `EXP_RESTIC_BIN=<restic> cargo test -p cloud-host --test restic`.
 - KVM integration (`tests/kvm.rs`), on a machine with `/dev/kvm` and
   unprivileged user namespaces, no root. CI: release-suite.yml's
   `cloud-host-kvm` on GitHub's ubuntu-24.04 runner (KVM via a udev rule),

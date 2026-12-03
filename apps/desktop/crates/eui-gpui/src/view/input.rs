@@ -542,6 +542,9 @@ impl SurfaceView {
         if busy {
             return self.fire(index, "stop", None, cx);
         }
+        if self.host.composer_send_blocked(id, cx) {
+            return;
+        }
         let Some(text) = self.fields.get(id).map(|f| f.value(cx).trim().to_string()) else { return };
         if text.is_empty() && !self.host.composer_submits_empty(id, cx) {
             return;

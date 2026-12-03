@@ -691,3 +691,21 @@ val MIGRATION_141_142: Migration = object : Migration(141, 142) {
         )
     }
 }
+
+/**
+ * v143 (#EXP-2363, cloud-device.json): the `cloud_devices` table, the 36th
+ * shape (the member's cloud device; index name = the one Room derives from
+ * the entity's `@Index`). The new shape starts fresh; nothing refetches.
+ */
+val MIGRATION_142_143: Migration = object : Migration(142, 143) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `cloud_devices` (`id` TEXT NOT NULL, `user_id` TEXT NOT NULL, " +
+                "`device_row_id` TEXT, `tier` TEXT NOT NULL, `state` TEXT NOT NULL, `queued` INTEGER NOT NULL, " +
+                "`step` TEXT, `image_version` TEXT, `period_start` TEXT NOT NULL, `active_seconds` INTEGER NOT NULL, " +
+                "`egress_bytes` INTEGER NOT NULL, `disk_bytes` INTEGER NOT NULL, `last_active_at` TEXT, " +
+                "`created_at` TEXT NOT NULL, `updated_at` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_cloud_devices_user_id` ON `cloud_devices` (`user_id`)")
+    }
+}

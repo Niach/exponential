@@ -517,8 +517,9 @@ export const mcpServersRouter = router({
         if (!device) {
           throw new TRPCError({ code: `NOT_FOUND`, message: `Pick one of your own devices` })
         }
-        // A desktop app registers `desktop`, a CLI daemon `server`.
-        if (device.kind !== `desktop` && device.kind !== `server`) {
+        // A desktop app registers `desktop`, a CLI daemon `server`, the
+        // daemon in a cloud device `cloud` (#EXP-2363).
+        if (device.kind !== `desktop` && device.kind !== `server` && device.kind !== `cloud`) {
           throw new TRPCError({ code: `BAD_REQUEST`, message: `Only a desktop app or a CLI daemon runs MCP servers` })
         }
       }

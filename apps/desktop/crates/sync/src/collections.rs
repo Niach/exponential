@@ -3,7 +3,7 @@
 //!
 //! Design (§5.8, mirrored from §3.5's threading model):
 //!
-//! * **One `gpui::Entity<Collection<T>>` per shape** (43 entities), all held
+//! * **One `gpui::Entity<Collection<T>>` per shape** (44 entities), all held
 //!   by the global [`Store`]. Separate entities give fine-grained
 //!   `cx.notify()` — an issue update wakes only the issue-list views, not the
 //!   label chips.
@@ -44,7 +44,7 @@ use crate::shapes::{shape_by_name, ShapeSpec};
 use crate::store::{ShapeStore, StoreError};
 
 use domain::rows::{
-    AgentDefRow, Attachment, Board, Comment, ComposerDraftRow, DeviceRow, DeviceWorktreeRow, Issue, IssueDraftRow,
+    AgentDefRow, Attachment, Board, CloudDeviceRow, Comment, ComposerDraftRow, DeviceRow, DeviceWorktreeRow, Issue, IssueDraftRow,
     IssueEvent, IssueLabel, IssueRelation, IssueStatusRow, IssueSubscriber, Label, MessageRow, ConversationRow,
     Notification, PullRequestCheckRow, RepositoryRow, MergeTrainRow, MergeTrainEventRow, SidebarLayoutRow, PullRequestIssueRow, PullRequestRow, SessionIssueRow, SessionReadRow,
     EventRow, PromptRow, SkillRow, DesignSystemRow, DesignSystemVersionRow, DesignSystemDefaultRow, CiRunRow, CiJobRow, AppRow, AppVersionRow, AppRecordRow, SessionRow, Team, TeamInvite, TeamMember, User,
@@ -155,7 +155,7 @@ pub fn derive_active_health(
 // Per-shape reactive collections
 // ---------------------------------------------------------------------------
 
-/// A typed row hydratable from the store's snake_case JSON objects. The 43
+/// A typed row hydratable from the store's snake_case JSON objects. The 44
 /// impls below bind each `domain::rows` struct to its [`ShapeSpec`].
 pub trait ShapeRow: serde::de::DeserializeOwned + Send + 'static {
     fn spec() -> &'static ShapeSpec;
@@ -227,6 +227,7 @@ id_shape_row!(MergeTrainEventRow, "merge_train_events");
 id_shape_row!(DesignSystemRow, "design_systems");
 id_shape_row!(DesignSystemVersionRow, "design_system_versions");
 id_shape_row!(DesignSystemDefaultRow, "design_system_defaults");
+id_shape_row!(CloudDeviceRow, "cloud_devices");
 
 /// EXP-1459: the three shapes that carry sealed content.
 macro_rules! sealed_shape_row {
@@ -643,7 +644,7 @@ pub fn decode_rows<T: ShapeRow>(maps: Vec<Map<String, Value>>) -> Vec<(RowKey, T
         .collect()
 }
 
-/// The 43 collection entities (§5.8). Cloning is cheap — `Entity` handles.
+/// The 44 collection entities (§5.8). Cloning is cheap — `Entity` handles.
 #[derive(Clone)]
 pub struct Collections {
     pub teams: Entity<Collection<Team>>,
@@ -732,6 +733,10 @@ pub struct Collections {
     pub design_systems: Entity<Collection<DesignSystemRow>>,
     pub design_system_versions: Entity<Collection<DesignSystemVersionRow>>,
     pub design_system_defaults: Entity<Collection<DesignSystemDefaultRow>>,
+    /// #EXP-2363 the member's cloud device and the shared ones (the 44th
+    /// shape): the device page's tier/state/usage, joined to `devices` by
+    /// `device_row_id`.
+    pub cloud_devices: Entity<Collection<CloudDeviceRow>>,
     /// #PERF-9: the heavy shapes ([`HYDRATE_OFF_MAIN`]) whose startup
     /// hydrate is still being read off the main thread; a delta of one waits
     /// for its install ([`Self::hydrated`]). Disconnects = installed.
@@ -742,7 +747,7 @@ pub struct Collections {
 }
 
 /// Run `$body` once per shape with `$entity` bound to that shape's collection
-/// entity — the single dispatch point that keeps the 43-way fan-out in one
+/// entity — the single dispatch point that keeps the 44-way fan-out in one
 /// place.
 macro_rules! for_each_collection {
     ($collections:expr, $entity:ident => $body:expr) => {{
@@ -832,6 +837,8 @@ macro_rules! for_each_collection {
         $body;
         let $entity = &$collections.design_system_defaults;
         $body;
+        let $entity = &$collections.cloud_devices;
+        $body;
     }};
 }
 
@@ -881,6 +888,7 @@ impl Collections {
             design_systems: cx.new(|_| Collection::new()),
             design_system_versions: cx.new(|_| Collection::new()),
             design_system_defaults: cx.new(|_| Collection::new()),
+            cloud_devices: cx.new(|_| Collection::new()),
             hydrating: Arc::default(),
             generation: Arc::default(),
         }
@@ -996,6 +1004,7 @@ impl Collections {
             "design_systems" => prepare_for(|c| &c.design_systems, keys, full_replace, up_to_date, sqlite),
             "design_system_versions" => prepare_for(|c| &c.design_system_versions, keys, full_replace, up_to_date, sqlite),
             "design_system_defaults" => prepare_for(|c| &c.design_system_defaults, keys, full_replace, up_to_date, sqlite),
+            "cloud_devices" => prepare_for(|c| &c.cloud_devices, keys, full_replace, up_to_date, sqlite),
             other => {
                 log::warn!("[sync] delta for unknown shape {other}");
                 None
@@ -1030,7 +1039,7 @@ impl Collections {
         }
     }
 
-    /// Full hydrate of all 43 collections from SQLite (§5.8 "hydrate typed
+    /// Full hydrate of all 44 collections from SQLite (§5.8 "hydrate typed
     /// in-memory collections from SQLite at startup"). The light shapes run
     /// synchronously on the foreground, so the first frame paints the
     /// last-known board: every batch committed to SQLite has a matching
@@ -1131,7 +1140,7 @@ impl Collections {
         out
     }
 
-    /// Run `on_change` on `V` whenever ANY of the 43 collections notifies
+    /// Run `on_change` on `V` whenever ANY of the 44 collections notifies
     /// (EXP-1326: the IDE's cached dock area re-renders on every synced
     /// change this way, so a screen reading a collection without observing
     /// it never goes stale behind the cache).
@@ -1549,7 +1558,7 @@ pub struct Store {
 impl Global for Store {}
 
 impl Store {
-    /// Build the store: the shared-state entity, the 43 collection entities,
+    /// Build the store: the shared-state entity, the 44 collection entities,
     /// the [`SyncManager`], and the single foreground delta-drain task
     /// (§5.8). `on_unauthorized` is the §5.6b hook the app shell wires to
     /// `AuthStore::unauthorized_handler_fn()` — it deletes the dead token
@@ -1617,7 +1626,7 @@ impl Store {
         self.state.read(cx).session.clone()
     }
 
-    /// The 43 reactive collections.
+    /// The 44 reactive collections.
     pub fn collections(&self) -> &Collections {
         &self.collections
     }
@@ -2143,7 +2152,7 @@ mod tests {
 
     #[test]
     fn every_shape_has_a_typed_row_binding() {
-        // The 43 ShapeRow impls cover the registry exactly (a 44th shape
+        // The 44 ShapeRow impls cover the registry exactly (a 45th shape
         // without a typed row would silently never reach the UI).
         let bound = [
             Team::spec().name,
@@ -2189,6 +2198,7 @@ mod tests {
             DesignSystemRow::spec().name,
             DesignSystemVersionRow::spec().name,
             DesignSystemDefaultRow::spec().name,
+            CloudDeviceRow::spec().name,
         ];
         let registry: Vec<&str> = crate::shapes::SHAPES.iter().map(|s| s.name).collect();
         assert_eq!(bound.len(), registry.len());
@@ -2236,6 +2246,39 @@ mod tests {
         let rows = decode_rows::<Issue>(maps);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].1.identifier, "EXP-1");
+    }
+
+    /// #EXP-2363: store-shaped `cloud_devices` maps (TEXT bool + bigint)
+    /// decode keyed by id, and a collection upsert replaces the row in place.
+    #[test]
+    fn cloud_device_rows_decode_and_apply() {
+        let maps = vec![obj(json!({
+            "id": "cd-1", "user_id": "u-1", "device_row_id": null,
+            "tier": "s", "state": "creating", "queued": "t", "step": "reserving",
+            "active_seconds": "0", "egress_bytes": "0", "disk_bytes": "0"
+        }))];
+        let rows = decode_rows::<CloudDeviceRow>(maps);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0, RowKey::Single("cd-1".into()));
+        assert!(rows[0].1.queued);
+
+        let mut collection: Collection<CloudDeviceRow> = Collection::new();
+        let (key, row) = rows.into_iter().next().unwrap();
+        collection.upsert(key, row);
+        let running: CloudDeviceRow = serde_json::from_value(json!({
+            "id": "cd-1", "user_id": "u-1", "device_row_id": "row-1",
+            "tier": "s", "state": "running", "queued": "f",
+            "egress_bytes": "123456789012"
+        }))
+        .unwrap();
+        collection.upsert(running.key(), running);
+        assert_eq!(collection.len(), 1);
+        let row = collection.get("cd-1").unwrap();
+        assert_eq!(row.state, "running");
+        assert!(!row.queued);
+        assert_eq!(row.device_row_id.as_deref(), Some("row-1"));
+        assert_eq!(row.egress_bytes, Some(123_456_789_012));
+        assert_eq!(CloudDeviceRow::spec().name, "cloud_devices");
     }
 
     #[test]

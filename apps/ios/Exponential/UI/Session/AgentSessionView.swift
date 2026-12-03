@@ -148,6 +148,8 @@ struct AgentSessionView: View {
     @State private var showUsageSheet = false
     /// EXP-849: the usage wall's account picker.
     @State private var showAccountSwitch = false
+    /// #EXP-2370: the weekly Alert's `Use own account` picker.
+    @State private var showWeeklyAccountSwitch = false
     /// #EXP-1703: the offline banner's Move picker is open.
     @State private var showDeviceMove = false
     /// Whether the feed is scrolled to (within slack of) its bottom —
@@ -286,6 +288,7 @@ struct AgentSessionView: View {
     /// (EXP-484) or this session's own context/spend off the relay.
     private var hasUsage: Bool {
         model?.runUsage != nil || model?.sessionUsage != nil || model?.runAccount != nil
+            || model?.weeklyView != nil
     }
 
     // Three small chains instead of one long one. The whole modifier chain is
@@ -394,6 +397,11 @@ struct AgentSessionView: View {
                     ? WaitingFocusRequest(id: focus.id, at: focus.at) : nil
             }
         ) {
+            // #EXP-2370 (weekly-usage.json ALERT): the week used up on the
+            // Exponential AI account, at the composer's top edge.
+            if !bandRetired(model), let alert = model.weeklyView?.alert {
+                weeklyAlert(alert, model: model)
+            }
             // EXP-1211: the agent's quick replies, directly above the
             // composer; gone whenever the composer is.
             // Web's `/` menu floats over them: they yield while it is up.
@@ -515,6 +523,15 @@ struct AgentSessionView: View {
             .onChange(of: model?.session?.scopeTeamIds ?? session.scopeTeamIds) { _, _ in teamsDraft.reseed() }
             .onChange(of: session.id) { _, _ in teamsDraft.reseed() }
             .task(id: session.viaAppId) { await observeViaApp() }
+            // #EXP-2370 (weekly-usage.json): the weekly feed while the
+            // composer is on screen, once a minute.
+            .task(id: "\(session.id)|\(model == nil)") {
+                guard let model else { return }
+                while !Task.isCancelled {
+                    await model.refreshWeeklyUsage()
+                    try? await Task.sleep(for: .seconds(WeeklyUsage.refreshSeconds))
+                }
+            }
             // This client's own lost connection: the synced tail stands in.
             .onChange(of: model != nil && SyncDebug.shared.disconnected.contains(accountId), initial: true) { _, offline in
                 if model?.clientOffline != offline { model?.clientOffline = offline }
@@ -616,8 +633,13 @@ struct AgentSessionView: View {
                         sessionUsage: model.sessionUsage,
                         // EXP-1051: and where that window went.
                         contextLayout: model.sessionContextLayout,
+                        // #EXP-2370: the weekly limit, first.
+                        weekly: model.weeklyView,
                         // EXP-909: one refresh of the session's login per open.
-                        onOpen: { model.requestUsageRefresh() }
+                        onOpen: {
+                            model.requestUsageRefresh()
+                            Task { await model.refreshWeeklyUsage() }
+                        }
                     )
                 }
             }
@@ -2889,7 +2911,6 @@ struct AgentSessionView: View {
     @ViewBuilder
     private func accountSwitchControl(_ model: AgentSessionModel) -> some View {
         let blocked = model.accountSwitchBlocked
-        let options = model.accountSwitchOptions
         let pill = GlassPill(
             SessionAccountSwitch.wallSwitchLabel,
             icon: AppIcons.uiSwap,
@@ -2906,27 +2927,60 @@ struct AgentSessionView: View {
                     .onTapGesture { toaster.error(blocked) }
             )
         } else {
-            pill.background(
-                AccountPicker(
-                    options: options.map(\.account),
-                    value: options.first(where: \.current)?.account.key,
-                    onChange: { key in
-                        guard let picked = options.first(where: { $0.account.key == key }) else { return }
-                        if let refusal = picked.blockedReason {
-                            toaster.error(refusal)
-                            return
-                        }
-                        Task { await model.switchAccount(to: picked.account) }
-                    },
-                    mark: { AgentBrandMark.image($0) },
-                    open: $showAccountSwitch,
-                    hideTrigger: true,
-                    disabledKeys: Set(options.filter { $0.blockedReason != nil }.map(\.account.key)),
-                    title: SessionAccountSwitch.wallSwitchLabel,
-                    trigger: { EmptyView() }
-                )
-            )
+            pill.background(accountPicker(model, open: $showAccountSwitch))
         }
+    }
+
+    /// THE account picker behind the switch (the usage wall's pill, the
+    /// weekly Alert's `Use own account`), triggered by `open`.
+    private func accountPicker(_ model: AgentSessionModel, open: Binding<Bool>) -> some View {
+        let options = model.accountSwitchOptions
+        return AccountPicker(
+            options: options.map(\.account),
+            value: options.first(where: \.current)?.account.key,
+            onChange: { key in
+                guard let picked = options.first(where: { $0.account.key == key }) else { return }
+                if let refusal = picked.blockedReason {
+                    toaster.error(refusal)
+                    return
+                }
+                Task { await model.switchAccount(to: picked.account) }
+            },
+            mark: { AgentBrandMark.image($0) },
+            open: open,
+            hideTrigger: true,
+            disabledKeys: Set(options.filter { $0.blockedReason != nil }.map(\.account.key)),
+            title: SessionAccountSwitch.wallSwitchLabel,
+            trigger: { EmptyView() }
+        )
+    }
+
+    // MARK: - Weekly limit (#EXP-2370)
+
+    /// THE inline Alert (weekly-usage.json): `upgrade` opens the pricing
+    /// page, `ownAccount` = THE session account switch (the usage wall's
+    /// picker).
+    private func weeklyAlert(_ alert: WeeklyAlert, model: AgentSessionModel) -> some View {
+        CiSurface(surfaceId: "weekly-limit-\(session.id)", tree: WeeklyUsage.alertTree(alert)) { name, context, _ in
+            guard name == WeeklyUsage.alertEvent, case let .string(id)? = context?["id"] else { return }
+            switch WeeklyAlertAction.Id(rawValue: id) {
+            case .upgrade:
+                if let url = URL(string: WeeklyUsage.upgradeUrl) { UIApplication.shared.open(url) }
+            case .ownAccount:
+                if let blocked = model.accountSwitchBlocked {
+                    toaster.error(blocked)
+                } else {
+                    showWeeklyAccountSwitch = true
+                }
+            case nil:
+                break
+            }
+        }
+        .background(accountPicker(model, open: $showWeeklyAccountSwitch))
+        .padding(.horizontal, DockMetrics.gutter)
+        .frame(maxWidth: DesignTokens.Transcript.maxWidth)
+        .frame(maxWidth: .infinity)
+        .accessibilityIdentifier(WeeklyUsage.TestIds.alert)
     }
 
     // MARK: - Device move (#EXP-1703)
@@ -3243,7 +3297,8 @@ struct AgentSessionView: View {
             attach: $attach,
             // EXP-1295: a message is a `messages` row, so sending never waits
             // for the socket — only for a send already in flight.
-            sendEnabled: model.canSend,
+            // #EXP-2370: the week used up on the Exponential AI account.
+            sendEnabled: model.canSend && !model.weeklySendDisabled,
             showsStop: showsStop,
             canStop: model.canStop,
             onStop: { model.stop() },
@@ -3302,6 +3357,7 @@ struct AgentSessionView: View {
     }
 
     private func sendMessage(_ model: AgentSessionModel) {
+        guard !model.weeklySendDisabled else { return }
         // A slash command is the WHOLE message: no attachments around it
         // (the toast refuses, web parity; `/btw` included), and EXP-724:
         // `/clear` discards the whole conversation — ask first, then send

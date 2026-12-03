@@ -6,6 +6,7 @@
 
 pub mod abuse;
 pub mod client;
+pub mod backup;
 pub mod config;
 pub mod fc_api;
 pub mod guest_contract;

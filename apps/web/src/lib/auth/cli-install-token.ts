@@ -12,8 +12,9 @@
 // user's earlier tokens (one live token per user).
 import { createHash, randomBytes } from "node:crypto"
 import { and, eq, gt, isNull } from "drizzle-orm"
+import { CLOUD_DEVICE } from "@exp/domain-contract/cloud-device"
 import type { db as Db } from "@/db/connection"
-import { cliInstallTokens } from "@/db/schema"
+import { cliInstallTokens, cloudDevices } from "@/db/schema"
 import { TokenBucketLimiter } from "@/lib/widget/rate-limit"
 
 export const INSTALL_TOKEN_PREFIX = `expi_`
@@ -58,21 +59,43 @@ export async function createInstallToken(
   const { token, tokenHash } = generateInstallToken()
   const expiresAt = new Date(now.getTime() + INSTALL_TOKEN_TTL_MS)
   // ONE live token per user: a remint revokes every earlier one still
-  // unused, and the spent and expired rows go with them.
+  // unused, and the spent and expired rows go with them. #EXP-2363: a cloud
+  // device's guest token is not the dialog's and stays.
   await database
     .delete(cliInstallTokens)
-    .where(eq(cliInstallTokens.userId, userId))
+    .where(and(eq(cliInstallTokens.userId, userId), isNull(cliInstallTokens.cloudDeviceId)))
   await database.insert(cliInstallTokens).values({ userId, tokenHash, expiresAt })
   return { token, expiresAt }
 }
 
-/** Claims the token (atomic `used_at` stamp) and returns its user, or null
+/** #EXP-2363: a cloud device's guest token (cloud.create and reset; the
+ *  scheduler, #EXP-2366, hands it to the host and remints one past its TTL,
+ *  cloud-device.json `installTokenMinutes`). Marked with the device: the
+ *  session it redeems for is the only one that registers a `cloud` row. One
+ *  live token per device: a remint revokes the earlier one. */
+export async function mintCloudInstallToken(
+  database: Pick<Database, `delete` | `insert`>,
+  userId: string,
+  cloudDeviceId: string,
+  now = new Date()
+): Promise<{ token: string; expiresAt: Date }> {
+  const { token, tokenHash } = generateInstallToken()
+  const expiresAt = new Date(now.getTime() + CLOUD_DEVICE.installTokenMinutes * 60_000)
+  await database.delete(cliInstallTokens).where(eq(cliInstallTokens.cloudDeviceId, cloudDeviceId))
+  await database.insert(cliInstallTokens).values({ userId, tokenHash, expiresAt, cloudDeviceId })
+  return { token, expiresAt }
+}
+
+export type InstallTokenClaim = { userId: string; cloudDeviceId: string | null }
+
+/** Claims the token (atomic `used_at` stamp) and returns its user (and its
+ *  cloud device, #EXP-2363), or null
  *  for a malformed, unknown, expired or already-used token. */
 export async function claimInstallToken(
   database: Database,
   token: unknown,
   now = new Date()
-): Promise<string | null> {
+): Promise<InstallTokenClaim | null> {
   if (!isInstallTokenShape(token)) return null
   const [row] = await database
     .update(cliInstallTokens)
@@ -84,6 +107,12 @@ export async function claimInstallToken(
         gt(cliInstallTokens.expiresAt, now)
       )
     )
-    .returning({ userId: cliInstallTokens.userId })
-  return row?.userId ?? null
+    .returning({ userId: cliInstallTokens.userId, cloudDeviceId: cliInstallTokens.cloudDeviceId })
+  return row ?? null
+}
+
+/** #EXP-2363: bind the session a cloud token redeemed for to its device
+ *  (a later reset's token rebinds it). */
+export async function bindCloudSession(database: Database, cloudDeviceId: string, sessionId: string): Promise<void> {
+  await database.update(cloudDevices).set({ authSessionId: sessionId }).where(eq(cloudDevices.id, cloudDeviceId))
 }

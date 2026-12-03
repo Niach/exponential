@@ -10,14 +10,27 @@ use anyhow::Result;
 use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::tungstenite::Message;
 
+use crate::backup::{BackupReport, RestoreVm};
 use crate::protocol::{unhex, Capacity, HostKey, HostToServer, ServerToHost, VmSummary, PROTOCOL_VERSION};
 use crate::secret::Secret;
 use crate::vm::{CreateVm, Host, VmState};
 
-/// Apply one command; Ok(state after it, if the VM still exists).
-pub fn apply(host: &Host, cmd: ServerToHost) -> Result<Option<VmState>> {
+/// What a command left behind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Applied {
+    /// The VM's state after it, if the VM is (still) on this host.
+    pub state: Option<VmState>,
+    pub backup: Option<BackupReport>,
+}
+
+/// Apply one command.
+pub fn apply(host: &Host, cmd: ServerToHost) -> Result<Applied> {
     let key = |hex: &str| -> Result<Option<Secret>> { Ok(if hex.is_empty() { None } else { Some(Secret::new(unhex(hex)?)) }) };
-    Ok(match cmd {
+    if let ServerToHost::Backup { vm_id, disk_key, .. } = &cmd {
+        let report = host.backup(vm_id, key(disk_key)?)?;
+        return Ok(Applied { state: host.get(vm_id).map(|r| r.state), backup: Some(report) });
+    }
+    let state = match cmd {
         ServerToHost::Create { vm_id, tier, image_version, device_name, install_token, disk_key, .. } => {
             let key = key(&disk_key)?;
             Some(host.create(CreateVm { id: vm_id, tier, image_version, device_name, install_token, key })?.state)
@@ -47,7 +60,20 @@ pub fn apply(host: &Host, cmd: ServerToHost) -> Result<Option<VmState>> {
             host.set_session_busy(&vm_id, busy)?;
             host.get(&vm_id).map(|r| r.state)
         }
-    })
+        ServerToHost::RestoreBackup { vm_id, tier, image_version, device_name, disk_key, .. } => {
+            let key = key(&disk_key)?;
+            Some(host.restore_backup(RestoreVm { id: vm_id, tier, image_version, device_name, key })?.state)
+        }
+        ServerToHost::Backup { .. } => unreachable!("handled above"),
+    };
+    Ok(Applied { state, backup: None })
+}
+
+fn reply(cmd_id: String, result: Result<Applied>) -> HostToServer {
+    match result {
+        Ok(a) => HostToServer::Result { cmd_id, ok: true, error: None, state: a.state, backup: a.backup },
+        Err(e) => HostToServer::Result { cmd_id, ok: false, error: Some(format!("{e:#}")), state: None, backup: None },
+    }
 }
 
 pub fn capacity(host: &Host) -> Capacity {
@@ -102,8 +128,12 @@ async fn session(host: &Arc<Host>, key: &Arc<HostKey>) -> Result<()> {
     }))
     .await?;
     let mut meters = tokio::time::interval(Duration::from_secs(60));
+    let (done_tx, mut done_rx) = tokio::sync::mpsc::unbounded_channel::<HostToServer>();
     loop {
         tokio::select! {
+            Some(done) = done_rx.recv() => {
+                tx.send(send(done)).await?;
+            }
             msg = rx.next() => {
                 let Some(msg) = msg else { return Ok(()) };
                 let Message::Text(text) = msg? else { continue };
@@ -115,12 +145,19 @@ async fn session(host: &Arc<Host>, key: &Arc<HostKey>) -> Result<()> {
                 };
                 let cmd_id = cmd.cmd_id().to_string();
                 let h = host.clone();
+                if cmd.in_background() {
+                    // A dropped connection loses the reply; the scheduler
+                    // re-asks after hello (the backup itself is idempotent).
+                    let done = done_tx.clone();
+                    tokio::spawn(async move {
+                        let result = tokio::task::spawn_blocking(move || apply(&h, cmd)).await;
+                        let result = result.map_err(anyhow::Error::from).and_then(|r| r);
+                        let _ = done.send(reply(cmd_id, result));
+                    });
+                    continue;
+                }
                 let result = tokio::task::spawn_blocking(move || apply(&h, cmd)).await?;
-                let reply = match result {
-                    Ok(state) => HostToServer::Result { cmd_id, ok: true, error: None, state },
-                    Err(e) => HostToServer::Result { cmd_id, ok: false, error: Some(format!("{e:#}")), state: None },
-                };
-                tx.send(send(reply)).await?;
+                tx.send(send(reply(cmd_id, result))).await?;
             }
             _ = meters.tick() => {
                 let h = host.clone();
@@ -158,15 +195,15 @@ mod tests {
         let p = Arc::new(FakePlatform::default());
         let host = Host::open(cfg, p.clone()).unwrap();
         let create = r#"{"type":"create","cmdId":"c1","vmId":"vm1","tier":"m","imageVersion":"v1","deviceName":"Cloud M","installToken":"expi_x","diskKey":"6b6579"}"#;
-        assert_eq!(apply(&host, serde_json::from_str(create).unwrap()).unwrap(), Some(VmState::Running));
+        assert_eq!(apply(&host, serde_json::from_str(create).unwrap()).unwrap().state, Some(VmState::Running));
         assert!(p.log().iter().any(|l| l.contains("\"vcpu_count\":2") && l.contains("\"mem_size_mib\":4096")));
         let suspend = r#"{"type":"suspend","cmdId":"c2","vmId":"vm1"}"#;
-        assert_eq!(apply(&host, serde_json::from_str(suspend).unwrap()).unwrap(), Some(VmState::Suspended));
+        assert_eq!(apply(&host, serde_json::from_str(suspend).unwrap()).unwrap().state, Some(VmState::Suspended));
         let busy = r#"{"type":"sessionBusy","cmdId":"c2b","vmId":"vm1","busy":true}"#;
-        assert_eq!(apply(&host, serde_json::from_str(busy).unwrap()).unwrap(), Some(VmState::Suspended));
+        assert_eq!(apply(&host, serde_json::from_str(busy).unwrap()).unwrap().state, Some(VmState::Suspended));
         assert!(host.get("vm1").unwrap().session_busy);
         let delete = r#"{"type":"delete","cmdId":"c3","vmId":"vm1"}"#;
-        assert_eq!(apply(&host, serde_json::from_str(delete).unwrap()).unwrap(), None);
+        assert_eq!(apply(&host, serde_json::from_str(delete).unwrap()).unwrap().state, None);
         let resume = r#"{"type":"resume","cmdId":"c4","vmId":"vm1","imageVersion":"v1","diskKey":""}"#;
         assert!(apply(&host, serde_json::from_str(resume).unwrap()).is_err(), "unknown vm");
     }

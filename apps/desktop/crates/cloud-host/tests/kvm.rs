@@ -91,6 +91,7 @@ fn boot_mmds_snapshot_resume_ping_and_image_update() {
         guest_init: Some("/exp-test-init".into()),
         watchdog: Default::default(),
         test_netns_hook: None,
+        backup: None,
     };
     let host = Host::open(cfg, Arc::new(SystemPlatform)).unwrap();
     // A failed assertion must not leave a VMM running: delete by recorded pid.
@@ -234,6 +235,7 @@ fn escape_suite_every_way_out_fails() {
             throttle_permille: 100,
         },
         test_netns_hook: Some(format!("sh '{}' '{}' '{}'", hook.display(), sink_log.display(), sink_pid.display())),
+        backup: None,
     };
     let host = Host::open(cfg, Arc::new(SystemPlatform)).unwrap();
     // Whatever fails: the VM (by its recorded pid) and the sink (by its pid file) go.
