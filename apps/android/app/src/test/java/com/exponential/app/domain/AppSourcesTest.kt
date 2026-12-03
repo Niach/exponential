@@ -50,6 +50,7 @@ class AppSourcesTest {
                 AppSources.Attachment(
                     it.s("id"), it.os("issueId"), it.os("commentId"), it.os("uploaderId"), it.s("filename"), it.s("contentType"),
                     it.n("sizeBytes").toLong(), it.on("width")?.toInt(), it.on("height")?.toInt(), it.s("createdAt"),
+                    it.on("durationMs")?.toLong(),
                 )
             },
             // FEED-243: the touched filter's timeline rows and session links.

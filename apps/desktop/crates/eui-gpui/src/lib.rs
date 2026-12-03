@@ -29,6 +29,8 @@
 
 #![forbid(unsafe_op_in_unsafe_fn)]
 
+#[cfg(feature = "audio")]
+pub mod audio;
 pub mod binding;
 pub mod canvas;
 pub mod chrome;
