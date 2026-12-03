@@ -144,3 +144,59 @@ export function eventText(name: string, emittedBy: `session` | `user` | `server`
     payload: JSON.stringify(payload, null, 2),
   })
 }
+
+/** #EXP-2335: who ended a session, as its end lines name it: a person (their name), or the session that called
+ *  End (MCP). */
+export type EndActor = { kind: `person`; name: string } | { kind: `session`; id: string; title?: string | null }
+
+/** Why and by whom an End ended its rows: the session it named (`top`), the actor and the named summary
+ *  (`summarySealed` = it is not the server's to quote: sealed, or dropped in a keyed tree). */
+export interface EndCause {
+  top: { id: string; title?: string | null }
+  actor?: EndActor | null
+  summary?: string | null
+  summarySealed?: boolean
+}
+
+const END_WHY_MAX = 1000
+
+/** A session in an end line: its title quoted with its first 8 id characters, else those alone. */
+export function endSessionLabel(id: string, title?: string | null): string {
+  const name = title?.trim()
+  return name ? `"${name}" (${id.slice(0, 8)})` : id.slice(0, 8)
+}
+
+export function endActorLabel(actor?: EndActor | null): string {
+  if (!actor) return copy.endActorUnknown
+  if (actor.kind === `session`) return endSessionLabel(actor.id, actor.title)
+  return actor.name.trim() || copy.endActorUnknown
+}
+
+function endWhy(cause: EndCause): string {
+  if (cause.summarySealed) return copy.endWhySealed
+  const said = cause.summary?.trim()
+  return said ? `"${clip(said, END_WHY_MAX)}"` : copy.endWhyNone
+}
+
+/** #EXP-2335 (tree.json END): the server line of a row an End ended without its own summary, which its report
+ *  carries too: the named session says who ended it, a descendant that it ended along with it (whom, by whom,
+ *  why); a row on a branch adds where its work is. */
+export function endLine(row: { id: string; branch?: string | null }, cause: EndCause): string {
+  const actor = endActorLabel(cause.actor)
+  const head =
+    row.id === cause.top.id
+      ? fill(cause.actor?.kind === `person` ? copy.endByPerson : copy.endNamedBare, { actor })
+      : fill(copy.endCascade, { top: endSessionLabel(cause.top.id, cause.top.title), actor, why: endWhy(cause) })
+  const branch = row.branch?.trim()
+  return branch ? `${head}${fill(copy.endWhere, { branch, id8: row.id.slice(0, 8) })}` : head
+}
+
+/** #EXP-2335: the waking line of a row an End spared: `working` = it was mid-turn, else a session working below
+ *  it keeps it alive. */
+export function endSparedText(working: boolean, cause: EndCause): string {
+  return fill(working ? copy.endSpared : copy.endSparedParent, {
+    top: endSessionLabel(cause.top.id, cause.top.title),
+    actor: endActorLabel(cause.actor),
+    why: endWhy(cause),
+  })
+}

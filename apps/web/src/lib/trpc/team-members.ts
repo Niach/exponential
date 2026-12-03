@@ -398,7 +398,8 @@ export const teamMembersRouter = router({
       invalidateMembershipCaches()
       // The share was the consent that let teammates run sessions on the
       // ex-member's box — end the still-live foreign-hosted runs read above.
-      await endHostedSessions(ending)
+      // #EXP-2335: each run says why it ended (its host left the team).
+      await endHostedSessions(ending, { actorId: target.userId, deviceLabel: ``, cause: `left` })
       await finishEndedSpaces(endedSpaces)
       // #EXP-1935: their Assistant in this team is no longer theirs to talk
       // to: voice moves to one of a team they are still in, or clears.
