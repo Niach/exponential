@@ -45,12 +45,15 @@ function NextRows({ team, onOpen }: { team: Team; onOpen: () => void }) {
 // onboarding complete: a skipped board never did).
 export function DoneStep({
   teamId,
+  imageUrl,
   entry,
   result,
   opening,
   onOpen,
 }: {
   teamId: string
+  /** The image just uploaded: the mark until the team has synced in. */
+  imageUrl: string | null
   entry: SetupEntry
   result: SetupResult
   opening: boolean
@@ -61,7 +64,7 @@ export function DoneStep({
   return (
     <div className="space-y-4" data-testid="onboarding-done-step">
       <div className="flex flex-col items-center gap-3 pt-6 text-center">
-        <TeamAvatar iconUrl={team?.iconUrl} size={TEAM_SETUP.teamImage.markSize} />
+        <TeamAvatar iconUrl={team?.iconUrl ?? imageUrl} size={TEAM_SETUP.teamImage.markSize} />
         <h2 className="text-2xl font-semibold">{fillPromptTemplate(COPY.title, { team: result.team })}</h2>
       </div>
       {rows.length > 0 && (

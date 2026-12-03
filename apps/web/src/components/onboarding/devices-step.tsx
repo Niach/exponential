@@ -80,7 +80,7 @@ export function DevicesStep({
   onSkip: () => void
   onDone: (shared: SharedDevice[]) => void
 }) {
-  const devices = useOwnDevices(teamId)
+  const devices = useOwnDevices()
   const [ticked, setTicked] = useState<string[] | null>(null)
   const [saving, setSaving] = useState(false)
   const origin = typeof window === `undefined` ? `https://app.exponential.at` : window.location.origin
