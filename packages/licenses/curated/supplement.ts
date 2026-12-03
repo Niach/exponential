@@ -517,6 +517,8 @@ export const MPL_SOURCE_URLS: Record<string, string> = {
   attohttpc: `https://github.com/sbstp/attohttpc`,
   // The Exponential UI FFI facade's binding layer (uniffi, uniffi_* crates).
   [`uniffi*`]: `https://github.com/mozilla/uniffi-rs`,
+  // #FEED-323: the desktop's inline AudioPlayer decoder (symphonia, symphonia-* crates).
+  [`symphonia*`]: `https://github.com/pdeljanov/Symphonia`,
   // npm (web)
   [`lightningcss*`]: `https://github.com/parcel-bundler/lightningcss`,
   // npm (site)

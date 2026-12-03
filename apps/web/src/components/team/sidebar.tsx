@@ -37,7 +37,6 @@ import type { Team } from "@/db/schema"
 import type { ChatsListRow } from "@/lib/session-tree"
 import { useBoardsForTeams, useTeamMemberships } from "@/hooks/use-team-data"
 import { useSidebarOccupant } from "@/hooks/use-sidebar-occupant"
-import { CreateTeamDialog } from "@/components/create-team-dialog"
 import { JoinTeamDialog } from "@/components/join-team-dialog"
 import { AddDeviceDialog } from "@/components/add-device-dialog"
 import { SettingsSidebar } from "@/components/team/settings-sidebar"
@@ -117,7 +116,6 @@ export function TeamSidebar({
   const { data: session } = useSession()
   const me = session?.user?.id
   const navigate = useNavigate()
-  const [createTeamOpen, setCreateTeamOpen] = useState(false)
   const [joinTeamOpen, setJoinTeamOpen] = useState(false)
   const [addDeviceOpen, setAddDeviceOpen] = useState(false)
   const { canCreate } = useTeamPermissions(team)
@@ -331,7 +329,10 @@ export function TeamSidebar({
                       chatRows={chatRows}
                       me={me}
                       active={active}
-                      onNewTeam={() => setCreateTeamOpen(true)}
+                      onNewTeam={() =>
+                        // #EXP-2277: New team = the setup flow, copying from this team.
+                        void navigate({ to: `/onboarding`, search: { entry: `new`, ...(team ? { from: team.id } : {}) } })
+                      }
                       onJoinTeam={() => setJoinTeamOpen(true)}
                     />
 
@@ -434,10 +435,6 @@ export function TeamSidebar({
       </Sidebar>
 
       <ChangelogSheet open={whatsNewOpen} onOpenChange={setWhatsNewOpen} />
-      <CreateTeamDialog
-        open={createTeamOpen}
-        onOpenChange={setCreateTeamOpen}
-      />
       <JoinTeamDialog open={joinTeamOpen} onOpenChange={setJoinTeamOpen} />
       <AddDeviceDialog open={addDeviceOpen} onOpenChange={setAddDeviceOpen} origin={origin} />
     </>

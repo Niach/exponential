@@ -194,24 +194,7 @@ impl CodexConnection {
             "--listen".to_string(),
             "stdio://".to_string(),
         ];
-        // EXP-2317: opt-in, session-local custom Responses backend. Codex
-        // still owns MCP execution; only its HTTP endpoint is redirected.
-        let upstream = spec.env.iter().rev().find(|(key, _)| key == "EXP_RESPONSES_UPSTREAM").map(|(_, value)| value.clone())
-            .or_else(|| std::env::var("EXP_RESPONSES_UPSTREAM").ok());
-        let responses_proxy = upstream.filter(|url| !url.trim().is_empty())
-            .map(|upstream| super::super::responses_proxy::ResponsesProxyHandle::start_background(upstream.trim().to_owned()))
-            .transpose()?;
-        if let Some(proxy) = &responses_proxy {
-            for (key, value) in [
-                ("model_provider", "exp_responses_proxy".to_owned()),
-                ("model_providers.exp_responses_proxy.name", "\"Custom Responses (flattened)\"".to_owned()),
-                ("model_providers.exp_responses_proxy.wire_api", "\"responses\"".to_owned()),
-                ("model_providers.exp_responses_proxy.base_url", format!("\"{}\"", proxy.base_url())),
-                ("model_providers.exp_responses_proxy.requires_openai_auth", "false".to_owned()),
-            ] {
-                spec.args.extend(["--config".to_owned(), format!("{key}={value}")]);
-            }
-        }
+        let responses_proxy = start_responses_proxy(&mut spec)?;
         let (server, notifications, requests, exit, pid) = AppServer::spawn(&spec)?;
         server.keep_responses_proxy(responses_proxy);
         Ok(CodexConnection {
@@ -222,6 +205,102 @@ impl CodexConnection {
             pid: Some(pid),
         })
     }
+}
+
+/// #EXP-2317 / #EXP-2312: put the loopback Responses proxy between codex and
+/// a custom backend, so MCP tools (sent as `namespace` tools, which such
+/// backends drop) reach the model. Session-local: the handle lives as long
+/// as the app-server connection.
+///
+/// - `EXP_RESPONSES_UPSTREAM=<origin>` forces a proxied provider of our own
+///   (the #EXP-2317 probe switch).
+/// - Otherwise the profile's own `config.toml` decides: a selected custom
+///   provider ([`crate::codex_provider`]) is proxied BY DEFAULT, keeping its
+///   id, auth and headers; only its URL moves.
+/// - `EXP_RESPONSES_PROXY=off` leaves a backend that speaks `namespace`
+///   natively alone.
+/// `member_space::SPACE_HOME`: a session space's HOME inside (eagent does
+/// not link member-space).
+const SPACE_HOME: &str = "/space";
+
+/// #EXP-2231: the proxy listens on the host's loopback; a sandboxed codex
+/// reaches only the loopback ports its space names.
+fn open_in_space(spec: &mut crate::spawn::SpawnSpec, proxy: &super::super::responses_proxy::ResponsesProxyHandle) {
+    let Some(wrap) = spec.space.as_mut() else { return };
+    let port = proxy.base_url().rsplit_once(':').and_then(|(_, rest)| rest.split('/').next()?.parse::<u16>().ok());
+    let loopback = wrap.spec.get_mut("session").and_then(|session| session.get_mut("loopback")).and_then(Value::as_array_mut);
+    match (port, loopback) {
+        (Some(port), Some(loopback)) => loopback.push(json!(port)),
+        _ => log::warn!("engine: the sandbox spec has no loopback list for the Responses proxy"),
+    }
+}
+
+fn start_responses_proxy(spec: &mut crate::spawn::SpawnSpec) -> std::io::Result<Option<super::super::responses_proxy::ResponsesProxyHandle>> {
+    use super::super::responses_proxy::ResponsesProxyHandle;
+    // The run's own pairs, then (sandboxed) its space's, then the host's.
+    let space_env: Vec<(String, String)> = spec
+        .space
+        .as_ref()
+        .and_then(|wrap| wrap.spec.get("env")?.as_array().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|pair| Some((pair.get(0)?.as_str()?.to_owned(), pair.get(1)?.as_str()?.to_owned())))
+        .collect();
+    let sandboxed = spec.space.is_some();
+    let env_of = |key: &str| {
+        spec.env.iter().rev().find(|(name, _)| name == key).map(|(_, value)| value.clone())
+            .or_else(|| space_env.iter().rev().find(|(name, _)| name == key).map(|(_, value)| value.clone()))
+            .or_else(|| if sandboxed && key == "CODEX_HOME" { None } else { std::env::var(key).ok() })
+    };
+    if crate::codex_provider::proxy_disabled(env_of("EXP_RESPONSES_PROXY").as_deref()) {
+        return Ok(None);
+    }
+    if let Some(origin) = env_of("EXP_RESPONSES_UPSTREAM").map(|url| url.trim().trim_end_matches('/').to_owned()).filter(|url| !url.is_empty()) {
+        let upstream = if origin.ends_with("/v1") { origin } else { format!("{origin}/v1") };
+        let proxy = ResponsesProxyHandle::start_background(upstream)?;
+        for (key, value) in [
+            ("model_provider", "exp_responses_proxy".to_owned()),
+            ("model_providers.exp_responses_proxy.name", "\"Custom Responses (flattened)\"".to_owned()),
+            ("model_providers.exp_responses_proxy.wire_api", "\"responses\"".to_owned()),
+            ("model_providers.exp_responses_proxy.base_url", format!("\"{}\"", proxy.base_url())),
+            ("model_providers.exp_responses_proxy.requires_openai_auth", "false".to_owned()),
+        ] {
+            spec.args.extend(["--config".to_owned(), format!("{key}={value}")]);
+        }
+        open_in_space(spec, &proxy);
+        return Ok(Some(proxy));
+    }
+    let home = env_of("CODEX_HOME").filter(|home| !home.trim().is_empty()).map(std::path::PathBuf::from);
+    // #EXP-2231: a sandboxed run names its CODEX_HOME as seen INSIDE; the
+    // space's HOME is the spec's `data` dir on the host.
+    let home = match (&spec.space, home) {
+        (Some(wrap), inside) => inside
+            .unwrap_or_else(|| std::path::Path::new(SPACE_HOME).join(".codex"))
+            .strip_prefix(SPACE_HOME)
+            .ok()
+            .zip(wrap.spec.get("data").and_then(Value::as_str))
+            .map(|(rest, data)| std::path::Path::new(data).join(rest)),
+        (_, home) => home,
+    };
+    if sandboxed && home.is_none() {
+        return Ok(None);
+    }
+    let Some(home) = crate::codex_trust::codex_home(home.as_deref()) else { return Ok(None) };
+    let Some(provider) = crate::codex_provider::custom_provider(&home, &env_of) else { return Ok(None) };
+    let override_key = provider.base_url_override_key();
+    if !provider.built_in && override_key.is_none() {
+        log::warn!("engine: codex provider id {:?} cannot be redirected through the Responses proxy; running it unproxied", provider.id);
+        return Ok(None);
+    }
+    let proxy = ResponsesProxyHandle::start_background(provider.base_url.clone())?;
+    open_in_space(spec, &proxy);
+    log::info!("engine: codex provider {} proxied {} -> {}", provider.id, proxy.base_url(), provider.base_url);
+    match override_key {
+        Some(key) => spec.args.extend(["--config".to_owned(), format!("{key}=\"{}\"", proxy.base_url())]),
+        // Built-in local providers read their URL from the environment.
+        None => spec.env.push(("CODEX_OSS_BASE_URL".to_owned(), proxy.base_url().to_owned())),
+    }
+    Ok(Some(proxy))
 }
 
 pub struct CodexAgent {
@@ -1021,7 +1100,12 @@ async fn seed_config(shared: &Arc<Shared>, thread: &Value) {
     // thread's defaults (CODEX_HOME's config.toml), the way Claude's launch
     // argv carries them; blank = codex's own. `turn/start` then sends them.
     let options = &shared.spec.options;
-    let (model, effort) = resolve_pick(&models, &options.model, &options.effort, model, effort);
+    // A custom backend (a local model, a gateway route) runs the profile's
+    // own `model`: the row's pick names an OpenAI model (the server's codex
+    // default), and codex would apply THAT model's metadata (tool mode,
+    // context window) to whatever the backend serves.
+    let (picked_model, picked_effort) = if shared.server.proxied() { ("", "") } else { (options.model.as_str(), options.effort.as_str()) };
+    let (model, effort) = resolve_pick(&models, picked_model, picked_effort, model, effort);
     if let Ok(mut config) = shared.config.lock() {
         config.models = models;
         config.model = model;
@@ -2212,7 +2296,7 @@ fn item_updates(
                 .and_then(|ids| ids.first())
                 .and_then(Value::as_str)
                 .unwrap_or(id);
-            subagent(
+            let mut updates = subagent(
                 items,
                 id,
                 completed,
@@ -2221,7 +2305,9 @@ fn item_updates(
                 thread,
                 tool,
                 if completed { "completed" } else { "started" },
-            )
+            );
+            collab_text(&mut updates, item, completed);
+            updates
         }
         "exitedReviewMode" => {
             if !completed {
@@ -2240,6 +2326,43 @@ fn item_updates(
         // `sleep`, `hookPrompt`, `enteredReviewMode`, `imageGeneration`,
         // `functionCallOutput` (0.153.3) and anything a newer codex adds.
         _ => Vec::new(),
+    }
+}
+
+/// #EXP-2312: what codex tells about a subagent, on its card: the prompt it
+/// was handed (`prompt`) as the input and, once the call completes, the
+/// agents' last messages (`agentsStates.*.message`, e.g. a `wait`'s answer)
+/// as the output. Codex streams no subagent transcript into the parent
+/// thread, so this is all the parent can show.
+fn collab_text(updates: &mut [SessionUpdate], item: &Value, completed: bool) {
+    let prompt = item.get("prompt").and_then(Value::as_str).map(str::trim).filter(|prompt| !prompt.is_empty());
+    let messages: Vec<&str> = item
+        .get("agentsStates")
+        .and_then(Value::as_object)
+        .map(|states| {
+            states
+                .values()
+                .filter_map(|state| state.get("message").and_then(Value::as_str))
+                .map(str::trim)
+                .filter(|message| !message.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    for update in updates.iter_mut() {
+        match update {
+            SessionUpdate::ToolCall(call) => {
+                if let Some(prompt) = prompt {
+                    call.raw_input = Some(json!({ "prompt": prompt }));
+                }
+                if completed && !messages.is_empty() {
+                    call.raw_output = Some(Value::String(messages.join("\n\n")));
+                }
+            }
+            SessionUpdate::ToolCallUpdate(call) if completed && !messages.is_empty() => {
+                call.fields.raw_output = Some(Value::String(messages.join("\n\n")));
+            }
+            _ => {}
+        }
     }
 }
 
@@ -3282,6 +3405,33 @@ mod tests {
             meta.get("exponentialSubagent"),
             Some(&json!({ "id": "thread_9", "agentType": "reviewer", "status": "started" }))
         );
+    }
+
+    /// #EXP-2312: a collab call shows the prompt it handed over and, once
+    /// done, the subagent's answer.
+    #[test]
+    fn a_collab_call_carries_its_prompt_and_answer() {
+        let items = Items::default();
+        let started = json!({
+            "turnId": "turn_1",
+            "item": { "id": "item_7", "type": "collabAgentToolCall", "status": "inProgress",
+                      "tool": "spawnAgent", "senderThreadId": "t1", "receiverThreadIds": ["t2"],
+                      "prompt": "What is 6*7?", "agentsStates": {} },
+        });
+        let SessionUpdate::ToolCall(call) = only(feed_updates(&items, "item/started", &started)) else {
+            panic!("expected a tool call");
+        };
+        assert_eq!(call.raw_input, Some(json!({ "prompt": "What is 6*7?" })));
+        let done = json!({
+            "turnId": "turn_1",
+            "item": { "id": "item_7", "type": "collabAgentToolCall", "status": "completed",
+                      "tool": "spawnAgent", "senderThreadId": "t1", "receiverThreadIds": ["t2"],
+                      "agentsStates": { "t2": { "status": "completed", "message": "42" } } },
+        });
+        let SessionUpdate::ToolCallUpdate(update) = only(feed_updates(&items, "item/completed", &done)) else {
+            panic!("expected a tool call update");
+        };
+        assert_eq!(update.fields.raw_output, Some(json!("42")));
     }
 
     #[test]

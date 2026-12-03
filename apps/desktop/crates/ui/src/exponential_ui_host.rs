@@ -640,6 +640,7 @@ fn source_attachments(
             size_bytes: a.size_bytes.unwrap_or(0),
             width: a.width,
             height: a.height,
+            duration_ms: a.duration_ms,
             created_at: iso_of(a.created_at.as_deref()),
         })
         .collect()

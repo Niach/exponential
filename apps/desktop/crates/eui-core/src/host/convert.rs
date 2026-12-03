@@ -1044,17 +1044,22 @@ impl Ctx {
         match v {
             Value::String(s) => Value::String(self.records_source(s)),
             Value::Array(a) => Value::Array(a.iter().map(|x| self.rewrite_ui(x)).collect()),
-            Value::Object(o) => Value::Object(
+            Value::Object(o) => {
+                // a RecordForm's or RecordTable's `kind` naming a kind → its format 7 name
+                let is_macro = matches!(o.get("component").and_then(Value::as_str), Some("RecordForm" | "RecordTable"));
+                Value::Object(
                 o.iter()
                     .map(|(k, x)| {
                         let nv = match (k.as_str(), x.as_str()) {
                             ("@call", Some(name)) if name.starts_with("harness_") => Value::String(format!("app_{}", &name[8..])),
+                            ("kind", Some(kind)) if is_macro && self.kind7(kind).is_some() => Value::String(self.kind7(kind).unwrap()),
                             _ => self.rewrite_ui(x),
                         };
                         (k.clone(), nv)
                     })
                     .collect(),
-            ),
+                )
+            }
             _ => v.clone(),
         }
     }

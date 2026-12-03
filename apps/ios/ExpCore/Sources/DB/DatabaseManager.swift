@@ -4185,6 +4185,9 @@ public final class DatabaseManager: @unchecked Sendable {
             try db.execute(sql: "DELETE FROM composer_drafts")
             // #EXP-1832: the sidebar layout places boards, agents and apps.
             try db.execute(sql: "DELETE FROM sidebar_layout")
+            // #EXP-2214: the merge trains (events first), with their repositories.
+            try db.execute(sql: "DELETE FROM merge_train_events")
+            try db.execute(sql: "DELETE FROM merge_trains")
             // #EXP-2171: the team's repositories.
             try db.execute(sql: "DELETE FROM repositories")
             // EXP-1291: the session tree's children before the sessions they

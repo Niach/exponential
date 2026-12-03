@@ -1153,10 +1153,56 @@ impl SurfaceView {
     /// A Video / AudioPlayer press: its policed `src` to the system player
     /// (`media::play`); `None` when the media policy denies it (inert).
     fn media_play(&self, n: &PlacedNode, fallback: &'static str) -> natives::MediaPlay {
-        let src = n.props.get("src").and_then(Value::as_str).unwrap_or("").to_string();
+        self.media_play_src(n.props.get("src").and_then(Value::as_str).unwrap_or("").to_string(), fallback)
+    }
+
+    fn media_play_src(&self, src: String, fallback: &'static str) -> natives::MediaPlay {
         crate::media::handoff(self.host.as_ref(), &src)?;
         let host = self.host.clone();
         Some(Rc::new(move |cx: &mut gpui::App| crate::media::play(host.clone(), &src, fallback, cx)))
+    }
+
+    /// #FEED-323: an AudioPlayer's press, seek and state. With the `audio`
+    /// feature it plays INLINE (`crate::audio`: the policed request streamed
+    /// with its headers, decoded, the default output), keyed by the node and
+    /// its src; without it the press hands the src to the system player.
+    fn audio_controls(&self, id: &str, props: &serde_json::Map<String, Value>) -> natives::AudioControls {
+        let src = props.get("src").and_then(Value::as_str).unwrap_or("").to_string();
+        let start_ms = props.get("startMs").and_then(Value::as_f64).filter(|v| v.is_finite() && *v > 0.0).unwrap_or(0.0);
+        let failed_label = self.builtin_string("mediaFailed");
+        #[cfg(feature = "audio")]
+        {
+            let given = props.get("durationMs").and_then(Value::as_f64).filter(|v| v.is_finite() && *v > 0.0).map(|v| v as u64);
+            let key = format!("{id}\u{1f}{src}");
+            let allowed = crate::media::handoff(self.host.as_ref(), &src).is_some();
+            let state = crate::audio::snapshot(&key).map(|s| natives::AudioState {
+                playing: s.playing,
+                opening: s.opening,
+                position_ms: s.position_ms as f64,
+                duration_ms: s.duration_ms.map(|d| d as f64),
+                failed: s.failed,
+            });
+            let host = self.host.clone();
+            let k = key.clone();
+            let press = allowed.then(|| {
+                Rc::new(move |cx: &mut gpui::App| {
+                    crate::audio::toggle(&k, || crate::media::audio_source(host.as_ref(), &src), start_ms as u64);
+                    crate::audio::refresh(cx);
+                }) as Rc<dyn Fn(&mut gpui::App)>
+            });
+            let seek = allowed.then(|| {
+                Rc::new(move |fraction: f32, cx: &mut gpui::App| {
+                    crate::audio::seek(&key, fraction, given);
+                    cx.refresh_windows();
+                }) as Rc<dyn Fn(f32, &mut gpui::App)>
+            });
+            natives::AudioControls { press, seek, state, start_ms, failed_label }
+        }
+        #[cfg(not(feature = "audio"))]
+        {
+            let _ = id;
+            natives::AudioControls { press: self.media_play_src(src, "m4a"), seek: None, state: None, start_ms, failed_label }
+        }
     }
 
     /// #EXP-1947: an Image / ZoomableImage the host's
@@ -1316,7 +1362,7 @@ impl SurfaceView {
             // #EDE-65: the nested surface in place (view/embed.rs).
             ("Embed", _) => self.embed_element(n, window, cx)?,
             ("Video", _) => natives::video(&lcx, self.media_play(n, "mp4")),
-            ("AudioPlayer", _) => natives::audio(&lcx, self.media_play(n, "m4a")),
+            ("AudioPlayer", _) => natives::audio(&lcx, self.audio_controls(&n.id, &n.props)),
             ("Spinner", _) => natives::spinner(&lcx),
             ("Ring", _) => natives::ring(&lcx),
             ("CountBadge", _) => natives::count_badge(&lcx),
@@ -1938,7 +1984,7 @@ impl SurfaceView {
             let leaf = LeafCx { node: &node, w, h: bx.height, style: &style, owner_props: &node.props, shimmer: None, font: lcx.font.clone(), radii: own.radii, ..*lcx };
             let el = match kind {
                 markdown::AttachmentKind::Video => natives::video(&leaf, self.media_play(&node, fallback)),
-                markdown::AttachmentKind::Audio => natives::audio(&leaf, self.media_play(&node, fallback)),
+                markdown::AttachmentKind::Audio => natives::audio(&leaf, self.audio_controls(&node.id, &node.props)),
                 markdown::AttachmentKind::File => natives::file_row(&leaf, name, &styles.attach, Some(href.clone()), self.host.clone()),
             };
             let x = if lcx.rtl { (width - w).max(0.0) } else { 0.0 };
