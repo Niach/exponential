@@ -5,6 +5,7 @@
 //! args) is [`guest_contract`], shared with the image (#EXP-2365).
 
 pub mod client;
+pub mod backup;
 pub mod config;
 pub mod fc_api;
 pub mod guest_contract;

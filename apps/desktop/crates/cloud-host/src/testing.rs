@@ -58,6 +58,18 @@ impl Platform for FakePlatform {
                 bail!("{err}");
             }
         }
+        if cmd.program.ends_with("restic") {
+            if cmd.args.iter().any(|a| a == "backup") {
+                return Ok("{\"message_type\":\"summary\",\"data_added\":42,\"total_bytes_processed\":4096,\"snapshot_id\":\"snap1\"}\n".into());
+            }
+            if cmd.args.iter().any(|a| a == "restore") {
+                // restic restores the snapshot's absolute path under --target.
+                let target = cmd.args.iter().skip_while(|a| *a != "--target").nth(1).unwrap();
+                let dir = Path::new(target).join("srv/elsewhere/backup");
+                std::fs::create_dir_all(&dir)?;
+                std::fs::write(dir.join("overlay.img"), b"restored")?;
+            }
+        }
         if line.contains("nft -j list counter") {
             let bytes = *self.egress.lock().unwrap();
             return Ok(format!(r#"{{"nftables": [{{"metainfo": {{}}}}, {{"counter": {{"name": "egress", "packets": 1, "bytes": {bytes}}}}}]}}"#));

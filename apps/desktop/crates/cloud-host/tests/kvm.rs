@@ -89,6 +89,7 @@ fn boot_mmds_snapshot_resume_ping_and_image_update() {
         restore: Restore::File,
         max_vms: 4,
         guest_init: Some("/exp-test-init".into()),
+        backup: None,
     };
     let host = Host::open(cfg, Arc::new(SystemPlatform)).unwrap();
     // A failed assertion must not leave a VMM running: delete by recorded pid.

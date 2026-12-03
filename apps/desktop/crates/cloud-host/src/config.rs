@@ -30,6 +30,52 @@ pub struct HostConfig {
     /// Overrides the guest init (tests boot a stock rootfs).
     #[serde(default)]
     pub guest_init: Option<String>,
+    /// Nightly restic backups of the overlays (#EXP-2368); None = no backups
+    /// (development).
+    #[serde(default)]
+    pub backup: Option<BackupConfig>,
+}
+
+/// Where the overlays' restic repositories live: one repository per device
+/// (`<target>/<vmId>`), encrypted with a password derived from the
+/// per-device key (never stored on the host).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupConfig {
+    pub restic_bin: PathBuf,
+    pub target: BackupTarget,
+    /// Snapshots kept per device (the fixture's `backup.keep`: 7).
+    #[serde(default = "default_keep")]
+    pub keep: u32,
+}
+
+fn default_keep() -> u32 {
+    7
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum BackupTarget {
+    /// Production: a Hetzner Storage Box over sftp (port 23), key auth, a
+    /// pinned host key.
+    #[serde(rename_all = "camelCase")]
+    Sftp {
+        user: String,
+        host: String,
+        #[serde(default = "default_sftp_port")]
+        port: u16,
+        /// The directory holding the per-device repositories.
+        path: String,
+        identity_file: PathBuf,
+        known_hosts: PathBuf,
+    },
+    /// Tests and development: a local directory.
+    #[serde(rename_all = "camelCase")]
+    Local { dir: PathBuf },
+}
+
+fn default_sftp_port() -> u16 {
+    23
 }
 
 /// How the VMM starts. Production: the jailer. `Direct` is for development
@@ -111,6 +157,18 @@ impl HostConfig {
             }
             if !matches!(self.network, Network::Netns { .. }) {
                 bail!("a jailed host isolates guests (network: netns)");
+            }
+        }
+        if let Some(b) = &self.backup {
+            if b.keep == 0 || b.keep > 100 {
+                bail!("backup.keep must be 1..=100");
+            }
+            if let BackupTarget::Sftp { user, host, path, .. } = &b.target {
+                // These reach a remote shell (the wipe): plain characters only.
+                let plain = |v: &str| !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c));
+                if !plain(user) || !plain(host) || !plain(path) || !path.starts_with('/') || path.contains("..") {
+                    bail!("backup.target: user, host and an absolute path of [A-Za-z0-9-_./]");
+                }
             }
         }
         if self.max_vms == 0 || self.max_vms > 1024 {
@@ -223,6 +281,22 @@ pub(crate) fn test_config(dir: &Path, jailed: bool) -> HostConfig {
         restore: if jailed { Restore::Uffd } else { Restore::File },
         max_vms: 200,
         guest_init: None,
+        backup: Some(BackupConfig {
+            restic_bin: "/usr/local/bin/restic".into(),
+            target: if jailed {
+                BackupTarget::Sftp {
+                    user: "u1".into(),
+                    host: "u1.your-storagebox.de".into(),
+                    port: 23,
+                    path: "/exp-cloud".into(),
+                    identity_file: "/etc/exponential-cloud-host/backup.key".into(),
+                    known_hosts: "/etc/exponential-cloud-host/backup.known_hosts".into(),
+                }
+            } else {
+                BackupTarget::Local { dir: dir.join("backups") }
+            },
+            keep: 7,
+        }),
     }
 }
 
@@ -262,5 +336,23 @@ mod tests {
         assert!(text.contains("\"kind\":\"jailer\""));
         let back: HostConfig = serde_json::from_str(&text).unwrap();
         assert_eq!(back.launch, cfg.launch);
+        assert_eq!(back.backup, cfg.backup);
+        // Older configs have no backup block; keep defaults to 7.
+        let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        v.as_object_mut().unwrap().remove("backup");
+        assert!(serde_json::from_value::<HostConfig>(v).unwrap().backup.is_none());
+        let b: BackupConfig = serde_json::from_str(r#"{"resticBin":"/r","target":{"kind":"local","dir":"/b"}}"#).unwrap();
+        assert_eq!(b.keep, 7);
+    }
+
+    #[test]
+    fn backup_targets_are_checked() {
+        let mut cfg = test_config(Path::new("/srv"), true);
+        let BackupTarget::Sftp { path, .. } = &mut cfg.backup.as_mut().unwrap().target else { unreachable!() };
+        *path = "/exp; rm -rf /".into();
+        assert!(cfg.validate().is_err());
+        let mut cfg = test_config(Path::new("/srv"), true);
+        cfg.backup.as_mut().unwrap().keep = 0;
+        assert!(cfg.validate().is_err());
     }
 }
