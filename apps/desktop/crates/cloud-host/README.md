@@ -1,0 +1,70 @@
+# exponential-cloud-host
+
+The per-box daemon of Exponential's cloud devices (#EXP-2364, package 3 of
+#EXP-2289). It runs every cloud device placed on the box as a Firecracker
+v1.18 microVM and dials out to apps/web. The guest side is in
+[GUEST_CONTRACT.md](GUEST_CONTRACT.md).
+
+## Per VM
+
+- **Jail:** the jailer (chroot under `<dataDir>/jail`, uid `uidBase + slot`,
+  cgroup v2 `cpu.max` burst, `memory.max` = RAM + 256 MiB, `pids.max` 64, its
+  own pid namespace, the VM's netns; Firecracker's default seccomp filters).
+- **Disk:** the shared read-only base + a sparse overlay of the tier's size
+  (S 10 GiB, M 25 GiB: the hard quota), LUKS2 with the per-device key the
+  scheduler hands over at create, resume and reset. The key is never stored.
+- **Network:** netns `expvm<slot>` with `tap0` (guest link) and a veth to the
+  host; the egress policy in nftables (`network.rs`): nothing inbound,
+  RFC1918/CGNAT/link-local/loopback/multicast/other VMs/the host dropped,
+  25/465/587 dropped, DNS only to the resolver, no IPv6; Firecracker's rate
+  limiter at 50/100 Mbit/s, 1 Mbit/s once the month's egress (100/300 GB) is used.
+- **Suspend:** balloon to 0, pause, full snapshot, the VMM ends, the disk closes.
+- **Resume:** the disk opens, the snapshot loads (UFFD lazily, or the file),
+  the vsock "resumed" ping. A broken snapshot or a newer image cold-boots
+  on the kept overlay.
+- **Reset:** a new disk and a new install token, nothing kept.
+- **Metering:** running seconds, cgroup CPU time, the nft egress counter.
+
+## Box setup (operator, once)
+
+Firecracker + jailer v1.18 from the release tarball, `cryptsetup`, `nft`,
+`iproute2`; `/dev/kvm`; a resolver (unbound with the mining-pool denylist)
+listening on `resolverIp`, which the daemon puts on the `expdns0` dummy link;
+the config at `/etc/exponential-cloud-host/config.json`:
+
+```json
+{
+  "hostId": "fsn1-ax102-1",
+  "serverUrl": "wss://exponential.at/api/cloud-hosts/ws",
+  "guestServerUrl": "https://exponential.at",
+  "dataDir": "/srv/exp-cloud",
+  "keyPath": "/etc/exponential-cloud-host/host.key",
+  "firecrackerBin": "/usr/local/bin/firecracker",
+  "imagesDir": "/srv/exp-cloud/images",
+  "launch": {"kind": "jailer", "jailerBin": "/usr/local/bin/jailer", "uidBase": 900000, "gid": 900000, "parentCgroup": "exponential-cloud"},
+  "network": {"kind": "netns", "uplink": "enp5s0", "hostAddresses": ["<public IPv4>"], "resolverIp": "10.199.0.1"},
+  "encryption": "luks",
+  "restore": "uffd",
+  "maxVms": 150
+}
+```
+
+`exponential-cloud-host public-key` prints the host key for `cloud_hosts.public_key`;
+`exponential-cloud-host run` is the systemd unit. The server protocol
+(`protocol.rs`, `client.rs`) is a stub until package 5.
+
+## Tests
+
+- `cargo test -p cloud-host`: unit tests with a recording fake platform (the gate).
+- KVM integration (`tests/kvm.rs`), on a machine with `/dev/kvm`, no root:
+
+  ```sh
+  tests/kvm/make-test-image.sh ubuntu-24.04.squashfs vmlinux-6.1.155 <img>   # Firecracker CI artifacts
+  EXP_CLOUD_HOST_KVM=1 EXP_FC_BIN=<firecracker> EXP_FC_IMAGE_DIR=<img> EXP_CLOUD_HOST_TEST_DIR=<disk scratch> \
+    cargo test -p cloud-host --features kvm-tests --test kvm -- --nocapture
+  ```
+
+  Boot, MMDS V2, the overlay, snapshot, file restore, the vsock ping, an image
+  update keeping the overlay, with the real tap and egress ruleset in a user
+  namespace. The jailer, LUKS and UFFD restore need root: the real-server
+  proof (package 10).

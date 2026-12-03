@@ -274,6 +274,10 @@ export const deviceIconValues = [
   `os-linux`,
 ] as const
 
+// #EXP-2362: devices.kind (contract.json deviceKind): the desktop app, the
+// headless daemon, and the daemon inside a cloud device's VM.
+export const deviceKindValues = [`desktop`, `server`, `cloud`] as const
+
 // How long a soft-deleted (trashed) board is retained before the purge sweep
 // hard-deletes it (with all its issues) and reclaims its attachment storage.
 // The single source every client mirrors for the restore-window countdown; the
@@ -657,6 +661,7 @@ export type IssueSource = (typeof issueSourceValues)[number]
 export type TeamRole = (typeof teamRoleValues)[number]
 export type BoardIcon = (typeof boardIconValues)[number]
 export type DeviceIcon = (typeof deviceIconValues)[number]
+export type DeviceKind = (typeof deviceKindValues)[number]
 export type CommentKind = (typeof commentKindValues)[number]
 export type CommentSource = (typeof commentSourceValues)[number]
 export type CommentAudience = (typeof commentAudienceValues)[number]

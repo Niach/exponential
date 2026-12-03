@@ -1,0 +1,313 @@
+{
+  "$comment": "#EXP-2362 (epic #EXP-2289, plan approved by Danny 2026-12-03): CLOUD DEVICES, a Firecracker VM on our hosts that registers as an ordinary device with `devices.kind = 'cloud'` (contract `deviceKind`). THE SPEC of every layer: the schema + router (#EXP-2363), the scheduler, the host daemon and the UI ×4 (#EXP-2369) build on it. TS reference packages/domain-contract/src/cloud-device.ts; web (cloud-device.test.ts), desktop (crates/domain cloud_device.rs), iOS (ExpCore CloudDevice) and Android (domain CloudDevice) replay every case list.\n\nONE PER PERSON: a member has at most one cloud device that is not `deleted`; it belongs to its owner (`cloud_devices.user_id`) and is shared like any device (sharing never changes who may operate it).\n\nSTATES (`states`): creating → running ⇄ suspended, plus resetting, failed and deleted (terminal). SYSTEM EVENTS (`transitionCases`, `transition(state, event)`; null = ignored, logged): creating --booted--> running, creating --failed--> failed; running --idle--> suspended, running --hoursUsedUp--> suspended, running --hostLost--> suspended (the next wake restores the last backup on another host), running --crashed--> failed; resetting --booted--> running, resetting --failed--> failed. Nothing leaves `deleted`.\n\nACTIONS (`actionCases`, `cloudAction(input)`): create, wake, restart, reset, suspend, delete. `actions` lists the states each is allowed in and `actionTargets` the state it leads to (wake: suspended → running, every other allowed state stays as it is: a send to a creating or resetting device waits in the device queue). The checks run IN THIS ORDER and the FIRST that fails is the refusal (`refusals`: its tRPC `code`, its `copy`): create = noEntitlement, alreadyExists (a cloud device that is not deleted), hoursUsedUp; then OK in `creating`, `queued` = no host has room (a create never refuses for capacity: it waits, the card says Queued). Every other action = notFound (no device or a deleted one), wrongOwner (the caller is not its owner: a teammate, an agent key on someone else's device, an admin; never for wake: whoever may start sessions on the device by its sharing rules wakes it, on the OWNER's entitlement and hours), invalidState (not in `actions[action]`); then wake, restart and reset only: noEntitlement, hoursUsedUp, and capacity when the action BOOTS a stopped VM (`bootsFrom`: wake from suspended, restart from suspended or failed, reset from anything: a new disk is placed anew). Suspend and delete never need an entitlement or hours: a person can always stop paying for and remove their device.\n\nWAKE (`wakeCases`, `wakes(trigger)`): only a session send (`sessions.send` to the device: a new session, a message, a child, a trigger's start, a continuation) wakes a suspended device. Opening the device page, the devices list, a share change or a heartbeat NEVER do. The doctor and the page show the device `Suspended`, never Offline.\n\nIDLE SUSPEND (`suspendCases`, `suspendDue(input)`): a running device with NO busy session (a running turn or background tasks) suspends for `idle` once `idleSuspendMinutes` passed since its last activity (the end of its last turn, its last session message); with its period's active hours used up it suspends for `hoursUsedUp` as soon as nothing is busy (after the running turn, never in the middle of one). Hours win over idle. A non-running device is never due.\n\nSESSIONS (`sessionCases`, `sessionStart(tier, busy)`): at most `tiers[tier].sessions` busy sessions; a further start waits in the existing device queue (`queue`), never refused.\n\nACTIVE HOURS (`activeCases`, `activeSeconds(spans, periodStart, now)`): wall time in `running`, counted per PERIOD from host reports (whole seconds; a span still open runs to `now`), clipped to [periodStart, now]; every other state counts nothing. `periodEnd(periodStart)` (`periodCases`) = the same instant one calendar month later in UTC, the day clamped to the month's last (Jan 31 → Feb 28/29). Egress bytes count over the same period. Used up = activeSeconds ≥ activeHours × 3600.\n\nEGRESS (`egressCases`, `egressMbit(tier, bytes)`): the tier's `egressMbit` until the period's egress reaches `egressMonthGb` (1 GB = 10^9 bytes), then `throttleMbit`; nothing is ever cut off. No inbound traffic at all.\n\nTIERS (`tiers`, decided): S = 1 vCPU (burst 2 via cpu.max), 2 GB RAM, 10 GB disk, 60 active h a period, 1 busy session, 50 Mbit/s + 100 GB a month; M = 2 vCPU (burst 4), 4 GB, 25 GB, 200 h, 3 sessions, 100 Mbit/s + 300 GB a month. `throttleMbit` 1. Backups nightly, keep 7 (`backup`). Reset = a NEW disk from the clean image, nothing kept (hosted repositories clone again). Delete removes the device, its disk and its backups.\n\nTHE DEVICE PAGE (#EXP-2369): the header shows the tier badge (`tiers[tier].label`) and the state badge (`badgeCases`, `stateBadge(state, queued)`: the label and its tone; deleted = none). The Usage section (`usageCases`, `usageRows(input)`) = three Meter rows in this order: Active hours, Disk, Sessions; each value floors to tenths (one decimal below 10, whole from 10: `2.5 of 60 h`, `12 of 60 h`, `3.2 of 10 GB`, `1 of 3`), `fraction` = min(1, used / limit) rounded to 2 decimals, tone danger at 1, warning from 0.8, else neutral. With the period's hours used up the page and every session on the device show the inline Alert (`alertCases`, `limitAlert(input)`): `copy.hoursUsedUp` with {date} = `resetsLabel(periodEnd)` (`labelCases`: `MMM d`, English, UTC); S offers Upgrade to M + Use own account, M only Use own account.\n\nCREATE PROGRESS (`progressCases`, `createProgress(input)`): the create card (and a reset) shows `createSteps` in order with the device-readiness marks: the steps before the current are done, the current is running (error when the device failed there), later ones pending; `value` = done steps / 4. Queued = the current step `reserving` with `copy.queued` as its detail. A running device = all done, value 1. The Repository step creates the starter hosted repo (exp://<team>/hello) and clones it.\n\nTHE MENU (`menuCases`, `menuItems(state)`): the gear menu lists `menu` in order (Suspend, Restart, Reset to clean image, Delete), each enabled where `actions` allows it; Reset and Delete confirm with the destructive AlertDialog (`copy.resetTitle/Body/Confirm`, `copy.deleteTitle/Body/Confirm`). A deleted device has no menu.\n\nTHE KIND (`kindCases`, `kindIcon(kind)`): a device with no picked icon shows its kind's default: desktop `monitor`, server `server`, cloud `cloud` (the existing icon, NOT pickable: never in `deviceIcon`), anything else `monitor`. A cloud device is headless like a server (runs sessions, never desktop-only features).",
+  "states": ["creating", "running", "suspended", "resetting", "failed", "deleted"],
+  "tiers": {
+    "s": { "label": "S", "vcpu": 1, "vcpuBurst": 2, "ramGb": 2, "diskGb": 10, "activeHours": 60, "sessions": 1, "egressMbit": 50, "egressMonthGb": 100 },
+    "m": { "label": "M", "vcpu": 2, "vcpuBurst": 4, "ramGb": 4, "diskGb": 25, "activeHours": 200, "sessions": 3, "egressMbit": 100, "egressMonthGb": 300 }
+  },
+  "throttleMbit": 1,
+  "idleSuspendMinutes": 10,
+  "installTokenMinutes": 15,
+  "hostLostMinutes": 3,
+  "backup": { "schedule": "nightly", "keep": 7 },
+  "transitions": {
+    "creating": { "booted": "running", "failed": "failed" },
+    "running": { "idle": "suspended", "hoursUsedUp": "suspended", "hostLost": "suspended", "crashed": "failed" },
+    "suspended": {},
+    "resetting": { "booted": "running", "failed": "failed" },
+    "failed": {},
+    "deleted": {}
+  },
+  "actions": {
+    "wake": ["creating", "running", "suspended", "resetting"],
+    "suspend": ["running"],
+    "restart": ["running", "suspended", "failed"],
+    "reset": ["running", "suspended", "failed"],
+    "delete": ["creating", "running", "suspended", "resetting", "failed"]
+  },
+  "actionTargets": { "suspend": "suspended", "restart": "running", "reset": "resetting", "delete": "deleted" },
+  "bootsFrom": {
+    "wake": ["suspended"],
+    "restart": ["suspended", "failed"],
+    "reset": ["running", "suspended", "failed"]
+  },
+  "refusals": {
+    "noEntitlement": { "code": "FORBIDDEN", "copy": "Cloud devices need a plan" },
+    "alreadyExists": { "code": "CONFLICT", "copy": "You already have a cloud device" },
+    "hoursUsedUp": { "code": "PRECONDITION_FAILED", "copy": "Active hours used up · resets {date}" },
+    "capacity": { "code": "SERVICE_UNAVAILABLE", "copy": "No room for your device right now. Try again in a few minutes." },
+    "wrongOwner": { "code": "FORBIDDEN", "copy": "Only the device's owner can do that" },
+    "notFound": { "code": "NOT_FOUND", "copy": "Cloud device not found" },
+    "invalidState": { "code": "PRECONDITION_FAILED", "copy": "Not possible while the device is {state}" }
+  },
+  "wakeTriggers": ["sessionSend"],
+  "createSteps": [
+    { "key": "reserving", "label": "Reserving" },
+    { "key": "booting", "label": "Booting" },
+    { "key": "signingIn", "label": "Signing in" },
+    { "key": "repository", "label": "Repository" }
+  ],
+  "menu": [
+    { "key": "suspend", "label": "Suspend", "destructive": false },
+    { "key": "restart", "label": "Restart", "destructive": false },
+    { "key": "reset", "label": "Reset to clean image", "destructive": true },
+    { "key": "delete", "label": "Delete", "destructive": true }
+  ],
+  "badges": {
+    "creating": { "label": "Creating", "tone": "info" },
+    "queued": { "label": "Queued", "tone": "info" },
+    "running": { "label": "Running", "tone": "success" },
+    "suspended": { "label": "Suspended", "tone": "neutral" },
+    "resetting": { "label": "Resetting", "tone": "info" },
+    "failed": { "label": "Failed", "tone": "danger" }
+  },
+  "kindIcons": { "desktop": "monitor", "server": "server", "cloud": "cloud" },
+  "copy": {
+    "title": "Cloud device",
+    "usage": "Usage",
+    "activeHours": "Active hours",
+    "disk": "Disk",
+    "sessions": "Sessions",
+    "hoursValue": "{used} of {limit} h",
+    "diskValue": "{used} of {limit} GB",
+    "sessionsValue": "{used} of {limit}",
+    "hoursUsedUp": "Active hours used up · resets {date}",
+    "upgrade": "Upgrade to M",
+    "ownAccount": "Use own account",
+    "queued": "Queued",
+    "resetTitle": "Reset to clean image?",
+    "resetBody": "The disk is replaced with a new one. Nothing on it is kept; hosted repositories clone again.",
+    "resetConfirm": "Reset",
+    "deleteTitle": "Delete cloud device?",
+    "deleteBody": "The device, its disk and its backups are deleted.",
+    "deleteConfirm": "Delete"
+  },
+  "transitionCases": [
+    { "name": "a booted create runs", "state": "creating", "event": "booted", "expected": "running" },
+    { "name": "a create that failed", "state": "creating", "event": "failed", "expected": "failed" },
+    { "name": "idle suspends", "state": "running", "event": "idle", "expected": "suspended" },
+    { "name": "hours used up suspend", "state": "running", "event": "hoursUsedUp", "expected": "suspended" },
+    { "name": "a lost host leaves it suspended", "state": "running", "event": "hostLost", "expected": "suspended" },
+    { "name": "a crash fails it", "state": "running", "event": "crashed", "expected": "failed" },
+    { "name": "a reset boots", "state": "resetting", "event": "booted", "expected": "running" },
+    { "name": "a reset that failed", "state": "resetting", "event": "failed", "expected": "failed" },
+    { "name": "idle on a suspended device is ignored", "state": "suspended", "event": "idle", "expected": null },
+    { "name": "booted on a running device is ignored", "state": "running", "event": "booted", "expected": null },
+    { "name": "a failed device does not boot by itself", "state": "failed", "event": "booted", "expected": null },
+    { "name": "nothing leaves deleted", "state": "deleted", "event": "booted", "expected": null }
+  ],
+  "actionCases": [
+    { "name": "create with a plan", "action": "create", "caller": "owner", "state": null, "entitled": true, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": true, "state": "creating", "queued": false } },
+    { "name": "create with no host free waits", "action": "create", "caller": "owner", "state": null, "entitled": true, "hoursLeft": true, "capacity": false, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": true, "state": "creating", "queued": true } },
+    { "name": "create after a delete", "action": "create", "caller": "owner", "state": "deleted", "entitled": true, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": true, "state": "creating", "queued": false } },
+    { "name": "create without a plan", "action": "create", "caller": "owner", "state": null, "entitled": false, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": false, "refusal": "noEntitlement", "code": "FORBIDDEN", "message": "Cloud devices need a plan" } },
+    { "name": "a second create", "action": "create", "caller": "owner", "state": "suspended", "entitled": true, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": false, "refusal": "alreadyExists", "code": "CONFLICT", "message": "You already have a cloud device" } },
+    { "name": "no plan beats already exists", "action": "create", "caller": "owner", "state": "running", "entitled": false, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": false, "refusal": "noEntitlement", "code": "FORBIDDEN", "message": "Cloud devices need a plan" } },
+    { "name": "create with the hours used up", "action": "create", "caller": "owner", "state": null, "entitled": true, "hoursLeft": false, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": false, "refusal": "hoursUsedUp", "code": "PRECONDITION_FAILED", "message": "Active hours used up · resets Jan 1" } },
+    { "name": "a send wakes a suspended device", "action": "wake", "caller": "owner", "state": "suspended", "entitled": true, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": true, "state": "running", "queued": false } },
+    { "name": "a send to a running device", "action": "wake", "caller": "owner", "state": "running", "entitled": true, "hoursLeft": true, "capacity": false, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": true, "state": "running", "queued": false } },
+    { "name": "a send to a creating device waits", "action": "wake", "caller": "owner", "state": "creating", "entitled": true, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": true, "state": "creating", "queued": false } },
+    { "name": "a teammate's send to a shared device wakes it", "action": "wake", "caller": "other", "state": "suspended", "entitled": true, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": true, "state": "running", "queued": false } },
+    { "name": "wake with the hours used up", "action": "wake", "caller": "owner", "state": "suspended", "entitled": true, "hoursLeft": false, "capacity": true, "periodEnd": "2027-01-15T00:00:00Z", "expected": { "ok": false, "refusal": "hoursUsedUp", "code": "PRECONDITION_FAILED", "message": "Active hours used up · resets Jan 15" } },
+    { "name": "a new start on a running device with the hours used up", "action": "wake", "caller": "owner", "state": "running", "entitled": true, "hoursLeft": false, "capacity": true, "periodEnd": "2027-01-15T00:00:00Z", "expected": { "ok": false, "refusal": "hoursUsedUp", "code": "PRECONDITION_FAILED", "message": "Active hours used up · resets Jan 15" } },
+    { "name": "wake after the plan ended", "action": "wake", "caller": "owner", "state": "suspended", "entitled": false, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": false, "refusal": "noEntitlement", "code": "FORBIDDEN", "message": "Cloud devices need a plan" } },
+    { "name": "wake with no host free", "action": "wake", "caller": "owner", "state": "suspended", "entitled": true, "hoursLeft": true, "capacity": false, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": false, "refusal": "capacity", "code": "SERVICE_UNAVAILABLE", "message": "No room for your device right now. Try again in a few minutes." } },
+    { "name": "wake on a failed device", "action": "wake", "caller": "owner", "state": "failed", "entitled": true, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": false, "refusal": "invalidState", "code": "PRECONDITION_FAILED", "message": "Not possible while the device is failed" } },
+    { "name": "suspend a running device", "action": "suspend", "caller": "owner", "state": "running", "entitled": true, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": true, "state": "suspended", "queued": false } },
+    { "name": "suspend needs no plan", "action": "suspend", "caller": "owner", "state": "running", "entitled": false, "hoursLeft": false, "capacity": false, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": true, "state": "suspended", "queued": false } },
+    { "name": "suspend a suspended device", "action": "suspend", "caller": "owner", "state": "suspended", "entitled": true, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": false, "refusal": "invalidState", "code": "PRECONDITION_FAILED", "message": "Not possible while the device is suspended" } },
+    { "name": "suspend while creating", "action": "suspend", "caller": "owner", "state": "creating", "entitled": true, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": false, "refusal": "invalidState", "code": "PRECONDITION_FAILED", "message": "Not possible while the device is creating" } },
+    { "name": "restart a running device needs no free host", "action": "restart", "caller": "owner", "state": "running", "entitled": true, "hoursLeft": true, "capacity": false, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": true, "state": "running", "queued": false } },
+    { "name": "restart a failed device", "action": "restart", "caller": "owner", "state": "failed", "entitled": true, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": true, "state": "running", "queued": false } },
+    { "name": "restart a suspended device with no host free", "action": "restart", "caller": "owner", "state": "suspended", "entitled": true, "hoursLeft": true, "capacity": false, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": false, "refusal": "capacity", "code": "SERVICE_UNAVAILABLE", "message": "No room for your device right now. Try again in a few minutes." } },
+    { "name": "restart with the hours used up", "action": "restart", "caller": "owner", "state": "running", "entitled": true, "hoursLeft": false, "capacity": true, "periodEnd": "2026-12-31T00:00:00Z", "expected": { "ok": false, "refusal": "hoursUsedUp", "code": "PRECONDITION_FAILED", "message": "Active hours used up · resets Dec 31" } },
+    { "name": "reset a running device", "action": "reset", "caller": "owner", "state": "running", "entitled": true, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": true, "state": "resetting", "queued": false } },
+    { "name": "reset places a new disk", "action": "reset", "caller": "owner", "state": "running", "entitled": true, "hoursLeft": true, "capacity": false, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": false, "refusal": "capacity", "code": "SERVICE_UNAVAILABLE", "message": "No room for your device right now. Try again in a few minutes." } },
+    { "name": "reset while resetting", "action": "reset", "caller": "owner", "state": "resetting", "entitled": true, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": false, "refusal": "invalidState", "code": "PRECONDITION_FAILED", "message": "Not possible while the device is resetting" } },
+    { "name": "delete a suspended device", "action": "delete", "caller": "owner", "state": "suspended", "entitled": true, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": true, "state": "deleted", "queued": false } },
+    { "name": "delete needs no plan", "action": "delete", "caller": "owner", "state": "failed", "entitled": false, "hoursLeft": false, "capacity": false, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": true, "state": "deleted", "queued": false } },
+    { "name": "delete while creating", "action": "delete", "caller": "owner", "state": "creating", "entitled": true, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": true, "state": "deleted", "queued": false } },
+    { "name": "delete a deleted device", "action": "delete", "caller": "owner", "state": "deleted", "entitled": true, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": false, "refusal": "notFound", "code": "NOT_FOUND", "message": "Cloud device not found" } },
+    { "name": "wake with no device", "action": "wake", "caller": "owner", "state": null, "entitled": true, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": false, "refusal": "notFound", "code": "NOT_FOUND", "message": "Cloud device not found" } },
+    { "name": "a teammate cannot suspend it", "action": "suspend", "caller": "other", "state": "running", "entitled": true, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": false, "refusal": "wrongOwner", "code": "FORBIDDEN", "message": "Only the device's owner can do that" } },
+    { "name": "a teammate cannot delete it", "action": "delete", "caller": "other", "state": "suspended", "entitled": true, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": false, "refusal": "wrongOwner", "code": "FORBIDDEN", "message": "Only the device's owner can do that" } },
+    { "name": "wrong owner beats a bad state", "action": "reset", "caller": "other", "state": "resetting", "entitled": true, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": false, "refusal": "wrongOwner", "code": "FORBIDDEN", "message": "Only the device's owner can do that" } },
+    { "name": "a bad state beats no plan", "action": "reset", "caller": "owner", "state": "resetting", "entitled": false, "hoursLeft": true, "capacity": true, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": false, "refusal": "invalidState", "code": "PRECONDITION_FAILED", "message": "Not possible while the device is resetting" } },
+    { "name": "no plan beats hours used up", "action": "restart", "caller": "owner", "state": "failed", "entitled": false, "hoursLeft": false, "capacity": false, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": false, "refusal": "noEntitlement", "code": "FORBIDDEN", "message": "Cloud devices need a plan" } },
+    { "name": "hours used up beat capacity", "action": "wake", "caller": "owner", "state": "suspended", "entitled": true, "hoursLeft": false, "capacity": false, "periodEnd": "2027-01-01T00:00:00Z", "expected": { "ok": false, "refusal": "hoursUsedUp", "code": "PRECONDITION_FAILED", "message": "Active hours used up · resets Jan 1" } }
+  ],
+  "wakeCases": [
+    { "name": "a session send wakes it", "trigger": "sessionSend", "expected": true },
+    { "name": "opening the device page does not", "trigger": "devicePageOpen", "expected": false },
+    { "name": "the devices list does not", "trigger": "devicesListOpen", "expected": false },
+    { "name": "a share change does not", "trigger": "shareChange", "expected": false },
+    { "name": "a heartbeat does not", "trigger": "heartbeat", "expected": false }
+  ],
+  "suspendCases": [
+    { "name": "idle for 10 minutes", "state": "running", "tier": "s", "busySessions": 0, "lastActiveAt": "2026-12-03T11:50:00Z", "now": "2026-12-03T12:00:00Z", "activeSeconds": 3600, "expected": "idle" },
+    { "name": "idle for 9 minutes", "state": "running", "tier": "s", "busySessions": 0, "lastActiveAt": "2026-12-03T11:51:00Z", "now": "2026-12-03T12:00:00Z", "activeSeconds": 3600, "expected": null },
+    { "name": "a busy session keeps it running", "state": "running", "tier": "s", "busySessions": 1, "lastActiveAt": "2026-12-03T10:00:00Z", "now": "2026-12-03T12:00:00Z", "activeSeconds": 3600, "expected": null },
+    { "name": "hours used up after the turn", "state": "running", "tier": "s", "busySessions": 0, "lastActiveAt": "2026-12-03T11:59:00Z", "now": "2026-12-03T12:00:00Z", "activeSeconds": 216000, "expected": "hoursUsedUp" },
+    { "name": "hours used up never mid-turn", "state": "running", "tier": "s", "busySessions": 1, "lastActiveAt": "2026-12-03T11:59:00Z", "now": "2026-12-03T12:00:00Z", "activeSeconds": 216500, "expected": null },
+    { "name": "hours win over idle", "state": "running", "tier": "m", "busySessions": 0, "lastActiveAt": "2026-12-03T11:00:00Z", "now": "2026-12-03T12:00:00Z", "activeSeconds": 720000, "expected": "hoursUsedUp" },
+    { "name": "M has hours left", "state": "running", "tier": "m", "busySessions": 0, "lastActiveAt": "2026-12-03T11:59:00Z", "now": "2026-12-03T12:00:00Z", "activeSeconds": 216000, "expected": null },
+    { "name": "a suspended device is never due", "state": "suspended", "tier": "s", "busySessions": 0, "lastActiveAt": "2026-12-03T10:00:00Z", "now": "2026-12-03T12:00:00Z", "activeSeconds": 216000, "expected": null },
+    { "name": "a creating device is never due", "state": "creating", "tier": "s", "busySessions": 0, "lastActiveAt": "2026-12-03T10:00:00Z", "now": "2026-12-03T12:00:00Z", "activeSeconds": 0, "expected": null }
+  ],
+  "sessionCases": [
+    { "name": "S starts its first", "tier": "s", "busySessions": 0, "expected": "start" },
+    { "name": "S queues a second", "tier": "s", "busySessions": 1, "expected": "queue" },
+    { "name": "M starts a third", "tier": "m", "busySessions": 2, "expected": "start" },
+    { "name": "M queues a fourth", "tier": "m", "busySessions": 3, "expected": "queue" }
+  ],
+  "activeCases": [
+    { "name": "one running span", "periodStart": "2026-12-01T00:00:00Z", "now": "2026-12-03T12:00:00Z", "spans": [{ "state": "running", "from": "2026-12-02T10:00:00Z", "to": "2026-12-02T12:30:00Z" }], "expected": 9000 },
+    { "name": "a span across the period start counts from it", "periodStart": "2026-12-01T00:00:00Z", "now": "2026-12-03T12:00:00Z", "spans": [{ "state": "running", "from": "2026-11-30T23:00:00Z", "to": "2026-12-01T01:00:00Z" }], "expected": 3600 },
+    { "name": "an open span runs to now", "periodStart": "2026-12-01T00:00:00Z", "now": "2026-12-03T12:00:00Z", "spans": [{ "state": "running", "from": "2026-12-03T11:00:00Z", "to": null }], "expected": 3600 },
+    { "name": "only running counts", "periodStart": "2026-12-01T00:00:00Z", "now": "2026-12-03T12:00:00Z", "spans": [
+      { "state": "creating", "from": "2026-12-01T09:59:40Z", "to": "2026-12-01T10:00:00Z" },
+      { "state": "running", "from": "2026-12-01T10:00:00Z", "to": "2026-12-01T10:25:00Z" },
+      { "state": "suspended", "from": "2026-12-01T10:25:00Z", "to": "2026-12-02T08:00:00Z" },
+      { "state": "running", "from": "2026-12-02T08:00:00Z", "to": "2026-12-02T08:00:45Z" },
+      { "state": "resetting", "from": "2026-12-02T08:00:45Z", "to": "2026-12-02T08:01:30Z" },
+      { "state": "failed", "from": "2026-12-02T08:01:30Z", "to": null }
+    ], "expected": 1545 },
+    { "name": "a span before the period counts nothing", "periodStart": "2026-12-01T00:00:00Z", "now": "2026-12-03T12:00:00Z", "spans": [{ "state": "running", "from": "2026-11-20T10:00:00Z", "to": "2026-11-20T18:00:00Z" }], "expected": 0 },
+    { "name": "no spans", "periodStart": "2026-12-01T00:00:00Z", "now": "2026-12-03T12:00:00Z", "spans": [], "expected": 0 }
+  ],
+  "periodCases": [
+    { "name": "mid-month", "periodStart": "2026-12-15T00:00:00Z", "expected": "2027-01-15T00:00:00Z" },
+    { "name": "Jan 31 clamps to Feb 28", "periodStart": "2026-01-31T10:00:00Z", "expected": "2026-02-28T10:00:00Z" },
+    { "name": "a leap year clamps to Feb 29", "periodStart": "2028-01-31T10:00:00Z", "expected": "2028-02-29T10:00:00Z" },
+    { "name": "Mar 31 clamps to Apr 30", "periodStart": "2026-03-31T23:30:00Z", "expected": "2026-04-30T23:30:00Z" }
+  ],
+  "labelCases": [
+    { "name": "January", "date": "2027-01-15T00:00:00Z", "expected": "Jan 15" },
+    { "name": "read in UTC", "date": "2026-12-03T23:59:00Z", "expected": "Dec 3" },
+    { "name": "September", "date": "2026-09-01T00:00:00Z", "expected": "Sep 1" }
+  ],
+  "egressCases": [
+    { "name": "S at full speed", "tier": "s", "bytes": 0, "expected": 50 },
+    { "name": "S just under its cap", "tier": "s", "bytes": 99999999999, "expected": 50 },
+    { "name": "S at its cap throttles", "tier": "s", "bytes": 100000000000, "expected": 1 },
+    { "name": "M under its cap", "tier": "m", "bytes": 150000000000, "expected": 100 },
+    { "name": "M over its cap", "tier": "m", "bytes": 300000000001, "expected": 1 }
+  ],
+  "usageCases": [
+    { "name": "a fresh S device", "tier": "s", "activeSeconds": 0, "diskBytes": 0, "busySessions": 0, "expected": [
+      { "key": "activeHours", "label": "Active hours", "value": "0 of 60 h", "fraction": 0, "tone": "neutral" },
+      { "key": "disk", "label": "Disk", "value": "0 of 10 GB", "fraction": 0, "tone": "neutral" },
+      { "key": "sessions", "label": "Sessions", "value": "0 of 1", "fraction": 0, "tone": "neutral" }
+    ] },
+    { "name": "tenths below 10, floored", "tier": "s", "activeSeconds": 9179, "diskBytes": 3280000000, "busySessions": 1, "expected": [
+      { "key": "activeHours", "label": "Active hours", "value": "2.5 of 60 h", "fraction": 0.04, "tone": "neutral" },
+      { "key": "disk", "label": "Disk", "value": "3.2 of 10 GB", "fraction": 0.33, "tone": "neutral" },
+      { "key": "sessions", "label": "Sessions", "value": "1 of 1", "fraction": 1, "tone": "danger" }
+    ] },
+    { "name": "whole from 10", "tier": "m", "activeSeconds": 45000, "diskBytes": 12500000000, "busySessions": 1, "expected": [
+      { "key": "activeHours", "label": "Active hours", "value": "12 of 200 h", "fraction": 0.06, "tone": "neutral" },
+      { "key": "disk", "label": "Disk", "value": "12 of 25 GB", "fraction": 0.5, "tone": "neutral" },
+      { "key": "sessions", "label": "Sessions", "value": "1 of 3", "fraction": 0.33, "tone": "neutral" }
+    ] },
+    { "name": "warning from 80 percent", "tier": "s", "activeSeconds": 172800, "diskBytes": 8100000000, "busySessions": 0, "expected": [
+      { "key": "activeHours", "label": "Active hours", "value": "48 of 60 h", "fraction": 0.8, "tone": "warning" },
+      { "key": "disk", "label": "Disk", "value": "8.1 of 10 GB", "fraction": 0.81, "tone": "warning" },
+      { "key": "sessions", "label": "Sessions", "value": "0 of 1", "fraction": 0, "tone": "neutral" }
+    ] },
+    { "name": "used up and a full disk", "tier": "s", "activeSeconds": 217000, "diskBytes": 10000000000, "busySessions": 0, "expected": [
+      { "key": "activeHours", "label": "Active hours", "value": "60 of 60 h", "fraction": 1, "tone": "danger" },
+      { "key": "disk", "label": "Disk", "value": "10 of 10 GB", "fraction": 1, "tone": "danger" },
+      { "key": "sessions", "label": "Sessions", "value": "0 of 1", "fraction": 0, "tone": "neutral" }
+    ] },
+    { "name": "a whole hour below 10 has no decimal", "tier": "m", "activeSeconds": 7200, "diskBytes": 999999999, "busySessions": 3, "expected": [
+      { "key": "activeHours", "label": "Active hours", "value": "2 of 200 h", "fraction": 0.01, "tone": "neutral" },
+      { "key": "disk", "label": "Disk", "value": "0.9 of 25 GB", "fraction": 0.04, "tone": "neutral" },
+      { "key": "sessions", "label": "Sessions", "value": "3 of 3", "fraction": 1, "tone": "danger" }
+    ] }
+  ],
+  "alertCases": [
+    { "name": "hours left: no alert", "tier": "s", "activeSeconds": 215999, "periodEnd": "2027-01-03T00:00:00Z", "expected": null },
+    { "name": "S used up offers the upgrade", "tier": "s", "activeSeconds": 216000, "periodEnd": "2027-01-03T00:00:00Z", "expected": { "title": "Active hours used up · resets Jan 3", "actions": [{ "key": "upgrade", "label": "Upgrade to M" }, { "key": "ownAccount", "label": "Use own account" }] } },
+    { "name": "M used up offers only the own account", "tier": "m", "activeSeconds": 720000, "periodEnd": "2026-12-20T08:00:00Z", "expected": { "title": "Active hours used up · resets Dec 20", "actions": [{ "key": "ownAccount", "label": "Use own account" }] } }
+  ],
+  "badgeCases": [
+    { "name": "creating", "state": "creating", "queued": false, "expected": { "label": "Creating", "tone": "info" } },
+    { "name": "queued", "state": "creating", "queued": true, "expected": { "label": "Queued", "tone": "info" } },
+    { "name": "running", "state": "running", "queued": false, "expected": { "label": "Running", "tone": "success" } },
+    { "name": "suspended, never offline", "state": "suspended", "queued": false, "expected": { "label": "Suspended", "tone": "neutral" } },
+    { "name": "resetting", "state": "resetting", "queued": false, "expected": { "label": "Resetting", "tone": "info" } },
+    { "name": "failed", "state": "failed", "queued": false, "expected": { "label": "Failed", "tone": "danger" } },
+    { "name": "deleted has none", "state": "deleted", "queued": false, "expected": null }
+  ],
+  "progressCases": [
+    { "name": "reserving", "state": "creating", "step": "reserving", "queued": false, "expected": { "value": 0, "steps": [
+      { "key": "reserving", "label": "Reserving", "status": "running", "detail": null },
+      { "key": "booting", "label": "Booting", "status": "pending", "detail": null },
+      { "key": "signingIn", "label": "Signing in", "status": "pending", "detail": null },
+      { "key": "repository", "label": "Repository", "status": "pending", "detail": null }
+    ] } },
+    { "name": "queued", "state": "creating", "step": "reserving", "queued": true, "expected": { "value": 0, "steps": [
+      { "key": "reserving", "label": "Reserving", "status": "running", "detail": "Queued" },
+      { "key": "booting", "label": "Booting", "status": "pending", "detail": null },
+      { "key": "signingIn", "label": "Signing in", "status": "pending", "detail": null },
+      { "key": "repository", "label": "Repository", "status": "pending", "detail": null }
+    ] } },
+    { "name": "signing in", "state": "creating", "step": "signingIn", "queued": false, "expected": { "value": 0.5, "steps": [
+      { "key": "reserving", "label": "Reserving", "status": "done", "detail": null },
+      { "key": "booting", "label": "Booting", "status": "done", "detail": null },
+      { "key": "signingIn", "label": "Signing in", "status": "running", "detail": null },
+      { "key": "repository", "label": "Repository", "status": "pending", "detail": null }
+    ] } },
+    { "name": "a reset shows the same steps", "state": "resetting", "step": "repository", "queued": false, "expected": { "value": 0.75, "steps": [
+      { "key": "reserving", "label": "Reserving", "status": "done", "detail": null },
+      { "key": "booting", "label": "Booting", "status": "done", "detail": null },
+      { "key": "signingIn", "label": "Signing in", "status": "done", "detail": null },
+      { "key": "repository", "label": "Repository", "status": "running", "detail": null }
+    ] } },
+    { "name": "failed while booting", "state": "failed", "step": "booting", "queued": false, "expected": { "value": 0.25, "steps": [
+      { "key": "reserving", "label": "Reserving", "status": "done", "detail": null },
+      { "key": "booting", "label": "Booting", "status": "error", "detail": null },
+      { "key": "signingIn", "label": "Signing in", "status": "pending", "detail": null },
+      { "key": "repository", "label": "Repository", "status": "pending", "detail": null }
+    ] } },
+    { "name": "running is all done", "state": "running", "step": null, "queued": false, "expected": { "value": 1, "steps": [
+      { "key": "reserving", "label": "Reserving", "status": "done", "detail": null },
+      { "key": "booting", "label": "Booting", "status": "done", "detail": null },
+      { "key": "signingIn", "label": "Signing in", "status": "done", "detail": null },
+      { "key": "repository", "label": "Repository", "status": "done", "detail": null }
+    ] } }
+  ],
+  "menuCases": [
+    { "name": "running", "state": "running", "expected": [
+      { "key": "suspend", "label": "Suspend", "destructive": false, "enabled": true },
+      { "key": "restart", "label": "Restart", "destructive": false, "enabled": true },
+      { "key": "reset", "label": "Reset to clean image", "destructive": true, "enabled": true },
+      { "key": "delete", "label": "Delete", "destructive": true, "enabled": true }
+    ] },
+    { "name": "suspended", "state": "suspended", "expected": [
+      { "key": "suspend", "label": "Suspend", "destructive": false, "enabled": false },
+      { "key": "restart", "label": "Restart", "destructive": false, "enabled": true },
+      { "key": "reset", "label": "Reset to clean image", "destructive": true, "enabled": true },
+      { "key": "delete", "label": "Delete", "destructive": true, "enabled": true }
+    ] },
+    { "name": "creating", "state": "creating", "expected": [
+      { "key": "suspend", "label": "Suspend", "destructive": false, "enabled": false },
+      { "key": "restart", "label": "Restart", "destructive": false, "enabled": false },
+      { "key": "reset", "label": "Reset to clean image", "destructive": true, "enabled": false },
+      { "key": "delete", "label": "Delete", "destructive": true, "enabled": true }
+    ] },
+    { "name": "failed", "state": "failed", "expected": [
+      { "key": "suspend", "label": "Suspend", "destructive": false, "enabled": false },
+      { "key": "restart", "label": "Restart", "destructive": false, "enabled": true },
+      { "key": "reset", "label": "Reset to clean image", "destructive": true, "enabled": true },
+      { "key": "delete", "label": "Delete", "destructive": true, "enabled": true }
+    ] },
+    { "name": "deleted has no menu", "state": "deleted", "expected": [] }
+  ],
+  "kindCases": [
+    { "name": "desktop", "kind": "desktop", "expected": "monitor" },
+    { "name": "server", "kind": "server", "expected": "server" },
+    { "name": "cloud", "kind": "cloud", "expected": "cloud" },
+    { "name": "unknown", "kind": "toaster", "expected": "monitor" }
+  ]
+}

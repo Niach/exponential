@@ -2,7 +2,7 @@
 # baked into the guest image (apps/cloud-image). `boot` reads the host's
 # MMDS and signs the CLI in with the one-time install token on first boot;
 # `agent` answers the host's vsock "resumed" ping after a snapshot restore
-# (steps the clock, pokes the daemon). The host side is crates/cloud-host
+# (steps the clock, pokes the daemon). The host side is the host daemon
 # (#EXP-2364); the wire contract is GUEST_CONTRACT.md there and contract.rs
 # here. No HTTP or async stack: MMDS is plain HTTP/1.1 on a link-local
 # address, vsock is a raw AF_VSOCK socket.
