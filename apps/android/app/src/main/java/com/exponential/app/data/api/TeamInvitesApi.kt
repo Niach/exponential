@@ -28,7 +28,16 @@ data class InvitePreview(
     val acceptedAt: String? = null,
     val expiresAt: String,
     val teamName: String,
+    /** #EXP-2277 (team-setup.json JOIN): the team mark, who invited, the
+     *  members' avatars (first 5) and their count. Absent on an older server. */
+    val teamIconUrl: String? = null,
+    val inviterName: String? = null,
+    val memberCount: Int? = null,
+    val members: List<InviteMember> = emptyList(),
 )
+
+@Serializable
+data class InviteMember(val name: String, val image: String? = null)
 
 @Serializable
 data class GetByTokenResult(val invite: InvitePreview)

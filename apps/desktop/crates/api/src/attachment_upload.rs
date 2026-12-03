@@ -254,16 +254,19 @@ impl HttpAttachmentTransport {
 
     /// #EXP-1645 (team-image.json `upload`): the team image → `POST
     /// /api/teams/{teamId}/icon`, the same single-part multipart `file`. The
-    /// answer's `{iconUrl}` is not read: the shape delivers it.
+    /// answer is the stored `iconUrl` (the shape delivers it too).
     pub fn upload_team_image(
         &self,
         team_id: &str,
         filename: &str,
         content_type: &str,
         bytes: &[u8],
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<String> {
         let url = format!("{}{}", self.base_url, domain::team_image::upload_path(team_id));
-        self.post_multipart_text(&url, "image", filename, content_type, bytes).map(|_| ())
+        let body = self.post_multipart_text(&url, "image", filename, content_type, bytes)?;
+        // The stored image's url (`teams.icon_url`); blank if unread.
+        let icon = serde_json::from_str::<serde_json::Value>(&body).ok().and_then(|v| v["iconUrl"].as_str().map(str::to_string));
+        Ok(icon.unwrap_or_default())
     }
 
     /// #EXP-1847 (agent-settings.json `voice.clipUpload`): the agent's voice

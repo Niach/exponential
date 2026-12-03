@@ -110,7 +110,7 @@ pub(crate) fn parse_invite_deep_link(url: &str) -> Option<String> {
 
 /// Paste tolerance: accept a full `https://…/invite/<token>` link OR a raw
 /// token (mirror of what the web route path carries).
-fn extract_token(input: &str) -> Option<String> {
+pub(crate) fn extract_token(input: &str) -> Option<String> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
         return None;
@@ -189,7 +189,7 @@ const INVITE_USED: &str = "This invite has already been used";
 const INVITE_EXPIRED: &str = "This invite has expired";
 
 /// The invite's `expiresAt` lies in the past (web `invite.expiresAt < now`).
-fn invite_expired(invite: &TeamInviteOut, now: chrono::DateTime<chrono::Utc>) -> bool {
+pub(crate) fn invite_expired(invite: &TeamInviteOut, now: chrono::DateTime<chrono::Utc>) -> bool {
     invite
         .expires_at
         .as_deref()
