@@ -46,7 +46,7 @@ export interface SteerDevice {
    * absent = none. */
   caps?: string[]
   /** EXP-403 registry fields. */
-  kind?: `desktop` | `server`
+  kind?: `desktop` | `server` | `cloud`
   /** EXP-924: the owner-picked icon; null = the kind default. */
   icon?: string | null
   /** The machine's OS as of its last register; null for old builds. */
@@ -380,7 +380,7 @@ export function steerDeviceFromRow(
     rowId: row.id,
     deviceId: row.deviceId,
     deviceLabel: row.label,
-    kind: row.kind === `server` ? `server` : `desktop`,
+    kind: row.kind === `server` ? `server` : row.kind === `cloud` ? `cloud` : `desktop`,
     icon: row.icon,
     platform: row.platform,
     // EXP-849: contract-filtered HERE, not just in the picker helpers — the

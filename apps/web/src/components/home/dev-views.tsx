@@ -33,6 +33,7 @@ import { CiPageSpecimen } from "@/components/ci/ci-page"
 import { CiRunQueueSpecimen, CiRunSpecimen } from "@/components/ci/ci-run-page"
 import { RunnerSettingsSpecimen } from "@/components/ci/runner-section"
 import { DeviceSandboxSpecimen } from "@/components/devices/device-sandbox"
+import { CloudDeviceSpecimen } from "@/components/devices/cloud-device"
 import { PAGE_END_CLEARANCE } from "@/components/team/mobile-tab-bar"
 import { isProductionBuild } from "@/lib/production-build"
 
@@ -48,7 +49,7 @@ import { isProductionBuild } from "@/lib/production-build"
 // ones: web's ringing and in-call surface, the desktop pill, the round
 // buttons; EXP-1681 `call-pill` THE floating call pill; #EXP-1804 `ci-run` /
 // `runner-settings` the CI run page and runner section over their fixtures'
-// specimens; #EXP-2231 `device-sandbox` the sandbox's group, badges and chip; #EXP-1611 `pr-checks` the
+// specimens; #EXP-2231 `device-sandbox` the sandbox's group, badges and chip; #EXP-2369 `cloud-device` the cloud device's cards, page and limit; #EXP-1611 `pr-checks` the
 // Merge pill's check states + the Checks submenu; #FEED-191
 // `results-tab` THE Results tab body, `needs-you` THE Needs you list; EXP-1558
 // `mention-pill` / `schedule-picker` / `pr-row` / `sealed-locked` the
@@ -84,6 +85,7 @@ export const DEV_VIEWS = [
   `ci-run-queue`,
   `runner-settings`,
   `device-sandbox`,
+  `cloud-device`,
   `results-tab`,
   `needs-you`,
   `mention-pill`,
@@ -142,6 +144,8 @@ export function HomeDevView({ dev }: { dev: DevView }) {
         <RunnerSettingsSpecimen />
       ) : dev === `device-sandbox` ? (
         <DeviceSandboxSpecimen />
+      ) : dev === `cloud-device` ? (
+        <CloudDeviceSpecimen />
       ) : dev === `results-tab` ? (
         <ResultsTabSpecimen size={isMobile ? `phone` : `wide`} />
       ) : dev === `needs-you` ? (
