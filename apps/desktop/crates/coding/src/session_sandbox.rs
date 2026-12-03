@@ -182,6 +182,21 @@ pub fn config_dir(home: &Path, agent: CodingAgent) -> (PathBuf, &'static str, St
 /// alone, written into the session's HOME; `(var, inside path)` for its env.
 /// Err = a login without one (`copy.noToken`).
 pub fn login(data_dir: &Path, home: &Path, agent: CodingAgent, account: Option<&str>) -> Result<(String, String), crate::DisabledReason> {
+    // #EXP-2312: a Codex profile on a custom provider that needs no login (a
+    // local model, a gateway route) has no token to carry: its model pick and
+    // provider entry are the login, credentials stripped
+    // (`eagent::codex_provider::sandbox_config`).
+    if agent == CodingAgent::Codex {
+        let carried = crate::agent_profiles::account_dir(data_dir, Some(agent), account)
+            .and_then(|dir| std::fs::read_to_string(dir.join("config.toml")).ok())
+            .and_then(|config| eagent::codex_provider::sandbox_config(&config));
+        if let Some(carried) = carried {
+            let (dir, var, inside) = config_dir(home, agent);
+            make_private(&dir).map_err(|_| no_token())?;
+            crate::atomic_config::write_atomic(&dir.join("config.toml"), &carried).map_err(|_| no_token())?;
+            return Ok((var.to_string(), inside));
+        }
+    }
     let document = crate::space_logins::access_document(data_dir, agent, account).ok_or_else(no_token)?;
     let (dir, var, inside) = config_dir(home, agent);
     make_private(&dir).map_err(|_| no_token())?;
