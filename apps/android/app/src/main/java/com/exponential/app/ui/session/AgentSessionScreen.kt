@@ -1685,7 +1685,8 @@ private fun RunFaceContent(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(bottom = bottomInset),
+                // #EXP-2376: the band never grows under the header band.
+                .padding(top = topInset, bottom = bottomInset),
         ) {
         // THE session composer (shared with the chat + the agent channel);
         // the face hands it its banners and the strips around the menus.
@@ -6600,8 +6601,11 @@ internal fun SessionComposer(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        // #EXP-2376: the composer is measured first; the cards above take
+        // what is left (a tall decision card's body scrolls inside it).
         Column(
             modifier = Modifier
+                .weight(1f, fill = false)
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp),
         ) {
@@ -6656,7 +6660,7 @@ internal fun SessionComposer(
             }
             beforeComposer()
             // N-12: THE Dock's cards, 6dp over the composer.
-            Box(Modifier.fillMaxWidth().padding(bottom = 6.dp).testTag(Dock.TestIds.DOCK)) {
+            Box(Modifier.weight(1f, fill = false).fillMaxWidth().padding(bottom = 6.dp).testTag(Dock.TestIds.DOCK)) {
                 if (dock != null) dock(sessionDock) else SessionDockCards(sessionDock)
             }
             // #EXP-2370: the week used up on the Exponential AI account = THE
