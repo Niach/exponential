@@ -252,20 +252,30 @@ impl Surface {
 
     /// The pending build: the whole tree, else the queued subtrees (a
     /// subtree that cannot rebuild on its own rebuilds everything).
+    /// #PERF-16: when every pending subtree is a windowed List whose window
+    /// only moved (no data or component update is pending), the rows still
+    /// in its window are kept as they are.
     pub(super) fn build_pending(&mut self) {
         if self.needs_build {
             self.subtree_pending.clear();
+            self.rewindow.clear();
             self.in_place_pending = false;
             self.rebuild();
             return;
         }
+        self.reuse_rows = !self.in_place_pending && !self.subtree_pending.is_empty() && self.subtree_pending.iter().all(|id| self.rewindow.contains(id));
+        self.rewindow.clear();
         for id in std::mem::take(&mut self.subtree_pending) {
             if !self.rebuild_subtree(&id) {
                 self.in_place_pending = false;
                 self.rebuild();
+                self.reuse_rows = false;
+                self.kept_rows.clear();
                 return;
             }
         }
+        self.reuse_rows = false;
+        self.kept_rows.clear();
         if std::mem::take(&mut self.in_place_pending) && checking() {
             self.check_against_full_build();
         }
