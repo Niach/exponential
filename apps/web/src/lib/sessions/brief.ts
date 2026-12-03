@@ -13,7 +13,7 @@ import { isSealedBody } from "@/lib/sessions/sealed"
 import { attachmentLine } from "@/lib/sessions/attachment-lines"
 import { callBrief } from "@/lib/sessions/call-chat"
 import { starterCiFor } from "@/lib/ci/starter"
-import { sessionDesignSystemBlock } from "@/lib/design-systems"
+import { designSystemEditorBlock, sessionDesignSystemBlock } from "@/lib/design-systems"
 
 export { deriveSessionTitle }
 
@@ -166,7 +166,9 @@ export async function composeSessionBrief(sessionId: string): Promise<{
 
   const voicePolicy = await isVoiceConversation(session)
   const design = await sessionDesignSystemBlock(session.id)
-  const teamPrompt = [team?.agentPrompt?.trim(), design.block].filter(Boolean).join(`\n\n`) || null
+  // #EXP-2329: a design system's editor chat (its root names the system).
+  const editing = await designSystemEditorBlock(session.parentId ? null : session.designSystemId)
+  const teamPrompt = [team?.agentPrompt?.trim(), design.block, editing].filter(Boolean).join(`\n\n`) || null
   return {
     brief: composeBrief(input),
     awaitsMessage: briefAwaitsMessage(input, {

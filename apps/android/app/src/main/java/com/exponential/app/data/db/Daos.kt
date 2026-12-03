@@ -1416,3 +1416,53 @@ interface RepositoryDao {
     @Query("DELETE FROM repositories")
     suspend fun clear()
 }
+
+// #EXP-2329: the team design systems (Settings › Design systems), their
+// published versions (document-less) and the team / repository defaults.
+@Dao
+interface DesignSystemDao {
+    @Query("SELECT * FROM design_systems WHERE team_id = :teamId")
+    fun observeByTeam(teamId: String): Flow<List<DesignSystemEntity>>
+
+    @Query("SELECT * FROM design_systems WHERE id = :id LIMIT 1")
+    fun observeById(id: String): Flow<DesignSystemEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: DesignSystemEntity)
+
+    @Query("DELETE FROM design_systems WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM design_systems")
+    suspend fun clear()
+}
+
+@Dao
+interface DesignSystemVersionDao {
+    @Query("SELECT * FROM design_system_versions WHERE design_system_id = :designSystemId ORDER BY number DESC")
+    fun observeBySystem(designSystemId: String): Flow<List<DesignSystemVersionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: DesignSystemVersionEntity)
+
+    @Query("DELETE FROM design_system_versions WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM design_system_versions")
+    suspend fun clear()
+}
+
+@Dao
+interface DesignSystemDefaultDao {
+    @Query("SELECT * FROM design_system_defaults WHERE team_id = :teamId")
+    fun observeByTeam(teamId: String): Flow<List<DesignSystemDefaultEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: DesignSystemDefaultEntity)
+
+    @Query("DELETE FROM design_system_defaults WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM design_system_defaults")
+    suspend fun clear()
+}

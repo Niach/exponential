@@ -752,6 +752,8 @@ pub const SETTINGS_API: ExpIcon = ExpIcon::Key;
 pub const SETTINGS_BILLING: ExpIcon = ExpIcon::CreditCard;
 /// Registry concept `settings-boards` -> Lucide `square-kanban`.
 pub const SETTINGS_BOARDS: ExpIcon = ExpIcon::SquareKanban;
+/// Registry concept `settings-design-systems` -> Lucide `palette`.
+pub const SETTINGS_DESIGN_SYSTEMS: ExpIcon = ExpIcon::Palette;
 /// Registry concept `settings-general` -> Lucide `building-2`.
 pub const SETTINGS_GENERAL: ExpIcon = ExpIcon::Building2;
 /// Registry concept `settings-import` -> Lucide `download`.
@@ -1258,6 +1260,7 @@ pub fn concept_by_name(name: &str) -> Option<ExpIcon> {
         "settings-api" => SETTINGS_API,
         "settings-billing" => SETTINGS_BILLING,
         "settings-boards" => SETTINGS_BOARDS,
+        "settings-design-systems" => SETTINGS_DESIGN_SYSTEMS,
         "settings-general" => SETTINGS_GENERAL,
         "settings-import" => SETTINGS_IMPORT,
         "settings-issues" => SETTINGS_ISSUES,

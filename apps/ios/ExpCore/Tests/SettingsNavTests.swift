@@ -143,7 +143,7 @@ final class SettingsNavTests: XCTestCase {
         let owner = SettingsNav.visibleGroups(platform: .ios, isOwner: true)
         XCTAssertEqual(owner.map(\.id), ["team", "boards", "agents", "apps", "personal"])
         XCTAssertEqual(owner.first { $0.id == "team" }?.items, [
-            "general", "members", "issues", "repositories", "prompts", "widget", "storage",
+            "general", "members", "issues", "repositories", "prompts", "design-systems", "widget", "storage",
         ])
         XCTAssertEqual(owner.first { $0.id == "agents" }?.items, ["@agents", "@new-agent", "mcp", "skills"])
         XCTAssertEqual(owner.first { $0.id == "personal" }?.items, ["account", "assistant", "notifications", "security", "about"])

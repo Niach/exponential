@@ -367,6 +367,15 @@ export const DEMO_SESSION_ID = `7c1f0a52-6f3c-4e19-9a2b-2d5d0f7c8e41`
 export const DEMO_AGENT_ID = `6530c2d7-ed10-46b0-ac66-c78020fd73d9`
 /** #EXP-1659: the `settings-skill` view's skill (db-migration). */
 export const DEMO_SKILL_ID = `3f6b2a1d-8c4e-4d7a-9b2f-5e1c7a9d0b63`
+/** #EXP-2329: the `settings-design-system` / `design-system-editor` views'
+ *  design system (Invoice: v1 published + a draft, a linked package, a
+ *  screenshot source with warnings, an extension); the team default is
+ *  DEMO_DESIGN_SYSTEM_DEFAULT_ID (Exponential, v2); the editor chat is
+ *  DEMO_DESIGN_SYSTEM_CHAT_ID. */
+export const DEMO_DESIGN_SYSTEM_ID = `5e1d3c2b-7a64-4f10-9b8e-2c4d6f8a0b17`
+export const DEMO_DESIGN_SYSTEM_DEFAULT_ID = `6f2e4d3c-8b75-4a21-8c9f-3d5e7a9b1c28`
+export const DEMO_DESIGN_SYSTEM_DRAFT_ID = `7a3f5e4d-9c86-4b32-9dab-4e6f8bac2d39`
+export const DEMO_DESIGN_SYSTEM_CHAT_ID = `8b4a6f5e-ad97-4c43-aebc-5f7a9cbd3e4a`
 /** EXP-1323: the cold-start chat's ENDED child (started from its suggested
  *  tasks card, its end = the `Report from …` line). */
 export const DEMO_REPORT_SESSION_ID = `2b8e6f1c-4d7a-4e3b-9c5f-1a6d8e2f7b40`

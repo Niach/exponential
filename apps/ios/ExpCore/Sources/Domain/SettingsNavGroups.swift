@@ -49,7 +49,7 @@ public extension SettingsNav {
 
     static let groups: [Group] = [
         Group(id: "team", label: "Team", platforms: nil, items: [
-            "general", "members", "issues", "repositories", "prompts", "widget", "storage", "import",
+            "general", "members", "issues", "repositories", "prompts", "design-systems", "widget", "storage", "import",
         ]),
         Group(id: "boards", label: "Boards", platforms: nil, items: [List.boards, List.newBoard, "all-boards"]),
         Group(id: "agents", label: "Agents", platforms: nil, items: [
@@ -91,7 +91,7 @@ public extension SettingsNav {
 
     /// #EXP-2109 (`nav.phone.team`): a team's settings page on a phone.
     static let phoneTeam: [Id] = [
-        .general, .members, .labels, .repositories, .prompts, .boards, .agents, .mcp, .skills,
+        .general, .members, .labels, .repositories, .prompts, .designSystems, .boards, .agents, .mcp, .skills,
     ]
 
     /// The team settings page's rows for a viewer, in `phone.team` order.
