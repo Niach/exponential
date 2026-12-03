@@ -6299,6 +6299,67 @@ public func expressEval(requestJson: String)throws  -> String  {
 })
 }
 /**
+ * #VAPP-324: an action's arguments in the engine's JSON forms (`{body,
+ * action, args}` → the args: a screen's Dec numbers → text, stored uuids → Refs).
+ */
+public func expressHostArgs(requestJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_host_args(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * #VAPP-324: a committed run's post state → the record writes in stored
+ * forms (`{app, body, rows, post}` → `{changes}`, express-host.json `changeCases`).
+ */
+public func expressHostChanges(requestJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_host_changes(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * #VAPP-324: stored `app_records` rows → the engine state (`{body, rows}`
+ * → `{Kind: [records]}`, express-host.json `stateCases`).
+ */
+public func expressHostState(requestJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_host_state(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * #VAPP-324: the stored spelling of a format 7 kind (express-host.json `storedKindCases`).
+ */
+public func expressHostStoredKind(kind: String, stored: [String]) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_host_stored_kind(
+        FfiConverterString.lower(kind),
+        FfiConverterSequenceString.lower(stored),uniffiCallStatus
+    )
+})
+}
+/**
+ * #VAPP-324: a synced format 7 app's screens: `{ok, id, hash, actions, view}`
+ * (view = the format 6 package shape the renderers paint) or `{refused}`
+ * (express-host.json `viewCases`).
+ */
+public func expressHostView(envelopeJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_host_view(
+        FfiConverterString.lower(envelopeJson),uniffiCallStatus
+    )
+})
+}
+/**
  * Load a format 7 envelope against the host's port kind names (JSON list):
  * `{ok, kind, id}` or `{refused, detail?}`.
  */
@@ -6404,6 +6465,21 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_func_express_eval() != 35083) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_host_args() != 8634) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_host_changes() != 64507) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_host_state() != 25107) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_host_stored_kind() != 42649) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_host_view() != 54007) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_func_express_load() != 65464) {

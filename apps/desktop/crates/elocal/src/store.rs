@@ -80,6 +80,9 @@ const COLUMN_TYPES: &[(&str, ColumnType)] = &[
     ("label_ids", ColumnType::Json),
     ("package", ColumnType::Json),
     ("draft_package", ColumnType::Json),
+    // #VAPP-324: the format 7 envelopes (published, head while ahead).
+    ("express", ColumnType::Json),
+    ("express_draft", ColumnType::Json),
     ("granted_tools", ColumnType::Json),
     ("payload", ColumnType::Json),
     ("caps", ColumnType::Json),

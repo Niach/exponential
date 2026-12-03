@@ -439,6 +439,10 @@ pub struct AnswerInput {
     /// along.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dismissed: Option<bool>,
+    /// #EXP-2324 (plan-card.json ANSWER ATTACHMENTS): the answer's uploaded
+    /// pictures and files, strip order; clear beside a sealed card too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachment_ids: Option<Vec<String>>,
 }
 
 /// Answer a question/plan card in place.
@@ -1049,6 +1053,19 @@ mod tests {
         answer(&client(&base), &input).unwrap();
         assert!(request(&captured).ends_with(
             r#"{"messageId":"m-4","decision":"approved","fresh":false,"sealedCard":{"decision":"approved","kind":"plan","sealed":"v1:1:AAAA"}}"#
+        ));
+        // #EXP-2324: the answer's files, strip order, camelCase.
+        let (base, captured) = one_shot_server(200, r#"{"result":{"data":{"txid":1}}}"#);
+        let input = AnswerInput {
+            message_id: "m-5".into(),
+            decision: Some("rejected".into()),
+            feedback: Some("Like [Image #1]".into()),
+            attachment_ids: Some(vec!["a-1".into(), "f-1".into()]),
+            ..AnswerInput::default()
+        };
+        answer(&client(&base), &input).unwrap();
+        assert!(request(&captured).ends_with(
+            r#"{"messageId":"m-5","decision":"rejected","feedback":"Like [Image #1]","attachmentIds":["a-1","f-1"]}"#
         ));
         let (base, captured) = one_shot_server(200, r#"{"result":{"data":{"txid":1}}}"#);
         unqueue(&client(&base), "m-2").unwrap();

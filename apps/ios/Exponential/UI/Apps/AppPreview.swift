@@ -24,7 +24,8 @@ import ExponentialUI
 /// screen = a fresh surface opening its template with `{params}`.
 ///
 /// #VAPP-251 (apps.json A PACKAGE THAT NO LONGER VALIDATES): a package the
-/// host refuses (`Apps.surfaceState`) = the page-size `copy.needsUpdate` alone,
+/// host refuses (`Apps.surfaceState`; #VAPP-324: or an envelope
+/// `expressHostView` refuses) = the page-size `copy.needsUpdate` alone,
 /// centred, without the bar; a republished package (a new key) tries again.
 ///
 /// #VAPP-252: the surface's Dialog and Drawer layers escape the scroller and
@@ -33,8 +34,10 @@ import ExponentialUI
 /// The run view's scroller runs to the screen's bottom edge, under the home
 /// indicator, when no bar stands there.
 struct AppPreview: View {
-    /// The package's JSON text; nil = no version yet.
-    let packageJSON: String?
+    /// #VAPP-324: the app's FORMAT 7 envelope (JSON text); nil = no version
+    /// yet. The screens = `expressHostView`'s marked view, its actions run
+    /// the engine; an envelope the host refuses = `copy.needsUpdate`.
+    let envelopeJSON: String?
     /// VAPP-122: the hosting app and its team (`records:<kind>` reads and
     /// `records_*` writes the app's own rows).
     var appId: String?
@@ -67,13 +70,18 @@ struct AppPreview: View {
     /// is as tall as its content.
     @State private var visibleHeight: CGFloat = 0
 
+    /// The projected app (nil = no envelope, or refused).
+    private var express: AppExpressHost.App? { AppExpressRuntime.app(envelope: envelopeJSON) }
+    /// The screens' package: the envelope's view (never `apps.package`).
+    private var packageJSON: String? { express?.view }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: framed ? Apps.Preview.radius : 0)
         let screens = AppPreviewScreens(packageJSON: packageJSON, request: screen.wrappedValue)
         let hostKey = "\(grants):\(readOnly):\(migrateFrom ?? ""):\(packageJSON ?? "")"
         let surfaceKey = "\(screens.shownKey):\(hostKey)"
         VStack(spacing: 0) {
-            if refusedKey == surfaceKey {
+            if refusedKey == surfaceKey || (envelopeJSON != nil && packageJSON == nil) {
                 EmptyState(title: Apps.Copy.needsUpdate, icon: glyph, size: .page)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -136,7 +144,7 @@ extension AppPreview {
             Group {
                 if let packageJSON {
                     AppPackageSurface(
-                        packageJSON: packageJSON, appId: appId, teamId: teamId, grants: grants, readOnly: readOnly,
+                        packageJSON: packageJSON, express: express, appId: appId, teamId: teamId, grants: grants, readOnly: readOnly,
                         migrateFrom: migrateFrom, shown: page.shown, shownKey: page.shownKey,
                         viewportHeight: max(0, visibleHeight - Apps.Preview.padding * 2),
                         onNavigate: { request in screen.wrappedValue = request },
@@ -266,6 +274,8 @@ private struct LiftedLayersCover: ViewModifier {
 /// Without the painter linked: nothing (the frame stays).
 private struct AppPackageSurface: View {
     let packageJSON: String
+    /// #VAPP-324: the format 7 app the view was projected from (its presses run the engine).
+    let express: AppExpressHost.App?
     let appId: String?
     let teamId: String?
     let grants: Bool
@@ -376,6 +386,7 @@ private struct AppPackageSurface: View {
             grants: grants,
             readOnly: readOnly,
             migrateFrom: migrateFrom,
+            express: express,
             navigate: { [onNavigate] target in
                 onNavigate(Apps.ScreenRequest(screen: target.screen, params: target.params))
                 return true

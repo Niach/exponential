@@ -4,8 +4,8 @@ import SwiftUI
 
 /// VAPP-242 (fixtures/apps.json THE RUN VIEW, web `app-run-view.tsx`): an
 /// app as a member uses it, FULL SCREEN, pushed over the Apps tab by a row
-/// tap or an app screen link. It runs the PUBLISHED package (`apps.package`,
-/// never the draft) through THE SAME app host as the editor's preview
+/// tap or an app screen link. It runs the PUBLISHED format 7 envelope
+/// (#VAPP-324: `apps.express`, never the draft nor the format 6 package) through THE SAME app host as the editor's preview
 /// (`AppPreview` unframed: records with `me` = the viewer, the published
 /// grants, read-only access, the HostBanner, the consent card, the screens
 /// bar), edge to edge with `preview.padding` inside. No toolbar, no frame.
@@ -43,7 +43,7 @@ struct AppRunScreen: View {
                 ZStack {
                     AppBackground()
                     AppPreview(
-                        packageJSON: app.publishedVersion > 0 ? app.package : nil,
+                        envelopeJSON: app.express,
                         appId: app.id,
                         teamId: app.teamId,
                         grants: true,

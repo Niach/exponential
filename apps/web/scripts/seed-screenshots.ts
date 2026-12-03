@@ -33,6 +33,7 @@
  *   bun run screenshots:desktop   # second shell, stays up during the capture
  */
 import { formatExpress7Report, runExpress7Migration } from "@/lib/apps/express-migrate"
+import timeTracker7 from "../../../samples/apps/v7/time-tracker/package.json" with { type: "json" }
 import { ASSISTANT_COPY, assistantScheduleTriggers } from "@exp/domain-contract/agent-settings"
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
@@ -3528,6 +3529,9 @@ async function main() {
   // envelope the way the flag day's migration writes it (held ones published too).
   const express7 = await runExpress7Migration(db, { apply: true, publishHeld: (await db.select({ slug: apps.slug }).from(apps)).map((a) => a.slug) })
   if (!express7.ok) throw new Error(`the format 7 migration of the seeded apps failed:\n${formatExpress7Report(express7)}`)
+  // The run view (`app-run`) paints the v7 time tracker, not the conversion of
+  // the old working-hours template: its Entry/Settings kinds read the stored rows.
+  await db.update(apps).set({ express: timeTracker7 as Record<string, unknown>, expressHash: timeTracker7.hash }).where(eq(apps.id, DEMO_APP_ID))
 
   console.log(`
 Seeded screenshot demo data:

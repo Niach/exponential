@@ -196,6 +196,17 @@ describe.skipIf(!ready.ok)(`design systems (real db, #EXP-2328)`, () => {
     const preview = JSON.parse(rendered.content[0]!.text!) as { mode: string; theme: { extends: string }; diagnostics: { code: string }[]; designSystem: { version: string } }
     expect(preview).toMatchObject({ mode: `dark`, theme: { extends: `neutral` }, designSystem: { version: `draft` } })
     expect(preview.diagnostics.map((d) => d.code)).toContain(`unknownComponent`)
+    // #EXP-2330: the draft as CSS: the override and every token neutral supplies
+    const exported = await call(`exponential_design_systems`, { op: `export`, id, target: `css` })
+    expect(exported.isError, exported.content[0]?.text).toBeFalsy()
+    const css = JSON.parse(exported.content[0]!.text!) as { designSystem: { version: string }; files: { path: string; content: string }[]; losses: { code: string }[] }
+    expect(css.designSystem.version).toBe(`draft`)
+    expect(css.files.map((f) => f.path)).toEqual([`tokens.css`, `DESIGN.md`])
+    expect(css.files[0]!.content).toContain(`--color-primary: #ea580c;`)
+    expect(css.files[0]!.content).toContain(`--radius-md: 8px;`)
+    expect(css.files[1]!.content).toContain(`Prefer Rows.`)
+    const unknown = await call(`exponential_design_systems`, { op: `export`, id, target: `sketch` })
+    expect(unknown.isError).toBe(true)
   })
 
   it(`#EXP-2329: New without a name, imports with warnings, the editor chat's brief, delete`, async () => {

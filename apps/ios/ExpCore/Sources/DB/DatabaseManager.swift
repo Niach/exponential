@@ -3639,10 +3639,31 @@ public final class DatabaseManager: @unchecked Sendable {
             }
         }
 
-        // v122 (#EXP-2329, design-system-pages.json): the team's design
+        // v122 (#VAPP-324, express-host.json): `apps.express` /
+        // `apps.express_draft` (the format 7 envelopes, jsonb as JSON text)
+        // and `apps.express_hash`; the apps cursor resets only when a column
+        // was added, so synced rows re-arrive carrying them.
+        migrator.registerMigration("v122_apps_express") { db in
+            guard try db.tableExists("apps") else { return }
+            let existing = Set(try db.columns(in: "apps").map(\.name))
+            let added = ["express", "express_draft", "express_hash"].filter { !existing.contains($0) }
+            guard !added.isEmpty else { return }
+            try db.alter(table: "apps") { t in
+                for column in added { t.add(column: column, .text) }
+            }
+            if try db.tableExists("electric_offsets") {
+                try db.execute(sql: """
+                    UPDATE "electric_offsets"
+                    SET "handle" = '', "offset" = '-1', "needs_refetch" = 1, "is_live" = 0
+                    WHERE "shape" = 'apps'
+                    """)
+            }
+        }
+
+        // v123 (#EXP-2329, design-system-pages.json): the team's design
         // systems, their published versions and the defaults (brand-new
         // synced tables, no cursor yet).
-        migrator.registerMigration("v122_design_systems") { db in
+        migrator.registerMigration("v123_design_systems") { db in
             try createDesignSystemTables(db)
         }
 

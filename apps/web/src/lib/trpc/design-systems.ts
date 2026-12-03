@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { DESIGN_SYSTEM_LIMITS } from "@exp/domain-contract/design-systems"
 import { DESIGN_SYSTEM_IMPORTS } from "@exp/domain-contract/design-system-imports"
+import { EXPORT_TARGETS, type ExportTarget } from "@exp/domain-contract/design-systems-export"
 import { router, authedProcedure, generateTxId } from "@/lib/trpc"
 import { resolveTeamAccess } from "@/lib/auth/access"
 import {
@@ -8,6 +9,7 @@ import {
   deleteDesignSystem,
   findDesignSystemEditorSession,
   importDesignSystem,
+  exportDesignSystemVersion,
   listDesignSystems,
   loadDesignSystem,
   publishDesignSystem,
@@ -85,6 +87,12 @@ export const designSystemImportInputSchema = z.strictObject({
   content: z.string().max(DESIGN_SYSTEM_IMPORTS.contentMaxBytes * 2).optional(),
   appId: z.string().uuid().optional(),
   fileName: z.string().trim().min(1).max(DESIGN_SYSTEM_LIMITS.refMax).refine(noNul, `Must not contain NUL bytes`).optional(),
+})
+
+export const designSystemExportInputSchema = z.strictObject({
+  id: z.string().uuid(),
+  version: versionSchema.optional(),
+  target: z.enum(EXPORT_TARGETS as [ExportTarget, ...ExportTarget[]]),
 })
 
 export const designSystemsRouter = router({
@@ -173,5 +181,13 @@ export const designSystemsRouter = router({
     const row = await loadDesignSystem(input.id)
     await resolveTeamAccess(ctx.session.user.id, row.teamId, `read`)
     return await renderDraft(input)
+  }),
+
+  /** #EXP-2330: one version as a target's files (CSS, Tailwind, SwiftUI,
+   *  Compose, W3C tokens) + the loss report. A read. */
+  export: authedProcedure.input(designSystemExportInputSchema).query(async ({ ctx, input }) => {
+    const row = await loadDesignSystem(input.id)
+    await resolveTeamAccess(ctx.session.user.id, row.teamId, `read`)
+    return await exportDesignSystemVersion(input)
   }),
 })

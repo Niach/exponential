@@ -49,6 +49,10 @@ import com.exponential.app.domain.CardSurface
 import com.exponential.app.domain.DecisionCard
 import com.exponential.app.ui.chat.rememberCardSurfaceModel
 import com.exponential.app.ui.components.DecisionActions
+import com.exponential.app.ui.components.DecisionAttachments
+import com.exponential.app.ui.components.GlassComposerDefaults
+import com.exponential.app.ui.components.composerDropTarget
+import com.exponential.app.ui.components.rememberDecisionAttach
 import com.exponential.app.ui.components.DecisionDrafts
 import com.exponential.app.ui.components.DecisionFooterRow
 import com.exponential.app.ui.components.DecisionModel
@@ -159,9 +163,23 @@ fun PlanPageContent(
     }
     val padding = PlanPage.Layout.COLUMN_PADDING_PHONE.dp
     val waiting = row.decision == null
+    // #EXP-2324 ATTACH: the page takes a file drag like the band card (the
+    // composer's drop look over the page); the draft's strip is shared.
+    val attach = rememberDecisionAttach(draft, enabled = waiting) { DecisionCard.stepField(model.steps, model.pages, step) }
+    val over = attach.drop?.over == true
     Column(
         modifier
             .fillMaxSize()
+            .composerDropTarget(attach.drop)
+            .then(
+                if (over) {
+                    Modifier
+                        .background(GlassComposerDefaults.DropFill)
+                        .border(GlassTokens.Hairline, GlassComposerDefaults.DropStroke)
+                } else {
+                    Modifier
+                },
+            )
             .consumeWindowInsets(PaddingValues(bottom = bottomInset))
             .imePadding()
             .padding(top = topInset + padding, start = padding, end = padding, bottom = bottomInset + 12.dp)
@@ -206,8 +224,10 @@ fun PlanPageContent(
                 modifier = Modifier.weight(1f),
                 large = true,
                 surfaceHandle = surfaceHandle,
+                attach = attach,
             )
         }
+        DecisionAttachments(model, draft)
         DecisionFooterRow(
             model = model,
             draft = draft,

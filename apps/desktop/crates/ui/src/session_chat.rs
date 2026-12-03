@@ -348,6 +348,20 @@ pub(crate) fn answering(message_id: &str, cx: &App) -> bool {
         .is_some_and(|cards| cards.0.contains(message_id))
 }
 
+/// #EXP-2324: the card reads `Answering…` while its strip uploads, ahead of
+/// [`answer_card`]; `false` = already on its way.
+pub(crate) fn hold_answering(message_id: &str, cx: &mut App) -> bool {
+    let held = cx.default_global::<AnsweringCards>().0.insert(message_id.to_string());
+    cx.refresh_windows();
+    held
+}
+
+/// #EXP-2324: [`hold_answering`] released (the uploads ended).
+pub(crate) fn release_answering(message_id: &str, cx: &mut App) {
+    cx.default_global::<AnsweringCards>().0.remove(message_id);
+    cx.refresh_windows();
+}
+
 /// `sessions.answer` — a question card's option, a plan card's decision.
 /// Once per card: a failure re-opens it (and is the usual toast).
 pub(crate) fn answer_card(input: api::sessions::AnswerInput, cx: &mut App) {
@@ -1653,22 +1667,34 @@ fn card_column(body: MarkdownView, content: Vec<AnyElement>, controls: AnyElemen
 /// (the picks highlighted, the answer line). N-12: a pending card the
 /// viewer may answer lives in THE Dock (THE decision card); FEED-140: it
 /// stays inline too, with its Answer when `answer` (the reader may reply).
+#[allow(clippy::too_many_arguments)] // the card's facts + the painter's
 pub(crate) fn question_card(
     question: MarkdownView,
     facts: crate::plan_card::QuestionFacts,
     answer: bool,
     meta: Option<AnyElement>,
     dismiss: Option<AnyElement>,
+    answer_files: Option<AnyElement>,
     images: &Entity<ImageCache>,
     window: &Window,
     cx: &mut App,
 ) -> AnyElement {
-    let (content, controls) = crate::plan_card::question_parts(&facts, answer, images, window, cx);
-    let column = card_column(question, content, controls, cx);
+    let (mut content, controls) = crate::plan_card::question_parts(&facts, answer, images, window, cx);
+    // #EXP-2324: a waiting card's strip over its Answer; an answered one's
+    // pictures and files under its answer.
+    let waiting = answer && !facts.answered;
+    if waiting {
+        content.extend(crate::answer_attachments::strip(facts.message_id, cx).map(|strip| div().mt_2().w_full().child(strip).into_any_element()));
+    }
+    let column = card_column(question, content, controls, cx).children(answer_files.filter(|_| facts.answered));
     let card = crate::steer_viewer::ask_card_chrome_with(false, None, label_meta(meta), None, dismiss, column, cx);
-    crate::waiting_cards::ringed(card, facts.message_id, cx)
-        .id(SharedString::from(format!("{}-{}", domain::plan_card::test_ids().card, facts.message_id)))
-        .into_any_element()
+    let card = crate::waiting_cards::ringed(card, facts.message_id, cx)
+        .id(SharedString::from(format!("{}-{}", domain::plan_card::test_ids().card, facts.message_id)));
+    if waiting && facts.custom && !answering(facts.message_id, cx) {
+        let field = crate::answer_attachments::step_field(facts.message_id, Some(crate::plan_card::QUESTION_KEY), false, cx);
+        return crate::answer_attachments::drop_target(card, facts.message_id, field).into_any_element();
+    }
+    card.into_any_element()
 }
 
 /// #EXP-1662 (plan-page.json): a plan in the Conversation = ONE row (THE
@@ -1887,7 +1913,8 @@ pub(crate) fn ask_row_card_with(
         return Some(crate::elicitation_card::elicitation_card(markdown, facts, elicitation, text.answers(), meta, dismiss, window, cx));
     }
     let markdown = message_markdown(SharedString::from(format!("chat-question-{id}")), question, text, images);
-    Some(question_card(markdown, facts, text.answers(), meta, dismiss, images, window, cx))
+    let answer_files = crate::answer_attachments::answered_files(id, text, images, cx);
+    Some(question_card(markdown, facts, text.answers(), meta, dismiss, answer_files, images, window, cx))
 }
 
 /// N-12: the suggestions rows with an OPEN item as Dock sources

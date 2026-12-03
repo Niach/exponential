@@ -437,6 +437,9 @@ public struct TreeMessageCard: Equatable, Sendable {
     /// #EXP-2293 digest plan: the page and question counts (nil = none).
     public let pageCount: Int?
     public let questionCount: Int?
+    /// #EXP-2324 question / plan: the answer's pictures and files (strip
+    /// order, server-stamped).
+    public let answerAttachments: [PlanCard.AnswerAttachment]
 
     public init(
         kind: String?,
@@ -481,9 +484,11 @@ public struct TreeMessageCard: Equatable, Sendable {
         actionContext: [String: CardJSON]? = nil,
         pages: [ChatPlanPage]? = nil,
         pageCount: Int? = nil,
-        questionCount: Int? = nil
+        questionCount: Int? = nil,
+        answerAttachments: [PlanCard.AnswerAttachment] = []
     ) {
         self.kind = kind
+        self.answerAttachments = answerAttachments
         self.pages = pages
         self.pageCount = pageCount
         self.questionCount = questionCount
@@ -651,7 +656,8 @@ public struct TreeMessageCard: Equatable, Sendable {
                 : nil,
             pages: ChatPlanPage.paged(object, pictures: pictures),
             pageCount: count("pageCount"),
-            questionCount: count("questionCount")
+            questionCount: count("questionCount"),
+            answerAttachments: PlanCard.AnswerAttachment.list(object["answerAttachments"])
         )
     }
 
@@ -1078,7 +1084,8 @@ public enum SessionChatRow: Equatable, Sendable {
                 surfaceData: card.surfaceData,
                 answered: message.answeredAt != nil,
                 dismissed: card.dismissed ? true : nil,
-                elicitation: card.elicitation
+                elicitation: card.elicitation,
+                answerAttachments: card.answerAttachments
             ))
         case "plan":
             return .plan(ChatPlanRow(
@@ -1093,7 +1100,8 @@ public enum SessionChatRow: Equatable, Sendable {
                 feedback: card.feedback,
                 surfaceData: card.surfaceData,
                 title: card.pages == nil ? nil : card.title.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 },
-                pages: card.pages
+                pages: card.pages,
+                answerAttachments: card.answerAttachments
             ))
         default:
             return nil
@@ -1144,6 +1152,8 @@ public struct ChatQuestionRow: Equatable, Sendable, Identifiable {
     /// #NEW-146 (elicitation-card.json): a third-party MCP server's
     /// elicitation; present only on such a card.
     public let elicitation: ElicitationCard.Sidecar?
+    /// #EXP-2324: the answer's pictures and files (read-only once closed).
+    public let answerAttachments: [PlanCard.AnswerAttachment]
 
     public init(
         id: String,
@@ -1158,10 +1168,12 @@ public struct ChatQuestionRow: Equatable, Sendable, Identifiable {
         surfaceData: CardJSON? = nil,
         answered: Bool,
         dismissed: Bool? = nil,
-        elicitation: ElicitationCard.Sidecar? = nil
+        elicitation: ElicitationCard.Sidecar? = nil,
+        answerAttachments: [PlanCard.AnswerAttachment] = []
     ) {
         self.dismissed = dismissed
         self.elicitation = elicitation
+        self.answerAttachments = answerAttachments
         self.id = id
         self.sessionId = sessionId
         self.question = question
@@ -1213,6 +1225,8 @@ public struct ChatPlanRow: Equatable, Sendable, Identifiable {
     /// pages (nil = a legacy card: its `plan` split, then its questions).
     public let title: String?
     public let pages: [ChatPlanPage]?
+    /// #EXP-2324: the answer's pictures and files (read-only once decided).
+    public let answerAttachments: [PlanCard.AnswerAttachment]
 
     public init(
         id: String,
@@ -1226,11 +1240,13 @@ public struct ChatPlanRow: Equatable, Sendable, Identifiable {
         feedback: String? = nil,
         surfaceData: CardJSON? = nil,
         title: String? = nil,
-        pages: [ChatPlanPage]? = nil
+        pages: [ChatPlanPage]? = nil,
+        answerAttachments: [PlanCard.AnswerAttachment] = []
     ) {
         self.id = id
         self.sessionId = sessionId
         self.plan = plan
+        self.answerAttachments = answerAttachments
         self.title = title
         self.pages = pages
         self.questions = questions

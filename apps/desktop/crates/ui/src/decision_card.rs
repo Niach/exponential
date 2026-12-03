@@ -456,17 +456,25 @@ pub(crate) fn review_block(
             .min_w_0()
             .gap_1p5()
             .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(foreground).child(SharedString::from(copy.notes.clone())))
-            .child(
-                div()
+            .child(crate::answer_attachments::pastes_files(
+                // #EXP-2324 ATTACH: the trailing attach button in its row.
+                h_flex()
+                    .id(SharedString::from(format!("{}-{message_id}-field", DECISION_CARD.test_ids.notes)))
                     .w_full()
                     .min_w_0()
-                    .px_2()
+                    .items_end()
+                    .gap_1()
+                    .pl_2()
+                    .pr_1()
                     .py_1p5()
                     .rounded(px(DECISION_CARD.layout.option_row_radius))
                     .border_1()
                     .border_color(border)
-                    .child(Textarea::new(&state).appearance(false).w_full().text_sm()),
-            )
+                    .child(div().flex_1().min_w_0().child(Textarea::new(&state).appearance(false).w_full().text_sm()))
+                    .child(crate::answer_attachments::attach_button(message_id, crate::answer_attachments::NOTES_KEY, cx)),
+                message_id,
+                crate::answer_attachments::NOTES_KEY,
+            ))
     });
     v_flex()
         .w_full()
@@ -674,7 +682,7 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
                             surface_data: card::surface_data(&id, surface.as_ref(), cx),
                             ..Default::default()
                         };
-                        crate::session_chat::answer_card(input, cx);
+                        crate::answer_attachments::answer(input, cx);
                     }),
             );
         }
@@ -925,8 +933,21 @@ pub(crate) fn decision_card(
         .child(body);
 
     let footer = footer(FooterFacts { row, questions: &questions, kind, step, steps: steps.len(), interactive, on_tab: false }, cx);
+    // #EXP-2324 ATTACH: THE strip between the body and the footer; a drop
+    // on the card stages into the current step's field.
+    let strip = crate::answer_attachments::strip(&message_id, cx);
+    let drop_field = interactive
+        .then(|| {
+            let current = current.map(|step| step.kind);
+            let question = match (row, current) {
+                (SessionChatRow::Question { .. }, _) => Some(card::QUESTION_KEY.to_string()),
+                (_, Some(DecisionStepKind::Page)) => pages.get(step).and_then(|page| page_question(&questions, page)).map(|q| q.id.clone()),
+                _ => None,
+            };
+            crate::answer_attachments::step_field(&message_id, question.as_deref(), current == Some(DecisionStepKind::Review), cx)
+        });
     let fill = crate::dock::card_fill();
-    v_flex()
+    let card = v_flex()
         .id(SharedString::from(format!("{}-{message_id}", ids.card)))
         .occlude()
         .w_full()
@@ -939,8 +960,12 @@ pub(crate) fn decision_card(
         .bg(fill)
         .child(header)
         .child(body)
-        .child(footer)
-        .into_any_element()
+        .children(strip)
+        .child(footer);
+    match drop_field {
+        Some(field) => crate::answer_attachments::drop_target(card, &message_id, field).into_any_element(),
+        None => card.into_any_element(),
+    }
 }
 
 #[cfg(test)]

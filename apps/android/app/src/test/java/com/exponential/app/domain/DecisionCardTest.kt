@@ -64,6 +64,7 @@ class DecisionCardTest {
         assertEquals(copy.str("dismiss"), DecisionCard.Copy.DISMISS)
         assertEquals(copy.str("fold"), DecisionCard.Copy.FOLD)
         assertEquals(copy.str("openFull"), DecisionCard.Copy.OPEN_FULL)
+        assertEquals(copy.str("attach"), DecisionCard.Copy.ATTACH)
         val counts = copy.getValue("counts").jsonObject
         assertEquals(counts.getValue("pages").jsonArray.map { it.jsonPrimitive.content }, DecisionCard.Copy.COUNTS_PAGES)
         assertEquals(counts.getValue("questions").jsonArray.map { it.jsonPrimitive.content }, DecisionCard.Copy.COUNTS_QUESTIONS)
@@ -73,6 +74,7 @@ class DecisionCardTest {
         assertEquals(icons.str("answered"), DecisionCard.Icons.ANSWERED)
         assertEquals(icons.str("unanswered"), DecisionCard.Icons.UNANSWERED)
         assertEquals(icons.str("approveMenu"), DecisionCard.Icons.APPROVE_MENU)
+        assertEquals(icons.str("attach"), DecisionCard.Icons.ATTACH)
         val layout = fixture.getValue("layout").jsonObject
         fun n(key: String) = layout.getValue(key).jsonPrimitive.content.toDouble()
         assertEquals(n("radius"), DecisionCard.Layout.RADIUS.toDouble(), 0.0)
@@ -106,6 +108,8 @@ class DecisionCardTest {
         assertEquals(ids.str("notes"), DecisionCard.TestIds.NOTES)
         assertEquals(ids.str("reviewRow"), DecisionCard.TestIds.REVIEW_ROW)
         assertEquals(ids.str("option"), DecisionCard.TestIds.OPTION)
+        assertEquals(ids.str("attach"), DecisionCard.TestIds.ATTACH)
+        assertEquals(ids.str("attachments"), DecisionCard.TestIds.ATTACHMENTS)
     }
 
     @Test
@@ -224,6 +228,51 @@ class DecisionCardTest {
         ).jsonObject
         val pages = PlanCard.pages(card).map(DecisionCard::page)
         assertEquals(DecisionCard.planPages("# T\n\n## A\n\nx", SessionTree.planQuestions(card)), pages)
+    }
+
+    // ── #EXP-2324 ATTACH ──────────────────────────────────────────────────
+
+    @Test
+    fun `a drop lands its markers in the step's answer field`() {
+        val q = DecisionCard.PageQuestion("q1", "Which?", custom = true)
+        val closed = DecisionCard.PageQuestion("q2", "Pick", custom = false)
+        val pages = listOf(DecisionCard.Page(title = "Intro"), DecisionCard.Page(question = q), DecisionCard.Page(question = closed))
+        val steps = DecisionCard.steps(DecisionCard.Kind.Plan, pages)
+        assertEquals(null, DecisionCard.stepField(steps, pages, 0))
+        assertEquals("custom:q1", DecisionCard.stepField(steps, pages, 1))
+        assertEquals(null, DecisionCard.stepField(steps, pages, 2))
+        assertEquals(DecisionCard.NOTES_FIELD, DecisionCard.stepField(steps, pages, 3))
+        assertEquals(null, DecisionCard.stepField(steps, pages, 9))
+    }
+
+    @Test
+    fun `the strip's X renumbers the markers in every field`() {
+        val img = ComposerAttachments.Kind.Image
+        val file = ComposerAttachments.Kind.File
+        val strip = listOf(img, file, img)
+        val fields = mapOf(
+            "custom:q1" to ComposerAttachments.Placed("like [Image #1]", 15),
+            DecisionCard.NOTES_FIELD to ComposerAttachments.Placed("not [Image #2] but [Image #1]", 0),
+        )
+        val dropped = DecisionCard.dropAttachment(strip, 0, fields)
+        assertEquals(listOf(file, img), dropped.strip)
+        assertEquals("like", dropped.fields.getValue("custom:q1").text)
+        assertEquals("not [Image #1] but", dropped.fields.getValue(DecisionCard.NOTES_FIELD).text)
+        // A file's X leaves the text alone.
+        val fileX = DecisionCard.dropAttachment(strip, 1, fields)
+        assertEquals(listOf(img, img), fileX.strip)
+        assertEquals(fields, fileX.fields)
+        // No field: the strip still shrinks; out of range = no-op.
+        assertEquals(listOf(file, img), DecisionCard.dropAttachment(strip, 0, emptyMap()).strip)
+        assertEquals(strip, DecisionCard.dropAttachment(strip, 5, fields).strip)
+    }
+
+    @Test
+    fun `the decision's attachment ids put images first`() {
+        val img = ComposerAttachments.Kind.Image
+        val file = ComposerAttachments.Kind.File
+        assertEquals(listOf("a", "c", "b"), DecisionCard.attachmentIds(listOf(img to "a", file to "b", img to "c")))
+        assertEquals(null, DecisionCard.attachmentIds(emptyList()))
     }
 
     @Test

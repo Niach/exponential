@@ -42,6 +42,9 @@ struct MarkdownComposerField: View {
     /// The Agent page composer turns it on: a phone has no other on-screen
     /// way to put the keyboard away, and a swipe is not an affordance.
     var showsDismissAccessory = false
+    /// What the return key says (#EXP-2324: a decision card's answer field
+    /// says Done; a composer sends).
+    var returnKeyType: UIReturnKeyType = .send
     /// Built on first appearance, the way `MarkdownEditor` builds its rail —
     /// a UIKit view is not a value to recreate on every body pass.
     @State private var dismissRail: MarkdownToolbar?
@@ -70,7 +73,7 @@ struct MarkdownComposerField: View {
                 // — at most the keyboard-down chevron (EXP-1276).
                 toolbar: showsDismissAccessory ? dismissRail : nil,
                 singleLine: true,
-                returnKeyType: .send,
+                returnKeyType: returnKeyType,
                 flattensPastedNewlines: false,
                 onReturn: onReturn,
                 onPasteImage: { image in onPasteImage?(image) },

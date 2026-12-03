@@ -27,6 +27,7 @@ mod call_view;
 // #EXP-1958: taps on sealed replies / suggestions cards.
 mod card_taps;
 mod action_error;
+mod answer_attachments;
 // EXP-1252: moving a live session to another device (the session composer's Device pin).
 mod device_move;
 mod agent_login;
@@ -104,6 +105,8 @@ mod app_csv_import_dialog;
 mod app_data_tab;
 mod app_import_dialog;
 mod app_screen;
+// #VAPP-324: a synced app read as format 7 (projection + engine runs).
+mod app_express;
 // The phone bottom bar's capsule + tab cell (the app preview's Phone frame).
 mod phone_bar;
 mod apps_view;

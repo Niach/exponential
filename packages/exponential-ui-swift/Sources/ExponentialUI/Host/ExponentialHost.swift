@@ -43,6 +43,10 @@ public struct HostOptions {
     /// (`app_navigate`, checked by `Screens.target`); the host's shell opens
     /// it. Nil = no shell, so a navigate is refused. True when it navigated.
     public var navigate: ((NavigateTarget) -> Bool)?
+    /// #VAPP-324: the host's own runner of a press `actions_<name>` (a format
+    /// 7 app's engine, for a view marked `express: {actions}`): an outcome
+    /// answers the press; nil = the surface's package action.
+    public var runAction: (@MainActor (FunctionCallInfo, String) async -> FunctionOutcome?)?
     /// #VAPP-252: `SurfaceOptions.liftsLayers` of every surface.
     public var liftsLayers: Bool
     /// Round 9 §6.5: the transport's far end reads renderer → agent messages:
@@ -75,6 +79,7 @@ public struct HostOptions {
         zone: HostZone? = nil,
         onActionFailed: ((ActionFailure) -> Void)? = nil,
         navigate: ((NavigateTarget) -> Bool)? = nil,
+        runAction: (@MainActor (FunctionCallInfo, String) async -> FunctionOutcome?)? = nil,
         liftsLayers: Bool = false,
         agent: Bool = false,
         onText: ((String) -> Void)? = nil,
@@ -101,6 +106,7 @@ public struct HostOptions {
         self.zone = zone
         self.onActionFailed = onActionFailed
         self.navigate = navigate
+        self.runAction = runAction
     }
 }
 
@@ -559,14 +565,18 @@ public final class ExponentialHost {
     }
 
     /// An action `functionCall`: `openUrl` through the URL policy, `bind`
-    /// through the router (VAPP-122), `actions_<name>` = the surface's
-    /// package action (VAPP-194), anything else through the gate, the
+    /// through the router (VAPP-122), `actions_<name>` = the host's
+    /// `runAction` (#VAPP-324), else the surface's package action (VAPP-194),
+    /// anything else through the gate, the
     /// consent hook and the registry.
     @discardableResult
     public func callFunction(_ call: FunctionCallInfo) async -> FunctionOutcome {
         if let builtIn = runBuiltIn(call) { return builtIn }
         if call.name == Screens.navigateFunction { return navigate(call) }
-        if let action = Actions.actionName(call: call.name) { return await runPackageAction(call, action: action) }
+        if let action = Actions.actionName(call: call.name) {
+            if let runAction = options.runAction, let outcome = await runAction(call, action) { return outcome }
+            return await runPackageAction(call, action: action)
+        }
         // Round 9 §6.5: nothing local + an agent: the hub routes it (a
         // built-in answers `local`). No agent: the gate answers UNKNOWN_FUNCTION.
         if functions[call.name] == nil, calls.hasAgent(surfaceId: call.surfaceId) { return await callAgent(call) }

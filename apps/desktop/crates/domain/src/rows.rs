@@ -1718,6 +1718,16 @@ pub struct AppRow {
     /// (or a server older than #EXP-1730).
     #[serde(default)]
     pub agent_id: Option<String>,
+    /// #VAPP-324: the PUBLISHED format 7 envelope (App Express), the head's
+    /// while it is ahead, and the published one's `blake3:` address. A
+    /// format 7 host reads ONLY these (`package`/`draft_package` = the
+    /// frozen format 6 package for older clients).
+    #[serde(default, deserialize_with = "tolerant_opt_json")]
+    pub express: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "tolerant_opt_json")]
+    pub express_draft: Option<serde_json::Value>,
+    #[serde(default)]
+    pub express_hash: Option<String>,
     #[serde(default)]
     pub deleted_at: Option<String>,
     #[serde(default)]

@@ -26,6 +26,8 @@ object DecisionCard {
         const val DISMISS = "Dismiss"
         const val FOLD = "Fold"
         const val OPEN_FULL = "Open full plan"
+        /** #EXP-2324 ATTACH: the answer fields' paperclip. */
+        const val ATTACH = "Attach file or image"
         val COUNTS_PAGES = listOf("page", "pages")
         val COUNTS_QUESTIONS = listOf("question", "questions")
     }
@@ -36,6 +38,7 @@ object DecisionCard {
         const val ANSWERED = "ui-check"
         const val UNANSWERED = "ui-minus"
         const val APPROVE_MENU = "ui-chevron-down"
+        const val ATTACH = "ui-attach"
     }
 
     object Layout {
@@ -72,6 +75,8 @@ object DecisionCard {
         const val NOTES = "decision-card-notes"
         const val REVIEW_ROW = "decision-card-review-row"
         const val OPTION = "decision-card-option"
+        const val ATTACH = "decision-card-attach"
+        const val ATTACHMENTS = "decision-card-attachments"
     }
 
     enum class Kind(val wire: String) { Plan("plan"), Question("question") }
@@ -122,6 +127,51 @@ object DecisionCard {
         if (kind == Kind.Plan) steps += Step(StepKind.Review, steps.size, Copy.REVIEW, null)
         return steps
     }
+
+    // ── #EXP-2324 ATTACH: the answer's pictures and files ──────────────────
+
+    /** The Review notes field's key (THE draft's answer text fields). */
+    const val NOTES_FIELD = "notes"
+
+    /** A question's free-text (`custom`) field's key. */
+    fun customField(questionId: String): String = "custom:$questionId"
+
+    /** The field a drop on [step] lands its markers in: the page question's
+     *  free-text row (when `custom`), Review's notes; null = none (the drop
+     *  stages without a marker). */
+    fun stepField(steps: List<Step>, pages: List<Page>, step: Int): String? {
+        val at = steps.getOrNull(step) ?: return null
+        if (at.kind == StepKind.Review) return NOTES_FIELD
+        val question = pages.getOrNull(at.index)?.question ?: return null
+        return if (question.custom) customField(question.id) else null
+    }
+
+    /** The strip's X applied to EVERY answer text field of the card
+     *  (composer-attachments `drop` per field: an image's markers leave,
+     *  higher ones renumber, each caret stays where it was). */
+    data class Dropped(val strip: List<ComposerAttachments.Kind>, val fields: Map<String, ComposerAttachments.Placed>)
+
+    fun dropAttachment(
+        strip: List<ComposerAttachments.Kind>,
+        at: Int,
+        fields: Map<String, ComposerAttachments.Placed>,
+    ): Dropped {
+        if (at !in strip.indices) return Dropped(strip, fields)
+        var next = strip
+        val out = fields.mapValues { (_, field) ->
+            val dropped = ComposerAttachments.drop(strip, at, field.text, field.caret)
+            next = dropped.strip
+            ComposerAttachments.Placed(dropped.text, dropped.caret)
+        }
+        return Dropped(if (fields.isEmpty()) strip.filterIndexed { i, _ -> i != at } else next, out)
+    }
+
+    /** The decision's `attachmentIds`: images first in strip order, then
+     *  files (plan-card.json ANSWER ATTACHMENTS); null = none. */
+    fun attachmentIds(strip: List<Pair<ComposerAttachments.Kind, String>>): List<String>? =
+        (strip.filter { it.first == ComposerAttachments.Kind.Image } + strip.filter { it.first == ComposerAttachments.Kind.File })
+            .map { it.second }
+            .takeIf { it.isNotEmpty() }
 
     private fun counted(n: Int, words: List<String>) = "$n ${if (n == 1) words[0] else words[1]}"
 

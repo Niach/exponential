@@ -34,6 +34,24 @@ export const CHANGELOG: ChangelogEntry[] = [
 - **Imports**: paste CSS variables or a Tailwind config, pick an app or an App Express package, or attach a screenshot; each import lists what it could not map or had to guess.`,
   },
   {
+    id: `2026-12-03-apps-format-7-native`,
+    date: `2026-12-03`,
+    title: `Desktop and phones run apps on App Express`,
+    summary: `Desktop, iOS and Android read every app as its format 7 App Express package: its actions run in the engine on the device, one checked transaction each.`,
+    body: `- **Same engine everywhere**: a button in an app runs its action in the App Express engine on your device; a failed check changes nothing and its message shows as a toast.
+- **Format 7 only**: the app screens read each app's format 7 version; editors preview the draft, everyone else runs the published version.
+- **Offline**: records an action writes still queue while you are offline and land in one batch.`,
+  },
+  {
+    id: `2026-12-03-answer-attachments`,
+    date: `2026-12-03`,
+    title: `Attach pictures and files when you answer`,
+    summary: `Answering a question or a plan, you can attach pictures and files the way you do in the composer: pick them, paste them or drop them on the card.`,
+    body: `- **Where**: in a question's free text, a plan question's own answer and the plan's notes, on the pinned card and the plan page.
+- **Like the composer**: a picture leaves an [Image #N] marker where you typed, the X takes it back out, and the same limits apply.
+- **The agent gets them**: they reach it with your answer, as files it can open and pass on.`,
+  },
+  {
     id: `2026-12-03-team-scope-picker`,
     date: `2026-12-03`,
     title: `Pick several teams without the picker closing`,

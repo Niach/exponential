@@ -855,6 +855,9 @@ export type SessionChatRow =
       /** #NEW-146 (elicitation-card.json): a third-party MCP server's
        *  elicitation; present only on such a card. */
       elicitation?: ElicitationSidecar
+      /** #EXP-2324 (plan-card.json ANSWER ATTACHMENTS): the answer's
+       *  pictures and files; present only when it carried some. */
+      answerAttachments?: ChatAnswerAttachment[]
     }
   | {
       type: `plan`
@@ -876,6 +879,8 @@ export type SessionChatRow =
       pages?: ChatPlanPage[]
       /** The paged card's title. */
       title?: string | null
+      /** #EXP-2324: the answer's pictures and files (present only when some). */
+      answerAttachments?: ChatAnswerAttachment[]
     }
   | { type: `subagent`; id: string; title: string; status: string }
   | {
@@ -926,6 +931,7 @@ function askRow(
       answered: message.answeredAt !== null,
       ...(card.dismissed === true ? { dismissed: true as const } : {}),
       ...elicitationField(card.elicitation),
+      ...answerAttachmentsField(card.answerAttachments),
     }
   }
   return {
@@ -941,7 +947,27 @@ function askRow(
     feedback: typeof card.feedback === `string` && card.feedback !== `` ? card.feedback : null,
     surfaceData: dataRecord(card.surfaceData),
     ...pagedFields(card),
+    ...answerAttachmentsField(card.answerAttachments),
   }
+}
+
+/** #EXP-2324: one picture or file an answer carries. */
+export interface ChatAnswerAttachment {
+  id: string
+  name: string
+  image: boolean
+}
+
+/** #EXP-2324: the card's `answerAttachments` (well-formed entries only),
+ *  as a field present only when there are some. */
+function answerAttachmentsField(value: unknown): { answerAttachments?: ChatAnswerAttachment[] } {
+  if (!Array.isArray(value)) return {}
+  const list = value.flatMap((entry) => {
+    if (!entry || typeof entry !== `object`) return []
+    const { id, name, image } = entry as Record<string, unknown>
+    return typeof id === `string` && id !== `` ? [{ id, name: typeof name === `string` ? name : ``, image: image === true }] : []
+  })
+  return list.length > 0 ? { answerAttachments: list } : {}
 }
 
 /** #EXP-2293: one page of a paged plan in the row form. */

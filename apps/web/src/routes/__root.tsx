@@ -6,7 +6,8 @@ import {
   useRouter,
 } from "@tanstack/react-router"
 import { TanStackRouterDevtools } from "@tanstack/react-router-devtools"
-import { ImageMenuHost, Toaster, TooltipProvider } from "@exp/ui"
+import { DecisionAttachProvider, ImageMenuHost, Toaster, TooltipProvider } from "@exp/ui"
+import { classifyPendingFile } from "@/lib/pending-images"
 import { LinkToast } from "@/lib/link-toast"
 import { SessionProvider, useSession } from "@/hooks/use-session"
 import {
@@ -19,6 +20,9 @@ import { installFileDropGuard } from "@/lib/file-drop-guard"
 import { AppShellOutlet } from "@/components/team/app-shell-outlet"
 
 import "../styles.css?url"
+
+/** #EXP-2324: the composer's classification (its upload caps). */
+const DECISION_ATTACH = { classify: classifyPendingFile }
 
 export const Route = createRootRoute({
   head: () => ({
@@ -155,8 +159,11 @@ function RootComponent() {
         <LinkToast />
         {/* #EXP-1945: THE image menu (Copy image) for every content picture. */}
         <ImageMenuHost />
-        {/* #PERF-26: the app chrome stays mounted across its pages. */}
-        <AppShellOutlet />
+        {/* #PERF-26: the app chrome stays mounted across its pages.
+            #EXP-2324: answers take the composer's attachments. */}
+        <DecisionAttachProvider value={DECISION_ATTACH}>
+          <AppShellOutlet />
+        </DecisionAttachProvider>
         {showRouterDevtools && <TanStackRouterDevtools />}
       </TooltipProvider>
     </SessionProvider>

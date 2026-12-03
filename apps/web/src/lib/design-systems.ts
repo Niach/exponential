@@ -3,6 +3,7 @@ import { and, asc, desc, eq, isNull, sql } from "drizzle-orm"
 import {
   BUILTIN_THEMES,
   describeSurface,
+  loadTheme,
   validateTheme,
   type UiNode,
 } from "@exponential_app/eui"
@@ -36,6 +37,7 @@ import {
   runImport,
   type DesignSystemImportKind,
 } from "@exp/domain-contract/design-system-imports"
+import { exportDesignSystem, type ExportResult, type ExportTarget } from "@exp/domain-contract/design-systems-export"
 import { db } from "@/db/connection"
 import {
   apps,
@@ -607,4 +609,39 @@ export async function importDesignSystem(tx: Tx, input: ImportInput, userId: str
   const name = input.name?.trim() || (await freeName(tx, input.teamId, base))
   const designSystem = await createDesignSystem(tx, { teamId: input.teamId, name, document }, userId)
   return { designSystem, warnings: document.sources[0]!.warnings.length }
+}
+
+/** #EXP-2330 (fixtures/design-systems-export.json): one version (default:
+ *  the draft, else the newest published) as a target's files + losses. The
+ *  stamped theme `get` returns is resolved with eUI `loadTheme`, so the
+ *  export carries every token its `extends` chain supplies. */
+export async function exportDesignSystemVersion(input: {
+  id: string
+  version?: number | `draft`
+  target: ExportTarget
+}): Promise<ExportResult & { designSystem: { id: string; name: string; version: number | `draft` } }> {
+  const read = await readDesignSystem(input.id, input.version)
+  let resolved
+  try {
+    resolved = loadTheme(read.theme, { themes: BUILTIN_THEMES })
+  } catch (e) {
+    throw new TRPCError({ code: `BAD_REQUEST`, message: `${errorText(`invalidDocument`)}: ${e instanceof Error ? e.message : String(e)}` })
+  }
+  const system = { id: read.designSystem.id, name: read.designSystem.name, version: read.version }
+  const result = exportDesignSystem(
+    {
+      system,
+      document: read.document,
+      theme: {
+        id: resolved.id,
+        extends: read.document.theme?.extends,
+        modes: resolved.modes,
+        contrast: resolved.contrast,
+        tokens: resolved.tokens as unknown as Record<string, unknown>,
+        fonts: resolved.fonts,
+      },
+    },
+    input.target
+  )
+  return { designSystem: system, ...result }
 }

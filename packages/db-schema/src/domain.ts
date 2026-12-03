@@ -1388,6 +1388,11 @@ export const questionCardSchema = z
     { message: `optionPictures must be parallel to options`, path: [`optionPictures`] },
   )
 
+/** #EXP-2324: one file an answer carries (plan-card.json ANSWER
+ *  ATTACHMENTS): `image` = an inline image type. */
+export const answerAttachmentRefSchema = z.object({ id: z.string(), name: z.string(), image: z.boolean() })
+export type AnswerAttachmentRef = z.infer<typeof answerAttachmentRefSchema>
+
 /** messages.card: what a non-text conversation row shows. `session` = ONE
  *  child session's card (the Work card header row, EXP-1240; opens that
  *  session), `thread_started` = an agent channel's "started ▸ Chat" card,
@@ -1424,6 +1429,8 @@ export type MessageCard =
       dismissed?: boolean | null
       /** #NEW-146: a third-party MCP server's elicitation (elicitation-card.json). */
       elicitation?: ElicitationCardSidecar | null
+      /** #EXP-2324: the answer's pictures and files (server-stamped). */
+      answerAttachments?: AnswerAttachmentRef[] | null
     }
   | {
       kind: `plan`
@@ -1452,6 +1459,8 @@ export type MessageCard =
       surfaceData?: Record<string, unknown> | null
       /** #EXP-1561: a person dismissed it (decision `dismissed` too). */
       dismissed?: boolean | null
+      /** #EXP-2324: the answer's pictures and files (server-stamped). */
+      answerAttachments?: AnswerAttachmentRef[] | null
     }
   | { kind: `subagent`; title: string; status: string; summary?: string | null }
   | { kind: `session`; sessionId: string }
@@ -1615,6 +1624,9 @@ export const messageCardSchema = z
 // ── sessions.send (THE entrypoint) ──────────────────────────────────────────
 export const SESSIONS_SEND_TEXT_MAX = 16384
 export const SESSIONS_SEND_MAX_ATTACHMENTS = 10
+/** #EXP-2324: an answer's files (plan-card.json `answerAttachmentsCaps`:
+ *  four pictures + four files). */
+export const ANSWER_ATTACHMENTS_MAX = 8
 export const SESSIONS_SEND_MAX_ISSUES = 30
 export const SESSION_BRIEF_MAX_BYTES = 65536
 export const MESSAGE_BODY_MAX = 65536
@@ -1737,6 +1749,10 @@ export const sessionAnswerSchema = z.object({
     .object({ kind: z.string().max(32), sealed: z.string().min(1).max(sealedBodyMax(MESSAGE_BODY_MAX)) })
     .passthrough()
     .optional(),
+  // #EXP-2324 (plan-card.json ANSWER ATTACHMENTS): the answer's pictures
+  // and files (uploaded ids, or files of messages the caller can read);
+  // the agent reads them like a message's attachments.
+  attachmentIds: z.array(sendUuid).max(ANSWER_ATTACHMENTS_MAX).optional(),
 })
 export type SessionAnswerInput = z.infer<typeof sessionAnswerSchema>
 

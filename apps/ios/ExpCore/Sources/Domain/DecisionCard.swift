@@ -94,6 +94,8 @@ public enum DecisionCard {
         public static let dismiss = "Dismiss"
         public static let fold = "Fold"
         public static let openFull = "Open full plan"
+        /// #EXP-2324 ATTACH: the answer field's paperclip.
+        public static let attach = "Attach file or image"
         public static let pages = ["page", "pages"]
         public static let questions = ["question", "questions"]
 
@@ -111,6 +113,7 @@ public enum DecisionCard {
         public static let answered = "ui-check"
         public static let unanswered = "ui-minus"
         public static let approveMenu = "ui-chevron-down"
+        public static let attach = "ui-attach"
     }
 
     public enum Layout {
@@ -149,6 +152,9 @@ public enum DecisionCard {
         public static let notes = "decision-card-notes"
         public static let reviewRow = "decision-card-review-row"
         public static let option = "decision-card-option"
+        /// #EXP-2324 ATTACH: the paperclip, the card's strip.
+        public static let attach = "decision-card-attach"
+        public static let attachments = "decision-card-attachments"
     }
 
     // MARK: - Pages

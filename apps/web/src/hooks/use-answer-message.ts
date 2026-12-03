@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react"
 import { answerSessionCard } from "@/lib/enet/send-sealed"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
-import { messageCollection } from "@/lib/collections"
+import { messageCollection, sessionCollection } from "@/lib/collections"
+import { uploadTeamSessionImageFile } from "@/lib/storage/issue-image-upload"
 import { trpc } from "@/lib/trpc-client"
 
 // The card answer paths every conversation shares (the chat screen, its
@@ -23,6 +24,24 @@ export type CardAnswer = {
   fresh?: boolean
   feedback?: string
   surfaceData?: Record<string, unknown>
+  /** #EXP-2324: the answer's uploaded pictures and files, strip order. */
+  attachmentIds?: string[]
+  /** #EXP-2324: the answer's strip, uploaded here (the composer's path)
+   *  before the answer goes; its ids join `attachmentIds`. */
+  files?: readonly File[]
+}
+
+/** #EXP-2324: uploads an answer's `files` into the card's team (the
+ *  composer's upload) and swaps them for `attachmentIds`. */
+async function withUploadedFiles(messageId: string, input: CardAnswer): Promise<CardAnswer> {
+  const { files, ...rest } = input
+  if (!files || files.length === 0) return rest
+  const message = messageCollection.get(messageId) as { sessionId?: string } | undefined
+  const teamId = message?.sessionId ? (sessionCollection.get(message.sessionId) as { teamId?: string } | undefined)?.teamId : undefined
+  if (!teamId) throw new Error(`This card's chat is not synced yet`)
+  const ids: string[] = [...(rest.attachmentIds ?? [])]
+  for (const file of files) ids.push((await uploadTeamSessionImageFile(teamId, file)).id)
+  return { ...rest, attachmentIds: ids }
 }
 
 /** Answer a question / decide a plan IN its card (`sessions.answer`); a
@@ -38,7 +57,7 @@ export function useAnswerMessage(): {
     async (messageId: string, input: CardAnswer) => {
       setPending((current) => new Set([...current, messageId]))
       try {
-        const result = await answerSessionCard(messageId, input, SKIP_ERROR_TOAST)
+        const result = await answerSessionCard(messageId, await withUploadedFiles(messageId, input), SKIP_ERROR_TOAST)
         await messageCollection.utils.awaitTxId(result.txid).catch(() => undefined)
         return true
       } catch (error) {
