@@ -180,6 +180,9 @@ struct AgentUsageSheet: View {
     /// (or empty) still draws the block: the conversation and the free rest
     /// are derived from the usage alone.
     var contextLayout: [ContextSegment]? = nil
+    /// #EXP-2370 (weekly-usage.json): the Exponential AI account's week;
+    /// nil = no section.
+    var weekly: WeeklyUsageView? = nil
     /// EXP-909: ONE usage refresh, requested as the overlay opens (no polling
     /// loop — the heartbeat delivers within 30 s). The model decides whether
     /// the machine may take it.
@@ -197,6 +200,12 @@ struct AgentUsageSheet: View {
     var body: some View {
         GlassSheetChrome(title: "Usage") {
             VStack(alignment: .leading, spacing: 12) {
+                // #EXP-2370: the weekly limit sits FIRST, above the context
+                // window block.
+                if let weekly {
+                    WeeklyUsageBlock(view: weekly)
+                    GlassDivider()
+                }
                 // EXP-1051: FIRST, above the account header — the run's own
                 // window is what the composer ring was reporting when it was
                 // tapped, and the machine's rate-limit windows are the second
@@ -380,5 +389,91 @@ struct ContextWindowBlock: View {
                 .frame(width: 44, alignment: .trailing)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// #EXP-2370 (weekly-usage.json): THE weekly limit section: the title with
+/// the headline trailing, ONE `SegmentedTrack` with a slice per model, the
+/// legend rows (the context block's row: swatch, label, share) and the muted
+/// reset line. A long press on a row or a slice (the pointer: hovering) shows
+/// that model's details and the reset line; the rows always list them, so
+/// nothing is only in the menu.
+struct WeeklyUsageBlock: View {
+    let view: WeeklyUsageView
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(view.title)
+                    .font(.expSubheadline.weight(.medium))
+                    .foregroundStyle(.white)
+                Spacer(minLength: 0)
+                Text(view.headline)
+                    .font(.expCaption.monospacedDigit())
+                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                    .lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+            SegmentedTrack(slices: view.slices)
+                .overlay { sliceTargets }
+                .accessibilityIdentifier(WeeklyUsage.TestIds.bar)
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(view.rows) { row in
+                    legendRow(row)
+                        .help("\(row.label) · \(row.share) · \(view.resets)")
+                        .glassLongPressMenu { details(row) }
+                }
+            }
+            Text(view.resets)
+                .font(.expCaption2)
+                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(WeeklyUsage.TestIds.section)
+    }
+
+    /// One press target per slice, over the track (the empty rest is none).
+    private var sliceTargets: some View {
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                ForEach(view.bar) { slice in
+                    if let row = view.rows.first(where: { $0.key == slice.key }) {
+                        Color.clear
+                            .frame(width: geo.size.width * slice.percent / 100)
+                            .contentShape(Rectangle())
+                            .help("\(row.label) · \(row.share) · \(view.resets)")
+                            .glassLongPressMenu { details(row) }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    /// The details: the model's row, then the reset line.
+    @ViewBuilder
+    private func details(_ row: WeeklyModelRow) -> some View {
+        GlassMenuItemLabel(row.label, value: row.share)
+        GlassMenuItemLabel(view.resets, enabled: false)
+    }
+
+    private func legendRow(_ row: WeeklyModelRow) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                .fill(SegmentedTrack.tone(row.tone))
+                .frame(width: 10, height: 10)
+            Text(row.label)
+                .font(.expCaption)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            Text(row.share)
+                .font(.expCaption2.monospacedDigit())
+                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(WeeklyUsage.TestIds.row)
     }
 }
