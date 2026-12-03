@@ -569,7 +569,8 @@ pub fn changes(request: &Json) -> Result<Json, Bad> {
 /// (a Dec as a JSON number → Dec text, a Ref uuid → hex, a DateTime → ms Z,
 /// per List item); undeclared args unchanged, an unknown action = the args
 /// unchanged (the engine refuses it); a Text param holding a uuid → its
-/// 32 hex (a converted `id == (param)` query compares engine ids). A screen's controls hold numbers and
+/// 32 hex (a converted `id == (param)` query compares engine ids); an
+/// optional param holding "" → null (format 6's VAPP-206 rule). A screen's controls hold numbers and
 /// stored ids; the engine reads a Dec only as text.
 pub fn args(request: &Json) -> Result<Json, Bad> {
     let action = request.get("action").and_then(Json::as_str).ok_or("`action`: a string")?;
@@ -585,7 +586,10 @@ pub fn args(request: &Json) -> Result<Json, Bad> {
             // A Text param holding a stored record id (a format 6 screen
             // passes the row's uuid): the engine's ids are 32 hex, so a
             // converted `id == (param)` query matches.
+            // An optional param left "" (an unpicked Select, an emptied
+            // Input) is no value, as format 6 passed it (VAPP-206).
             let converted = match v {
+                Json::String(s) if s.is_empty() && ty.ends_with('?') => Json::Null,
                 Json::String(s) if bare(ty) == "Text" && is_uuid(s) => Json::String(ref_of(s)),
                 _ => to_engine(ty, Some(v)),
             };

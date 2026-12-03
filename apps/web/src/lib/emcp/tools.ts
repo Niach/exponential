@@ -5028,7 +5028,7 @@ export function registerExponentialTools(
   server.registerTool(
     `exponential_apps_upsert`,
     {
-      description: `Write a NEW DRAFT VERSION of an app's package (the editor previews it live; members keep the published version until op publish); a new slug creates the app (name required); on a draft (no version yet) name/icon/color/description rename it and the slug follows (use the returned slug). package = a format 7 App Express envelope, or a format 6 package (converted server-side until the cutover: an issue refuses, warnings come back); note = one line on what changed.`,
+      description: `Write a NEW DRAFT VERSION of an app's package (the editor previews it live; members keep the published version until op publish); a new slug creates the app and publishes it as v1 (name required); on a draft (no version yet) name/icon/color/description rename it and the slug follows (use the returned slug). package = a format 7 App Express envelope, or a format 6 package (converted server-side until the cutover: an issue refuses, warnings come back); note = one line on what changed.`,
       inputSchema: strictInput({
         slug: appSlug,
         teamId: uuidString.optional(),
@@ -5059,7 +5059,7 @@ export function registerExponentialTools(
             package: pkg,
             note,
           })
-          return ok({ ok: true, id: created.app.id, slug, version: created.app.headVersion, published: 0, created: true, ...convertWarnings(created.warnings), ...testsPassed(pkg) })
+          return ok({ ok: true, id: created.app.id, slug, version: created.app.headVersion, published: created.app.publishedVersion, created: true, ...convertWarnings(created.warnings), ...testsPassed(pkg) })
         }
         // VAPP-176: a DRAFT takes its identity from the agent's first
         // upsert; the slug follows the name.
