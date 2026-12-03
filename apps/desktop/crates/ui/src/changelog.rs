@@ -46,6 +46,16 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
+    id: "2026-12-03-android-chats-faster",
+    date: "2026-12-03",
+    title: "The Android Chats list builds faster",
+    summary: "On accounts with many chats, the Android app builds the Chats list in milliseconds while it syncs, instead of re-reading every message for every row.",
+    body: r#"- **Chats list**: each row reads only its own chat's messages and read mark, so a sync on a busy account no longer redoes the whole list's work for every chat."#,
+};
+
+/// An earlier head entry, kept so the mirror's history reads in place.
+#[allow(dead_code)]
+const PREVIOUS_BEFORE_ANDROID_CHATS_FASTER: ChangelogEntry = ChangelogEntry {
     id: "2026-12-03-ios-chats-no-freeze",
     date: "2026-12-03",
     title: "The iPhone Chats list no longer freezes",
