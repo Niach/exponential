@@ -47,6 +47,7 @@ bun scripts/express-flag-day.ts --apply --publish-held <app id|slug>,...  # publ
   - `held`: converted, but its actions lose something. It gets a draft only and stays unpublished on format 7 hosts; old clients keep running it. Its editor reworks it.
   - `skip`: no version.
   - `failed`: nothing is written for that app.
+- **Over the package cap (#VAPP-328):** the cap (`packageMaxBytes`, 131,072 B) is a write rule, and the migration is no one's write. So an app whose conversion grows past it is still `migrate`d and published whole; its line shows `overCap: <bytes>`, and no client checks the cap at load. Its next save by a person or an agent is refused with the cap's message until it is trimmed. Prod `arbeitsstunden` is one (134,539 B).
 - **Each line shows:** published `vP→vN`, head `vH→vM`, the hashes, the converter issues and warnings, the kind mapping (`entry→Entry`), record counts per kind (unchanged), and the format 6 versions kept as superseded.
 - **Diff review:** compare the staging and prod dry runs app by app. Expected on prod (the #VAPP-315 round 3 dry run: 16 apps, 9 with versions, 36 versions): about 7 `migrate`, 1 `held` (app 4: three `set`s read `data.touched.rows` / `data.draft.lut`), and the rest `skip`. Stop on more than ~10 % deviation in any total, or on any `failed`.
 - **Hand fixes:**
@@ -148,6 +149,10 @@ For every app this does the following:
 - removes the self-hosted marker.
 
 `apps.package`, `draft_package` and every record were never touched. Format 7 versions written by editors after the flag day are lost from the live DB, but they stay in the report and the backup. Then **redeploy the previous image** (prod pin before the flag day). The additive columns stay; the old code ignores them.
+
+**After a rollback A (#VAPP-328):**
+- Apps CREATED after the flag day have only format 7 versions, so the rollback drops them from the live DB. They restore from the report, which keeps every dropped package.
+- An app EDITED since the flag day can show "This app needs an update" on the old image. Its format 6 source was validated by the newer code, and the old image's checks read it differently: on staging, crm and crm-2 failed on the wording of their tests. So run the browser check (`scripts/express-browser-check.ts`) after any rollback, and restore any such app's previous format 6 version.
 
 **B. Re-serve format 6 without a redeploy:** not possible. The new code refuses format 6. A is the path.
 

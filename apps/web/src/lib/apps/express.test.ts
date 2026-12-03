@@ -52,3 +52,30 @@ describe(`mergeKind (records service, until the cutover)`, async () => {
     expect(mergeKind(seven, undefined)).toBe(seven)
   })
 })
+
+// #VAPP-328: the package cap is a WRITE rule. The flag-day migration (no
+// one's write) publishes an envelope its conversion grew past it, with the
+// warning `overCap`; every person's or agent's save is still refused.
+describe(`the package cap (flag day vs writes)`, async () => {
+  const { APP_PACKAGE_MAX_BYTES } = await import(`@exp/domain-contract/apps`)
+  const { convertStored } = await import(`@/lib/apps/express-migrate`)
+  // Grown by its templates, like prod's `arbeitsstunden` (132,563 B in format 6, 134,539 B converted).
+  const tt = sample(`time-tracker`)
+  const big = { ...tt, templates: { ...tt.templates, pad: { components: [{ id: `root`, component: `Text`, text: `x`.repeat(APP_PACKAGE_MAX_BYTES) }] } } }
+
+  it(`the migration converts an over-cap app with the warning overCap: <bytes>`, async () => {
+    const c = await convertStored(big, null)
+    if (`error` in c) throw new Error(c.error)
+    const bytes = new TextEncoder().encode(JSON.stringify(c.envelope)).byteLength
+    expect(bytes).toBeGreaterThan(APP_PACKAGE_MAX_BYTES)
+    expect(c.warnings).toContainEqual({ path: `/`, code: `overCap`, detail: String(bytes) })
+    expect(await expressIssue(c.envelope, { cap: false })).toBeNull()
+  })
+
+  it(`a later save of it (envelope or format 6) is refused with the cap's message`, async () => {
+    const c = await convertStored(big, null)
+    if (`error` in c) throw new Error(c.error)
+    await expect(versionWrite(c.envelope)).rejects.toThrow(/the cap is 131072: simplify it/)
+    await expect(versionWrite(big)).rejects.toThrow(/the cap is 131072/)
+  })
+})
