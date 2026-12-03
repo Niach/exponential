@@ -2821,7 +2821,10 @@ fn session_spawn(
             .env("CARGO_INCREMENTAL", "0");
     }
     // #EXP-1875: no AppImage identity, and the session's own XDG dirs.
-    Ok(crate::session_env::apply(spawn, Some(session_id)))
+    let spawn = crate::session_env::apply(spawn, Some(session_id));
+    // #EXP-2351: a `systemd-run --user` unit the run starts stays under its
+    // slice's memory cap and names its session.
+    Ok(crate::run_shim::apply(spawn, &deps.data_dir))
 }
 
 /// EXP-1292 — RESUME a session natively (blocking, background executor): a

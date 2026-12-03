@@ -79,6 +79,31 @@ After `--apply` on staging, with the new web image:
 7. **Native format 7 builds,** when one exists for a platform: the same as 3 on that platform.
 8. **Logs:** no new 5xx on `/api/trpc/apps.*` or `/api/shapes/apps`.
 
+### 3a. The browser check (#VAPP-328), before prod
+
+The dry run and the acceptance passed while two gallery templates showed "This app needs an update". So before prod, every prod app is opened once on staging from a copy of its **package only** (no records). Run it from a checkout of the deployed commit, on a machine with Playwright's Chromium (`cd apps/web && bunx playwright install chromium` once).
+
+```bash
+cd apps/web
+# 1. prod, READ ONLY (one read-only transaction): one JSON per app, packages + the agent's triggers, never a record
+DATABASE_URL=<prod, read-only> bun scripts/express-browser-check.ts export --out /tmp/prod-apps
+# 2. staging, as a test user (a DB-inserted session token, as for the §3 checks)
+bun scripts/express-browser-check.ts run --base-url https://next.exponential.at --bearer "$TOKEN" \
+  --report /tmp/browser-check.json --shots /tmp/browser-check-shots /tmp/prod-apps ../../samples/apps/v7
+```
+
+- **What `run` does:**
+  - It creates a team `Express check <time>` and imports each package as a new published app. A format 6 package is converted exactly as the flag-day script converts it (`convertStored`). An export taken after the flag day uses the stored `express`/`express_draft` as they are.
+  - It walks every screen at `web` (1440×900) and `web-mobile` (390×844), and opens each action's form once without submitting.
+  - At the end it deletes the team. `--keep` keeps it.
+- **Exit 1 = stop:**
+  - any `FAILED` app: "needs an update", a console or page error, an HTTP 4xx/5xx, an empty screen, or a form button that opens nothing;
+  - or a refused import.
+- **Expected results:** the line of an app the flag day holds lists its `HELD` issues. A held app's failure is not served to members on format 7, so it doesn't block. Until #VAPP-331, `rechnungen` and `shopify-rechnungen` fail (erechner samples, not in the gallery).
+- **Afterwards:** delete the test user, its session and its `installs` rows (Playwright registers one per load).
+
+The gate runs the cheap version on every PR: `apps/web/src/lib/apps/express-gallery-paint.test.tsx` paints every `samples/apps/v7` screen through the web host and the React renderer, and opens each action's form.
+
 ## 4. Rollback
 
 Take the snapshot **before** anything, as in the shepherd's procedure: `pg_dump` plus the WAL-G mark.

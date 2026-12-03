@@ -1024,3 +1024,50 @@ fn a_root_this_install_made_counts_once_its_row_says_so() {
     let mut store = v.keeper.store();
     assert!(store.own_assistant(root, RootSight::Assistant, false));
 }
+
+// ── #PERF-19: the pin store's write never holds the state ──────────────────
+
+/// #PERF-19: the rail's Needs you count reads [`TrustKeeper::snapshot`] on
+/// the main thread every frame. A pin-store write that stalls (a full disk,
+/// a slow fsync: DESKTOP-41 on 0.14.193, `hang_cause` blocked) must not
+/// stall that read. The stall is real here: the store's sibling `.tmp` is a
+/// FIFO, so the write's open blocks until a reader comes.
+#[cfg(unix)]
+#[test]
+fn a_stalled_pin_store_write_never_blocks_the_snapshot() {
+    use std::time::{Duration, Instant};
+    let fx = fixture();
+    let liar = Arc::new(Liar::default());
+    let a = keeper_of(&fx, &liar, "A", false);
+    let tmp = a.path.with_extension("tmp");
+    let made = std::process::Command::new("mkfifo").arg(&tmp).status().unwrap();
+    assert!(made.success(), "mkfifo");
+    // A key record persists the store: its write stalls on the FIFO.
+    let writer = {
+        let a = a.clone();
+        std::thread::spawn(move || a.record("root-perf19", 1, KeyRecord::Verified))
+    };
+    // Let the writer reach the stalled open.
+    std::thread::sleep(Duration::from_millis(200));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let reader = {
+        let a = a.clone();
+        std::thread::spawn(move || {
+            let at = Instant::now();
+            let _ = a.snapshot();
+            let _ = a.record_of("root-perf19", 1);
+            tx.send(at.elapsed()).unwrap();
+        })
+    };
+    let read = rx.recv_timeout(Duration::from_secs(3));
+    // Unblock the stalled write (open the FIFO's reading end, drain it).
+    let drained = std::fs::read(&tmp).unwrap();
+    writer.join().unwrap();
+    reader.join().unwrap();
+    let read = read.unwrap_or(Duration::from_secs(3));
+    eprintln!("PERF-19 snapshot during a stalled pin-store write: {read:?}");
+    assert!(read < Duration::from_millis(100), "the snapshot waited {read:?} on the pin-store write");
+    // The write landed in full, and the record is what the store keeps.
+    assert!(!drained.is_empty());
+    assert_eq!(a.record_of("root-perf19", 1), KeyRecord::Verified);
+}
