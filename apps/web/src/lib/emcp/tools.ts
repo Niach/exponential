@@ -3016,7 +3016,7 @@ export function registerExponentialTools(
     server.registerTool(
       `exponential_sessions_compact`,
       {
-        description: `Ask the host to compact this session's context at the next turn boundary. reason is logged on the session; keep names what the summary must preserve (open tasks, decisions, file paths). Returns accepted, or refusedBecause: too_early (under half the context used), cooldown (compacted within the last 20 turns), not_own_session, unsupported_agent. Only your own session.`,
+        description: `Ask the host to compact this session's context at the next turn boundary. reason is logged on the session; keep names what the summary must preserve (open tasks, decisions, file paths). Returns accepted, or refusedBecause: too_early (under half the context used), cooldown (compacted under 20 turns and 10 minutes ago), not_own_session, unsupported_agent. Only your own session.`,
         inputSchema: strictInput({
           reason: z.string().trim().min(1).max(500),
           keep: z.string().trim().min(1).max(2_000).optional(),
