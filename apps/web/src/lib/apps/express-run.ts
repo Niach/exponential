@@ -90,6 +90,13 @@ export interface ExpressRunDeps {
   /** The failed-action toast (the package's message, else the code). */
   failed: (message: string) => void
   device: string
+  /** The port kinds beyond the engine's built-ins (none on the web yet; a check's stub). */
+  portKinds?: Record<string, unknown>
+  /** The `read`/`reserve` ports' answers (default `webPorts`: none on the web). */
+  ports?: (port: string, op: string, args: unknown, pkg: string) => PortAnswer
+  /** An effect of a port other than `ui` (default: none on the web, the run
+   *  fails `portUnavailable`); a check's stub records it, after the commit. */
+  effect?: (entry: { port: string; op: string; args: unknown }) => void
   /** #VAPP-328: the action inputs at `now` (`hostArgs`): the team's today, the member. */
   inputs?: (now: Date) => { today?: string; me?: string }
   now?: () => Date
@@ -111,7 +118,7 @@ export async function runExpressAction(app: ExpressApp, appId: string, action: s
   const now = deps.now?.() ?? new Date()
   const invocation: Invocation = {
     action,
-    args: hostArgs({ body: app.body, action, args, inputs: { now: now.toISOString(), ...deps.inputs?.(now) } }),
+    args: hostArgs({ body: app.body, action, args, rows: deps.rows, inputs: { now: now.toISOString(), ...deps.inputs?.(now) } }),
     origin: `gesture`,
     now: now.toISOString(),
     rand: deps.rand?.() ?? randHex(),
@@ -119,7 +126,7 @@ export async function runExpressAction(app: ExpressApp, appId: string, action: s
   }
   let outcome: RunOutcome
   try {
-    outcome = deps.engine.run({ package: app.packageRef, body: app.engineBody, state, invocation }, webPorts)
+    outcome = deps.engine.run({ package: app.packageRef, body: app.engineBody, ...(deps.portKinds ? { portKinds: deps.portKinds } : {}), state, invocation, screenForms: true }, deps.ports ?? webPorts)
   } catch (error) {
     return fail(error instanceof Error ? error.message : String(error))
   }
@@ -128,9 +135,16 @@ export async function runExpressAction(app: ExpressApp, appId: string, action: s
   // yet: a number drawn here would be drawn again next time.
   if (!sameJson(state[`$seq`], outcome.state[`$seq`])) return fail(`portUnavailable`)
   const ui: UiEffect[] = []
+  const other: { port: string; op: string; args: unknown }[] = []
   for (const entry of outcome.outbox) {
-    if (portKind(app.body, entry.port) !== `ui`) return fail(`portUnavailable`)
-    ui.push({ op: entry.op, args: isObject(entry.args) ? entry.args : {} })
+    if (portKind(app.body, entry.port) !== `ui`) {
+      if (!deps.effect) return fail(`portUnavailable`)
+      other.push({ port: entry.port, op: entry.op, args: entry.args })
+      continue
+    }
+    // #VAPP-337: the screens' JSON forms (a Dec a number, a Ref the stored uuid).
+    const args = entry.screenArgs ?? entry.args
+    ui.push({ op: entry.op, args: isObject(args) ? args : {} })
   }
   const writes = commitWrites(hostChanges({ app: appId, body: app.body, rows: deps.rows, post: outcome.state }).changes)
   if (writes.length) {
@@ -141,5 +155,6 @@ export async function runExpressAction(app: ExpressApp, appId: string, action: s
     }
   }
   for (const effect of ui) deps.ui(effect)
+  for (const entry of other) deps.effect?.(entry)
   return { ok: true, writes }
 }

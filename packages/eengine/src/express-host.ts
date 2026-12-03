@@ -193,15 +193,21 @@ export function hostView(envelope: unknown): HostView {
 
 /** An action's args from a screen (format 6 JSON: a NumberField's Dec is a
  *  JSON number) → the engine's JSON forms: each declared param by its type,
- *  with the same rules as `hostState`, and a Text param holding a uuid → its
- *  32 hex (a converted `id == (param)` query compares engine ids); an
- *  optional param holding "" → null (format 6's VAPP-206 rule); undeclared args and an unknown action
- *  pass unchanged (the engine refuses them). */
-export function hostArgs(request: { body: unknown; action: string; args: Record<string, unknown>; inputs?: HostInputs }): Record<string, unknown> {
+ *  with the same rules as `hostState` (a Ref uuid → its 32 hex, always);
+ *  #VAPP-337: a Text param (or a List<Text> item) holding a uuid becomes its
+ *  32 hex ONLY when it names a stored row of `rows` (a converted
+ *  `id == (param)` query compares engine ids), never otherwise (a member id
+ *  that is a uuid stays as it is); an optional param holding "" → null
+ *  (format 6's VAPP-206 rule); undeclared args and an unknown action pass
+ *  unchanged (the engine refuses them). */
+export function hostArgs(request: { body: unknown; action: string; args: Record<string, unknown>; inputs?: HostInputs; rows?: readonly StoredRow[] }): Record<string, unknown> {
   const body = isObject(request.body) ? request.body : {}
   const action = isObject(body.actions) && isObject(body.actions[request.action]) ? (body.actions[request.action] as Record<string, unknown>) : null
   const params = action && Array.isArray(action.params) ? (action.params as { name?: unknown; type?: unknown }[]) : []
   const out: Record<string, unknown> = { ...request.args }
+  const ids = storedIds(request.body, request.rows ?? [])
+  // A stored row's id (any spelling of its uuid) → the engine's id; anything else unchanged.
+  const rowRef = (v: unknown): unknown => (typeof v === `string` && UUID.test(v) && ids.has(refOf(v)) ? refOf(v) : v)
   for (const p of params) {
     if (typeof p.name !== `string` || typeof p.type !== `string` || !own(out, p.name)) continue
     const v = out[p.name]
@@ -211,9 +217,11 @@ export function hostArgs(request: { body: unknown; action: string; args: Record<
       out[p.name] = null
       continue
     }
-    // A Text param holding a stored record id (a format 6 screen passes the
-    // row's uuid): the engine's ids are 32 hex, so `id == (param)` matches.
-    out[p.name] = bare(p.type) === `Text` && typeof v === `string` && UUID.test(v) ? refOf(v) : toEngine(p.type, v)
+    // A Text param holding a stored record's id (a format 6 screen passes the
+    // row's uuid; a Table's select a list of them): the engine's ids are 32
+    // hex, so `id == (param)` matches. Any other uuid (a member id) is text.
+    const t = bare(p.type)
+    out[p.name] = t === `Text` ? rowRef(v) : t === `List<Text>` && Array.isArray(v) ? v.map(rowRef) : toEngine(p.type, v)
   }
   // #VAPP-328: the action INPUTS the converter declares (`now: DateTime`,
   // `today: Date`, `me: Text`, named `_<input>` when a param has the name):
@@ -225,6 +233,18 @@ export function hostArgs(request: { body: unknown; action: string; args: Record<
     if (p && typeof p.name === `string` && !own(out, p.name)) out[p.name] = type === `DateTime` ? toEngine(type, v) : v
   }
   return out
+}
+
+/** The engine ids (32 hex) of the stored rows `hostState` keeps as records
+ *  with their own id: declared kinds, not singletons. */
+function storedIds(body: unknown, rows: readonly StoredRow[]): Set<string> {
+  const kinds = kindsOf(body)
+  const ids = new Set<string>()
+  for (const row of rows) {
+    const k = kinds[kindName7(row.kind)]
+    if (k && !k.singleton && UUID.test(row.id)) ids.add(refOf(row.id))
+  }
+  return ids
 }
 
 /** The action inputs a host passes (`now` an ISO instant, `today` the team's

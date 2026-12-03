@@ -97,7 +97,7 @@ pub(crate) fn plan(app_id: &str, envelope: &Value, rows: &[Value], action: &str,
     let package = envelope.get("id").and_then(Value::as_str).unwrap_or_default();
     let rows = Value::Array(rows.to_vec());
     let state = host::state(&json!({ "body": body, "rows": rows }))?;
-    let args = host::args(&json!({ "body": body, "action": action, "args": args }))?;
+    let args = host::args(&json!({ "body": body, "action": action, "args": args, "rows": rows }))?;
     let request = json!({
         "package": package,
         "body": projected.engine_body,
@@ -110,6 +110,8 @@ pub(crate) fn plan(app_id: &str, envelope: &Value, rows: &[Value], action: &str,
             "rand": inputs.rand_hex,
             "device": inputs.device,
         },
+        // #VAPP-337: the ui effects in the screens' forms (`screenArgs`).
+        "screenForms": true,
     });
     let answer: Value = serde_json::from_str(&eengine_express::run(&request.to_string(), &mut NoPorts)?).map_err(|e| e.to_string())?;
     if answer["outcome"] != "committed" {
@@ -120,7 +122,7 @@ pub(crate) fn plan(app_id: &str, envelope: &Value, rows: &[Value], action: &str,
     let mut out = Planned { writes: changes["changes"].as_array().into_iter().flatten().filter_map(batch_write).collect(), ..Planned::default() };
     let ui_port = |port: &str| body["ports"][port]["kind"] == "ui";
     for e in answer["outbox"].as_array().into_iter().flatten().filter(|e| e["port"].as_str().is_some_and(ui_port)) {
-        let a = &e["args"];
+        let a = e.get("screenArgs").unwrap_or(&e["args"]);
         match e["op"].as_str() {
             Some("setSurface") => out.sets.push((a["path"].as_str().unwrap_or_default().to_string(), a.get("value").cloned().unwrap_or(Value::Null))),
             Some("toast") => out.toasts.push((a["message"].as_str().unwrap_or_default().to_string(), a["tone"].as_str().unwrap_or("info").to_string())),

@@ -135,7 +135,7 @@ object AppExpress {
         val pkg = (projected.envelope["id"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val stored = JsonArray(rows)
         val state = json.parseToJsonElement(expressHostState(buildJsonObject { put("body", body); put("rows", stored) }.toString()))
-        val engineArgs = json.parseToJsonElement(expressHostArgs(buildJsonObject { put("body", body); put("action", action); put("args", args) }.toString()))
+        val engineArgs = json.parseToJsonElement(expressHostArgs(buildJsonObject { put("body", body); put("action", action); put("args", args); put("rows", stored) }.toString()))
         val request = buildJsonObject {
             put("package", pkg)
             put("body", projected.engineBody)
@@ -151,6 +151,8 @@ object AppExpress {
                     put("device", inputs.device)
                 },
             )
+            // #VAPP-337: the ui effects in the screens' forms (`screenArgs`).
+            put("screenForms", true)
         }
         val answer = json.parseToJsonElement(expressRun(request.toString(), NoPorts)).jsonObject
         fun text(o: JsonObject?, key: String) = (o?.get(key) as? JsonPrimitive)?.contentOrNull
@@ -168,7 +170,7 @@ object AppExpress {
         var navigate: Pair<String, JsonObject>? = null
         for (e in (answer["outbox"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }) {
             if (!isUi(text(e, "port"))) continue
-            val a = e["args"] as? JsonObject
+            val a = (e["screenArgs"] ?: e["args"]) as? JsonObject
             when (text(e, "op")) {
                 "setSurface" -> sets += text(a, "path").orEmpty() to (a?.get("value") ?: JsonNull)
                 "toast" -> toasts += text(a, "message").orEmpty() to (text(a, "tone") ?: "info")

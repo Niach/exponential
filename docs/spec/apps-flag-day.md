@@ -107,21 +107,25 @@ bun scripts/express-browser-check.ts run --base-url https://next.exponential.at 
 - **What it does:**
   - Each package is imported the way the flag day leaves a migrated app: v1 is its format 6 package, which the server converts and `apps.package` keeps for old clients. If the envelope under check is a different one, it's published as v2 over it.
     - The format 6 package comes from the export's `package`/`draft_package`, or from a format 6 app file with the same id (`samples/apps/*.app.json` pairs with `samples/apps/v7`).
-  - As the member, it presses the app's main create action and then its main edit action on the row that create made. It runs each through both runners with the same inputs and the same clock:
+  - As the member, it presses the app's main create action, then its main edit action on the row that create made, then its first port action (#VAPP-337, `portAction`: a `pick`, an `open_edit`, a device or network call) on that row, with an id param holding the row's stored id as a Table's select passes it. It runs each through both runners with the same inputs and the same clock:
     - format 6: eUI's `runAction` on `apps.package`;
     - format 7: the web host's `runExpressAction` on `apps.express`.
-    - Each runner commits ONE `apps.records.batch`. No `call` step runs, and a format 7 port other than `ui` is `portUnavailable`, so nothing reaches mail or the network.
+    - Each runner commits ONE `apps.records.batch`. No `call` step runs. A format 7 port other than `ui` is a stub (`express-stub-ports.ts`): its registered kind (express-check.json built-ins, ports.json `builtins` and capability snapshot), a read answered with a placeholder of its result type, effects recorded and never sent. A port action that needs a real answer (a kind with no stub, a format 6 call waiting for its result) is a note, not a finding. Nothing reaches mail or the network.
   - The rows are read back (`apps.records.list`, computed fields included) and compared field by field: kind, id shape, author, and per field absent vs null vs "", JSON type and value.
+  - The screen writes are compared too (`screenDiff`: format 6 `set` vs format 7 `ui.setSurface`): path, value and JSON type, so a Dec reaching the screen as text or an engine id where format 6 wrote the stored uuid fails.
 - **Inputs** (`express-parity.ts` `parityArgs`):
-  - The create leaves every optional Text or Date "" and every optional number null, as an empty form does.
+  - The create leaves every optional Text "" and every optional number null, as an empty form does. An optional Date holds the run's day, as a date field defaults to it. When the create has an optional Date, a separate phase, `create (empty dates)`, presses it again with those dates "" (the host's `today` is the next day, so a one-per-day rule doesn't see the first create).
   - A choice takes its first value. That's an enum, or a Text the format 6 package lists as an `enum`.
   - The edit fills every param with other values.
+  - They are realistic where a host could slip (#VAPP-337): a person param (`userId`, `member`, `who`…) and every plain Text of the edit hold a uuid-shaped value (`PARITY_UUID`), decimals have cents (7.25, 0.1), dates sit at month ends. The host's inputs (`now`, `today`, `me`) stay unset: the host fills them.
 - **Exit 1** on any difference, including one path committing while the other refuses.
 - **Command:**
   ```bash
   bun scripts/express-browser-check.ts run --base-url https://next.exponential.at --bearer "$TOKEN" --submit --member-bearer "$MEMBER_TOKEN" \
     --report /tmp/browser-check.json --shots /tmp/browser-check-shots /tmp/prod-apps ../../samples/apps/v7 ../../samples/apps
   ```
+- **Known differences** (`express-parity.ts` `KNOWN_DIFFERENCES`, matched by app, action, phase and field): shown in the report as `known difference (<reason>)` notes, never a failure. Every other difference still exits 1.
+  - standup `post`, `create (empty dates)`, `date`: format 6 refuses an empty optional date; format 7 applies the app's own `_today` fallback.
 - **Not failures, listed as notes:**
   - an app with no format 6 package: no old client runs it;
   - a format 6 package that doesn't import: a held app;
