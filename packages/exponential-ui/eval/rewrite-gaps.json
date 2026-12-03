@@ -216,6 +216,9 @@
     { "id": "ede-space-view", "class": "expressible", "with": "already a genUI document (apps/ede/ui/space-view.express): Box + Stack + Text + Button + Image over the shell's /spaceView, an on-demand top layer with the space's capture as a picture" },
     { "id": "ede-notification-center", "class": "expressible", "with": "already a genUI document (apps/ede/ui/notification-center.express): Box + Heading + ScrollArea + List + Row + Image + Button, the panel's bell popup" },
     { "id": "ede-settings", "class": "expressible", "with": "already a genUI document (apps/ede/ui/settings.express): a window surface with an Input search over Box tiles (Icon + Text) in category sections from uicore's system-settings.json grid" },
-    { "id": "ede-settings-module", "class": "expressible", "with": "already a genUI document (apps/ede/ui/settings.express): a module in the window: back Button + Text header, framed Box groups of SettingsRow + Row + Slider + Switch + Select + List over ede-services' snapshots" }
+    { "id": "ede-settings-module", "class": "expressible", "with": "already a genUI document (apps/ede/ui/settings.express): a module in the window: back Button + Text header, framed Box groups of SettingsRow + Row + Slider + Switch + Select + List over ede-services' snapshots" },
+    { "id": "settings-design-systems", "class": "expressible", "with": "Section + Row (Chip Default, meta version) + the New Menu Button" },
+    { "id": "settings-design-system", "class": "native", "with": "the specimen surfaces are nested genUI surfaces rendered with the version's theme; the toolbar is Select + Segmented, sources and extensions are Section + Row" },
+    { "id": "design-system-editor", "class": "native", "with": "the editor chat's conversation feed native (the app editor's); the preview is nested genUI surfaces with the edited theme, the token editor Group + SettingsRow + Input/Select" }
   ]
 }

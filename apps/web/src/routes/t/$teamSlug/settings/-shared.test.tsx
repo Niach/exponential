@@ -106,7 +106,7 @@ describe(`SETTINGS_NAV follows settings-nav.json nav (S-3)`, () => {
       ])
     )
     expect(entries).toEqual({
-      team: [`general`, `members`, `issues`, `repositories`, `prompts`, `widget`, `storage`, `import`],
+      team: [`general`, `members`, `issues`, `repositories`, `prompts`, `design-systems`, `widget`, `storage`, `import`],
       boards: [`@boards`, `@new-board`, `all-boards`],
       agents: [`@agents`, `@new-agent`, `mcp`, `skills`],
       apps: [`@apps`, `@new-app`],

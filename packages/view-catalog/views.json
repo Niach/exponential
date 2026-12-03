@@ -2711,6 +2711,72 @@
       }
     },
     {
+      "id": "settings-design-systems",
+      "group": "settings",
+      "title": "Settings · Design systems",
+      "blurb": "#EXP-2329 (fixtures/design-system-pages.json THE LIST): the team's design systems in the Team group after Prompts: the band with New (new + the imports), one row per system (the palette glyph, its name, the Default pill for the team default, the version meta, the description as the caption).",
+      "order": 27,
+      "web": {
+        "route": "/t/$teamSlug/settings/design-systems",
+        "anchor": {
+          "testId": "design-systems-list",
+          "timeoutMs": 20000
+        },
+        "settleMs": 800
+      },
+      "webMobile": "inherit",
+      "ios": {
+        "shot": "sg_settings-design-systems",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_settings-design-systems",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "settings",
+          "value": "design-systems"
+        }
+      },
+      "notes": {
+        "web": "The demo team's three design systems (seed-screenshots.ts `seedDesignSystems`): Exponential (the team default, v2), Invoice (v1 + a draft), Marketing site (a draft-only CSS import)."
+      }
+    },
+    {
+      "id": "settings-design-system",
+      "group": "settings",
+      "title": "Settings · Design system",
+      "blurb": "#EXP-2329 (THE SPECIMEN PAGE): one design system's specimen: Edit and the … menu, the version Select + Light/Dark, the component specimen and two screen specimens rendered by the genUI renderer with the version's theme, the sources with their warnings, the extensions.",
+      "order": 39,
+      "web": {
+        "route": "/t/$teamSlug/settings/design-systems/$designSystemId",
+        "anchor": {
+          "testId": "design-system-specimen",
+          "timeoutMs": 20000
+        },
+        "settleMs": 1200
+      },
+      "webMobile": "inherit",
+      "ios": {
+        "shot": "sg_settings-design-system",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_settings-design-system",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "settings",
+          "value": "design-system:5e1d3c2b-7a64-4f10-9b8e-2c4d6f8a0b17"
+        }
+      },
+      "notes": {
+        "web": "`$designSystemId` resolves to DEMO_DESIGN_SYSTEM_ID (Invoice: its draft over v1, a linked package, a screenshot source with two warnings, the invoice-paper extension)."
+      }
+    },
+    {
       "id": "app-settings",
       "group": "coding",
       "title": "App editor · Settings",
@@ -2978,6 +3044,46 @@
       "android": {
         "shot": "sg_app",
         "lane": "styleguide"
+      }
+    },
+    {
+      "id": "design-system-editor",
+      "group": "coding",
+      "title": "Design system editor",
+      "blurb": "#EXP-2329 (THE EDITOR): the app editor's layout for a design system: the member's editor chat beside the tab pane (Preview | Tokens | Details) on wide screens, Chat | Preview | Tokens | Details on phones; the preview renders the edited draft live.",
+      "order": 38,
+      "web": {
+        "route": "/t/$teamSlug/design-system-editor/$designSystemId",
+        "anchor": {
+          "testId": "design-system-specimen",
+          "timeoutMs": 30000
+        },
+        "settleMs": 1500
+      },
+      "webMobile": {
+        "route": "/t/$teamSlug/design-system-editor/$designSystemId?tab=preview",
+        "anchor": {
+          "testId": "design-system-specimen",
+          "timeoutMs": 30000
+        },
+        "settleMs": 1500
+      },
+      "ios": {
+        "shot": "sg_design-system-editor",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_design-system-editor",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "settings",
+          "value": "design-system-editor:5e1d3c2b-7a64-4f10-9b8e-2c4d6f8a0b17"
+        }
+      },
+      "notes": {
+        "web": "`$designSystemId` = DEMO_DESIGN_SYSTEM_ID with the demo user's seeded editor chat (DEMO_DESIGN_SYSTEM_CHAT_ID); web-mobile opens the Preview tab."
       }
     },
     {

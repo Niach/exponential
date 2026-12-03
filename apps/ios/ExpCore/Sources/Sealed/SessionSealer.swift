@@ -124,7 +124,7 @@ public final class SessionSealer: @unchecked Sendable {
                     SELECT * FROM "sessions" WHERE "app_id" = ? AND "user_id" = ? AND "parent_id" IS NULL
                     ORDER BY "created_at" DESC LIMIT 1
                     """, arguments: [appId, me])
-            case .newChat, .switchAccount, .moveDevice:
+            case .newChat, .designSystem, .switchAccount, .moveDevice:
                 return nil
             }
             guard let root else { return nil }
@@ -176,6 +176,7 @@ public final class SessionSealer: @unchecked Sendable {
                     own = try String.fetchOne(db, sql: #"SELECT "team_id" FROM "agents" WHERE "id" = ?"#, arguments: [agentId])
                 case let .app(appId, _, _, _, _, _, _):
                     own = try String.fetchOne(db, sql: #"SELECT "team_id" FROM "apps" WHERE "id" = ?"#, arguments: [appId])
+                case let .designSystem(_, teamId, _, _, _): own = teamId
                 default: break
                 }
             }

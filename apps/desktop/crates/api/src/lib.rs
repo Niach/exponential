@@ -69,6 +69,7 @@ pub mod attachments;
 pub mod billing;
 pub mod comments;
 pub mod composer_drafts;
+pub mod design_systems;
 pub mod error;
 pub mod holder;
 pub mod http;

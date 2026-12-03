@@ -1,0 +1,1732 @@
+{
+  "$comment": "#EXP-2329 (phase 2 of #EXP-2323, the approved plan of session a468c302; the model = design-systems.json, #EXP-2328): THE DESIGN SYSTEM SCREENS ×4 (web, desktop, iOS, Android; one look, existing genUI components only). Every team member lists, opens, creates, edits, publishes, sets the team default and deletes (design-systems.json `permissions`: no owner rule). NAV (`navRow`): settings-nav.json's row `design-systems` (label `copy.title`, concept `settings-design-systems` = the palette glyph, the TEAM group right after `prompts`, every member, on every phone). THE LIST (view `settings-design-systems`, web `/t/$teamSlug/settings/design-systems`, testId `testIds.list`): ONE Section band `copy.title` whose trailing action pill `copy.new` (ui-add, testId `testIds.new`) opens THE existing Menu `newMenu` in order (`copy.newMenu.*`, icons `newMenuIcons`): NEW = tRPC `designSystems.create {teamId}` with NO name (the server names it `copy.untitled`, de-duplicated with ` 2`, ` 3`) and opens its EDITOR at once; the four imports open THE IMPORT SHEET (below); `screenshot` picks a picture, then creates like NEW and sends it to the editor chat (IMPORTS). Under the band one row per system, `listRows(systems, teamDefaultId)` (`listCases`): sorted by name (case-insensitive, then id), title = the name, caption = the description (one line, cut at the end; none when blank), the pill `copy.defaultPill` while it IS the team default, meta = `versionLabel(publishedVersion, hasDraft)` (`copy.draft` when never published, `v{n}` when published, `v{n} · Draft` with a newer draft), glyph = the palette concept; a tap opens THE SPECIMEN PAGE. Empty = THE list-size EmptyState `copy.empty` (no description). SPECIMEN PAGE (view `settings-design-system`, web `/t/$teamSlug/settings/design-systems/$designSystemId`, testId `testIds.page`): the settings-style page titled by the name (Back), trailing: `copy.edit` (THE one default Button, ui-edit, testId `testIds.edit`, opens THE EDITOR) and the `…` Menu `detailMenu(state)` (`menuCases`: `publish` while it has a draft, then `setDefault` or `clearDefault`, then `delete` (destructive) — a separator before delete; icons `menuIcons`); publish = tRPC `designSystems.publish {id, expectedRevision}` → toast `copy.publishedToast` (`{n}` = the new number); setDefault/clearDefault = `designSystems.setDefault {teamId, scope: team, designSystemId | null}`; delete = THE confirm prompt (`copy.deleteTitle` with `{name}`, `copy.deleteBody`, destructive `copy.deleteConfirm`) → `designSystems.delete {id}` → back to the list. BODY top to bottom: THE TOOLBAR = the version Select (`versionOptions(publishedVersion, hasDraft)`, `versionCases`: `copy.draft` first while there is a draft, then `v{n}` newest first; opens on the FIRST option; testId `testIds.version`) and the mode Segmented (`modes`, labels `copy.modes.*`, opens on `defaultMode`, testId `testIds.mode`); then the Section `copy.sections.components` = THE COMPONENT SPECIMEN (`specimen.components`), the Section `copy.sections.screens` = each of `specimen.screens` in order as a framed box (THE Card, `specimen.screenHeight` tall, the screen's title as the Card title), the Section `copy.sections.sources` (only while the document has a source) = one Row per source: title = `ref`, subtitle = `copy.sourceKinds[kind]`, the pill `copy.linked` while `linked`, meta = `warningCount(n)` (`copy.warnings`, none at 0), then its warnings as compact Rows (icon ui-warning, title = message, subtitle = path), and the Section `copy.sections.extensions` (only while it has extensions) = one Row per extension: title `name@version`, subtitle = its components joined by `, `, meta = `requires`, a warning line from `extensionWarnings(extension)` (`extensionCases`). A version's document = the synced draft (`design_systems.draft`) or tRPC `designSystems.get {id, version}` for a published one (skeleton rows while it loads, a failure = THE failed-action toast and the empty state). THEMED RENDER (THE reusable entry point, phase 3 renders inline plan pages with it): every specimen surface is drawn by the platform's genUI renderer with the STAMPED theme `stampTheme(document, systemId, name, version)` (`stampCases`: `$schema` = `themeSchema`, id `ds-<first 8 of the id, lowercase>-draft|v<n>`, name (`copy.untitled` when blank), then every key of `document.theme`, then FONTS: every family `document.theme.tokens.type.family.*` names that `document.theme.fonts` does not declare gets `fonts[family]` = `fontSpecs[family]`, else `{fallback: fontFallbacks[key] (key = the family slot: mono → mono, everything else → sans), source: system}` — eUI refuses a family without a fonts entry in the theme's own chain, so a picked or imported family must never fall the theme back to the default) handed to the renderer's own `themeOrDefault` / `ThemeHandle.loadOrDefault` (an unusable theme paints the default and never throws), the picked MODE and the document's `density` (default `default`), READ-ONLY (inputs show their values, presses do nothing). The editor's preview renders the same surfaces with the EDITED (unsaved) document. THE EDITOR (view `design-system-editor`, web `/t/$teamSlug/design-system-editor/$designSystemId`, `?tab=<id>`; testId `testIds.editor`), the app editor's layout (apps.json THE EDITOR): header = Back + the name + `copy.draft` pill while the saved row has a draft + `copy.save` (THE one default Button, testId `testIds.save`, only while the edited document or name/description differ from the saved row = DIRTY) + `copy.publish` (outline, testId `testIds.publish`, only while NOT dirty and the row has a draft) + the `…` (`detailMenu` without publish). WIDE (web ≥ `panes.breakpoint`, the desktop app): two panes, THE CHAT (`panes.chat`) : the TAB pane (`panes.preview`, fr), a hairline between; the tab pane starts with ONE Segmented of `tabs.wide` (labels `copy.tabs.*`, testId `testIds.tabs`), opening on `tabs.default`. PHONES (and web below the breakpoint): ONE Segmented of `tabs.phone` under the header, one pane, opening on `tabs.phoneDefault`. A requested unknown tab opens the default (`tabCases`). TABS: `chat` = THE in-place session of the viewer's EDITOR CHAT (below) over THE composer; with none yet the chat-size EmptyState `copy.chatEmpty` over the composer; `preview` = the toolbar's mode Segmented then the component and screen specimens of the EDITED document (no version Select); `tokens` = THE TOKEN EDITOR; `details` = name (Input), description (Textarea), guidance (THE markdown Textarea, `copy.details.guidance`), then the extensions and sources sections of the specimen page, a LINKED source's row adding the trailing ghost Button `copy.unlink` (removes it from the edited document and adds its ref to the next save's `unlink`). SAVE = tRPC `designSystems.update {id, expectedRevision: the saved revision, document: the edited document, name?, description?, unlink?}` → toast `copy.savedToast`; CONFLICT = THE failed-action toast with design-systems.json `errors.revisionConflict` and the edits stay (no merge); BAD_REQUEST = the failed-action toast with the server's message. A save never publishes. When the synced row changes while NOT dirty (the chat's agent saved), the editor takes the new draft at once (the preview follows the agent live); while dirty it keeps the edits. THE TOKEN EDITOR (`tokenGroups`, in order, each a Group titled `copy.tokenGroups[id]` of SettingsRow-style rows labelled `label`): a field's VALUE at `path` (`{mode}` = the colour group's mode Segmented, opening on `defaultMode`) = `fieldValue(document, path)` else the BASE theme's value (the renderer's resolved `extends` theme; colours by name and mode, numbers by token path), shown as the control's value; kinds: `select` (THE Select over `options`; a `$builtinThemes` / `$densities` / `$iconStyles` / `$fontFamilies` / `$monoFamilies` option list = that list), `color` (a round swatch of the value + a mono Input of its hex: a typed `#rgb`/`#rrggbb` (any case) applies lowercased as `#rrggbb` on commit (Enter/blur), anything else is not applied and shows THE inline invalid-input error `copy.colorInvalid`), `number` (THE numeric Input: typed numbers apply on commit, `step` for the arrow keys, the `unit` as its trailing suffix). An edit = `setField(document, path, value)` (`fieldCases`: creates the missing objects on the way; a null value deletes the key and prunes the objects it leaves empty; numbers clamp to `min`/`max`); a row's trailing ghost Button `copy.reset` (only while the document sets the path) = `setField(document, path, null)`. EDITOR CHAT (THE app editor's chat pattern, apps.json): the viewer's OWN editor session of the system: tRPC `designSystems.editorSession {id}` → `{sessionId | null}` (the viewer's newest root session started for it); the composer sends through `sessions.send {designSystemId, deviceId?, text, attachmentIds?}` (tRPC only): no editor session yet = a NEW ROOT on `deviceId` (else the viewer's default device; none online = THE failed-action toast `copy.noDevice`), titled `editorTitle` (`{name}`), whose brief carries `brief` (`{name}`, `{id}`), else a message to it (an ended one continues). The agent edits the DRAFT through MCP `exponential_design_systems_write update` and the preview follows the synced draft. IMPORTS (`imports`): THE IMPORT SHEET (a Dialog on wide, THE sheet on phones; title `copy.importTitles[kind]`, testId `testIds.importSheet`): `css` and `tailwind` = a mono Textarea (`copy.importPaste`) + an optional name Input; `app` = THE Select over the team's apps (`copy.importApp`); `package` = a mono Textarea for the package's JSON (`copy.importPaste`); submit `copy.importSubmit` = tRPC `designSystems.import {teamId, kind, name?, content?, appId?}` (server-side importers, `importCases` in this fixture, TypeScript only: the server parses, the clients never do) → a NEW system whose DRAFT holds the imported tokens and ONE source {kind, ref, linked (true for `package`), importedAt, warnings = every unmapped or guessed value} → toast `copy.importedToast` (`{n}` = the warning count, `copy.importedToastClean` at 0) and its EDITOR opens on `details`. `screenshot` (THE photo/file picker, an image) = `designSystems.import {teamId, kind: screenshot, name?, fileName}` (an empty draft whose source is {kind screenshot, ref fileName, warnings [`imports.screenshotWarning`]}), then the editor opens on `chat` and SENDS the picture with `imports.screenshotPrompt` as the first message (agent-extracted, every value marked uncertain). DELETE (`designSystems.delete {id}`, any member): the system, its versions and its defaults go; sessions pinned to it fall back to none.",
+  "title": "Design systems",
+  "navRow": {
+    "id": "design-systems",
+    "label": "Design systems",
+    "icon": "settings-design-systems",
+    "group": "team",
+    "after": "prompts",
+    "visible": "all",
+    "phone": true
+  },
+  "copy": {
+    "title": "Design systems",
+    "new": "New",
+    "newMenu": {
+      "new": "New design system",
+      "css": "Import CSS variables",
+      "tailwind": "Import Tailwind config",
+      "app": "Import from an app",
+      "package": "Import App Express package",
+      "screenshot": "Import a screenshot"
+    },
+    "untitled": "Untitled design system",
+    "empty": "No design systems yet",
+    "defaultPill": "Default",
+    "draft": "Draft",
+    "version": "v{n}",
+    "versionWithDraft": "v{n} · Draft",
+    "edit": "Edit",
+    "save": "Save draft",
+    "savedToast": "Draft saved",
+    "publish": "Publish",
+    "publishedToast": "Published v{n}",
+    "menu": {
+      "publish": "Publish draft",
+      "setDefault": "Make team default",
+      "clearDefault": "Remove as team default",
+      "delete": "Delete design system"
+    },
+    "deleteTitle": "Delete {name}?",
+    "deleteBody": "Its published versions go too. Sessions that use it continue without a design system.",
+    "deleteConfirm": "Delete",
+    "modes": {
+      "light": "Light",
+      "dark": "Dark"
+    },
+    "sections": {
+      "components": "Components",
+      "screens": "Screens",
+      "sources": "Sources",
+      "extensions": "Extensions"
+    },
+    "tabs": {
+      "chat": "Chat",
+      "preview": "Preview",
+      "tokens": "Tokens",
+      "details": "Details"
+    },
+    "tokenGroups": {
+      "base": "Base",
+      "color": "Colour",
+      "type": "Type",
+      "radius": "Radius",
+      "spacing": "Spacing",
+      "motion": "Motion",
+      "icons": "Icons"
+    },
+    "details": {
+      "name": "Name",
+      "description": "Description",
+      "guidance": "Guidance"
+    },
+    "reset": "Reset",
+    "colorInvalid": "Use a hex colour like #ea580c",
+    "unlink": "Unlink",
+    "linked": "Linked",
+    "warnings": {
+      "one": "1 warning",
+      "other": "{n} warnings"
+    },
+    "sourceKinds": {
+      "manual": "Manual",
+      "app": "App",
+      "css": "CSS variables",
+      "tailwind": "Tailwind config",
+      "screenshot": "Screenshot",
+      "erechner": "erechner theme",
+      "app-express-package": "App Express package"
+    },
+    "chatEmpty": "Describe the look you want or attach a screenshot",
+    "noDevice": "Start a device to chat about this design system",
+    "importTitles": {
+      "css": "Import CSS variables",
+      "tailwind": "Import Tailwind config",
+      "app": "Import from an app",
+      "package": "Import App Express package",
+      "screenshot": "Import a screenshot"
+    },
+    "importPaste": "Paste it here",
+    "importName": "Name",
+    "importApp": "App",
+    "importSubmit": "Import",
+    "importedToast": "Imported with {n} warnings to review",
+    "importedToastClean": "Imported",
+    "extensionIncompatible": "Written for catalogue {requires}, this one is {major}",
+    "extensionPlatforms": "Not on {platforms}"
+  },
+  "testIds": {
+    "list": "design-systems-list",
+    "new": "design-systems-new",
+    "row": "design-system-row",
+    "page": "design-system-page",
+    "edit": "design-system-edit",
+    "version": "design-system-version",
+    "mode": "design-system-mode",
+    "specimen": "design-system-specimen",
+    "editor": "design-system-editor",
+    "tabs": "design-system-tabs",
+    "save": "design-system-save",
+    "publish": "design-system-publish",
+    "importSheet": "design-system-import"
+  },
+  "newMenu": [
+    "new",
+    "css",
+    "tailwind",
+    "app",
+    "package",
+    "screenshot"
+  ],
+  "newMenuIcons": {
+    "new": "ui-add",
+    "css": "ui-file",
+    "tailwind": "ui-file",
+    "app": "nav-apps",
+    "package": "ui-file",
+    "screenshot": "ui-photos"
+  },
+  "menuIcons": {
+    "publish": "ui-submit",
+    "setDefault": "ui-favorite-off",
+    "clearDefault": "ui-favorite-off",
+    "delete": "ui-delete"
+  },
+  "modes": [
+    "light",
+    "dark"
+  ],
+  "defaultMode": "dark",
+  "tabs": {
+    "wide": [
+      "preview",
+      "tokens",
+      "details"
+    ],
+    "phone": [
+      "chat",
+      "preview",
+      "tokens",
+      "details"
+    ],
+    "default": "preview",
+    "phoneDefault": "chat",
+    "search": "tab"
+  },
+  "panes": {
+    "chat": 5,
+    "preview": 7,
+    "chatMinWidth": 360,
+    "breakpoint": 768
+  },
+  "themeSchema": "https://ui.exponential.at/schemas/theme/v1.json",
+  "editorTitle": "{name} design system",
+  "brief": "## Design system editor\nThis chat edits the team design system **{name}** (id {id}); the person sees its live preview beside you. Read it with exponential_design_systems {op: \"get\", id: \"{id}\", version: \"draft\"} (no draft = the newest published) and change its DRAFT with exponential_design_systems_write {op: \"update\", id: \"{id}\", expectedRevision, patch} (a JSON merge patch; a conflict = read again). Keep `theme.extends`, use lowercase #rrggbb colours and eUI colour names, and record where values came from in `sources` (a guessed value = a warning on its source). Never publish or change a default unless the person asks.",
+  "fontFamilies": [
+    "Geist",
+    "Inter",
+    "ui-sans-serif",
+    "ui-serif"
+  ],
+  "monoFamilies": [
+    "Geist Mono",
+    "JetBrains Mono",
+    "ui-monospace"
+  ],
+  "tokenGroups": [
+    {
+      "id": "base",
+      "fields": [
+        {
+          "path": "theme.extends",
+          "label": "Based on",
+          "kind": "select",
+          "options": "$builtinThemes",
+          "resettable": false
+        },
+        {
+          "path": "density",
+          "label": "Density",
+          "kind": "select",
+          "options": "$densities"
+        }
+      ]
+    },
+    {
+      "id": "color",
+      "modeSwitch": true,
+      "fields": [
+        {
+          "path": "theme.modes.{mode}.color.background",
+          "label": "Background",
+          "kind": "color"
+        },
+        {
+          "path": "theme.modes.{mode}.color.foreground",
+          "label": "Foreground",
+          "kind": "color"
+        },
+        {
+          "path": "theme.modes.{mode}.color.primary",
+          "label": "Primary",
+          "kind": "color"
+        },
+        {
+          "path": "theme.modes.{mode}.color.primaryForeground",
+          "label": "On primary",
+          "kind": "color"
+        },
+        {
+          "path": "theme.modes.{mode}.color.secondary",
+          "label": "Secondary",
+          "kind": "color"
+        },
+        {
+          "path": "theme.modes.{mode}.color.muted",
+          "label": "Muted",
+          "kind": "color"
+        },
+        {
+          "path": "theme.modes.{mode}.color.mutedForeground",
+          "label": "Muted text",
+          "kind": "color"
+        },
+        {
+          "path": "theme.modes.{mode}.color.accent",
+          "label": "Accent",
+          "kind": "color"
+        },
+        {
+          "path": "theme.modes.{mode}.color.card",
+          "label": "Card",
+          "kind": "color"
+        },
+        {
+          "path": "theme.modes.{mode}.color.border",
+          "label": "Border",
+          "kind": "color"
+        },
+        {
+          "path": "theme.modes.{mode}.color.ring",
+          "label": "Focus ring",
+          "kind": "color"
+        },
+        {
+          "path": "theme.modes.{mode}.color.destructive",
+          "label": "Destructive",
+          "kind": "color"
+        },
+        {
+          "path": "theme.modes.{mode}.color.success",
+          "label": "Success",
+          "kind": "color"
+        },
+        {
+          "path": "theme.modes.{mode}.color.warning",
+          "label": "Warning",
+          "kind": "color"
+        }
+      ]
+    },
+    {
+      "id": "type",
+      "fields": [
+        {
+          "path": "theme.tokens.type.family.sans",
+          "label": "Sans family",
+          "kind": "select",
+          "options": "$fontFamilies"
+        },
+        {
+          "path": "theme.tokens.type.family.mono",
+          "label": "Mono family",
+          "kind": "select",
+          "options": "$monoFamilies"
+        },
+        {
+          "path": "theme.tokens.type.size.base",
+          "label": "Base size",
+          "kind": "number",
+          "min": 12,
+          "max": 20,
+          "step": 1,
+          "unit": "px"
+        },
+        {
+          "path": "theme.tokens.type.weight.semibold",
+          "label": "Heading weight",
+          "kind": "number",
+          "min": 500,
+          "max": 800,
+          "step": 100
+        }
+      ]
+    },
+    {
+      "id": "radius",
+      "fields": [
+        {
+          "path": "theme.tokens.radius.sm",
+          "label": "Small",
+          "kind": "number",
+          "min": 0,
+          "max": 32,
+          "step": 1,
+          "unit": "px"
+        },
+        {
+          "path": "theme.tokens.radius.md",
+          "label": "Medium",
+          "kind": "number",
+          "min": 0,
+          "max": 32,
+          "step": 1,
+          "unit": "px"
+        },
+        {
+          "path": "theme.tokens.radius.lg",
+          "label": "Large",
+          "kind": "number",
+          "min": 0,
+          "max": 40,
+          "step": 1,
+          "unit": "px"
+        }
+      ]
+    },
+    {
+      "id": "spacing",
+      "fields": [
+        {
+          "path": "theme.tokens.spacing.sm",
+          "label": "Small",
+          "kind": "number",
+          "min": 0,
+          "max": 32,
+          "step": 1,
+          "unit": "px"
+        },
+        {
+          "path": "theme.tokens.spacing.md",
+          "label": "Medium",
+          "kind": "number",
+          "min": 0,
+          "max": 48,
+          "step": 1,
+          "unit": "px"
+        },
+        {
+          "path": "theme.tokens.spacing.lg",
+          "label": "Large",
+          "kind": "number",
+          "min": 0,
+          "max": 64,
+          "step": 1,
+          "unit": "px"
+        }
+      ]
+    },
+    {
+      "id": "motion",
+      "fields": [
+        {
+          "path": "theme.tokens.motion.fast",
+          "label": "Fast",
+          "kind": "number",
+          "min": 0,
+          "max": 1000,
+          "step": 10,
+          "unit": "ms"
+        },
+        {
+          "path": "theme.tokens.motion.standard",
+          "label": "Standard",
+          "kind": "number",
+          "min": 0,
+          "max": 1000,
+          "step": 10,
+          "unit": "ms"
+        },
+        {
+          "path": "theme.tokens.motion.slow",
+          "label": "Slow",
+          "kind": "number",
+          "min": 0,
+          "max": 2000,
+          "step": 10,
+          "unit": "ms"
+        }
+      ]
+    },
+    {
+      "id": "icons",
+      "fields": [
+        {
+          "path": "icons.style",
+          "label": "Style",
+          "kind": "select",
+          "options": "$iconStyles"
+        },
+        {
+          "path": "icons.stroke",
+          "label": "Stroke",
+          "kind": "number",
+          "min": 1,
+          "max": 3,
+          "step": 0.25
+        }
+      ]
+    }
+  ],
+  "specimen": {
+    "screenHeight": 420,
+    "components": {
+      "version": "1.0",
+      "root": {
+        "id": "ds_components",
+        "component": "Stack",
+        "props": {
+          "gap": "lg"
+        },
+        "children": [
+          {
+            "id": "ds_h",
+            "component": "Heading",
+            "props": {
+              "text": "Heading",
+              "level": "h2"
+            }
+          },
+          {
+            "id": "ds_lead",
+            "component": "Text",
+            "props": {
+              "text": "Body text in the base size. Muted text sits under it.",
+              "variant": "body"
+            }
+          },
+          {
+            "id": "ds_muted",
+            "component": "Text",
+            "props": {
+              "text": "Muted caption",
+              "variant": "muted"
+            }
+          },
+          {
+            "id": "ds_buttons",
+            "component": "Toolbar",
+            "children": [
+              {
+                "id": "ds_b1",
+                "component": "Button",
+                "props": {
+                  "label": "Primary"
+                }
+              },
+              {
+                "id": "ds_b2",
+                "component": "Button",
+                "props": {
+                  "label": "Secondary",
+                  "variant": "secondary"
+                }
+              },
+              {
+                "id": "ds_b3",
+                "component": "Button",
+                "props": {
+                  "label": "Outline",
+                  "variant": "outline"
+                }
+              },
+              {
+                "id": "ds_b4",
+                "component": "Button",
+                "props": {
+                  "label": "Ghost",
+                  "variant": "ghost"
+                }
+              },
+              {
+                "id": "ds_b5",
+                "component": "Button",
+                "props": {
+                  "label": "Delete",
+                  "variant": "destructive"
+                }
+              }
+            ]
+          },
+          {
+            "id": "ds_badges",
+            "component": "Stack",
+            "props": {
+              "direction": "horizontal",
+              "gap": "sm",
+              "align": "center"
+            },
+            "children": [
+              {
+                "id": "ds_bd1",
+                "component": "Badge",
+                "props": {
+                  "text": "Default"
+                }
+              },
+              {
+                "id": "ds_bd2",
+                "component": "Badge",
+                "props": {
+                  "text": "Secondary",
+                  "variant": "secondary"
+                }
+              },
+              {
+                "id": "ds_bd3",
+                "component": "Badge",
+                "props": {
+                  "text": "Outline",
+                  "variant": "outline"
+                }
+              },
+              {
+                "id": "ds_ch1",
+                "component": "Chip",
+                "props": {
+                  "label": "Selected",
+                  "selected": true
+                }
+              },
+              {
+                "id": "ds_ch2",
+                "component": "Chip",
+                "props": {
+                  "label": "Filter"
+                }
+              },
+              {
+                "id": "ds_av",
+                "component": "Avatar",
+                "props": {
+                  "name": "Ada Lovelace",
+                  "size": "sm"
+                }
+              }
+            ]
+          },
+          {
+            "id": "ds_input",
+            "component": "Input",
+            "props": {
+              "label": "Email",
+              "name": "email",
+              "value": "ada@example.com"
+            }
+          },
+          {
+            "id": "ds_controls",
+            "component": "Stack",
+            "props": {
+              "direction": "horizontal",
+              "gap": "lg",
+              "align": "center"
+            },
+            "children": [
+              {
+                "id": "ds_sw",
+                "component": "Switch",
+                "props": {
+                  "label": "Notifications",
+                  "name": "notify",
+                  "checked": true
+                }
+              },
+              {
+                "id": "ds_cb",
+                "component": "Checkbox",
+                "props": {
+                  "label": "Remember me",
+                  "name": "remember",
+                  "checked": true
+                }
+              }
+            ]
+          },
+          {
+            "id": "ds_seg",
+            "component": "Segmented",
+            "props": {
+              "items": [
+                {
+                  "label": "Day",
+                  "value": "day"
+                },
+                {
+                  "label": "Week",
+                  "value": "week"
+                },
+                {
+                  "label": "Month",
+                  "value": "month"
+                }
+              ],
+              "value": "week"
+            }
+          },
+          {
+            "id": "ds_progress",
+            "component": "Progress",
+            "props": {
+              "value": 64,
+              "label": "Upload"
+            }
+          },
+          {
+            "id": "ds_alert",
+            "component": "Alert",
+            "props": {
+              "title": "Heads up",
+              "message": "Alerts use the info colour.",
+              "type": "info"
+            }
+          },
+          {
+            "id": "ds_card",
+            "component": "Card",
+            "props": {
+              "title": "Card"
+            },
+            "children": [
+              {
+                "id": "ds_r1",
+                "component": "Row",
+                "props": {
+                  "title": "Row title",
+                  "subtitle": "Subtitle",
+                  "icon": "inbox",
+                  "meta": "2m",
+                  "chevron": "right"
+                }
+              },
+              {
+                "id": "ds_r2",
+                "component": "Row",
+                "props": {
+                  "title": "Another row",
+                  "subtitle": "With a badge",
+                  "icon": "star",
+                  "chevron": "right"
+                },
+                "slots": {
+                  "trailing": {
+                    "id": "ds_r2b",
+                    "component": "Badge",
+                    "props": {
+                      "text": "New"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "screens": [
+      {
+        "id": "inbox",
+        "title": "Inbox",
+        "surface": {
+          "version": "1.0",
+          "root": {
+            "id": "ds_inbox",
+            "component": "Page",
+            "props": {
+              "title": "Inbox"
+            },
+            "children": [
+              {
+                "id": "ds_inbox_stats",
+                "component": "Grid",
+                "props": {
+                  "columns": {
+                    "base": 2
+                  }
+                },
+                "children": [
+                  {
+                    "id": "ds_st1",
+                    "component": "StatTile",
+                    "props": {
+                      "label": "Open",
+                      "value": "12",
+                      "delta": "+2",
+                      "tone": "primary"
+                    }
+                  },
+                  {
+                    "id": "ds_st2",
+                    "component": "StatTile",
+                    "props": {
+                      "label": "Done",
+                      "value": "48",
+                      "tone": "success"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "ds_inbox_list",
+                "component": "List",
+                "props": {
+                  "divided": true
+                },
+                "children": [
+                  {
+                    "id": "ds_i1",
+                    "component": "Row",
+                    "props": {
+                      "title": "Review the onboarding copy",
+                      "subtitle": "Ada · 5 min ago",
+                      "icon": "message-circle",
+                      "meta": "High"
+                    }
+                  },
+                  {
+                    "id": "ds_i2",
+                    "component": "Row",
+                    "props": {
+                      "title": "Dark mode contrast",
+                      "subtitle": "Grace · 1 h ago",
+                      "icon": "moon",
+                      "meta": "Medium"
+                    }
+                  },
+                  {
+                    "id": "ds_i3",
+                    "component": "Row",
+                    "props": {
+                      "title": "Release notes",
+                      "subtitle": "Linus · yesterday",
+                      "icon": "file-text",
+                      "meta": "Low"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "settings",
+        "title": "Settings",
+        "surface": {
+          "version": "1.0",
+          "root": {
+            "id": "ds_settings",
+            "component": "Page",
+            "props": {
+              "title": "Settings"
+            },
+            "children": [
+              {
+                "id": "ds_settings_card",
+                "component": "Card",
+                "props": {
+                  "title": "Profile"
+                },
+                "children": [
+                  {
+                    "id": "ds_s_name",
+                    "component": "Input",
+                    "props": {
+                      "label": "Name",
+                      "name": "name",
+                      "value": "Ada Lovelace"
+                    }
+                  },
+                  {
+                    "id": "ds_s_bio",
+                    "component": "Textarea",
+                    "props": {
+                      "label": "Bio",
+                      "name": "bio",
+                      "value": "Writes the first programs.",
+                      "rows": 2
+                    }
+                  },
+                  {
+                    "id": "ds_s_sw",
+                    "component": "Switch",
+                    "props": {
+                      "label": "Show me as online",
+                      "name": "online",
+                      "checked": false
+                    }
+                  },
+                  {
+                    "id": "ds_s_actions",
+                    "component": "FormActions",
+                    "props": {
+                      "submit": "Save",
+                      "cancel": true
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "listCases": [
+    {
+      "name": "sorted by name, default pill, version labels, blank captions",
+      "teamDefaultId": "b",
+      "systems": [
+        {
+          "id": "a",
+          "name": "invoice",
+          "description": "Billing screens",
+          "publishedVersion": 2,
+          "hasDraft": true
+        },
+        {
+          "id": "b",
+          "name": "Brand",
+          "description": "",
+          "publishedVersion": 3,
+          "hasDraft": false
+        },
+        {
+          "id": "c",
+          "name": "Alpha",
+          "description": "Experiments",
+          "publishedVersion": 0,
+          "hasDraft": true
+        }
+      ],
+      "expected": [
+        {
+          "id": "c",
+          "title": "Alpha",
+          "caption": "Experiments",
+          "pill": null,
+          "meta": "Draft"
+        },
+        {
+          "id": "b",
+          "title": "Brand",
+          "caption": null,
+          "pill": "Default",
+          "meta": "v3"
+        },
+        {
+          "id": "a",
+          "title": "invoice",
+          "caption": "Billing screens",
+          "pill": null,
+          "meta": "v2 · Draft"
+        }
+      ]
+    },
+    {
+      "name": "same names sort by id, no default",
+      "teamDefaultId": null,
+      "systems": [
+        {
+          "id": "z",
+          "name": "Same",
+          "description": "  ",
+          "publishedVersion": 1,
+          "hasDraft": false
+        },
+        {
+          "id": "y",
+          "name": "same",
+          "description": "x",
+          "publishedVersion": 0,
+          "hasDraft": false
+        }
+      ],
+      "expected": [
+        {
+          "id": "y",
+          "title": "same",
+          "caption": "x",
+          "pill": null,
+          "meta": "Draft"
+        },
+        {
+          "id": "z",
+          "title": "Same",
+          "caption": null,
+          "pill": null,
+          "meta": "v1"
+        }
+      ]
+    },
+    {
+      "name": "empty",
+      "teamDefaultId": null,
+      "systems": [],
+      "expected": []
+    }
+  ],
+  "versionCases": [
+    {
+      "name": "draft and three versions",
+      "publishedVersion": 3,
+      "hasDraft": true,
+      "expected": [
+        {
+          "value": "draft",
+          "label": "Draft"
+        },
+        {
+          "value": 3,
+          "label": "v3"
+        },
+        {
+          "value": 2,
+          "label": "v2"
+        },
+        {
+          "value": 1,
+          "label": "v1"
+        }
+      ]
+    },
+    {
+      "name": "published only",
+      "publishedVersion": 1,
+      "hasDraft": false,
+      "expected": [
+        {
+          "value": 1,
+          "label": "v1"
+        }
+      ]
+    },
+    {
+      "name": "draft only",
+      "publishedVersion": 0,
+      "hasDraft": true,
+      "expected": [
+        {
+          "value": "draft",
+          "label": "Draft"
+        }
+      ]
+    }
+  ],
+  "menuCases": [
+    {
+      "name": "a draft, not the default",
+      "hasDraft": true,
+      "isDefault": false,
+      "editor": false,
+      "expected": [
+        "publish",
+        "setDefault",
+        "separator",
+        "delete"
+      ]
+    },
+    {
+      "name": "no draft, the default",
+      "hasDraft": false,
+      "isDefault": true,
+      "editor": false,
+      "expected": [
+        "clearDefault",
+        "separator",
+        "delete"
+      ]
+    },
+    {
+      "name": "the editor's menu has no publish",
+      "hasDraft": true,
+      "isDefault": false,
+      "editor": true,
+      "expected": [
+        "setDefault",
+        "separator",
+        "delete"
+      ]
+    }
+  ],
+  "tabCases": [
+    {
+      "name": "wide default",
+      "phone": false,
+      "requested": null,
+      "expected": "preview"
+    },
+    {
+      "name": "phone default",
+      "phone": true,
+      "requested": null,
+      "expected": "chat"
+    },
+    {
+      "name": "wide: chat is no tab",
+      "phone": false,
+      "requested": "chat",
+      "expected": "preview"
+    },
+    {
+      "name": "phone: tokens",
+      "phone": true,
+      "requested": "tokens",
+      "expected": "tokens"
+    },
+    {
+      "name": "unknown falls back",
+      "phone": false,
+      "requested": "versions",
+      "expected": "preview"
+    }
+  ],
+  "stampCases": [
+    {
+      "name": "a draft",
+      "systemId": "ABCDEF12-3456-4789-8abc-def012345678",
+      "systemName": "Brand",
+      "version": "draft",
+      "document": {
+        "format": 1,
+        "theme": {
+          "extends": "neutral",
+          "modes": {
+            "light": {
+              "color": {
+                "primary": "#ea580c"
+              }
+            }
+          },
+          "tokens": {
+            "type": {
+              "family": {
+                "sans": "Inter",
+                "mono": "Courier Prime"
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "$schema": "https://ui.exponential.at/schemas/theme/v1.json",
+        "id": "ds-abcdef12-draft",
+        "name": "Brand",
+        "extends": "neutral",
+        "modes": {
+          "light": {
+            "color": {
+              "primary": "#ea580c"
+            }
+          }
+        },
+        "tokens": {
+          "type": {
+            "family": {
+              "sans": "Inter",
+              "mono": "Courier Prime"
+            }
+          }
+        },
+        "fonts": {
+          "Inter": {
+            "fallback": "ui-sans-serif, system-ui, sans-serif",
+            "weights": [
+              400,
+              500,
+              600,
+              700
+            ],
+            "source": "host"
+          },
+          "Courier Prime": {
+            "fallback": "ui-monospace, Menlo, monospace",
+            "source": "system"
+          }
+        }
+      }
+    },
+    {
+      "name": "a version, blank name",
+      "systemId": "11111111-1111-4111-8111-111111111111",
+      "systemName": "",
+      "version": 3,
+      "document": {
+        "format": 1,
+        "theme": {
+          "extends": "exponential"
+        }
+      },
+      "expected": {
+        "$schema": "https://ui.exponential.at/schemas/theme/v1.json",
+        "id": "ds-11111111-v3",
+        "name": "Untitled design system",
+        "extends": "exponential"
+      }
+    },
+    {
+      "name": "a declared font stays as declared",
+      "systemId": "22222222-2222-4222-8222-222222222222",
+      "systemName": "Own",
+      "version": 1,
+      "document": {
+        "format": 1,
+        "theme": {
+          "extends": "neutral",
+          "tokens": {
+            "type": {
+              "family": {
+                "sans": "Brand Sans"
+              }
+            }
+          },
+          "fonts": {
+            "Brand Sans": {
+              "fallback": "Arial",
+              "source": "host"
+            }
+          }
+        }
+      },
+      "expected": {
+        "$schema": "https://ui.exponential.at/schemas/theme/v1.json",
+        "id": "ds-22222222-v1",
+        "name": "Own",
+        "extends": "neutral",
+        "tokens": {
+          "type": {
+            "family": {
+              "sans": "Brand Sans"
+            }
+          }
+        },
+        "fonts": {
+          "Brand Sans": {
+            "fallback": "Arial",
+            "source": "host"
+          }
+        }
+      }
+    }
+  ],
+  "fieldCases": [
+    {
+      "name": "set a colour creates the path",
+      "document": {
+        "format": 1,
+        "theme": {
+          "extends": "exponential"
+        }
+      },
+      "path": "theme.modes.{mode}.color.primary",
+      "mode": "dark",
+      "value": "#fb923c",
+      "expected": {
+        "format": 1,
+        "theme": {
+          "extends": "exponential",
+          "modes": {
+            "dark": {
+              "color": {
+                "primary": "#fb923c"
+              }
+            }
+          }
+        }
+      },
+      "expectedValue": "#fb923c"
+    },
+    {
+      "name": "null deletes and prunes empty objects",
+      "document": {
+        "format": 1,
+        "theme": {
+          "extends": "exponential",
+          "modes": {
+            "dark": {
+              "color": {
+                "primary": "#fb923c"
+              }
+            },
+            "light": {
+              "color": {
+                "ring": "#000000"
+              }
+            }
+          }
+        }
+      },
+      "path": "theme.modes.{mode}.color.primary",
+      "mode": "dark",
+      "value": null,
+      "expected": {
+        "format": 1,
+        "theme": {
+          "extends": "exponential",
+          "modes": {
+            "light": {
+              "color": {
+                "ring": "#000000"
+              }
+            }
+          }
+        }
+      },
+      "expectedValue": null
+    },
+    {
+      "name": "numbers clamp to the field",
+      "document": {
+        "format": 1,
+        "theme": {
+          "extends": "exponential"
+        }
+      },
+      "path": "theme.tokens.radius.md",
+      "mode": "light",
+      "value": 99,
+      "expected": {
+        "format": 1,
+        "theme": {
+          "extends": "exponential",
+          "tokens": {
+            "radius": {
+              "md": 32
+            }
+          }
+        }
+      },
+      "expectedValue": 32
+    },
+    {
+      "name": "a top-level field",
+      "document": {
+        "format": 1,
+        "theme": {
+          "extends": "exponential"
+        },
+        "density": "default"
+      },
+      "path": "density",
+      "mode": "light",
+      "value": "compact",
+      "expected": {
+        "format": 1,
+        "theme": {
+          "extends": "exponential"
+        },
+        "density": "compact"
+      },
+      "expectedValue": "compact"
+    },
+    {
+      "name": "the icon stroke clamps too",
+      "document": {
+        "format": 1,
+        "theme": {
+          "extends": "exponential"
+        },
+        "icons": {
+          "set": "lucide",
+          "style": "outline",
+          "stroke": 2
+        }
+      },
+      "path": "icons.stroke",
+      "mode": "light",
+      "value": 0.5,
+      "expected": {
+        "format": 1,
+        "theme": {
+          "extends": "exponential"
+        },
+        "icons": {
+          "set": "lucide",
+          "style": "outline",
+          "stroke": 1
+        }
+      },
+      "expectedValue": 1
+    }
+  ],
+  "warningCountCases": [
+    {
+      "n": 0,
+      "expected": null
+    },
+    {
+      "n": 1,
+      "expected": "1 warning"
+    },
+    {
+      "n": 4,
+      "expected": "4 warnings"
+    }
+  ],
+  "extensionCases": [
+    {
+      "name": "compatible on every platform",
+      "extension": {
+        "name": "maps",
+        "version": "1.0.0",
+        "requires": "^1"
+      },
+      "expected": null
+    },
+    {
+      "name": "an old catalogue",
+      "extension": {
+        "name": "legacy",
+        "version": "0.3.0",
+        "requires": "^0"
+      },
+      "expected": "Written for catalogue ^0, this one is 1"
+    },
+    {
+      "name": "missing platforms",
+      "extension": {
+        "name": "paper",
+        "version": "1.2.0",
+        "requires": "^1.2",
+        "platforms": [
+          "web",
+          "desktop"
+        ]
+      },
+      "expected": "Not on ios, android"
+    }
+  ],
+  "imports": {
+    "kinds": [
+      "css",
+      "tailwind",
+      "app",
+      "package",
+      "screenshot"
+    ],
+    "sourceKind": {
+      "css": "css",
+      "tailwind": "tailwind",
+      "app": "app",
+      "package": "app-express-package",
+      "screenshot": "screenshot"
+    },
+    "defaultRefs": {
+      "css": "theme.css",
+      "tailwind": "tailwind.config",
+      "screenshot": "screenshot.png"
+    },
+    "contentMaxBytes": 262144,
+    "screenshotWarning": {
+      "path": "theme",
+      "message": "Extracted by an agent from a screenshot: every value is uncertain"
+    },
+    "screenshotPrompt": "Extract the design tokens of the attached screenshot into this design system's draft: colours (light and, if visible, dark), type, radius, spacing and density. Every value is a guess: add a warning for each on the screenshot source.",
+    "cssVariables": {
+      "background": "background",
+      "foreground": "foreground",
+      "card": "card",
+      "card-foreground": "cardForeground",
+      "popover": "popover",
+      "popover-foreground": "popoverForeground",
+      "primary": "primary",
+      "primary-foreground": "primaryForeground",
+      "secondary": "secondary",
+      "secondary-foreground": "secondaryForeground",
+      "muted": "muted",
+      "muted-foreground": "mutedForeground",
+      "accent": "accent",
+      "accent-foreground": "accentForeground",
+      "destructive": "destructive",
+      "destructive-foreground": "destructiveForeground",
+      "success": "success",
+      "success-foreground": "successForeground",
+      "warning": "warning",
+      "warning-foreground": "warningForeground",
+      "info": "info",
+      "info-foreground": "infoForeground",
+      "border": "border",
+      "input": "input",
+      "ring": "ring",
+      "chart-1": "chart1",
+      "chart-2": "chart2",
+      "chart-3": "chart3",
+      "chart-4": "chart4",
+      "chart-5": "chart5"
+    },
+    "cases": [
+      {
+        "name": "shadcn CSS variables: light + dark, hex, hsl, oklch, radius, an unknown variable",
+        "kind": "css",
+        "ref": "globals.css",
+        "content": ":root {\n  --background: #ffffff;\n  --foreground: hsl(240 10% 3.9%);\n  --primary: oklch(0.646 0.222 41.116);\n  --radius: 0.625rem;\n  --font-sans: \"Inter\", sans-serif;\n  --sidebar: #fafafa;\n}\n.dark {\n  --background: rgb(9 9 11);\n  --primary: #FB923C;\n}\n",
+        "expected": {
+          "theme": {
+            "extends": "exponential",
+            "modes": {
+              "light": {
+                "color": {
+                  "background": "#ffffff",
+                  "foreground": "#09090b",
+                  "primary": "#f54900"
+                }
+              },
+              "dark": {
+                "color": {
+                  "background": "#09090b",
+                  "primary": "#fb923c"
+                }
+              }
+            },
+            "tokens": {
+              "radius": {
+                "md": 10
+              },
+              "type": {
+                "family": {
+                  "sans": "Inter"
+                }
+              }
+            }
+          },
+          "warnings": [
+            {
+              "path": "--sidebar",
+              "message": "No design system token for --sidebar"
+            }
+          ]
+        }
+      },
+      {
+        "name": "tailwind v4 @theme block",
+        "kind": "tailwind",
+        "ref": "app.css",
+        "content": "@theme {\n  --color-primary: #2563eb;\n  --color-brand-500: #123456;\n  --radius-lg: 12px;\n  --font-mono: \"JetBrains Mono\";\n}\n",
+        "expected": {
+          "theme": {
+            "extends": "exponential",
+            "modes": {
+              "light": {
+                "color": {
+                  "primary": "#2563eb"
+                }
+              },
+              "dark": {
+                "color": {
+                  "primary": "#2563eb"
+                }
+              }
+            },
+            "tokens": {
+              "radius": {
+                "lg": 12
+              },
+              "type": {
+                "family": {
+                  "mono": "JetBrains Mono"
+                }
+              }
+            }
+          },
+          "warnings": [
+            {
+              "path": "--color-brand-500",
+              "message": "No design system token for --color-brand-500"
+            },
+            {
+              "path": "theme.modes.dark",
+              "message": "One value for both modes: check the dark colours"
+            }
+          ]
+        }
+      },
+      {
+        "name": "tailwind.config.js colours, radius, fonts",
+        "kind": "tailwind",
+        "ref": "tailwind.config.js",
+        "content": "module.exports = {\n  theme: {\n    extend: {\n      colors: {\n        primary: '#16a34a',\n        background: \"#0b0b0f\",\n        brand: { 500: '#ff00ff' },\n      },\n      borderRadius: { md: '6px', lg: '0.75rem' },\n      fontFamily: { sans: ['Inter', 'sans-serif'] },\n    },\n  },\n}\n",
+        "expected": {
+          "theme": {
+            "extends": "exponential",
+            "modes": {
+              "light": {
+                "color": {
+                  "primary": "#16a34a",
+                  "background": "#0b0b0f"
+                }
+              },
+              "dark": {
+                "color": {
+                  "primary": "#16a34a",
+                  "background": "#0b0b0f"
+                }
+              }
+            },
+            "tokens": {
+              "radius": {
+                "md": 6,
+                "lg": 12
+              },
+              "type": {
+                "family": {
+                  "sans": "Inter"
+                }
+              }
+            }
+          },
+          "warnings": [
+            {
+              "path": "colors.brand",
+              "message": "No design system token for colors.brand"
+            },
+            {
+              "path": "theme.modes.dark",
+              "message": "One value for both modes: check the dark colours"
+            }
+          ]
+        }
+      },
+      {
+        "name": "nothing usable",
+        "kind": "css",
+        "ref": "empty.css",
+        "content": "body { margin: 0 }",
+        "expected": {
+          "theme": {
+            "extends": "exponential"
+          },
+          "warnings": [
+            {
+              "path": "",
+              "message": "No CSS variables found"
+            }
+          ]
+        }
+      },
+      {
+        "name": "a format 7 catalog package: a built-in theme and its components",
+        "kind": "package",
+        "ref": null,
+        "content": "{\"format\":\"exponential-app\",\"version\":7,\"kind\":\"catalog\",\"id\":\"invoice-kit\",\"packageVersion\":\"1.2.0\",\"engine\":1,\"name\":\"Invoice kit\",\"body\":{\"components\":{\"InvoicePaper\":{\"props\":{}},\"InvoiceTotal\":{\"props\":{}}},\"theme\":\"orange\"}}",
+        "expected": {
+          "ref": "invoice-kit@1.2.0",
+          "linked": true,
+          "theme": {
+            "extends": "orange"
+          },
+          "extensions": [
+            {
+              "name": "invoice-kit",
+              "version": "1.2.0",
+              "requires": "^1",
+              "components": [
+                "InvoicePaper",
+                "InvoiceTotal"
+              ],
+              "source": "invoice-kit@1.2.0"
+            }
+          ],
+          "warnings": []
+        }
+      },
+      {
+        "name": "a format 7 app package with a theme file",
+        "kind": "package",
+        "ref": null,
+        "content": "{\"format\":\"exponential-app\",\"version\":7,\"kind\":\"app\",\"id\":\"paper\",\"packageVersion\":\"0.1.0\",\"engine\":1,\"name\":\"Paper\",\"body\":{\"theme\":{\"$schema\":\"https://ui.exponential.at/schemas/theme/v1.json\",\"id\":\"paper\",\"name\":\"Paper\",\"extends\":\"neutral\",\"modes\":{\"light\":{\"color\":{\"primary\":\"#111111\",\"ring\":\"tomato\"}}},\"recipes\":{}}}}",
+        "expected": {
+          "ref": "paper@0.1.0",
+          "linked": true,
+          "theme": {
+            "extends": "neutral",
+            "modes": {
+              "light": {
+                "color": {
+                  "primary": "#111111"
+                }
+              }
+            }
+          },
+          "extensions": [],
+          "warnings": [
+            {
+              "path": "theme.modes.light.color.ring",
+              "message": "Not a colour: tomato"
+            },
+            {
+              "path": "theme.recipes",
+              "message": "Recipes are not part of a design system yet"
+            }
+          ]
+        }
+      },
+      {
+        "name": "a format 6 app (a team app's version): the theme id at the top",
+        "kind": "app",
+        "ref": "time-tracker",
+        "content": "{\"format\":6,\"name\":\"Time tracker\",\"theme\":\"playful\",\"screens\":{}}",
+        "expected": {
+          "ref": "time-tracker",
+          "linked": false,
+          "theme": {
+            "extends": "playful"
+          },
+          "extensions": [],
+          "warnings": []
+        }
+      },
+      {
+        "name": "not a package",
+        "kind": "package",
+        "ref": null,
+        "content": "{nope",
+        "expected": {
+          "error": "The package is not valid JSON"
+        }
+      }
+    ],
+    "errors": {
+      "json": "The package is not valid JSON",
+      "tooLarge": "The import is larger than 256 KB",
+      "empty": "Paste something to import",
+      "noApp": "That app has no version yet"
+    }
+  },
+  "hexCases": [
+    {
+      "input": "#EA580C",
+      "expected": "#ea580c"
+    },
+    {
+      "input": " #fff ",
+      "expected": "#ffffff"
+    },
+    {
+      "input": "ea580c",
+      "expected": null
+    },
+    {
+      "input": "#12345",
+      "expected": null
+    },
+    {
+      "input": "orange",
+      "expected": null
+    },
+    {
+      "input": "#ea580c80",
+      "expected": null
+    }
+  ],
+  "fontSpecs": {
+    "Geist": {
+      "fallback": "ui-sans-serif, system-ui, sans-serif",
+      "weights": [
+        400,
+        500,
+        600,
+        700
+      ],
+      "source": "host"
+    },
+    "Geist Mono": {
+      "fallback": "ui-monospace, SFMono-Regular, Menlo, monospace",
+      "weights": [
+        400,
+        500
+      ],
+      "source": "host"
+    },
+    "Inter": {
+      "fallback": "ui-sans-serif, system-ui, sans-serif",
+      "weights": [
+        400,
+        500,
+        600,
+        700
+      ],
+      "source": "host"
+    },
+    "JetBrains Mono": {
+      "fallback": "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+      "source": "host"
+    },
+    "ui-sans-serif": {
+      "fallback": "system-ui, sans-serif",
+      "source": "system"
+    },
+    "ui-serif": {
+      "fallback": "Georgia, serif",
+      "source": "system"
+    },
+    "ui-monospace": {
+      "fallback": "Menlo, monospace",
+      "source": "system"
+    }
+  },
+  "fontFallbacks": {
+    "sans": "ui-sans-serif, system-ui, sans-serif",
+    "mono": "ui-monospace, Menlo, monospace"
+  }
+}

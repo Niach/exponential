@@ -1487,3 +1487,64 @@ data class RepositoryEntity(
     /** The row's title: the full name's last segment. */
     val name: String get() = com.exponential.app.domain.SidebarTree.repositoryName(fullName)
 }
+
+// #EXP-2328 / #EXP-2329 (design-systems.json): a team DESIGN SYSTEM. `draft` =
+// THE one editable draft document (JSON) or null; `revision` = the optimistic
+// counter a save names; `published_version` 0 = never published.
+@Entity(
+    tableName = "design_systems",
+    indices = [Index(value = ["team_id"])],
+)
+@Serializable
+data class DesignSystemEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "team_id") @SerialName("team_id") @JsonNames("teamId") val teamId: String = "",
+    val name: String = "",
+    val description: String = "",
+    @Serializable(with = JsonAsStringSerializer::class) val draft: String? = null,
+    @Serializable(with = PgIntSerializer::class) val revision: Int? = 1,
+    @ColumnInfo(name = "published_version") @SerialName("published_version") @JsonNames("publishedVersion")
+    @Serializable(with = PgIntSerializer::class) val publishedVersion: Int? = 0,
+    @ColumnInfo(name = "created_by_id") @SerialName("created_by_id") @JsonNames("createdById") val createdById: String? = null,
+    @ColumnInfo(name = "updated_by_id") @SerialName("updated_by_id") @JsonNames("updatedById") val updatedById: String? = null,
+    @ColumnInfo(name = "created_at") @SerialName("created_at") @JsonNames("createdAt") val createdAt: String = "",
+    @ColumnInfo(name = "updated_at") @SerialName("updated_at") @JsonNames("updatedAt") val updatedAt: String = "",
+) {
+    val hasDraft: Boolean get() = draft != null && draft != "null"
+}
+
+// #EXP-2328: a published version (immutable); its `document` stays behind the
+// shape (tRPC `designSystems.get {id, version}` on demand).
+@Entity(
+    tableName = "design_system_versions",
+    indices = [Index(value = ["team_id"]), Index(value = ["design_system_id"])],
+)
+@Serializable
+data class DesignSystemVersionEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "design_system_id") @SerialName("design_system_id") @JsonNames("designSystemId") val designSystemId: String = "",
+    @ColumnInfo(name = "team_id") @SerialName("team_id") @JsonNames("teamId") val teamId: String = "",
+    @Serializable(with = PgIntSerializer::class) val number: Int? = 0,
+    val note: String? = null,
+    @ColumnInfo(name = "published_by_id") @SerialName("published_by_id") @JsonNames("publishedById") val publishedById: String? = null,
+    @ColumnInfo(name = "created_at") @SerialName("created_at") @JsonNames("createdAt") val createdAt: String = "",
+)
+
+// #EXP-2328: the team default (`repository_id` null) and each repository's
+// override (`state` inherit | pinned | none | team).
+@Entity(
+    tableName = "design_system_defaults",
+    indices = [Index(value = ["team_id"])],
+)
+@Serializable
+data class DesignSystemDefaultEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "team_id") @SerialName("team_id") @JsonNames("teamId") val teamId: String = "",
+    @ColumnInfo(name = "repository_id") @SerialName("repository_id") @JsonNames("repositoryId") val repositoryId: String? = null,
+    val state: String = "",
+    @ColumnInfo(name = "design_system_id") @SerialName("design_system_id") @JsonNames("designSystemId") val designSystemId: String? = null,
+    @ColumnInfo(name = "version_id") @SerialName("version_id") @JsonNames("versionId") val versionId: String? = null,
+    @ColumnInfo(name = "set_by_id") @SerialName("set_by_id") @JsonNames("setById") val setById: String? = null,
+    @ColumnInfo(name = "created_at") @SerialName("created_at") @JsonNames("createdAt") val createdAt: String = "",
+    @ColumnInfo(name = "updated_at") @SerialName("updated_at") @JsonNames("updatedAt") val updatedAt: String = "",
+)

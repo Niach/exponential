@@ -20,6 +20,7 @@ object SettingsNav {
     const val STATUSES = "statuses"
     const val REPOSITORIES = "repositories"
     const val PROMPTS = "prompts"
+    const val DESIGN_SYSTEMS = "design-systems"
     const val WIDGET = "widget"
     const val BOARDS = "boards"
     const val AGENTS = "agents"
@@ -35,6 +36,7 @@ object SettingsNav {
         Row("statuses", "Statuses", "settings-statuses", "team", "all", false, null),
         Row("repositories", "Repositories", "settings-repositories", "team", "all", true, null),
         Row("prompts", "Prompts", "nav-actions", "team", "all", true, null),
+        Row("design-systems", "Design systems", "settings-design-systems", "team", "all", true, null),
         Row("widget", "Widget", "settings-widget", "team", "owner", false, null),
         Row("boards", "Boards", "settings-boards", "boards", "all", true, "boards"),
         Row("agents", "Agents", "settings-agents", "agents", "all", true, "agents"),
@@ -43,7 +45,7 @@ object SettingsNav {
         Row("devices", "Devices", "nav-devices", "devices", "all", true, null),
     )
 
-    val PHONE_ROWS: List<String> = listOf(GENERAL, MEMBERS, LABELS, REPOSITORIES, PROMPTS, BOARDS, AGENTS, MCP, SKILLS, DEVICES)
+    val PHONE_ROWS: List<String> = listOf(GENERAL, MEMBERS, LABELS, REPOSITORIES, PROMPTS, DESIGN_SYSTEMS, BOARDS, AGENTS, MCP, SKILLS, DEVICES)
 
     fun row(id: String): Row = ROWS.first { it.id == id }
 
