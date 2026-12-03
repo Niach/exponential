@@ -222,3 +222,44 @@ export function menuItems(state: CloudState): Array<{ key: string; label: string
 /** A device's default icon by kind (no icon picked). */
 export const kindIcon = (kind: string): string =>
   (fixture.kindIcons as Record<string, string>)[kind] ?? fixture.kindIcons.desktop
+
+export type TierRow = { key: CloudTier; label: string; spec: string; selected: boolean }
+
+/** The create card's tier rows: S then M, the picked (else default) one ticked. */
+export function tierRows(selected: CloudTier | null): TierRow[] {
+  const pick = selected ?? (fixture.defaultTier as CloudTier)
+  return (Object.keys(fixture.tiers) as CloudTier[]).map((key) => {
+    const tier = fixture.tiers[key]
+    const spec = fixture.copy.tierSpec
+      .replace(`{vcpu}`, `${tier.vcpu}`)
+      .replace(`{ramGb}`, `${tier.ramGb}`)
+      .replace(`{diskGb}`, `${tier.diskGb}`)
+    return { key, label: tier.label, spec, selected: key === pick }
+  })
+}
+
+/** Which card the device-setup block shows for the person's cloud device. */
+export function createCard(state: CloudState | null, step: string | null): `create` | `progress` | `none` {
+  if (state === null || state === `deleted`) return `create`
+  if (state === `creating` || state === `resetting`) return `progress`
+  if (state === `failed` && step !== null) return `progress`
+  return `none`
+}
+
+/** THE seam's record (#EXP-2369): what every cloud-device surface reads.
+ *  Until the cloud_devices shape (#EXP-2363) it is fed by `specimen` only. */
+export type CloudDeviceView = {
+  tier: CloudTier
+  state: CloudState
+  queued: boolean
+  step: string | null
+  activeSeconds: number
+  diskBytes: number
+  busySessions: number
+  periodEnd: string
+}
+
+export const CLOUD_SPECIMEN = fixture.specimen as Record<
+  `create` | `progress` | `queued` | `page` | `limit`,
+  CloudDeviceView | null
+>
