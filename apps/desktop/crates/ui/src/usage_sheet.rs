@@ -61,6 +61,7 @@ pub(crate) fn render_usage_sheet(
     on_toggle: Rc<dyn Fn(&mut Window, &mut App)>,
     windows: Option<&coding::agent_usage::AgentUsage>,
     switch: Option<crate::account_switch::SwitchContext>,
+    weekly: Option<&domain::weekly_usage::WeeklyUsageView>,
     cx: &App,
 ) -> AnyElement {
     let muted = cx.theme().muted_foreground;
@@ -69,6 +70,10 @@ pub(crate) fn render_usage_sheet(
     let targets = resolved.as_deref().unwrap_or(&[]);
     let current = targets.iter().find(|target| target.current);
     let mut sections: Vec<AnyElement> = Vec::new();
+
+    // #EXP-2370 (weekly-usage.json): the Exponential AI account's weekly
+    // limit FIRST, above the context window.
+    sections.extend(weekly.map(|view| render_weekly_section(view, cx)));
 
     // 0. This run's context window — the bar, and the layout behind it.
     sections.extend(render_context_window(
@@ -512,6 +517,124 @@ fn render_legend_row(index: usize, row: &crate::context_layout::ContextLegendRow
     }
 }
 
+// ---------------------------------------------------------------------------
+// #EXP-2370 — the weekly limit section (weekly-usage.json)
+// ---------------------------------------------------------------------------
+
+/// The shared tooltip of a weekly slice or row: the model's label and share,
+/// then the reset line.
+fn weekly_tooltip(label: String, share: String, resets: String) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
+    move |window, cx| {
+        let (label, share, resets) = (label.clone(), share.clone(), resets.clone());
+        gpui_component::tooltip::Tooltip::element(move |_, cx| {
+            v_flex()
+                .gap_0p5()
+                .child(SharedString::from(format!("{label} · {share}")))
+                .child(
+                    div()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(SharedString::from(resets.clone())),
+                )
+        })
+        .build(window, cx)
+    }
+}
+
+/// THE weekly section: `Weekly limit` with the headline trailing, ONE
+/// segmented track (a slice per model, the empty rest = the track), the
+/// legend rows (the context legend's row: swatch · label · share) and the
+/// muted reset line. Hovering a slice or a row = the shared tooltip.
+fn render_weekly_section(view: &domain::weekly_usage::WeeklyUsageView, cx: &App) -> AnyElement {
+    let ids = &domain::weekly_usage::WEEKLY_USAGE.test_ids;
+    let muted = cx.theme().muted_foreground;
+    let header = h_flex()
+        .w_full()
+        .min_w_0()
+        .items_center()
+        .gap_2()
+        .child(crate::usage_bar::sheet_section_title(view.title.clone(), cx))
+        .child(div().flex_1().min_w_0())
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_xs()
+                .child(SharedString::from(view.headline.clone())),
+        );
+    // The track: the slices never rescale (the view already clipped them).
+    let mut track = h_flex()
+        .id(SharedString::from(ids.bar.clone()))
+        .relative()
+        .w_full()
+        .h(px(BAR_H))
+        .rounded_full()
+        .overflow_hidden()
+        .bg(theme::tokens::glass::STROKE_STRONG.to_hsla());
+    for (index, slice) in view.bar.iter().enumerate() {
+        let row = view.rows.iter().find(|row| row.key == slice.key);
+        let tooltip = weekly_tooltip(
+            row.map(|row| row.label.clone()).unwrap_or_default(),
+            row.map(|row| row.share.clone()).unwrap_or_default(),
+            view.resets.clone(),
+        );
+        track = track.child(
+            div()
+                .id(("weekly-usage-slice", index))
+                .h_full()
+                .flex_shrink_0()
+                .w(relative(slice.percent as f32 / 100.))
+                .bg(tone_color(&slice.tone, cx))
+                .tooltip(tooltip),
+        );
+    }
+    let mut rows = v_flex().w_full().min_w_0();
+    for (index, row) in view.rows.iter().enumerate() {
+        rows = rows.child(
+            h_flex()
+                .id(SharedString::from(format!("{}-{index}", ids.row)))
+                .w_full()
+                .min_w_0()
+                .px_1()
+                .py_0p5()
+                .rounded_sm()
+                .items_center()
+                .gap_2()
+                .text_xs()
+                .tooltip(weekly_tooltip(row.label.clone(), row.share.clone(), view.resets.clone()))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .size(px(SWATCH))
+                        .rounded(px(3.))
+                        .bg(tone_color(&row.tone, cx)),
+                )
+                .child(div().min_w_0().truncate().child(SharedString::from(row.label.clone())))
+                .child(div().flex_1().min_w_0())
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .w(px(44.))
+                        .text_right()
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .child(SharedString::from(row.share.clone())),
+                ),
+        );
+    }
+    v_flex()
+        .id(SharedString::from(ids.section.clone()))
+        .w_full()
+        .min_w_0()
+        .gap_1p5()
+        .child(header)
+        .child(track)
+        .child(rows)
+        .child(
+            div()
+                .text_xs()
+                .text_color(muted)
+                .child(SharedString::from(view.resets.clone())),
+        )
+        .into_any_element()
+}
 
 #[cfg(test)]
 mod tests {

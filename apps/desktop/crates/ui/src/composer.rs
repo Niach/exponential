@@ -766,12 +766,17 @@ pub(crate) fn session_context_ring(props: ContextRingProps, cx: &App) -> Option<
         gpui_component::popover::Popover::new(SharedString::from(format!("{id}-usage")))
             .p_2()
             .trigger(ring)
+            // #EXP-2370 (DEV-ONLY, `EXP_DEV_USAGE_SHEET=open`): the sheet
+            // starts open (the weekly section's capture).
+            .default_open(crate::screens::dev_usage_sheet_open())
             // EXP-909: opening the sheet asks for ONE fresh read of the run's
             // own login (a glance, not a Refresh; no polling while open).
             .on_open_change(move |open, _window, cx| {
                 if !*open {
                     return;
                 }
+                // #EXP-2370: the weekly limit reads fresh on every open.
+                crate::weekly_usage::refresh(&open_session_id, cx);
                 let Some(agent) = agent else {
                     return;
                 };
@@ -811,6 +816,7 @@ pub(crate) fn session_context_ring(props: ContextRingProps, cx: &App) -> Option<
                     on_toggle_legend.clone(),
                     windows.as_ref(),
                     switch,
+                    crate::weekly_usage::view(&session_id).as_ref(),
                     cx,
                 )
             })
