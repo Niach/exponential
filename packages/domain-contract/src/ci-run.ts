@@ -324,10 +324,10 @@ export function normalizeRunnerLabel(input: string): string | null {
 export type RunnerClient = `web` | `web-mobile` | `desktop` | `ios` | `android`
 const PHONES = new Set<RunnerClient>([`ios`, `android`, `web-mobile`])
 
-/** #EXP-2193: the desktop app on macOS or Windows gets no runner yet (a job
- *  could read the app's data there); a server daemon on any OS keeps it. */
-export function runnerUnsupported(kind: string | null | undefined, platform: string | null | undefined): boolean {
-  return kind === `desktop` && (platform === `macos` || platform === `darwin` || platform === `windows`)
+/** #EXP-2193 / #EXP-2305: CI runs strictly in a sandbox, and macOS and
+ *  Windows have none yet: no runner there, the desktop app or a daemon. */
+export function runnerUnsupported(_kind: string | null | undefined, platform: string | null | undefined): boolean {
+  return platform === `macos` || platform === `darwin` || platform === `windows`
 }
 
 /** The section's notice: an unsupported desktop, phones never run jobs, an

@@ -77,7 +77,9 @@ export async function pickJobDevice(teamId: string, now = new Date()): Promise<J
         servesTeam(teamId),
         isNull(devices.spaceHostId),
         gt(devices.lastSeenAt, new Date(now.getTime() - ONLINE_MS)),
-        sql`${devices.caps} @> ${JSON.stringify([ECODE_JOBS_CAP])}::jsonb`
+        sql`${devices.caps} @> ${JSON.stringify([ECODE_JOBS_CAP])}::jsonb`,
+        // #EXP-2305: jobs strictly in a sandbox: none on macOS / Windows yet.
+        sql`${devices.platform} IS DISTINCT FROM 'macos' AND ${devices.platform} IS DISTINCT FROM 'darwin' AND ${devices.platform} IS DISTINCT FROM 'windows'`
       )
     )
     .orderBy(desc(sql`coalesce(${arrayContains(devices.sharedTeamIds, [teamId])}, false)`), desc(devices.lastSeenAt))

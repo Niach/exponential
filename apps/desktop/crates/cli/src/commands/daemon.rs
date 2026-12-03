@@ -287,7 +287,7 @@ fn update_seen(
 /// the agents' sign-ins, ~/.ssh and the runtime dir hidden; the helper is
 /// this executable re-entered with `__ci-sandbox`, `main`'s first branch),
 /// and a machine that cannot hide them runs no job. Elsewhere there is no
-/// namespace sandbox yet: the old unhidden runner under `{data_dir}/ci`.
+/// namespace sandbox yet, so no job runs at all (CI strictly in a sandbox).
 fn ci_runner_for(ctx: &Ctx) -> Arc<ci_runner::Runner> {
     static RUNNER: std::sync::OnceLock<Arc<ci_runner::Runner>> = std::sync::OnceLock::new();
     Arc::clone(RUNNER.get_or_init(|| Arc::new(daemon_ci_runner(&ctx.data_dir))))
@@ -301,7 +301,10 @@ fn daemon_ci_runner(data_dir: &Path) -> ci_runner::Runner {
         let helper = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("exponential"));
         return ci_runner::Runner::daemon(data_dir, helper);
     }
-    let runner = ci_runner::Runner::new(data_dir.join("ci"), ci_runner::Containment::default(), false);
+    // #EXP-2305: CI strictly in a sandbox: macOS and Windows have none yet,
+    // so this runner requires one it never has and runs no job (the server
+    // sends none either; the doctor's `ci_sandbox` row says why).
+    let runner = ci_runner::Runner::new(data_dir.join("ci"), ci_runner::Containment::default(), true);
     runner.with_ecode_cache(data_dir.join("ecode").join("repos"))
 }
 
@@ -1174,6 +1177,8 @@ fn run_daemon(args: &[String]) -> CommandResult {
                 if let Some(members) = &members {
                     members.add_doctor(&mut device);
                 }
+                // #EXP-2305: CI strictly in a sandbox (none on macOS / Windows).
+                coding::device_doctor::add_ci_sandbox(&mut device, &ci_runner_for(&ctx).readiness());
                 device
             };
             let doctor_key = coding::device_doctor::items_key(&device_doctor);

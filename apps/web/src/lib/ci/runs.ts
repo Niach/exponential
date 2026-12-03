@@ -765,8 +765,8 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
           servesTeam(teamId),
           isNull(devices.spaceHostId),
           sql`${devices.caps} ? ${CI_RUNNER_CAP}`,
-          // #EXP-2193: the desktop app on macOS / Windows runs no jobs yet.
-          sql`NOT (${devices.kind} = 'desktop' AND ${devices.platform} IN ('macos', 'darwin', 'windows'))`,
+          // #EXP-2193 / #EXP-2305: CI strictly in a sandbox: none on macOS / Windows.
+          sql`${devices.platform} IS DISTINCT FROM 'macos' AND ${devices.platform} IS DISTINCT FROM 'darwin' AND ${devices.platform} IS DISTINCT FROM 'windows'`,
           gt(devices.lastSeenAt, new Date(now.getTime() - RUNNER_LOST_MS))
         )
       )) as RunnerRow[]

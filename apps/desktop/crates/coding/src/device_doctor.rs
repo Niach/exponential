@@ -61,6 +61,11 @@ pub const MEMBER_SPACE_LABEL: &str = "Members' Assistants";
 /// #EXP-2231 (device-sandbox.json `doctorKey`): whether this server can run
 /// teammates' sessions in its sandbox (see [`add_sandbox`]).
 pub const KEY_SANDBOX: &str = "sandbox";
+/// #EXP-2305: the CI runner's sandbox ([`add_ci_sandbox`]).
+pub const KEY_CI_SANDBOX: &str = "ci_sandbox";
+pub const CI_SANDBOX_LABEL: &str = "CI sandbox";
+/// #EXP-2305: macOS and Windows have no job sandbox yet, so no CI there.
+pub const CI_SANDBOX_NONE: &str = "No CI sandbox on this computer yet";
 /// #EXP-1514: the row under the computer-use switch that says whether this
 /// desktop gives a run an agent space (see [`ComputerState::Supported`]).
 pub const KEY_AGENT_SPACE: &str = "agent_space";
@@ -742,6 +747,23 @@ pub fn add_sandbox(doctor: &mut DeviceDoctor, probed: &Result<(), String>) {
         Err(reason) => item(KEY_SANDBOX, DoctorGroup::Storage, DoctorState::Missing).detail(reason),
     };
     row.label = Some(domain::device_sandbox::DEVICE_SANDBOX.copy.doctor_label.clone());
+    doctor.items.push(row);
+}
+
+/// #EXP-2305: the `ci_sandbox` row (label `CI sandbox`): CI runs strictly in
+/// a sandbox. `Ready` on a machine that can hide the runner's secrets from a
+/// job, else `missing` with the probe's reason; on macOS and Windows (no job
+/// sandbox yet) `off` with [`CI_SANDBOX_NONE`]: the server sends no job there.
+pub fn add_ci_sandbox(doctor: &mut DeviceDoctor, probed: &Result<(), String>) {
+    let mut row = if !cfg!(target_os = "linux") {
+        item(KEY_CI_SANDBOX, DoctorGroup::Storage, DoctorState::Off).detail(CI_SANDBOX_NONE)
+    } else {
+        match probed {
+            Ok(()) => item(KEY_CI_SANDBOX, DoctorGroup::Storage, DoctorState::Ok).detail(READY),
+            Err(reason) => item(KEY_CI_SANDBOX, DoctorGroup::Storage, DoctorState::Missing).detail(reason),
+        }
+    };
+    row.label = Some(CI_SANDBOX_LABEL.to_string());
     doctor.items.push(row);
 }
 

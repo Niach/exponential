@@ -391,7 +391,7 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect(JSON.stringify(audit.map((e) => e.payload))).not.toContain(`s3cret`)
   })
 
-  it(`runner settings: memory and pause are stored, a Mac desktop app cannot turn its runner on (#EXP-2193)`, async () => {
+  it(`runner settings: memory and pause are stored, nothing on a Mac runs CI (#EXP-2193, #EXP-2305)`, async () => {
     const { ciRouter } = await import(`@/lib/trpc/ci`)
     const f = await fixture()
     const caller = ciRouter.createCaller({ session: { user: { id: f.userId } }, db, request: new Request(`http://x.test`) } as never)
@@ -400,9 +400,10 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     // An older client omits them: kept.
     expect((await caller.setRunner(base)).runner).toMatchObject({ memoryMaxMb: 16384, pauseWhenBusy: false })
     await expect(caller.setRunner({ ...base, memoryMaxMb: 1500 })).rejects.toThrow()
-    // A server daemon on a Mac keeps its runner; the desktop app there does not.
+    // #EXP-2305: CI strictly in a sandbox: no runner on a Mac, a server
+    // daemon or the desktop app alike.
     await db.update(devices).set({ platform: `macos` }).where(eq(devices.id, f.deviceRowId))
-    expect((await caller.setRunner(base)).runner.enabled).toBe(true)
+    await expect(caller.setRunner(base)).rejects.toThrow()
     await db.update(devices).set({ kind: `desktop` }).where(eq(devices.id, f.deviceRowId))
     await expect(caller.setRunner(base)).rejects.toThrow()
     expect((await caller.setRunner({ ...base, enabled: false })).runner.enabled).toBe(false)

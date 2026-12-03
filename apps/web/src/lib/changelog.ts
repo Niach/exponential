@@ -25,6 +25,16 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-03-device-teams`,
+    date: `2026-12-03`,
+    title: `Pick which teams use each device`,
+    summary: `A device's settings now have Sessions, CI and Members' Assistants team pickers; CI runs only for the teams you pick, and your own sessions always run on your devices.`,
+    body: `- **Sessions**: pick the teams whose members may start sessions on your device; they run in the sandbox.
+- **CI**: pick the teams whose pipelines and hosted repository jobs your device runs, in place of the on/off switch; a runner that was on keeps all your teams.
+- **Your devices are yours**: every session you start, in any team, runs on your own device, whatever it is shared with.
+- **CLI and agents**: \`exponential devices share|unshare <device> <team> [--ci]\`, and the agent's exponential_devices share/unshare with a role.`,
+  },
+  {
     id: `2026-12-03-team-scope-picker`,
     date: `2026-12-03`,
     title: `Pick several teams without the picker closing`,

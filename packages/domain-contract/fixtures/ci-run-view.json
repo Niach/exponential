@@ -4354,6 +4354,15 @@
     },
     "children": [
      {
+      "id": "runner-notice",
+      "component": "Alert",
+      "props": {
+       "type": "info",
+       "title": "Not on this computer yet",
+       "message": "CI runs only in a sandbox, and macOS and Windows have none yet. Run CI on Linux."
+      }
+     },
+     {
       "id": "runner-labels",
       "component": "ChipInput",
       "props": {
@@ -4729,7 +4738,7 @@
       "props": {
        "type": "info",
        "title": "Not on this computer yet",
-       "message": "A job could read this app's data on macOS and Windows. Run CI on Linux or a server."
+       "message": "CI runs only in a sandbox, and macOS and Windows have none yet. Run CI on Linux."
       }
      },
      {

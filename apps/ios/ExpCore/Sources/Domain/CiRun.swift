@@ -560,7 +560,7 @@ public enum RunnerSettings {
     }
 
     public static let notices: [String: Notice] = [
-        "unsupported": Notice(type: "info", title: "Not on this computer yet", message: "A job could read this app's data on macOS and Windows. Run CI on Linux or a server."),
+        "unsupported": Notice(type: "info", title: "Not on this computer yet", message: "CI runs only in a sandbox, and macOS and Windows have none yet. Run CI on Linux."),
         "phone": Notice(type: "info", title: "Set up here, runs on the device", message: "A phone never runs CI jobs: this sets up the device's runner."),
         "update": Notice(type: "warning", title: "Update this device", message: "Its app is too old to run CI jobs."),
     ]
@@ -639,10 +639,10 @@ public enum RunnerSettings {
 
     private static let phones: Set<String> = ["ios", "android", "web-mobile"]
 
-    /// #EXP-2193: the desktop app on macOS or Windows gets no runner yet (a
-    /// job could read the app's data there); a server daemon on any OS keeps it.
+    /// #EXP-2193 / #EXP-2305: CI runs strictly in a sandbox, and macOS and
+    /// Windows have none yet: no runner there, the desktop app or a daemon.
     public static func unsupported(kind: String?, platform: String?) -> Bool {
-        kind == "desktop" && (platform == "macos" || platform == "darwin" || platform == "windows")
+        platform == "macos" || platform == "darwin" || platform == "windows"
     }
 
     /// The section's notice key: an unsupported desktop, phones never run

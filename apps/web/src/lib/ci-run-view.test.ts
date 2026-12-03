@@ -143,12 +143,12 @@ describe(`runnerSectionTree (runner-settings.json LAYOUT)`, () => {
     expect(find(tree, runnerFixture.testIds.pause)?.props).toMatchObject({ checked: true, disabled: false })
   })
 
-  it(`#EXP-2193: the desktop app on a Mac gets the notice; a server daemon none`, () => {
+  it(`#EXP-2193 / #EXP-2305: a Mac gets the notice, the desktop app and a server daemon alike`, () => {
     const off = runnerSettingsOf(null)
     const mac = runnerSectionTree({ ...base, platform: `macos`, settings: off })
     expect(find(mac, `runner-notice`)?.props).toEqual(runnerFixture.copy.notice.unsupported)
     const server = runnerSectionTree({ ...base, kind: `server`, platform: `macos`, settings: off })
-    expect(find(server, `runner-notice`)).toBeUndefined()
+    expect(find(server, `runner-notice`)?.props).toEqual(runnerFixture.copy.notice.unsupported)
   })
 })
 

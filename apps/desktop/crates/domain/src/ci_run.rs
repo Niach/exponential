@@ -687,10 +687,11 @@ impl RunnerNotice {
     }
 }
 
-/// `unsupported` (#EXP-2193): the desktop app on macOS or Windows gets no
-/// runner yet (a job could read the app's data); a server daemon keeps it.
-pub fn runner_unsupported(kind: Option<&str>, platform: Option<&str>) -> bool {
-    kind == Some("desktop") && matches!(platform, Some("macos" | "darwin" | "windows"))
+/// `unsupported` (#EXP-2193 / #EXP-2305): CI runs strictly in a sandbox,
+/// and macOS and Windows have none yet: no runner there, the desktop app or
+/// a daemon.
+pub fn runner_unsupported(_kind: Option<&str>, platform: Option<&str>) -> bool {
+    matches!(platform, Some("macos" | "darwin" | "windows"))
 }
 
 /// `notice`: an unsupported desktop, a phone client never runs jobs, a
