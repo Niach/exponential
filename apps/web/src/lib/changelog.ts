@@ -25,6 +25,16 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-03-desktop-cli-0-14-194`,
+    date: `2026-12-03`,
+    title: `Desktop and CLI 0.14.194: steadier sessions`,
+    summary: `Desktop and CLI 0.14.194: a session's agent is decided once at start, memory comes back after a session ends, a start refused for memory starts again by itself, failed MCP servers reconnect, and resumes are picked up.`,
+    body: `- **The agent you chose**: a session's agent is decided once when it starts, never the machine's default.
+- **Memory comes back**: sessions that ended give their memory back, and a start refused for lack of memory starts again by itself once there is room.
+- **MCP servers reconnect**: a failed MCP server is reconnected and gets 90 seconds to connect.
+- **Resumes are picked up**, and a message that was left without a run gets a new one.`,
+  },
+  {
     id: `2026-12-02-desktop-cli-0-14-193-android`,
     date: `2026-12-02`,
     title: `Desktop and CLI 0.14.193 and Android 0.14.165: a GPU that's busy is never written off`,
