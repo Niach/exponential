@@ -4,14 +4,18 @@
 //! other VMs and the host itself dropped; SMTP ports 25/465/587 dropped;
 //! DNS and DoT only to our resolver; IPv6 dropped. Bytes the guest sends out
 //! are counted (`egress`) for metering; Firecracker's rate limiter caps speed.
+//! Anti-spoofing (#EXP-2367): the tap's ingress takes only frames from the
+//! guest's own MAC with its own IPv4 (ARP included), so a guest can neither
+//! pose as another address nor smuggle a frame past the egress policy.
 
 use crate::config::Network;
-use crate::guest_contract::GATEWAY_IP;
+use crate::guest_contract::{GATEWAY_IP, GUEST_IP, GUEST_MAC};
 use crate::platform::Cmd;
 
 pub const TAP: &str = "tap0";
 pub const NS_VETH: &str = "eg0";
 pub const VM_TABLE: &str = "exp_vm";
+pub const TAP_TABLE: &str = "exp_vm_tap";
 pub const HOST_TABLE: &str = "exp_cloud_host";
 pub const HOST_VETH_PREFIX: &str = "expv";
 pub const RESOLVER_DEV: &str = "expdns0";
@@ -93,6 +97,18 @@ table inet {VM_TABLE} {{
 	chain postrouting {{
 		type nat hook postrouting priority 100; policy accept;
 		oifname "{NS_VETH}" masquerade
+	}}
+}}
+table netdev {TAP_TABLE}
+delete table netdev {TAP_TABLE}
+table netdev {TAP_TABLE} {{
+	counter spoofed {{ }}
+	chain ingress {{
+		type filter hook ingress device "{TAP}" priority 0; policy drop;
+		ether saddr != {GUEST_MAC} counter name spoofed drop
+		ether type arp arp htype 1 arp ptype ip arp saddr ether {GUEST_MAC} arp saddr ip {GUEST_IP} accept
+		ether type ip ip saddr {GUEST_IP} accept
+		counter name spoofed drop
 	}}
 }}
 "#,
@@ -215,6 +231,17 @@ mod tests {
         // Nothing comes in that the guest did not start.
         assert!(r.contains("policy drop;\n\t\tiifname \"eg0\" oifname \"tap0\" ct state established,related accept"));
         assert!(r.contains("counter name egress accept\n\t}"));
+    }
+
+    #[test]
+    fn the_tap_takes_only_the_guests_own_mac_and_ip() {
+        let r = vm_ruleset("10.199.0.1", &[]);
+        let tap = &r[r.find("table netdev exp_vm_tap {").expect("the tap table")..];
+        assert!(tap.contains("type filter hook ingress device \"tap0\" priority 0; policy drop;"));
+        assert!(tap.contains("ether saddr != 06:00:ac:10:00:02 counter name spoofed drop"));
+        assert!(tap.contains("arp saddr ether 06:00:ac:10:00:02 arp saddr ip 172.16.0.2 accept"));
+        assert!(tap.contains("ether type ip ip saddr 172.16.0.2 accept\n\t\tcounter name spoofed drop"));
+        assert!(!tap.contains("ip6"), "IPv6 falls to the drop policy");
     }
 
     #[test]

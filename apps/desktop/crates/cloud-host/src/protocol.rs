@@ -10,6 +10,7 @@ use ring::rand::SystemRandom;
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use serde::{Deserialize, Serialize};
 
+use crate::abuse::AuditEvent;
 use crate::backup::BackupReport;
 use crate::tier::Tier;
 use crate::vm::{MeterReport, VmState};
@@ -29,6 +30,10 @@ pub enum ServerToHost {
     ClearInstallToken { cmd_id: String, vm_id: String },
     SetBalloon { cmd_id: String, vm_id: String, amount_mib: u32 },
     NewPeriod { cmd_id: String, vm_id: String },
+    /// Whether a session of the device is busy (a running turn or background
+    /// tasks): the miner watchdog's exemption (#EXP-2367). Sent on every change
+    /// and again after a reconnect.
+    SessionBusy { cmd_id: String, vm_id: String, busy: bool },
     /// Nightly (#EXP-2368): snapshot the overlay to the device's restic
     /// repository, keep the newest 7. The result carries `backup`; an error
     /// starting `deferred:` = a running VM on a data dir without reflink,
@@ -57,6 +62,7 @@ impl ServerToHost {
             | Self::ClearInstallToken { cmd_id, .. }
             | Self::SetBalloon { cmd_id, .. }
             | Self::NewPeriod { cmd_id, .. }
+            | Self::SessionBusy { cmd_id, .. }
             | Self::Backup { cmd_id, .. }
             | Self::RestoreBackup { cmd_id, .. } => cmd_id,
         }
@@ -92,6 +98,9 @@ pub enum HostToServer {
         backup: Option<BackupReport>,
     },
     Meters { reports: Vec<MeterReport> },
+    /// Abuse actions the host took (miner watchdog, egress cap): the server
+    /// writes one audit row each (#EXP-2367).
+    Audit { events: Vec<AuditEvent> },
 }
 
 /// What goes on the wire: the payload as a string, a timestamp, and the
@@ -181,6 +190,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(c.cmd_id(), "c9");
+        let c: ServerToHost = serde_json::from_str(r#"{"type":"sessionBusy","cmdId":"c10","vmId":"vm1","busy":true}"#).unwrap();
+        assert_eq!(c, ServerToHost::SessionBusy { cmd_id: "c10".into(), vm_id: "vm1".into(), busy: true });
+        let audit = HostToServer::Audit {
+            events: vec![AuditEvent { vm_id: "vm1".into(), at_ms: 5, kind: "miner".into(), action: "suspended".into(), detail: "load 10000‰ while throttled".into() }],
+        };
+        assert_eq!(
+            serde_json::to_string(&audit).unwrap(),
+            r#"{"type":"audit","events":[{"vmId":"vm1","atMs":5,"kind":"miner","action":"suspended","detail":"load 10000‰ while throttled"}]}"#
+        );
         assert_eq!(unhex("00ff").unwrap(), vec![0, 255]);
         let b: ServerToHost = serde_json::from_str(r#"{"type":"backup","cmdId":"c10","vmId":"vm1","diskKey":"00ff"}"#).unwrap();
         assert!(b.in_background() && !c.in_background());

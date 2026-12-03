@@ -30,6 +30,14 @@ pub struct HostConfig {
     /// Overrides the guest init (tests boot a stock rootfs).
     #[serde(default)]
     pub guest_init: Option<String>,
+    /// The miner watchdog's thresholds (#EXP-2367; defaults = production).
+    #[serde(default)]
+    pub watchdog: crate::abuse::WatchdogConfig,
+    /// Tests only (`launch: direct, userNs`): a shell command run inside the
+    /// VM's namespace after the ruleset loads, before firecracker starts
+    /// (the escape suite's sink "internet").
+    #[serde(default)]
+    pub test_netns_hook: Option<String>,
     /// Nightly restic backups of the overlays (#EXP-2368); None = no backups
     /// (development).
     #[serde(default)]
@@ -112,13 +120,25 @@ pub enum Network {
     },
     /// Tests: whatever the launch gives (a tap inside the user namespace).
     #[serde(rename_all = "camelCase")]
-    Test { resolver_ip: String },
+    Test {
+        resolver_ip: String,
+        /// Stand-ins for the box's public addresses (the escape suite).
+        #[serde(default)]
+        host_addresses: Vec<String>,
+    },
 }
 
 impl Network {
     pub fn resolver_ip(&self) -> &str {
         match self {
-            Network::Netns { resolver_ip, .. } | Network::Test { resolver_ip } => resolver_ip,
+            Network::Netns { resolver_ip, .. } | Network::Test { resolver_ip, .. } => resolver_ip,
+        }
+    }
+
+    /// Addresses of the box itself, dropped in every VM's ruleset.
+    pub fn host_addresses(&self) -> &[String] {
+        match self {
+            Network::Netns { host_addresses, .. } | Network::Test { host_addresses, .. } => host_addresses,
         }
     }
 }
@@ -275,12 +295,14 @@ pub(crate) fn test_config(dir: &Path, jailed: bool) -> HostConfig {
         network: if jailed {
             Network::Netns { uplink: "enp5s0".into(), host_addresses: vec!["203.0.113.7".into()], resolver_ip: "10.199.0.1".into() }
         } else {
-            Network::Test { resolver_ip: "10.199.0.1".into() }
+            Network::Test { resolver_ip: "10.199.0.1".into(), host_addresses: vec![] }
         },
         encryption: if jailed { Encryption::Luks } else { Encryption::Plain },
         restore: if jailed { Restore::Uffd } else { Restore::File },
         max_vms: 200,
         guest_init: None,
+        watchdog: Default::default(),
+        test_netns_hook: None,
         backup: Some(BackupConfig {
             restic_bin: "/usr/local/bin/restic".into(),
             target: if jailed {
@@ -312,7 +334,7 @@ mod tests {
         cfg.encryption = Encryption::Plain;
         assert!(cfg.validate().is_err());
         let mut cfg = test_config(dir, true);
-        cfg.network = Network::Test { resolver_ip: "10.199.0.1".into() };
+        cfg.network = Network::Test { resolver_ip: "10.199.0.1".into(), host_addresses: vec![] };
         assert!(cfg.validate().is_err());
         test_config(dir, false).validate().unwrap();
     }

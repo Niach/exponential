@@ -16,7 +16,8 @@ v1.18 microVM and dials out to apps/web. The guest side is in
 - **Network:** netns `expvm<slot>` with `tap0` (guest link) and a veth to the
   host; the egress policy in nftables (`network.rs`): nothing inbound,
   RFC1918/CGNAT/link-local/loopback/multicast/other VMs/the host dropped,
-  25/465/587 dropped, DNS only to the resolver, no IPv6; Firecracker's rate
+  25/465/587 dropped, DNS only to the resolver, no IPv6; the tap takes only
+  the guest's own MAC + IPv4 (ARP included: no spoofing); Firecracker's rate
   limiter at 50/100 Mbit/s, 1 Mbit/s once the month's egress (100/300 GB) is used.
 - **Suspend:** balloon to 0, pause, full snapshot, the VMM ends, the disk closes.
 - **Resume:** the disk opens, the snapshot loads (UFFD lazily, or the file),
@@ -36,6 +37,28 @@ v1.18 microVM and dials out to apps/web. The guest side is in
   any host when the device's host is gone. **Host lost:** `restoreBackup`
   places the device on this host from its newest snapshot and boots it
   without an install token; no backup = an error (the scheduler resets).
+
+## Abuse controls (#EXP-2367)
+
+The daemon's own tick (`watchdog.sampleSecs`, 60 s; runs without the server):
+
+- **Miner watchdog** (`abuse.rs`): busy = the VMM's CPU time ≥ 50 % of the
+  tier's vCPUs. Busy 15 min with no busy session → **flagged**; 15 min more →
+  **throttled** (`cpu.max` = 10 % of one CPU); still busy against that quota
+  30 min after the throttle → **suspended**. A busy session (the server's
+  `sessionBusy` command) clears every stage and lifts the throttle; a quiet
+  sample clears a flag, never a throttle.
+- **Egress cap:** the month's egress counter (the nft `egress` counter) past
+  S 100 GB / M 300 GB → 1 Mbit/s until the server's `newPeriod`.
+- **Audit:** every step is one JSON line in `<dataDir>/audit.jsonl` and an
+  `audit` frame to the server (one audit row each).
+- **Resolver:** `<dataDir>/unbound-denylist.conf` (written at every start,
+  `resolver.rs`) answers NXDOMAIN for mining pools; the box's unbound
+  includes it (`include: "/srv/exp-cloud/unbound-denylist.conf"` in
+  `server:`). DoH or a bare IP get past it: the watchdog is the backstop.
+
+Thresholds: config `watchdog` `{sampleSecs, busyPermille, flagAfterSecs,
+throttleAfterSecs, suspendAfterSecs, throttlePermille}`.
 
 ## Box setup (operator, once)
 
@@ -76,15 +99,36 @@ the config at `/etc/exponential-cloud-host/config.json`:
 - `cargo test -p cloud-host`: unit tests with a recording fake platform (the gate).
 - Backups against a real restic and a local repository (`tests/restic.rs`; skips
   without one): `EXP_RESTIC_BIN=<restic> cargo test -p cloud-host --test restic`.
-- KVM integration (`tests/kvm.rs`), on a machine with `/dev/kvm`, no root:
+- KVM integration (`tests/kvm.rs`), on a machine with `/dev/kvm` and
+  unprivileged user namespaces, no root. CI: release-suite.yml's
+  `cloud-host-kvm` on GitHub's ubuntu-24.04 runner (KVM via a udev rule),
+  on the release tags and `workflow_dispatch` (`only: cloud-host-kvm`); never
+  in the PR gate. By hand (mint: in the heavy lane, ~1 min, one 2 GiB VM at a time):
 
   ```sh
-  tests/kvm/make-test-image.sh ubuntu-24.04.squashfs vmlinux-6.1.155 <img>   # Firecracker CI artifacts
-  EXP_CLOUD_HOST_KVM=1 EXP_FC_BIN=<firecracker> EXP_FC_IMAGE_DIR=<img> EXP_CLOUD_HOST_TEST_DIR=<disk scratch> \
-    cargo test -p cloud-host --features kvm-tests --test kvm -- --nocapture
+  tests/kvm/fetch-artifacts.sh <dir>   # firecracker + <dir>/image, sha256-pinned
+  EXP_CLOUD_HOST_KVM=1 EXP_FC_BIN=<dir>/firecracker EXP_FC_IMAGE_DIR=<dir>/image EXP_CLOUD_HOST_TEST_DIR=<disk scratch> \
+    cargo test -p cloud-host --features kvm-tests --test kvm -- --nocapture --test-threads=1
   ```
 
   Boot, MMDS V2, the overlay, snapshot, file restore, the vsock ping, an image
   update keeping the overlay, with the real tap and egress ruleset in a user
   namespace. The jailer, LUKS and UFFD restore need root: the real-server
   proof (package 10).
+- The escape suite (`escape_suite_every_way_out_fails`): the guest
+  (`tests/kvm/exp-escape-init`) is a hostile tenant; behind the VM's `eg0`
+  sits a sink "internet" (`escape-sink.sh` + `.py`, its own netns) owning
+  every probed address, so each network attempt is judged by the guest's
+  outcome (a drop is a timeout, never a refusal) AND by what reached the
+  sink. Must fail: the host's public address, its veth and the netns
+  gateway, the resolver on any port but 53, a neighbour's veth and guest
+  address, link-local + a provider metadata port (MMDS serves only our
+  document), RFC1918 + CGNAT, SMTP 25/465/587, foreign DNS/DoT, raw-socket
+  IP spoofing, MAC spoofing; the controls (1.1.1.1:443, the resolver's 53,
+  UDP, a raw packet with the guest's own source) must arrive. Then: a
+  1.9 GB grab past an inflated balloon (the VMM stays ≤ RAM + 256 MiB),
+  a dash fork bomb (the VMM keeps its 4 threads and its API), writes to the
+  read-only base, past the overlay's end and a full overlay (ENOSPC; the
+  overlay file never grows), and a miner the watchdog flags, throttles and
+  suspends (audit.jsonl). The host ruleset (a second layer between VMs and
+  the host) needs root: unit-tested here, proven on the real server.
