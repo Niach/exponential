@@ -405,12 +405,13 @@ mod tests {
         let port = server.server_addr().to_ip().unwrap().port();
         std::thread::spawn(move || {
             for mut request in server.incoming_requests() {
-                let header = |name: &str| {
+                let header = |name: &'static str| {
                     request.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.to_string()).unwrap_or_default()
                 };
                 let auth = header("Authorization");
+                let fake = header("X-Exp-Fake");
                 // The transform's own headers ride as `auth|header`.
-                let auth = match header("X-Exp-Fake") {
+                let auth = match fake {
                     extra if extra.is_empty() => auth,
                     extra => format!("{auth}|{extra}"),
                 };
