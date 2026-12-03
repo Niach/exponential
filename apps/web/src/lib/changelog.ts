@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-03-app-catalogs`,
+    date: `2026-12-03`,
+    title: `Apps can bring their own components and theme`,
+    summary: `An app package can now ship its own components, built from the standard ones, and its own theme, and they look the same on the web, desktop, iPhone and Android.`,
+    body: `- **Own components**: an app brings a catalog of components composed from the standard set (an invoice page, a booking table), pinned to its exact content.
+- **Safe by design**: these components only arrange what the app hands them; they never load data, call out or bring new drawing code.
+- **Own theme**: an app's or catalog's theme builds on a built-in one and changes its colours, corners and spacing everywhere the app runs.`,
+  },
+  {
     id: `2026-12-03-web-chats-faster`,
     date: `2026-12-03`,
     title: `The web Chats list builds faster`,
