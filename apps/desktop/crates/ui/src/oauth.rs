@@ -181,14 +181,11 @@ pub fn handle_open_urls(urls: Vec<String>, cx: &mut App) {
             // (the wizard owns the window). Signed out, the request waits in
             // the window and the flow opens right after the sign-in. eDE's
             // component shows no wizard: its invite is the dialog.
-            if let Some(window) = crate::navigation::active_or_primary_window(cx) {
-                let _ = window.update(cx, |_, window, cx| {
-                    if crate::ede_component::is_component() {
-                        crate::join_team::open(window, cx, Some(token));
-                    } else {
-                        crate::onboarding::start_join(window, cx, token);
-                    }
-                });
+            let window = crate::navigation::active_or_primary_window(cx);
+            if !crate::ede_component::is_component() {
+                crate::onboarding::start_join(window.map(|window| window.window_id()), cx, token);
+            } else if let Some(window) = window {
+                let _ = window.update(cx, |_, window, cx| crate::join_team::open(window, cx, Some(token)));
             }
             continue;
         }

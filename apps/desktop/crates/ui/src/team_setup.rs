@@ -247,6 +247,11 @@ impl TeamSetupView {
         this
     }
 
+    /// The run has its team (created, joined or resumed).
+    pub(crate) fn has_team(&self) -> bool {
+        self.team_id.is_some()
+    }
+
     /// `resumeCases`' signals for `team_id`.
     fn resume_signals(&self, team_id: &str, cx: &App) -> ResumeSignals {
         let collections = Store::global(cx).collections();

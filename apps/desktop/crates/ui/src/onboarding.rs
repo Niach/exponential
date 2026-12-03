@@ -165,15 +165,16 @@ enum SetupRequest {
 }
 
 #[derive(Default)]
-struct SetupRequests(Vec<(gpui::WindowId, SetupRequest)>);
+struct SetupRequests(Vec<(Option<gpui::WindowId>, SetupRequest)>);
 impl gpui::Global for SetupRequests {}
 
-fn request(window: &mut Window, cx: &mut App, request: SetupRequest) {
-    let window_id = window.window_handle().window_id();
+/// `window_id` `None` = the first window that can take it (a cold start's
+/// deep link arrives before the window opens).
+fn request(window_id: Option<gpui::WindowId>, cx: &mut App, request: SetupRequest) {
     let requests = &mut cx.default_global::<SetupRequests>().0;
     // A second invite link before the sign-in replaces the first.
     if matches!(request, SetupRequest::Join(_)) {
-        requests.retain(|(id, queued)| !(*id == window_id && matches!(queued, SetupRequest::Join(_))));
+        requests.retain(|(_, queued)| !matches!(queued, SetupRequest::Join(_)));
     }
     requests.push((window_id, request));
     cx.refresh_windows();
@@ -183,14 +184,14 @@ fn request(window: &mut Window, cx: &mut App, request: SetupRequest) {
 pub(crate) fn start_new_team(window: &mut Window, cx: &mut App) {
     let nav = crate::navigation::nav_for_window(window, cx);
     let source = crate::navigation::screen_team_id(&nav, cx);
-    request(window, cx, SetupRequest::NewTeam(source));
+    request(Some(window.window_handle().window_id()), cx, SetupRequest::NewTeam(source));
 }
 
-/// Open the join flow on a pending invite `token` in `window`; signed out,
+/// Open the join flow on a pending invite `token` in the window; signed out,
 /// it opens once the window's sign-in is through (the Shell draws the wizard
 /// only while signed in, the request stays queued).
-pub(crate) fn start_join(window: &mut Window, cx: &mut App, token: String) {
-    request(window, cx, SetupRequest::Join(token));
+pub(crate) fn start_join(window_id: Option<gpui::WindowId>, cx: &mut App, token: String) {
+    request(window_id, cx, SetupRequest::Join(token));
 }
 
 pub struct OnboardingView {
@@ -269,7 +270,7 @@ impl OnboardingView {
     }
 
     fn new_team_requested(&self, cx: &App) -> bool {
-        cx.try_global::<SetupRequests>().is_some_and(|requests| requests.0.iter().any(|(id, _)| *id == self.window_id))
+        cx.try_global::<SetupRequests>().is_some_and(|requests| requests.0.iter().any(|(id, _)| id.is_none_or(|id| id == self.window_id)))
     }
 
     fn account_pending(&self, cx: &App) -> bool {
@@ -509,14 +510,20 @@ impl Render for OnboardingView {
         let _span = tracing::trace_span!("render", view = "OnboardingView").entered();
         self.sync_account(cx);
 
-        // A run asked for in this window opens (one at a time).
-        let request = cx.try_global::<SetupRequests>().and_then(|requests| requests.0.iter().position(|(id, _)| *id == self.window_id));
+        // A run asked for in this window opens (one at a time). An invite
+        // replaces a run without a team (the welcome page); one that has its
+        // team finishes first, the invite waits for it.
+        let request = cx.try_global::<SetupRequests>().and_then(|requests| requests.0.iter().position(|(id, _)| id.is_none_or(|id| id == self.window_id)));
         if let Some(at) = request {
-            let (_, request) = cx.global_mut::<SetupRequests>().0.remove(at);
-            if self.run.is_none() {
-                match request {
-                    SetupRequest::NewTeam(source) => self.start_run(SetupEntry::NewTeam, source, None, window, cx),
-                    SetupRequest::Join(token) => self.start_run(SetupEntry::Join, None, Some(token), window, cx),
+            let joins = matches!(cx.global::<SetupRequests>().0[at].1, SetupRequest::Join(_));
+            let replaces = self.run.as_ref().is_none_or(|(_, view)| joins && !view.read(cx).has_team());
+            if replaces || !joins {
+                let (_, request) = cx.global_mut::<SetupRequests>().0.remove(at);
+                if replaces {
+                    match request {
+                        SetupRequest::NewTeam(source) => self.start_run(SetupEntry::NewTeam, source, None, window, cx),
+                        SetupRequest::Join(token) => self.start_run(SetupEntry::Join, None, Some(token), window, cx),
+                    }
                 }
             }
         }
