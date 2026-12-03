@@ -101,6 +101,21 @@ impl HostPlugin for SetupHost {
         crate::exponential_ui_host::icon_path(name)
     }
 
+    /// The Icon ladder ends under the two marks: an `xl` brand mark or team
+    /// glyph fills its box (every other size is the ladder's).
+    fn icon_element(&self, name: &str, size: f32, color: gpui::Hsla, _cx: &App) -> Option<gpui::AnyElement> {
+        let side = match name {
+            "brand-exponential" => BRAND_MARK_PX as f32,
+            _ if name == domain::team_image::TEAM_IMAGE.mark.glyph => spec::team_image_mark_size() as f32,
+            _ => return None,
+        };
+        if size < ICON_XL_PX {
+            return None;
+        }
+        let glyph = self.icon(name)?;
+        Some(gpui::svg().path(glyph).size(px(side)).flex_shrink_0().text_color(color).into_any_element())
+    }
+
     fn on_action(&self, event: &ActionEvent, cx: &mut App) {
         let (on_action, event) = (self.on_action.clone(), event.clone());
         cx.defer(move |cx| on_action(event, cx));
@@ -970,11 +985,15 @@ impl TeamSetupView {
             || self.step == SetupStep::Board && self.board_form.as_ref().is_some_and(|(_, form)| form.read(cx).is_submitting());
         let stepper = stepper_steps(self.entry);
         let step_index = stepper.iter().position(|s| *s == self.step).unwrap_or(0);
+        // The slug preview shows the origin without its scheme ×4.
         let origin = queries::active_account(cx).map(|a| a.instance_url).unwrap_or_default();
+        let origin = origin.split_once("://").map_or(origin.as_str(), |(_, host)| host).trim_end_matches('/');
         let rows = if self.step == SetupStep::Devices { self.device_rows(cx) } else { Vec::new() };
+        let own = if rows.is_empty() { Vec::new() } else { self.setup_devices(cx) };
+        let status = |id: &str| own.iter().find(|d| d.device_id == id).map(device_status).unwrap_or_default();
         let devices: Vec<Value> = rows
             .iter()
-            .map(|r| json!({"checked": r.checked, "hasBadge": r.badge.is_some(), "badge": r.badge.map(SandboxBadge::label).unwrap_or_default(), "badgeVariant": if r.badge.is_some_and(SandboxBadge::warning) { "destructive" } else { "secondary" }}))
+            .map(|r| json!({"status": status(&r.device_id), "checked": r.checked, "hasBadge": r.badge.is_some(), "badge": r.badge.map(SandboxBadge::label).unwrap_or_default(), "badgeVariant": if r.badge.is_some_and(SandboxBadge::warning) { "destructive" } else { "secondary" }}))
             .collect();
         let people: Vec<Value> = self
             .people
@@ -1075,6 +1094,24 @@ impl Shape {
     }
 }
 
+/// The welcome's brand mark (web `BrandHeading`).
+const BRAND_MARK_PX: u32 = 56;
+/// The catalog's `xl` Icon (`$control.iconXl`).
+const ICON_XL_PX: f32 = 24.;
+
+/// A device row's muted line ×4: `Linux server · Online`.
+fn device_status(device: &SetupDevice) -> String {
+    let platform = match device.platform.as_deref() {
+        Some("macos") => "macOS",
+        Some("windows") => "Windows",
+        Some("linux") => "Linux",
+        _ => "",
+    };
+    let kind = if device.kind == "server" { format!("{platform} server") } else { platform.to_string() };
+    let state = if device.online { "Online" } else { "Offline" };
+    [kind.trim(), state].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ")
+}
+
 fn path(p: &str) -> Value {
     json!({"@path": format!("/s/{p}")})
 }
@@ -1133,7 +1170,7 @@ pub(crate) fn title_tree(shape: &Shape) -> Value {
     let mut children = Vec::new();
     let welcome = shape.step == SetupStep::Welcome;
     if welcome {
-        children.push(json!({"id": "brand_row", "component": "Stack", "props": {"direction": "horizontal", "justify": "center"}, "children": [{"id": "brand", "component": "Icon", "props": {"name": "brand-exponential", "size": "xl"}}]}));
+        children.push(json!({"id": "brand_row", "component": "Stack", "props": {"direction": "horizontal", "justify": "center"}, "children": [{"id": "brand", "component": "Icon", "props": {"name": "brand-exponential", "size": "xl"}, "style": {"width": BRAND_MARK_PX, "height": BRAND_MARK_PX}}]}));
     }
     // team-image.json: the team's mark over done and the invite preview.
     let centred = shape.shows_mark();
@@ -1177,12 +1214,15 @@ pub(crate) fn body_tree(shape: &Shape) -> Value {
     let mut children: Vec<Value> = Vec::new();
     match shape.step {
         SetupStep::Welcome => {
+            let mut rows: Vec<Value> = Vec::new();
             for (id, title, hint, icon) in [
                 ("create", copy("welcome.create"), copy("welcome.createHint"), "ui-add"),
                 ("join", copy("welcome.join"), copy("welcome.joinHint"), "link"),
             ] {
-                children.push(json!({"id": format!("welcome_{id}"), "component": "Row", "props": {"title": title, "subtitle": hint, "icon": icon, "chevron": "right", "pressable": true}, "on": {"press": event(id)}}));
+                rows.push(json!({"id": format!("welcome_{id}"), "component": "Row", "props": {"title": title, "subtitle": hint, "icon": icon, "chevron": "right", "pressable": true}, "on": {"press": event(id)}}));
             }
+            // Flat rows, hairline-divided (a Section without a title).
+            children.push(json!({"id": "welcome_rows", "component": "Section", "children": rows}));
         }
         SetupStep::Team => {
             let name = json!({"id": "team_name", "component": "Input", "props": {"label": copy("team.name"), "name": "teamName", "placeholder": copy("team.namePlaceholder"), "value": path("name")},
@@ -1218,11 +1258,11 @@ pub(crate) fn body_tree(shape: &Shape) -> Value {
                         json!({"id": format!("person_{i}"), "component": "Row", "props": {"title": name, "subtitle": teams},
                             "slots": {
                                 "leading": {"id": format!("person_{i}_avatar"), "component": "Avatar", "props": {"name": name, "src": image.clone().unwrap_or_default(), "seed": user_id, "size": "sm"}},
-                                "trailing": {"id": format!("person_{i}_check"), "component": "Checkbox", "props": {"label": "", "name": format!("person_{i}"), "checked": path(&format!("people/{i}/checked"))}, "on": {"change": event_with("person", user_id)}}
+                                "trailing": {"id": format!("person_{i}_check"), "component": "Checkbox", "props": {"label": "", "name": format!("person_{i}"), "checked": path(&format!("people/{i}/checked"))}, "style": {"gap": 0}, "on": {"change": event_with("person", user_id)}}
                             }})
                     })
                     .collect();
-                children.push(json!({"id": "people_suggestions", "component": "Section", "props": {"title": copy("people.suggestions")}, "children": rows}));
+                children.push(json!({"id": "people_suggestions", "component": "Section", "props": {"title": copy("people.suggestions"), "count": rows.len()}, "children": rows}));
             }
             children.push(json!({"id": "people_rule", "component": "Separator"}));
             children.push(json!({"id": "people_link", "component": "Row", "props": {"title": copy("people.link"), "subtitle": path("link"), "icon": "link"},
@@ -1235,14 +1275,19 @@ pub(crate) fn body_tree(shape: &Shape) -> Value {
                     .iter()
                     .enumerate()
                     .map(|(i, (device_id, label))| {
-                        json!({"id": format!("device_{i}"), "component": "Row", "props": {"title": label, "icon": "server"},
+                        json!({"id": format!("device_{i}"), "component": "Row", "props": {"title": label, "subtitle": path(&format!("devices/{i}/status")), "icon": "server"},
                             "slots": {"trailing": {"id": format!("device_{i}_trailing"), "component": "Stack", "props": {"direction": "horizontal", "gap": "sm", "align": "center"}, "children": [
                                 {"id": format!("device_{i}_badge"), "component": "Badge", "visible": path(&format!("devices/{i}/hasBadge")), "props": {"text": path(&format!("devices/{i}/badge")), "variant": path(&format!("devices/{i}/badgeVariant"))}},
                                 {"id": format!("device_{i}_switch"), "component": "Switch", "props": {"label": "", "name": format!("device_{i}"), "checked": path(&format!("devices/{i}/checked"))}, "on": {"change": event_with("device", device_id)}}
                             ]}}})
                     })
                     .collect();
-                children.push(json!({"id": "devices_yours", "component": "Section", "props": {"title": copy("devices.yours")}, "children": rows}));
+                // New team: the rows alone under the card's title.
+                let mut yours = json!({"id": "devices_yours", "component": "Section", "children": rows});
+                if shape.entry != SetupEntry::NewTeam {
+                    yours["props"] = json!({"title": copy("devices.yours")});
+                }
+                children.push(yours);
                 children.push(json!({"id": "devices_sandbox", "component": "Alert", "visible": path("anyTicked"), "props": {"title": copy("devices.sandboxTitle"), "message": copy("devices.sandboxBody"), "type": "info"}}));
             }
         }
@@ -1267,7 +1312,7 @@ pub(crate) fn body_tree(shape: &Shape) -> Value {
                     .next
                     .iter()
                     .enumerate()
-                    .map(|(i, (title, icon))| json!({"id": format!("next_{i}"), "component": "Row", "props": {"title": title, "icon": icon}}))
+                    .map(|(i, (title, icon))| json!({"id": format!("next_{i}"), "component": "Row", "props": {"title": title, "icon": icon, "chevron": "right", "pressable": true}, "on": {"press": event("open")}}))
                     .collect();
                 children.push(json!({"id": "done_next", "component": "Section", "props": {"title": copy("done.next")}, "children": rows}));
             }
@@ -1287,7 +1332,7 @@ pub(crate) fn body_tree(shape: &Shape) -> Value {
                 }
             }
             JoinShape::Refused(message) => {
-                    children.push(json!({"id": "join_refused", "component": "Alert", "props": {"title": message, "type": "warning"}}));
+                children.push(json!({"id": "join_refused", "component": "Alert", "props": {"title": message, "type": "warning"}}));
             }
         },
     }
@@ -1306,7 +1351,9 @@ impl Render for TeamSetupView {
         let _span = tracing::trace_span!("render", view = "TeamSetupView").entered();
         let shape = self.shape(cx);
         let data = self.data(cx);
-        crate::ci_run::show(&self.head, &mut self.head_last, head_tree(&shape), cx);
+        let head_tree = head_tree(&shape);
+        let has_head = head_tree["children"].as_array().is_some_and(|c| !c.is_empty());
+        crate::ci_run::show(&self.head, &mut self.head_last, head_tree, cx);
         crate::ci_run::show(&self.title, &mut self.title_last, title_tree(&shape), cx);
         let body_tree = body_tree(&shape);
         let has_body = body_tree["children"].as_array().is_some_and(|c| !c.is_empty());
@@ -1341,7 +1388,7 @@ impl Render for TeamSetupView {
             .max_w(px(spec::frame_max_width()))
             .gap_4()
             .text_color(cx.theme().foreground)
-            .child(div().w_full().min_w_0().child(self.head.clone()))
+            .children(has_head.then(|| div().w_full().min_w_0().child(self.head.clone())))
             .child(
                 // ONE card ×4: the title, the native block, the document. The
                 // welcome and done wear none.
@@ -1382,6 +1429,13 @@ mod tests {
 
     fn trees(shape: &Shape) -> [Value; 4] {
         [head_tree(shape), title_tree(shape), body_tree(shape), foot_tree(shape)]
+    }
+
+    #[test]
+    fn a_device_row_names_its_kind_and_state() {
+        let device = |platform: Option<&str>, kind: &str, online| SetupDevice { device_id: "d".into(), label: "d".into(), kind: kind.into(), platform: platform.map(str::to_string), online, sandbox_decided: false, sandbox_ready: false, sandbox: false, shared_team_ids: Vec::new() };
+        assert_eq!(device_status(&device(Some("linux"), "server", true)), "Linux server · Online");
+        assert_eq!(device_status(&device(None, "desktop", false)), "Offline");
     }
 
     /// Every step's documents parse as catalog trees and name each node once.
