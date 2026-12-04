@@ -47,8 +47,9 @@ import { trpc } from "@/lib/trpc-client"
 
 const COPY = SKILLS.list
 const PAGE = SKILLS.page
-export const SKILLS_TITLE = SKILLS.title
-export const NEW_SKILL_LABEL = COPY.newButton
+import { NEW_SKILL_LABEL, SKILLS_TITLE } from "@/lib/skills-labels"
+
+export { NEW_SKILL_LABEL, SKILLS_TITLE }
 
 export const SkillIcon = conceptIcon(`ui-docs`)
 const AddIcon = conceptIcon(`ui-add`)

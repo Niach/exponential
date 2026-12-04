@@ -136,7 +136,7 @@ describe(`@exp/ui styles.css`, () => {
       "apps/web/src/components/bulk-action-bar.tsx": { count: 1, why: `max-md only: the phone slot (the md+ host wears the foot)` },
       "apps/web/src/components/team/mobile-tab-bar.tsx": { count: 1, why: `phones: no FAB` },
       "apps/web/src/components/team/sidebar.tsx": { count: 1, why: `the sidebar, outside <main>` },
-      "apps/web/src/routes/support/$token.tsx": { count: 1, why: `the support page, outside the team <main>` },
+      "apps/web/src/components/support/support-conversation.tsx": { count: 1, why: `the support page, outside the team <main>` },
       "packages/ui/src/chat-list.tsx": { count: 1, why: `a row's trailing fade, not a pane foot` },
       "packages/ui/src/detail-chrome.tsx": { count: 3, why: `glass edge fades, no control` },
       "packages/ui/src/dock.tsx": { count: 1, why: `THE Dock's band: its column wears FAB_LANE_CLASS` },
