@@ -66,7 +66,7 @@ class AppIconBadge @Inject constructor(
             sessions = sessions.map(SessionTree::session),
             links = emptyList(),
             issues = emptyList(),
-            messages = sessions.flatMap { Chats.digestMessages(it.id, Chats.parseDigest(it.digest)) },
+            messages = sessions.flatMap { Chats.digestMessages(it.id, Chats.parseDigest(it.digest), Chats.AgentTimes.None) },
             definitions = read(db.agentDefinitionDao().observeAll()).map(SessionTree::agentDefinition),
             pullRequests = read(db.pullRequestDao().observeAll()),
             teams = read(db.teamDao().observeAll()),
