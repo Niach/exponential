@@ -648,8 +648,8 @@ export function AnswerFieldRow({
       disabled={disabled}
       onClick={onOpen}
       className={cn(
-        `flex w-full min-w-0 items-center gap-2.5 border border-input text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50`,
-        active && `border-ring bg-muted`
+        `flex w-full min-w-0 items-center gap-2.5 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50`,
+        active && `bg-muted`
       )}
       style={{ borderRadius: DECISION_CARD_LAYOUT.optionRowRadius, padding: `${py}px ${px}px` }}
     >
