@@ -61,18 +61,23 @@ impl std::error::Error for DcError {}
 pub type DcResult<T> = Result<T, DcError>;
 
 /// The boundary every export runs behind: a panic becomes [`DcError::Panic`].
+/// Generic (one copy per export), so it stays a thin `catch_unwind`: the
+/// payload handling is the one shared, non-generic [`panic_error`].
 pub(crate) fn guard<T>(f: impl FnOnce() -> DcResult<T>) -> DcResult<T> {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
         Ok(result) => result,
-        Err(payload) => {
-            let reason = payload
-                .downcast_ref::<&str>()
-                .map(|s| (*s).to_string())
-                .or_else(|| payload.downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "unknown panic".to_string());
-            Err(DcError::Panic { reason })
-        }
+        Err(payload) => Err(panic_error(payload)),
     }
+}
+
+#[inline(never)]
+fn panic_error(payload: Box<dyn std::any::Any + Send>) -> DcError {
+    let reason = payload
+        .downcast_ref::<&str>()
+        .map(|s| (*s).to_string())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "unknown panic".to_string());
+    DcError::Panic { reason }
 }
 
 /// A JSON argument.

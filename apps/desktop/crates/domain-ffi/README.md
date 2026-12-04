@@ -31,7 +31,12 @@ Rules of the surface:
 
 Size: on an Android or iOS target `domain`'s build.rs embeds only the top-level
 keys its runtime reads from each fixture (`RUNTIME_KEYS`), not the test
-vectors; the desktop's build is unchanged.
+vectors; the desktop's build is unchanged. Nothing reachable from an export
+may use the `regex` crate (`diff` parses with plain string scanners: regex
+alone cost the phones ~1.2 MB), and the `mobile` profile builds `domain` and
+`domain-ffi` at `opt-level = "s"`. Android arm64 (`ABIS=arm64-v8a
+build-android.sh`, stripped): 26,288,168 B without this crate, 27,474,856 B
+with it (+1,186,688 B; it was +2,692,608 B with regex and opt-level 3).
 
 [`exports.json`](exports.json) lists every export (`cargo test -p domain-ffi`
 keeps it in step with the sources); the Android (`DomainFfiSmokeTest`) and iOS
