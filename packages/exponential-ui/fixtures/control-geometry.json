@@ -1792,7 +1792,7 @@
             },
             "geometry": {
               "height": 36,
-              "paddingHorizontal": 0,
+              "paddingHorizontal": 16,
               "gap": 8,
               "borderWidth": 0,
               "borderRadius": 10
@@ -5120,7 +5120,7 @@
             },
             "geometry": {
               "height": 36,
-              "paddingHorizontal": 0,
+              "paddingHorizontal": 16,
               "gap": 8,
               "borderWidth": 0,
               "borderRadius": 10

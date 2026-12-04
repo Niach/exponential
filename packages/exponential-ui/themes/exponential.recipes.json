@@ -19,6 +19,7 @@
         { "when": { "variant": "ghost", "state": "hover" }, "style": { "backgroundColor": "$color.ghostHover" } },
         { "when": { "variant": "destructive" }, "style": { "backgroundColor": "$color.destructiveFill" } },
         { "when": { "size": "sm" }, "style": { "gap": 6 } },
+        { "when": { "variant": "link", "size": "default" }, "style": { "paddingHorizontal": "$spacing.lg" } },
         { "when": { "size": ["icon", "icon-xs"] }, "style": { "borderRadius": "$radius.full" } },
         { "when": { "variant": "ghost", "size": ["icon", "icon-xs"] }, "style": { "borderRadius": "$radius.md" } },
         { "when": { "state": "pressed" }, "style": { "opacity": 1 } }

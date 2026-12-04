@@ -11407,6 +11407,15 @@
             },
             {
               "when": {
+                "variant": "link",
+                "size": "default"
+              },
+              "style": {
+                "paddingHorizontal": "$spacing.lg"
+              }
+            },
+            {
+              "when": {
                 "size": [
                   "icon",
                   "icon-xs"
@@ -33461,6 +33470,15 @@
               },
               "style": {
                 "gap": 6
+              }
+            },
+            {
+              "when": {
+                "variant": "link",
+                "size": "default"
+              },
+              "style": {
+                "paddingHorizontal": "$spacing.lg"
               }
             },
             {
