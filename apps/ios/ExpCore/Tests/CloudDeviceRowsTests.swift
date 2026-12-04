@@ -53,6 +53,12 @@ final class CloudDeviceRowsTests: XCTestCase {
         XCTAssertNil(try pool.read { db in try CloudDeviceRows.fetch(db, me: "nobody") }.mine)
     }
 
+    func testPostgresPeriodStartReadsLikeRfc3339() {
+        // The shape delivers Postgres text, not RFC 3339.
+        XCTAssertEqual(CloudDevice.periodEnd("2026-11-29 17:59:18.729658+00"), "2026-12-29T17:59:18Z")
+        XCTAssertEqual(CloudDevice.resetsLabel(CloudDevice.periodEnd("2026-11-29 17:59:18.729658+00")), "Dec 29")
+    }
+
     func testDeletedRowIsNoDevice() {
         let row = CloudDeviceEntity(id: "cd", userId: "me", deviceRowId: "row", state: "deleted")
         XCTAssertEqual(CloudDeviceRows.snapshot(rows: [row], deviceIds: [:], busy: [:], me: "me"), .empty)

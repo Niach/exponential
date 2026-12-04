@@ -216,8 +216,10 @@ fn allowed(table: &BTreeMap<String, Vec<String>>, action: &str, state: &str) -> 
     table.get(action).is_some_and(|states| states.iter().any(|s| s == state))
 }
 
+/// RFC 3339 or the Postgres spelling the shapes deliver
+/// (`2026-11-29 17:59:18.729658+00`, see `crate::instant`).
 fn parse(iso: &str) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(iso).map(|d| d.with_timezone(&Utc)).unwrap_or_default()
+    crate::instant::parse_instant(iso).and_then(DateTime::from_timestamp_millis).unwrap_or_default()
 }
 
 /// A system event's next state (`None` = ignored).
@@ -658,6 +660,13 @@ mod tests {
         assert_eq!((view.active_seconds, view.disk_bytes, view.queued), (0, 0, true));
         assert_eq!(view.period_end, "2026-04-15T00:00:00Z");
         assert_eq!(view.card(), CreateCard::Progress);
+
+        // The shape's Postgres spelling (not RFC 3339) reads the same.
+        let pg: crate::rows::CloudDeviceRow = serde_json::from_value(serde_json::json!({
+            "id": "c3", "tier": "s", "state": "suspended", "period_start": "2026-11-29 17:59:18.729658+00",
+        }))
+        .unwrap();
+        assert_eq!(view_of_row(&pg, 0).period_end, "2026-12-29T17:59:18Z");
     }
 
     #[test]
