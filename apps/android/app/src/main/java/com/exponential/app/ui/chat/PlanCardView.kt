@@ -908,6 +908,9 @@ internal fun CardTextField(
     textStyle: TextStyle,
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
+    maxLines: Int = 6,
+    /** Centre a short value vertically (a growing one-line row). */
+    centered: Boolean = singleLine,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -917,7 +920,7 @@ internal fun CardTextField(
         onValueChange = onValueChange,
         enabled = enabled,
         singleLine = singleLine,
-        maxLines = if (singleLine) 1 else 6,
+        maxLines = if (singleLine) 1 else maxLines,
         textStyle = textStyle.copy(color = color),
         cursorBrush = SolidColor(color),
         interactionSource = interaction,
@@ -935,9 +938,9 @@ internal fun CardTextField(
         decorationBox = { inner ->
             Row(
                 Modifier.heightIn(min = minHeight).padding(start = 12.dp, end = if (trailing != null) 4.dp else 12.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
+                verticalAlignment = if (centered) Alignment.CenterVertically else Alignment.Top,
             ) {
-                Box(Modifier.weight(1f), contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart) {
+                Box(Modifier.weight(1f), contentAlignment = if (centered) Alignment.CenterStart else Alignment.TopStart) {
                     if (value.text.isEmpty()) {
                         Text(placeholder, style = textStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
