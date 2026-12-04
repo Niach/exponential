@@ -775,7 +775,9 @@ private fun SetupBadge(deviceId: String, kind: String, onWidth: (Dp) -> Unit) {
         handle = handle,
         modifier = Modifier.testTag("device-sandbox-badge-$kind"),
     )
-    val width = handle.model?.let { m -> m.indexOf("team-setup-badge-$deviceId-badge")?.let { m.frame(it).width } } ?: 0f
+    // `passCount` first: the node index exists only after a layout pass, and
+    // reading it subscribes this composable to the passes.
+    val width = handle.model?.let { m -> m.passCount.let { m.indexOf("team-setup-badge-$deviceId-badge") }?.let { m.frame(it).width } } ?: 0f
     LaunchedEffect(width) { if (width > 0f) onWidth(width.dp) }
 }
 
