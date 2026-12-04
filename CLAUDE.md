@@ -11,7 +11,7 @@ TanStack Start (React 19, TanStack Router/React DB) · PostgreSQL 18 via Drizzle
 ```
 apps/web          TanStack Start app (src/lib/trpc = one file per router; routes/api/shapes = one proxy per synced table; lib/sessions = the session tree; lib/emcp = eMCP's server half)
 apps/push-relay   Hono/Bun   apps/steer-relay  presence + control + eTalk calls WS hub (Bun; VAPP-43: no session content but calls until #EXP-1941; viewers: eNet)
-apps/site         exponential.at (Astro + Starlight: landing, docs, SDK docs, blog; /sdk/genui = the component catalogue)
+apps/site         exponential.at (Astro + Starlight; /sdk/genui = catalogue)
 apps/ios   SwiftUI (Tuist + GRDB; ExpCore/ExpUI)   apps/android  Jetpack Compose
 apps/runner/{web,ios,android}  exported-app runners
 apps/ede          Exponential Desktop (eDE internally, #NEW-10; package + binaries exponential-*): own Cargo workspace; crates/ede-compositor = smithay compositor (winit nested for dev, headless pixman tests)
@@ -63,7 +63,7 @@ Coolify (home-LAN-only): `coolify deploy uuid <uuid>` after a green Actions run 
 ## Conventions that gates enforce
 
 - **Vocabulary:** the product says **team**, **board**, **session** everywhere (copy, URLs `/t/$teamSlug/boards/$boardSlug/issues/$id`, DB, routers, MCP); never workspace/project/run/thread.
-- **Same UI ×4:** one catalogue, exponential.at/sdk/genui; prefer existing components; a new low-level one goes into genUI (`packages/exponential-ui*`). Fixture-locked behaviour (`fixtures/*.json`) replays on web, desktop, iOS and Android; a change edits the fixture first. Shots live in `shots/`; `pr open` refuses a UI diff without a picture per platform.
+- **Same UI ×4:** one catalogue, exponential.at/sdk/genui; prefer existing components; a new low-level one goes into genUI (`packages/exponential-ui*`). Fixture-locked behaviour (`fixtures/*.json`) replays ×4; a change edits the fixture first, then `generate` (app imports `fixtures-runtime/`). Shots live in `shots/`; `pr open` refuses a UI diff without a picture per platform.
 - **Shapes:** every synced table has one proxy in `routes/api/shapes/` pinning a server-side `columns` allowlist (server-only columns stay BEHIND it); every shape is member-only; board-scoped shapes carry `team_id` + static trash/archive mirrors; the session tree uses the visibility rule (`shared` or starter). 44 proxies; web + phones sync all but `conversations` (desktop: Local store only; #EXP-1730). Collections (`lib/collections.ts`) use `snakeCamelMapper`; `undefined` skips a query; `and()`/`or()` from `@tanstack/react-db`. Web `messages` is ON DEMAND (#EXP-1380): every query narrows by `rootId`/`sessionId` (the proxy forwards `subset__*` only over its own columns, `subsets: true`); lists read `sessions.digest` (`useDigestMessages`), never transcripts.
 - **Access:** `lib/auth/access.ts` `resolveTeamAccess` is the one authority; owners own the destructive/settings surface. Admin = web-only; coding sessions run only on the desktop app and the CLI daemon.
 - **Markdown:** `issues.description` + `comments.body` = plain GFM, one interchange ×4 (`CONTRACT_FIXTURES`); mentions `@<email>`, issue refs `#IDENT`, images `![alt](/api/attachments/{id})`, emoji = unicode.
