@@ -49,6 +49,7 @@ import {
 import { contract } from "@exp/domain-contract"
 import { deviceIconSchema, deviceKindValues } from "@exp/db-schema/domain"
 import { CLOUD_KIND_REFUSAL, cloudDeviceOfSession, linkCloudDevice, registerKind } from "@/lib/cloud/devices"
+import { cloudDeviceCloned, cloudDeviceRegistered } from "@/lib/cloud/starter"
 import {
   router,
   authedProcedure,
@@ -1146,7 +1147,13 @@ export const devicesRouter = router({
           launchDefaultsUpdatedAt: devices.launchDefaultsUpdatedAt,
         })
       // #EXP-2363: the guest's row IS the cloud device's machine.
-      if (cloudDeviceId && row) await linkCloudDevice(ctx.db, cloudDeviceId, row.id)
+      if (cloudDeviceId && row) {
+        await linkCloudDevice(ctx.db, cloudDeviceId, row.id)
+        // #EXP-2372: signed in = the starter repository (or ready).
+        await cloudDeviceRegistered(ctx.db, cloudDeviceId, { rowId: row.id, deviceId: input.deviceId }).catch(
+          (err: unknown) => console.error(`[cloud] starter repository for ${cloudDeviceId} failed`, err)
+        )
+      }
       await notifySettled(userId, settled)
       // FEED-159: the first account to register the id is its owner for
       // pinning; Remove never clears it (deleting that ACCOUNT does: the FK
@@ -1838,6 +1845,14 @@ export const devicesRouter = router({
         }
       }
 
+      // #EXP-2372 (cloud-device.json `accountLogin`): a sign-in on the
+      // owner's suspended cloud device wakes it (refusals as a send's); the
+      // command waits in the device queue until the guest is back.
+      if (input.kind === `agent_login`) {
+        const { wakeCloudDeviceForSend } = await import(`@/lib/cloud/wake`)
+        await wakeCloudDeviceForSend(ctx.session.user.id, input.deviceId)
+      }
+
       // EXP-1626: stop a sign-in the requester walked away from. A row the
       // machine never picked up is failed here (so it never starts); the
       // command itself reaches a machine that already runs it.
@@ -2051,6 +2066,12 @@ export const devicesRouter = router({
         })
       // #EXP-2176: a mirror or import job's outcome is the repository's sync status.
       const [done] = updated
+      // #EXP-2372: the guest's starter clone, done or failed, ends the create.
+      if (done?.kind === `repo_clone`) {
+        await cloudDeviceCloned(ctx.db, input.commandId, input.ok, input.message ?? null).catch((err: unknown) =>
+          console.error(`[cloud] recording the starter clone failed`, err)
+        )
+      }
       if (done?.kind === `ecode_job`) {
         const { recordSyncOutcome } = await import(`@/lib/ecode/sync`)
         await recordSyncOutcome({ ...done, payload: (done.payload ?? {}) as Record<string, unknown> }).catch((err: unknown) =>
