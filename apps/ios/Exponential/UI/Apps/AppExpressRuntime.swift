@@ -20,7 +20,10 @@ enum AppExpressRuntime {
         return cache.value(envelope) {
             #if canImport(ExponentialEngine)
             guard let answer = try? expressHostView(envelopeJson: envelope) else { return nil }
-            return AppExpressHost.App(envelope: envelope, viewAnswer: answer)
+            // #VAPP-340: the screens' direct `exponential_<op>` calls of the
+            // declared ops (express-host.json `functionCases`).
+            let functions = JSONRaw.member(envelope, "body").flatMap { try? expressHostFunctions(bodyJson: $0) }
+            return AppExpressHost.App(envelope: envelope, viewAnswer: answer, functions: functions)
             #else
             return nil
             #endif

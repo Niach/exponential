@@ -382,6 +382,26 @@ for c in host["outboxCases"].l {
     check(call(c["id"].s ?? "", { try expressHostOutbox(requestJson: req.text) }) == c["expect"], "\(c["id"].text): outbox")
 }
 check(J.parse(expressHostPortKinds()) == fixture("exponential-port.json")["portKinds"], "port kinds = exponential-port.json")
+// #VAPP-340: the screens' direct calls a format 7 view lets through.
+for c in host["functionCases"].l {
+    check(call(c["id"].s ?? "", { try expressHostFunctions(bodyJson: c["body"].text) }) == c["expect"], "\(c["id"].text): functions")
+}
+// #VAPP-337: `screenForms: true` = each outbox entry carries `screenArgs`; without it the answer is as before.
+final class NoPorts: ExpressPorts, @unchecked Sendable {
+    func call(package: String, port: String, op: String, argsJson: String) -> PortAnswer { .error(message: "unavailable") }
+}
+for c in host["screenCases"].l {
+    let id = c["id"].s ?? ""
+    let invocation = obj(("action", c["action"]), ("args", c["args"]), ("origin", .str("gesture")), ("now", .str("2026-12-03T09:00:00.000Z")), ("rand", .str(String(repeating: "0", count: 64))), ("device", .str("d")))
+    for screen in [true, false] {
+        let req = obj(("package", .str("p")), ("body", host["body"]), ("state", c["state"]), ("invocation", invocation), ("screenForms", .bool(screen)))
+        let got = call(id) { try expressRun(requestJson: req.text, ports: NoPorts()) }
+        check(got["outcome"] == .str("committed"), "\(id): \(got.text)")
+        let outbox = J.arr(got["outbox"].l.map { e in var o = e.o; o["key"] = nil; return .obj(o) })
+        let want = J.arr(c["expect"].l.map { e in var o = e.o; if !screen { o["screenArgs"] = nil }; return .obj(o) })
+        check(outbox == want, "\(id) (screenForms \(screen)): \(outbox.text)")
+    }
+}
 for c in host["storedKindCases"].l {
     check(expressHostStoredKind(kind: c["kind"].s ?? "", stored: c["stored"].l.compactMap(\.s)) == c["expect"].s, "storedKind \(c["kind"].text)")
 }
@@ -535,6 +555,13 @@ if let sync = AppExpressHost.App(envelope: linearSync, viewAnswer: try! expressH
     case let other: check(false, "sync count: \(other)")
     }
 } else { check(false, "linear-sync projects") }
+// #VAPP-340: as AppExpressRuntime projects it, the view lets the screens call the declared ops.
+let syncFunctions = JSONRaw.member(linearSync, "body").flatMap { try? expressHostFunctions(bodyJson: $0) }
+if let sync = AppExpressHost.App(envelope: linearSync, viewAnswer: try! expressHostView(envelopeJson: linearSync), functions: syncFunctions) {
+    let view = J.parse(sync.view)
+    check(view["functions"] == J.parse(#"["records_*","exponential_issues_list","exponential_sessions_send"]"#), "sync view functions \(view["functions"].text)")
+    check(view["express"] == J.parse(try! expressHostView(envelopeJson: linearSync))["view"]["express"], "sync view: the rest unchanged")
+} else { check(false, "linear-sync projects with functions") }
 
 print("express: \(checks) checks, \(failures) failures")
 if failures > 0 { exit(1) }

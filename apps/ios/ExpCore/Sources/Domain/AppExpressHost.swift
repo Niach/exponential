@@ -53,13 +53,20 @@ public enum AppExpressHost {
 
         /// The projection of `envelope` from `expressHostView`'s answer; nil =
         /// refused (or unreadable): the host's needs-update state.
-        public init?(envelope: String, viewAnswer: String) {
+        /// #VAPP-340: `functions` = `expressHostFunctions(body)` (a JSON list,
+        /// express-host.json `functionCases`) becomes the view's `functions`,
+        /// so the screens' direct `exponential_<op>` calls of the declared ops
+        /// pass the package check and run as format 6 ran them.
+        public init?(envelope: String, viewAnswer: String, functions: String? = nil) {
             guard JSONRaw.member(viewAnswer, "ok") == "true",
-                  let view = JSONRaw.member(viewAnswer, "view"),
+                  var view = JSONRaw.member(viewAnswer, "view"),
                   let engineBody = JSONRaw.member(viewAnswer, "engineBody"),
                   let body = JSONRaw.member(envelope, "body"),
                   let head = JSONRaw.object(viewAnswer)
             else { return nil }
+            if let functions, !JSONRaw.elements(functions).isEmpty {
+                view = JSONRaw.setting(view, "functions", functions) ?? view
+            }
             id = head["id"] as? String ?? ""
             hash = head["hash"] as? String ?? ""
             actions = head["actions"] as? [String] ?? []
@@ -461,6 +468,42 @@ public enum JSONRaw {
             guard i < b.count else { return nil }
             if b[i] == UInt8(ascii: ",") { i += 1; continue }
             return nil
+        }
+    }
+
+    /// The top-level object `json` with `key`'s value replaced by the raw
+    /// text `value` (appended when absent), everything else verbatim; nil =
+    /// not an object.
+    public static func setting(_ json: String, _ key: String, _ value: String) -> String? {
+        let b = Array(json.utf8)
+        var i = 0
+        ws(b, &i)
+        guard i < b.count, b[i] == UInt8(ascii: "{") else { return nil }
+        i += 1
+        ws(b, &i)
+        if i < b.count, b[i] == UInt8(ascii: "}") {
+            return "{\(string(key)):\(value)}"
+        }
+        while true {
+            ws(b, &i)
+            guard i < b.count, b[i] == UInt8(ascii: "\"") else { return nil }
+            let keyStart = i
+            guard skipString(b, &i) else { return nil }
+            let k = String(decoding: b[keyStart..<i], as: UTF8.self)
+            ws(b, &i)
+            guard i < b.count, b[i] == UInt8(ascii: ":") else { return nil }
+            i += 1
+            ws(b, &i)
+            let start = i
+            guard skipValue(b, &i) else { return nil }
+            if (try? JSONSerialization.jsonObject(with: Data(k.utf8), options: .fragmentsAllowed)) as? String == key {
+                return String(decoding: b[..<start], as: UTF8.self) + value + String(decoding: b[i...], as: UTF8.self)
+            }
+            ws(b, &i)
+            guard i < b.count else { return nil }
+            if b[i] == UInt8(ascii: ",") { i += 1; continue }
+            guard b[i] == UInt8(ascii: "}") else { return nil }
+            return String(decoding: b[..<i], as: UTF8.self) + ",\(string(key)):\(value)" + String(decoding: b[i...], as: UTF8.self)
         }
     }
 

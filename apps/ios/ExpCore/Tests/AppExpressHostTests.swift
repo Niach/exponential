@@ -37,6 +37,31 @@ final class AppExpressHostTests: XCTestCase {
         XCTAssertEqual(app.uiPorts, ["ui"])
     }
 
+    /// #VAPP-340 (express-host.json `functionCases`): `expressHostFunctions`
+    /// becomes the view's `functions`, so a screen's `exponential_<op>`
+    /// press passes the package check and reaches format 6's gate: a typed
+    /// action (`allows`: the grants, else the consent card), then its
+    /// function; an op the body does not declare stays outside.
+    func testTheViewLetsScreensCallTheDeclaredOps() throws {
+        let functions = #"["records_*","exponential_attachments_delete","exponential_sessions_send"]"#
+        let app = try XCTUnwrap(AppExpressHost.App(envelope: envelope, viewAnswer: viewAnswer, functions: functions))
+        XCTAssertEqual(app.view, #"{"formatVersion":6,"id":"tt","express":{"actions":["log","remove"]},"functions":["records_*","exponential_attachments_delete","exponential_sessions_send"]}"#)
+        let declared = try XCTUnwrap(JSONRaw.object(app.view)?["functions"] as? [String])
+        XCTAssertEqual(AppActions.declaredActions(declared), ["exponential_attachments_delete", "exponential_sessions_send"])
+        XCTAssertNotNil(AppActions.parseActionName("exponential_sessions_send"))
+        XCTAssertTrue(AppActions.grantAllows(["exponential_sessions_send"], "exponential_sessions_send", args: [:]))
+        XCTAssertFalse(AppActions.grantAllows(["exponential_attachments_delete"], "exponential_attachments_delete", args: [:]), "destructive always asks")
+        XCTAssertFalse(AppActions.declaredActions(declared).contains("exponential_issues_create"))
+
+        let replaced = try XCTUnwrap(AppExpressHost.App(
+            envelope: envelope,
+            viewAnswer: viewAnswer.replacingOccurrences(of: #""express":"#, with: #""functions":["records_*"],"express":"#),
+            functions: functions
+        ))
+        XCTAssertEqual(replaced.view, #"{"formatVersion":6,"id":"tt","functions":["records_*","exponential_attachments_delete","exponential_sessions_send"],"express":{"actions":["log","remove"]}}"#)
+        XCTAssertEqual(try self.app().view, AppExpressHost.App(envelope: envelope, viewAnswer: viewAnswer, functions: "[]")?.view, "no list = the view unchanged")
+    }
+
     func testARefusedEnvelopeProjectsNothing() {
         XCTAssertNil(AppExpressHost.App(envelope: envelope, viewAnswer: #"{"refused":"format"}"#))
         XCTAssertNil(AppExpressHost.App(envelope: "{}", viewAnswer: viewAnswer), "no body")
@@ -314,6 +339,10 @@ final class AppExpressHostTests: XCTestCase {
         XCTAssertEqual(JSONRaw.member(#"{"a" : 1.50e3 , "b":2}"#, "a"), "1.50e3")
         XCTAssertNil(JSONRaw.member(#"{"a":1}"#, "z"))
         XCTAssertEqual(JSONRaw.elements(#"[ {"x":[1,2]} , "s" ,3]"#), [#"{"x":[1,2]}"#, #""s""#, "3"])
+        XCTAssertEqual(JSONRaw.setting(#"{"a" : 1.50e3 , "b":2 }"#, "a", "[1]"), #"{"a" : [1] , "b":2 }"#)
+        XCTAssertEqual(JSONRaw.setting(#"{"a":1.50e3}"#, "b", "2"), #"{"a":1.50e3,"b":2}"#)
+        XCTAssertEqual(JSONRaw.setting(" { } ", "b", "2"), #"{"b":2}"#)
+        XCTAssertNil(JSONRaw.setting("[]", "b", "2"))
         XCTAssertEqual(AppExpressHost.isoMillis(Date(timeIntervalSince1970: 0)), "1970-01-01T00:00:00.000Z")
         XCTAssertEqual(AppExpressHost.randHex().count, 64)
     }
