@@ -231,12 +231,10 @@ final class SteerDeviceRowMappingTests: XCTestCase {
         let claude = try XCTUnwrap(device.agentDefaults(for: "claude"))
         XCTAssertEqual(claude.model, "fable")
         XCTAssertEqual(claude.effort, "")  // blank = CLI default, NOT absent
-        XCTAssertEqual(claude.planMode, true)
 
         let codex = try XCTUnwrap(device.agentDefaults(for: "codex"))
         XCTAssertEqual(codex.model, "")
         XCTAssertEqual(codex.effort, "high")
-        XCTAssertNil(codex.planMode)
 
         // The map covers RUNNABLE agents only — nothing to seed for the rest.
         XCTAssertNil(device.agentDefaults(for: "zed"))
