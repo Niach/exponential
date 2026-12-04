@@ -141,6 +141,14 @@ class AnswerModeTest {
             return out
         }
 
+        /** Press the tagged node's click (null = nothing to press). */
+        fun click(tag: String): Boolean {
+            val node = nodes().firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == tag && it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick) != null }
+                ?: return false
+            node.config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action?.invoke()
+            return true
+        }
+
         fun texts(): List<String> = nodes().flatMap { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
 
         /** A tagged node's bounds in dp, null = not drawn. */
@@ -182,6 +190,30 @@ class AnswerModeTest {
                                 Composer()
                             }
                         }
+                    }
+                }
+            }
+        }
+        return Rig(activity).also { it.pump() }
+    }
+
+    /** #EXP-2404: the transcript's inline question card over the band
+     *  (whose front is another ask) and THE composer. */
+    private fun inlineRig(inline: SessionTree.SessionChatRow, asks: List<DecisionAsk>, actions: DecisionActions): Rig {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java)
+        controller.get().setTheme(android.R.style.Theme_DeviceDefault_NoActionBar)
+        val activity = controller.setup().get()
+        activity.setContent {
+            ExponentialTheme {
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground, androidx.compose.ui.platform.LocalInspectionMode provides true) {
+                    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                        Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp)) {
+                            com.exponential.app.ui.chat.ChatAskCard(inline, onAnswer = { _, _, _ -> }, onDecidePlan = { _, _, _ -> })
+                        }
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 6.dp)) {
+                            DecisionDock(asks = asks, sources = emptyList(), actions = actions) { _, _, _ -> }
+                        }
+                        Composer()
                     }
                 }
             }
@@ -310,5 +342,22 @@ class AnswerModeTest {
         assertNull("no footer in the compact card", rig.bounds(DecisionCard.TestIds.ANSWER))
         val send = rig.bounds("steer-options-line")
         assertTrue("Send stays ($send)", send != null && send.bottom <= screen - 560 + 1)
+    }
+
+    @Test
+    fun `a tap on the inline card's answer row puts THE composer into answer mode`() {
+        val q = question("inline-q").copy(question = "How should the WoW Bot spend the evening?")
+        val other = question("inline-other").copy(question = "Ship tonight?", custom = false)
+        DecisionDrafts.of(q.id).fields[DecisionCard.customField(DecisionCard.QUESTION_ID)] = TextFieldValue("Herbs first")
+        val rig = inlineRig(q, listOf(DecisionAsk(q), DecisionAsk(other)), actions())
+        rig.shoot("answer-mode-inline")
+        assertTrue("the inline card reads the card's ONE draft", rig.texts().contains("Herbs first"))
+        assertTrue("the inline card draws THE tap row", rig.click(DecisionCard.TestIds.ANSWER_FIELD))
+        rig.pump()
+        rig.shoot("answer-mode-inline-answering")
+        assertEquals(AnswerTarget(q.id, DecisionCard.customField(DecisionCard.QUESTION_ID), 0), DecisionAnswerMode.target)
+        assertEquals("the band brought the card open to its front and published it", q.id, DecisionAnswerMode.binding?.rowId)
+        assertEquals("Herbs first", DecisionAnswerMode.binding!!.value.text)
+        assertTrue(rig.texts().contains("Answering: How should the WoW Bot spend the evening?"))
     }
 }

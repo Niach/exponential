@@ -908,27 +908,6 @@ fn closed_option(option: &QuestionOption, picked: bool, cx: &App) -> AnyElement 
         .into_any_element()
 }
 
-/// The free-text row (`copy.custom`) under a question's options.
-/// #EXP-2324 (decision-card.json ATTACH): its trailing attach button opens
-/// the picker, a paste of files stages them, both at its caret.
-pub(crate) fn custom_field(message_id: &str, key: &str, window: &Window, cx: &App) -> Option<AnyElement> {
-    let state = draft(message_id, cx)?.custom.get(key)?.clone();
-    let field = div()
-        .id(SharedString::from(format!("{}-{message_id}-{key}", model::test_ids().custom)))
-        .mt_1()
-        .w_full()
-        .min_w_0()
-        .child(
-            crate::controls::glass_input(&state, window, cx)
-                .small()
-                // `Input::h` is multi-line only: the box's own min height.
-                .min_h(px(model::card().row_min_height))
-                .text_xs()
-                .suffix(crate::answer_attachments::attach_button(message_id, key, cx)),
-        );
-    Some(crate::answer_attachments::pastes_files(field, message_id, key).into_any_element())
-}
-
 /// A plan draft's answers: picks + free text per question, answered only.
 pub(crate) fn plan_answers(message_id: &str, questions: &[PlanQuestion], cx: &App) -> BTreeMap<String, Vec<String>> {
     questions
@@ -1056,8 +1035,17 @@ pub(crate) fn question_content(facts: &QuestionFacts, interactive: bool, images:
                 .into_any_element(),
         );
     }
+    // #EXP-2404 ONE ANSWER PATH: the free-text row is THE answer tap row
+    // (the band card's); a tap brings this card open to the band's front and
+    // THE composer answers it from the card's ONE draft.
     if interactive && facts.custom {
-        content.extend(custom_field(message_id, QUESTION_KEY, window, cx));
+        content.push(
+            div()
+                .mt_1()
+                .w_full()
+                .child(crate::decision_card::answer_row(message_id, QUESTION_KEY, &domain::plan_card::PLAN_CARD.copy.custom, None, cx))
+                .into_any_element(),
+        );
     }
     (content, picked)
 }
@@ -1163,6 +1151,118 @@ mod tests {
     }
 
     use super::*;
+
+    /// #EXP-2404 ONE ANSWER PATH: the transcript's inline question card
+    /// draws THE answer tap row (no field of its own); a press brings the
+    /// card to the band's front and asks THE composer to answer it.
+    #[gpui::test]
+    #[cfg_attr(not(debug_assertions), ignore = "debug_bounds reads gpui debug selectors (debug_assertions only)")]
+    fn a_tap_on_the_inline_free_text_row_enters_answer_mode(cx: &mut gpui::TestAppContext) {
+        struct Inline {
+            images: Entity<ImageCache>,
+        }
+        impl gpui::Render for Inline {
+            fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                let options = [QuestionOption { label: "Token".into(), description: None, attachment_id: None }];
+                let facts = QuestionFacts {
+                    message_id: "q-inline",
+                    options: &options,
+                    multi: false,
+                    custom: true,
+                    surface: None,
+                    answer: None,
+                    answers: None,
+                    surface_data: None,
+                    answered: false,
+                };
+                let (content, controls) = question_parts(&facts, true, &self.images, window, cx);
+                div().w(px(480.)).children(content).child(controls)
+            }
+        }
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let (_view, cx) = cx.add_window_view(|_, cx| Inline { images: cx.new(|_| ImageCache::new(None)) });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let selector = format!("{}-q-inline-{QUESTION_KEY}", domain::decision_card::DECISION_CARD.test_ids.answer_field);
+        let row = cx.debug_bounds(Box::leak(selector.into_boxed_str())).expect("the inline card draws THE answer tap row");
+        cx.simulate_click(row.center(), gpui::Modifiers::default());
+        cx.update(|_, cx| {
+            assert_eq!(crate::decision_card::open_front(&["other", "q-inline"], cx).as_deref(), Some("q-inline"), "the card comes to the band's front");
+            let request = crate::answer_mode::take_request(|id| id == "q-inline", cx).expect("THE composer is asked to answer");
+            assert_eq!(request.key, QUESTION_KEY);
+        });
+    }
+
+    /// #EXP-2404 pictures: the transcript's inline question card with THE
+    /// answer tap row (placeholder, then the card draft's text the composer
+    /// typed). Run with `EXP_ANSWER_SHOTS=/tmp/answer cargo test -p ui --
+    /// --ignored inline_answer_row_pictures --nocapture`.
+    #[test]
+    #[ignore]
+    fn inline_answer_row_pictures() {
+        let dir = std::env::var("EXP_ANSWER_SHOTS").expect("EXP_ANSWER_SHOTS = the output folder");
+        struct Inline {
+            images: Entity<ImageCache>,
+        }
+        impl gpui::Render for Inline {
+            fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                let options = [
+                    QuestionOption { label: "Battle.net token".into(), description: None, attachment_id: None },
+                    QuestionOption { label: "Password + authenticator".into(), description: None, attachment_id: None },
+                ];
+                let facts = QuestionFacts {
+                    message_id: "q-inline",
+                    options: &options,
+                    multi: false,
+                    custom: true,
+                    surface: None,
+                    answer: None,
+                    answers: None,
+                    surface_data: None,
+                    answered: false,
+                };
+                let (content, controls) = question_parts(&facts, true, &self.images, window, cx);
+                let body = v_flex()
+                    .w_full()
+                    .child(div().text_sm().text_color(cx.theme().foreground).child("Which login flow should the bot use for the WoW account?"))
+                    .children(content)
+                    .child(controls);
+                div()
+                    .size_full()
+                    .p_6()
+                    .bg(cx.theme().background)
+                    .child(div().w(px(560.)).child(crate::steer_viewer::ask_card_chrome_with(false, None, None, None, None, body, cx)))
+            }
+        }
+        let mut cx = gpui::HeadlessAppContext::with_platform(crate::test_text_system(), std::sync::Arc::new(crate::shell_bench::Assets), gpui_platform::current_headless_renderer);
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let window = cx
+            .open_window(gpui::size(px(620.), px(300.)), |_, cx| cx.new(|cx| Inline { images: cx.new(|_| ImageCache::new(None)) }))
+            .expect("a headless window");
+        let frames = |cx: &mut gpui::HeadlessAppContext| {
+            for _ in 0..4 {
+                cx.update_window(window.into(), |_, window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                })
+                .expect("a frame draws");
+                cx.run_until_parked();
+            }
+        };
+        frames(&mut cx);
+        cx.capture_screenshot(window.into()).expect("a capture").save(format!("{dir}/desktop-inline-answer-row.png")).expect("saved");
+        cx.update_window(window.into(), |_, window, cx| {
+            assert!(set_field_text("q-inline", QUESTION_KEY, "Use the launcher's token, fall back to the authenticator after a day.", window, cx), "the draft field");
+        })
+        .expect("typed");
+        frames(&mut cx);
+        cx.capture_screenshot(window.into()).expect("a capture").save(format!("{dir}/desktop-inline-answer-row-draft.png")).expect("saved");
+    }
 
     /// Sandbox: the card's host plays no media and opens no picker (web's
     /// inert host) — a `Video` / `AudioPlayer` press and a `FileUpload`
