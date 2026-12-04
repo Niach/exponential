@@ -601,48 +601,45 @@ fileprivate struct FfiConverterString: FfiConverter {
 
 /**
  * #EXP-2452: the page's rows, held on the core's side of the boundary. A
- * screen keeps one per page and sends a table only when its rows changed
- * (`set_*`), the clock when it ticks; a recompute ([`Self::snapshot`]) then
- * crosses with the tab and the filter alone. Same answers as
- * [`ci_page_snapshot`] over the same rows.
+ * screen keeps one per page and patches a table with the rows that changed
+ * (`patch_*`); a recompute ([`Self::snapshot`]) then crosses with the tab,
+ * the filter and the clock alone. Same answers as [`ci_page_snapshot`] over
+ * the same rows.
  */
 public protocol DcCiPageIndexProtocol: AnyObject, Sendable {
     
-    /**
-     * The viewer and the clock (ISO `now`, the offset for Today / Yesterday).
-     */
-    func setClock(viewerId: String, now: String, utcOffsetMinutes: Int64) 
+    func patchJobs(order: [String]?, rows: [DcCiPageJob]) throws 
     
-    func setJobs(rows: [DcCiPageJob]) 
+    func patchPullRequests(order: [String]?, rows: [DcCiPagePr]) throws 
     
-    func setPullRequests(rows: [DcCiPagePr]) 
+    func patchRepos(order: [String]?, rows: [DcCiPageRepo]) throws 
     
-    func setRepos(rows: [DcCiPageRepo]) 
+    func patchRunners(order: [String]?, rows: [DcCiPageRunner]) throws 
     
-    func setRunners(rows: [DcCiPageRunner]) 
+    func patchRuns(order: [String]?, rows: [DcCiPageRun]) throws 
     
-    func setRuns(rows: [DcCiPageRun]) 
+    func patchSessions(order: [String]?, rows: [DcCiPageSession]) throws 
     
-    func setSessions(rows: [DcCiPageSession]) 
+    func patchTrainEvents(order: [String]?, rows: [DcCiPageTrainEvent]) throws 
     
-    func setTrainEvents(rows: [DcCiPageTrainEvent]) 
+    func patchTrains(order: [String]?, rows: [DcCiPageTrain]) throws 
     
-    func setTrains(rows: [DcCiPageTrain]) 
+    func patchUsers(order: [String]?, rows: [DcCiPageUser]) throws 
     
-    func setUsers(rows: [DcCiPageUser]) 
+    func setViewer(viewerId: String) throws 
     
     /**
-     * [`ci_page_snapshot`] over the rows held.
+     * [`ci_page_snapshot`] over the rows held, at `query`'s clock.
      */
-    func snapshot(tab: DcCiTab, filter: DcCiRunFilter, kinds: [DcCiRunKind]?, repositoryId: String?) throws  -> DcCiPageSnapshot
+    func snapshot(query: DcCiPageQuery) throws  -> DcCiPageSnapshot
     
 }
 /**
  * #EXP-2452: the page's rows, held on the core's side of the boundary. A
- * screen keeps one per page and sends a table only when its rows changed
- * (`set_*`), the clock when it ticks; a recompute ([`Self::snapshot`]) then
- * crosses with the tab and the filter alone. Same answers as
- * [`ci_page_snapshot`] over the same rows.
+ * screen keeps one per page and patches a table with the rows that changed
+ * (`patch_*`); a recompute ([`Self::snapshot`]) then crosses with the tab,
+ * the filter and the clock alone. Same answers as [`ci_page_snapshot`] over
+ * the same rows.
  */
 open class DcCiPageIndex: DcCiPageIndexProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -684,7 +681,7 @@ open class DcCiPageIndex: DcCiPageIndexProtocol, @unchecked Sendable {
         return try! rustCall { uniffi_domain_ffi_fn_clone_dccipageindex(self.handle, $0) }
     }
     /**
-     * An empty page (no rows, no viewer, no clock).
+     * An empty page (no rows, no viewer).
      */
 public convenience init() {
     let handle =
@@ -708,113 +705,114 @@ public convenience init() {
     
 
     
-    /**
-     * The viewer and the clock (ISO `now`, the offset for Today / Yesterday).
-     */
-open func setClock(viewerId: String, now: String, utcOffsetMinutes: Int64)  {try! rustCall() {
+open func patchJobs(order: [String]?, rows: [DcCiPageJob])throws   {try rustCallWithError(FfiConverterTypeDcError_lift) {
         uniffiCallStatus in
-    uniffi_domain_ffi_fn_method_dccipageindex_set_clock(
+    uniffi_domain_ffi_fn_method_dccipageindex_patch_jobs(
             self.uniffiCloneHandle(),
-        FfiConverterString.lower(viewerId),
-        FfiConverterString.lower(now),
-        FfiConverterInt64.lower(utcOffsetMinutes),uniffiCallStatus
-    )
-}
-}
-    
-open func setJobs(rows: [DcCiPageJob])  {try! rustCall() {
-        uniffiCallStatus in
-    uniffi_domain_ffi_fn_method_dccipageindex_set_jobs(
-            self.uniffiCloneHandle(),
+        FfiConverterOptionSequenceString.lower(order),
         FfiConverterSequenceTypeDcCiPageJob.lower(rows),uniffiCallStatus
     )
 }
 }
     
-open func setPullRequests(rows: [DcCiPagePr])  {try! rustCall() {
+open func patchPullRequests(order: [String]?, rows: [DcCiPagePr])throws   {try rustCallWithError(FfiConverterTypeDcError_lift) {
         uniffiCallStatus in
-    uniffi_domain_ffi_fn_method_dccipageindex_set_pull_requests(
+    uniffi_domain_ffi_fn_method_dccipageindex_patch_pull_requests(
             self.uniffiCloneHandle(),
+        FfiConverterOptionSequenceString.lower(order),
         FfiConverterSequenceTypeDcCiPagePr.lower(rows),uniffiCallStatus
     )
 }
 }
     
-open func setRepos(rows: [DcCiPageRepo])  {try! rustCall() {
+open func patchRepos(order: [String]?, rows: [DcCiPageRepo])throws   {try rustCallWithError(FfiConverterTypeDcError_lift) {
         uniffiCallStatus in
-    uniffi_domain_ffi_fn_method_dccipageindex_set_repos(
+    uniffi_domain_ffi_fn_method_dccipageindex_patch_repos(
             self.uniffiCloneHandle(),
+        FfiConverterOptionSequenceString.lower(order),
         FfiConverterSequenceTypeDcCiPageRepo.lower(rows),uniffiCallStatus
     )
 }
 }
     
-open func setRunners(rows: [DcCiPageRunner])  {try! rustCall() {
+open func patchRunners(order: [String]?, rows: [DcCiPageRunner])throws   {try rustCallWithError(FfiConverterTypeDcError_lift) {
         uniffiCallStatus in
-    uniffi_domain_ffi_fn_method_dccipageindex_set_runners(
+    uniffi_domain_ffi_fn_method_dccipageindex_patch_runners(
             self.uniffiCloneHandle(),
+        FfiConverterOptionSequenceString.lower(order),
         FfiConverterSequenceTypeDcCiPageRunner.lower(rows),uniffiCallStatus
     )
 }
 }
     
-open func setRuns(rows: [DcCiPageRun])  {try! rustCall() {
+open func patchRuns(order: [String]?, rows: [DcCiPageRun])throws   {try rustCallWithError(FfiConverterTypeDcError_lift) {
         uniffiCallStatus in
-    uniffi_domain_ffi_fn_method_dccipageindex_set_runs(
+    uniffi_domain_ffi_fn_method_dccipageindex_patch_runs(
             self.uniffiCloneHandle(),
+        FfiConverterOptionSequenceString.lower(order),
         FfiConverterSequenceTypeDcCiPageRun.lower(rows),uniffiCallStatus
     )
 }
 }
     
-open func setSessions(rows: [DcCiPageSession])  {try! rustCall() {
+open func patchSessions(order: [String]?, rows: [DcCiPageSession])throws   {try rustCallWithError(FfiConverterTypeDcError_lift) {
         uniffiCallStatus in
-    uniffi_domain_ffi_fn_method_dccipageindex_set_sessions(
+    uniffi_domain_ffi_fn_method_dccipageindex_patch_sessions(
             self.uniffiCloneHandle(),
+        FfiConverterOptionSequenceString.lower(order),
         FfiConverterSequenceTypeDcCiPageSession.lower(rows),uniffiCallStatus
     )
 }
 }
     
-open func setTrainEvents(rows: [DcCiPageTrainEvent])  {try! rustCall() {
+open func patchTrainEvents(order: [String]?, rows: [DcCiPageTrainEvent])throws   {try rustCallWithError(FfiConverterTypeDcError_lift) {
         uniffiCallStatus in
-    uniffi_domain_ffi_fn_method_dccipageindex_set_train_events(
+    uniffi_domain_ffi_fn_method_dccipageindex_patch_train_events(
             self.uniffiCloneHandle(),
+        FfiConverterOptionSequenceString.lower(order),
         FfiConverterSequenceTypeDcCiPageTrainEvent.lower(rows),uniffiCallStatus
     )
 }
 }
     
-open func setTrains(rows: [DcCiPageTrain])  {try! rustCall() {
+open func patchTrains(order: [String]?, rows: [DcCiPageTrain])throws   {try rustCallWithError(FfiConverterTypeDcError_lift) {
         uniffiCallStatus in
-    uniffi_domain_ffi_fn_method_dccipageindex_set_trains(
+    uniffi_domain_ffi_fn_method_dccipageindex_patch_trains(
             self.uniffiCloneHandle(),
+        FfiConverterOptionSequenceString.lower(order),
         FfiConverterSequenceTypeDcCiPageTrain.lower(rows),uniffiCallStatus
     )
 }
 }
     
-open func setUsers(rows: [DcCiPageUser])  {try! rustCall() {
+open func patchUsers(order: [String]?, rows: [DcCiPageUser])throws   {try rustCallWithError(FfiConverterTypeDcError_lift) {
         uniffiCallStatus in
-    uniffi_domain_ffi_fn_method_dccipageindex_set_users(
+    uniffi_domain_ffi_fn_method_dccipageindex_patch_users(
             self.uniffiCloneHandle(),
+        FfiConverterOptionSequenceString.lower(order),
         FfiConverterSequenceTypeDcCiPageUser.lower(rows),uniffiCallStatus
     )
 }
 }
     
+open func setViewer(viewerId: String)throws   {try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_method_dccipageindex_set_viewer(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(viewerId),uniffiCallStatus
+    )
+}
+}
+    
     /**
-     * [`ci_page_snapshot`] over the rows held.
+     * [`ci_page_snapshot`] over the rows held, at `query`'s clock.
      */
-open func snapshot(tab: DcCiTab, filter: DcCiRunFilter, kinds: [DcCiRunKind]?, repositoryId: String?)throws  -> DcCiPageSnapshot  {
+open func snapshot(query: DcCiPageQuery)throws  -> DcCiPageSnapshot  {
     return try  FfiConverterTypeDcCiPageSnapshot_lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
         uniffiCallStatus in
     uniffi_domain_ffi_fn_method_dccipageindex_snapshot(
             self.uniffiCloneHandle(),
-        FfiConverterTypeDcCiTab_lower(tab),
-        FfiConverterTypeDcCiRunFilter_lower(filter),
-        FfiConverterOptionSequenceTypeDcCiRunKind.lower(kinds),
-        FfiConverterOptionString.lower(repositoryId),uniffiCallStatus
+        FfiConverterTypeDcCiPageQuery_lower(query),uniffiCallStatus
     )
 })
 }
@@ -1606,6 +1604,92 @@ public func FfiConverterTypeDcCiPagePr_lift(_ buf: RustBuffer) throws -> DcCiPag
 #endif
 public func FfiConverterTypeDcCiPagePr_lower(_ value: DcCiPagePr) -> RustBuffer {
     return FfiConverterTypeDcCiPagePr.lower(value)
+}
+
+
+/**
+ * #EXP-2452: what a recompute asks the index: the tab and its filter, and
+ * the clock (it ticks; the rows do not).
+ */
+public struct DcCiPageQuery: Equatable, Hashable {
+    public var tab: DcCiTab
+    public var filter: DcCiRunFilter
+    public var kinds: [DcCiRunKind]?
+    /**
+     * Narrows Running now (the repository page).
+     */
+    public var repositoryId: String?
+    /**
+     * ISO now.
+     */
+    public var now: String
+    public var utcOffsetMinutes: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(tab: DcCiTab, filter: DcCiRunFilter, kinds: [DcCiRunKind]?, 
+        /**
+         * Narrows Running now (the repository page).
+         */repositoryId: String?, 
+        /**
+         * ISO now.
+         */now: String, utcOffsetMinutes: Int64) {
+        self.tab = tab
+        self.filter = filter
+        self.kinds = kinds
+        self.repositoryId = repositoryId
+        self.now = now
+        self.utcOffsetMinutes = utcOffsetMinutes
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcCiPageQuery: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcCiPageQuery: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPageQuery {
+        return
+            try DcCiPageQuery(
+                tab: FfiConverterTypeDcCiTab.read(from: &buf), 
+                filter: FfiConverterTypeDcCiRunFilter.read(from: &buf), 
+                kinds: FfiConverterOptionSequenceTypeDcCiRunKind.read(from: &buf), 
+                repositoryId: FfiConverterOptionString.read(from: &buf), 
+                now: FfiConverterString.read(from: &buf), 
+                utcOffsetMinutes: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcCiPageQuery, into buf: inout [UInt8]) {
+        FfiConverterTypeDcCiTab.write(value.tab, into: &buf)
+        FfiConverterTypeDcCiRunFilter.write(value.filter, into: &buf)
+        FfiConverterOptionSequenceTypeDcCiRunKind.write(value.kinds, into: &buf)
+        FfiConverterOptionString.write(value.repositoryId, into: &buf)
+        FfiConverterString.write(value.now, into: &buf)
+        FfiConverterInt64.write(value.utcOffsetMinutes, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiPageQuery_lift(_ buf: RustBuffer) throws -> DcCiPageQuery {
+    return try FfiConverterTypeDcCiPageQuery.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiPageQuery_lower(_ value: DcCiPageQuery) -> RustBuffer {
+    return FfiConverterTypeDcCiPageQuery.lower(value)
 }
 
 
@@ -6499,6 +6583,12 @@ enum DcError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
      */
     case Panic(reason: String
     )
+    /**
+     * #EXP-2452: a patch named a row the index does not hold: the caller
+     * sends the whole table.
+     */
+    case Stale(reason: String
+    )
 
     
 
@@ -6534,6 +6624,9 @@ public struct FfiConverterTypeDcError: FfiConverterRustBuffer {
         case 2: return .Panic(
             reason: try FfiConverterString.read(from: &buf)
             )
+        case 3: return .Stale(
+            reason: try FfiConverterString.read(from: &buf)
+            )
 
          default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -6553,6 +6646,11 @@ public struct FfiConverterTypeDcError: FfiConverterRustBuffer {
         
         case let .Panic(reason):
             writeInt(&buf, Int32(2))
+            FfiConverterString.write(reason, into: &buf)
+            
+        
+        case let .Stale(reason):
+            writeInt(&buf, Int32(3))
             FfiConverterString.write(reason, into: &buf)
             
         }
@@ -9441,40 +9539,40 @@ private let initializationResult: InitializationResult = {
     if (uniffi_domain_ffi_checksum_func_diff_unchanged_label() != 17821) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_method_dccipageindex_set_clock() != 33771) {
+    if (uniffi_domain_ffi_checksum_method_dccipageindex_patch_jobs() != 49194) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_method_dccipageindex_set_jobs() != 51344) {
+    if (uniffi_domain_ffi_checksum_method_dccipageindex_patch_pull_requests() != 49736) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_method_dccipageindex_set_pull_requests() != 43447) {
+    if (uniffi_domain_ffi_checksum_method_dccipageindex_patch_repos() != 27049) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_method_dccipageindex_set_repos() != 47742) {
+    if (uniffi_domain_ffi_checksum_method_dccipageindex_patch_runners() != 28936) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_method_dccipageindex_set_runners() != 49084) {
+    if (uniffi_domain_ffi_checksum_method_dccipageindex_patch_runs() != 37490) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_method_dccipageindex_set_runs() != 19757) {
+    if (uniffi_domain_ffi_checksum_method_dccipageindex_patch_sessions() != 32622) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_method_dccipageindex_set_sessions() != 40391) {
+    if (uniffi_domain_ffi_checksum_method_dccipageindex_patch_train_events() != 56449) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_method_dccipageindex_set_train_events() != 18647) {
+    if (uniffi_domain_ffi_checksum_method_dccipageindex_patch_trains() != 58664) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_method_dccipageindex_set_trains() != 24572) {
+    if (uniffi_domain_ffi_checksum_method_dccipageindex_patch_users() != 2950) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_method_dccipageindex_set_users() != 47784) {
+    if (uniffi_domain_ffi_checksum_method_dccipageindex_set_viewer() != 54127) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_method_dccipageindex_snapshot() != 39306) {
+    if (uniffi_domain_ffi_checksum_method_dccipageindex_snapshot() != 42692) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_constructor_dccipageindex_new() != 60655) {
+    if (uniffi_domain_ffi_checksum_constructor_dccipageindex_new() != 49439) {
         return InitializationResult.apiChecksumMismatch
     }
 

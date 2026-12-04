@@ -51,7 +51,7 @@ final class DomainFfiSmokeTests: XCTestCase {
     func json(_ text: String) -> Any { try! JSONSerialization.jsonObject(with: Data(text.utf8), options: [.fragmentsAllowed]) }
 
     // #EXP-2452: an index fed by `feed` answers what the one-shot snapshot
-    // answers over the same rows (`rows`: the scenario's clock + those rows).
+    // answers over the same rows (`rows`: the scenario's viewer + clock + those rows).
     var clockOnly: DcCiPageInput {
         DcCiPageInput(
             runs: [], jobs: [], repos: [], pullRequests: [], sessions: [], runners: [], users: [], trains: [], trainEvents: [],
@@ -59,13 +59,17 @@ final class DomainFfiSmokeTests: XCTestCase {
         )
     }
 
-    func indexCase(_ rows: DcCiPageInput, _ feed: (DcCiPageIndex) -> Void) throws {
+    func query(_ tab: DcCiTab, _ input: DcCiPageInput) -> DcCiPageQuery {
+        DcCiPageQuery(tab: tab, filter: anyFilter, kinds: nil, repositoryId: nil, now: input.now, utcOffsetMinutes: input.utcOffsetMinutes)
+    }
+
+    func indexCase(_ rows: DcCiPageInput, _ feed: (DcCiPageIndex) throws -> Void) throws {
         let index = DcCiPageIndex()
-        index.setClock(viewerId: scenario.viewerId, now: scenario.now, utcOffsetMinutes: scenario.utcOffsetMinutes)
-        feed(index)
+        try index.setViewer(viewerId: scenario.viewerId)
+        try feed(index)
         for tab in [DcCiTab.overview, .train, .runners] {
             XCTAssertEqual(
-                try index.snapshot(tab: tab, filter: anyFilter, kinds: nil, repositoryId: nil),
+                try index.snapshot(query: query(tab, rows)),
                 try ciPageSnapshot(input: rows, tab: tab, filter: anyFilter, kinds: nil, repositoryId: nil)
             )
         }
@@ -138,30 +142,38 @@ final class DomainFfiSmokeTests: XCTestCase {
                 XCTAssertTrue(snap.queue.isEmpty && snap.needsYou.isEmpty)
             },
             "DcCiPageIndex.new": { try self.indexCase(self.clockOnly) { _ in } },
-            "DcCiPageIndex.set_clock": {
-                let later = self.rows { $0.now = "2026-11-28T10:30:00.000Z"; $0.utcOffsetMinutes = 0 }
-                try self.indexCase(later) { $0.setClock(viewerId: self.scenario.viewerId, now: "2026-11-28T10:30:00.000Z", utcOffsetMinutes: 0) }
-            },
-            "DcCiPageIndex.set_runs": { try self.indexCase(self.rows { $0.runs = self.scenario.runs }) { $0.setRuns(rows: self.scenario.runs) } },
-            "DcCiPageIndex.set_jobs": { try self.indexCase(self.rows { $0.jobs = self.scenario.jobs }) { $0.setJobs(rows: self.scenario.jobs) } },
-            "DcCiPageIndex.set_repos": { try self.indexCase(self.rows { $0.repos = self.scenario.repos }) { $0.setRepos(rows: self.scenario.repos) } },
-            "DcCiPageIndex.set_pull_requests": {
-                try self.indexCase(self.rows { $0.pullRequests = self.scenario.pullRequests }) { $0.setPullRequests(rows: self.scenario.pullRequests) }
-            },
-            "DcCiPageIndex.set_sessions": { try self.indexCase(self.rows { $0.sessions = self.scenario.sessions }) { $0.setSessions(rows: self.scenario.sessions) } },
-            "DcCiPageIndex.set_runners": { try self.indexCase(self.rows { $0.runners = self.scenario.runners }) { $0.setRunners(rows: self.scenario.runners) } },
-            "DcCiPageIndex.set_users": { try self.indexCase(self.rows { $0.users = self.scenario.users }) { $0.setUsers(rows: self.scenario.users) } },
-            "DcCiPageIndex.set_trains": { try self.indexCase(self.rows { $0.trains = self.scenario.trains }) { $0.setTrains(rows: self.scenario.trains) } },
-            "DcCiPageIndex.set_train_events": {
-                try self.indexCase(self.rows { $0.trainEvents = self.scenario.trainEvents }) { $0.setTrainEvents(rows: self.scenario.trainEvents) }
-            },
+            "DcCiPageIndex.set_viewer": { try self.indexCase(self.rows { $0.viewerId = "u-other" }) { try $0.setViewer(viewerId: "u-other") } },
             "DcCiPageIndex.snapshot": {
-                let s = self.scenario
-                try self.indexCase(s) {
-                    $0.setRuns(rows: s.runs); $0.setJobs(rows: s.jobs); $0.setRepos(rows: s.repos); $0.setPullRequests(rows: s.pullRequests)
-                    $0.setSessions(rows: s.sessions); $0.setRunners(rows: s.runners); $0.setUsers(rows: s.users); $0.setTrains(rows: s.trains)
-                    $0.setTrainEvents(rows: s.trainEvents)
+                try self.indexCase(self.rows { $0.now = "2026-11-28T10:30:00.000Z"; $0.utcOffsetMinutes = 0 }) { _ in }
+                XCTAssertEqual(try DcCiPageIndex().snapshot(query: self.query(.runners, self.scenario)).tabCounts.runners, 0)
+            },
+            "DcCiPageIndex.patch_runs": {
+                let runs = self.scenario.runs
+                try self.indexCase(self.rows { $0.runs = runs }) { try $0.patchRuns(order: runs.map(\.id), rows: runs) }
+                // In place: one row changes; a row the index does not hold is Stale.
+                var flipped = runs
+                flipped[0].state = "failure"
+                try self.indexCase(self.rows { $0.runs = flipped }) {
+                    try $0.patchRuns(order: runs.map(\.id), rows: runs)
+                    try $0.patchRuns(order: nil, rows: [flipped[0]])
                 }
+                XCTAssertThrowsError(try DcCiPageIndex().patchRuns(order: nil, rows: [flipped[0]])) { error in
+                    guard let error = error as? DcError, case .Stale = error else { return XCTFail("not stale") }
+                }
+            },
+            "DcCiPageIndex.patch_jobs": { let r = self.scenario.jobs; try self.indexCase(self.rows { $0.jobs = r }) { try $0.patchJobs(order: r.map(\.id), rows: r) } },
+            "DcCiPageIndex.patch_repos": { let r = self.scenario.repos; try self.indexCase(self.rows { $0.repos = r }) { try $0.patchRepos(order: r.map(\.id), rows: r) } },
+            "DcCiPageIndex.patch_pull_requests": {
+                let r = self.scenario.pullRequests
+                try self.indexCase(self.rows { $0.pullRequests = r }) { try $0.patchPullRequests(order: r.map(\.id), rows: r) }
+            },
+            "DcCiPageIndex.patch_sessions": { let r = self.scenario.sessions; try self.indexCase(self.rows { $0.sessions = r }) { try $0.patchSessions(order: r.map(\.id), rows: r) } },
+            "DcCiPageIndex.patch_runners": { let r = self.scenario.runners; try self.indexCase(self.rows { $0.runners = r }) { try $0.patchRunners(order: r.map(\.id), rows: r) } },
+            "DcCiPageIndex.patch_users": { let r = self.scenario.users; try self.indexCase(self.rows { $0.users = r }) { try $0.patchUsers(order: r.map(\.id), rows: r) } },
+            "DcCiPageIndex.patch_trains": { let r = self.scenario.trains; try self.indexCase(self.rows { $0.trains = r }) { try $0.patchTrains(order: r.map(\.id), rows: r) } },
+            "DcCiPageIndex.patch_train_events": {
+                let r = self.scenario.trainEvents
+                try self.indexCase(self.rows { $0.trainEvents = r }) { try $0.patchTrainEvents(order: r.map(\.id), rows: r) }
             },
             // ── ci_run ──
             "ci_run_copy": { XCTAssertEqual(try ciRunCopy(path: "title"), "Run #{number}") },

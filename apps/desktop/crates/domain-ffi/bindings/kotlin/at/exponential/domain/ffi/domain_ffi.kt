@@ -872,25 +872,25 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_domain_ffi_checksum_func_diff_unchanged_label(
     ): Int
-    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_clock(
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_patch_jobs(
     ): Int
-    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_jobs(
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_patch_pull_requests(
     ): Int
-    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_pull_requests(
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_patch_repos(
     ): Int
-    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_repos(
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_patch_runners(
     ): Int
-    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_runners(
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_patch_runs(
     ): Int
-    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_runs(
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_patch_sessions(
     ): Int
-    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_sessions(
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_patch_train_events(
     ): Int
-    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_train_events(
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_patch_trains(
     ): Int
-    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_trains(
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_patch_users(
     ): Int
-    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_users(
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_viewer(
     ): Int
     external fun uniffi_domain_ffi_checksum_method_dccipageindex_snapshot(
     ): Int
@@ -922,27 +922,27 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_domain_ffi_fn_constructor_dccipageindex_new(uniffi_out_err: UniffiRustCallStatus, 
     ): Long
-    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_clock(`ptr`: Long,`viewerId`: RustBuffer.ByValue,`now`: RustBuffer.ByValue,`utcOffsetMinutes`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_patch_jobs(`ptr`: Long,`order`: RustBuffer.ByValue,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_jobs(`ptr`: Long,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_patch_pull_requests(`ptr`: Long,`order`: RustBuffer.ByValue,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_pull_requests(`ptr`: Long,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_patch_repos(`ptr`: Long,`order`: RustBuffer.ByValue,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_repos(`ptr`: Long,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_patch_runners(`ptr`: Long,`order`: RustBuffer.ByValue,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_runners(`ptr`: Long,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_patch_runs(`ptr`: Long,`order`: RustBuffer.ByValue,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_runs(`ptr`: Long,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_patch_sessions(`ptr`: Long,`order`: RustBuffer.ByValue,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_sessions(`ptr`: Long,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_patch_train_events(`ptr`: Long,`order`: RustBuffer.ByValue,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_train_events(`ptr`: Long,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_patch_trains(`ptr`: Long,`order`: RustBuffer.ByValue,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_trains(`ptr`: Long,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_patch_users(`ptr`: Long,`order`: RustBuffer.ByValue,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_users(`ptr`: Long,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_viewer(`ptr`: Long,`viewerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_domain_ffi_fn_method_dccipageindex_snapshot(`ptr`: Long,`tab`: RustBuffer.ByValue,`filter`: RustBuffer.ByValue,`kinds`: RustBuffer.ByValue,`repositoryId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_snapshot(`ptr`: Long,`query`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_page_badge(`input`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1683,50 +1683,47 @@ public object FfiConverterString: FfiConverter<String, RustBuffer.ByValue> {
 
 /**
  * #EXP-2452: the page's rows, held on the core's side of the boundary. A
- * screen keeps one per page and sends a table only when its rows changed
- * (`set_*`), the clock when it ticks; a recompute ([`Self::snapshot`]) then
- * crosses with the tab and the filter alone. Same answers as
- * [`ci_page_snapshot`] over the same rows.
+ * screen keeps one per page and patches a table with the rows that changed
+ * (`patch_*`); a recompute ([`Self::snapshot`]) then crosses with the tab,
+ * the filter and the clock alone. Same answers as [`ci_page_snapshot`] over
+ * the same rows.
  */
 public interface DcCiPageIndexInterface {
     
-    /**
-     * The viewer and the clock (ISO `now`, the offset for Today / Yesterday).
-     */
-    fun `setClock`(`viewerId`: kotlin.String, `now`: kotlin.String, `utcOffsetMinutes`: kotlin.Long)
+    fun `patchJobs`(`order`: List<kotlin.String>?, `rows`: List<DcCiPageJob>)
     
-    fun `setJobs`(`rows`: List<DcCiPageJob>)
+    fun `patchPullRequests`(`order`: List<kotlin.String>?, `rows`: List<DcCiPagePr>)
     
-    fun `setPullRequests`(`rows`: List<DcCiPagePr>)
+    fun `patchRepos`(`order`: List<kotlin.String>?, `rows`: List<DcCiPageRepo>)
     
-    fun `setRepos`(`rows`: List<DcCiPageRepo>)
+    fun `patchRunners`(`order`: List<kotlin.String>?, `rows`: List<DcCiPageRunner>)
     
-    fun `setRunners`(`rows`: List<DcCiPageRunner>)
+    fun `patchRuns`(`order`: List<kotlin.String>?, `rows`: List<DcCiPageRun>)
     
-    fun `setRuns`(`rows`: List<DcCiPageRun>)
+    fun `patchSessions`(`order`: List<kotlin.String>?, `rows`: List<DcCiPageSession>)
     
-    fun `setSessions`(`rows`: List<DcCiPageSession>)
+    fun `patchTrainEvents`(`order`: List<kotlin.String>?, `rows`: List<DcCiPageTrainEvent>)
     
-    fun `setTrainEvents`(`rows`: List<DcCiPageTrainEvent>)
+    fun `patchTrains`(`order`: List<kotlin.String>?, `rows`: List<DcCiPageTrain>)
     
-    fun `setTrains`(`rows`: List<DcCiPageTrain>)
+    fun `patchUsers`(`order`: List<kotlin.String>?, `rows`: List<DcCiPageUser>)
     
-    fun `setUsers`(`rows`: List<DcCiPageUser>)
+    fun `setViewer`(`viewerId`: kotlin.String)
     
     /**
-     * [`ci_page_snapshot`] over the rows held.
+     * [`ci_page_snapshot`] over the rows held, at `query`'s clock.
      */
-    fun `snapshot`(`tab`: DcCiTab, `filter`: DcCiRunFilter, `kinds`: List<DcCiRunKind>?, `repositoryId`: kotlin.String?): DcCiPageSnapshot
+    fun `snapshot`(`query`: DcCiPageQuery): DcCiPageSnapshot
     
     companion object
 }
 
 /**
  * #EXP-2452: the page's rows, held on the core's side of the boundary. A
- * screen keeps one per page and sends a table only when its rows changed
- * (`set_*`), the clock when it ticks; a recompute ([`Self::snapshot`]) then
- * crosses with the tab and the filter alone. Same answers as
- * [`ci_page_snapshot`] over the same rows.
+ * screen keeps one per page and patches a table with the rows that changed
+ * (`patch_*`); a recompute ([`Self::snapshot`]) then crosses with the tab,
+ * the filter and the clock alone. Same answers as [`ci_page_snapshot`] over
+ * the same rows.
  */
 open class DcCiPageIndex: Disposable, AutoCloseable, DcCiPageIndexInterface
 {
@@ -1753,7 +1750,7 @@ open class DcCiPageIndex: Disposable, AutoCloseable, DcCiPageIndexInterface
         this.cleanable = null
     }
     /**
-     * An empty page (no rows, no viewer, no clock).
+     * An empty page (no rows, no viewer).
      */
     constructor() :
         this(UniffiWithHandle, 
@@ -1841,134 +1838,134 @@ open class DcCiPageIndex: Disposable, AutoCloseable, DcCiPageIndexInterface
     }
 
     
-    /**
-     * The viewer and the clock (ISO `now`, the offset for Today / Yesterday).
-     */override fun `setClock`(`viewerId`: kotlin.String, `now`: kotlin.String, `utcOffsetMinutes`: kotlin.Long)
+    @Throws(DcException::class)override fun `patchJobs`(`order`: List<kotlin.String>?, `rows`: List<DcCiPageJob>)
         = 
     callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_clock(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_patch_jobs(
         it,
         
-        FfiConverterString.lower(`viewerId`),
-        FfiConverterString.lower(`now`),
-        FfiConverterLong.lower(`utcOffsetMinutes`),_status)
-}
-    }
-    
-    
-
-    override fun `setJobs`(`rows`: List<DcCiPageJob>)
-        = 
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_jobs(
-        it,
-        
+        FfiConverterOptionalSequenceString.lower(`order`),
         FfiConverterSequenceTypeDcCiPageJob.lower(`rows`),_status)
 }
     }
     
     
 
-    override fun `setPullRequests`(`rows`: List<DcCiPagePr>)
+    
+    @Throws(DcException::class)override fun `patchPullRequests`(`order`: List<kotlin.String>?, `rows`: List<DcCiPagePr>)
         = 
     callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_pull_requests(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_patch_pull_requests(
         it,
         
+        FfiConverterOptionalSequenceString.lower(`order`),
         FfiConverterSequenceTypeDcCiPagePr.lower(`rows`),_status)
 }
     }
     
     
 
-    override fun `setRepos`(`rows`: List<DcCiPageRepo>)
+    
+    @Throws(DcException::class)override fun `patchRepos`(`order`: List<kotlin.String>?, `rows`: List<DcCiPageRepo>)
         = 
     callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_repos(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_patch_repos(
         it,
         
+        FfiConverterOptionalSequenceString.lower(`order`),
         FfiConverterSequenceTypeDcCiPageRepo.lower(`rows`),_status)
 }
     }
     
     
 
-    override fun `setRunners`(`rows`: List<DcCiPageRunner>)
+    
+    @Throws(DcException::class)override fun `patchRunners`(`order`: List<kotlin.String>?, `rows`: List<DcCiPageRunner>)
         = 
     callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_runners(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_patch_runners(
         it,
         
+        FfiConverterOptionalSequenceString.lower(`order`),
         FfiConverterSequenceTypeDcCiPageRunner.lower(`rows`),_status)
 }
     }
     
     
 
-    override fun `setRuns`(`rows`: List<DcCiPageRun>)
+    
+    @Throws(DcException::class)override fun `patchRuns`(`order`: List<kotlin.String>?, `rows`: List<DcCiPageRun>)
         = 
     callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_runs(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_patch_runs(
         it,
         
+        FfiConverterOptionalSequenceString.lower(`order`),
         FfiConverterSequenceTypeDcCiPageRun.lower(`rows`),_status)
 }
     }
     
     
 
-    override fun `setSessions`(`rows`: List<DcCiPageSession>)
+    
+    @Throws(DcException::class)override fun `patchSessions`(`order`: List<kotlin.String>?, `rows`: List<DcCiPageSession>)
         = 
     callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_sessions(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_patch_sessions(
         it,
         
+        FfiConverterOptionalSequenceString.lower(`order`),
         FfiConverterSequenceTypeDcCiPageSession.lower(`rows`),_status)
 }
     }
     
     
 
-    override fun `setTrainEvents`(`rows`: List<DcCiPageTrainEvent>)
+    
+    @Throws(DcException::class)override fun `patchTrainEvents`(`order`: List<kotlin.String>?, `rows`: List<DcCiPageTrainEvent>)
         = 
     callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_train_events(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_patch_train_events(
         it,
         
+        FfiConverterOptionalSequenceString.lower(`order`),
         FfiConverterSequenceTypeDcCiPageTrainEvent.lower(`rows`),_status)
 }
     }
     
     
 
-    override fun `setTrains`(`rows`: List<DcCiPageTrain>)
+    
+    @Throws(DcException::class)override fun `patchTrains`(`order`: List<kotlin.String>?, `rows`: List<DcCiPageTrain>)
         = 
     callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_trains(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_patch_trains(
         it,
         
+        FfiConverterOptionalSequenceString.lower(`order`),
         FfiConverterSequenceTypeDcCiPageTrain.lower(`rows`),_status)
 }
     }
     
     
 
-    override fun `setUsers`(`rows`: List<DcCiPageUser>)
+    
+    @Throws(DcException::class)override fun `patchUsers`(`order`: List<kotlin.String>?, `rows`: List<DcCiPageUser>)
         = 
     callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_users(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_patch_users(
         it,
         
+        FfiConverterOptionalSequenceString.lower(`order`),
         FfiConverterSequenceTypeDcCiPageUser.lower(`rows`),_status)
 }
     }
@@ -1976,20 +1973,31 @@ open class DcCiPageIndex: Disposable, AutoCloseable, DcCiPageIndexInterface
     
 
     
+    @Throws(DcException::class)override fun `setViewer`(`viewerId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_viewer(
+        it,
+        
+        FfiConverterString.lower(`viewerId`),_status)
+}
+    }
+    
+    
+
+    
     /**
-     * [`ci_page_snapshot`] over the rows held.
+     * [`ci_page_snapshot`] over the rows held, at `query`'s clock.
      */
-    @Throws(DcException::class)override fun `snapshot`(`tab`: DcCiTab, `filter`: DcCiRunFilter, `kinds`: List<DcCiRunKind>?, `repositoryId`: kotlin.String?): DcCiPageSnapshot {
+    @Throws(DcException::class)override fun `snapshot`(`query`: DcCiPageQuery): DcCiPageSnapshot {
             return FfiConverterTypeDcCiPageSnapshot.lift(
     callWithHandle {
     uniffiRustCallWithError(DcException) { _status ->
     UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_snapshot(
         it,
         
-        FfiConverterTypeDcCiTab.lower(`tab`),
-        FfiConverterTypeDcCiRunFilter.lower(`filter`),
-        FfiConverterOptionalSequenceTypeDcCiRunKind.lower(`kinds`),
-        FfiConverterOptionalString.lower(`repositoryId`),_status)
+        FfiConverterTypeDcCiPageQuery.lower(`query`),_status)
 }
     }
     )
@@ -2678,6 +2686,74 @@ public object FfiConverterTypeDcCiPagePr: FfiConverterRustBuffer<DcCiPagePr> {
             FfiConverterLong.write(value.`mergeAttempts`, buf)
             FfiConverterOptionalLong.write(value.`mergePosition`, buf)
             FfiConverterOptionalString.write(value.`mergeTrainId`, buf)
+    }
+}
+
+
+
+/**
+ * #EXP-2452: what a recompute asks the index: the tab and its filter, and
+ * the clock (it ticks; the rows do not).
+ */
+data class DcCiPageQuery (
+    var `tab`: DcCiTab
+    , 
+    var `filter`: DcCiRunFilter
+    , 
+    var `kinds`: List<DcCiRunKind>?
+    , 
+    /**
+     * Narrows Running now (the repository page).
+     */
+    var `repositoryId`: kotlin.String?
+    , 
+    /**
+     * ISO now.
+     */
+    var `now`: kotlin.String
+    , 
+    var `utcOffsetMinutes`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcCiPageQuery: FfiConverterRustBuffer<DcCiPageQuery> {
+    override fun read(buf: ByteBuffer): DcCiPageQuery {
+        return DcCiPageQuery(
+            FfiConverterTypeDcCiTab.read(buf),
+            FfiConverterTypeDcCiRunFilter.read(buf),
+            FfiConverterOptionalSequenceTypeDcCiRunKind.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcCiPageQuery) = (
+            FfiConverterTypeDcCiTab.allocationSize(value.`tab`) +
+            FfiConverterTypeDcCiRunFilter.allocationSize(value.`filter`) +
+            FfiConverterOptionalSequenceTypeDcCiRunKind.allocationSize(value.`kinds`) +
+            FfiConverterOptionalString.allocationSize(value.`repositoryId`) +
+            FfiConverterString.allocationSize(value.`now`) +
+            FfiConverterLong.allocationSize(value.`utcOffsetMinutes`)
+    )
+
+    override fun write(value: DcCiPageQuery, buf: ByteBuffer) {
+            FfiConverterTypeDcCiTab.write(value.`tab`, buf)
+            FfiConverterTypeDcCiRunFilter.write(value.`filter`, buf)
+            FfiConverterOptionalSequenceTypeDcCiRunKind.write(value.`kinds`, buf)
+            FfiConverterOptionalString.write(value.`repositoryId`, buf)
+            FfiConverterString.write(value.`now`, buf)
+            FfiConverterLong.write(value.`utcOffsetMinutes`, buf)
     }
 }
 
@@ -6307,6 +6383,18 @@ sealed class DcException: kotlin.Exception() {
             get() = "reason=${ `reason` }"
     }
     
+    /**
+     * #EXP-2452: a patch named a row the index does not hold: the caller
+     * sends the whole table.
+     */
+    class Stale(
+        
+        val `reason`: kotlin.String
+        ) : DcException() {
+        override val message
+            get() = "reason=${ `reason` }"
+    }
+    
 
     
 
@@ -6332,6 +6420,9 @@ public object FfiConverterTypeDcError : FfiConverterRustBuffer<DcException> {
             2 -> DcException.Panic(
                 FfiConverterString.read(buf),
                 )
+            3 -> DcException.Stale(
+                FfiConverterString.read(buf),
+                )
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -6348,6 +6439,11 @@ public object FfiConverterTypeDcError : FfiConverterRustBuffer<DcException> {
                 4UL
                 + FfiConverterString.allocationSize(value.`reason`)
             )
+            is DcException.Stale -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`reason`)
+            )
         }
     }
 
@@ -6360,6 +6456,11 @@ public object FfiConverterTypeDcError : FfiConverterRustBuffer<DcException> {
             }
             is DcException.Panic -> {
                 buf.putInt(2)
+                FfiConverterString.write(value.`reason`, buf)
+                Unit
+            }
+            is DcException.Stale -> {
+                buf.putInt(3)
                 FfiConverterString.write(value.`reason`, buf)
                 Unit
             }

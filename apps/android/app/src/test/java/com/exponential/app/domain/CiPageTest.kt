@@ -163,4 +163,29 @@ class CiPageTest {
             assertEquals(case.str("name"), expected.str("tone"), badge.tone.name.lowercase())
         }
     }
+
+    /** #EXP-2452: the screen's index answers what the one-shot call answers,
+     *  through every way a table moves: first read, a clock tick, a row
+     *  changing in place (a copy: equal rows need not be the same instance),
+     *  a run arriving and one going, a viewer change. */
+    @Test
+    fun theIndexAnswersWhatTheOneShotCallAnswers() {
+        val base = CiPageSpecimen.INPUT
+        val filter = CiPage.RunFilter()
+        val steps = listOf(
+            base,
+            base.copy(now = "2026-11-27T10:30:05.000Z"),
+            base.copy(jobs = base.jobs.mapIndexed { i, job -> if (i == 1) job.copy(status = "in_progress", runnerDeviceId = "dev-mac") else job.copy() }),
+            base.copy(runs = listOf(base.runs[1].copy(id = "r-new", number = 999)) + base.runs.dropLast(1)),
+            base.copy(runs = base.runs.reversed(), viewerId = "u-other"),
+            base,
+        )
+        CiPage.Index().use { index ->
+            for ((i, input) in steps.withIndex()) {
+                for (tab in CiPage.TAB_ORDER) {
+                    assertEquals("step $i $tab", CiPage.snapshot(input, tab, filter), index.snapshot(input, tab, filter))
+                }
+            }
+        }
+    }
 }

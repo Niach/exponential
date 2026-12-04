@@ -506,39 +506,55 @@ object CiPage {
 
     /**
      * #EXP-2452: the page's rows held by the core across recomputes. A
-     * screen keeps one ([close] it when the screen goes); [snapshot] sends
-     * only the tables whose rows changed since the last call (a clock tick
-     * sends none), then crosses with the tab and the filter alone.
+     * screen keeps one ([close] it when the screen goes). [snapshot] patches
+     * each table with the rows that changed since the last call (by identity,
+     * then equality: [CiPageSource] keeps an unchanged row's instance), the
+     * ids only when the order changed; a clock tick sends none. Then ONE call
+     * with the tab, the filter and the clock.
      */
     class Index : AutoCloseable {
         private val core = DcCiPageIndex()
-        private var runs: List<Run>? = null
-        private var jobs: List<Job>? = null
-        private var repos: List<Repo>? = null
-        private var pullRequests: List<Pr>? = null
-        private var sessions: List<Session>? = null
-        private var runners: List<Runner>? = null
-        private var users: List<User>? = null
-        private var trains: List<Train>? = null
-        private var trainEvents: List<TrainEvent>? = null
-        private var clock: Triple<String, String, Int>? = null
+        private var last: Input? = null
 
         /** [CiPage.snapshot] of [input], over the rows the core holds. */
         @Synchronized
         fun snapshot(input: Input, tab: String, filter: RunFilter = RunFilter(), kinds: List<String>? = null, repositoryId: String? = null): Snapshot {
-            fun <T> changed(rows: List<T>, last: List<T>?) = last == null || (rows !== last && rows != last)
-            if (changed(input.runs, runs)) { core.setRuns(input.runs.map { it.toDc() }); runs = input.runs }
-            if (changed(input.jobs, jobs)) { core.setJobs(input.jobs.map { it.toDc() }); jobs = input.jobs }
-            if (changed(input.repos, repos)) { core.setRepos(input.repos.map { it.toDc() }); repos = input.repos }
-            if (changed(input.pullRequests, pullRequests)) { core.setPullRequests(input.pullRequests.map { it.toDc() }); pullRequests = input.pullRequests }
-            if (changed(input.sessions, sessions)) { core.setSessions(input.sessions.map { it.toDc() }); sessions = input.sessions }
-            if (changed(input.runners, runners)) { core.setRunners(input.runners.map { it.toDc() }); runners = input.runners }
-            if (changed(input.users, users)) { core.setUsers(input.users.map { it.toDc() }); users = input.users }
-            if (changed(input.trains, trains)) { core.setTrains(input.trains.map { it.toDc() }); trains = input.trains }
-            if (changed(input.trainEvents, trainEvents)) { core.setTrainEvents(input.trainEvents.map { it.toDc() }); trainEvents = input.trainEvents }
-            val now = Triple(input.viewerId, input.now, input.utcOffsetMinutes)
-            if (now != clock) { core.setClock(input.viewerId, input.now, input.utcOffsetMinutes.toLong()); clock = now }
-            return core.snapshot(tabOf(tab), filter.toDc(), kinds?.toDcKinds(), repositoryId).fromDc()
+            val was = last
+            last = null // a failed patch leaves the core unknown: the next call sends every table
+            if (input.viewerId != was?.viewerId) core.setViewer(input.viewerId)
+            sync(input.runs, was?.runs, Run::id, { it.toDc() }, core::patchRuns)
+            sync(input.jobs, was?.jobs, Job::id, { it.toDc() }, core::patchJobs)
+            sync(input.repos, was?.repos, Repo::id, { it.toDc() }, core::patchRepos)
+            sync(input.pullRequests, was?.pullRequests, Pr::id, { it.toDc() }, core::patchPullRequests)
+            sync(input.sessions, was?.sessions, Session::id, { it.toDc() }, core::patchSessions)
+            sync(input.runners, was?.runners, Runner::id, { it.toDc() }, core::patchRunners)
+            sync(input.users, was?.users, User::id, { it.toDc() }, core::patchUsers)
+            sync(input.trains, was?.trains, Train::id, { it.toDc() }, core::patchTrains)
+            sync(input.trainEvents, was?.trainEvents, TrainEvent::id, { it.toDc() }, core::patchTrainEvents)
+            last = input
+            val query = DcCiPageQuery(tabOf(tab), filter.toDc(), kinds?.toDcKinds(), repositoryId, input.now, input.utcOffsetMinutes.toLong())
+            return core.snapshot(query).fromDc()
+        }
+
+        /** One table: nothing when [rows] are [was]'s, the changed rows in
+         *  place when the ids kept their order, else the new order + the
+         *  new and changed rows; a stale patch (DcException.Stale) sends it whole. */
+        private fun <T : Any, D> sync(rows: List<T>, was: List<T>?, id: (T) -> String, toDc: (T) -> D, patch: (List<String>?, List<D>) -> Unit) {
+            if (rows === was) return
+            if (was == null) return patch(rows.map(id), rows.map(toDc))
+            val inPlace = rows.size == was.size && rows.indices.all { rows[it] === was[it] || id(rows[it]) == id(was[it]) }
+            val changed = if (inPlace) {
+                rows.filterIndexed { i, row -> row !== was[i] && row != was[i] }
+            } else {
+                val before = HashMap<String, T>(was.size * 2).apply { was.forEach { put(id(it), it) } }
+                rows.filter { row -> before[id(row)].let { it == null || (it !== row && it != row) } }
+            }
+            if (inPlace && changed.isEmpty()) return
+            try {
+                patch(if (inPlace) null else rows.map(id), changed.map(toDc))
+            } catch (_: DcException.Stale) {
+                patch(rows.map(id), rows.map(toDc))
+            }
         }
 
         override fun close() = core.close()

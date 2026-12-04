@@ -6,9 +6,10 @@ use domain::ci_page as d;
 use domain::ci_run::CiRunStatus;
 use domain::nav_badges::CountBadgeTone;
 
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use crate::{guard, int, DcOption, DcResult};
+use crate::{guard, int, DcError, DcOption, DcResult};
 
 // ── the input ────────────────────────────────────────────────────────────
 
@@ -1341,86 +1342,142 @@ fn snapshot_of(
     }
 }
 
+/// #EXP-2452: what a recompute asks the index: the tab and its filter, and
+/// the clock (it ticks; the rows do not).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DcCiPageQuery {
+    pub tab: DcCiTab,
+    pub filter: DcCiRunFilter,
+    pub kinds: Option<Vec<DcCiRunKind>>,
+    /// Narrows Running now (the repository page).
+    pub repository_id: Option<String>,
+    /// ISO now.
+    pub now: String,
+    pub utc_offset_minutes: i64,
+}
+
 /// #EXP-2452: the page's rows, held on the core's side of the boundary. A
-/// screen keeps one per page and sends a table only when its rows changed
-/// (`set_*`), the clock when it ticks; a recompute ([`Self::snapshot`]) then
-/// crosses with the tab and the filter alone. Same answers as
-/// [`ci_page_snapshot`] over the same rows.
+/// screen keeps one per page and patches a table with the rows that changed
+/// (`patch_*`); a recompute ([`Self::snapshot`]) then crosses with the tab,
+/// the filter and the clock alone. Same answers as [`ci_page_snapshot`] over
+/// the same rows.
 #[derive(Debug, Default, uniffi::Object)]
 pub struct DcCiPageIndex {
     input: Mutex<d::CiPageInput>,
 }
 
+/// A synced row: its primary key.
+trait Keyed {
+    fn key(&self) -> &str;
+}
+
+macro_rules! keyed {
+    ($($t:ty),*) => { $(impl Keyed for $t { fn key(&self) -> &str { &self.id } })* };
+}
+keyed!(d::CiPageRun, d::CiPageJob, d::CiPageRepo, d::CiPagePr, d::CiPageSession, d::CiPageRunner, d::CiPageUser, d::CiPageTrain, d::CiPageTrainEvent);
+
+/// One table's patch: `rows` = the new and the changed rows (by id); `order`
+/// = every id in the table's new order when it changed (an insert, a delete,
+/// a move), `None` = same ids in the same order. An id the patch cannot
+/// place leaves the table as it was and comes back as an error (the caller
+/// sends the whole table).
+fn patch<T: Keyed, D: Into<T>>(table: &mut Vec<T>, order: Option<Vec<String>>, rows: Vec<D>) -> DcResult<()> {
+    let rows: Vec<T> = rows.into_iter().map(Into::into).collect();
+    let stale = |id: &str| DcError::Stale { reason: format!("the ci page index holds no row {id}") };
+    let at: HashMap<&str, usize> = table.iter().enumerate().map(|(i, row)| (row.key(), i)).collect();
+    let Some(order) = order else {
+        let places = rows.iter().map(|row| at.get(row.key()).copied().ok_or_else(|| stale(row.key()))).collect::<DcResult<Vec<_>>>()?;
+        for (i, row) in places.into_iter().zip(rows) {
+            table[i] = row;
+        }
+        return Ok(());
+    };
+    // Checked before the table moves: every id once, each fresh or held.
+    let mut fresh: HashMap<String, T> = rows.into_iter().map(|row| (row.key().to_string(), row)).collect();
+    let mut seen = HashSet::with_capacity(order.len());
+    if let Some(id) = order.iter().find(|id| !seen.insert(id.as_str()) || !(fresh.contains_key(*id) || at.contains_key(id.as_str()))) {
+        return Err(stale(id));
+    }
+    let places: Vec<Option<usize>> = order.iter().map(|id| if fresh.contains_key(id) { None } else { at.get(id.as_str()).copied() }).collect();
+    drop(at);
+    let mut held: Vec<Option<T>> = std::mem::take(table).into_iter().map(Some).collect();
+    *table = order
+        .iter()
+        .zip(places)
+        .map(|(id, place)| match place {
+            None => fresh.remove(id),
+            Some(i) => held[i].take(),
+        })
+        .map(|row| row.expect("checked above"))
+        .collect();
+    Ok(())
+}
+
 impl DcCiPageIndex {
-    fn with<T>(&self, f: impl FnOnce(&mut d::CiPageInput) -> T) -> T {
+    fn with<T>(&self, f: impl FnOnce(&mut d::CiPageInput) -> DcResult<T>) -> DcResult<T> {
         // A panic while holding the lock is caught by `guard`; the rows stay usable.
-        let mut input = self.input.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        f(&mut input)
+        guard(|| f(&mut self.input.lock().unwrap_or_else(std::sync::PoisonError::into_inner)))
     }
 }
 
 #[uniffi::export]
 impl DcCiPageIndex {
-    /// An empty page (no rows, no viewer, no clock).
+    /// An empty page (no rows, no viewer).
     #[uniffi::constructor]
     pub fn new() -> Arc<Self> {
         Arc::new(Self::default())
     }
 
-    pub fn set_runs(&self, rows: Vec<DcCiPageRun>) {
-        self.with(|input| input.runs = all(rows));
-    }
-
-    pub fn set_jobs(&self, rows: Vec<DcCiPageJob>) {
-        self.with(|input| input.jobs = all(rows));
-    }
-
-    pub fn set_repos(&self, rows: Vec<DcCiPageRepo>) {
-        self.with(|input| input.repos = all(rows));
-    }
-
-    pub fn set_pull_requests(&self, rows: Vec<DcCiPagePr>) {
-        self.with(|input| input.pull_requests = all(rows));
-    }
-
-    pub fn set_sessions(&self, rows: Vec<DcCiPageSession>) {
-        self.with(|input| input.sessions = all(rows));
-    }
-
-    pub fn set_runners(&self, rows: Vec<DcCiPageRunner>) {
-        self.with(|input| input.runners = all(rows));
-    }
-
-    pub fn set_users(&self, rows: Vec<DcCiPageUser>) {
-        self.with(|input| input.users = all(rows));
-    }
-
-    pub fn set_trains(&self, rows: Vec<DcCiPageTrain>) {
-        self.with(|input| input.trains = all(rows));
-    }
-
-    pub fn set_train_events(&self, rows: Vec<DcCiPageTrainEvent>) {
-        self.with(|input| input.train_events = all(rows));
-    }
-
-    /// The viewer and the clock (ISO `now`, the offset for Today / Yesterday).
-    pub fn set_clock(&self, viewer_id: String, now: String, utc_offset_minutes: i64) {
+    pub fn set_viewer(&self, viewer_id: String) -> DcResult<()> {
         self.with(|input| {
             input.viewer_id = viewer_id;
-            input.now = now;
-            input.utc_offset_minutes = utc_offset_minutes;
-        });
+            Ok(())
+        })
     }
 
-    /// [`ci_page_snapshot`] over the rows held.
-    pub fn snapshot(
-        &self,
-        tab: DcCiTab,
-        filter: DcCiRunFilter,
-        kinds: Option<Vec<DcCiRunKind>>,
-        repository_id: Option<String>,
-    ) -> DcResult<DcCiPageSnapshot> {
-        guard(|| Ok(self.with(|input| snapshot_of(input, tab, filter, kinds, repository_id))))
+    pub fn patch_runs(&self, order: Option<Vec<String>>, rows: Vec<DcCiPageRun>) -> DcResult<()> {
+        self.with(|input| patch(&mut input.runs, order, rows))
+    }
+
+    pub fn patch_jobs(&self, order: Option<Vec<String>>, rows: Vec<DcCiPageJob>) -> DcResult<()> {
+        self.with(|input| patch(&mut input.jobs, order, rows))
+    }
+
+    pub fn patch_repos(&self, order: Option<Vec<String>>, rows: Vec<DcCiPageRepo>) -> DcResult<()> {
+        self.with(|input| patch(&mut input.repos, order, rows))
+    }
+
+    pub fn patch_pull_requests(&self, order: Option<Vec<String>>, rows: Vec<DcCiPagePr>) -> DcResult<()> {
+        self.with(|input| patch(&mut input.pull_requests, order, rows))
+    }
+
+    pub fn patch_sessions(&self, order: Option<Vec<String>>, rows: Vec<DcCiPageSession>) -> DcResult<()> {
+        self.with(|input| patch(&mut input.sessions, order, rows))
+    }
+
+    pub fn patch_runners(&self, order: Option<Vec<String>>, rows: Vec<DcCiPageRunner>) -> DcResult<()> {
+        self.with(|input| patch(&mut input.runners, order, rows))
+    }
+
+    pub fn patch_users(&self, order: Option<Vec<String>>, rows: Vec<DcCiPageUser>) -> DcResult<()> {
+        self.with(|input| patch(&mut input.users, order, rows))
+    }
+
+    pub fn patch_trains(&self, order: Option<Vec<String>>, rows: Vec<DcCiPageTrain>) -> DcResult<()> {
+        self.with(|input| patch(&mut input.trains, order, rows))
+    }
+
+    pub fn patch_train_events(&self, order: Option<Vec<String>>, rows: Vec<DcCiPageTrainEvent>) -> DcResult<()> {
+        self.with(|input| patch(&mut input.train_events, order, rows))
+    }
+
+    /// [`ci_page_snapshot`] over the rows held, at `query`'s clock.
+    pub fn snapshot(&self, query: DcCiPageQuery) -> DcResult<DcCiPageSnapshot> {
+        self.with(|input| {
+            input.now = query.now;
+            input.utc_offset_minutes = query.utc_offset_minutes;
+            Ok(snapshot_of(input, query.tab, query.filter, query.kinds, query.repository_id))
+        })
     }
 }
 
