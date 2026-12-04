@@ -235,14 +235,15 @@ fun CiPageContent(
             header = { PageHeader(title = CiPage.Copy.TITLE, onBack = onBack) },
         ) {
             if (input == null) return@PinnedHeaderColumn
-            // #EXP-2452: ONE recompute per input or state change through the
-            // domain core (perfTrace `CiPage.recompute`); a core failure keeps
+            // #EXP-2452: ONE recompute per input or state change, ONE call into
+            // the domain core (perfTrace `CiPage.recompute`); a core failure keeps
             // the last good page.
             val last = remember { arrayOfNulls<Pair<JsonObject, CiPage.TabCounts>>(1) }
             val page = remember(input, state) {
                 perfTrace("CiPage.recompute") {
                     try {
-                        (CiPageView.ciPageTree(input, state) to CiPage.tabCounts(input)).also { last[0] = it }
+                        val snap = CiPageView.snapshot(input, state)
+                        (CiPageView.ciPageTree(input, state, snap) to snap.tabCounts).also { last[0] = it }
                     } catch (_: DcException) {
                         last[0]
                     }

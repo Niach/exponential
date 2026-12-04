@@ -20,6 +20,8 @@ Rules of the surface:
 
 * Pure functions over value records, one call per screen recompute, never per
   row; the clock is an argument.
+* #EXP-2452: the CI page's recompute is `ci_page_snapshot` (one tab's
+  sections in one call): the rows cross once, not once per section.
 * Every type is `Dc…`: the Swift binding compiles into ExpCore beside the
   hand ports (`CiRun`, `Diff`, `RunnerSettings`…).
 * Server JSON the ports keep as Codable/serializable values (the Code tab's

@@ -711,6 +711,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_domain_ffi_checksum_func_ci_page_scenario(
     ): Int
+    external fun uniffi_domain_ffi_checksum_func_ci_page_snapshot(
+    ): Int
     external fun uniffi_domain_ffi_checksum_func_ci_page_source(
     ): Int
     external fun uniffi_domain_ffi_checksum_func_ci_page_status_tone(
@@ -919,6 +921,8 @@ internal object UniffiLib {
     external fun uniffi_domain_ffi_fn_func_ci_page_running_now(`input`: RustBuffer.ByValue,`repositoryId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_page_scenario(uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_ci_page_snapshot(`input`: RustBuffer.ByValue,`tab`: RustBuffer.ByValue,`filter`: RustBuffer.ByValue,`kinds`: RustBuffer.ByValue,`repositoryId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_page_source(`provider`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -2354,6 +2358,100 @@ public object FfiConverterTypeDcCiPageSession: FfiConverterRustBuffer<DcCiPageSe
     override fun write(value: DcCiPageSession, buf: ByteBuffer) {
             FfiConverterString.write(value.`id`, buf)
             FfiConverterString.write(value.`userId`, buf)
+    }
+}
+
+
+
+/**
+ * #EXP-2452: everything ONE tab of the page reads, from one crossing of the
+ * input (a recompute marshals the rows once, not once per section). The
+ * other tabs' parts stay empty.
+ */
+data class DcCiPageSnapshot (
+    var `tabCounts`: DcCiTabCounts
+    , 
+    /**
+     * Overview: the Repository picker's options.
+     */
+    var `repoOptions`: List<DcOption>
+    , 
+    /**
+     * Overview: the toolbar's runner chip.
+     */
+    var `runnerChip`: DcCiRunnerChip?
+    , 
+    /**
+     * Overview: the finished runs of the filter by day.
+     */
+    var `runGroups`: List<DcCiRunGroup>
+    , 
+    /**
+     * Overview: Needs you (every repository; the caller narrows).
+     */
+    var `needsYou`: List<DcCiNeedsRow>
+    , 
+    /**
+     * Overview: Running now (of `repository_id` when given).
+     */
+    var `runningNow`: List<DcCiLiveRow>
+    , 
+    /**
+     * Merge queue: every repository.
+     */
+    var `queue`: List<DcCiQueueRepo>
+    , 
+    /**
+     * Runners.
+     */
+    var `runnerRows`: List<DcCiRunnerRow>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcCiPageSnapshot: FfiConverterRustBuffer<DcCiPageSnapshot> {
+    override fun read(buf: ByteBuffer): DcCiPageSnapshot {
+        return DcCiPageSnapshot(
+            FfiConverterTypeDcCiTabCounts.read(buf),
+            FfiConverterSequenceTypeDcOption.read(buf),
+            FfiConverterOptionalTypeDcCiRunnerChip.read(buf),
+            FfiConverterSequenceTypeDcCiRunGroup.read(buf),
+            FfiConverterSequenceTypeDcCiNeedsRow.read(buf),
+            FfiConverterSequenceTypeDcCiLiveRow.read(buf),
+            FfiConverterSequenceTypeDcCiQueueRepo.read(buf),
+            FfiConverterSequenceTypeDcCiRunnerRow.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcCiPageSnapshot) = (
+            FfiConverterTypeDcCiTabCounts.allocationSize(value.`tabCounts`) +
+            FfiConverterSequenceTypeDcOption.allocationSize(value.`repoOptions`) +
+            FfiConverterOptionalTypeDcCiRunnerChip.allocationSize(value.`runnerChip`) +
+            FfiConverterSequenceTypeDcCiRunGroup.allocationSize(value.`runGroups`) +
+            FfiConverterSequenceTypeDcCiNeedsRow.allocationSize(value.`needsYou`) +
+            FfiConverterSequenceTypeDcCiLiveRow.allocationSize(value.`runningNow`) +
+            FfiConverterSequenceTypeDcCiQueueRepo.allocationSize(value.`queue`) +
+            FfiConverterSequenceTypeDcCiRunnerRow.allocationSize(value.`runnerRows`)
+    )
+
+    override fun write(value: DcCiPageSnapshot, buf: ByteBuffer) {
+            FfiConverterTypeDcCiTabCounts.write(value.`tabCounts`, buf)
+            FfiConverterSequenceTypeDcOption.write(value.`repoOptions`, buf)
+            FfiConverterOptionalTypeDcCiRunnerChip.write(value.`runnerChip`, buf)
+            FfiConverterSequenceTypeDcCiRunGroup.write(value.`runGroups`, buf)
+            FfiConverterSequenceTypeDcCiNeedsRow.write(value.`needsYou`, buf)
+            FfiConverterSequenceTypeDcCiLiveRow.write(value.`runningNow`, buf)
+            FfiConverterSequenceTypeDcCiQueueRepo.write(value.`queue`, buf)
+            FfiConverterSequenceTypeDcCiRunnerRow.write(value.`runnerRows`, buf)
     }
 }
 
@@ -7633,6 +7731,25 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
     UniffiLib.uniffi_domain_ffi_fn_func_ci_page_scenario(
     
         _status)
+}
+    )
+    }
+    
+
+        /**
+         * #EXP-2452: one tab's whole read in one call ([`DcCiPageSnapshot`]).
+         */
+    @Throws(DcException::class) fun `ciPageSnapshot`(`input`: DcCiPageInput, `tab`: DcCiTab, `filter`: DcCiRunFilter, `kinds`: List<DcCiRunKind>?, `repositoryId`: kotlin.String?): DcCiPageSnapshot {
+            return FfiConverterTypeDcCiPageSnapshot.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_ci_page_snapshot(
+    
+        
+        FfiConverterTypeDcCiPageInput.lower(`input`),
+        FfiConverterTypeDcCiTab.lower(`tab`),
+        FfiConverterTypeDcCiRunFilter.lower(`filter`),
+        FfiConverterOptionalSequenceTypeDcCiRunKind.lower(`kinds`),
+        FfiConverterOptionalString.lower(`repositoryId`),_status)
 }
     )
     }

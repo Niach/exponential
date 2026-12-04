@@ -102,6 +102,12 @@ class DomainFfiSmokeTest {
             assertEquals("Testing #211, #212, #213 together", context.title)
         },
         "ci_page_scenario" to { assertEquals("u-me", scenario.viewerId) },
+        "ci_page_snapshot" to {
+            val snap = ciPageSnapshot(scenario, DcCiTab.RUNNERS, DcCiRunFilter(status = null, repositoryId = null, source = null), null, null)
+            assertEquals(scenario.runners.size, snap.runnerRows.size)
+            assertEquals(ciPageTabCounts(scenario), snap.tabCounts)
+            assertTrue(snap.queue.isEmpty() && snap.needsYou.isEmpty())
+        },
         // ── ci_run ──
         "ci_run_copy" to { assertEquals("Run #{number}", ciRunCopy("title")) },
         "ci_run_test_id" to { assertEquals("ci-run", ciRunTestId("page")) },

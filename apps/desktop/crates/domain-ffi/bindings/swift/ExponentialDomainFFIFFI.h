@@ -339,6 +339,11 @@ RustBuffer uniffi_domain_ffi_fn_func_ci_page_scenario(RustCallStatus *_Nonnull o
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_SNAPSHOT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_SNAPSHOT
+RustBuffer uniffi_domain_ffi_fn_func_ci_page_snapshot(RustBuffer input, RustBuffer tab, RustBuffer filter, RustBuffer kinds, RustBuffer repository_id, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_SOURCE
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_SOURCE
 RustBuffer uniffi_domain_ffi_fn_func_ci_page_source(RustBuffer provider, RustCallStatus *_Nonnull out_status
@@ -1108,6 +1113,12 @@ uint16_t uniffi_domain_ffi_checksum_func_ci_page_running_now(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_SCENARIO
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_SCENARIO
 uint16_t uniffi_domain_ffi_checksum_func_ci_page_scenario(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_SNAPSHOT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_SNAPSHOT
+uint16_t uniffi_domain_ffi_checksum_func_ci_page_snapshot(void
     
 );
 #endif

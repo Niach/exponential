@@ -1640,6 +1640,131 @@ public func FfiConverterTypeDcCiPageSession_lower(_ value: DcCiPageSession) -> R
 }
 
 
+/**
+ * #EXP-2452: everything ONE tab of the page reads, from one crossing of the
+ * input (a recompute marshals the rows once, not once per section). The
+ * other tabs' parts stay empty.
+ */
+public struct DcCiPageSnapshot: Equatable, Hashable {
+    public var tabCounts: DcCiTabCounts
+    /**
+     * Overview: the Repository picker's options.
+     */
+    public var repoOptions: [DcOption]
+    /**
+     * Overview: the toolbar's runner chip.
+     */
+    public var runnerChip: DcCiRunnerChip?
+    /**
+     * Overview: the finished runs of the filter by day.
+     */
+    public var runGroups: [DcCiRunGroup]
+    /**
+     * Overview: Needs you (every repository; the caller narrows).
+     */
+    public var needsYou: [DcCiNeedsRow]
+    /**
+     * Overview: Running now (of `repository_id` when given).
+     */
+    public var runningNow: [DcCiLiveRow]
+    /**
+     * Merge queue: every repository.
+     */
+    public var queue: [DcCiQueueRepo]
+    /**
+     * Runners.
+     */
+    public var runnerRows: [DcCiRunnerRow]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(tabCounts: DcCiTabCounts, 
+        /**
+         * Overview: the Repository picker's options.
+         */repoOptions: [DcOption], 
+        /**
+         * Overview: the toolbar's runner chip.
+         */runnerChip: DcCiRunnerChip?, 
+        /**
+         * Overview: the finished runs of the filter by day.
+         */runGroups: [DcCiRunGroup], 
+        /**
+         * Overview: Needs you (every repository; the caller narrows).
+         */needsYou: [DcCiNeedsRow], 
+        /**
+         * Overview: Running now (of `repository_id` when given).
+         */runningNow: [DcCiLiveRow], 
+        /**
+         * Merge queue: every repository.
+         */queue: [DcCiQueueRepo], 
+        /**
+         * Runners.
+         */runnerRows: [DcCiRunnerRow]) {
+        self.tabCounts = tabCounts
+        self.repoOptions = repoOptions
+        self.runnerChip = runnerChip
+        self.runGroups = runGroups
+        self.needsYou = needsYou
+        self.runningNow = runningNow
+        self.queue = queue
+        self.runnerRows = runnerRows
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcCiPageSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcCiPageSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPageSnapshot {
+        return
+            try DcCiPageSnapshot(
+                tabCounts: FfiConverterTypeDcCiTabCounts.read(from: &buf), 
+                repoOptions: FfiConverterSequenceTypeDcOption.read(from: &buf), 
+                runnerChip: FfiConverterOptionTypeDcCiRunnerChip.read(from: &buf), 
+                runGroups: FfiConverterSequenceTypeDcCiRunGroup.read(from: &buf), 
+                needsYou: FfiConverterSequenceTypeDcCiNeedsRow.read(from: &buf), 
+                runningNow: FfiConverterSequenceTypeDcCiLiveRow.read(from: &buf), 
+                queue: FfiConverterSequenceTypeDcCiQueueRepo.read(from: &buf), 
+                runnerRows: FfiConverterSequenceTypeDcCiRunnerRow.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcCiPageSnapshot, into buf: inout [UInt8]) {
+        FfiConverterTypeDcCiTabCounts.write(value.tabCounts, into: &buf)
+        FfiConverterSequenceTypeDcOption.write(value.repoOptions, into: &buf)
+        FfiConverterOptionTypeDcCiRunnerChip.write(value.runnerChip, into: &buf)
+        FfiConverterSequenceTypeDcCiRunGroup.write(value.runGroups, into: &buf)
+        FfiConverterSequenceTypeDcCiNeedsRow.write(value.needsYou, into: &buf)
+        FfiConverterSequenceTypeDcCiLiveRow.write(value.runningNow, into: &buf)
+        FfiConverterSequenceTypeDcCiQueueRepo.write(value.queue, into: &buf)
+        FfiConverterSequenceTypeDcCiRunnerRow.write(value.runnerRows, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiPageSnapshot_lift(_ buf: RustBuffer) throws -> DcCiPageSnapshot {
+    return try FfiConverterTypeDcCiPageSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiPageSnapshot_lower(_ value: DcCiPageSnapshot) -> RustBuffer {
+    return FfiConverterTypeDcCiPageSnapshot.lower(value)
+}
+
+
 public struct DcCiPageTrain: Equatable, Hashable {
     public var id: String
     public var repositoryId: String
@@ -7833,6 +7958,21 @@ public func ciPageScenario()throws  -> DcCiPageInput  {
 })
 }
 /**
+ * #EXP-2452: one tab's whole read in one call ([`DcCiPageSnapshot`]).
+ */
+public func ciPageSnapshot(input: DcCiPageInput, tab: DcCiTab, filter: DcCiRunFilter, kinds: [DcCiRunKind]?, repositoryId: String?)throws  -> DcCiPageSnapshot  {
+    return try  FfiConverterTypeDcCiPageSnapshot_lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_func_ci_page_snapshot(
+        FfiConverterTypeDcCiPageInput_lower(input),
+        FfiConverterTypeDcCiTab_lower(tab),
+        FfiConverterTypeDcCiRunFilter_lower(filter),
+        FfiConverterOptionSequenceTypeDcCiRunKind.lower(kinds),
+        FfiConverterOptionString.lower(repositoryId),uniffiCallStatus
+    )
+})
+}
+/**
  * `ciSource`: anything but `github` is ours.
  */
 public func ciPageSource(provider: String)throws  -> DcCiSource  {
@@ -8790,6 +8930,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_ci_page_scenario() != 8525) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_domain_ffi_checksum_func_ci_page_snapshot() != 48640) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_ci_page_source() != 3145) {

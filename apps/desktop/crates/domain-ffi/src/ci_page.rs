@@ -380,6 +380,28 @@ pub struct DcCiRunContext {
     pub outcome: Vec<DcCiRunOutcome>,
 }
 
+/// #EXP-2452: everything ONE tab of the page reads, from one crossing of the
+/// input (a recompute marshals the rows once, not once per section). The
+/// other tabs' parts stay empty.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DcCiPageSnapshot {
+    pub tab_counts: DcCiTabCounts,
+    /// Overview: the Repository picker's options.
+    pub repo_options: Vec<DcOption>,
+    /// Overview: the toolbar's runner chip.
+    pub runner_chip: Option<DcCiRunnerChip>,
+    /// Overview: the finished runs of the filter by day.
+    pub run_groups: Vec<DcCiRunGroup>,
+    /// Overview: Needs you (every repository; the caller narrows).
+    pub needs_you: Vec<DcCiNeedsRow>,
+    /// Overview: Running now (of `repository_id` when given).
+    pub running_now: Vec<DcCiLiveRow>,
+    /// Merge queue: every repository.
+    pub queue: Vec<DcCiQueueRepo>,
+    /// Runners.
+    pub runner_rows: Vec<DcCiRunnerRow>,
+}
+
 // ── conversions (exhaustive: a new domain field fails to compile here) ───
 
 impl From<DcCiPageRun> for d::CiPageRun {
@@ -1281,6 +1303,31 @@ pub fn ci_page_train_eta(typical_ms: Option<i64>, elapsed_ms: i64) -> DcResult<O
 #[uniffi::export]
 pub fn ci_page_queue(input: DcCiPageInput) -> DcResult<Vec<DcCiQueueRepo>> {
     guard(|| Ok(all(d::ci_queue(&input.into()))))
+}
+
+/// #EXP-2452: one tab's whole read in one call ([`DcCiPageSnapshot`]).
+#[uniffi::export]
+pub fn ci_page_snapshot(
+    input: DcCiPageInput,
+    tab: DcCiTab,
+    filter: DcCiRunFilter,
+    kinds: Option<Vec<DcCiRunKind>>,
+    repository_id: Option<String>,
+) -> DcResult<DcCiPageSnapshot> {
+    guard(|| {
+        let input: d::CiPageInput = input.into();
+        let overview = tab == DcCiTab::Overview;
+        Ok(DcCiPageSnapshot {
+            tab_counts: d::ci_tab_counts(&input).into(),
+            repo_options: if overview { all(d::ci_repo_options(&input)) } else { Vec::new() },
+            runner_chip: if overview { d::ci_runner_chip(&input).map(|(label, online)| DcCiRunnerChip { label, online }) } else { None },
+            run_groups: if overview { all(d::ci_run_groups(&input, &filter.into(), kinds_of(kinds).as_deref())) } else { Vec::new() },
+            needs_you: if overview { all(d::ci_needs_you(&input)) } else { Vec::new() },
+            running_now: if overview { all(d::ci_running_now(&input, repository_id.as_deref())) } else { Vec::new() },
+            queue: if tab == DcCiTab::Train { all(d::ci_queue(&input)) } else { Vec::new() },
+            runner_rows: if tab == DcCiTab::Runners { all(d::ci_runner_rows(&input)) } else { Vec::new() },
+        })
+    })
 }
 
 /// `ciRunContext`: the run page's context band.

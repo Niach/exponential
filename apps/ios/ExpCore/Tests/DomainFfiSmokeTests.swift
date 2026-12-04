@@ -104,6 +104,12 @@ final class DomainFfiSmokeTests: XCTestCase {
                 XCTAssertEqual(context.title, "Testing #211, #212, #213 together")
             },
             "ci_page_scenario": { XCTAssertEqual(self.scenario.viewerId, "u-me") },
+            "ci_page_snapshot": {
+                let snap = try ciPageSnapshot(input: self.scenario, tab: .runners, filter: DcCiRunFilter(status: nil, repositoryId: nil, source: nil), kinds: nil, repositoryId: nil)
+                XCTAssertEqual(snap.runnerRows.count, self.scenario.runners.count)
+                XCTAssertEqual(snap.tabCounts, try ciPageTabCounts(input: self.scenario))
+                XCTAssertTrue(snap.queue.isEmpty && snap.needsYou.isEmpty)
+            },
             // ── ci_run ──
             "ci_run_copy": { XCTAssertEqual(try ciRunCopy(path: "title"), "Run #{number}") },
             "ci_run_test_id": { XCTAssertEqual(try ciRunTestId(key: "page"), "ci-run") },

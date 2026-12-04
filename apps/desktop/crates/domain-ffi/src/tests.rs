@@ -652,3 +652,25 @@ fn ci_page_views_match_the_domain_through_the_binding() {
         }
     }
 }
+
+/// #EXP-2452: a tab's snapshot = the per-section exports over the same input.
+#[test]
+fn ci_page_snapshot_is_the_sections_in_one_call() {
+    let input = ci_page_scenario().unwrap();
+    let filter = DcCiRunFilter { status: Some(DcCiFilter::Failed), repository_id: None, source: None };
+    let kinds = Some(vec![DcCiRunKind::PullRequest]);
+    let overview = ci_page_snapshot(input.clone(), DcCiTab::Overview, filter.clone(), kinds.clone(), Some("repo-engine".into())).unwrap();
+    assert_eq!(overview.tab_counts, ci_page_tab_counts(input.clone()).unwrap());
+    assert_eq!(overview.repo_options, ci_page_repo_options(input.clone()).unwrap());
+    assert_eq!(overview.runner_chip, ci_page_runner_chip(input.clone()).unwrap());
+    assert_eq!(overview.run_groups, ci_page_run_groups(input.clone(), filter.clone(), kinds.clone()).unwrap());
+    assert_eq!(overview.needs_you, ci_page_needs_you(input.clone()).unwrap());
+    assert_eq!(overview.running_now, ci_page_running_now(input.clone(), Some("repo-engine".into())).unwrap());
+    assert!(overview.queue.is_empty() && overview.runner_rows.is_empty());
+    let train = ci_page_snapshot(input.clone(), DcCiTab::Train, filter.clone(), None, None).unwrap();
+    assert_eq!(train.queue, ci_page_queue(input.clone()).unwrap());
+    assert!(train.needs_you.is_empty() && train.run_groups.is_empty() && train.runner_rows.is_empty());
+    let runners = ci_page_snapshot(input.clone(), DcCiTab::Runners, filter, None, None).unwrap();
+    assert_eq!(runners.runner_rows, ci_page_runner_rows(input).unwrap());
+    assert!(runners.queue.is_empty() && runners.repo_options.is_empty());
+}

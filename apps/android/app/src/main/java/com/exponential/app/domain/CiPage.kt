@@ -455,12 +455,7 @@ object CiPage {
     fun runnerChip(input: Input): RunnerChip? = ciPageRunnerChip(input.toDc())?.let { RunnerChip(it.label, it.online) }
 
     /** NEEDS YOU (`needsCases`): what waits on the viewer, newest first. */
-    fun needsYou(input: Input): List<NeedsRow> = ciPageNeedsYou(input.toDc()).map {
-        NeedsRow(
-            id = it.id, pullRequestId = it.pullRequestId, runId = it.runId, title = it.title, subtitle = it.subtitle,
-            phoneSubtitle = it.phoneSubtitle, glyph = it.glyph, tone = it.tone, action = it.action, jobId = it.jobId, url = it.url, at = it.at,
-        )
-    }
+    fun needsYou(input: Input): List<NeedsRow> = ciPageNeedsYou(input.toDc()).map { it.fromDc() }
 
     /** nav-badges.json destination `ci` (#EXP-2247): the Needs you rows,
      *  `attention`; none = no badge (live runs never badge). */
@@ -470,12 +465,7 @@ object CiPage {
 
     /** RUNNING NOW (`runningCases`): the live merge queue runs, then the
      *  running and queued runs that are not the queue's. [repositoryId] limits both. */
-    fun runningNow(input: Input, repositoryId: String? = null): List<LiveRow> = ciPageRunningNow(input.toDc(), repositoryId).map {
-        LiveRow(
-            id = it.id, title = it.title, subtitle = it.subtitle, phoneSubtitle = it.phoneSubtitle, glyph = glyphOf(it.glyph),
-            tone = it.tone, meta = it.meta, progress = it.progress?.toInt(), runId = it.runId,
-        )
-    }
+    fun runningNow(input: Input, repositoryId: String? = null): List<LiveRow> = ciPageRunningNow(input.toDc(), repositoryId).map { it.fromDc() }
 
     /** The median of the repository's finished green merge queue runs, null
      *  with fewer than [ETA_SAMPLES]. */
@@ -485,36 +475,49 @@ object CiPage {
     fun trainEta(typicalMs: Long?, elapsedMs: Long): Eta? = ciPageTrainEta(typicalMs, elapsedMs)?.let { Eta(it.eta, it.progress.toInt()) }
 
     /** THE MERGE QUEUE TAB (`queueCases`), per repository by name. */
-    fun queue(input: Input): List<QueueRepo> = ciPageQueue(input.toDc()).map { r ->
-        QueueRepo(
-            repositoryId = r.repositoryId, title = r.title, caption = r.caption, phoneCaption = r.phoneCaption,
-            inQueue = r.inQueue.toInt(), quiet = r.quiet, quietCaption = r.quietCaption,
-            testing = r.testing.map { n ->
-                QueueNow(
-                    trainId = n.trainId, title = n.title, subtitle = n.subtitle,
-                    members = n.members.map { QueueMember(it.pullRequestId, it.identifier, it.title, it.author?.fromDc()) },
-                    status = statusOf(n.status), runId = n.runId, elapsed = n.elapsed, eta = n.eta, progress = n.progress?.toInt(),
-                )
-            },
-            upNext = r.upNext.map { it.fromDc() },
-            waiting = r.waiting.map { it.fromDc() },
-            sentBack = r.sentBack.map { it.fromDc() },
-            landed = r.landed.map { it.fromDc() },
-        )
-    }
+    fun queue(input: Input): List<QueueRepo> = ciPageQueue(input.toDc()).map { it.fromDc() }
 
     /** A runner's labels: its OS, then its own lower-cased. */
     fun runnerLabels(runner: Runner): List<String> = ciPageRunnerLabels(runner.toDc())
 
     /** The Runners tab: online first, then by name. */
-    fun runnerRows(input: Input): List<RunnerRow> = ciPageRunnerRows(input.toDc()).map {
-        RunnerRow(it.id, it.title, it.subtitle, it.online, it.busy, it.queue, it.offlineSince)
-    }
+    fun runnerRows(input: Input): List<RunnerRow> = ciPageRunnerRows(input.toDc()).map { it.fromDc() }
 
     /** #EXP-2247 tab counts (0 = none): the Needs you rows, the merge
      *  queue's PRs (testing + up next), the runners. */
-    fun tabCounts(input: Input): TabCounts = ciPageTabCounts(input.toDc()).let {
-        TabCounts(overview = it.overview.toInt(), train = it.train.toInt(), runners = it.runners.toInt())
+    fun tabCounts(input: Input): TabCounts = ciPageTabCounts(input.toDc()).fromDc()
+
+    /** #EXP-2452: what ONE tab reads ([tab] overview | train | runners), from
+     *  ONE core call: the rows cross once per recompute, not once per section.
+     *  The other tabs' parts are empty; [repositoryId] narrows Running now. */
+    data class Snapshot(
+        val tabCounts: TabCounts,
+        val repoOptions: List<Option>,
+        val runnerChip: RunnerChip?,
+        val runGroups: List<RunGroup>,
+        val needsYou: List<NeedsRow>,
+        val runningNow: List<LiveRow>,
+        val queue: List<QueueRepo>,
+        val runnerRows: List<RunnerRow>,
+    )
+
+    fun snapshot(input: Input, tab: String, filter: RunFilter = RunFilter(), kinds: List<String>? = null, repositoryId: String? = null): Snapshot {
+        val dcTab = when (tab) {
+            "train" -> DcCiTab.TRAIN
+            "runners" -> DcCiTab.RUNNERS
+            else -> DcCiTab.OVERVIEW
+        }
+        val s = ciPageSnapshot(input.toDc(), dcTab, filter.toDc(), kinds?.toDcKinds(), repositoryId)
+        return Snapshot(
+            tabCounts = s.tabCounts.fromDc(),
+            repoOptions = s.repoOptions.map { Option(it.label, it.value) },
+            runnerChip = s.runnerChip?.let { RunnerChip(it.label, it.online) },
+            runGroups = s.runGroups.map { g -> RunGroup(g.id, g.title, g.rows.map { it.fromDc() }) },
+            needsYou = s.needsYou.map { it.fromDc() },
+            runningNow = s.runningNow.map { it.fromDc() },
+            queue = s.queue.map { it.fromDc() },
+            runnerRows = s.runnerRows.map { it.fromDc() },
+        )
     }
 
     /** `runContextCases`: what the run page says about WHY the run exists. */
@@ -620,6 +623,36 @@ object CiPage {
         workflow = workflow, repositoryId = repositoryId, repository = repository, repo = repo, ref = refName, sha = sha,
         trigger = trigger, source = source, sourceLabel = sourceLabel, sourceIcon = sourceIcon, duration = duration, at = at,
         author = author?.fromDc(), kind = kind.wire, identifier = identifier, subtitle = subtitle, phoneSubtitle = phoneSubtitle,
+    )
+
+    private fun DcCiNeedsRow.fromDc() = NeedsRow(
+        id = id, pullRequestId = pullRequestId, runId = runId, title = title, subtitle = subtitle,
+        phoneSubtitle = phoneSubtitle, glyph = glyph, tone = tone, action = action, jobId = jobId, url = url, at = at,
+    )
+
+    private fun DcCiLiveRow.fromDc() = LiveRow(
+        id = id, title = title, subtitle = subtitle, phoneSubtitle = phoneSubtitle, glyph = glyphOf(glyph),
+        tone = tone, meta = meta, progress = progress?.toInt(), runId = runId,
+    )
+
+    private fun DcCiRunnerRow.fromDc() = RunnerRow(id, title, subtitle, online, busy, queue, offlineSince)
+
+    private fun DcCiTabCounts.fromDc() = TabCounts(overview = overview.toInt(), train = train.toInt(), runners = runners.toInt())
+
+    private fun DcCiQueueRepo.fromDc() = QueueRepo(
+        repositoryId = repositoryId, title = title, caption = caption, phoneCaption = phoneCaption,
+        inQueue = inQueue.toInt(), quiet = quiet, quietCaption = quietCaption,
+        testing = testing.map { n ->
+            QueueNow(
+                trainId = n.trainId, title = n.title, subtitle = n.subtitle,
+                members = n.members.map { QueueMember(it.pullRequestId, it.identifier, it.title, it.author?.fromDc()) },
+                status = statusOf(n.status), runId = n.runId, elapsed = n.elapsed, eta = n.eta, progress = n.progress?.toInt(),
+            )
+        },
+        upNext = upNext.map { it.fromDc() },
+        waiting = waiting.map { it.fromDc() },
+        sentBack = sentBack.map { it.fromDc() },
+        landed = landed.map { it.fromDc() },
     )
 
     private fun DcCiQueueRow.fromDc() = QueueRow(
