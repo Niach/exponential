@@ -64,7 +64,22 @@ pub(crate) fn rows() -> Vec<SessionChatRow> {
 
 /// #EXP-1561: the dismissed question and plan, in Conversation order.
 pub(crate) fn dismissed_rows() -> Vec<SessionChatRow> {
-    case_rows(DISMISSED_PREFIX)
+    let mut rows = case_rows(DISMISSED_PREFIX);
+    // #FEED-344 (waiting-cards.json WITHDRAW): the same plan, withdrawn.
+    let withdrawn = rows.iter().find_map(|row| match row {
+        SessionChatRow::Plan { .. } => {
+            let mut row = row.clone();
+            if let SessionChatRow::Plan { id, withdrawn, withdrawn_reason, .. } = &mut row {
+                *id = "n6".into();
+                *withdrawn = Some(true);
+                *withdrawn_reason = Some(domain::waiting_cards::WAITING_CARDS.withdraw.specimen_reason.clone());
+            }
+            Some(row)
+        }
+        _ => None,
+    });
+    rows.extend(withdrawn);
+    rows
 }
 
 fn case_rows(prefix: &str) -> Vec<SessionChatRow> {
@@ -164,6 +179,7 @@ mod tests {
         let dismissed = dismissed_rows();
         assert!(matches!(&dismissed[0], SessionChatRow::Question { dismissed: Some(true), .. }));
         assert!(matches!(&dismissed[1], SessionChatRow::Plan { decision: Some(d), .. } if d == "dismissed"));
+        assert!(matches!(&dismissed[2], SessionChatRow::Plan { withdrawn: Some(true), withdrawn_reason: Some(_), .. }));
     }
 
     /// The entry paints twice in a window (the fields and the surface view
