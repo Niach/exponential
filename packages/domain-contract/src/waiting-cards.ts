@@ -41,6 +41,30 @@ export function dismissedCard<T extends { kind: string }>(card: T): T & Record<s
   return next as T & Record<string, unknown>
 }
 
+/** #FEED-344 (`withdrawCases`, the server's): the card the server stamps
+ *  when its own session withdraws it: `dismissedCard` + `withdrawn: true`
+ *  + `withdrawnReason` (trimmed, capped at `withdraw.reasonMax`, present
+ *  only when non-empty). The server refuses a reason on a sealed card. */
+export const WITHDRAW = fixture.withdraw
+
+export function withdrawnCard<T extends { kind: string }>(card: T, reason?: string | null): T & Record<string, unknown> {
+  const next: Record<string, unknown> = dismissedCard(card)
+  next.withdrawn = true
+  const trimmed = (reason ?? ``).trim().slice(0, WITHDRAW.reasonMax).trim()
+  if (trimmed) next.withdrawnReason = trimmed
+  return next as T & Record<string, unknown>
+}
+
+/** #FEED-344 (`dismissedLineCases`, every mirror): THE dismissed line's
+ *  label (`Withdrawn` for a withdrawn card, else `Dismissed`) and the
+ *  withdrawal's reason (null = none). */
+export function dismissedLine(card: unknown): { label: string; reason: string | null } {
+  const c = (card && typeof card === `object` ? card : {}) as { withdrawn?: unknown; withdrawnReason?: unknown }
+  if (c.withdrawn !== true) return { label: fixture.copy.dismissed, reason: null }
+  const reason = typeof c.withdrawnReason === `string` && c.withdrawnReason !== `` ? c.withdrawnReason : null
+  return { label: WITHDRAW.copy.withdrawn, reason }
+}
+
 /** EXPIRY (#FEED-299, `expiryCases`): the cards of a session that ENDED
  *  which still wait, each as the dismissed card the server stamps (its run
  *  can no longer act on an answer). Nothing else expires a card. */

@@ -2729,7 +2729,9 @@ impl ChatScreenView {
         let content_key = runner.content_key()
             ^ u64::from(options.is_some())
             ^ (u64::from(temporary) << 1)
-            ^ (agent_computer_use.map_or(0, |on| 4 | u64::from(on)) << 2);
+            ^ (agent_computer_use.map_or(0, |on| 4 | u64::from(on)) << 2)
+            // #FEED-345: the open menu's switch follows its flip (it stays open).
+            ^ (options.as_ref().and_then(|options| options.computer_use).map_or(0, |on| 4 | u64::from(on)) << 5);
         let view = cx.entity().downgrade();
         let trigger = crate::composer::composer_tool("chat-tool-plus", registry::UI_ADD, cx)
             .tooltip(PLUS_TOOLTIP)
@@ -3829,7 +3831,9 @@ pub(crate) fn plus_menu(
                             });
                         }
                     })
-                    .icon(row.menu_icon()),
+                    .icon(row.menu_icon())
+                    // #FEED-345: a switch row flips and the menu stays open.
+                    .keep_open(true),
                 )
             }
             (_, None) => menu,
@@ -3908,7 +3912,9 @@ pub(crate) fn plus_menu(
                             }
                         },
                     )
-                    .icon(row.menu_icon()),
+                    .icon(row.menu_icon())
+                    // #FEED-345: a switch row flips and the menu stays open.
+                    .keep_open(true),
                 )
             }
         };

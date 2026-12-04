@@ -54,6 +54,10 @@ upstream carries them).
   `Spinner`: `eui_gpui::view::init` registers genUI's `spinner_glyph`, so
   the IDE's loading buttons (`src/button/button_icon.rs`) spin the ONE arc
   genUI's Spinner and `controls::spinner` draw.
+- #FEED-345, `src/menu/popup_menu.rs`: `PopupMenuItem::keep_open(true)` on
+  an element row runs its handler and the menu stays open (genUI Menu's
+  `switch` / `checkbox` entries: the composers' Computer use switch);
+  every other row still dismisses it.
 - EXP-1859, `src/menu/popup_menu.rs`: an element row may shrink
   (`min_w_0`), so a label longer than the menu's max width truncates and
   its trailing control (the voice menu's switch) stays inside.

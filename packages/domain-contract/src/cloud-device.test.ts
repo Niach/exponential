@@ -22,6 +22,8 @@ import {
   transition,
   usageRows,
   wakes,
+  tierRows,
+  createCard,
 } from "./cloud-device"
 
 describe(`cloud-device.json`, () => {
@@ -54,6 +56,10 @@ describe(`cloud-device.json`, () => {
   for (const c of cloudDeviceFixture.menuCases)
     it(`menu: ${c.name}`, () => expect(menuItems(c.state as CloudState)).toEqual(c.expected as never))
   for (const c of cloudDeviceFixture.kindCases) it(`kind: ${c.name}`, () => expect(kindIcon(c.kind)).toBe(c.expected))
+  for (const c of cloudDeviceFixture.tierRowCases)
+    it(`tier rows: ${c.name}`, () => expect(tierRows(c.selected as CloudTier | null)).toEqual(c.expected as never))
+  for (const c of cloudDeviceFixture.cardCases)
+    it(`card: ${c.name}`, () => expect(createCard(c.state as CloudState | null, c.step)).toBe(c.expected as never))
   it(`every refusal is reached`, () => {
     const seen = new Set(cloudDeviceFixture.actionCases.map((c) => (c.expected as { refusal?: string }).refusal).filter(Boolean))
     expect([...seen].sort()).toEqual(Object.keys(CLOUD_DEVICE.refusals).sort())

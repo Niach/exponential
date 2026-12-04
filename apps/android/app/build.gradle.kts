@@ -61,6 +61,8 @@ val cargoNdk: File? = (System.getenv("PATH").orEmpty().split(File.pathSeparator)
 val engineFfiCrate = File(repoRoot, "apps/desktop/crates/eengine-ffi")
 /** #EDE-114: the chat store's facade (S3); its host build loads in the JVM tests (`cargo build -p chat-store-ffi --release`). */
 val chatStoreFfiCrate = File(repoRoot, "apps/desktop/crates/chat-store-ffi")
+/** #EXP-2444: the domain core's facade (P4a: the CI page group); its host build loads in the JVM smoke test (`cargo build -p domain-ffi --release`). */
+val domainFfiCrate = File(repoRoot, "apps/desktop/crates/domain-ffi")
 
 // #PERF-11: the app's ONE native library. eNet (above), the Engine (#VAPP-272:
 // the apps' record outbox, `SyncedRecordStore`) and genUI's painter core ship
@@ -76,7 +78,7 @@ val mobileFfiCrate = File(repoRoot, "apps/desktop/crates/exponential-mobile-ffi"
 val buildMobileFfi = tasks.register<Exec>("buildMobileFfi") {
     description = "Builds the app's one Rust .so per ABI (apps/desktop/crates/exponential-mobile-ffi/build-android.sh)."
     val desktop = File(repoRoot, "apps/desktop")
-    val crates = listOf("exponential-mobile-ffi", "exponential-net-ffi", "enet-core", "eengine-ffi", "eengine", "exponential-ui-ffi", "eui-core", "eui-motion", "chat-store-ffi", "chat-store")
+    val crates = listOf("exponential-mobile-ffi", "exponential-net-ffi", "enet-core", "eengine-ffi", "eengine", "exponential-ui-ffi", "eui-core", "eui-motion", "chat-store-ffi", "chat-store", "domain-ffi", "domain")
     crates.forEach { inputs.dir(File(desktop, "crates/$it/src")) }
     inputs.files(crates.map { File(desktop, "crates/$it/Cargo.toml") } + File(mobileFfiCrate, "build-android.sh") + File(desktop, "Cargo.lock"))
     inputs.property("abis", System.getenv("ABIS") ?: "")
@@ -177,6 +179,8 @@ android {
             it.systemProperty("exponential.apps.timeTracker7", File(repoRoot, "samples/apps/v7/time-tracker/package.json").absolutePath)
             // #VAPP-340: the host boundary's `portEnvelope` (AppExpressPortsTest).
             it.systemProperty("exponential.apps.expressHost", File(repoRoot, "packages/eengine/fixtures/express-host.json").absolutePath)
+            // #EXP-2444: the domain core's export list (DomainFfiSmokeTest).
+            it.systemProperty("exponential.domain.exports", File(domainFfiCrate, "exports.json").absolutePath)
         }
     }
 
@@ -185,6 +189,7 @@ android {
             kotlin.srcDir(File(enetFfiCrate, "bindings/kotlin"))
             kotlin.srcDir(File(engineFfiCrate, "bindings/kotlin"))
             kotlin.srcDir(File(chatStoreFfiCrate, "bindings/kotlin"))
+            kotlin.srcDir(File(domainFfiCrate, "bindings/kotlin"))
             jniLibs.srcDir(File(mobileFfiCrate, "out/jniLibs"))
         }
     }

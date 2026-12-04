@@ -24,11 +24,13 @@ const APP_DIRS = [
 // App modules that read a whole fixture, each with its reason.
 const SPECIMEN = `a DEV specimen board: reads replay cases as sample data`
 const WHOLE_FIXTURE_ALLOWED: Record<string, string> = {
+  "apps/web/src/components/devices/cloud-device-specimen.tsx": SPECIMEN,
   "apps/web/src/components/devices/device-sandbox-specimen.tsx": SPECIMEN,
   "apps/web/src/lib/code-view-replay.ts": `the replay of code-view.test.ts and the bless script`,
   "packages/domain-contract/src/issue-lifecycle-cases.ts": `the replay case lists (tests only)`,
   "packages/domain-contract/src/issue-move-cases.ts": `the replay case lists (tests only)`,
   "packages/domain-contract/src/rows-kotlin.ts": `the Android row codegen (scripts/rows-kotlin.ts), never in the app`,
+  "packages/domain-contract/src/rows-swift.ts": `the iOS row codegen (scripts/rows-swift.ts), never in the app`,
   "packages/domain-contract/src/rows-rust.ts": `the desktop row codegen (scripts/rows-rust.ts), never in the app`,
   "packages/domain-contract/src/results-tab.ts": `RESULTS_TAB_SPECIMEN is a case's expected rows`,
   "packages/ui/src/chat-specimens.tsx": SPECIMEN,

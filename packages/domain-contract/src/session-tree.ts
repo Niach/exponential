@@ -852,6 +852,10 @@ export type SessionChatRow =
       answered: boolean
       /** #EXP-1561 (waiting-cards.json): a person dismissed it; present only when true. */
       dismissed?: true
+      /** #FEED-344 (waiting-cards.json WITHDRAW): its session withdrew it
+       *  (+ the reason); present only when set. `dismissedLine` reads them. */
+      withdrawn?: true
+      withdrawnReason?: string
       /** #NEW-146 (elicitation-card.json): a third-party MCP server's
        *  elicitation; present only on such a card. */
       elicitation?: ElicitationSidecar
@@ -881,6 +885,9 @@ export type SessionChatRow =
       title?: string | null
       /** #EXP-2324: the answer's pictures and files (present only when some). */
       answerAttachments?: ChatAnswerAttachment[]
+      /** #FEED-344: withdrawn by its session (+ the reason); present only when set. */
+      withdrawn?: true
+      withdrawnReason?: string
     }
   | { type: `subagent`; id: string; title: string; status: string }
   | {
@@ -930,6 +937,7 @@ function askRow(
       surfaceData: dataRecord(card.surfaceData),
       answered: message.answeredAt !== null,
       ...(card.dismissed === true ? { dismissed: true as const } : {}),
+      ...withdrawnFields(card),
       ...elicitationField(card.elicitation),
       ...answerAttachmentsField(card.answerAttachments),
     }
@@ -948,7 +956,15 @@ function askRow(
     surfaceData: dataRecord(card.surfaceData),
     ...pagedFields(card),
     ...answerAttachmentsField(card.answerAttachments),
+    ...withdrawnFields(card),
   }
+}
+
+/** #FEED-344: a withdrawn card's flag + reason, only when set. */
+function withdrawnFields(card: Record<string, unknown>): { withdrawn?: true; withdrawnReason?: string } {
+  if (card.withdrawn !== true) return {}
+  const reason = typeof card.withdrawnReason === `string` && card.withdrawnReason !== `` ? card.withdrawnReason : null
+  return reason ? { withdrawn: true, withdrawnReason: reason } : { withdrawn: true }
 }
 
 /** #EXP-2324: one picture or file an answer carries. */

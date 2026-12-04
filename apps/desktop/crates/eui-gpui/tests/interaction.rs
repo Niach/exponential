@@ -2269,3 +2269,23 @@ fn a_reorderable_list_row_drags_into_and_beside_and_esc_cancels(cx: &mut TestApp
     draw(cx);
     assert!(log.0.borrow().actions.iter().any(|e| e.name == "open"), "a click presses");
 }
+
+/// #EXP-2442: a flat Composer grows a row per line up to its cap, then
+/// stays at the cap (the field scrolls): 1 line, 4 lines, and past the cap.
+#[gpui::test]
+fn a_flat_composer_grows_a_row_per_line_to_its_cap(cx: &mut TestAppContext) {
+    let mut height = |lines: usize| {
+        let value = (0..lines).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n");
+        let composer = json!({"id": "c", "component": "Composer", "props": {"layout": "flat", "value": value, "placeholder": "Reply"}});
+        let (view, _, vcx) = surface(cx, json!({"id": "root", "component": "Box", "style": {"padding": 40, "width": 480}, "children": [composer]}), false);
+        view.update(vcx, |v, _| v.record_bounds(true));
+        draw(vcx);
+        view.read_with(vcx, |v, _| v.painted_bounds("c")).map(|b| f32::from(b.size.height)).unwrap()
+    };
+    let (one, four, five, twelve, thirteen) = (height(1), height(4), height(5), height(12), height(13));
+    let row = five - four;
+    assert!(row > 0.0, "a line is a row ({four} → {five})");
+    assert!((four - one - 3.0 * row).abs() < 1.0 || four > one + 2.0 * row, "4 lines: three rows over one ({one} → {four}, row {row})");
+    assert!(twelve > five, "12 lines grow past 5 ({five} → {twelve})");
+    assert_eq!(twelve, thirteen, "past the cap the composer stays (the field scrolls)");
+}

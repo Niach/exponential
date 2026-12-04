@@ -2008,6 +2008,159 @@ mod tests {
         assert_eq!(trailing.size.width, px(30.));
     }
 
+    /// #FEED-345: a switch row (`keep_open`, as the composers' Computer use
+    /// `pointer_toggle_item`) flips and the menu stays open (genUI Menu kind
+    /// `switch`); an action row still closes it.
+    #[gpui::test]
+    fn a_switch_row_keeps_the_pointer_menu_open(cx: &mut gpui::TestAppContext) {
+        use gpui::{canvas, px, Bounds, Entity, IntoElement, Modifiers, Pixels, Render, Styled as _};
+        use std::{cell::Cell, rc::Rc};
+        struct Host(Entity<gpui_component::menu::PopupMenu>);
+        impl Render for Host {
+            fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                self.0.clone()
+            }
+        }
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let marker = |seen: Rc<Cell<Option<Bounds<Pixels>>>>| {
+            move |_: &gpui::App| {
+                let seen = seen.clone();
+                Some(canvas(move |bounds, _, _| seen.set(Some(bounds)), |_, _, _, _| {}).flex_shrink_0().w(px(30.)).h(px(16.)).into_any_element())
+            }
+        };
+        let (switch_row, action_row): (Rc<Cell<Option<Bounds<Pixels>>>>, Rc<Cell<Option<Bounds<Pixels>>>>) = Default::default();
+        let (flips, picks) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let dismissed = Rc::new(Cell::new(0));
+        let (a, b, f, p, d) = (switch_row.clone(), action_row.clone(), flips.clone(), picks.clone(), dismissed.clone());
+        let (host, cx) = cx.add_window_view(move |window, cx| {
+            let menu = gpui_component::menu::PopupMenu::build(window, cx, move |menu, _, _| {
+                let f = f.clone();
+                let p = p.clone();
+                menu.max_w(px(280.))
+                    .item(super::pointer_menu_item(None, "Computer use", marker(a.clone()), move |_, _| f.set(f.get() + 1)).keep_open(true))
+                    .item(super::pointer_menu_item(None, "Photo or file", marker(b.clone()), move |_, _| p.set(p.get() + 1)))
+            });
+            cx.subscribe(&menu, move |_, _, _: &gpui::DismissEvent, _| d.set(d.get() + 1)).detach();
+            Host(menu)
+        });
+        let _ = &host;
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.run_until_parked();
+        };
+        draw(cx);
+        let (switch, action) = (switch_row.get().expect("drawn"), action_row.get().expect("drawn"));
+        cx.simulate_mouse_move(switch.center(), None, Modifiers::default());
+        cx.simulate_click(switch.center(), Modifiers::default());
+        draw(cx);
+        assert_eq!(flips.get(), 1, "the switch flipped");
+        assert_eq!(dismissed.get(), 0, "the menu stays open after the switch");
+        cx.simulate_mouse_move(action.center(), None, Modifiers::default());
+        cx.simulate_click(action.center(), Modifiers::default());
+        draw(cx);
+        assert_eq!(picks.get(), 1);
+        assert_eq!(dismissed.get(), 1, "an action row closes the menu");
+    }
+
+    /// #FEED-345 pictures: THE composer "+" pointer menu (the Home and
+    /// launch composers') with its Computer use switch, before and after a
+    /// click on the switch, in a host that closes it on its dismiss (as the
+    /// composer's popover does). Run with
+    /// `EXP_MENU_SHOTS=/tmp/menu cargo test -p ui -- --ignored pointer_menu_switch_pictures --nocapture`.
+    #[test]
+    #[ignore]
+    fn pointer_menu_switch_pictures() {
+        use gpui::{div, px, size, AppContext as _, Entity, IntoElement, ParentElement as _, Render, Styled as _};
+        use gpui_component::ActiveTheme as _;
+        use std::{cell::Cell, rc::Rc, sync::Arc};
+        let dir = std::env::var("EXP_MENU_SHOTS").expect("EXP_MENU_SHOTS = the output folder");
+        struct Host(Option<Entity<gpui_component::menu::PopupMenu>>);
+        impl Render for Host {
+            fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                div().size_full().p_4().bg(cx.theme().background).children(self.0.clone())
+            }
+        }
+        let mut cx = gpui::HeadlessAppContext::with_platform(crate::test_text_system(), Arc::new(crate::shell_bench::Assets), gpui_platform::current_headless_renderer);
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let on = Rc::new(Cell::new(false));
+        let row: Rc<Cell<Option<gpui::Bounds<gpui::Pixels>>>> = Rc::default();
+        let (state, seen) = (on.clone(), row.clone());
+        let window = cx
+            .open_window(size(px(340.), px(220.)), move |window, cx| {
+                cx.new(|cx| {
+                    let menu = gpui_component::menu::PopupMenu::build(window, cx, move |menu, _, _| {
+                        let (state, flip, seen) = (state.clone(), state.clone(), seen.clone());
+                        menu.min_w(px(260.))
+                            .item(super::pointer_menu_item(None, "Photo or file", |_| None, |_, _| {}).icon(crate::icons::registry::UI_ATTACH))
+                            .item(
+                                super::pointer_menu_item(
+                                    None,
+                                    "Computer use",
+                                    move |_| {
+                                        let seen = seen.clone();
+                                        Some(
+                                            div()
+                                                .child(super::web_switch("cu").checked(state.get()))
+                                                .child(gpui::canvas(move |bounds, _, _| seen.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().w(px(36.)).h(px(20.)))
+                                                .relative()
+                                                .into_any_element(),
+                                        )
+                                    },
+                                    move |_, _| flip.set(!flip.get()),
+                                )
+                                .icon(crate::icons::registry::NAV_COMPUTER)
+                                .keep_open(std::env::var("EXP_MENU_BEFORE").is_err()),
+                            )
+                    });
+                    // Focused, as the composer's popover opens it.
+                    let focus = gpui::Focusable::focus_handle(menu.read(cx), cx);
+                    window.focus(&focus, cx);
+                    cx.subscribe(&menu, |host: &mut Host, _, _: &gpui::DismissEvent, cx| {
+                        host.0 = None;
+                        cx.notify();
+                    })
+                    .detach();
+                    Host(Some(menu))
+                })
+            })
+            .expect("a headless window");
+        let frames = |cx: &mut gpui::HeadlessAppContext| {
+            for _ in 0..4 {
+                cx.update_window(window.into(), |_, window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                })
+                .expect("a frame draws");
+                cx.run_until_parked();
+            }
+        };
+        frames(&mut cx);
+        cx.capture_screenshot(window.into()).expect("a capture").save(format!("{dir}/desktop-plus-menu.png")).expect("saved");
+        let at = row.get().expect("the switch drawn").center();
+        eprintln!("the switch at {at:?}");
+        #[allow(deprecated)]
+        for event in [
+            gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, ..Default::default() }),
+            gpui::PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: at, click_count: 1, ..Default::default() }),
+            gpui::PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: at, click_count: 1, ..Default::default() }),
+        ] {
+            cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_event(event, cx);
+            })
+            .expect("dispatched");
+        }
+        frames(&mut cx);
+        eprintln!("switch on: {}", on.get());
+        cx.capture_screenshot(window.into()).expect("a capture").save(format!("{dir}/desktop-plus-menu-switched.png")).expect("saved");
+        std::mem::forget(cx);
+    }
+
     /// EXP-1316 (1n): the follow opens pinned, an upward wheel releases
     /// it, growth keeps it, landing back on the end re-arms it, the button
     /// re-pins.
@@ -2281,6 +2434,7 @@ mod tests {
 }
 
 /// One tab of [`page_tabs`]: its value, label and (muted) count.
+#[derive(Clone, PartialEq)]
 pub(crate) struct PageTab {
     pub value: String,
     pub label: String,

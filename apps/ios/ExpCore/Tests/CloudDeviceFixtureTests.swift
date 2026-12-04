@@ -69,9 +69,23 @@ final class CloudDeviceFixtureTests: XCTestCase {
             "upgrade": c.upgrade, "ownAccount": c.ownAccount, "queued": c.queued,
             "resetTitle": c.resetTitle, "resetBody": c.resetBody, "resetConfirm": c.resetConfirm,
             "deleteTitle": c.deleteTitle, "deleteBody": c.deleteBody, "deleteConfirm": c.deleteConfirm,
+            "create": c.create, "tierSpec": c.tierSpec,
         ]
         XCTAssertEqual(ours, f["copy"] as? [String: String])
         XCTAssertTrue(DomainContract.deviceKindValues.contains("cloud"))
+        XCTAssertEqual(CloudDevice.defaultTier, try str(f, "defaultTier"))
+        let specimen = try XCTUnwrap(f["specimen"] as? Object)
+        XCTAssertEqual(Set(specimen.keys), Set(CloudDevice.Specimen.all.keys))
+        for (key, value) in specimen {
+            let want: CloudDevice.View? = try (value as? Object).map {
+                CloudDevice.View(
+                    tier: try str($0, "tier"), state: try str($0, "state"), queued: try bool($0, "queued"), step: opt($0, "step"),
+                    activeSeconds: try int64($0, "activeSeconds"), diskBytes: try int64($0, "diskBytes"),
+                    busySessions: try int($0, "busySessions"), periodEnd: try str($0, "periodEnd")
+                )
+            }
+            XCTAssertEqual(CloudDevice.Specimen.all[key] ?? nil, want, key)
+        }
     }
 
     func testTransitionCases() throws {
@@ -212,6 +226,21 @@ final class CloudDeviceFixtureTests: XCTestCase {
     func testKindCases() throws {
         for c in try cases("kindCases") {
             XCTAssertEqual(CloudDevice.kindIcon(try str(c, "kind")), try str(c, "expected"), name(c))
+        }
+    }
+
+    func testTierRowCases() throws {
+        for c in try cases("tierRowCases") {
+            let want = try XCTUnwrap(c["expected"] as? [Object]).map {
+                CloudDevice.TierRow(key: try str($0, "key"), label: try str($0, "label"), spec: try str($0, "spec"), selected: try bool($0, "selected"))
+            }
+            XCTAssertEqual(CloudDevice.tierRows(selected: opt(c, "selected")), want, name(c))
+        }
+    }
+
+    func testCardCases() throws {
+        for c in try cases("cardCases") {
+            XCTAssertEqual(CloudDevice.createCard(state: opt(c, "state"), step: opt(c, "step")), try str(c, "expected"), name(c))
         }
     }
 }

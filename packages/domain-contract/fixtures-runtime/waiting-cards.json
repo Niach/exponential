@@ -23,5 +23,12 @@
     "chip": "waiting-chip",
     "button": "waiting-button",
     "menu": "waiting-menu"
+  },
+  "withdraw": {
+    "copy": {
+      "withdrawn": "Withdrawn"
+    },
+    "reasonMax": 500,
+    "specimenReason": "Superseded by the next plan."
   }
 }

@@ -236,6 +236,52 @@
     "resetConfirm": "Reset",
     "deleteTitle": "Delete cloud device?",
     "deleteBody": "The device, its disk and its backups are deleted.",
-    "deleteConfirm": "Delete"
+    "deleteConfirm": "Delete",
+    "create": "Create cloud device",
+    "tierSpec": "{vcpu} vCPU · {ramGb} GB · {diskGb} GB"
+  },
+  "defaultTier": "s",
+  "specimen": {
+    "create": null,
+    "progress": {
+      "tier": "s",
+      "state": "creating",
+      "queued": false,
+      "step": "signingIn",
+      "activeSeconds": 0,
+      "diskBytes": 0,
+      "busySessions": 0,
+      "periodEnd": "2027-01-03T00:00:00Z"
+    },
+    "queued": {
+      "tier": "s",
+      "state": "creating",
+      "queued": true,
+      "step": "reserving",
+      "activeSeconds": 0,
+      "diskBytes": 0,
+      "busySessions": 0,
+      "periodEnd": "2027-01-03T00:00:00Z"
+    },
+    "page": {
+      "tier": "s",
+      "state": "running",
+      "queued": false,
+      "step": null,
+      "activeSeconds": 44640,
+      "diskBytes": 3100000000,
+      "busySessions": 1,
+      "periodEnd": "2027-01-03T00:00:00Z"
+    },
+    "limit": {
+      "tier": "s",
+      "state": "suspended",
+      "queued": false,
+      "step": null,
+      "activeSeconds": 216000,
+      "diskBytes": 3100000000,
+      "busySessions": 0,
+      "periodEnd": "2027-01-03T00:00:00Z"
+    }
   }
 }
