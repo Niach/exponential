@@ -261,6 +261,7 @@ mod session_bar;
 mod session_data;
 // #FEED-237: a session composer's outbox (persisted, WhatsApp-style bubbles).
 mod session_outbox;
+mod snapshot_writer;
 mod session_pickup;
 mod session_registry;
 mod session_results;
