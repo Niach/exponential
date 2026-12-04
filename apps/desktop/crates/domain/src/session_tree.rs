@@ -1662,7 +1662,9 @@ pub enum SessionChatRow {
         feedback: Option<String>,
         /// The surface's data model as the person answered it.
         surface_data: Option<Value>,
-        /// #EXP-2327: the card's own title (`planCardTitle`).
+        /// #EXP-2327: the card's own title (`planCardTitle`); absent when
+        /// unset, like the reference (session-chat.json).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
     },
     Subagent { id: String, title: String, status: String },

@@ -2283,6 +2283,13 @@
       "when": 1796338097860,
       "tag": "0325_exp2366_cloud_commands",
       "breakpoints": true
+    },
+    {
+      "idx": 326,
+      "version": "7",
+      "when": 1796354082543,
+      "tag": "0326_exp2384_watch_fired",
+      "breakpoints": true
     }
   ]
 }
