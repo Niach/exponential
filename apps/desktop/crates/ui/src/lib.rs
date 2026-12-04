@@ -170,6 +170,8 @@ pub mod markdown;
 mod mention_input;
 mod menu_window;
 #[cfg(test)]
+mod ci_run_menu_tests;
+#[cfg(test)]
 mod overlay_anchor_tests;
 #[cfg(test)]
 mod pointer_menu_live_tests;
