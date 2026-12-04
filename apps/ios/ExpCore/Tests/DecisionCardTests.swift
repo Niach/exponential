@@ -58,6 +58,8 @@ final class DecisionCardTests: XCTestCase {
             "answer": DecisionCard.Copy.answer, "dismiss": DecisionCard.Copy.dismiss,
             "fold": DecisionCard.Copy.fold, "openFull": DecisionCard.Copy.openFull,
             "attach": DecisionCard.Copy.attach,
+            "answering": DecisionCard.Copy.answering, "leaveAnswer": DecisionCard.Copy.leaveAnswer,
+            "answerPlaceholder": DecisionCard.Copy.answerPlaceholder, "picked": DecisionCard.Copy.picked,
             "counts": ["pages": DecisionCard.Copy.pages, "questions": DecisionCard.Copy.questions],
         ]
         same(ours, copy, "copy")
@@ -73,7 +75,7 @@ final class DecisionCardTests: XCTestCase {
             "optionRowPadding": [L.optionRowPaddingVertical, L.optionRowPaddingHorizontal],
             "optionGap": L.optionGap, "radio": L.radio, "radioDot": L.radioDot, "pageDot": L.pageDot,
             "pageDotCurrent": L.pageDotCurrent, "pageDotGap": L.pageDotGap, "maxBodyFraction": L.maxBodyFraction,
-            "maxTitleHeight": L.maxTitleHeight,
+            "maxTitleHeight": L.maxTitleHeight, "answerMinBody": L.answerMinBody,
         ], f["layout"], "layout")
         typealias T = DecisionCard.TestIds
         same([
@@ -81,6 +83,7 @@ final class DecisionCardTests: XCTestCase {
             "openFull": T.openFull, "back": T.back, "next": T.next, "approve": T.approve,
             "requestChanges": T.requestChanges, "answer": T.answer, "dismiss": T.dismiss, "notes": T.notes,
             "reviewRow": T.reviewRow, "option": T.option, "attach": T.attach, "attachments": T.attachments,
+            "answerField": T.answerField, "answering": T.answering,
         ], f["testIds"], "testIds")
     }
 
