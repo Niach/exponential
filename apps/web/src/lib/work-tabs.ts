@@ -191,9 +191,6 @@ export type RoutePath =
   // #EXP-2171: a repository's page.
   | { kind: `repository`; teamSlug: string; repoSlug: string; from: null }
 
-/** A route path that names a team (`/t/<slug>/…`). */
-export type TeamRoutePath = Extract<RoutePath, { teamSlug: string }>
-
 /** The work item or page a pathname shows — `null` for every other screen
  * (settings, creation pages, the app editor, Home: `isNewRunPath`).
  * #EXP-2124: Needs you, Chats, Drafts, a device's page, a board's page and

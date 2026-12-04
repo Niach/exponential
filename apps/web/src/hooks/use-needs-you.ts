@@ -451,19 +451,3 @@ export function useOpenNeedsYouIn(me: string | null | undefined): (row: NeedsYou
     [navigate, me]
   )
 }
-
-export function useOpenNeedsYou(teamSlug: string, me: string | null | undefined): (row: NeedsYouRow) => void {
-  const navigate = useNavigate()
-  return useCallback(
-    (row) =>
-      void navigate(
-        needsYouDestination(
-          row,
-          teamSlug,
-          (id) => sessionCollection.get(id) as SessionRow | undefined,
-          me ?? null
-        ) as never
-      ),
-    [navigate, teamSlug, me]
-  )
-}

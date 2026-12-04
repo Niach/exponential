@@ -669,5 +669,3 @@ export function useIssueDraftEditor({
     discard,
   }
 }
-
-export type IssueDraftEditor = ReturnType<typeof useIssueDraftEditor>

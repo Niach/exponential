@@ -12,7 +12,6 @@ export type SpaceReader = Pick<typeof import("@/db/connection").db, `select`>
 
 export const SPACE_INSTALL_KIND = MEMBER_SPACE.installKind
 export const SPACE_APPROVAL_KIND = MEMBER_SPACE.approvalKind as `space`
-export const SPACE_KEY_KIND = MEMBER_SPACE.keyKind as `space`
 
 /** A machine id only `memberSpaces.request` makes. */
 export const isSpaceDeviceId = (deviceId: string | null | undefined): boolean =>
