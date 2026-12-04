@@ -202,11 +202,9 @@ export function DevicesStep({
                   <KindIcon className="size-4 shrink-0 text-foreground/70" />
                   <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
                     {/* The badge never truncates. Phones: on its own line under the
-                        name, every row alike. Wide: after the name, which truncates
-                        first; the badge wraps under a name kept under 4 characters
-                        (the name's basis; it grows to its text). */}
-                    <div className={phone ? `flex min-w-0 flex-col items-start gap-1` : `flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1`}>
-                      <div className={`${phone ? `max-w-full` : `max-w-max grow basis-[4ch]`} min-w-0 truncate text-sm font-medium`}>{device.deviceLabel || device.deviceId}</div>
+                        name, every row alike. Wide: after the name, which truncates first. */}
+                    <div className={phone ? `flex min-w-0 flex-col items-start gap-1` : `flex min-w-0 items-center gap-2`}>
+                      <div className="min-w-0 truncate text-sm font-medium">{device.deviceLabel || device.deviceId}</div>
                       {row.badge && (
                         // A surface is an inline-size container (no intrinsic width of
                         // its own): lifted here so the wrapper hugs the Badge (`!`: the

@@ -57,11 +57,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -358,41 +356,34 @@ private fun SetupRow(
                 )
             } else {
                 // Web `devices-step.tsx`: the badge never truncates. On a
-                // compact width (< COMPACT_WIDTH, iOS #4010) it ALWAYS sits on
-                // its own line under the name, so every row has one layout;
-                // wider, the name truncates first and the badge wraps under it
-                // only when the name would keep under 4 characters. A surface
-                // has no intrinsic width, so the badge's box takes the line's
-                // rest and reports its laid-out width (BADGE_GUESS until then).
+                // compact width (< COMPACT_WIDTH) it ALWAYS sits on its own line
+                // under the name, every row alike; wider, it follows the name,
+                // which truncates first. A surface has no intrinsic width, so
+                // the badge's box takes the line's rest and reports its
+                // laid-out width (BADGE_GUESS until then).
                 val compact = LocalConfiguration.current.screenWidthDp.dp < COMPACT_WIDTH
-                var badgeWidth by remember { mutableStateOf(BADGE_GUESS) }
-                val style = MaterialTheme.typography.bodyMedium
-                val measurer = rememberTextMeasurer()
-                val density = LocalDensity.current
-                val nameFloor = remember(title, style, density) {
-                    with(density) { measurer.measure(title.take(4), style).size.width.toDp() }
+                val name = @Composable { modifier: Modifier ->
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = modifier,
+                    )
                 }
-                BoxWithConstraints {
-                    val nameMax = maxWidth - badgeWidth - 8.dp
-                    val name = @Composable { modifier: Modifier ->
-                        Text(
-                            title,
-                            style = style,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = modifier,
-                        )
+                if (compact) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        name(Modifier)
+                        Box(Modifier.fillMaxWidth()) { afterTitle {} }
                     }
-                    if (!compact && nameMax >= nameFloor) {
+                } else {
+                    var badgeWidth by remember { mutableStateOf(BADGE_GUESS) }
+                    BoxWithConstraints {
+                        val nameMax = (maxWidth - badgeWidth - 8.dp).coerceAtLeast(0.dp)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             name(Modifier.widthIn(max = nameMax))
                             Box(Modifier.weight(1f)) { afterTitle { badgeWidth = it } }
-                        }
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            name(Modifier)
-                            Box(Modifier.fillMaxWidth()) { afterTitle { badgeWidth = it } }
                         }
                     }
                 }
