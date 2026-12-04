@@ -49,7 +49,11 @@ pub(crate) fn project(envelope: &Value) -> Result<Projected, String> {
     if let Some(why) = v.get("refused").and_then(Value::as_str) {
         return Err(why.to_string());
     }
-    Ok(Projected { view: v["view"].clone(), engine_body: v["engineBody"].clone() })
+    // #VAPP-340: the screens' direct `exponential_*` calls the body declares
+    // run as format 6 ran them (express-host.json `functionCases`).
+    let mut view = v["view"].clone();
+    view["functions"] = json!(express_ports::host_functions(&envelope["body"]));
+    Ok(Projected { view, engine_body: v["engineBody"].clone() })
 }
 
 /// What a committed run lands (the pure part of [`plan`]).
@@ -335,6 +339,12 @@ mod tests {
         assert!(p.engine_body.get("exposes").is_none() && p.engine_body.get("actions").is_some());
         let issues = eui_core::host::validate_package(&p.view, &["https://ui.exponential.at/catalogs/exponential-app/v1"]);
         assert!(issues.is_empty(), "{issues:#?}");
+    }
+
+    #[test]
+    fn the_view_lets_screens_call_the_declared_exponential_ops() {
+        let p = project(&port_envelope()).unwrap();
+        assert_eq!(p.view["functions"], json!(["records_*", "exponential_issues_list", "exponential_sessions_send"]));
     }
 
     #[test]
