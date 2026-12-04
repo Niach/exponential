@@ -1160,7 +1160,10 @@ pub struct CiRunRow {
 
 /// #EXP-1617 `ci_jobs` shape row: one planned check of a run. `status` / `conclusion` = the
 /// pr-checks wire strings, RAW; `steps` = jsonb `[{name, status, conclusion, startedAt,
-/// completedAt}]`. The log is never synced (tRPC `ci.log`).
+/// completedAt}]`. The log is never synced (tRPC `ci.log`). #EXP-2445: `steps`, `needs` and
+/// `matrix` stay compact JSON text (`RawJson`, parsed where shown: `ci_run::ci_steps_of`); as
+/// `Value` trees 41,890 jobs held 335 MB. `runs_on` (a few labels, read per row by the CI page)
+/// stays a `Value`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct CiJobRow {
     pub id: String,
@@ -1176,10 +1179,10 @@ pub struct CiJobRow {
     pub position: Option<i64>,
     #[serde(default, deserialize_with = "tolerant_opt_json")]
     pub runs_on: Option<serde_json::Value>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub needs: Option<serde_json::Value>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub matrix: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "tolerant_opt_raw_json")]
+    pub needs: Option<RawJson>,
+    #[serde(default, deserialize_with = "tolerant_opt_raw_json")]
+    pub matrix: Option<RawJson>,
     #[serde(default, deserialize_with = "tolerant_opt_i64")]
     pub timeout_min: Option<i64>,
     #[serde(default)]
@@ -1190,8 +1193,8 @@ pub struct CiJobRow {
     pub reason: Option<String>,
     #[serde(default)]
     pub runner_device_id: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub steps: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "tolerant_opt_raw_json")]
+    pub steps: Option<RawJson>,
     #[serde(default)]
     pub log_key: Option<String>,
     #[serde(default, deserialize_with = "tolerant_opt_i64")]

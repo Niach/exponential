@@ -132,6 +132,52 @@ fn value_to_f64(value: &Value) -> Option<f64> {
     }
 }
 
+/// #EXP-2445: a jsonb cell kept as its compact JSON TEXT and parsed only when
+/// read ([`RawJson::value`]). A `serde_json::Value` tree costs ~20× its text
+/// (every object an index map, every key its own allocation): 41,890 synced
+/// `ci_jobs` held 335 MB as `Value`s against 52 MB on disk. Shared (`Arc`),
+/// so the readers' per-render row clones stay cheap.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RawJson(std::sync::Arc<str>);
+
+impl RawJson {
+    /// The cell as its structured value (a parse per call: read it where it
+    /// is shown, not per row of a list).
+    pub fn value(&self) -> Value {
+        serde_json::from_str(&self.0).unwrap_or(Value::Null)
+    }
+
+    /// The compact JSON text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// A structured value kept as compact text (fixtures, hand-built rows).
+    pub fn from_value(value: &Value) -> Self {
+        Self(serde_json::to_string(value).unwrap_or_else(|_| "null".into()).into())
+    }
+}
+
+/// #EXP-2445: [`tolerant_opt_json`]'s rules, kept as text ([`RawJson`]):
+/// JSON `null` = `None`; a stored string that holds a JSON container is kept
+/// verbatim (validated, unknown fields and all); any other string stays a
+/// JSON string; a wire-delivered value is serialized compactly.
+pub fn tolerant_opt_raw_json<'de, D>(deserializer: D) -> Result<Option<RawJson>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Value::deserialize(deserializer)?;
+    Ok(match value {
+        Value::Null => None,
+        Value::String(s) => {
+            let container = matches!(s.trim_start().as_bytes().first(), Some(b'{') | Some(b'['))
+                && serde_json::from_str::<serde::de::IgnoredAny>(&s).is_ok();
+            Some(if container { RawJson(s.trim().into()) } else { RawJson::from_value(&Value::String(s)) })
+        }
+        other => Some(RawJson::from_value(&other)),
+    })
+}
+
 /// Tolerant jsonb: the store pins ONE canonical storage form — TEXT — so a
 /// `jsonb` column (e.g. `issue_events.payload`) hydrates from SQLite as a
 /// STRING holding serialized JSON. Re-parse it back into the structured value;
