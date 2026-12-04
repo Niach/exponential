@@ -1363,7 +1363,15 @@ pub struct DcCiPageQuery {
 /// answers as [`ci_page_snapshot`] over the same rows.
 #[derive(Debug, Default, uniffi::Object)]
 pub struct DcCiPageIndex {
-    input: Mutex<d::CiPageInput>,
+    held: Mutex<Held>,
+}
+
+/// The rows held, and per table its ids (a patch checks against them
+/// without hashing the table).
+#[derive(Debug, Default)]
+struct Held {
+    input: d::CiPageInput,
+    keys: [HashSet<String>; 9],
 }
 
 macro_rules! table_patch {
@@ -1468,9 +1476,9 @@ fn stale(what: impl std::fmt::Display) -> DcError {
 }
 
 impl<D: Keyed> Edit<D> {
-    /// Whether this patch fits `table` (checked before anything applies).
-    fn check<T: Keyed>(&self, table: &[T]) -> DcResult<()> {
-        let held: HashSet<&str> = table.iter().map(Keyed::key).collect();
+    /// Whether this patch fits a table of `len` rows with the ids `held`
+    /// (checked before anything applies).
+    fn check(&self, len: usize, held: &HashSet<String>) -> DcResult<()> {
         let fresh: HashSet<&str> = self.rows.iter().map(Keyed::key).collect();
         if fresh.len() != self.rows.len() {
             return Err(stale("a row twice"));
@@ -1492,7 +1500,7 @@ impl<D: Keyed> Edit<D> {
         if removed.len() != self.removed.len() || self.removed.iter().any(|id| !held.contains(id.as_str())) {
             return Err(stale("a removed row it does not hold"));
         }
-        let mut len = table.len() - removed.len();
+        let mut len = len - removed.len();
         let mut last = -1i64;
         for (row, &at) in self.rows.iter().zip(&self.at) {
             let id = row.key();
@@ -1511,36 +1519,40 @@ impl<D: Keyed> Edit<D> {
         Ok(())
     }
 
-    /// Applies a checked patch.
-    fn apply<T: Keyed + From<D>>(self, table: &mut Vec<T>) {
+    /// Applies a checked patch to `table` and its ids.
+    fn apply<T: Keyed + From<D>>(self, table: &mut Vec<T>, held: &mut HashSet<String>) {
         if let Some(order) = self.order {
             let mut fresh: HashMap<String, T> = self.rows.into_iter().map(|row| (row.key().to_string(), T::from(row))).collect();
             let at: HashMap<String, usize> = table.iter().enumerate().map(|(i, row)| (row.key().to_string(), i)).collect();
-            let mut held: Vec<Option<T>> = std::mem::take(table).into_iter().map(Some).collect();
+            let mut rows: Vec<Option<T>> = std::mem::take(table).into_iter().map(Some).collect();
             *table = order
                 .iter()
-                .map(|id| fresh.remove(id).or_else(|| at.get(id).and_then(|&i| held[i].take())).expect("checked"))
+                .map(|id| fresh.remove(id).or_else(|| at.get(id).and_then(|&i| rows[i].take())).expect("checked"))
                 .collect();
+            *held = order.into_iter().collect();
             return;
         }
         if !self.removed.is_empty() {
+            for id in &self.removed {
+                held.remove(id);
+            }
             let removed: HashSet<String> = self.removed.into_iter().collect();
             table.retain(|row| !removed.contains(row.key()));
         }
         let mut inserts = Vec::new();
-        let mut replaced: HashMap<String, T> = HashMap::new();
+        let mut replaced = Vec::new();
         for (row, at) in self.rows.into_iter().zip(self.at) {
             if at < 0 {
-                replaced.insert(row.key().to_string(), T::from(row));
+                replaced.push(T::from(row));
             } else {
+                held.insert(row.key().to_string());
                 inserts.push((at as usize, T::from(row)));
             }
         }
-        if !replaced.is_empty() {
-            for slot in table.iter_mut() {
-                if let Some(row) = replaced.remove(slot.key()) {
-                    *slot = row;
-                }
+        // A sync changes a few rows: find each by a scan (no table hashing).
+        for row in replaced {
+            if let Some(slot) = table.iter_mut().find(|slot| slot.key() == row.key()) {
+                *slot = row;
             }
         }
         for (at, row) in inserts {
@@ -1550,7 +1562,7 @@ impl<D: Keyed> Edit<D> {
 }
 
 impl DcCiPageIndex {
-    fn patch(input: &mut d::CiPageInput, patch: DcCiPagePatch) -> DcResult<()> {
+    fn patch(held: &mut Held, patch: DcCiPagePatch) -> DcResult<()> {
         let DcCiPagePatch { viewer_id, runs, jobs, repos, pull_requests, sessions, runners, users, trains, train_events } = patch;
         let runs = runs.map(Edit::from);
         let jobs = jobs.map(Edit::from);
@@ -1561,47 +1573,48 @@ impl DcCiPageIndex {
         let users = users.map(Edit::from);
         let trains = trains.map(Edit::from);
         let train_events = train_events.map(Edit::from);
-        fn check<D: Keyed, T: Keyed>(edit: &Option<Edit<D>>, table: &[T]) -> DcResult<()> {
-            edit.as_ref().map_or(Ok(()), |edit| edit.check(table))
+        let Held { input, keys } = held;
+        fn check<D: Keyed>(edit: &Option<Edit<D>>, len: usize, held: &HashSet<String>) -> DcResult<()> {
+            edit.as_ref().map_or(Ok(()), |edit| edit.check(len, held))
         }
-        check(&runs, &input.runs)?;
-        check(&jobs, &input.jobs)?;
-        check(&repos, &input.repos)?;
-        check(&pull_requests, &input.pull_requests)?;
-        check(&sessions, &input.sessions)?;
-        check(&runners, &input.runners)?;
-        check(&users, &input.users)?;
-        check(&trains, &input.trains)?;
-        check(&train_events, &input.train_events)?;
+        check(&runs, input.runs.len(), &keys[0])?;
+        check(&jobs, input.jobs.len(), &keys[1])?;
+        check(&repos, input.repos.len(), &keys[2])?;
+        check(&pull_requests, input.pull_requests.len(), &keys[3])?;
+        check(&sessions, input.sessions.len(), &keys[4])?;
+        check(&runners, input.runners.len(), &keys[5])?;
+        check(&users, input.users.len(), &keys[6])?;
+        check(&trains, input.trains.len(), &keys[7])?;
+        check(&train_events, input.train_events.len(), &keys[8])?;
         if let Some(viewer_id) = viewer_id {
             input.viewer_id = viewer_id;
         }
         if let Some(edit) = runs {
-            edit.apply(&mut input.runs);
+            edit.apply(&mut input.runs, &mut keys[0]);
         }
         if let Some(edit) = jobs {
-            edit.apply(&mut input.jobs);
+            edit.apply(&mut input.jobs, &mut keys[1]);
         }
         if let Some(edit) = repos {
-            edit.apply(&mut input.repos);
+            edit.apply(&mut input.repos, &mut keys[2]);
         }
         if let Some(edit) = pull_requests {
-            edit.apply(&mut input.pull_requests);
+            edit.apply(&mut input.pull_requests, &mut keys[3]);
         }
         if let Some(edit) = sessions {
-            edit.apply(&mut input.sessions);
+            edit.apply(&mut input.sessions, &mut keys[4]);
         }
         if let Some(edit) = runners {
-            edit.apply(&mut input.runners);
+            edit.apply(&mut input.runners, &mut keys[5]);
         }
         if let Some(edit) = users {
-            edit.apply(&mut input.users);
+            edit.apply(&mut input.users, &mut keys[6]);
         }
         if let Some(edit) = trains {
-            edit.apply(&mut input.trains);
+            edit.apply(&mut input.trains, &mut keys[7]);
         }
         if let Some(edit) = train_events {
-            edit.apply(&mut input.train_events);
+            edit.apply(&mut input.train_events, &mut keys[8]);
         }
         Ok(())
     }
@@ -1619,11 +1632,12 @@ impl DcCiPageIndex {
     pub fn snapshot(&self, query: DcCiPageQuery, patch: DcCiPagePatch) -> DcResult<DcCiPageSnapshot> {
         guard(|| {
             // A panic while holding the lock is caught by `guard`; the rows stay usable.
-            let mut input = self.input.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            Self::patch(&mut input, patch)?;
+            let mut held = self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            Self::patch(&mut held, patch)?;
+            let input = &mut held.input;
             input.now = query.now;
             input.utc_offset_minutes = query.utc_offset_minutes;
-            Ok(snapshot_of(&input, query.tab, query.filter, query.kinds, query.repository_id))
+            Ok(snapshot_of(input, query.tab, query.filter, query.kinds, query.repository_id))
         })
     }
 }
