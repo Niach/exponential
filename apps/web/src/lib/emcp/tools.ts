@@ -75,6 +75,8 @@ import {
 } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { db } from "@/db/connection"
+import { withdrawOwnCard } from "@/lib/sessions/answer"
+import { WITHDRAW } from "@exp/domain-contract/waiting-cards"
 import { resolveTeamUserRef } from "@/lib/team-user-ref"
 import { answeredMessageFiles, forwardMessageFiles } from "@/lib/sessions/forward-attachments"
 import {
@@ -505,7 +507,7 @@ const cardSurfaceInput = z
 // S-3: the show tool's description (always-loaded bytes; its own per-tool
 // cap in context-budget.test.ts): the nested node syntax, one example, the
 // reply rule and the component names; props come from the apps catalog.
-const SHOW_TOOL_DESCRIPTION = `ONE chat card a turn; replace: true edits it. surface = {version:"1.0", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {"@path":"/x"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:"1.0",root:{id:"s",component:"Stack",children:[{id:"r",component:"Row",props:{title:"Tests"},slots:{trailing:{id:"g",component:"Badge",props:{text:"Green"}}}},{id:"b",component:"Button",props:{label:"Ship"},on:{press:{event:{name:"reply",context:{text:"Ship"}}}}}]}}: a reply event = the answer. Components: Box Stack Grid Card Separator List Row Section Text Heading Markdown CodeBlock Label Image Icon Avatar Carousel Tabs Accordion Stepper Badge Alert Chip Progress Meter Ring EmptyState Table Chart Sparkline StatTile Button Link Toggle Form Input Textarea Checkbox Radio ChoiceTiles Switch Select Slider; props: exponential_apps {op:"catalog", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.`
+const SHOW_TOOL_DESCRIPTION = `ONE chat card a turn; replace: true edits it (a messageId: that card); withdraw: messageId (+reason) closes your open ask/plan. surface = {version:"1.0", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {"@path":"/x"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:"1.0",root:{id:"s",component:"Stack",children:[{id:"r",component:"Row",props:{title:"Tests"},slots:{trailing:{id:"g",component:"Badge",props:{text:"Green"}}}},{id:"b",component:"Button",props:{label:"Ship"},on:{press:{event:{name:"reply",context:{text:"Ship"}}}}}]}}: a reply event = the answer. Components: Box Stack Grid Card Separator List Row Section Text Heading Markdown CodeBlock Label Image Icon Avatar Carousel Tabs Accordion Stepper Badge Alert Chip Progress Meter Ring EmptyState Table Chart Sparkline StatTile Button Link Toggle Form Input Textarea Checkbox Radio ChoiceTiles Switch Select Slider; props: exponential_apps {op:"catalog", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.`
 
 // EXP-1445: the chat already draws every surface in a card, so a Card root
 // is a card in a card; a surface of text alone adds nothing over a plain
@@ -570,6 +572,12 @@ export function showSurfaceLinkProblem(surface: { root: Record<string, unknown> 
   const dead = surfaceHrefs(surface.root).find((href) => classifyAppLink(href, origin, team).kind === `ignore`)
   if (dead === undefined) return null
   return `The surface links to \`${dead}\`, which opens nothing. Use an https URL, an in-app path (/t/<team>/...) or the team shorthand (~/issues/EXP-12, ~/settings/members).`
+}
+
+/** #FEED-344: `replace` / `withdraw` name a card by its message id. */
+function showMessageId(value: string, field: string): string {
+  if (!z.string().uuid().safeParse(value).success) throw new Error(`${field} takes a card's messageId (a UUID)`)
+  return value
 }
 
 /** #VAPP-292: what `exponential_show` refuses outside a session (it draws a
@@ -3090,7 +3098,13 @@ export function registerExponentialTools(
     surface: cardSurfaceInput,
     // The cap is buildSurfaceCard's (the show schema's byte budget).
     title: z.string().trim().optional(),
-    replace: z.boolean().optional(),
+    // #FEED-344: true = your latest card; a message id = that card of yours.
+    // Plain strings (a uuid pattern costs ~200 always-loaded bytes each):
+    // the handler checks them (`showMessageId`).
+    replace: z.union([z.boolean(), z.string()]).optional(),
+    // #FEED-344 (waiting-cards.json WITHDRAW): close your own waiting card.
+    withdraw: z.string().optional(),
+    reason: z.string().optional(),
     ask: z
       .strictObject({
         question: z.string().trim().min(1).max(PLAN_CARD_PROMPT_MAX),
@@ -3133,11 +3147,24 @@ export function registerExponentialTools(
         _meta: ALWAYS_LOAD_META,
         inputSchema: showInput,
       },
-      async ({ surface, title, replace, ask, plan, pictures, description, result, sealedCard, kind, askText, listenerCopies }) => {
+      async ({ surface, title, replace: replaceArg, withdraw, reason, ask, plan, pictures, description, result, sealedCard, kind, askText, listenerCopies }) => {
         try {
           const own = await loadCallerSession()
           if (!own) throw new Error(noSessionMessage(`exponential_show`))
           if (!access.full) assertTeamFullyGranted(access, own.teamId)
+          if (withdraw !== undefined) {
+            if (surface || title || ask || plan || pictures || description || replaceArg !== undefined || sealedCard !== undefined) {
+              throw new Error(`Pass withdraw (+ reason) alone: it closes one card of yours.`)
+            }
+            const done = await withdrawOwnCard(db, {
+              sessionId: own.id,
+              messageId: showMessageId(withdraw, `withdraw`),
+              reason: reason?.slice(0, WITHDRAW.reasonMax * 2),
+            })
+            return ok({ messageId: done.messageId, withdrawn: true })
+          }
+          if (reason !== undefined) throw new Error(`reason goes with withdraw.`)
+          const replace: boolean | string = typeof replaceArg === `string` ? showMessageId(replaceArg, `replace`) : replaceArg === true
           if (sealedCard !== undefined || kind !== undefined || askText !== undefined || listenerCopies !== undefined) {
             // EXP-1458: everything but replace/result lives inside sealedCard.
             if (surface || title || ask || plan || pictures || description) {
@@ -3151,7 +3178,7 @@ export function registerExponentialTools(
                 userId: user.id,
                 sessionId: own.id,
                 card,
-                replace: replace === true,
+                replace,
                 sealed: { askText: extras.askText ?? null, listenerCopies: extras.listenerCopies ?? [] },
               })
             )
@@ -3187,7 +3214,7 @@ export function registerExponentialTools(
           if (linkProblem) throw new Error(linkProblem)
           // results-tab.json: an explicit flag rides every kind.
           if (result !== undefined) card.result = result
-          return ok(await postShowCard({ userId: user.id, sessionId: own.id, card, replace: replace === true }))
+          return ok(await postShowCard({ userId: user.id, sessionId: own.id, card, replace }))
         } catch (e) {
           return err(e)
         }
@@ -3206,9 +3233,9 @@ export function registerExponentialTools(
         _meta: { ...ALWAYS_LOAD_META, ...mcpAppToolMeta(`genui`) },
         inputSchema: showInput,
       },
-      async ({ surface, title, ask, plan, pictures, sealedCard, kind, askText, listenerCopies }) => {
+      async ({ surface, title, ask, plan, pictures, withdraw, sealedCard, kind, askText, listenerCopies }) => {
         try {
-          if (ask || plan || pictures?.length || sealedCard !== undefined || kind !== undefined || askText !== undefined || listenerCopies !== undefined) {
+          if (ask || plan || pictures?.length || withdraw !== undefined || sealedCard !== undefined || kind !== undefined || askText !== undefined || listenerCopies !== undefined) {
             throw new Error(SHOW_INLINE_ONLY_ERROR)
           }
           if (!surface) throw new Error(`Pass surface.`)

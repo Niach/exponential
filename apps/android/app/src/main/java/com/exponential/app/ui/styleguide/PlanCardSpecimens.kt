@@ -78,6 +78,8 @@ internal fun PlanCardSpecimens() {
         listOf(
             message("n4", DISMISSED_QUESTION, "2026-10-13T10:05:00.000Z", "2026-10-13T10:05:00.000Z", "2026-10-13T10:05:00.000Z"),
             message("n5", DISMISSED_PLAN, "2026-10-13T10:06:00.000Z", "2026-10-13T10:06:00.000Z", "2026-10-13T10:06:00.000Z"),
+            // #FEED-344 (waiting-cards.json WITHDRAW): the same plan, withdrawn.
+            message("n6", WITHDRAWN_PLAN, "2026-10-13T10:07:00.000Z", "2026-10-13T10:07:00.000Z", "2026-10-13T10:07:00.000Z"),
         ).mapNotNull(SessionTree::askRow)
     }
     CompositionLocalProvider(LocalCardDismiss provides { _, _ -> }) {
@@ -177,4 +179,9 @@ private val DISMISSED_QUESTION = """
 
 private val DISMISSED_PLAN = """
 {"kind":"plan","plan":"1. One","decision":"dismissed","fresh":false,"dismissed":true}
+""".trimIndent()
+
+private val WITHDRAWN_PLAN = """
+{"kind":"plan","plan":"1. One","decision":"dismissed","fresh":false,"dismissed":true,"withdrawn":true,
+ "withdrawnReason":"${com.exponential.app.domain.WaitingCards.Withdraw.SPECIMEN_REASON}"}
 """.trimIndent()

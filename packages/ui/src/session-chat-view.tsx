@@ -1251,7 +1251,7 @@ function ChatQuestionCard({
   }
   // #EXP-1561 (waiting-cards.json): a dismissed card = ONE quiet line.
   if (row.dismissed) {
-    return <AskDismissedCard title={askDockTitle(row.question)} data-card-id={row.id} />
+    return <AskDismissedCard title={askDockTitle(row.question)} card={row} data-card-id={row.id} />
   }
   return (
     <AskCard
@@ -1509,7 +1509,7 @@ function ChatPlanRow({
 }) {
   // #EXP-1561 (waiting-cards.json): a dismissed plan = ONE quiet line.
   if (row.decision === `dismissed`) {
-    return <AskDismissedCard plan title={askDockTitle(row.plan)} data-card-id={row.id} />
+    return <AskDismissedCard plan title={askDockTitle(row.plan)} card={row} data-card-id={row.id} />
   }
   // FEED-140: a plan the agent replaced paints closed, never its body.
   if (row.decision === `superseded`) {

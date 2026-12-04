@@ -70,6 +70,24 @@ class WaitingCardsTest {
     }
 
     @Test
+    fun `withdraw constants match the fixture`() {
+        val withdraw = fixture.getValue("withdraw").jsonObject
+        assertEquals(WaitingCards.Withdraw.WITHDRAWN, withdraw.getValue("copy").jsonObject.getValue("withdrawn").jsonPrimitive.content)
+        assertEquals(WaitingCards.Withdraw.REASON_MAX.toString(), withdraw.getValue("reasonMax").jsonPrimitive.content)
+        assertEquals(WaitingCards.Withdraw.SPECIMEN_REASON, withdraw.getValue("specimenReason").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `every dismissed line case matches the fixture`() {
+        for (case in cases("dismissedLineCases")) {
+            val name = case.getValue("name").jsonPrimitive.content
+            val expected = case.getValue("expected").jsonObject
+            val actual = WaitingCards.dismissedLine(case.getValue("card").jsonObject)
+            assertEquals(name, WaitingCards.DismissedLine(expected.getValue("label").jsonPrimitive.content, expected["reason"].strOrNull()), actual)
+        }
+    }
+
+    @Test
     fun `every state case matches the fixture`() {
         for (case in cases("stateCases")) {
             val name = case.getValue("name").jsonPrimitive.content

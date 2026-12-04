@@ -1046,6 +1046,10 @@ object SessionTree {
             val elicitation: ElicitationCard.Sidecar? = null,
             /** #EXP-2324: the answer's pictures and files (server-stamped). */
             val answerAttachments: List<PlanCard.AnswerAttachment> = emptyList(),
+            /** #FEED-344 (waiting-cards.json WITHDRAW): its session withdrew it
+             *  (+ the reason); null = not withdrawn / no reason. */
+            val withdrawn: Boolean? = null,
+            val withdrawnReason: String? = null,
         ) : SessionChatRow {
             /** #EXP-2294: the card's pages (plan-card.json `pages`), set by
              *  [askRow]; outside equality (derived from the card). */
@@ -1083,6 +1087,10 @@ object SessionTree {
             val surfaceData: JsonObject? = null,
             /** #EXP-2324: the answer's pictures and files (server-stamped). */
             val answerAttachments: List<PlanCard.AnswerAttachment> = emptyList(),
+            /** #FEED-344 (waiting-cards.json WITHDRAW): its session withdrew it
+             *  (+ the reason); null = not withdrawn / no reason. */
+            val withdrawn: Boolean? = null,
+            val withdrawnReason: String? = null,
         ) : SessionChatRow {
             /** #EXP-2294: the card's pages (plan-card.json `pages`), set by
              *  [askRow]; outside equality (derived from the card). */
@@ -1213,6 +1221,8 @@ object SessionTree {
                 dismissed = if (card.isTrue("dismissed")) true else null,
                 elicitation = ElicitationCard.sidecar(card["elicitation"]),
                 answerAttachments = PlanCard.answerAttachments(card),
+                withdrawn = if (card.isTrue("withdrawn")) true else null,
+                withdrawnReason = if (card.isTrue("withdrawn")) card.str("withdrawnReason")?.takeIf { it.isNotEmpty() } else null,
             ).also { it.pages = PlanCard.paintedPages(card) }
             DomainContract.messageCardKindPlan -> SessionChatRow.Plan(
                 id = message.id,
@@ -1226,6 +1236,8 @@ object SessionTree {
                 feedback = card.str("feedback")?.takeIf { it.isNotEmpty() },
                 surfaceData = card["surfaceData"] as? JsonObject,
                 answerAttachments = PlanCard.answerAttachments(card),
+                withdrawn = if (card.isTrue("withdrawn")) true else null,
+                withdrawnReason = if (card.isTrue("withdrawn")) card.str("withdrawnReason")?.takeIf { it.isNotEmpty() } else null,
             ).also { it.pages = PlanCard.paintedPages(card) }
             else -> null
         }

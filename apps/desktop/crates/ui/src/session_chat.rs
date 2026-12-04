@@ -1882,11 +1882,13 @@ pub(crate) fn ask_row_card_with(
 ) -> Option<AnyElement> {
     // #EXP-1561 (waiting-cards.json): a DISMISSED card = ONE quiet line.
     match row {
-        SessionChatRow::Plan { id, plan, decision, .. } if decision.as_deref() == Some("dismissed") => {
-            return Some(crate::waiting_cards::dismissed_card(true, plan, id, cx));
+        SessionChatRow::Plan { id, plan, decision, withdrawn, withdrawn_reason, .. } if decision.as_deref() == Some("dismissed") => {
+            let line = domain::waiting_cards::dismissed_line(*withdrawn == Some(true), withdrawn_reason.as_deref());
+            return Some(crate::waiting_cards::dismissed_card(true, plan, &line, id, cx));
         }
-        SessionChatRow::Question { id, question, dismissed: Some(true), .. } => {
-            return Some(crate::waiting_cards::dismissed_card(false, question, id, cx));
+        SessionChatRow::Question { id, question, dismissed: Some(true), withdrawn, withdrawn_reason, .. } => {
+            let line = domain::waiting_cards::dismissed_line(*withdrawn == Some(true), withdrawn_reason.as_deref());
+            return Some(crate::waiting_cards::dismissed_card(false, question, &line, id, cx));
         }
         _ => {}
     }

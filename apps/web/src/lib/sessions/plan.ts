@@ -572,7 +572,9 @@ const isAsk = (card: { kind: string }) => card.kind === `plan` || card.kind === 
 export async function replaceTarget(
   tx: Tx,
   sessionId: string,
-  card: ShowCard
+  card: ShowCard,
+  /** #FEED-344: that card of the caller's own (same family), not the latest. */
+  messageId?: string
 ): Promise<{ id: string; card: MessageCard } | null> {
   const [row] = await tx
     .select({ id: messages.id, card: messages.card, answeredAt: messages.answeredAt })
@@ -583,17 +585,26 @@ export async function replaceTarget(
         eq(messages.authorSessionId, sessionId),
         isAsk(card)
           ? sql`${messages.card}->>'kind' IN ('question', 'plan')`
-          : sql`${messages.card}->>'kind' = 'surface'`
+          : sql`${messages.card}->>'kind' = 'surface'`,
+        ...(messageId ? [eq(messages.id, messageId)] : [])
       )
     )
     .orderBy(desc(messages.createdAt))
     .limit(1)
     .for(`update`)
-  if (!row?.card) return null
+  if (!row?.card) {
+    if (!messageId) return null
+    throw new TRPCError({
+      code: `NOT_FOUND`,
+      message: `No ${isAsk(card) ? `question or plan` : `surface`} card of yours has this messageId`,
+    })
+  }
   if (row.answeredAt) {
     throw new TRPCError({
       code: `CONFLICT`,
-      message: `Your latest card was already answered and is final: post a new one (replace: false).`,
+      message: messageId
+        ? `That card was already answered and is final: post a new one.`
+        : `Your latest card was already answered and is final: post a new one (replace: false).`,
     })
   }
   return { id: row.id, card: row.card }
@@ -636,7 +647,8 @@ export async function postShowCard(args: {
   userId: string
   sessionId: string
   card: ShowCard
-  replace: boolean
+  /** true = the latest card of the family; a message id (#FEED-344) = that card. */
+  replace: boolean | string
   /** EXP-1458: set = `card` is sealed (`buildSealedShowCard`). */
   sealed?: SealedShowExtras
 }): Promise<{ messageId: string; replaced: boolean; uploads: CardUpload[]; next?: string }> {
@@ -666,7 +678,7 @@ export async function postShowCard(args: {
         if (session.status === `ended`) {
           throw new TRPCError({ code: `PRECONDITION_FAILED`, message: `This session has ended` })
         }
-        const target = status ? await statusCardTarget(tx, session.id) : await replaceTarget(tx, session.id, args.card)
+        const target = status ? await statusCardTarget(tx, session.id) : await replaceTarget(tx, session.id, args.card, typeof args.replace === `string` ? args.replace : undefined)
         if (!target) return null
         await assertSealedCardForTree(tx, session.rootId, args.card, session.id)
         await generateTxId(tx)
@@ -821,9 +833,15 @@ export function mintCardUploads(args: {
  * superseded a waiting plan silently and its open questions were lost): they
  * all wait, THE band pages them, and the tool's result names the count.
  */
-async function otherWaitingAsks(tx: Tx, sessionId: string, except: string): Promise<number> {
-  const [row] = await tx
-    .select({ n: sql<number>`count(*)::int` })
+/** #FEED-344: the post result while earlier cards wait: their ids and
+ *  both ways out (replace / withdraw by id). */
+export function proposeNextWaiting(ids: readonly string[]): string {
+  return PLAN_CARD_COPY.proposeNextWaiting.replace(`{n}`, String(ids.length)).replace(`{ids}`, ids.join(`, `))
+}
+
+async function otherWaitingAsks(tx: Tx, sessionId: string, except: string): Promise<string[]> {
+  const rows = await tx
+    .select({ id: messages.id })
     .from(messages)
     .where(
       and(
@@ -834,7 +852,8 @@ async function otherWaitingAsks(tx: Tx, sessionId: string, except: string): Prom
         sql`${messages.id} <> ${except}`
       )
     )
-  return row?.n ?? 0
+    .orderBy(messages.createdAt)
+  return rows.map((row) => row.id)
 }
 
 /**
@@ -850,7 +869,7 @@ export async function postAskCard(args: {
   /** EXP-1458: a sealed card's extras (`SealedShowExtras`). */
   sealed?: SealedShowExtras
 }): Promise<{ messageId: string; uploads: CardUpload[]; next: string }> {
-  let waiting = 0
+  let waiting: string[] = []
   const messageId = await db.transaction(async (tx) => {
     const [session] = await tx
       .select({
@@ -910,7 +929,7 @@ export async function postAskCard(args: {
     uploads,
     next: nextWithUploads(
       uploads,
-      waiting > 0 ? PLAN_CARD_COPY.proposeNextWaiting.replace(`{n}`, String(waiting)) : PLAN_CARD_COPY.proposeNext
+      waiting.length > 0 ? proposeNextWaiting(waiting) : PLAN_CARD_COPY.proposeNext
     )!,
   }
 }
