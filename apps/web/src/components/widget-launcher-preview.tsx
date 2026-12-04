@@ -4,7 +4,6 @@ import {
   buttonCss,
   megaphoneIconSvg,
   paletteFor,
-  pickForeground,
 } from "@exp/widget/theme"
 import type { ThemeMode } from "@exp/widget/theme"
 import { launcherButtonClass, launcherOrigin } from "@exp/widget/launcher"
@@ -21,8 +20,6 @@ import { cn } from "@/lib/utils"
 // nudge behave exactly as embedders see them — nothing here can drift.
 
 export const DEFAULT_ACCENT = paletteFor(`dark`).defaultAccent
-
-export const previewForeground = pickForeground
 
 export function WidgetLauncherPreview({
   accentColor,

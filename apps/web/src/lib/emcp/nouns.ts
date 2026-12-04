@@ -708,13 +708,6 @@ export function nounHalves(spec: NounSpec, isRead: (op: string) => boolean): Nou
   return halves
 }
 
-/** Every wire name the 24 nouns and verbs register as, in surface order. */
-export function wireToolNames(isRead: (row: string) => boolean): string[] {
-  return NOUN_TOOLS.flatMap((spec) =>
-    spec.verb ? [`${PREFIX}${spec.name}`] : nounHalves(spec, (op) => isRead(`${spec.name}_${op}`)).map((half) => half.name)
-  )
-}
-
 // The verbs' annotations: sending can stop a session; a card only adds one.
 const VERB_ANNOTATIONS: Readonly<Record<string, { readOnlyHint: boolean; destructiveHint: boolean }>> = {
   sessions_send: { readOnlyHint: false, destructiveHint: true },

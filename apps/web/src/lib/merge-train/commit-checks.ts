@@ -3,7 +3,7 @@
 // `exp-train/<train_id>`), eCode's own CI later; the merge train reads the
 // composed commit's checks here first and falls back to the forge
 // (`readCommitChecks`) when no delivery arrived.
-import { and, eq, inArray, lt } from "drizzle-orm"
+import { and, eq, lt } from "drizzle-orm"
 import type { TrainCheck } from "@exp/domain-contract/merge-train"
 import { db } from "@/db/connection"
 import { commitChecks, mergeTrains, repositories } from "@/db/schema"
@@ -115,10 +115,4 @@ export const COMMIT_CHECKS_KEEP_MS = 14 * 24 * 60 * 60_000
 
 export async function pruneCommitChecks(now: Date = new Date()): Promise<void> {
   await db.delete(commitChecks).where(lt(commitChecks.updatedAt, new Date(now.getTime() - COMMIT_CHECKS_KEEP_MS)))
-}
-
-/** Tests / cleanup: drop a repository's rows at the given shas. */
-export async function deleteCommitChecks(repositoryId: string, shas: string[]): Promise<void> {
-  if (shas.length === 0) return
-  await db.delete(commitChecks).where(and(eq(commitChecks.repositoryId, repositoryId), inArray(commitChecks.sha, shas)))
 }

@@ -90,31 +90,12 @@ export const onlineFrame = z.object({
 // over eNet's chat channel (fixtures/steer-enet.json). None of them is a
 // relay client frame any more: see `CONTENT_FRAME_TYPES`.
 
-export const helloFrame = z.object({
-  t: z.literal(`hello`),
-  sessionId: z.string().min(1).max(128),
-  issueId: z.string().max(128).optional(),
-  // EXP-90: publishers still send the removed public-activity feature's
-  // `activityPublic: false` — non-strict parsing ignores it (do NOT add
-  // `.strict()` here).
-  // #EXP-1415: a device's one-shot journal REPLAY (`publish_history`), never
-  // the run's live publisher. A replay never replaces a live publisher, nor
-  // one inside its reconnect grace: the live one always wins.
-  replay: z.boolean().optional(),
-})
-
 export const joinFrame = z.object({
   t: z.literal(`join`),
   // `activity` (the scrubbed member stream) is the ONLY audience, so the
   // literal is REQUIRED, not an optional field: parsing is non-strict, and a
   // dropped `channel` would silently admit any value a client sent.
   channel: z.literal(`activity`),
-})
-
-export const inputFrame = z.object({
-  t: z.literal(`input`),
-  // Keystrokes are tiny; anything big is not a keystroke.
-  data: z.string().max(8 * 1024),
 })
 
 // Semantic answer to a `question` activity event (EXP-249): the client names
@@ -131,23 +112,6 @@ export const answerFrame = z.object({
   // submits. Bounded well under the input-frame cap; a reply is a line, not
   // a document.
   text: z.string().max(4000).optional(),
-})
-
-export const killFrame = z.object({ t: z.literal(`kill`) })
-// EXP-790: the Stop button of a live session — interrupt the running turn
-// (and drop what the agent holds queued behind it) WITHOUT ending the run.
-// Gated exactly like `input`. Every client has sent it since EXP-790; the
-// relay only started forwarding it with EXP-861.
-export const interruptFrame = z.object({ t: z.literal(`interrupt`) })
-// EXP-861: revoke ONE queued message by the id the `queue` slot named. Gated
-// exactly like `input`; fire-and-forget — the next `queue` frame confirms.
-export const unqueueFrame = z.object({
-  t: z.literal(`unqueue`),
-  id: z.string().min(1).max(128),
-})
-export const byeFrame = z.object({
-  t: z.literal(`bye`),
-  outcome: z.string().max(64).optional(),
 })
 
 // EXP-746 steering v2: the viewer changes ONE live agent option (model,
@@ -799,72 +763,6 @@ export const activityEventSchema = z.discriminatedUnion(`kind`, [
 ])
 
 export type ActivityEvent = z.infer<typeof activityEventSchema>
-
-// EXP-783: `seq` is the publisher's monotonic index for this event within the
-// run — assigned by the device (seeded from its journal's line count, so a
-// resumed run keeps counting) and ECHOED by the relay untouched. It is the
-// only monotonic anchor on the wire, and it is what lets a client splice a
-// join replay onto a transcript prefix it already holds instead of throwing
-// everything away. REQUIRED: every publisher numbers its frames, so every
-// row a client holds is addressable.
-export const activityFrame = z.object({
-  t: z.literal(`activity`),
-  event: activityEventSchema,
-  seq: z.number().int().min(0),
-})
-
-// EXP-783, viewer → relay: "send me the page of this run's transcript BELOW
-// `beforeSeq`". Routed to the room's LIVE publisher, or (EXP-796) — in a
-// history room the device already replayed and left, which LINGERS for
-// `HISTORY_ROOM_LINGER_MS` — down the owning device's CONTROL socket, which
-// answers with a `history_chunk` that names the session. The relay forwards
-// it under an id of its own — viewers number their asks independently, so
-// two in one room collide — and the answer is `history_chunk`s translated
-// back to the viewer's `requestId`, delivered ONLY to the viewer that asked
-// and never appended to the room's replay log.
-export const historyPageFrame = z.object({
-  t: z.literal(`history_page`),
-  requestId: z.string().min(1).max(64),
-  beforeSeq: z.number().int().min(0),
-  limit: z.number().int().min(1).max(HISTORY_PAGE_MAX),
-})
-
-// EXP-783, publisher → relay: one page of older transcript, `requestId` being
-// the RELAY's id from the `history_page` it answers. `done` marks the last
-// chunk of a request (including a request with nothing to give). Never enters
-// the room's log: these events are OLDER than everything the log holds, and
-// the log is a join tail.
-//
-// EXP-796: `sessionId` is REQUIRED when the chunk comes down a device's
-// CONTROL socket (one socket serves every session the machine ran, so the
-// chunk has to say which room it answers); a publisher socket already
-// belongs to its room and leaves it absent — its wire form is unchanged.
-export const historyChunkFrame = z.object({
-  t: z.literal(`history_chunk`),
-  sessionId: z.string().min(1).max(128).optional(),
-  requestId: z.string().min(1).max(64),
-  events: z.array(activityEventSchema).max(HISTORY_PAGE_MAX),
-  // One sequence per event, same order: the page is addressed by `seq`, so a
-  // client can trim it against what it already holds.
-  seqs: z.array(z.number().int().min(0)).max(HISTORY_PAGE_MAX),
-  done: z.boolean(),
-})
-
-// #EXP-1415, control → relay: the answer to a `history_request` this device
-// CANNOT serve (no journal for the session: pruned, or never written here).
-// Without it the relay waited out its 20s timer while the viewer spun; now it
-// answers at once and backs the session off, so redials stop asking.
-export const historyNoneFrame = z.object({
-  t: z.literal(`history_none`),
-  sessionId: z.string().min(1).max(128),
-})
-
-// Publisher → relay: drop the replay log (EXP-249). The desktop sends this
-// before re-publishing its full history on reconnect, so the log never
-// doubles; the relay mirrors it to the audience as a "clear your feed" signal.
-export const activityResetFrame = z.object({
-  t: z.literal(`activity_reset`),
-})
 
 // ── Client → relay: the control socket's compaction verdict + eTalk calls ────
 

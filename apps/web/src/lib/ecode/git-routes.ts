@@ -252,6 +252,3 @@ export async function handleGitRequest(request: Request, op: string): Promise<Re
     return errorToResponse(err)
   }
 }
-
-/** For tests: the route table's ops. */
-export const gitRouteOps = Object.keys(routes)
