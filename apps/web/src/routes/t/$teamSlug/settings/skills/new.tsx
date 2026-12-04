@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { NEW_SKILL_LABEL, SkillSettingsPage } from "@/components/team/skills-section"
+import { SkillSettingsPage } from "@/components/team/skills-section"
+import { NEW_SKILL_LABEL } from "@/lib/skills-labels"
 import {
   SettingsSectionGuard,
   useSettingsPage,

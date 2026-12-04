@@ -302,9 +302,9 @@ const DESKTOP_FAMILIES: { test: RegExp; views: RegExp; why: string }[] = [
   },
   {
     // The two ui modules that draw the session tab (`session_screen.rs`
-    // renders it, `steer_viewer.rs` feeds it). EXP-1259: the feed's cards are
+    // renders it, `steer_viewer/` feeds it). EXP-1259: the feed's cards are
     // drawn by the same two modules; EXP-1293's `session` is that raw view.
-    test: /^apps\/desktop\/crates\/ui\/src\/(session_screen|steer_viewer)\.rs/,
+    test: /^apps\/desktop\/crates\/ui\/src\/(session_screen\.rs|steer_viewer\/)/,
     views: /^(steering|session|work-card|script-card|comment-call-card)$/,
     why: `the coding-session screen and its cards`,
   },

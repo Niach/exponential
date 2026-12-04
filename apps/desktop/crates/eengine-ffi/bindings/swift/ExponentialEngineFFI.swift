@@ -6323,6 +6323,20 @@ public func expressHostChanges(requestJson: String)throws  -> String  {
 })
 }
 /**
+ * #VAPP-340: the format 6 functions a format 7 view lets its screens call
+ * (`body` JSON → JSON list: `records_*` + `exponential_<op>` per declared
+ * `exponential` op; express-host.json `functionCases`): a host sets them as
+ * the view's `functions`.
+ */
+public func expressHostFunctions(bodyJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_host_functions(
+        FfiConverterString.lower(bodyJson),uniffiCallStatus
+    )
+})
+}
+/**
  * #VAPP-340: a committed run's outbox (`{body, outbox}`) → `{ui, calls}` or
  * `{error, port}` (express-host.json `outboxCases`).
  */
@@ -6507,6 +6521,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_func_express_host_changes() != 64507) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_host_functions() != 51632) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_func_express_host_outbox() != 28113) {

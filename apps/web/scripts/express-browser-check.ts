@@ -102,6 +102,7 @@ async function exportApps(args: string[]): Promise<number> {
     mkdirSync(out, { recursive: true })
     let n = 0
     const unserved: string[] = []
+    const unservedCalls: string[] = []
     for (const { a: r, triggers } of rows as { a: Record<string, any>; triggers: unknown }[]) {
       if (only && !only.includes(r.id) && !only.includes(r.slug)) continue
       const file: ExportedApp = {
@@ -116,13 +117,18 @@ async function exportApps(args: string[]): Promise<number> {
       writeFileSync(join(out, `${r.slug}-${String(r.id).slice(0, 8)}.json`), `${JSON.stringify(file, null, 2)}\n`)
       n++
       // #VAPP-340: the port-kind gate: each app's ports as a format 7 host serves them.
-      const line = await portGateLine(file)
-      if (line) {
-        console.log(`ports ${r.slug}: ${line}`)
-        if (line.includes(`UNSERVED`)) unserved.push(r.slug)
+      const gate = await portGateLines(file)
+      if (gate.ports) {
+        console.log(`ports ${r.slug}: ${gate.ports}`)
+        if (gate.ports.includes(`UNSERVED`)) unserved.push(r.slug)
+      }
+      if (gate.calls) {
+        console.log(`screen calls ${r.slug}: ${gate.calls}`)
+        if (gate.calls.includes(`UNSERVED`)) unservedCalls.push(r.slug)
       }
     }
     console.log(`exported ${n} app(s) to ${out} (packages only, no records)`)
+    console.log(`screen calls: ${unservedCalls.length ? `${unservedCalls.length} app(s) call a host function no format 7 view runs: ${unservedCalls.join(`, `)}` : `every screen call is served`}`)
     console.log(`port kinds: ${unserved.length ? `${unserved.length} app(s) declare a port no format 7 host serves: ${unserved.join(`, `)}` : `every port is served`}`)
     return 0
   } finally {
@@ -130,22 +136,23 @@ async function exportApps(args: string[]): Promise<number> {
   }
 }
 
-/** #VAPP-340: an exported app's ports status line (its stored format 7
- *  head, else the format 6 head converted as the flag day converts it):
- *  `name: kind served | screen upstream | UNSERVED`, null = no ports. */
-async function portGateLine(file: ExportedApp): Promise<string | null> {
-  const { portLines, portsLine } = await import(`@/lib/apps/express-migrate/engine-check`)
+/** #VAPP-340: an exported app's gate lines (its stored format 7 head, else
+ *  the format 6 head converted as the flag day converts it): its ports
+ *  (`name: kind served | screen upstream | expose upstream (broker) |
+ *  UNSERVED`) and its screens' direct host calls (`name served | UNSERVED`). */
+async function portGateLines(file: ExportedApp): Promise<{ ports: string | null; calls: string | null }> {
+  const { portLines, portsLine, screenCallsLine } = await import(`@/lib/apps/express-migrate/engine-check`)
   let envelope = (file.expressDraft ?? file.express) as Record<string, unknown> | null
   if (!envelope) {
     const pkg = file.draftPackage ?? file.package
-    if (!pkg) return null
+    if (!pkg) return { ports: null, calls: null }
     const { convertStored } = await import(`@/lib/apps/express-migrate`)
     const c = await convertStored(pkg, file.triggers)
-    if (`error` in c) return `not converted (${c.error})`
+    if (`error` in c) return { ports: `not converted (${c.error})`, calls: null }
     envelope = c.envelope
   }
   const body = envelope.body && typeof envelope.body === `object` ? (envelope.body as Record<string, unknown>) : {}
-  return portsLine(portLines(body))
+  return { ports: portsLine(portLines(body)), calls: screenCallsLine(body) }
 }
 
 // ─── loading packages ──────────────────────────────────────────────────────

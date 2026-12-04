@@ -1,7 +1,8 @@
 import { useEffect } from "react"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { useSkills } from "@/hooks/use-skills"
-import { SkillSettingsPage, SKILLS_TITLE } from "@/components/team/skills-section"
+import { SkillSettingsPage } from "@/components/team/skills-section"
+import { SKILLS_TITLE } from "@/lib/skills-labels"
 import {
   SettingsSectionGuard,
   useSettingsPage,

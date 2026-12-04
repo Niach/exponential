@@ -32,35 +32,38 @@ import {
   devices,
 } from "@exp/db-schema"
 
-import { ISSUE_COLUMNS } from "./issues"
-import { ISSUE_DRAFT_COLUMNS } from "./issue-drafts"
-import { COMPOSER_DRAFT_COLUMNS } from "./composer-drafts"
-import { SIDEBAR_LAYOUT_COLUMNS } from "./sidebar-layout"
-import { SESSION_COLUMNS } from "./sessions"
-import { DEVICE_COLUMNS } from "./devices"
-import { SESSION_ISSUE_COLUMNS } from "./session-issues"
-import { MESSAGE_COLUMNS } from "./messages"
-import { SESSION_READ_COLUMNS } from "./session-reads"
-import { PULL_REQUEST_COLUMNS } from "./pull-requests"
-import { PULL_REQUEST_ISSUE_COLUMNS } from "./pull-request-issues"
-import { PULL_REQUEST_CHECK_COLUMNS } from "./pull-request-checks"
-import { CI_RUN_COLUMNS } from "./ci-runs"
-import { CI_JOB_COLUMNS } from "./ci-jobs"
-import { REPOSITORY_COLUMNS } from "./repositories"
-import { CLOUD_DEVICE_COLUMNS } from "./cloud-devices"
-import { AGENT_COLUMNS } from "./agents"
-import { EVENT_COLUMNS } from "./events"
-import { PROMPT_COLUMNS } from "./prompts"
-import { SKILL_COLUMNS } from "./skills"
-import { DESIGN_SYSTEM_COLUMNS } from "./design-systems"
-import { DESIGN_SYSTEM_VERSION_COLUMNS } from "./design-system-versions"
-import { DESIGN_SYSTEM_DEFAULT_COLUMNS } from "./design-system-defaults"
-import { CONVERSATION_COLUMNS } from "./conversations"
-import { APP_COLUMNS } from "./apps"
-import { APP_VERSION_COLUMNS } from "./app-versions"
-import { COMMENT_COLUMNS } from "./comments"
-import { ISSUE_EVENT_COLUMNS } from "./issue-events"
-import { APP_RECORD_COLUMNS } from "@/routes/api/shapes/app-records"
+import {
+  ISSUE_COLUMNS,
+  ISSUE_DRAFT_COLUMNS,
+  COMPOSER_DRAFT_COLUMNS,
+  SIDEBAR_LAYOUT_COLUMNS,
+  SESSION_COLUMNS,
+  DEVICE_COLUMNS,
+  SESSION_ISSUE_COLUMNS,
+  MESSAGE_COLUMNS,
+  SESSION_READ_COLUMNS,
+  PULL_REQUEST_COLUMNS,
+  PULL_REQUEST_ISSUE_COLUMNS,
+  PULL_REQUEST_CHECK_COLUMNS,
+  CI_RUN_COLUMNS,
+  CI_JOB_COLUMNS,
+  REPOSITORY_COLUMNS,
+  CLOUD_DEVICE_COLUMNS,
+  AGENT_COLUMNS,
+  EVENT_COLUMNS,
+  PROMPT_COLUMNS,
+  SKILL_COLUMNS,
+  DESIGN_SYSTEM_COLUMNS,
+  DESIGN_SYSTEM_VERSION_COLUMNS,
+  DESIGN_SYSTEM_DEFAULT_COLUMNS,
+  CONVERSATION_COLUMNS,
+  APP_COLUMNS,
+  APP_VERSION_COLUMNS,
+  COMMENT_COLUMNS,
+  ISSUE_EVENT_COLUMNS,
+  APP_RECORD_COLUMNS,
+} from "@/lib/shape-columns"
+
 
 // A proxy's `columns` allowlist is sent to Electric verbatim: a name the table
 // does not have fails the SHAPE, not the column — the client then syncs none

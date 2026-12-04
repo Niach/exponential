@@ -6,7 +6,6 @@ import { useMemo } from "react"
 import { ASSISTANT_COPY } from "@exp/domain-contract/agent-settings"
 import { EmptyState, GlassGroup, GlassSectionHeader, SkeletonRows, conceptIcon } from "@exp/ui"
 import type { Team } from "@/db/schema"
-import { trpc } from "@/lib/trpc-client"
 import { AccountOverview } from "@/components/account/account-overview"
 import { DeleteAccountSection } from "@/components/account/delete-account-section"
 import { PasskeysSection } from "@/components/account/passkeys-section"
@@ -26,42 +25,14 @@ import { useSession } from "@/hooks/use-session"
 import { useEnsureAssistant } from "@/hooks/use-ensure-assistant"
 import { useTeamById } from "@/hooks/use-team-data"
 import { useTeamPermissions } from "@/hooks/use-team-permissions"
+import type {
+  AccountLinkSearch,
+  loadAccountSettings,
+  loadNotificationSettings,
+  loadSecuritySettings,
+} from "@/lib/personal-settings-loaders"
 
 // ── Account ────────────────────────────────────────────────────────────────
-
-export type AccountLinkSearch = {
-  linked?: string
-  link_error?: string
-  error?: string
-}
-
-const nonEmpty = (value: unknown): string | undefined =>
-  typeof value === `string` && value !== `` ? value : undefined
-// The router JSON-parses search values, so a `?link_error=1` marker arrives
-// as the number 1: any present, non-empty value counts.
-const present = (value: unknown): string | undefined =>
-  value === undefined || value === null || value === `` || value === false
-    ? undefined
-    : String(value)
-
-/** EXP-1126: where a provider link round-trip lands. `?linked=<id>` on
- *  success; on failure Better Auth appends `&error=<reason>` to our
- *  `?link_error=1` errorCallbackURL. */
-export function parseAccountSearch(search: Record<string, unknown>): AccountLinkSearch {
-  return {
-    linked: nonEmpty(search.linked),
-    link_error: present(search.link_error),
-    error: nonEmpty(search.error),
-  }
-}
-
-export async function loadAccountSettings() {
-  const [timezone, signInMethods] = await Promise.all([
-    trpc.users.timezone.query(),
-    trpc.users.signInMethods.query(),
-  ])
-  return { timezone: timezone.timezone, signInMethods }
-}
 
 type AccountSettingsData = Awaited<ReturnType<typeof loadAccountSettings>>
 
@@ -166,11 +137,6 @@ export function AssistantSettingsBody({ team, isOwner }: { team?: Team | null; i
 
 // ── Notifications ──────────────────────────────────────────────────────────
 
-export async function loadNotificationSettings() {
-  const emailPrefs = await trpc.notifications.emailPrefs.query()
-  return { emailPrefs }
-}
-
 // Personal section (EXP-238): the email digest preferences. #EXP-1815: the
 // session-source switches sit above the email card. Per user, no team.
 export function NotificationSettingsBody({
@@ -187,11 +153,6 @@ export function NotificationSettingsBody({
 }
 
 // ── Security ───────────────────────────────────────────────────────────────
-
-export async function loadSecuritySettings() {
-  const { keys } = await trpc.users.listPersonalApiKeys.query()
-  return { keys }
-}
 
 // Personal section (EXP-862): what acts AS you, the self-service expu_ API
 // keys. What signs you in is Settings › Account › Sign-in methods (EXP-1126).

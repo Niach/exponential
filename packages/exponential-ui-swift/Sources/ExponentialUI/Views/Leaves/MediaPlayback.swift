@@ -1,5 +1,6 @@
 import AVFoundation
 import Observation
+import ExponentialUIPrimitives
 
 /// One Video / AudioPlayer's player (VAPP-103): its `src` plays ONLY through
 /// the surface's policed media request (`SurfaceModel.mediaRequest`: the
@@ -41,12 +42,27 @@ final class MediaPlayback {
         self.kind = kind
     }
 
+    /// FEED-346: an audio playback's place in the app's ONE audio session
+    /// (`AudioSessionPlayer.app`, shared with the host's own players; Video
+    /// is not in it): another player starting pauses this one.
+    @ObservationIgnored private(set) lazy var sessionPlayer = AudioSessionPlayer { [weak self] in self?.pause() }
+
+    /// An audio playback starts: the one playing pauses.
+    private func claim() {
+        if kind == .audio { sessionPlayer.start() }
+    }
+
+    private func release() {
+        if kind == .audio { sessionPlayer.stop() }
+    }
+
     /// Start playing `request` (muted for `autoplay`); a later request
     /// replaces the player. nil (a denied src) stops and loads nothing.
     /// `options` = the media policy a redirect passes.
     /// `startSeconds` (#FEED-324 `startMs`) = where the first play starts.
     func play(_ request: URLRequest?, muted: Bool = false, options: MediaOptions? = nil, startSeconds: Double = 0) async {
         guard let request else { return stop() }
+        claim()
         let key = MediaLoader.key(request)
         if key == openedKey, !failed {
             if let player {
@@ -60,6 +76,7 @@ final class MediaPlayback {
             }
         }
         stop()
+        claim()
         openedKey = key
         loading = true
         generation += 1
@@ -94,6 +111,7 @@ final class MediaPlayback {
             Task { @MainActor in
                 self?.failed = true
                 self?.playing = false
+                self?.release()
             }
         }
         playersBuilt += 1
@@ -105,6 +123,7 @@ final class MediaPlayback {
             MainActor.assumeIsolated {
                 self?.playing = false
                 self?.player?.seek(to: .zero)
+                self?.release()
             }
         }
         self.player = player
@@ -112,9 +131,19 @@ final class MediaPlayback {
         playing = true
     }
 
+    /// A pause while the source still opens drops the open (a later press
+    /// opens it again): it never starts behind the player that paused it.
     func pause() {
+        if opening != nil, player == nil {
+            opening?.task.cancel()
+            opening = nil
+            generation += 1
+            openedKey = nil
+            loading = false
+        }
         player?.pause()
         playing = false
+        release()
     }
 
     /// Seek to `fraction` (0...1) of the known length.
@@ -128,6 +157,7 @@ final class MediaPlayback {
     /// Drop the player and any open in flight (the leaf left the screen or
     /// its src changed); a fetched file no other player uses is deleted.
     func stop() {
+        release()
         opening?.task.cancel()
         opening = nil
         generation += 1

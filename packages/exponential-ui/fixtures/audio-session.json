@@ -1,0 +1,68 @@
+{
+  "$comment": "FEED-346: AudioPlayer plays ONE AT A TIME PER APP, like a phone's media session. HAND-AUTHORED and replayed by packages/exponential-ui/src/audio-session.test.ts (the TS reference `AudioSession` the web renderers share, one per page), packages/exponential-ui-swift (`AudioSession.shared`, MediaPlaybackSessionTests), packages/exponential-ui-compose and apps/desktop/crates/eui-gpui/src/audio.rs (the player registry). Every AudioPlayer of the app (any surface, a Markdown audio, a compact one in a Row) joins ONE session; `surface` only shows the rule crosses surfaces. Steps: `play` = a player starts (a press on a paused one, a retry) and PAUSES the one playing, which keeps its position (a later press resumes it there); `pause` = a press on the playing one; `end` = it played to the end; `remove` = it left the screen or its src changed (it stops). `playing` = the one player playing after the step, null = none. A pause, end or remove of a player that is not playing changes nothing. Video and the host's own audio (calls, voice) are not in the session.",
+  "cases": [
+    {
+      "name": "playing a second player pauses the first",
+      "players": [{ "id": "a", "surface": "s1" }, { "id": "b", "surface": "s1" }, { "id": "c", "surface": "s1" }],
+      "steps": [
+        { "play": "a", "playing": "a" },
+        { "play": "b", "playing": "b", "paused": ["a"] },
+        { "play": "c", "playing": "c", "paused": ["b"] }
+      ]
+    },
+    {
+      "name": "the rule crosses surfaces (per app, not per surface)",
+      "players": [{ "id": "chat", "surface": "s1" }, { "id": "card", "surface": "s2" }],
+      "steps": [
+        { "play": "chat", "playing": "chat" },
+        { "play": "card", "playing": "card", "paused": ["chat"] }
+      ]
+    },
+    {
+      "name": "a press on the playing one pauses it; nothing plays",
+      "players": [{ "id": "a", "surface": "s1" }, { "id": "b", "surface": "s1" }],
+      "steps": [
+        { "play": "a", "playing": "a" },
+        { "pause": "a", "playing": null },
+        { "play": "b", "playing": "b", "paused": [] }
+      ]
+    },
+    {
+      "name": "resuming a paused player pauses the other again",
+      "players": [{ "id": "a", "surface": "s1" }, { "id": "b", "surface": "s1" }],
+      "steps": [
+        { "play": "a", "playing": "a" },
+        { "play": "b", "playing": "b", "paused": ["a"] },
+        { "play": "a", "playing": "a", "paused": ["b"] }
+      ]
+    },
+    {
+      "name": "playing the one already playing changes nothing",
+      "players": [{ "id": "a", "surface": "s1" }],
+      "steps": [
+        { "play": "a", "playing": "a" },
+        { "play": "a", "playing": "a", "paused": [] }
+      ]
+    },
+    {
+      "name": "the end or the removal of the playing one leaves none playing",
+      "players": [{ "id": "a", "surface": "s1" }, { "id": "b", "surface": "s1" }],
+      "steps": [
+        { "play": "a", "playing": "a" },
+        { "end": "a", "playing": null },
+        { "play": "b", "playing": "b", "paused": [] },
+        { "remove": "b", "playing": null }
+      ]
+    },
+    {
+      "name": "a pause, end or removal of another player changes nothing",
+      "players": [{ "id": "a", "surface": "s1" }, { "id": "b", "surface": "s2" }],
+      "steps": [
+        { "play": "a", "playing": "a" },
+        { "pause": "b", "playing": "a" },
+        { "end": "b", "playing": "a" },
+        { "remove": "b", "playing": "a" }
+      ]
+    }
+  ]
+}

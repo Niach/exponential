@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-2377: the gate's Linux legs that need neither sudo, Docker, services nor KVM, mirroring test.yml's jobs and their `changes` filters (paths), as informational `ecode` checks beside Actions until they agree; then the merge train reads them. Dropped (#EXP-1812): `web unit` (4 vitest shards took 17-30 min on a loaded mint vs ~4 on Actions). Still Actions-only: Postgres legs (web-build, migrations, embeddings), sudo legs (desktop-sandbox, ede-scope), the KVM emulator, Rust/Android legs (next), Mac and Windows.",
+  "$comment": "#EXP-2377: the gate's Linux legs that need neither sudo, Docker, services nor KVM, mirroring test.yml's jobs and their `changes` filters (paths), as informational `ecode` checks beside Actions until they agree; then the merge train reads them. Dropped (#EXP-1812): `web unit` (4 vitest shards took 17-30 min on a loaded mint vs ~4 on Actions). Still Actions-only: Postgres legs (web-build, migrations, embeddings), sudo legs (desktop-sandbox, ede-scope), the KVM emulator, Rust/Android legs (next), Mac and Windows. #EXP-2377 step 3: also on `merge_train` (the train's composed exp-train/<id> ref), so the train can require the ecode checks next to Actions' `gate` (repo ci_config.requiredChecks) once they agree there too.",
   "version": 1,
   "name": "ecode",
   "on": {
@@ -9,6 +9,7 @@
         "master"
       ]
     },
+    "merge_train": {},
     "manual": {}
   },
   "env": {
