@@ -492,6 +492,43 @@ fn entry(id: &str, kind: &str, target: Option<&str>, parent: Option<&str>, name:
     IdeLayoutEntry { id: id.into(), kind: kind.into(), target_id: target.map(Into::into), parent_id: parent.map(Into::into), name: name.map(Into::into), sort_order }
 }
 
+/// #EXP-2441: a hover while the wheel turns the rows waits until it rests
+/// (each hover rebuilt the sidebar's whole List; landing with a wheel
+/// tick's window move it cost ~50 ms a tick at 800 roots); without a wheel
+/// it shows at once.
+#[test]
+fn a_hover_during_the_wheel_shows_once_it_rests() {
+    if !gpu_or_skip("a_hover_during_the_wheel_shows_once_it_rests") {
+        return;
+    }
+    let mut cx = headless();
+    cx.update(seeded);
+    let handle = open(&mut cx, size(px(SIDEBAR.0), px(SIDEBAR.1)));
+    let window: gpui::AnyWindowHandle = handle.into();
+    let region = cx.update(|cx| handle.entity(cx).expect("the rail").read(cx).region());
+    cx.update(|cx| region.update(cx, |region, cx| region.show(sample(), None, cx)));
+    for _ in 0..3 {
+        draw(window, &mut cx);
+        cx.run_until_parked();
+    }
+    let drain = |cx: &mut HeadlessAppContext| while cx.background_executor().tick() {};
+    let at = gpui::point(px(120.), px(300.));
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_event(gpui::PlatformInput::Scroll(gpui::ScrollEvent { position: at, delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-40.))), ..Default::default() }), cx);
+    })
+    .unwrap();
+    cx.update(|cx| region.update(cx, |region, cx| region.hover_for_test("b2", cx)));
+    drain(&mut cx);
+    assert_eq!(cx.update(|cx| region.read(cx).hover_shown()), None, "the wheel turns: the hover waits");
+    cx.advance_clock(crate::shell_regions::HOVER_AFTER_SCROLL);
+    cx.run_until_parked();
+    // The row under the pointer once the rows stopped (the wheel moved them).
+    assert!(cx.update(|cx| region.read(cx).hover_shown()).is_some(), "the wheel rested: the hover shows");
+    cx.update(|cx| region.update(cx, |region, cx| region.hover_for_test("b1", cx)));
+    assert_eq!(cx.update(|cx| region.read(cx).hover_shown()).as_deref(), Some("b1"), "no wheel: at once");
+    std::mem::forget(cx);
+}
+
 #[test]
 #[ignore]
 fn shell_sidebar_frames() {

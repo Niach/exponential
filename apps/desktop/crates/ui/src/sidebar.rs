@@ -1444,4 +1444,78 @@ mod tests {
         assert!(after_pr >= offset - 0.5, "a synced pull request keeps the scroll: {after_pr} (was {offset})");
     }
 
+
+    /// #EXP-2348 pictures: a rail taller than its window, wheeled (its
+    /// scrollbar shows), the pointer on the Teams band's `+` under the bar,
+    /// then pressed (its New team / Join team menu). Run with
+    /// `EXP_RAIL_SHOTS=/tmp/rail cargo test -p ui -- --ignored rail_scrollbar_pictures --nocapture`.
+    #[test]
+    #[ignore]
+    fn rail_scrollbar_pictures() {
+        use gpui::{px, size, AppContext as _};
+        use std::sync::Arc;
+        use sync::Store;
+        use uicore_model::ide::{IdeItemInput, IdeSidebarInput, IdeTeamInput};
+
+        use super::RailView;
+
+        let dir = std::env::var("EXP_RAIL_SHOTS").expect("EXP_RAIL_SHOTS = the output folder");
+        let mut cx = gpui::HeadlessAppContext::with_platform(crate::test_text_system(), Arc::new(crate::shell_bench::Assets), gpui_platform::current_headless_renderer);
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+            let store = Store::open(cx, None, None);
+            cx.set_global(store);
+        });
+        let window = cx.open_window(size(px(272.), px(420.)), |window, cx| cx.new(|cx| RailView::new(window, cx))).expect("a headless window");
+        let rail = window.root(&mut cx).expect("the rail");
+        let region = cx.update(|cx| rail.read(cx).region());
+        let surface = cx.update(|cx| region.read(cx).surface());
+        cx.update(|cx| surface.update(cx, |view, _| view.record_bounds(true)));
+        let items = (0..40).map(|n| IdeItemInput { kind: "board".into(), id: format!("b{n}"), name: format!("Board {n}"), icon: "ui-file".into(), ..Default::default() }).collect();
+        let input = IdeSidebarInput { screen: "home".into(), teams: vec![IdeTeamInput { id: "t1".into(), name: "Acme".into(), mark: "ui-team".into(), open: true, owner: true, items, ..Default::default() }], ..Default::default() };
+        cx.update(|cx| region.update(cx, |region, cx| region.show(input, None, cx)));
+        let frames = |cx: &mut gpui::HeadlessAppContext| {
+            for _ in 0..6 {
+                cx.update_window(window.into(), |_, window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                })
+                .expect("a frame draws");
+                cx.run_until_parked();
+            }
+        };
+        #[allow(deprecated)]
+        let dispatch = |event: gpui::PlatformInput, cx: &mut gpui::HeadlessAppContext| {
+            cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_event(event, cx);
+            })
+            .expect("dispatched");
+        };
+        frames(&mut cx);
+        let painted = |id: &str, cx: &mut gpui::HeadlessAppContext| cx.update(|cx| surface.read(cx).painted_bounds(id));
+        let scroll = painted("scroll", &mut cx).expect("the rows' ScrollArea");
+        // A wheel down and back: the bar shows, the list at its top.
+        for dy in [-60., 60.] {
+            dispatch(gpui::PlatformInput::Scroll(gpui::ScrollEvent { position: scroll.center(), delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(dy))), ..Default::default() }), &mut cx);
+            frames(&mut cx);
+        }
+        let add = cx.update(|cx| {
+            let view = surface.read(cx);
+            view.placed_nodes().iter().filter(|node| node.id.starts_with("ide_teams_add") && node.pressable && !node.hidden && !node.removed).find_map(|node| view.painted_bounds(&node.id))
+        });
+        let add = add.expect("the Teams band's +");
+        eprintln!("the + {add:?} in {scroll:?}");
+        let at = gpui::point(add.center().x + px(3.), add.center().y);
+        dispatch(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, ..Default::default() }), &mut cx);
+        frames(&mut cx);
+        cx.capture_screenshot(window.into()).expect("a capture").save(format!("{dir}/desktop-rail-hover-plus.png")).expect("saved");
+        dispatch(gpui::PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: at, click_count: 1, ..Default::default() }), &mut cx);
+        dispatch(gpui::PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: at, click_count: 1, ..Default::default() }), &mut cx);
+        frames(&mut cx);
+        let layers: Vec<String> = cx.update(|cx| surface.read(cx).layers().iter().map(|layer| layer.owner.clone()).collect());
+        eprintln!("after the press: layers {layers:?}, offset {:?}", cx.update(|cx| surface.read(cx).scroll_extent("scroll")));
+        cx.capture_screenshot(window.into()).expect("a capture").save(format!("{dir}/desktop-rail-press-plus.png")).expect("saved");
+        std::mem::forget(cx);
+    }
 }

@@ -55,6 +55,9 @@ pub enum PopupMenuItem {
         action: Option<Box<dyn Action>>,
         render: Box<dyn Fn(&mut Window, &mut App) -> AnyElement + 'static>,
         handler: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
+        /// Exponential patch (#FEED-345): a toggle row (a switch, a
+        /// checkbox) runs its handler and the menu STAYS open.
+        keep_open: bool,
     },
     /// A submenu item that opens another popup menu.
     Submenu {
@@ -103,7 +106,17 @@ impl PopupMenuItem {
             action: None,
             render: Box::new(move |window, cx| builder(window, cx).into_any_element()),
             handler: None,
+            keep_open: false,
         }
+    }
+
+    /// Exponential patch (#FEED-345): a toggle row keeps the menu open on
+    /// its click (only [`PopupMenuItem::ElementItem`]).
+    pub fn keep_open(mut self, keep: bool) -> Self {
+        if let PopupMenuItem::ElementItem { keep_open, .. } = &mut self {
+            *keep_open = keep;
+        }
+        self
     }
 
     /// Create a new submenu item that opens another popup menu.
@@ -967,14 +980,19 @@ impl PopupMenu {
                         self.dismiss(&Cancel, window, cx)
                     }
                     Some(PopupMenuItem::ElementItem {
-                        handler, action, ..
+                        handler, action, keep_open, ..
                     }) => {
+                        let keep_open = *keep_open;
                         if let Some(handler) = handler {
                             handler(event, window, cx);
                         } else if let Some(action) = action.as_ref() {
                             self.dispatch_confirm_action(action, window, cx);
                         }
-                        self.dismiss(&Cancel, window, cx)
+                        if keep_open {
+                            cx.notify();
+                        } else {
+                            self.dismiss(&Cancel, window, cx)
+                        }
                     }
                     Some(PopupMenuItem::Submenu {
                         disabled: false, ..

@@ -151,6 +151,8 @@ pub(crate) const EVENT_RERUN_ALL: &str = "ci-rerun-all";
 pub(crate) const EVENT_FIX: &str = "ci-fix";
 pub(crate) const EVENT_OPEN_EXTERNAL: &str = "ci-open-external";
 pub(crate) const EVENT_MENU: &str = "ci-run-menu";
+/// #EXP-2439: the jobs filter field's text changed (payload `value`).
+pub(crate) const EVENT_FILTER: &str = "ci-filter-jobs";
 
 /// The run page's input (ci-run-view.json `ciRun`).
 pub(crate) struct PageInput<'a> {
@@ -172,6 +174,8 @@ pub(crate) struct PageInput<'a> {
     pub author: Option<&'a str>,
     /// Phones: drilled into the selected job (the tree is its Card alone).
     pub job_open: bool,
+    /// #EXP-2439: the jobs filter field's text (empty = every job).
+    pub filter: &'a str,
     /// #EXP-2214 (ci-page.json `ciRunContext`): its kind (a Badge first in
     /// the chips), a merge queue run's batch title and What happened.
     pub context: Option<&'a domain::ci_page::CiRunContext>,
@@ -247,6 +251,18 @@ fn job_card(input: &PageInput, job: &CiJobRow, log: Option<&str>) -> Value {
         "props": {"title": job.check, "description": model::ci_job_summary(job, runner.as_deref(), input.now_ms)},
         "children": children,
     })
+}
+
+/// #EXP-2439: where the jobs filter field keeps its text (renderer data).
+pub(crate) const JOB_FILTER_PATH: &str = "/jobFilter";
+/// #EXP-2439: the wide job list's own scroll height.
+const JOBS_MAX_HEIGHT: u32 = 560;
+
+/// #EXP-2439: a job row shows while the filter's text (trimmed, any case)
+/// is in its title; an empty filter keeps every row.
+pub(crate) fn job_matches(title: &str, filter: &str) -> bool {
+    let query = filter.trim().to_lowercase();
+    query.is_empty() || title.to_lowercase().contains(&query)
 }
 
 fn page(children: Vec<Value>) -> Value {
@@ -406,9 +422,13 @@ pub(crate) fn page_tree(input: &PageInput) -> Value {
         return page(children);
     }
     let rows = model::ci_job_rows(input.jobs, input.now_ms);
+    // #EXP-2439: only a list that can overflow gets the filter field (a
+    // filter over a few jobs is noise); a hidden field filters nothing.
+    let filterable = rows.len() > model::job_filter_above();
     let pairs: Vec<(&str, Option<&str>)> = input.jobs.iter().map(|job| (job.status.as_str(), job.conclusion.as_deref())).collect();
     let job_rows: Vec<Value> = rows
         .iter()
+        .filter(|row| !filterable || job_matches(&row.title, input.filter))
         .map(|row| {
             let row_id = format!("{}.{}", id("jobRow"), row.id);
             let mut props = json!({"title": row.title, "selected": selected.as_deref() == Some(row.id.as_str()), "pressable": true});
@@ -432,16 +452,34 @@ pub(crate) fn page_tree(input: &PageInput) -> Value {
             })
         })
         .collect();
-    let section = json!({
-        "id": "ci-run-jobs-section",
-        "component": "Section",
-        "props": {"title": model::copy("jobs"), "caption": model::ci_jobs_caption(&pairs)},
-        "children": job_rows,
+    // #EXP-2439: the list's head (its counts wrap in full), a filter field
+    // the renderer applies by itself and, wide, a scroll of its own.
+    let jobs_head = json!({
+        "id": "ci-run-jobs-head",
+        "component": "Stack",
+        "props": {"direction": "vertical", "gap": "xs", "align": "stretch"},
+        "children": [
+            {"id": "ci-run-jobs-title", "component": "Text", "props": {"text": model::copy("jobs"), "variant": "label"}},
+            {"id": "ci-run-jobs-caption", "component": "Text", "props": {"text": model::ci_jobs_caption(&pairs), "variant": "caption"}},
+        ],
     });
-    if input.phone {
-        children.push(section);
+    let filter = json!({
+        "id": "ci-run-jobs-filter",
+        "component": "Input",
+        "props": {"label": model::copy("filterJobs"), "name": "jobFilter", "type": "search", "placeholder": model::copy("filterJobs"), "variant": "box", "size": "sm", "value": {"@path": JOB_FILTER_PATH}},
+        "on": {"change": {"event": {"name": EVENT_FILTER}}},
+    });
+    // Nothing matches: a muted line instead of the rows.
+    let section = if job_rows.is_empty() {
+        json!({"id": "ci-run-jobs-none", "component": "Text", "props": {"text": model::copy("noJobMatches"), "variant": "muted"}})
     } else {
-        let mut grid = vec![json!({"id": "ci-run-jobs-list", "component": "Box", "style": {"flexDirection": "column"}, "children": [section]})];
+        json!({"id": "ci-run-jobs-section", "component": "Section", "children": job_rows})
+    };
+    if input.phone {
+        children.push(json!({"id": "ci-run-jobs-list", "component": "Stack", "props": {"direction": "vertical", "gap": "sm", "align": "stretch"}, "children": if filterable { vec![jobs_head, filter, section] } else { vec![jobs_head, section] }}));
+    } else {
+        let scroll = json!({"id": "ci-run-jobs-scroll", "component": "ScrollArea", "props": {"maxHeight": JOBS_MAX_HEIGHT}, "children": [section]});
+        let mut grid = vec![json!({"id": "ci-run-jobs-list", "component": "Box", "style": {"flexDirection": "column", "gap": "$spacing.sm"}, "children": if filterable { vec![jobs_head, filter, scroll] } else { vec![jobs_head, scroll] }})];
         if let Some(job) = selected.as_deref().and_then(job_of) {
             grid.push(json!({"id": "ci-run-detail", "component": "Box", "style": {"minWidth": 0, "flexDirection": "column"}, "children": [job_card(input, job, input.log)]}));
         }
@@ -540,6 +578,8 @@ pub(crate) struct CiRunView {
     tail: Option<(String, Task<()>)>,
     /// The button in flight (`rerun` | `cancel`).
     busy: Option<&'static str>,
+    /// #EXP-2439: the jobs filter field's text.
+    filter: String,
     view: Entity<SurfaceView>,
     last: Value,
     scroll: gpui::ScrollHandle,
@@ -579,7 +619,12 @@ impl CiRunView {
                 subscriptions.push(cx.observe(&collections.merge_train_events, |_, _, cx| cx.notify()));
             }
         }
-        Self { source, requested, logs: Default::default(), tail: None, busy: None, view, last: Value::Null, scroll: gpui::ScrollHandle::new(), _subscriptions: subscriptions }
+        Self { source, requested, logs: Default::default(), tail: None, busy: None, filter: String::new(), view, last: Value::Null, scroll: gpui::ScrollHandle::new(), _subscriptions: subscriptions }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn surface(&self) -> Entity<SurfaceView> {
+        self.view.clone()
     }
 
     /// Whether this view shows `run_id` with `job` asked for.
@@ -593,6 +638,13 @@ impl CiRunView {
                 // A phone fold closing selects nothing new.
                 if event.context["open"].as_bool() != Some(false) {
                     self.requested = event.context["job"].as_str().map(str::to_string);
+                    cx.notify();
+                }
+            }
+            EVENT_FILTER => {
+                let text = event.payload.as_ref().and_then(|payload| payload["value"].as_str()).unwrap_or_default().to_string();
+                if text != self.filter {
+                    self.filter = text;
                     cx.notify();
                 }
             }
@@ -769,6 +821,7 @@ impl CiRunView {
                     pull_request: specimen["pullRequest"].as_object().and_then(|pr| Some((pr["number"].as_i64()?, pr["base"].as_str()?))),
                     author: specimen["author"].as_str(),
                     job_open: false,
+                    filter: &self.filter,
                     context: context.as_ref(),
                     runner_label: &|job| job.runner_device_id.clone(),
                 }))
@@ -808,6 +861,7 @@ impl CiRunView {
                     pull_request: pull_request.as_ref().map(|(number, base)| (*number, base.as_str())),
                     author: author.as_deref(),
                     job_open: false,
+                    filter: &self.filter,
                     context: Some(&context),
                     runner_label: &label,
                 });
@@ -1348,6 +1402,7 @@ mod tests {
             pull_request: model_json["pullRequest"].as_object().and_then(|pr| Some((pr["number"].as_i64()?, pr["base"].as_str()?))),
             author: model_json["author"].as_str(),
             job_open: case["jobOpen"].as_bool() == Some(true),
+            filter: case["filter"].as_str().unwrap_or_default(),
             context: context.as_ref(),
             runner_label: &|job| job.runner_device_id.clone(),
         })

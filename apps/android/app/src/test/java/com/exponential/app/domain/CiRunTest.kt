@@ -120,6 +120,7 @@ class CiRunTest {
             },
         )
         assertEquals(fixture.long("liveTailMs"), CiRun.LIVE_TAIL_MS)
+        assertEquals(fixture.long("jobFilterAbove"), CiRun.JOB_FILTER_ABOVE.toLong())
         val lines = fixture.obj("logMaxLines")
         assertEquals(lines.long("wide"), CiRun.LOG_MAX_LINES_WIDE.toLong())
         assertEquals(lines.long("phone"), CiRun.LOG_MAX_LINES_PHONE.toLong())

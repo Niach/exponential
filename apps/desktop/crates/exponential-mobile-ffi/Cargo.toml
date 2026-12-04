@@ -21,3 +21,5 @@ eengine-ffi = { path = "../eengine-ffi", default-features = false }
 exponential-net-ffi = { path = "../exponential-net-ffi" }
 # #EDE-114: the chat store (SQLite: the system one on iOS, bundled on Android).
 chat-store-ffi = { path = "../chat-store-ffi" }
+# #EXP-2444: the shared domain core (crates/domain), CI page group first.
+domain-ffi = { path = "../domain-ffi" }

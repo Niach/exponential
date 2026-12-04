@@ -173,6 +173,8 @@ pub mod markdown;
 mod mention_input;
 mod menu_window;
 #[cfg(test)]
+mod ci_run_menu_tests;
+#[cfg(test)]
 mod overlay_anchor_tests;
 #[cfg(test)]
 mod pointer_menu_live_tests;
@@ -364,6 +366,8 @@ mod rail_bench;
 mod real_data_bench;
 #[cfg(test)]
 mod hang_bench;
+#[cfg(test)]
+mod lag_bench;
 #[cfg(test)]
 pub(crate) mod span_clock;
 #[cfg(test)]

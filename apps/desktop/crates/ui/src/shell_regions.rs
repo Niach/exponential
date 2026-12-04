@@ -689,6 +689,10 @@ fn with_pr_tree(doc: &uicore_gpui::inline::Document, prs: &Value) -> Option<eui_
     fill(&mut root, &pr_tree_rows(prs)).then(|| serde_json::from_value(root).ok()).flatten()
 }
 
+/// #EXP-2441: how long the wheel rests before the row under the pointer
+/// shows its hover.
+pub(crate) const HOVER_AFTER_SCROLL: std::time::Duration = std::time::Duration::from_millis(120);
+
 /// The row a hover names: a template instance `<row>.<key>`; a control
 /// inside the row is not the row.
 fn row_key(component: &str) -> Option<&str> {
@@ -726,6 +730,13 @@ pub(crate) struct SidebarRegion {
     dev_team_menu_done: bool,
     /// The dev sidebar-scroll capture wheeled its rows ([`Self::dev_scroll_rows`]).
     dev_scroll_done: bool,
+    /// #EXP-2441: when a wheel last scrolled the rows (the executor's clock).
+    scrolled_at: Rc<std::cell::Cell<Option<std::time::Instant>>>,
+    /// #EXP-2441: the hover's push, waiting for the wheel to rest.
+    hover_push: Option<gpui::Task<()>>,
+    /// #EXP-2441: the hovered row the rows show (`hover` follows the
+    /// pointer; this follows it once the wheel rests).
+    hover_shown: Option<String>,
     /// The row kind the dev row-menu capture right-clicked last ([`Self::dev_open_row_menu`]).
     dev_row_menu_done: Option<String>,
     /// #EXP-2027: the Chats row whose drag the tree's List shows.
@@ -800,6 +811,9 @@ impl SidebarRegion {
                 focus_pending: false,
                 dev_team_menu_done: false,
                 dev_scroll_done: false,
+                scrolled_at: Rc::default(),
+                hover_push: None,
+                hover_shown: None,
                 dev_row_menu_done: None,
                 chat_drag: None,
                 window: window.window_handle(),
@@ -894,6 +908,7 @@ impl SidebarRegion {
         self.push_footer(cx);
         self.input = input;
         *self.hover.borrow_mut() = hover.map(str::to_string);
+        self.hover_shown = hover.map(str::to_string);
         self.push(cx);
     }
 
@@ -919,6 +934,7 @@ impl SidebarRegion {
         let Some(team) = self.input.teams.first().map(|team| team.id.clone()) else { return };
         self.dev_team_menu_done = true;
         *self.hover.borrow_mut() = Some(team.clone());
+        self.hover_shown = Some(team.clone());
         // `hover`: the row's buttons alone, no menu (#EXP-2109 pictures).
         if std::env::var("EXP_DEV_TEAM_MENU").is_ok_and(|v| v.trim() == "hover") {
             cx.notify();
@@ -1019,12 +1035,51 @@ impl SidebarRegion {
         .detach();
     }
 
+    /// #EXP-2441 (tests): the pointer's row, as a hover reports it.
+    #[cfg(test)]
+    pub(crate) fn hover_for_test(&mut self, key: &str, cx: &mut gpui::Context<Self>) {
+        *self.hover.borrow_mut() = Some(key.to_string());
+        self.push_hover(cx);
+    }
+
+    /// #EXP-2441 (tests): the hovered row the rows show.
+    #[cfg(test)]
+    pub(crate) fn hover_shown(&self) -> Option<String> {
+        self.hover_shown.clone()
+    }
+
+    /// #EXP-2441: the row under the pointer moved. A hover rewrites the
+    /// rows' data, and the surface rebuilds its whole List for it (~9 ms
+    /// at 800 roots; ~50 ms when it lands with a wheel tick's window move,
+    /// on every tick). While the wheel turns, the push waits until it has
+    /// rested [`HOVER_AFTER_SCROLL`], as a browser's hover does; one
+    /// pending push covers every flip meanwhile.
+    fn push_hover(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.hover_push.is_some() {
+            return;
+        }
+        let now = cx.background_executor().now();
+        let wait = self.scrolled_at.get().map_or(std::time::Duration::ZERO, |at| HOVER_AFTER_SCROLL.saturating_sub(now.saturating_duration_since(at)));
+        if wait.is_zero() {
+            self.hover_shown = self.hover.borrow().clone();
+            self.push(cx);
+            return;
+        }
+        self.hover_push = Some(cx.spawn(async move |region, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = region.update(cx, |region, cx| {
+                region.hover_push = None;
+                region.push_hover(cx);
+            });
+        }));
+    }
+
     fn push(&mut self, cx: &mut gpui::Context<Self>) {
         self.dev_open_team_menu(cx);
         self.dev_open_row_menu(cx);
         self.dev_scroll_rows(cx);
         self.input.editing_folder = self.editing.borrow().clone();
-        let value = shaped(&self.input, &self.glyphs.borrow(), self.hover.borrow().as_deref(), &self.extras);
+        let value = shaped(&self.input, &self.glyphs.borrow(), self.hover_shown.as_deref(), &self.extras);
         if self.focus_pending {
             self.focus_editing(&value, cx);
         }
@@ -1203,6 +1258,25 @@ impl Render for SidebarRegion {
             .capture_any_mouse_up(cx.listener(|region, event: &gpui::MouseUpEvent, _, cx| region.chat_drag_end(event.position, cx.has_active_drag(), cx)))
             .on_mouse_up_out(gpui::MouseButton::Left, cx.listener(|region, event: &gpui::MouseUpEvent, _, cx| region.chat_drag_end(event.position, cx.has_active_drag(), cx)))
             .child(uicore_gpui::inline::region(&self.view))
+            .child({
+                // #EXP-2441: every wheel over the rows, before the surface
+                // takes it (a capture listener: the List stops its bubble).
+                let scrolled_at = self.scrolled_at.clone();
+                gpui::canvas(
+                    |_, _, _| {},
+                    move |bounds, _, window, _| {
+                        window.on_mouse_event(move |event: &gpui::ScrollEvent, phase, _, cx| {
+                            if phase == gpui::DispatchPhase::Capture && bounds.contains(&event.position) {
+                                scrolled_at.set(Some(cx.background_executor().now()));
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+            })
     }
 }
 
@@ -1800,7 +1874,7 @@ impl HostPlugin for RegionHost {
         }
         let region = self.region.clone();
         cx.defer(move |cx| {
-            let _ = region.update(cx, |region, cx| region.push(cx));
+            let _ = region.update(cx, |region, cx| region.push_hover(cx));
         });
     }
 

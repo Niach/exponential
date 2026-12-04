@@ -12,6 +12,12 @@ the facades stay separate SDK crates, with their own bindings and releases.
 ([`chat-store-ffi`](../chat-store-ffi), namespace `chat_store_ffi`): SQLite
 compiled in on Android, the system SQLite on iOS (GRDB's, in the same image).
 
+#EXP-2444 adds a fifth, the shared domain core
+([`domain-ffi`](../domain-ffi), namespace `domain_ffi`): `crates/domain` as
+pure functions over value records (the CI page group first). On a phone
+target `domain` embeds only the runtime keys of its fixtures (its build.rs),
+not the test vectors.
+
 | | Android | iOS |
 |---|---|---|
 | build | `build-android.sh` (the app's `buildMobileFfi` gradle task) | `build-ios.sh` |
