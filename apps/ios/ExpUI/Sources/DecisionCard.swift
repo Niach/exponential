@@ -40,6 +40,8 @@ public struct DecisionCardHeader: View {
     var squeezable = false
 
     @State private var titleHeight: CGFloat = 0
+    /// #EXP-2379: the headline's floor when squeezed: one line of it.
+    @ScaledMetric(relativeTo: .body) private var firstLine: CGFloat = 22
 
     public init(
         caption: String, headline: DecisionCard.Headline, counter: String?,
@@ -101,9 +103,10 @@ public struct DecisionCardHeader: View {
                 .scrollIndicators(.hidden)
                 // #EXP-2379: flexible, so a squeezed band (the keyboard up)
                 // shrinks it first: the options keep their room, the
-                // question text scrolls in what is left.
+                // question text scrolls in what is left (its first line
+                // always shows: the card never loses its title).
                 .frame(
-                    minHeight: 0,
+                    minHeight: min(max(titleHeight, 1), firstLine),
                     idealHeight: squeezable ? 0 : min(max(titleHeight, 1), CGFloat(maxHeight)),
                     maxHeight: min(max(titleHeight, 1), CGFloat(maxHeight))
                 )
