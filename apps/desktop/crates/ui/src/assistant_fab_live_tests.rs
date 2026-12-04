@@ -220,6 +220,24 @@ fn an_outside_click_closes_the_widget(cx: &mut gpui::TestAppContext) {
 
 #[gpui::test]
 #[cfg_attr(not(debug_assertions), ignore = "debug_bounds reads gpui debug selectors (debug_assertions only)")]
+fn the_widget_chat_holds_its_dock_sheets(cx: &mut gpui::TestAppContext) {
+    // #EXP-2443: the chat's sheets (Waiting on, the Queue…) open inside the
+    // widget's body, under its header (dock_sheet_area_tests.rs proves a
+    // held sheet stays there), never over the page.
+    let mut h = harness(cx);
+    h.click(TEST_IDS.0);
+    let widget = h.cx.debug_bounds(WIDGET_TEST_ID).expect("the widget paints");
+    let fab = h.fab.clone();
+    let area = h.cx.update(|_, cx| fab.read(cx).sheet_area_for_test()).expect("the chat body holds its sheets");
+    assert!(
+        area.left() >= widget.left() && area.right() <= widget.right() && area.bottom() <= widget.bottom() + px(1.),
+        "inside the widget: {area:?} in {widget:?}"
+    );
+    assert!(area.top() > widget.top(), "under the header: {area:?} in {widget:?}");
+}
+
+#[gpui::test]
+#[cfg_attr(not(debug_assertions), ignore = "debug_bounds reads gpui debug selectors (debug_assertions only)")]
 fn nothing_hides_under_the_fab(cx: &mut gpui::TestAppContext) {
     use domain::agent_settings::ASSISTANT_FAB;
     // #EXP-1860: while the FAB shows, a page's scroll content ends with a

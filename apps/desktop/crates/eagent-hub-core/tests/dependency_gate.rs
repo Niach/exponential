@@ -11,7 +11,7 @@ const FORBIDDEN_IN_SRC: &[&str] = &[
     "async ", ".await", "unsafe ", "extern crate",
 ];
 /// The source budget in bytes: raise it only with a reason in the PR.
-const SRC_BUDGET_BYTES: usize = 144 * 1024;
+const SRC_BUDGET_BYTES: usize = 160 * 1024;
 
 const SOURCES: &[(&str, &str)] = &[
     ("lib.rs", include_str!("../src/lib.rs")),

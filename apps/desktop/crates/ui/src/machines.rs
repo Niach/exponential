@@ -1803,6 +1803,9 @@ pub(crate) fn open_add_server_dialog(window: &mut Window, cx: &mut gpui::App) {
     // dialog's first frame, dropped with the window.
     let server_card: Rc<RefCell<Option<Entity<crate::device_setup::ServerCard>>>> =
         Rc::new(RefCell::new(None));
+    // #EXP-2369: the cloud card, FIRST in the block (with an active plan or
+    // a live cloud device).
+    let cloud_card: Rc<RefCell<Option<Entity<crate::cloud_device::CloudCard>>>> = Rc::new(RefCell::new(None));
     // #EXP-2175: the runner switches under the two cards.
     let runner_switches: Rc<RefCell<Option<Entity<crate::device_setup::RunnerSwitches>>>> =
         Rc::new(RefCell::new(None));
@@ -1827,8 +1830,15 @@ pub(crate) fn open_add_server_dialog(window: &mut Window, cx: &mut gpui::App) {
                 cx.new(|cx| crate::device_setup::RunnerSwitches::new(window, cx))
             })
             .clone();
+        let cloud = crate::cloud_device::live_card_shows(cx).then(|| {
+            cloud_card
+                .borrow_mut()
+                .get_or_insert_with(|| cx.new(|_| crate::cloud_device::CloudCard::live("add-device-cloud")))
+                .clone()
+        });
         gpui_component::v_flex()
             .gap_3()
+            .children(cloud)
             .child(crate::device_setup::desktop_card(cx))
             .child(card)
             .child(switches)

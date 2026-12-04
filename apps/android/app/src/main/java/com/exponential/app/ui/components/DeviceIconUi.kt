@@ -1,5 +1,6 @@
 package com.exponential.app.ui.components
 
+import com.exponential.app.domain.CloudDevice
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.exponential.app.data.api.SteerDevice
 import com.exponential.app.ui.icons.ExpIcons
@@ -36,14 +37,20 @@ fun deviceIconName(icon: String?, isServer: Boolean): String =
     deviceIconPick(icon)
         ?: if (isServer) DEVICE_ICON_SERVER_DEFAULT else DEVICE_ICON_DESKTOP_DEFAULT
 
-fun deviceIconName(device: SteerDevice): String = deviceIconName(device.icon, device.isServer)
+/** [cloud] = a cloud_devices row names this device ([isCloudDevice]), never `kind`. */
+fun deviceIconName(device: SteerDevice, cloud: Boolean): String =
+    // #EXP-2362 `kindCases`: a cloud device's default is `cloud` (never pickable).
+    if (cloud) deviceIconPick(device.icon) ?: CloudDevice.kindIcon("cloud")
+    else deviceIconName(device.icon, device.isServer)
 
 /** The glyph [deviceIconName] names — the concept glyph on the default path. */
 fun deviceIcon(icon: String?, isServer: Boolean): ImageVector =
     deviceIconPick(icon)?.let { ExpIcons.byName(it) }
         ?: if (isServer) ExpIcons.uiServer else ExpIcons.uiDevice
 
-fun deviceIcon(device: SteerDevice): ImageVector = deviceIcon(device.icon, device.isServer)
+fun deviceIcon(device: SteerDevice, cloud: Boolean): ImageVector =
+    if (cloud) deviceIconPick(device.icon)?.let { ExpIcons.byName(it) } ?: ExpIcons.uiCloud
+    else deviceIcon(device.icon, device.isServer)
 
 /**
  * The device-pickable name a stored value names, or null when it names none —

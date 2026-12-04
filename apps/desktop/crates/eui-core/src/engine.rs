@@ -54,6 +54,9 @@ impl<T> CacheEntry<T> {
     }
 }
 
+/// #EXP-2457: the answers a size slot holds ([`Cache::sizes`]).
+const SLOT_ENTRIES: usize = 2;
+
 /// The size slots: taffy's nine (by how many dimensions are known and
 /// whether an unknown one is sized under min-content), × parent width
 /// known / unknown for a percentage-sensitive node, × the sizing mode.
@@ -61,7 +64,11 @@ impl<T> CacheEntry<T> {
 struct Cache {
     layout: Option<CacheEntry<LayoutOutput>>,
     /// Only the slots this node was asked for (most use one to three), by
-    /// slot number.
+    /// slot number, the newest last. #EXP-2457: a slot holds the TWO latest
+    /// answers: a flex item asked at two widths of one kind per pass (a
+    /// List's rows: their own width and the list's) evicted the other each
+    /// time, and every level below re-measured its subtree (~50 times per
+    /// node: a re-windowed sidebar List re-laid out every row, 1.5 ms).
     sizes: Vec<(u8, CacheEntry<Size<f32>>)>,
 }
 
@@ -100,10 +107,12 @@ impl Cache {
             RunMode::ComputeSize => {
                 let entry = CacheEntry { known, available, parent, axis, sizing, content: output.size };
                 let slot = Self::slot(input, percent);
-                match self.sizes.iter_mut().find(|(s, _)| *s == slot) {
-                    Some(held) => held.1 = entry,
-                    None => self.sizes.push((slot, entry)),
+                // #EXP-2457: SLOT_ENTRIES a slot, the oldest leaving.
+                let held: Vec<usize> = self.sizes.iter().enumerate().filter(|(_, (s, _))| *s == slot).map(|(i, _)| i).collect();
+                if held.len() >= SLOT_ENTRIES {
+                    self.sizes.remove(held[0]);
                 }
+                self.sizes.push((slot, entry));
             }
             RunMode::PerformHiddenLayout => {}
         }
@@ -1024,6 +1033,33 @@ mod differential_tests {
             }
         }
         e
+    }
+
+    /// #EXP-2457: a sidebar row's title is asked its height at two known
+    /// widths per pass (its flex basis, then its final width): both answers
+    /// stay, so a relaid List answers its rows from their caches (one
+    /// answer a slot re-measured each title ~50 times a pass, 1.5 ms).
+    #[test]
+    fn a_slot_keeps_two_answers() {
+        let ask = |w: f32| LayoutInput {
+            run_mode: RunMode::ComputeSize,
+            sizing_mode: taffy::SizingMode::ContentSize,
+            axis: taffy::RequestedAxis::Vertical,
+            known_dimensions: Size { width: Some(w), height: None },
+            parent_size: Size { width: Some(w), height: None },
+            available_space: Size { width: AvailableSpace::Definite(w), height: AvailableSpace::MaxContent },
+            vertical_margins_are_collapsible: taffy::Line::FALSE,
+        };
+        let mut cache = Cache::default();
+        let answer = |h: f32| LayoutOutput::from_outer_size(Size { width: 0.0, height: h });
+        cache.store(&ask(56.0), answer(40.0), false);
+        cache.store(&ask(185.0), answer(20.0), false);
+        assert_eq!(cache.get(&ask(56.0), false).map(|o| o.size.height), Some(40.0));
+        assert_eq!(cache.get(&ask(185.0), false).map(|o| o.size.height), Some(20.0));
+        // A third width: the oldest answer leaves.
+        cache.store(&ask(90.0), answer(30.0), false);
+        assert_eq!(cache.get(&ask(56.0), false), None);
+        assert_eq!(cache.get(&ask(185.0), false).map(|o| o.size.height), Some(20.0));
     }
 
     /// VAPP-103 rfix: a grid sizes its items one axis at a time; a

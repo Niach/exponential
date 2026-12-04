@@ -370,6 +370,7 @@ dependencies = [
  "gpui-kit-assets",
  "gpui-pre",
  "gpui-pre-platform",
+ "libc",
  "log",
  "observability",
  "resvg 0.45.1",
@@ -1713,6 +1714,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 
 [[package]]
+name = "cloud-guest"
+version = "0.14.195"
+dependencies = [
+ "anyhow",
+ "libc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cloud-host"
 version = "0.1.0"
 dependencies = [
@@ -2806,6 +2817,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "domain-ffi"
+version = "0.1.0"
+dependencies = [
+ "domain",
+ "serde",
+ "serde_json",
+ "uniffi",
+]
+
+[[package]]
 name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3896,6 +3917,7 @@ name = "exponential-mobile-ffi"
 version = "0.1.0"
 dependencies = [
  "chat-store-ffi",
+ "domain-ffi",
  "eengine-ffi",
  "exponential-net-ffi",
  "exponential-ui-ffi",

@@ -313,6 +313,7 @@ export const adminRouter = router({
       let doomedSubscriptions: CancellableSubscription[] = []
       // Cross-account coding sessions the cleanup ended in-tx (EXP-445).
       let endedSessionIds: string[] = []
+      let endedKillReasons = new Map<string, string>()
       let endedSpaces: EndedSpace[] = []
       await ctx.db.transaction(async (tx) => {
         // Same orphan safety as users.deleteAccount (lib/account-deletion.ts):
@@ -330,6 +331,7 @@ export const adminRouter = router({
         storageKeys = cleanup.storageKeys
         doomedSubscriptions = cleanup.doomedTeamSubscriptions
         endedSessionIds = cleanup.endedSessionIds
+        endedKillReasons = cleanup.endedKillReasons
         // #EXP-1951: the trees their installs read are due for rotation.
         await dropAccountKeysInTx(tx, input.userId)
         await tx.delete(users).where(eq(users.id, input.userId))
@@ -353,7 +355,7 @@ export const adminRouter = router({
       await revokeOAuthTokensBestEffort(oauthTokens)
       // Tear the shared-device runs down immediately (EXP-445); the committed
       // `ended` rows above are the durable signal either way.
-      await relayKillSessionsBestEffort(endedSessionIds)
+      await relayKillSessionsBestEffort(endedSessionIds, endedKillReasons)
       await finishEndedSpaces(endedSpaces)
 
       return { ok: true }

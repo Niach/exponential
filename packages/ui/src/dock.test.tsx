@@ -61,6 +61,17 @@ describe(`Dock band (phone)`, () => {
     expect(screen.queryByTestId(`dock`)).toBeNull()
     expect(onHeight).toHaveBeenLastCalledWith(0)
   })
+  // #EXP-2379 (decision-card.json BAND BOUNDS): the band never grows past
+  // its box's top (the screen header); the open card's body gives way.
+  it(`is bounded by its box's top and lets the front card shrink`, () => {
+    render(
+      <Dock rows={[]} openId={null} onOpenChange={vi.fn()} renderSheet={() => null} phoneClearance front={<section data-testid="front" />} />
+    )
+    const band = screen.getByTestId(`dock`)
+    expect(band.className).toMatch(/\bmax-h-full\b/)
+    expect(band.className).toMatch(/\bflex-col\b/)
+    expect((band.firstElementChild as HTMLElement).className).toMatch(/\bmin-h-0\b/)
+  })
 })
 
 describe(`Dock open sheet`, () => {
@@ -97,5 +108,37 @@ describe(`Dock local first`, () => {
     expect(performance.getEntriesByName(DOCK_TIMING.measure)).toHaveLength(1)
     rerender(<Dock rows={dockRows([queued(2)])} {...props} composer={<p>composer</p>} />)
     expect(performance.getEntriesByName(DOCK_TIMING.measure)).toHaveLength(1)
+  })
+})
+
+// #EXP-2443 (dock.json SHEET AREA): a sheet opened under a holding region
+// (THE Assistant widget's body) is drawn INSIDE that region, never as a
+// page-wide portal; its scrim and Escape close it.
+describe(`DockSheet in a sheet area`, () => {
+  it(`portals into the area, closes on the scrim and Escape`, async () => {
+    const { DockSheet, DockSheetArea } = await import(`./dock`)
+    const area = document.createElement(`div`)
+    document.body.append(area)
+    const onOpenChange = vi.fn()
+    const row = { id: `watches`, icon: `ui-clock`, tint: `muted`, label: `Waiting on`, caption: null } as const
+    render(
+      <DockSheetArea.Provider value={area}>
+        <DockSheet row={row} open onOpenChange={onOpenChange}>
+          <p>Body</p>
+        </DockSheet>
+      </DockSheetArea.Provider>
+    )
+    const sheet = screen.getByRole(`dialog`, { name: `Waiting on` })
+    expect(area.contains(sheet)).toBe(true)
+    expect(sheet.textContent).toContain(`Body`)
+    act(() => {
+      sheet.dispatchEvent(new KeyboardEvent(`keydown`, { key: `Escape`, bubbles: true }))
+    })
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    act(() => {
+      ;(area.querySelector(`[aria-hidden]`) as HTMLElement).click()
+    })
+    expect(onOpenChange).toHaveBeenCalledTimes(2)
+    area.remove()
   })
 })

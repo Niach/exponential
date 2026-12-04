@@ -364,6 +364,45 @@ impl ShapeStore {
         Ok(out)
     }
 
+    /// #EXP-2445: one page of [`Self::read_all`]: at most `limit` rows in
+    /// primary-key order, after the row keyed `after` (`None` = from the
+    /// start); the next page starts after [`Self::page_key`] of this one's
+    /// last row. A wholesale read held the whole table twice (the raw maps,
+    /// then the decoded rows); paging holds one page of maps at a time.
+    pub fn read_page(&self, spec: &ShapeSpec, after: Option<&RowKey>, limit: usize) -> Result<Vec<Map<String, Value>>> {
+        let pk_list = spec.pk_columns().iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", ");
+        let mut binds = match after {
+            Some(key) => key_values(spec, key)?,
+            None => Vec::new(),
+        };
+        let filter = if binds.is_empty() {
+            String::new()
+        } else {
+            let placeholders = (1..=binds.len()).map(|i| format!("?{i}")).collect::<Vec<_>>().join(", ");
+            format!("WHERE ({pk_list}) > ({placeholders}) ")
+        };
+        binds.push(limit.to_string());
+        let conn = self.reader.lock().expect("reader poisoned");
+        let mut stmt = conn.prepare_cached(&format!("SELECT * FROM \"{}\" {filter}ORDER BY {pk_list} LIMIT CAST(?{} AS INTEGER)", spec.name, binds.len()))?;
+        let names: Vec<String> = stmt.column_names().into_iter().map(|s| s.to_string()).collect();
+        let mut rows = stmt.query(rusqlite::params_from_iter(binds))?;
+        let mut out = Vec::with_capacity(limit.min(4096));
+        while let Some(row) = rows.next()? {
+            out.push(row_to_map(row, &names)?);
+        }
+        Ok(out)
+    }
+
+    /// #EXP-2445: the primary key of a row [`Self::read_page`] returned (the
+    /// next page's `after`); `None` = a key column is not text.
+    pub fn page_key(spec: &ShapeSpec, row: &Map<String, Value>) -> Option<RowKey> {
+        let text = |column: &str| row.get(column).and_then(Value::as_str).map(str::to_string);
+        match spec.pk {
+            PkKind::Id => Some(RowKey::Single(text("id")?)),
+            PkKind::IssueLabelPair => Some(RowKey::Pair(text("issue_id")?, text("label_id")?)),
+        }
+    }
+
     /// Point-read one row by its primary key (§5.8 — the foreground drain
     /// re-hydrates exactly the touched rows after a batch commits). `None`
     /// means the row no longer exists (it was a delete) — the collections

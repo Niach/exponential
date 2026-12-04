@@ -16,6 +16,9 @@
 //! desktop/server device (`domain::ci_run::runner_onboarding_rows`), writing
 //! the same `ci.setRunner` as the device's runner section.
 //!
+//! #EXP-2369: the cloud card ([`crate::cloud_device::CloudCard`]) goes FIRST
+//! in the block, on this file's [`card_shell`] + [`card_header`].
+//!
 //! Hosts: the "Add device" dialog ([`crate::machines::open_add_server_dialog`],
 //! which also shows [`desktop_card`] above it) and the onboarding wizard's
 //! devices step (server card only: the user is already on the desktop app).
@@ -159,14 +162,14 @@ fn remint_delay(expires_at: &str, now: chrono::DateTime<chrono::Utc>) -> Option<
 // The desktop card (Add device dialog only)
 // ---------------------------------------------------------------------------
 
-/// Card header: concept icon + title (both cards).
-fn card_header(icon: crate::icons::ExpIcon, title: &'static str) -> impl IntoElement {
+/// Card header: concept icon + title (every card of the block).
+pub(crate) fn card_header(icon: crate::icons::ExpIcon, title: impl Into<SharedString>) -> impl IntoElement {
     h_flex()
         .gap_2()
         .text_sm()
         .font_weight(gpui::FontWeight::MEDIUM)
         .child(Icon::new(icon).size_4().flex_shrink_0())
-        .child(title)
+        .child(title.into())
 }
 
 fn card_description(text: &'static str, cx: &App) -> impl IntoElement {
@@ -176,7 +179,7 @@ fn card_description(text: &'static str, cx: &App) -> impl IntoElement {
         .child(text)
 }
 
-fn card_shell() -> gpui::Div {
+pub(crate) fn card_shell() -> gpui::Div {
     crate::surface::glass_row_card().p_3().flex().flex_col().gap_3()
 }
 

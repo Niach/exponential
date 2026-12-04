@@ -58,11 +58,20 @@ class DeviceIconUiTest {
 
     @Test
     fun `the SteerDevice overloads read the row's kind`() {
-        assertEquals(DEVICE_ICON_SERVER_DEFAULT, deviceIconName(device(null, "server")))
-        assertEquals(DEVICE_ICON_DESKTOP_DEFAULT, deviceIconName(device(null, "desktop")))
-        assertEquals("os-linux", deviceIconName(device("os-linux", "server")))
-        assertSame(ExpIcons.byName("os-linux"), deviceIcon(device("os-linux", "server")))
-        assertSame(ExpIcons.uiDevice, deviceIcon(device(null, "desktop")))
+        assertEquals(DEVICE_ICON_SERVER_DEFAULT, deviceIconName(device(null, "server"), cloud = false))
+        assertEquals(DEVICE_ICON_DESKTOP_DEFAULT, deviceIconName(device(null, "desktop"), cloud = false))
+        assertEquals("os-linux", deviceIconName(device("os-linux", "server"), cloud = false))
+        assertSame(ExpIcons.byName("os-linux"), deviceIcon(device("os-linux", "server"), cloud = false))
+        assertSame(ExpIcons.uiDevice, deviceIcon(device(null, "desktop"), cloud = false))
+    }
+
+    @Test
+    fun `a cloud device (its cloud_devices row, not the kind) defaults to cloud`() {
+        assertEquals("cloud", deviceIconName(device(null, "cloud"), cloud = true))
+        assertSame(ExpIcons.uiCloud, deviceIcon(device(null, "cloud"), cloud = true))
+        assertEquals("os-linux", deviceIconName(device("os-linux", "cloud"), cloud = true))
+        // No row: the kind alone never makes it a cloud device.
+        assertSame(ExpIcons.uiDevice, deviceIcon(device(null, "cloud"), cloud = false))
     }
 
     @Test

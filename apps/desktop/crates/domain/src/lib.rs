@@ -107,6 +107,21 @@
 //!
 //! gpui-free — headless-testable.
 
+/// #EXP-2444: a fixture the RUNTIME reads (copy, testIds, limits, tables).
+/// The desktop gets the whole file; an Android or iOS build (or a host build
+/// with `DOMAIN_SLIM_FIXTURES=1`) gets build.rs's slim copy, which keeps only
+/// the top-level keys its `RUNTIME_KEYS` lists. Tests read their cases from
+/// the full file (`include_str!` of the repo path), never from this const.
+macro_rules! runtime_fixture {
+    ($vis:vis const $name:ident = $file:literal;) => {
+        #[cfg(domain_slim_fixtures)]
+        $vis const $name: &str = include_str!(concat!(env!("OUT_DIR"), "/slim/", $file));
+        #[cfg(not(domain_slim_fixtures))]
+        $vis const $name: &str =
+            include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../packages/domain-contract/fixtures/", $file));
+    };
+}
+
 pub mod action_error;
 pub mod emoji;
 pub mod slash_menu;
@@ -177,6 +192,8 @@ pub mod diff;
 pub mod diff_tree;
 // N-12: THE Dock (the cards over the composer, the pile, auto-open), fixture-locked ×4.
 pub mod dock;
+/// #EXP-2443: THE "Waiting on" view (waits.json).
+pub mod waits;
 pub mod edit_card;
 // #NEW-146: THE elicitation card (a third-party MCP server asks), fixture-locked ×4.
 pub mod elicitation_card;

@@ -79,6 +79,8 @@ class CiRunTest {
         val copy = fixture.obj("copy")
         assertEquals(copy.str("title"), CiRun.Copy.TITLE)
         assertEquals(copy.str("jobs"), CiRun.Copy.JOBS)
+        assertEquals(copy.str("filterJobs"), CiRun.Copy.FILTER_JOBS)
+        assertEquals(copy.str("noJobMatches"), CiRun.Copy.NO_JOB_MATCHES)
         assertEquals(copy.str("steps"), CiRun.Copy.STEPS)
         assertEquals(copy.str("log"), CiRun.Copy.LOG)
         assertEquals(copy.str("rerunFailed"), CiRun.Copy.RERUN_FAILED)
@@ -120,6 +122,7 @@ class CiRunTest {
             },
         )
         assertEquals(fixture.long("liveTailMs"), CiRun.LIVE_TAIL_MS)
+        assertEquals(fixture.long("jobFilterAbove"), CiRun.JOB_FILTER_ABOVE.toLong())
         val lines = fixture.obj("logMaxLines")
         assertEquals(lines.long("wide"), CiRun.LOG_MAX_LINES_WIDE.toLong())
         assertEquals(lines.long("phone"), CiRun.LOG_MAX_LINES_PHONE.toLong())

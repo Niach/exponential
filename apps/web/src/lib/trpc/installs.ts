@@ -29,14 +29,15 @@ import { CLIENT_VERSION_HEADER, parseClientVersionHeader, parseVersionTuple } fr
  * #EXP-2082, FOR THE RELEASE SHEPHERD: the first desktop / CLI version whose
  * device admits the starter of a session in a team it holds no registry list
  * for (steer-enet.json `access`, A TEAM WITHOUT A LIST; `steer`
- * `sender_in_team`). Set it to that release's version (`0.14.180`) once it is
- * tagged: from then `installs.forSession` names the endpoints of a
- * personal-team session (the Assistant's conversation) again for machines
- * whose every desktop / daemon install registered at or above it, so their
- * live feed and background catch-up run P2P. null = no build carries it:
- * every such session stays on the sealed relay tunnel.
+ * `sender_in_team`, first shipped in desktop/cli 0.14.177; `0.14.180` kept as
+ * the shepherd's margin). `installs.forSession` names the endpoints of a
+ * personal-team session (the Assistant's conversation) for machines whose
+ * every desktop / daemon install registered at or above it, so their live
+ * feed and background catch-up run P2P; an older install keeps the sealed
+ * relay tunnel. #EXP-2464: set once the desktop/CLI floor (0.14.194) passed
+ * it. null = no build carries it: every such session stays on the relay.
  */
-export const ENET_TEAMLESS_STARTER_MIN_VERSION: string | null = null
+export const ENET_TEAMLESS_STARTER_MIN_VERSION: string | null = `0.14.180`
 
 /** Whether `version` (an install's `app_version`) is at or above `floor`. */
 export function versionAtLeast(version: string | null | undefined, floor: string | null): boolean {

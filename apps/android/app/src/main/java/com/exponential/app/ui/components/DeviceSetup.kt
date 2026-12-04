@@ -69,7 +69,8 @@ import com.exponential.app.ui.theme.glassRow
  * tab's [AddDeviceSheet], and the coding readiness sheet's "Set up a server"
  * fix (the same sheet). Web and iOS draw the same block.
  *
- * Two install cards (the desktop IDE, the headless CLI daemon) reusing the
+ * #EXP-2369: the cloud device card first ([CloudCreateCard], shown with a
+ * plan or a cloud device). Two install cards (the desktop IDE, the headless CLI daemon) reusing the
  * getting-started checklist's words verbatim, then, for the onboarding hosts
  * only ([listDevices]), the caller's own machines as they arrive over the
  * synced devices shape. A row taps into the same [DeviceSettingsSheet] the
@@ -99,6 +100,11 @@ fun DeviceSetup(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        // #EXP-2369 (cloud-device.json `cardCases`): the cloud device card
+        // FIRST: shown with a plan (`cloud.status`, read on show) or a device.
+        val cloud = LocalCloudDeviceSource.current
+        LaunchedEffect(cloud) { cloud.refresh() }
+        if (cloud.enabled) CloudCreateCard(cloud.mine())
         InstallCard(
             icon = ExpIcons.uiDevice,
             title = GettingStartedCopy.DESKTOP_TITLE,
@@ -225,7 +231,7 @@ private fun InstallCard(
 
 /** A card's header on every client: the concept icon, then the title. */
 @Composable
-private fun CardHeader(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String) {
+internal fun CardHeader(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -393,7 +399,7 @@ private fun OwnDeviceRow(device: SteerDevice, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            deviceIcon(device),
+            deviceIcon(device, isCloudDevice(device)),
             contentDescription = null,
             modifier = Modifier.size(18.dp),
             tint = MaterialTheme.colorScheme.onSurface.copy(

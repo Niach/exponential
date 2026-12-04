@@ -516,6 +516,7 @@ fn watch_events(ctx: &mut Ctx, watcher_id: &str, watches: &[Watch]) -> Step<()> 
             status: if watch.kind == WatchKind::IssueStatus { watch.status.clone() } else { None },
             at: if watch.kind == WatchKind::At { watch.at } else { None },
             label: watch.label.clone(),
+            fired: None,
         };
         if ctx.row(watcher_id).watches.iter().chain(&added).any(|held| same_watch(held, &normal)) {
             continue;
@@ -547,7 +548,9 @@ fn fires(watch: &Watch, kind: &str, subject_id: &str, status: Option<&str>) -> b
 /// #NEW-49: a watch fired: ONE pending line into its live watcher (user-authored, the host's text), its host nudged
 /// once per event; every watch it fired is gone.
 /// `text_` also hears whether the watcher's host is offline (#FEED-320: the line waits for it).
-fn fire_watches(ctx: &mut Ctx, matches: impl Fn(&Watch) -> bool, text_: impl Fn(&Watch, bool) -> String) {
+/// #EXP-2384: `settled` = CI settling (`<headSha>:<state>`): a `pr_checks` watch stays, remembers it, and an equal
+/// fire skips it.
+fn fire_watches(ctx: &mut Ctx, matches: impl Fn(&Watch) -> bool, text_: impl Fn(&Watch, bool) -> String, settled: Option<&str>) {
     let mut nudged = HashSet::new();
     // `sessions` is a BTreeMap: its keys already come by id.
     let ids: Vec<String> = ctx.state.sessions.keys().cloned().collect();
@@ -558,8 +561,16 @@ fn fire_watches(ctx: &mut Ctx, matches: impl Fn(&Watch) -> bool, text_: impl Fn(
         if !is_live(row) {
             continue;
         }
-        let Some(first) = row.watches.iter().find(|w| matches(w)).cloned() else { continue };
-        row.watches.retain(|w| !matches(w));
+        let hit = |w: &Watch| matches(w) && (settled.is_none() || w.fired.as_deref() != settled);
+        let Some(first) = row.watches.iter().find(|w| hit(w)).cloned() else { continue };
+        match settled {
+            Some(key) => {
+                for w in row.watches.iter_mut().filter(|w| hit(w)) {
+                    w.fired = Some(key.to_string());
+                }
+            }
+            None => row.watches.retain(|w| !matches(w)),
+        }
         let device_id = row.device_id.clone();
         post(
             ctx,
@@ -720,6 +731,8 @@ struct SendData {
     attachment_ids: Option<Vec<String>>,
     /// The id a fresh root session or a continuation takes.
     fresh_id: Option<String>,
+    /// #EXP-2437: the sending person's name (the server reads it from the user row).
+    user_name: Option<String>,
     /// #EXP-1720: the team a new session starts in (one of the caller's / parent's tree teams).
     team_id: Option<String>,
     /// #EXP-1720/#EXP-2027: a Teams pick: the root's new scope (a message to the Assistant's conversation or a plain
@@ -915,6 +928,19 @@ fn send_message(ctx: &mut Ctx, data: &SendData, caller: Option<&HubSession>) -> 
         };
         return Ok(StepResult { warning: Some(warning), ..out });
     }
+    // #EXP-2437: an ended child whose continuation is live takes nothing itself: the send goes to that continuation
+    // exactly as a send to a running session (never a second revival), with a warning.
+    let next = if is_live(&target) || target.parent_id.is_none() { None } else { live_continuation(&ctx.state, &target.id) };
+    if let Some(next) = next {
+        let redirected = SendData { session_id: Some(next.clone()), ..data.clone() };
+        let out = send_message(ctx, &redirected, caller)?;
+        let redirect = fill(text(&["continuationRedirect"]), &[("id", &target.id), ("continuationId", &next)]);
+        let warning = match &out.warning {
+            Some(inner) if !inner.is_empty() => format!("{redirect} {inner}"),
+            _ => redirect,
+        };
+        return Ok(StepResult { warning: Some(warning), ..out });
+    }
     if let Some(picked) = &data.scope_team_ids {
         // #EXP-1720/#EXP-2027: a Teams pick becomes the root's scope (the Assistant's conversation or a plain chat).
         apply_teams_pick(ctx, &target.id, picked, caller)?;
@@ -949,7 +975,12 @@ fn send_message(ctx: &mut Ctx, data: &SendData, caller: Option<&HubSession>) -> 
         let message_id = post_send(ctx, &target.id, text_, sealed, caller)?;
         return Ok(sent(target.id, message_id));
     };
-    // An ended CHILD continues as its sibling: same parent and depth.
+    // #EXP-2437: a sender whose input still holds this child's unread end report has not seen it end (a stop and a
+    // text racing its end): refused, never a revival.
+    if caller.is_some_and(|c| has_unread_report(&ctx.state, &c.id, &target.id)) {
+        return refuse(ErrorCode::Conflict, text(&["endedReportUnread"]));
+    }
+    // An ended CHILD continues as its sibling: same parent and depth (the caps apply, whoever sends it).
     let depth = if target.depth == 0 { 1 } else { target.depth };
     assert_tree_room(&ctx.state, &target.root_id, depth)?;
     let root = session(&ctx.state, Some(&target.root_id))?;
@@ -970,7 +1001,49 @@ fn send_message(ctx: &mut Ctx, data: &SendData, caller: Option<&HubSession>) -> 
     )?;
     let message_id = post_send(ctx, &child.id, text_, sealed, caller)?;
     system_card(ctx, &parent_id, Card::Session { session_id: child.id.clone() });
+    // #EXP-2437: anyone but the parent continuing its child: the parent hears it once (not waking).
+    if caller.map(|c| c.id.as_str()) != Some(parent_id.as_str()) {
+        let actor = match caller {
+            Some(c) => copy::EndActor::Session { id: c.id.clone(), title: None },
+            None => copy::EndActor::Person { name: data.user_name.clone().unwrap_or_default() },
+        };
+        let body = copy::continued_by_text(&target.id, &child.id, &actor);
+        post(
+            ctx,
+            &parent_id,
+            Post { author_kind: AuthorKind::System, author_session_id: None, body, card: None, sealed: false, waking: false },
+        );
+    }
     Ok(sent(child.id, message_id))
+}
+
+/// #EXP-2437: the newest live session of an ended one's lineage (`continuedFromId`, followed down), else none.
+fn live_continuation(state: &HubState, ended_id: &str) -> Option<String> {
+    let mut line: HashSet<&str> = HashSet::from([ended_id]);
+    let mut grew = true;
+    while grew {
+        grew = false;
+        for row in state.sessions.values() {
+            if row.continued_from_id.as_deref().is_some_and(|from| line.contains(from)) && !line.contains(row.id.as_str()) {
+                line.insert(row.id.as_str());
+                grew = true;
+            }
+        }
+    }
+    let mut live: Vec<&HubSession> =
+        state.sessions.values().filter(|row| row.id != ended_id && line.contains(row.id.as_str()) && is_live(row)).collect();
+    live.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| b.id.cmp(&a.id)));
+    live.first().map(|row| row.id.clone())
+}
+
+/// #EXP-2437: `reader`'s input still holds `ended`'s end report, undelivered.
+fn has_unread_report(state: &HubState, reader_id: &str, ended_id: &str) -> bool {
+    state.messages.iter().any(|m| {
+        m.session_id == reader_id
+            && m.author_session_id.as_deref() == Some(ended_id)
+            && m.pending
+            && matches!(m.card, Some(Card::Report { .. }))
+    })
 }
 
 /// The session and its live descendants (a root = its whole tree), deepest first, oldest first.
@@ -1360,6 +1433,21 @@ fn report(ctx: &mut Ctx, data: ReportData) -> Step<StepResult> {
         // #FEED-253: a run its device ended reports why, never a stale mid-work reply nor the fallback.
         let reason = data.end_reason.as_deref().and_then(|reason| rules().report.reasons.get(reason));
         let named = reason.map(|reason| Named { id: &row.id, summary: Some(reason.as_str()), summary_sealed: false });
+        // #EXP-2335: without a reason the row itself says why it ended; its report stays its own.
+        if reason.is_none() && !is_subagent(&row) {
+            post(
+                ctx,
+                &row.id,
+                Post {
+                    author_kind: AuthorKind::System,
+                    author_session_id: None,
+                    body: copy::text(&["endProcessGone"]).to_string(),
+                    card: None,
+                    sealed: false,
+                    waking: false,
+                },
+            );
+        }
         ended_ids.extend(end_rows(ctx, std::slice::from_ref(&row.id), named));
         return Ok(StepResult { ended_ids: Some(ended_ids), ..StepResult::session(&row.id) });
     }
@@ -1839,7 +1927,7 @@ fn tick(ctx: &mut Ctx) -> Step<StepResult> {
     fire_watches(ctx, |watch| watch.kind == WatchKind::At && watch.at.is_some_and(|at| at <= now), |fired, offline| {
         // #FEED-320: due while its host is offline = it waits for the device, so the line says when it was due.
         copy::watch_at_text(&fired.label, offline)
-    });
+    }, None);
     dangling(ctx, &watched);
     Ok(StepResult::default())
 }
@@ -2158,7 +2246,12 @@ fn step(ctx: &mut Ctx, event: &HubEvent, data: &Value) -> Step<StepResult> {
             let subject_id = data_str(data, "subjectId").unwrap_or_default();
             let status = data_str(data, "status");
             let body = data_str(data, "text").unwrap_or_default().to_string();
-            fire_watches(ctx, |watch| fires(watch, kind, subject_id, status), |_, _| body.clone());
+            // #EXP-2384: CI settling keeps its watches, once per head and state (the text when no head is named).
+            let settled = (kind == "pr_checks").then(|| match data_str(data, "headSha").filter(|sha| !sha.is_empty()) {
+                Some(sha) => format!("{sha}:{}", data_str(data, "state").unwrap_or_default()),
+                None => body.clone(),
+            });
+            fire_watches(ctx, |watch| fires(watch, kind, subject_id, status), |_, _| body.clone(), settled.as_deref());
             Ok(StepResult::default())
         }
         "session.end" => {

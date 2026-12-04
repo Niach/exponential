@@ -79,6 +79,8 @@ pub struct CloudDeviceCopy {
     pub delete_title: String,
     pub delete_body: String,
     pub delete_confirm: String,
+    pub create: String,
+    pub tier_spec: String,
 }
 
 /// `restoreRetry`.
@@ -110,6 +112,97 @@ pub struct CloudDeviceSpec {
     pub badges: BTreeMap<String, CloudBadge>,
     pub kind_icons: BTreeMap<String, String>,
     pub copy: CloudDeviceCopy,
+    pub default_tier: String,
+    pub specimen: CloudSpecimen,
+}
+
+/// #EXP-2369: THE seam's record, what every cloud-device surface reads
+/// (TS `CloudDeviceView`): live = [`view_of_row`] over the synced
+/// `cloud_devices` row, the specimens = the fixture's `specimen`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudDeviceView {
+    pub tier: String,
+    pub state: String,
+    pub queued: bool,
+    pub step: Option<String>,
+    pub active_seconds: u64,
+    pub disk_bytes: u64,
+    pub busy_sessions: u32,
+    pub period_end: String,
+}
+
+impl CloudDeviceView {
+    pub fn usage_rows(&self) -> Vec<UsageRow> {
+        usage_rows(&self.tier, self.active_seconds, self.disk_bytes, self.busy_sessions)
+    }
+
+    pub fn limit_alert(&self) -> Option<LimitAlert> {
+        limit_alert(&self.tier, self.active_seconds, &self.period_end)
+    }
+
+    pub fn state_badge(&self) -> Option<CloudBadge> {
+        state_badge(&self.state, self.queued)
+    }
+
+    pub fn create_progress(&self) -> CreateProgress {
+        create_progress(&self.state, self.step.as_deref(), self.queued)
+    }
+
+    pub fn menu_items(&self) -> Vec<CloudMenuItem> {
+        menu_items(&self.state)
+    }
+
+    /// `tiers[tier].label` (the header's tier badge).
+    pub fn tier_label(&self) -> &'static str {
+        tier(&self.tier).label.as_str()
+    }
+
+    /// Which card the device-setup block shows for it.
+    pub fn card(&self) -> CreateCard {
+        create_card(Some(&self.state), self.step.as_deref())
+    }
+}
+
+/// #EXP-2369: the LIVE view of a synced `cloud_devices` row: its own tier,
+/// state, queued and step, `active_seconds` / `disk_bytes` (negative or
+/// missing = 0), `periodEnd(period_start)` (the row's `created_at` while no
+/// period was written), and `busy_sessions` counted by [`busy_sessions`].
+pub fn view_of_row(row: &crate::rows::CloudDeviceRow, busy_sessions: u32) -> CloudDeviceView {
+    let count = |value: Option<i64>| value.unwrap_or(0).max(0) as u64;
+    let start = row.period_start.as_deref().or(row.created_at.as_deref()).unwrap_or("");
+    CloudDeviceView {
+        tier: row.tier.clone(),
+        state: row.state.clone(),
+        queued: row.queued,
+        step: row.step.clone(),
+        active_seconds: count(row.active_seconds),
+        disk_bytes: count(row.disk_bytes),
+        busy_sessions,
+        period_end: period_end(start),
+    }
+}
+
+/// A cloud device's busy sessions, as the server's scheduler counts them:
+/// the sessions on its `devices.device_id` (the text id) that have not
+/// ended and are busy (a running turn) or run background tasks.
+pub fn busy_sessions<'a>(sessions: impl IntoIterator<Item = &'a crate::rows::SessionRow>, device_id: &str) -> u32 {
+    sessions
+        .into_iter()
+        .filter(|s| s.device_id.as_deref() == Some(device_id))
+        .filter(|s| s.status.as_deref() != Some("ended"))
+        .filter(|s| s.busy || s.background)
+        .count() as u32
+}
+
+/// The fixture's `specimen` views (`create` = no device: the create card).
+#[derive(Debug, Clone, Deserialize)]
+pub struct CloudSpecimen {
+    pub create: Option<CloudDeviceView>,
+    pub progress: Option<CloudDeviceView>,
+    pub queued: Option<CloudDeviceView>,
+    pub page: Option<CloudDeviceView>,
+    pub limit: Option<CloudDeviceView>,
 }
 
 pub static CLOUD_DEVICE: LazyLock<CloudDeviceSpec> =
@@ -123,8 +216,10 @@ fn allowed(table: &BTreeMap<String, Vec<String>>, action: &str, state: &str) -> 
     table.get(action).is_some_and(|states| states.iter().any(|s| s == state))
 }
 
+/// RFC 3339 or the Postgres spelling the shapes deliver
+/// (`2026-11-29 17:59:18.729658+00`, see `crate::instant`).
 fn parse(iso: &str) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(iso).map(|d| d.with_timezone(&Utc)).unwrap_or_default()
+    crate::instant::parse_instant(iso).and_then(DateTime::from_timestamp_millis).unwrap_or_default()
 }
 
 /// A system event's next state (`None` = ignored).
@@ -464,10 +559,134 @@ pub fn kind_icon(kind: &str) -> &'static str {
     CLOUD_DEVICE.kind_icons.get(kind).unwrap_or(&CLOUD_DEVICE.kind_icons["desktop"]).as_str()
 }
 
+/// One tier row of the create card.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TierRow {
+    pub key: String,
+    pub label: String,
+    pub spec: String,
+    pub selected: bool,
+}
+
+/// The tiers in the fixture's order (S then M): smallest first.
+fn tier_keys() -> Vec<&'static String> {
+    let mut keys: Vec<&String> = CLOUD_DEVICE.tiers.keys().collect();
+    keys.sort_by_key(|key| (CLOUD_DEVICE.tiers[*key].vcpu, CLOUD_DEVICE.tiers[*key].active_hours));
+    keys
+}
+
+/// The create card's tier rows: S then M, the picked (else default) one
+/// ticked.
+pub fn tier_rows(selected: Option<&str>) -> Vec<TierRow> {
+    let pick = selected.unwrap_or(CLOUD_DEVICE.default_tier.as_str());
+    tier_keys()
+        .into_iter()
+        .map(|key| {
+            let t = &CLOUD_DEVICE.tiers[key];
+            let spec = CLOUD_DEVICE
+                .copy
+                .tier_spec
+                .replace("{vcpu}", &t.vcpu.to_string())
+                .replace("{ramGb}", &t.ram_gb.to_string())
+                .replace("{diskGb}", &t.disk_gb.to_string());
+            TierRow { key: key.clone(), label: t.label.clone(), spec, selected: key == pick }
+        })
+        .collect()
+}
+
+/// Which card the device-setup block shows for the person's cloud device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CreateCard {
+    Create,
+    Progress,
+    None,
+}
+
+impl CreateCard {
+    pub fn key(self) -> &'static str {
+        match self {
+            CreateCard::Create => "create",
+            CreateCard::Progress => "progress",
+            CreateCard::None => "none",
+        }
+    }
+}
+
+pub fn create_card(state: Option<&str>, step: Option<&str>) -> CreateCard {
+    match state {
+        None | Some("deleted") => CreateCard::Create,
+        Some("creating" | "resetting") => CreateCard::Progress,
+        Some("failed") if step.is_some() => CreateCard::Progress,
+        _ => CreateCard::None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    #[test]
+    fn a_synced_row_maps_to_its_view() {
+        let row: crate::rows::CloudDeviceRow = serde_json::from_value(serde_json::json!({
+            "id": "c1", "user_id": "u1", "device_row_id": "d1", "tier": "m", "state": "running",
+            "queued": "false", "step": null, "period_start": "2026-01-31T10:00:00Z",
+            "active_seconds": "7200", "egress_bytes": 5, "disk_bytes": 3_200_000_000i64,
+        }))
+        .unwrap();
+        let view = view_of_row(&row, 2);
+        assert_eq!(
+            view,
+            CloudDeviceView {
+                tier: "m".into(),
+                state: "running".into(),
+                queued: false,
+                step: None,
+                active_seconds: 7200,
+                disk_bytes: 3_200_000_000,
+                busy_sessions: 2,
+                period_end: "2026-02-28T10:00:00Z".into(),
+            }
+        );
+        assert_eq!(view.usage_rows()[2].value, "2 of 3");
+        assert_eq!(view.card(), CreateCard::None);
+
+        let creating: crate::rows::CloudDeviceRow = serde_json::from_value(serde_json::json!({
+            "id": "c2", "tier": "s", "state": "creating", "queued": true, "step": "reserving",
+            "active_seconds": -4, "created_at": "2026-03-15T00:00:00Z",
+        }))
+        .unwrap();
+        let view = view_of_row(&creating, 0);
+        assert_eq!((view.active_seconds, view.disk_bytes, view.queued), (0, 0, true));
+        assert_eq!(view.period_end, "2026-04-15T00:00:00Z");
+        assert_eq!(view.card(), CreateCard::Progress);
+
+        // The shape's Postgres spelling (not RFC 3339) reads the same.
+        let pg: crate::rows::CloudDeviceRow = serde_json::from_value(serde_json::json!({
+            "id": "c3", "tier": "s", "state": "suspended", "period_start": "2026-11-29 17:59:18.729658+00",
+        }))
+        .unwrap();
+        assert_eq!(view_of_row(&pg, 0).period_end, "2026-12-29T17:59:18Z");
+    }
+
+    #[test]
+    fn busy_sessions_count_like_the_scheduler() {
+        let session = |id: &str, device: &str, status: &str, busy: bool, background: bool| -> crate::rows::SessionRow {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "device_id": device, "status": status, "busy": busy, "background": background,
+            }))
+            .unwrap()
+        };
+        let sessions = [
+            session("a", "vm-1", "active", true, false),
+            session("b", "vm-1", "active", false, true),
+            session("c", "vm-1", "active", false, false),
+            session("d", "vm-1", "ended", true, false),
+            session("e", "vm-2", "active", true, false),
+        ];
+        assert_eq!(busy_sessions(&sessions, "vm-1"), 2);
+        assert_eq!(busy_sessions(&sessions, "vm-3"), 0);
+    }
 
     fn fixture() -> Value {
         serde_json::from_str(FIXTURE_JSON).unwrap()
@@ -623,6 +842,33 @@ mod tests {
             let want: Vec<CloudMenuItem> = serde_json::from_value(c["expected"].clone()).unwrap();
             assert_eq!(menu_items(s(&c["state"])), want, "{}", name(&c));
         }
+    }
+
+    #[test]
+    fn tier_row_cases() {
+        for c in cases("tierRowCases") {
+            let want: Vec<TierRow> = serde_json::from_value(c["expected"].clone()).unwrap();
+            assert_eq!(tier_rows(c["selected"].as_str()), want, "{}", name(&c));
+        }
+    }
+
+    #[test]
+    fn card_cases() {
+        for c in cases("cardCases") {
+            assert_eq!(create_card(c["state"].as_str(), c["step"].as_str()).key(), s(&c["expected"]), "{}", name(&c));
+        }
+    }
+
+    #[test]
+    fn the_specimen_views_parse() {
+        let sp = &CLOUD_DEVICE.specimen;
+        assert!(sp.create.is_none());
+        assert_eq!(sp.progress.as_ref().unwrap().card(), CreateCard::Progress);
+        assert_eq!(sp.queued.as_ref().unwrap().state_badge().unwrap().label, CLOUD_DEVICE.badges["queued"].label);
+        assert_eq!(sp.page.as_ref().unwrap().card(), CreateCard::None);
+        assert!(sp.page.as_ref().unwrap().limit_alert().is_none());
+        assert!(sp.limit.as_ref().unwrap().limit_alert().is_some());
+        assert_eq!(CLOUD_DEVICE.default_tier, "s");
     }
 
     #[test]

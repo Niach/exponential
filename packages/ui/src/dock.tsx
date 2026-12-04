@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react"
+import { createPortal } from "react-dom"
 import {
   dock,
   dockAutoOpen,
@@ -162,12 +163,14 @@ export function Dock({
         ref={bandRef}
         data-testid={DOCK_TEST_IDS.dock}
         data-mode={view.mode}
-        className={cn(`pointer-events-none absolute inset-x-0 bottom-0 z-20`, className)}
+        // #EXP-2379: bounded by its box's top (under the screen header): a
+        // tall decision card never grows over the header, its body gives way.
+        className={cn(`pointer-events-none absolute inset-x-0 bottom-0 z-20 flex max-h-full flex-col`, className)}
       >
         <div
           className={cn(
             // An empty phone band is clearance only: taps reach the transcript.
-            `relative flex flex-col gap-1.5`,
+            `relative flex min-h-0 flex-col gap-1.5`,
             view.mode === `none` && !composer && !front ? `pointer-events-none` : `pointer-events-auto`,
             DOCK_COLUMN_CLASS,
             // #EXP-1860: beside the Assistant FAB, never under it.
@@ -393,6 +396,64 @@ export function DockSheetChrome({
 /** THE sheet a DockCard opens into: at most `sheet.maxHeightFraction` of
  *  the viewport, fitting its content below that; the composer column on
  *  md+, edge to edge (with the grabber and drag to dismiss) on a phone. */
+/** #EXP-2443 (dock.json SHEET AREA): a region that HOLDS the Dock sheets
+ *  opened under it (THE Assistant widget's body, `position: relative`): the
+ *  scrim and the sheet cover THAT region, never the page. */
+export const DockSheetArea = createContext<HTMLElement | null>(null)
+
+/** The held sheet: a scrim over the region, the sheet on its bottom edge,
+ *  at most `maxHeightFraction` of the region; Escape or the scrim closes. */
+function AreaDockSheet({
+  area,
+  row,
+  onOpenChange,
+  children,
+}: {
+  area: HTMLElement
+  row: Pick<DockRow, `id` | `icon` | `tint` | `label` | `caption`>
+  onOpenChange: (open: boolean) => void
+  children: ReactNode
+}) {
+  const panel = useRef<HTMLDivElement>(null)
+  useEffect(() => panel.current?.focus(), [])
+  return createPortal(
+    <div className="absolute inset-0 z-50 overflow-hidden" data-testid={`${DOCK_TEST_IDS.sheet}-area`}>
+      <div className="absolute inset-0 bg-black/60" aria-hidden onClick={() => onOpenChange(false)} />
+      <div
+        ref={panel}
+        role="dialog"
+        aria-label={row.label}
+        tabIndex={-1}
+        data-testid={DOCK_TEST_IDS.sheet}
+        data-id={row.id}
+        className="absolute inset-x-0 bottom-0 flex flex-col border-x border-t border-glass-stroke-card bg-glass-card-opaque outline-none"
+        style={{
+          maxHeight: `${DOCK_SHEET.maxHeightFraction * 100}%`,
+          borderTopLeftRadius: DOCK_SHEET.radius,
+          borderTopRightRadius: DOCK_SHEET.radius,
+        }}
+        onKeyDown={(event) => {
+          if (event.key === `Escape`) {
+            event.stopPropagation()
+            onOpenChange(false)
+          }
+        }}
+      >
+        <DialogPresentationContext.Provider value="sheet">
+          <DockSheetChrome
+            row={row}
+            onClose={() => onOpenChange(false)}
+            title={<span className={cn(`max-w-full shrink-0 truncate text-xs font-medium`, TINT_CLASS[row.tint])}>{row.label}</span>}
+          >
+            {children}
+          </DockSheetChrome>
+        </DialogPresentationContext.Provider>
+      </div>
+    </div>,
+    area
+  )
+}
+
 export function DockSheet({
   row,
   open,
@@ -405,6 +466,14 @@ export function DockSheet({
   children: ReactNode
 }) {
   const isMobile = useIsMobile()
+  const area = useContext(DockSheetArea)
+  if (area) {
+    return open ? (
+      <AreaDockSheet area={area} row={row} onOpenChange={onOpenChange}>
+        {children}
+      </AreaDockSheet>
+    ) : null
+  }
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent

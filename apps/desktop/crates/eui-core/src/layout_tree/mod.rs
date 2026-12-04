@@ -162,6 +162,11 @@ pub(crate) struct ItemInstance {
     template: usize,
     node: UiNode,
     sources: HashMap<String, SourceRef>,
+    /// #EXP-2457: the `visible` of every template node with one, in walk
+    /// order, as the item's data had it when it was instanced: a hidden
+    /// node's subtree is not instanced ([`instance_pruned`]). `None` =
+    /// instanced whole.
+    shown: Option<Vec<bool>>,
 }
 
 impl ItemInstances {
@@ -658,6 +663,66 @@ fn with_suffix(node: &UiNode, suffix: &str, template: Option<&str>, sources: &mu
     out
 }
 
+/// #EXP-2457: [`with_suffix`], but a hidden child of a plain Box (its
+/// `visible` false for the item, `shown`) is instanced alone, without its
+/// subtree: the build skips it (its `visible` is evaluated again there,
+/// where the read is recorded), so its subtree is never read. A row
+/// template holding a variant per kind instances one variant, not all.
+/// Only under Boxes, which build their children in the item's own scope
+/// (a Table's or a List's slots build in rows of their own).
+fn instance_pruned(node: &UiNode, suffix: &str, template: Option<&str>, sources: &mut HashMap<String, SourceRef>, shown: &mut dyn FnMut(&UiNode) -> bool) -> UiNode {
+    if !prunes(node) {
+        return with_suffix(node, suffix, template, sources);
+    }
+    let mut out = suffixed(node, suffix, template, sources);
+    out.children = node.children.iter().map(|c| if c.visible.is_some() && !shown(c) { suffixed(c, suffix, template, sources) } else { instance_pruned(c, suffix, template, sources, shown) }).collect();
+    out
+}
+
+/// A plain Box: its children build as its children, in its scope.
+fn prunes(node: &UiNode) -> bool {
+    node.component == "Box" && node.template.is_none() && node.slots.is_none()
+}
+
+/// `node` alone (no children, no slots) with `suffix`, its source recorded.
+fn suffixed(node: &UiNode, suffix: &str, template: Option<&str>, sources: &mut HashMap<String, SourceRef>) -> UiNode {
+    let out = UiNode {
+        id: format!("{}{suffix}", node.id),
+        component: node.component.clone(),
+        props: node.props.clone(),
+        style: node.style.clone(),
+        visible: node.visible.clone(),
+        on: node.on.clone(),
+        accessibility: node.accessibility.clone(),
+        children: Vec::new(),
+        slots: None,
+        template: node.template.clone(),
+        recipe: node.recipe.clone(),
+        metadata: node.metadata.clone(),
+    };
+    let source = sources.get(&node.id).cloned().unwrap_or_else(|| SourceRef { id: node.id.clone(), template: template.map(str::to_string) });
+    sources.insert(out.id.clone(), source);
+    out
+}
+
+/// The `visible` of every template node [`instance_pruned`] asks about, in
+/// its order.
+fn shown_walk(node: &UiNode, shown: &mut dyn FnMut(&UiNode) -> bool, out: &mut Vec<bool>) {
+    if !prunes(node) {
+        return;
+    }
+    for c in &node.children {
+        if c.visible.is_some() {
+            let v = shown(c);
+            out.push(v);
+            if !v {
+                continue;
+            }
+        }
+        shown_walk(c, shown, out);
+    }
+}
+
 /// The overlay natives whose content lives in a layer.
 pub const OVERLAYS: &[&str] = &["Dialog", "Drawer", "Popover", "Tooltip", "Menu"];
 
@@ -700,9 +765,12 @@ pub(crate) fn js(v: &Value) -> String {
 }
 
 impl<'a, 'b> Builder<'a, 'b> {
-    /// #PERF-15: a data pointer this build read outside a binding.
-    pub(crate) fn note_read(&self, pointer: &str) {
-        self.reads.borrow_mut().push(pointer.to_string());
+    /// #EXP-2457: a template container read the SHAPE of the array at
+    /// `base`: its length and, per item, the `fields` (item-relative
+    /// pointers: the template `key`, a List's `sectionBy`). A write inside
+    /// an item elsewhere leaves its own build as it was ([`shape_read`]).
+    pub(crate) fn note_shape(&self, base: &str, fields: &[Option<&str>]) {
+        self.reads.borrow_mut().push(shape_read(base, fields));
     }
 
     /// #PERF-15: the reads so far belong to the node being built.
@@ -782,15 +850,24 @@ impl<'a, 'b> Builder<'a, 'b> {
     /// taken from the last builds when it was instanced from this template.
     /// Only while none of the template's ids has a source of its own in this
     /// build (then its instance and its sources come out the same).
-    fn item_instance(&mut self, container: &str, tpl: &UiNode, suffix: &str, component: &str) -> std::sync::Arc<ItemInstance> {
+    fn item_instance(&mut self, container: &str, tpl: &UiNode, suffix: &str, component: &str, scope: &str) -> std::sync::Arc<ItemInstance> {
         let template = tpl as *const UiNode as usize;
         if self.ids_unsourced(tpl) {
-            let item = match self.ctx.local.items.take(container, suffix, template) {
+            // #EXP-2457: what the item's data shows of the template now.
+            let mut now = Vec::new();
+            {
+                let ctx = ResolveContext { reads: None, ..self.resolve_ctx(scope) };
+                shown_walk(tpl, &mut |n: &UiNode| crate::data::is_visible(n.visible.as_ref(), &ctx), &mut now);
+            }
+            let item = match self.ctx.local.items.take(container, suffix, template).filter(|item| item.shown.as_ref() == Some(&now)) {
                 Some(item) => item,
                 None => {
                     let mut sources = HashMap::new();
-                    let node = with_suffix(tpl, suffix, Some(component), &mut sources);
-                    let item = std::sync::Arc::new(ItemInstance { template, node, sources });
+                    let node = {
+                        let ctx = ResolveContext { reads: None, ..self.resolve_ctx(scope) };
+                        instance_pruned(tpl, suffix, Some(component), &mut sources, &mut |n: &UiNode| crate::data::is_visible(n.visible.as_ref(), &ctx))
+                    };
+                    let item = std::sync::Arc::new(ItemInstance { template, node, sources, shown: Some(now) });
                     self.ctx.local.items.keep(container, suffix, item.clone());
                     item
                 }
@@ -799,7 +876,7 @@ impl<'a, 'b> Builder<'a, 'b> {
             return item;
         }
         let node = self.instance(tpl, suffix, Some(component));
-        std::sync::Arc::new(ItemInstance { template, node, sources: HashMap::new() })
+        std::sync::Arc::new(ItemInstance { template, node, sources: HashMap::new(), shown: None })
     }
 
     /// No node of `tpl` has a source of its own in this build (its
@@ -1308,7 +1385,7 @@ impl<'a, 'b> Builder<'a, 'b> {
     /// empty or a DUPLICATE of an earlier item's (more `#` until unique), so
     /// instance ids never collide. Once per array per build.
     fn item_suffixes(&mut self, t: &crate::types::Template, base: &str) -> std::sync::Arc<Vec<String>> {
-        self.note_read(base);
+        self.note_shape(base, &[t.key.as_deref()]);
         let cache_key = format!("{base}\u{0}{}", t.key.as_deref().unwrap_or(""));
         if let Some(s) = self.suffixes.get(&cache_key) {
             return s.clone();
@@ -1348,7 +1425,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         }
         if let Some(t) = &node.template {
             let base = crate::data::absolute_path(&t.path, scope);
-            self.note_read(&base);
+            self.note_shape(&base, &[t.key.as_deref()]);
             let count = crate::data::get_pointer(self.ctx.data, &base).and_then(Value::as_array).map(Vec::len).unwrap_or(0);
             if let Some(tpl) = (self.ctx.template)(&t.component) {
                 let suffixes = self.item_suffixes(t, &base);
@@ -1408,7 +1485,7 @@ impl<'a, 'b> Builder<'a, 'b> {
             return keys;
         }
         if let Some(t) = &node.template {
-            self.note_read(&crate::data::absolute_path(&t.path, scope));
+            self.note_shape(&crate::data::absolute_path(&t.path, scope), &[t.key.as_deref()]);
         }
         let enclosing = self.enclosing_suffix(node);
         let cache_key = format!("c\u{0}{}\u{0}{scope}", node.id);
@@ -1437,7 +1514,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         }
         let t = node.template.as_ref()?;
         let base = crate::data::absolute_path(&t.path, scope);
-        self.note_read(&base);
+        self.note_shape(&base, &[t.key.as_deref()]);
         let count = crate::data::get_pointer(self.ctx.data, &base).and_then(Value::as_array).map(Vec::len)?;
         let idx = i.checked_sub(node.children.len())?;
         if idx >= count {
@@ -1449,7 +1526,7 @@ impl<'a, 'b> Builder<'a, 'b> {
         }
         let item_scope = format!("{base}/{idx}");
         let suffix = format!("{}{}", self.enclosing_suffix(node), self.item_suffixes(t, &base).get(idx).cloned().unwrap_or_else(|| format!(".{idx}")));
-        let item = self.item_instance(&node.id, tpl, &suffix, &t.component);
+        let item = self.item_instance(&node.id, tpl, &suffix, &t.component, &item_scope);
         self.add(&item.node, Some(parent), layer, &item_scope, hidden)
     }
 
@@ -1573,6 +1650,31 @@ pub fn builtin_icon(slot: &str) -> Option<&'static str> {
 pub fn icon_fill(name: &str) -> Option<&'static str> {
     let i = crate::generated::catalog::ICON_FILL_NAMES.iter().position(|n| *n == name)?;
     crate::generated::catalog::ICON_FILL_COLORS.get(i).copied()
+}
+
+/// #EXP-2457: the dependency entry of a SHAPE read (`note_shape`):
+/// `\u{1}<fields, \u{2}-separated>\u{1}<base>`, every field an
+/// item-relative pointer (`/id`). Data pointers never start with `\u{1}`.
+pub(crate) fn shape_read(base: &str, fields: &[Option<&str>]) -> String {
+    let fields: Vec<String> = fields.iter().flatten().filter(|f| !f.is_empty()).map(|f| if f.starts_with('/') { f.to_string() } else { format!("/{f}") }).collect();
+    format!("\u{1}{}\u{1}{base}", fields.join("\u{2}"))
+}
+
+/// #EXP-2457: does a write at `path` change what a SHAPE read
+/// ([`shape_read`]) saw? Yes at or above its array, for a whole item (one
+/// added, removed or replaced: the length or a key may move) and inside an
+/// item's field; no for anything else inside an item.
+pub(crate) fn shape_overlaps(read: &str, path: &str) -> Option<bool> {
+    let rest = read.strip_prefix('\u{1}')?;
+    let (fields, base) = rest.split_once('\u{1}')?;
+    if path == base || base.strip_prefix(path).is_some_and(|r| r.starts_with('/')) {
+        return Some(true);
+    }
+    let Some(inside) = path.strip_prefix(base).and_then(|r| r.strip_prefix('/')) else { return Some(false) };
+    let Some((_, field)) = inside.split_once('/') else { return Some(true) };
+    let field = format!("/{field}");
+    let touches = |f: &str| field == f || field.strip_prefix(f).is_some_and(|r| r.starts_with('/')) || f.strip_prefix(field.as_str()).is_some_and(|r| r.starts_with('/'));
+    Some(fields.split('\u{2}').filter(|f| !f.is_empty()).any(touches))
 }
 
 /// Build the layout tree for a normalized root. `Unknown` nodes become

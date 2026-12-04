@@ -92,3 +92,7 @@ core-foundation = "0.9"
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 x11rb = "0.13"
 resvg = { version = "0.45", default-features = false }
+
+# #EXP-2353: glibc's allocator tuning (`allocator.rs`); already in the tree.
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = { workspace = true }

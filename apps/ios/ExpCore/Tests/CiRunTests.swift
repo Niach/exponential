@@ -100,7 +100,7 @@ final class CiRunTests: XCTestCase {
         let c = CiRun.Copy.self
         let statuses: [CiRun.Status] = [.queued, .running, .passed, .failed, .cancelled]
         let ours: [String: Any] = [
-            "title": c.title, "jobs": c.jobs, "steps": c.steps, "log": c.log,
+            "title": c.title, "jobs": c.jobs, "filterJobs": c.filterJobs, "noJobMatches": c.noJobMatches, "steps": c.steps, "log": c.log,
             "rerunFailed": c.rerunFailed, "cancel": c.cancel, "rerunAll": c.rerunAll, "fix": c.fix,
             "openExternal": c.openExternal, "breadcrumbRoot": c.breadcrumbRoot, "pullRequest": c.pullRequest,
             "sources": c.sources,
@@ -118,6 +118,7 @@ final class CiRunTests: XCTestCase {
         XCTAssertEqual(ours as NSDictionary, copy)
         XCTAssertEqual(fixture["fixLogLines"] as? Int, CiRun.fixLogLines)
         XCTAssertEqual(fixture["liveTailMs"] as? Int, CiRun.liveTailMs)
+        XCTAssertEqual(fixture["jobFilterAbove"] as? Int, CiRun.jobFilterAbove)
         let maxLines = try XCTUnwrap(fixture["logMaxLines"] as? [String: Int])
         XCTAssertEqual(maxLines, ["wide": CiRun.logMaxLinesWide, "phone": CiRun.logMaxLinesPhone])
         let ids = try XCTUnwrap(fixture["testIds"] as? [String: String])
@@ -512,7 +513,8 @@ final class CiRunViewTests: XCTestCase {
                 now: try ciDate(item["now"]),
                 phone: try XCTUnwrap(item["phone"] as? Bool),
                 busy: ciString(item["busy"]).flatMap(CiRunView.Busy.init(rawValue:)),
-                jobOpen: item["jobOpen"] as? Bool ?? false
+                jobOpen: item["jobOpen"] as? Bool ?? false,
+                filter: item["filter"] as? String ?? ""
             )
             let expected = try XCTUnwrap(CardJSON(any: item["tree"]))
             XCTAssertNil(diff(expected, tree), item["name"] as? String ?? "")

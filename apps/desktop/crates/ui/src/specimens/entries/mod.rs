@@ -13,6 +13,7 @@ pub(crate) mod chat_selection;
 pub(crate) mod chat_transcript;
 pub(crate) mod ci;
 pub(crate) mod ci_run;
+pub(crate) mod cloud_device;
 pub(crate) mod code_block;
 pub(crate) mod device_models;
 pub(crate) mod device_readiness;
@@ -70,6 +71,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
     Entry { id: chat_transcript::ID, owner: chat_transcript::OWNER, render: chat_transcript::render },
     Entry { id: ci_run::ID, owner: ci_run::OWNER, render: ci_run::render },
     Entry { id: ci::ID, owner: ci::OWNER, render: ci::render },
+    Entry { id: cloud_device::ID, owner: cloud_device::OWNER, render: cloud_device::render },
     Entry { id: code_block::ID, owner: code_block::OWNER, render: code_block::render },
     Entry { id: device_models::ID, owner: device_models::OWNER, render: device_models::render },
     Entry { id: device_readiness::ID, owner: device_readiness::OWNER, render: device_readiness::render },

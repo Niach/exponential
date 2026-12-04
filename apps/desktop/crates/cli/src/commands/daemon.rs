@@ -1872,7 +1872,9 @@ fn register_device(
         &api::devices::RegisterDevice {
             device_id,
             label: device_label,
-            kind: "server",
+            // #EXP-2365: a cloud guest (its boot helper wrote the marker
+            // from MMDS) registers as kind `cloud`.
+            kind: crate::cloud_guest::device_kind(),
             platform: Some(std::env::consts::OS),
             agents: &advertised.agents,
             unauthed_agents: &advertised.unauthed_agents,
@@ -3382,6 +3384,9 @@ fn start_daemon_sync(ctx: &Ctx, gated: &Arc<AtomicBool>) -> Option<Arc<sync::Syn
             // thread parked in a read on a connection that died with it —
             // the daemon has the same bug the GUI had, and the same fix.
             sync::spawn_wake_watchdog(&manager);
+            // #EXP-2365: on a cloud guest the resume ping (vsock → the
+            // guest agent → SIGUSR1) wakes it at once.
+            crate::cloud_guest::install_resume_signal();
             Some(manager)
         }
         Err(err) => {

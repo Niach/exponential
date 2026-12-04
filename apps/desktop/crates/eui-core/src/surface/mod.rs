@@ -569,8 +569,10 @@ pub struct Surface {
     anchor_ids: HashSet<String>,
     /// #EXP-1739: each open anchored overlay's anchor (node id and frame) from
     /// the first finished pass it showed in; a later pass with another node
-    /// or frame closes it.
-    anchor_frames: HashMap<String, (String, Frame)>,
+    /// or frame closes it. #EXP-2439: the frame PER VIEWPORT WIDTH (a host
+    /// that measures at one width and lays out at another moves a trailing
+    /// anchor every frame without anything moving).
+    anchor_frames: HashMap<String, (String, Vec<(f32, Frame)>)>,
     /// #EXP-1739: overlays a finished pass found lost, closed at the start of
     /// the next one (never mid-output: the pass's delta must stand).
     lost_overlays: Vec<String>,
@@ -656,6 +658,14 @@ pub struct Surface {
     reuse_rows: bool,
     /// #PERF-16: the rows the current build may keep, by row id.
     kept_rows: HashMap<String, crate::layout_tree::KeptRow>,
+    /// #EXP-2457: the Lists whose rows' data was written, with those rows
+    /// (`incremental::data_units`), and the subtrees pending a WHOLE
+    /// rebuild for a data write or an in-place update.
+    row_writes: HashMap<String, HashSet<String>>,
+    written_whole: HashSet<String>,
+    /// #EXP-2457: the Lists the current build rebuilds for row writes
+    /// alone: every other row of theirs is kept as it is.
+    row_keep: HashMap<String, HashSet<String>>,
     /// Hover overlays waiting for their close timer.
     hover_closing: HashSet<String>,
     /// What the last build knew that events and subtree rebuilds need: the
@@ -776,6 +786,9 @@ impl Surface {
             rewindow: BTreeSet::new(),
             reuse_rows: false,
             kept_rows: HashMap::new(),
+            row_writes: HashMap::new(),
+            written_whole: HashSet::new(),
+            row_keep: HashMap::new(),
             hover_closing: HashSet::new(),
             seed: Default::default(),
             formatter: Arc::new(crate::format::EnglishFormatter),
@@ -1730,9 +1743,38 @@ impl Surface {
     /// token or an index past the end of an array) changes nothing and
     /// returns the reason.
     pub fn set_data(&mut self, path: &str, value: Option<Value>) -> Result<(), String> {
+        // #EXP-2457: a value written over an existing one counts as written
+        // only where it differs (a host re-sending its whole document after
+        // one row moved rebuilds that row's readers).
+        let changed = self.changed_by(path, value.as_ref());
         set_pointer(&mut self.data, path, value)?;
-        self.data_written(path);
+        match changed {
+            // The same value again changes nothing.
+            Some(paths) => {
+                for p in paths {
+                    self.data_written(&p);
+                }
+            }
+            None => self.data_written(path),
+        }
         Ok(())
+    }
+
+    /// #EXP-2457: the pointers a write of `value` at `path` changes (none
+    /// when it is the value already there); `None` = count `path` as
+    /// written whole (nothing there yet, a removal, an append, a pointer
+    /// not in its plain form).
+    fn changed_by(&self, path: &str, value: Option<&Value>) -> Option<Vec<String>> {
+        /// More differences in one object or array: it changed whole.
+        const PER_CONTAINER: usize = 256;
+        let value = value?;
+        if path.is_empty() || path == "/" || !path.starts_with('/') || path.ends_with('/') || path.split('/').any(|t| t == "-" || (t.len() > 1 && t.starts_with('0') && t.bytes().all(|b| b.is_ascii_digit()))) {
+            return None;
+        }
+        let old = crate::data::get_pointer(&self.data, path)?;
+        let mut out = Vec::new();
+        crate::data::changed_pointers(old, value, path, &mut out, PER_CONTAINER);
+        Some(out)
     }
 
     /// #VAPP-288: a PROGRAMMATIC write (a package action's `sets`): like

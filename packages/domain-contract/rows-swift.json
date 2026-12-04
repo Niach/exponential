@@ -1,0 +1,490 @@
+{
+  "$comment": "Swift overrides for the generated iOS row entities (#EXP-2431, domain core P3): packages/domain-contract/scripts/rows-swift.ts turns fixtures/rows.json + this file into apps/ios/ExpCore/Sources/DB/Entities.generated.swift: per synced table the entity's stored properties, memberwise init, CodingKeys and wire decoding, plus `SyncedSchema` (the SQLite columns `SyncedSchema.reconcile` holds every local store to). A column without an override hydrates by its Postgres type: the primary key = `str`, boolean = `bool`, integer/bigint = `intOr` (`optInt` when nullable), double precision = `doubleOr` (`optDouble`), jsonb = `json`, arrays = `list`, everything else = `str` (`optStr` when nullable). A preset is {type, decode, default?}: `decode` is the init(from:) expression, `.$` = the column's CodingKey, `{default}` = the override's `default` (else the preset's). An override is a preset name or {field?, preset?, type?, decode?, default?, init?, initType?, initAssign?, sql?}: `field` = the Swift name; `init` = the memberwise init parameter's default (null = none; the rule: an Optional defaults to nil, else the decode default, unless the table sets `initDefaults: false`); `initType`/`initAssign` = a parameter typed or assigned unlike the property; `sql` = the SQLite column definition when the derived one (the Swift type's affinity, NOT NULL unless Optional, the literal decode default) is not the migrated one. Per table: `struct`, `doc`, `conformances`, `init: false` (the memberwise init stays hand-written), `skip` (columns the entity does not read), `columns` (overrides), `extra` (fields with no synced column: local-only), `order` (the field order when it is not the manifest's), `store.drop` / `store.add` (columns the local table does not keep / keeps beyond the entity: their SQLite definition; the reasons live in ExpCore/Tests/RowsManifestDriftTests.swift). `ignore` = manifest tables iOS does not sync.",
+  "presets": {
+    "str": {"type": "String", "decode": "try c.decode(String.self, forKey: .$)"},
+    "optStr": {"type": "String?", "decode": "try c.decodeIfPresent(String.self, forKey: .$)"},
+    "strOr": {"type": "String", "decode": "try c.decodeIfPresent(String.self, forKey: .$) ?? {default}", "default": "\"\""},
+    "looseStr": {"type": "String?", "decode": "try? c.decodeIfPresent(String.self, forKey: .$)"},
+    "looseStrOr": {"type": "String", "decode": "(try? c.decodeIfPresent(String.self, forKey: .$)) ?? {default}", "default": "\"\""},
+    "looseReqStrOr": {"type": "String", "decode": "(try? c.decode(String.self, forKey: .$)) ?? {default}", "default": "\"\""},
+    "nonEmptyStr": {"type": "String?", "decode": "try c.decodeIfPresent(String.self, forKey: .$).flatMap { $0.isEmpty ? nil : $0 }"},
+    "nonEmptyStrOr": {"type": "String", "decode": "try c.decodeIfPresent(String.self, forKey: .$).flatMap { $0.isEmpty ? nil : $0 } ?? {default}"},
+    "optInt": {"type": "Int?", "decode": "try c.decodeWireInt(forKey: .$)"},
+    "intOr": {"type": "Int", "decode": "try c.decodeWireInt(forKey: .$) ?? {default}", "default": "0"},
+    "looseOptInt": {"type": "Int?", "decode": "try? c.decodeWireInt(forKey: .$)"},
+    "looseIntOr": {"type": "Int", "decode": "(try? c.decodeWireInt(forKey: .$)) ?? {default}", "default": "0"},
+    "int64": {"type": "Int64", "decode": "Int64((try? c.decodeWireInt(forKey: .$)) ?? {default})", "default": "0"},
+    "optDouble": {"type": "Double?", "decode": "try c.decodeWireDouble(forKey: .$)"},
+    "doubleOr": {"type": "Double", "decode": "try c.decodeWireDouble(forKey: .$) ?? {default}", "default": "0"},
+    "looseDoubleOr": {"type": "Double", "decode": "(try? c.decodeWireDouble(forKey: .$)) ?? {default}", "default": "0"},
+    "bool": {"type": "Bool", "decode": "c.decodeWireBool(forKey: .$, default: {default})", "default": "false"},
+    "json": {"type": "String?", "decode": "c.decodeWireJsonString(forKey: .$)"},
+    "jsonOr": {"type": "String", "decode": "c.decodeWireJsonString(forKey: .$) ?? {default}"},
+    "jsonList": {"type": "[String]", "decode": "c.decodeWireJsonString(forKey: .$).flatMap { try? JSONDecoder().decode([String].self, from: Data($0.utf8)) } ?? []"},
+    "list": {"type": "[String]", "decode": "c.decodeWireStringList(forKey: .$)"},
+    "optList": {"type": "[String]?", "decode": "(try? c.decodeNil(forKey: .$)) == false ? c.decodeWireStringList(forKey: .$) : nil"}
+  },
+  "ignore": ["conversations"],
+  "tables": {
+    "teams": {
+      "struct": "TeamEntity",
+      "skip": ["pr_opened_status_id", "pr_opened_automation", "pr_merged_status_id", "pr_merged_automation", "end_sessions_on_merge", "lead_assistant_id"],
+      "columns": {
+        "icon_url": {"init": null},
+        "merge_mode": {"preset": "strOr", "default": "DomainContract.teamMergeModeAuto", "sql": "TEXT NOT NULL DEFAULT 'auto'"},
+        "estimation_type": "optStr"
+      },
+      "store": {"drop": ["pr_opened_status_id", "pr_opened_automation", "pr_merged_status_id", "pr_merged_automation", "end_sessions_on_merge", "lead_assistant_id"]}
+    },
+    "boards": {
+      "struct": "BoardEntity",
+      "initDefaults": false,
+      "skip": ["deleted_at"],
+      "columns": {
+        "color": {"preset": "optStr", "sql": "TEXT NOT NULL DEFAULT '#6366f1'"},
+        "sort_order": {"preset": "optDouble", "sql": "DOUBLE NOT NULL DEFAULT 0"},
+        "icon": {"init": "nil"},
+        "default_branch": {"init": "nil"}
+      },
+      "order": ["id", "teamId", "name", "slug", "prefix", "color", "sortOrder", "repositoryId", "icon", "defaultBranch", "createdAt", "updatedAt"],
+      "store": {"drop": ["deleted_at"]}
+    },
+    "issues": {
+      "struct": "IssueEntity",
+      "initDefaults": false,
+      "columns": {
+        "number": {"preset": "optInt", "sql": "INTEGER NOT NULL DEFAULT 0"},
+        "identifier": {"preset": "optStr", "sql": "TEXT NOT NULL DEFAULT ''"},
+        "status": {"sql": "TEXT NOT NULL DEFAULT 'backlog'"},
+        "status_id": {"init": "nil"},
+        "priority": {"sql": "TEXT NOT NULL DEFAULT 'none'"},
+        "source": "optStr",
+        "sort_order": {"preset": "optDouble", "sql": "DOUBLE NOT NULL DEFAULT 0"},
+        "estimate": {"init": "nil"},
+        "draft_id": {"init": "nil"},
+        "assignee_agent_id": {"init": "nil"},
+        "creator_agent_id": {"init": "nil"},
+        "via_app_id": {"preset": "looseStr", "init": "nil"}
+      },
+      "order": ["id", "boardId", "number", "identifier", "title", "description", "status", "statusId", "priority", "assigneeId", "creatorId", "source", "dueDate", "sortOrder", "completedAt", "duplicateOfId", "estimate", "draftId", "createdAt", "updatedAt", "assigneeAgentId", "creatorAgentId", "viaAppId"]
+    },
+    "sessions": {
+      "struct": "SessionEntity",
+      "doc": "ONE session tree. A chat IS a root session (`parent_id` NULL); an agent's conversation is a root with `agent_id` (its name, icon, color and order come from that `agents` definition); children are sub-sessions on any device (`depth` > 0). The root carries the chat facets (title, the ONE Guide); issues and PRs hang off it through `session_issues` / `pull_requests`. NEW-8 dropped the legacy columns (`kind`, `dispatch`, `caption`, `aside`, `move_to_device_id`, the action and agent mirrors); the shape no longer sends them. Visibility is the shape's (`shared OR user_id = me`), so every row here may be shown. Mirrors the sessions shape allowlist (`host_user_id`, `mcp_server_ids` and an agent's `instructions` stay server-only).",
+      "skip": ["ultracode", "subagent_model", "seal_rotate_epoch", "subagent_key"],
+      "columns": {
+        "root_id": {"preset": "strOr", "default": "id", "init": "nil", "initType": "String?", "initAssign": "rootId ?? id"},
+        "status": {"preset": "strOr", "default": "DomainContract.sessionStatusQueued", "sql": "TEXT NOT NULL DEFAULT 'queued'"},
+        "via_app_id": "looseStr",
+        "scope_team_ids": "optList"
+      },
+      "order": ["id", "teamId", "parentId", "rootId", "depth", "userId", "deviceId", "cli", "account", "model", "effort", "computerUse", "repositoryId", "branch", "status", "busy", "background", "needsInput", "blocked", "startedAt", "lastTurnAt", "endedAt", "shared", "title", "guide", "createdAt", "updatedAt", "agentId", "appId", "agentInstructionsAt", "startedByAgentId", "sealPublicKey", "sealEpoch", "sealedTitle", "viaAppId", "scopeTeamIds", "digest", "watching", "clearTree", "voiceCall", "sandboxed"],
+      "store": {"drop": ["subagent_model", "seal_rotate_epoch", "subagent_key"], "add": {"plan_mode": "BOOLEAN NOT NULL DEFAULT 0", "ultracode": "BOOLEAN NOT NULL DEFAULT 0"}}
+    },
+    "session_issues": {
+      "struct": "SessionIssueEntity",
+      "doc": "A chat's issue (n ↔ n: an issue may sit in several chats), always on the ROOT session. Visible like its chat and hidden with the issue's board (the shape's static trash/archive predicates); the board and visibility mirrors stay server-only. `source` ∈ contract `sessionIssueSource` (`user` | `agent`; an agent link also names the session that made it).",
+      "columns": {
+        "source": {"preset": "strOr", "default": "DomainContract.sessionIssueSourceUser", "sql": "TEXT NOT NULL DEFAULT 'user'"}
+      }
+    },
+    "messages": {
+      "struct": "MessageEntity",
+      "doc": "The Conversation: one row per person message, per agent turn reply (the turn's FINAL text) and per card (`root_id` names its chat/agent). #EXP-1730: the row names its session (`messages.session_id`, server-kept beside the legacy `conversation_id`; NULL only on a dm/channel row), read through `SessionMessage`. `card` = the raw jsonb TEXT of a `MessageCard` (`{kind, …}`, contract `messageCardKind`; an unknown kind renders as nothing); `consumed_at` nil on a person's message = still queued for the device. The local `conversation_id` column stays, neither written nor read.",
+      "skip": ["conversation_id", "issue_brief"],
+      "columns": {
+        "body": "strOr",
+        "attachment_ids": {"init": "[]", "sql": "TEXT"}
+      },
+      "order": ["id", "rootId", "teamId", "authorKind", "authorId", "body", "card", "answeredAt", "consumedAt", "createdAt", "updatedAt", "authorSessionId", "attachmentIds", "sessionId", "deliveredAt"],
+      "store": {"drop": ["issue_brief"], "add": {"conversation_id": "TEXT"}}
+    },
+    "session_reads": {
+      "struct": "SessionReadEntity",
+      "doc": "The viewer's read marks: ONE row per (user, session), stamped by `sessions.markRead` when a chat or a session view opens. Static per user (`user_id = me`) like `issue_drafts`; the Chats list folds them into `unread` (bold titles + the Chats tab dot)."
+    },
+    "pull_requests": {
+      "struct": "PullRequestEntity",
+      "doc": "A chat's pull request (a tree, a stack or independent) — all PR and branch state lives here, never on `issues`. Team-visible. `basePullRequestId` = the open PR this one is stacked on (native GitHub stacks); `state` ∈ contract `prState`.",
+      "columns": {
+        "number": {"init": null, "sql": "INTEGER NOT NULL"},
+        "state": {"preset": "strOr", "default": "DomainContract.prStateOpen", "sql": "TEXT NOT NULL DEFAULT 'open'"},
+        "checks_state": {"preset": "strOr", "default": "DomainContract.prChecksStateNone", "sql": "TEXT NOT NULL DEFAULT 'none'"},
+        "merge_state": {"preset": "strOr", "default": "DomainContract.prMergeStateChecks", "sql": "TEXT NOT NULL DEFAULT 'checks'"}
+      }
+    },
+    "pull_request_checks": {
+      "struct": "PullRequestCheckEntity",
+      "doc": "One CI check per NAME at the PR's head commit (pr-checks.json ROWS), team-scoped like `pull_requests` (shape `pull-request-checks`).",
+      "columns": {
+        "head_sha": "strOr",
+        "name": {"preset": "strOr", "init": null},
+        "status": {"preset": "strOr", "default": "DomainContract.prCheckStatusQueued", "init": null, "sql": "TEXT NOT NULL DEFAULT 'queued'"}
+      }
+    },
+    "pull_request_issues": {
+      "struct": "PullRequestIssueEntity",
+      "doc": "Which issues a PR closes (n ↔ n). Team-scoped with the issue's static trash/archive predicates; the board mirrors stay server-only."
+    },
+    "agents": {
+      "struct": "AgentDefinitionEntity",
+      "doc": "NEW-2: a team agent is a DEFINITION, never a session; it runs as one conversation session per member (`sessions.agent_id`). The `agents` shape allowlist; `instructions` + `trigger_state` stay server-only. `triggers` = the raw jsonb TEXT (`AgentTriggers.parse` reads it); \"[]\" = none.",
+      "init": false,
+      "skip": ["device_id", "cli", "account", "model"],
+      "columns": {
+        "name": "strOr",
+        "triggers": {"preset": "jsonOr", "default": "\"[]\""},
+        "defaults": {"type": "AgentDefaults", "decode": "AgentDefaults.parse(c.decodeWireJsonString(forKey: .$))", "sql": "TEXT NOT NULL DEFAULT '{}'"},
+        "owner_id": "optStr",
+        "role": {"preset": "nonEmptyStrOr", "default": "DomainContract.agentRoleAgent", "sql": "TEXT NOT NULL DEFAULT 'agent'"},
+        "skill_ids": {"preset": "jsonList", "sql": "TEXT NOT NULL DEFAULT '[]'"},
+        "mcp_server_ids": {"preset": "jsonList", "sql": "TEXT NOT NULL DEFAULT '[]'"},
+        "voice": {"type": "AgentVoice", "decode": "AgentVoice.parse(c.decodeWireJsonString(forKey: .$))", "sql": "TEXT NOT NULL DEFAULT '{}'"},
+        "group_chat_id": "nonEmptyStr"
+      },
+      "order": ["id", "teamId", "name", "icon", "color", "triggers", "defaults", "ownerId", "sortOrder", "createdAt", "updatedAt", "instructionsUpdatedAt", "role", "skillIds", "mcpServerIds", "voice", "groupChatId"],
+      "store": {"add": {"device_id": "TEXT", "cli": "TEXT", "account": "TEXT", "model": "TEXT"}}
+    },
+    "events": {
+      "struct": "EventEntity",
+      "doc": "NEW-2: an event (free-text `name`, jsonb `payload` stored as TEXT) the server, a person or a session emitted; team-scoped, append-only. Agent triggers of kind `event` fire on its name (server-side).",
+      "columns": {
+        "name": {"preset": "strOr", "init": null},
+        "emitted_by": {"preset": "strOr", "default": "\"server\""}
+      }
+    },
+    "prompts": {
+      "struct": "PromptEntity",
+      "doc": "NEW-2: a saved prompt (replaces actions): the `prompts` shape allowlist; the `body` is server-only (tRPC `prompts.get`).",
+      "columns": {
+        "name": {"preset": "strOr", "init": null}
+      }
+    },
+    "skills": {
+      "struct": "SkillEntity",
+      "doc": "#EXP-1661: a team skill (skills.json): the `skills` shape allowlist; the SKILL.md `body` is server-only (tRPC `skills.get`).",
+      "columns": {
+        "name": {"preset": "strOr", "init": null},
+        "description": "strOr"
+      }
+    },
+    "composer_drafts": {
+      "struct": "ComposerDraftEntity",
+      "doc": "#FEED-219 (fixtures/composer-draft.json): one composer's synced DRAFT, per (user, key) — the `composer_drafts` shape, static `user_id = me` like `issue_drafts`. `key` = `<kind>:<id>` (`ComposerDraft.parse`); an unparsable key is ignored by every reader.",
+      "initDefaults": false,
+      "columns": {
+        "key": {"preset": "strOr", "sql": "TEXT NOT NULL"},
+        "text": "strOr",
+        "created_at": {"preset": "strOr", "sql": "TEXT NOT NULL"},
+        "updated_at": {"preset": "strOr", "sql": "TEXT NOT NULL"}
+      }
+    },
+    "sidebar_layout": {
+      "struct": "SidebarLayoutEntity",
+      "doc": "The member's own sidebar layout (38th shape, static `user_id = me` like issue drafts): folders + the order of their boards, agents and apps, one row per node (`fixtures/sidebar-folders.json`). Phones only READ it: the board pickers and the Apps list fold folders (`SidebarFolders.tree`).",
+      "columns": {
+        "section": {"preset": "strOr", "init": null},
+        "kind": {"preset": "strOr", "init": null},
+        "sort_order": {"init": null},
+        "created_at": {"preset": "strOr", "sql": "TEXT NOT NULL"},
+        "updated_at": {"preset": "strOr", "sql": "TEXT NOT NULL"}
+      }
+    },
+    "apps": {
+      "struct": "AppEntity",
+      "doc": "VAPP-110: a team's APP (fixtures/apps.json) — a declarative Exponential UI package rendered through the client's app host. The `apps` shape allowlist; eApps V1 (#VAPP-210): `package` = the PUBLISHED version's package as its raw jsonb TEXT (nil = never published), `draftPackage` = the HEAD's while it is ahead (nil when head = published, so `headPackage` is always the head), so the editor's preview repaints on every synced upsert. `deleted_at` is the trash mirror (readers hide trashed rows).",
+      "columns": {
+        "slug": {"preset": "strOr", "init": null},
+        "name": {"preset": "strOr", "init": null},
+        "description": "strOr",
+        "created_by": {"preset": "strOr", "init": null},
+        "granted_tools": {"preset": "jsonList", "init": "[]", "sql": "TEXT NOT NULL DEFAULT '[]'"}
+      }
+    },
+    "app_versions": {
+      "struct": "AppVersionEntity",
+      "doc": "VAPP-110: one VERSION of an app's package (the editor's Versions list). The `app_versions` shape allowlist EXCLUDES `package`: an older version's package loads on demand (tRPC `apps.get {version}`).",
+      "columns": {
+        "number": {"init": null}
+      }
+    },
+    "app_records": {
+      "struct": "AppRecordEntity",
+      "doc": "VAPP-122: one RECORD of an app (fixtures/app-records.json) — a JSON object (`data`) of a `kind` the app's manifest declares, stored per team. The `app-records` shape allowlist; `data` = the jsonb as its raw TEXT (like `apps.package`). Trash never syncs (static shape predicates).",
+      "columns": {
+        "kind": {"preset": "strOr", "init": null},
+        "data": {"preset": "jsonOr", "default": "\"{}\""},
+        "via_app_id": "looseStr",
+        "share_name": "looseStr"
+      }
+    },
+    "issue_drafts": {
+      "struct": "IssueDraftEntity",
+      "doc": "A composed-but-unfiled issue, kept per USER (22nd Electric shape, static `user_id = me` — never team- or trash-scoped). A row renders only when its board resolves locally. `status_id` NULL means the team's Backlog builtin; `label_ids` is a Postgres `uuid[]` on the wire (`{a,b}`), stored here the way `devices.shared_team_ids` is.",
+      "columns": {
+        "title": "looseReqStrOr",
+        "description": "optStr",
+        "priority": {"preset": "looseReqStrOr", "default": "IssuePriority.none.rawValue", "sql": "TEXT NOT NULL DEFAULT 'none'"},
+        "label_ids": {"init": "[]", "sql": "TEXT"},
+        "created_at": "looseReqStrOr",
+        "updated_at": "looseReqStrOr"
+      },
+      "order": ["id", "userId", "teamId", "boardId", "title", "description", "statusId", "priority", "assigneeId", "labelIds", "dueDate", "sessionId", "createdAt", "updatedAt", "assigneeAgentId"]
+    },
+    "labels": {
+      "struct": "LabelEntity",
+      "initDefaults": false,
+      "columns": {
+        "color": {"sql": "TEXT NOT NULL DEFAULT '#6366f1'"},
+        "sort_order": {"preset": "optDouble", "sql": "DOUBLE NOT NULL DEFAULT 0"}
+      }
+    },
+    "issue_statuses": {
+      "struct": "IssueStatusEntity",
+      "doc": "Custom issue statuses (EXP-314 — the 16th Electric shape). Team-scoped like labels. Every team carries 7 LOCKED builtin rows (`builtin_key` = the `issue_status` enum value they anchor); custom rows have a NULL `builtin_key`. Builtin rows render TODAY's design-token colors, not the synced `color` hex — see `ResolvedIssueStatus.color` in ExpUI.",
+      "columns": {
+        "color": "optStr",
+        "sort_order": {"preset": "optDouble", "sql": "DOUBLE NOT NULL DEFAULT 0"}
+      }
+    },
+    "issue_labels": {
+      "struct": "IssueLabelEntity",
+      "conformances": "Codable, FetchableRecord, PersistableRecord, Equatable, Sendable",
+      "skip": ["board_id"],
+      "store": {"drop": ["board_id"]}
+    },
+    "issue_relations": {
+      "struct": "IssueRelationEntity",
+      "doc": "EXP-736: a typed link between two issues (blocks / parent / duplicate / related), synced as the 20th shape. The row is stored in its type's CANONICAL direction — `issueId` is the forward side — so a screen renders each row from whichever side it is looking at (see `IssueRelationType`). `boardId` is the SOURCE issue's board (nullable, like the server column).",
+      "initDefaults": false,
+      "columns": {
+        "board_id": "optStr"
+      }
+    },
+    "users": {
+      "struct": "UserEntity",
+      "initDefaults": false,
+      "columns": {
+        "name": "optStr"
+      }
+    },
+    "team_members": {
+      "struct": "TeamMemberEntity"
+    },
+    "team_invites": {
+      "struct": "TeamInviteEntity",
+      "skip": ["invited_by_id"],
+      "columns": {
+        "accepted_at": {"init": null}
+      },
+      "extra": {
+        "token": {"preset": "optStr", "init": null}
+      },
+      "order": ["id", "teamId", "role", "token", "email", "placeholderUserId", "sentAt", "expiresAt", "acceptedAt", "createdAt", "updatedAt"],
+      "store": {"drop": ["invited_by_id"]}
+    },
+    "comments": {
+      "struct": "CommentEntity",
+      "skip": ["board_id"],
+      "columns": {
+        "author_id": {"init": null},
+        "body": {"preset": "optStr", "init": null},
+        "edited_at": {"init": null},
+        "parent_id": "looseStr",
+        "source": "looseStr",
+        "audience": {"preset": "looseStrOr", "default": "DomainContract.commentAudienceTeam", "sql": "TEXT NOT NULL DEFAULT 'team'"},
+        "author_agent_id": "looseStr",
+        "via_app_id": "looseStr"
+      },
+      "extra": {
+        "kind": {"preset": "looseStrOr", "default": "\"regular\"", "init": null}
+      },
+      "order": ["id", "issueId", "teamId", "authorId", "body", "kind", "editedAt", "createdAt", "updatedAt", "parentId", "source", "audience", "authorAgentId", "viaAppId"],
+      "store": {"drop": ["board_id"]}
+    },
+    "attachments": {
+      "struct": "AttachmentEntity",
+      "initDefaults": false,
+      "skip": ["board_id", "session_id"],
+      "columns": {
+        "issue_id": "str",
+        "size_bytes": {"sql": "INTEGER NOT NULL"},
+        "duration_ms": {"init": "nil"},
+        "poster_storage_key": {"init": "nil"},
+        "as_file": {"init": "false"}
+      },
+      "store": {"drop": ["board_id", "session_id"]}
+    },
+    "notifications": {
+      "struct": "NotificationEntity",
+      "initDefaults": false,
+      "columns": {
+        "team_id": {"init": "nil"},
+        "session_id": {"init": "nil"},
+        "device_id": {"init": "nil"}
+      }
+    },
+    "issue_subscribers": {
+      "struct": "IssueSubscriberEntity",
+      "initDefaults": false,
+      "extra": {
+        "email": "optStr"
+      },
+      "order": ["id", "issueId", "userId", "email", "teamId", "source", "unsubscribed", "createdAt", "updatedAt"]
+    },
+    "issue_events": {
+      "struct": "IssueEventEntity",
+      "initDefaults": false,
+      "skip": ["board_id"],
+      "columns": {
+        "payload": {"type": "String?", "decode": "try IssueEventEntity.decodePayload(c)"},
+        "actor_agent_id": {"init": "nil"}
+      },
+      "order": ["id", "issueId", "teamId", "actorUserId", "type", "payload", "createdAt", "updatedAt", "actorAgentId"],
+      "store": {"drop": ["board_id"]}
+    },
+    "devices": {
+      "struct": "DeviceEntity",
+      "doc": "The per-user machine registry — the 17th Electric shape (own rows plus teammates' team-shared SERVER rows; scope is server-side). Rows are SERVER-AUTHORITATIVE device state: `launch_defaults` is the canonical copy of the machine's agent defaults (its local settings.json converges), and online-ness derives CLIENT-side from `last_seen_at` freshness (`DeviceLiveness`) — no relay presence in the sync path. Every non-PK field is optional/defaulted: a required field absent on the wire silently drops rows forever (the attachments `uploader_id` lesson).",
+      "columns": {
+        "label": {"preset": "looseReqStrOr", "init": null},
+        "kind": "optStr",
+        "active_sessions": "looseIntOr",
+        "last_seen_at": "optStr",
+        "shared_team_ids": {"init": "[]", "sql": "TEXT"},
+        "assistant_team_ids": {"init": "[]", "sql": "TEXT"},
+        "sandbox_hosts": {"init": "[]", "sql": "TEXT"},
+        "created_at": "optStr",
+        "updated_at": "optStr"
+      },
+      "order": ["id", "userId", "deviceId", "label", "kind", "icon", "platform", "version", "agents", "caps", "unauthedAgents", "acpAgents", "launchDefaults", "launchDefaultsUpdatedAt", "agentAccounts", "agentUsage", "agentUsageAt", "doctor", "runner", "models", "activeSessions", "lastSeenAt", "sharedTeamIds", "assistantTeamIds", "spaceHostId", "spaceTeamId", "sandbox", "sandboxHosts", "isDefault", "updateRequestedAt", "createdAt", "updatedAt"],
+      "store": {"add": {"shared_team_id": "TEXT"}}
+    },
+    "device_worktrees": {
+      "struct": "DeviceWorktreeEntity",
+      "doc": "Per-device worktree inventory — the 18th Electric shape, reported by the device itself (powers the composer's resume offers, from persisted data even while the machine is offline; EXP-1042 took the phone's worktree list away, the IDE owns that surface). `device_row_id` references the devices ROW id (uuid), never the steer device-id string. The server-side scoping mirrors (user_id/shared_team_ids) stay out of the allowlist and never reach this decoder.",
+      "columns": {
+        "dirty": "optStr",
+        "reported_at": "optStr",
+        "created_at": "optStr",
+        "updated_at": "optStr"
+      }
+    },
+    "ci_runs": {
+      "struct": "CiRunEntity",
+      "doc": "eCode's own CI: the synced `ci_runs` + `ci_jobs` rows (shapes `ci-runs` / `ci-jobs`, member-only by team), mirroring the shape allowlists `CI_RUN_COLUMNS` / `CI_JOB_COLUMNS`. jsonb columns are stored as their JSON text; logs never sync (tRPC `ci.log`). Every non-PK field decodes permissively: a required field absent on the wire drops the row forever.",
+      "columns": {
+        "repository_id": "strOr",
+        "number": {"preset": "looseIntOr", "init": null},
+        "name": "strOr",
+        "sha": "strOr",
+        "trigger": {"preset": "strOr", "default": "\"push\""},
+        "state": {"preset": "strOr", "default": "\"pending\""},
+        "created_at": {"preset": "strOr", "init": null, "sql": "TEXT NOT NULL"},
+        "updated_at": {"preset": "strOr", "init": null, "sql": "TEXT NOT NULL"},
+        "provider": {"preset": "strOr", "default": "\"exponential\""},
+        "external_attempt": "looseOptInt"
+      },
+      "order": ["id", "teamId", "repositoryId", "number", "name", "sha", "ref", "trigger", "pullRequestId", "state", "error", "rerunOf", "createdByUserId", "startedAt", "completedAt", "createdAt", "updatedAt", "provider", "externalId", "externalUrl", "externalAttempt", "externalAccess", "title", "mergeTrainId"]
+    },
+    "ci_jobs": {
+      "struct": "CiJobEntity",
+      "columns": {
+        "key": "strOr",
+        "check": {"preset": "strOr", "init": null},
+        "position": "looseIntOr",
+        "timeout_min": {"preset": "looseIntOr", "default": "60"},
+        "status": {"preset": "strOr", "default": "DomainContract.prCheckStatusQueued", "init": "\"queued\"", "sql": "TEXT NOT NULL DEFAULT 'queued'"},
+        "log_bytes": "looseIntOr",
+        "queued_at": "optStr",
+        "created_at": {"preset": "strOr", "init": null, "sql": "TEXT NOT NULL"},
+        "updated_at": {"preset": "strOr", "init": null, "sql": "TEXT NOT NULL"},
+        "provider": {"preset": "strOr", "default": "\"exponential\""}
+      },
+      "order": ["id", "teamId", "runId", "key", "check", "position", "runsOn", "needs", "matrix", "timeoutMin", "status", "conclusion", "reason", "runnerDeviceId", "steps", "logKey", "logBytes", "queuedAt", "startedAt", "completedAt", "createdAt", "updatedAt", "provider", "externalId", "externalUrl"]
+    },
+    "merge_trains": {
+      "struct": "MergeTrainEntity",
+      "doc": "The merge queue's synced rows (shapes `merge-trains` / `merge-train-events`, member-only by team), mirroring `MERGE_TRAIN_COLUMNS` (heads, run_ref, conflicts and error stay server-only) / `MERGE_TRAIN_EVENT_COLUMNS`. jsonb columns are stored as their JSON text; every non-PK field decodes permissively.",
+      "columns": {
+        "repository_id": "strOr",
+        "base": "strOr",
+        "state": "strOr",
+        "attempt": "looseIntOr",
+        "created_at": "strOr",
+        "updated_at": "strOr"
+      }
+    },
+    "merge_train_events": {
+      "struct": "MergeTrainEventEntity",
+      "columns": {
+        "repository_id": "strOr",
+        "pull_request_id": "strOr",
+        "kind": "strOr",
+        "base": "strOr",
+        "attempt": "looseIntOr",
+        "created_at": "strOr"
+      }
+    },
+    "cloud_devices": {
+      "struct": "CloudDeviceEntity",
+      "doc": "The member's cloud device (the cloud-devices shape, fixtures/cloud-device.json): the owner's row and rows whose device is shared with one of the member's teams; a deleted one never syncs. Mirrors the shape allowlist `CLOUD_DEVICE_COLUMNS` (`host_id`, `flags`, `vm_state` and the `shared_team_ids` mirror stay server-side). `device_row_id` = its `devices` row once registered. `user_id` decodes REQUIRED: a changed-columns-only update then fails the full decode and takes the column-wise `.partialUpdate` path instead of overwriting the absent columns with defaults (#EXP-2369). Every other non-PK field decodes permissively; bigint counters arrive as Postgres text.",
+      "columns": {
+        "user_id": {"preset": "str", "init": null, "sql": "TEXT NOT NULL"},
+        "tier": {"preset": "strOr", "default": "\"s\""},
+        "state": {"preset": "strOr", "default": "\"creating\""},
+        "period_start": "strOr",
+        "active_seconds": "int64",
+        "egress_bytes": "int64",
+        "disk_bytes": "int64",
+        "created_at": "strOr",
+        "updated_at": "strOr"
+      }
+    },
+    "design_systems": {
+      "struct": "DesignSystemEntity",
+      "doc": "The team's design systems (design-systems.json): three member-only shapes mirroring the server allowlists (`DESIGN_SYSTEM_COLUMNS`, …). The draft document rides on `design_systems` (jsonb as JSON text); published documents never sync (tRPC `designSystems.get`). Every non-PK field decodes permissively.",
+      "columns": {
+        "name": "strOr",
+        "description": "strOr",
+        "revision": {"preset": "looseIntOr", "default": "1"},
+        "published_version": "looseIntOr",
+        "created_at": "strOr",
+        "updated_at": "strOr"
+      }
+    },
+    "design_system_versions": {
+      "struct": "DesignSystemVersionEntity",
+      "doc": "A published snapshot's synced columns (no `document`).",
+      "columns": {
+        "design_system_id": {"preset": "strOr", "init": null, "sql": "TEXT NOT NULL"},
+        "number": {"preset": "looseIntOr", "init": null},
+        "created_at": "strOr"
+      }
+    },
+    "design_system_defaults": {
+      "struct": "DesignSystemDefaultEntity",
+      "doc": "The team default (`repository_id` nil) and each repository override.",
+      "columns": {
+        "state": {"preset": "strOr", "init": "\"pinned\""},
+        "created_at": "strOr",
+        "updated_at": "strOr"
+      }
+    },
+    "repositories": {
+      "struct": "RepositoryEntity",
+      "doc": "The team's repositories (the repositories shape, member-only by team, archived rows never sync), mirroring the shape allowlist `REPOSITORY_COLUMNS`: the Teams tab lists them as items (sidebar-tree.json `teamItems`, `repositoryRow`) and repo pages resolve their route `slug` against them. `sync` (jsonb) is stored as its JSON text. Every non-PK field decodes permissively.",
+      "columns": {
+        "team_id": {"preset": "strOr", "init": null, "sql": "TEXT NOT NULL"},
+        "provider": {"preset": "strOr", "default": "\"github\""},
+        "full_name": {"preset": "strOr", "init": null},
+        "slug": "strOr",
+        "default_branch": {"preset": "strOr", "default": "\"main\""},
+        "private": {"field": "isPrivate", "preset": "bool"},
+        "sort_order": "looseDoubleOr",
+        "created_at": {"preset": "strOr", "sql": "TEXT NOT NULL"},
+        "updated_at": {"preset": "strOr", "sql": "TEXT NOT NULL"}
+      }
+    }
+  }
+}

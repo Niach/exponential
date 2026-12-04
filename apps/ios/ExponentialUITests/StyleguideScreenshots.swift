@@ -1372,7 +1372,7 @@ final class StyleguideScreenshots: XCTestCase {
         "chat-list", "phone-tab-bar", "phone-page-header", "chat-header", "chat-transcript",
         "chat-menus", "chat-selection", "schedule-picker", "mention-pill", "voice-call",
         "call-controls", "call-pill", "device-readiness",
-        "sealed-locked", "plan-page", "pr-row", "pr-checks", "ci-run", "ci", "runner-settings", "device-sandbox", "repo-runs", "repo-ci", "session-row",
+        "sealed-locked", "plan-page", "pr-row", "pr-checks", "ci-run", "ci", "runner-settings", "device-sandbox", "cloud-device", "cloud-device-page", "repo-runs", "repo-ci", "session-row",
         "team-avatar", "device-attention", "share-targets", "share-composer", "composer-add-file",
         "needs-you", "results-tab", "install-approval", "install-waiting", "record-form-field-states", "elicitation-card",
         "os-live-activity", "os-live-activity-island", "os-notification-actions", "ask-dock",
@@ -1466,6 +1466,9 @@ final class StyleguideScreenshots: XCTestCase {
             case "runner-settings": snapshot("sg_runner-settings", settle: 2)
             // #EXP-2231: the sandbox for shared devices (device-sandbox.json).
             case "device-sandbox": snapshot("sg_device-sandbox", settle: 2)
+            // #EXP-2369: the cloud device's create card, progress and page (cloud-device.json).
+            case "cloud-device": snapshot("sg_cloud-device", settle: 2)
+            case "cloud-device-page": snapshot("sg_cloud-device-page", settle: 2)
             // #EXP-2169: the repo page's Runs tab (ci-page.json `scenario`,
             // acme/engine) + #EXP-1617 the CI section of a GitHub repo.
             case "repo-runs": snapshot("sg_repo-runs", settle: 2)

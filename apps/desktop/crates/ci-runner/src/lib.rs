@@ -10,7 +10,7 @@
 //!
 //! Before it claims, the runner declines a job (the server dispatches it
 //! again or elsewhere) while
-//! - an update waits ([`set_draining`], #EXP-2144): the restart waits for the
+//! - an update is about to restart ([`set_draining`], #EXP-2144, #EXP-2377): the restart waits for the
 //!   running jobs instead, at most until each one's timeout ([`hold_left`]);
 //! - a game or a full-screen app runs and the settings say `pauseWhenBusy`;
 //! - the host requires the namespace sandbox and this machine cannot hide the
