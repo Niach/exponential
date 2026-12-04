@@ -51,6 +51,9 @@ object CiRun {
         const val FIX_JOB = "Failing job: {job}."
         const val FIX_READ = "Read its whole log with exponential_repositories {op: \"run_log\", runId: \"{runId}\"}, find the cause, fix it on {ref} and push."
         const val FIX_TAIL = "The end of its log:"
+        /** #EXP-2439: the jobs filter field. */
+        const val FILTER_JOBS = "Filter jobs"
+        const val NO_JOB_MATCHES = "No job matches"
         const val EMPTY_LOG = "No log yet."
         const val PIPELINE_ERROR = "The pipeline file did not plan"
         const val NONE = "—"
@@ -96,6 +99,9 @@ object CiRun {
 
     /** ci-run.json `logMaxLines`. */
     const val LOG_MAX_LINES_WIDE = 32
+
+    /** #EXP-2439 ci-run.json `jobFilterAbove`: the jobs filter shows above this many jobs. */
+    const val JOB_FILTER_ABOVE = 8
     const val LOG_MAX_LINES_PHONE = 20
 
     enum class RunStatus(val wire: String) {
