@@ -50,13 +50,13 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-03-app-catalogs",
-    date: "2026-12-03",
-    title: "Apps can bring their own components and theme",
-    summary: "An app package can now ship its own components, built from the standard ones, and its own theme, and they look the same on the web, desktop, iPhone and Android.",
-    body: r#"- **Own components**: an app brings a catalog of components composed from the standard set (an invoice page, a booking table), pinned to its exact content.
-- **Safe by design**: these components only arrange what the app hands them; they never load data, call out or bring new drawing code.
-- **Own theme**: an app's or catalog's theme builds on a built-in one and changes its colours, corners and spacing everywhere the app runs."#,
+    id: "2026-12-04-android-0-14-166",
+    date: "2026-12-04",
+    title: "Android 0.14.166: fewer out-of-memory crashes, decision cards stay usable",
+    summary: "Android 0.14.166: fewer out-of-memory crashes, and a tall plan or question card keeps the header, the composer and its answer field in view.",
+    body: r##"- **Fewer out-of-memory crashes**: the Chats list and the home widgets keep much less in memory on accounts with many sessions.
+- **Tall cards stay usable**: a long plan or question keeps the session header and the composer in view, and shows the whole question.
+- **The answer field stays above the keyboard**: typing in a question's Other field keeps it and Send answer visible, and a long answer wraps."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored
