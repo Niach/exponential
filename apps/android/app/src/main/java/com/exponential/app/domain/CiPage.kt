@@ -557,6 +557,7 @@ object CiPage {
                 val changed = rows.filterIndexed { i, row -> row !== was[i] && row != was[i] }
                 return if (changed.isEmpty()) null else make(null, emptyList(), changed, List(changed.size) { -1L })
             }
+            merge(rows, was, id)?.let { (removed, out, at) -> return make(null, removed, out, at) }
             val before = HashMap<String, T>(was.size * 2).apply { was.forEach { put(id(it), it) } }
             val now = HashSet<String>(rows.size * 2).apply { rows.forEach { add(id(it)) } }
             val removed = was.mapNotNull { id(it).takeUnless(now::contains) }
@@ -573,8 +574,46 @@ object CiPage {
             return make(null, removed, out, at)
         }
 
+        /** The usual sync (a few rows arrive or leave, the rest keep their
+         *  order) without hashing a table: one walk over both lists, looking
+         *  [LOOKAHEAD] rows ahead at a mismatch; null = not that shape. */
+        private fun <T : Any> merge(rows: List<T>, was: List<T>, id: (T) -> String): Triple<List<String>, List<T>, List<Long>>? {
+            val removed = ArrayList<String>()
+            val out = ArrayList<T>()
+            val at = ArrayList<Long>()
+            var i = 0
+            var j = 0
+            fun same(a: T, b: T) = a === b || id(a) == id(b)
+            while (i < rows.size || j < was.size) {
+                if (i < rows.size && j < was.size && same(rows[i], was[j])) {
+                    if (rows[i] !== was[j] && rows[i] != was[j]) { out += rows[i]; at += -1L }
+                    i++; j++
+                    continue
+                }
+                // rows[i] new (was[j] turns up a little later in rows)?
+                val inserted = (1..LOOKAHEAD).firstOrNull { k -> j < was.size && i + k < rows.size && same(rows[i + k], was[j]) }
+                    ?: if (j >= was.size) rows.size - i else null
+                // or was[j] gone (rows[i] turns up a little later in was)?
+                val gone = (1..LOOKAHEAD).firstOrNull { k -> i < rows.size && j + k < was.size && same(rows[i], was[j + k]) }
+                    ?: if (i >= rows.size) was.size - j else null
+                when {
+                    inserted != null && (gone == null || inserted <= gone) -> repeat(inserted) { out += rows[i]; at += i.toLong(); i++ }
+                    gone != null -> repeat(gone) { removed += id(was[j]); j++ }
+                    else -> return null
+                }
+            }
+            // An id inserted here that also left elsewhere is a move: not this shape.
+            if (removed.isNotEmpty() && at.any { it >= 0 }) {
+                val left = removed.toHashSet()
+                if (out.indices.any { at[it] >= 0 && id(out[it]) in left }) return null
+            }
+            return Triple(removed, out, at)
+        }
+
         override fun close() = core.close()
     }
+
+    private const val LOOKAHEAD = 8
 
     private fun tabOf(tab: String): DcCiTab = when (tab) {
         "train" -> DcCiTab.TRAIN

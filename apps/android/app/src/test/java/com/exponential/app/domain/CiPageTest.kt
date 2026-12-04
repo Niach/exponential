@@ -177,7 +177,13 @@ class CiPageTest {
             base.copy(now = "2026-11-27T10:30:05.000Z"),
             base.copy(jobs = base.jobs.mapIndexed { i, job -> if (i == 1) job.copy(status = "in_progress", runnerDeviceId = "dev-mac") else job.copy() }),
             base.copy(runs = listOf(base.runs[1].copy(id = "r-new", number = 999)) + base.runs.dropLast(1)),
+            // A run leaves the middle, one arrives at the end, a job changes.
+            base.copy(runs = base.runs.filterIndexed { i, _ -> i != 4 } + base.runs[2].copy(id = "r-tail", number = 1001)),
+            // A run moves to the top (no edit fits: the order crosses).
+            base.copy(runs = listOf(base.runs[6]) + base.runs.filterIndexed { i, _ -> i != 6 }),
             base.copy(runs = base.runs.reversed(), viewerId = "u-other"),
+            // Twenty new runs at once (past the walk's lookahead).
+            base.copy(runs = (1..20).map { base.runs[0].copy(id = "r-burst-$it", number = 2000 + it) } + base.runs),
             base,
         )
         CiPage.Index().use { index ->
