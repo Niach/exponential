@@ -1840,7 +1840,95 @@ fn tick(ctx: &mut Ctx) -> Step<StepResult> {
         // #FEED-320: due while its host is offline = it waits for the device, so the line says when it was due.
         copy::watch_at_text(&fired.label, offline)
     });
+    dangling(ctx, &watched);
     Ok(StepResult::default())
+}
+
+/// #EXP-2383: the session's own dangling line (a server wake on itself: `watch_fired` without a watch).
+fn is_dangling_line(id: &str, m: &HubMessage, body: &str) -> bool {
+    m.session_id == id
+        && m.body == body
+        && matches!(&m.card, Some(Card::Event(card)) if card.event == "watch_fired" && card.watch_id.is_none())
+}
+
+/// #EXP-2383 Dangling: an UNATTENDED session (a child, a root an agent started or a live session watches; never an
+/// agent's conversation or a subagent) between turns with nothing left to wake it (no pending input, no open card of
+/// its own, no live sub-session, no watch, its host up) whose last turn closed more than danglingMinutes ago hears it
+/// ONCE on itself (a waking wake line). Only new input after that line re-arms it; if the turn it caused leaves it
+/// dangling another danglingMinutes, its listeners hear it once (never on itself again).
+/// #EXP-2383 (watchdog.json DANGLING): only a last turn closed within this many danglingMinutes counts.
+const DANGLING_WINDOW: i64 = 6;
+
+fn dangling(ctx: &mut Ctx, watched: &[String]) {
+    let now = ctx.now;
+    let cutoff = now - rules().watchdog.dangling_minutes * MIN;
+    // A stretch older than DANGLING_WINDOW × danglingMinutes is left alone: a deploy never wakes every forgotten session.
+    let oldest = now - DANGLING_WINDOW * rules().watchdog.dangling_minutes * MIN;
+    let line_body = copy::dangling_text();
+    let listeners_body = copy::dangling_listeners_text();
+    let mut nudged = HashSet::new();
+    for id in watched {
+        let row = ctx.row(id);
+        if !is_working(row) || row.busy || row.blocked.is_some() || row.needs_input || row.started_at.is_none() || row.agent_id.is_some() {
+            continue;
+        }
+        let Some(last_turn_at) = row.last_turn_at.filter(|at| *at < cutoff && *at >= oldest) else { continue };
+        if !row.wake_on.is_empty() || !row.watches.is_empty() {
+            continue;
+        }
+        if !online(ctx, &row.device_id) && !spoke_lately(ctx, row) {
+            continue;
+        }
+        let listeners = bus_listeners(&ctx.state, row);
+        if row.parent_id.is_none() && row.started_by_agent_id.is_none() && listeners.is_empty() {
+            continue;
+        }
+        if live_subtree(&ctx.state, row).iter().any(|kid| kid != id) {
+            continue;
+        }
+        let mine: Vec<&HubMessage> = ctx.state.messages.iter().filter(|m| m.session_id == *id).collect();
+        if mine.iter().any(|m| m.pending && is_pending_input(m)) || open_cards(&ctx.state, id) {
+            continue;
+        }
+        let line_at = mine.iter().rev().find(|m| is_dangling_line(id, m, &line_body)).map(|m| m.at);
+        let rearmed = match line_at {
+            None => true,
+            Some(at) => mine.iter().any(|m| m.at > at && is_pending_input(m) && !is_dangling_line(id, m, &line_body)),
+        };
+        if rearmed {
+            let device_id = row.device_id.clone();
+            post(
+                ctx,
+                id,
+                Post {
+                    author_kind: AuthorKind::User,
+                    author_session_id: None,
+                    body: line_body.clone(),
+                    card: Some(Card::Event(EventCard::session("watch_fired", id))),
+                    sealed: false,
+                    waking: true,
+                },
+            );
+            if nudged.insert(device_id.clone()) {
+                ctx.effects.push(Effect::Nudge { device_id });
+            }
+            continue;
+        }
+        let line_at = line_at.unwrap_or_default();
+        if last_turn_at <= line_at {
+            continue;
+        }
+        let said = ctx.state.messages.iter().any(|m| {
+            m.at > line_at
+                && m.author_session_id.as_deref() == Some(id.as_str())
+                && m.body == listeners_body
+                && matches!(&m.card, Some(Card::Event(card)) if card.event == "session_interrupted")
+        });
+        if !said {
+            let row = row.clone();
+            bus_line(ctx, &row, "session_interrupted", listeners_body.clone(), true, None, false);
+        }
+    }
 }
 
 // ── wake-ups: schedules and events ───────────────────────────────────────────

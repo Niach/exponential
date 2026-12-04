@@ -302,7 +302,8 @@
     "undeliveredMinutes": 10,
     "resumeMinutes": 5,
     "offlineMinutes": 30,
-    "stuckMinutes": 30
+    "stuckMinutes": 30,
+    "danglingMinutes": 30
   },
   "device": {
     "onlineWindowSeconds": 90

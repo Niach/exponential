@@ -44,10 +44,11 @@ bun scripts/express-flag-day.ts --apply --publish-held <app id|slug>,...  # publ
 - **Statuses:**
   - `migrate`: written, or would be.
   - `current`: already migrated.
-  - `held`: converted, but its actions lose something, the engine refuses it, or (#VAPP-328) the web renderer would show "This app needs an update" for it (the same package check, `express-migrate/renderer-check.ts`). It gets a draft only and stays unpublished on format 7 hosts; old clients keep running it. Its editor reworks it.
+  - `held`: converted, but its actions lose something, it declares a port no synced format 7 host serves (#VAPP-340, `portUnserved`), the engine refuses it, or (#VAPP-328) the web renderer would show "This app needs an update" for it (the same package check, `express-migrate/renderer-check.ts`). It gets a draft only and stays unpublished on format 7 hosts; old clients keep running it. Its editor reworks it.
   - `skip`: no version, or (#VAPP-328) a trashed app whose package predates format 6 (no `formatVersion`), noted as such.
   - `failed`: nothing is written for that app.
 - **Over the package cap (#VAPP-328):** the cap (`packageMaxBytes`, 131,072 B) is a write rule, and the migration is no one's write. So an app whose conversion grows past it is still `migrate`d and published whole; its line shows `overCap: <bytes>`, and no client checks the cap at load. Its next save by a person or an agent is refused with the cap's message until it is trimmed. Prod `arbeitsstunden` is one (134,539 B).
+- **The port-kind gate (#VAPP-340):** each app's line shows its ports, each `served` (`ui`, `exponential`), `screen upstream` (an `mcp` port scoped to a team MCP server that no action uses: the screens' `upstream:` bindings), `expose upstream (broker)` (one only converted `exposes` use: the format 6 broker serves them from `apps.package` until the cutover) or `UNSERVED` (held); a `port kinds:` line sums them up. `express-browser-check.ts export` prints the same per app.
 - **Each line shows:** published `vP→vN`, head `vH→vM`, the hashes, the converter issues and warnings, the kind mapping (`entry→Entry`), record counts per kind (unchanged), and the format 6 versions kept as superseded.
 - **Diff review:** compare the staging and prod dry runs app by app. Expected on prod (the #VAPP-315 round 3 dry run: 16 apps, 9 with versions, 36 versions): about 7 `migrate`, 1 `held` (app 4: three `set`s read `data.touched.rows` / `data.draft.lut`), and the rest `skip`. Stop on more than ~10 % deviation in any total, or on any `failed`.
 - **Hand fixes:**

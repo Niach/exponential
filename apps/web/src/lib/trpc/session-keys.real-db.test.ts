@@ -119,8 +119,9 @@ describe.skipIf(!ready.ok)(`sessionKeys.pending on a busy holder (#PERF-6)`, () 
       }
       times.sort((a, b) => a - b)
       process.stderr.write(`[PERF-6] pending over ${ROOTS} held trees: median ${times[2]!.toFixed(1)} ms, ${queries} queries\n`)
-      // 7 per chunk: #EXP-1984 added the personal-team owners read.
-      expect(queries).toBeLessThanOrEqual(5 + 7 * Math.ceil(ROOTS / 100))
+      // 7 per pass: #EXP-1984 added the personal-team owners read; #PERF-30:
+      // up to 500 held trees in one pass.
+      expect(queries).toBeLessThanOrEqual(3 + 7 * Math.ceil(ROOTS / 500))
     })
   }, 120_000)
 })
