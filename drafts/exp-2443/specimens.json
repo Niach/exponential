@@ -1,0 +1,2446 @@
+[
+ {
+  "id": "exponential-ui-eval-waits-strip",
+  "corpusId": "waits-strip",
+  "title": "Waits draft: strip",
+  "node": {
+   "id": "root",
+   "component": "Box",
+   "style": {
+    "display": "flex",
+    "flexDirection": "column",
+    "gap": "$spacing.md",
+    "minHeight": "100%",
+    "backgroundColor": "$color.background",
+    "padding": "$spacing.lg"
+   },
+   "children": [
+    {
+     "id": "box_9",
+     "component": "Box",
+     "style": {
+      "display": "flex",
+      "flexDirection": "column",
+      "gap": "$spacing.md",
+      "flexGrow": 1,
+      "justifyContent": "flex-end",
+      "paddingBottom": "$spacing.md"
+     },
+     "children": [
+      {
+       "id": "messagebubble_7",
+       "component": "MessageBubble",
+       "props": {
+        "text": "Start EXP-2430 and EXP-2439 and tell me when CI on #4005 is done.",
+        "side": "out",
+        "time": "14:02"
+       }
+      },
+      {
+       "id": "markdown_8",
+       "component": "Markdown",
+       "props": {
+        "text": "Started **EXP-2430** and **EXP-2439** on mint. I'm waiting on both sessions, CI on #4005, EXP-2401 reaching Done, and I'll check back at 16:30."
+       }
+      }
+     ]
+    },
+    {
+     "id": "box_12",
+     "component": "Box",
+     "style": {
+      "display": "flex",
+      "flexDirection": "column",
+      "gap": "$spacing.sm"
+     },
+     "children": [
+      {
+       "id": "dockcard_10",
+       "component": "DockCard",
+       "props": {
+        "label": "Waiting on",
+        "caption": "3 sessions \u00b7 2 PRs \u00b7 1 issue \u00b7 1 time",
+        "title": "EXP-2430 needs input",
+        "meta": "7",
+        "icon": "ui-clock",
+        "tone": "neutral"
+       }
+      },
+      {
+       "id": "composer_11",
+       "component": "Composer",
+       "props": {
+        "placeholder": "Message Assistant"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "data": {}
+ },
+ {
+  "id": "exponential-ui-eval-waits-sheet",
+  "corpusId": "waits-sheet",
+  "title": "Waits draft: sheet",
+  "node": {
+   "id": "root",
+   "component": "Box",
+   "style": {
+    "display": "flex",
+    "flexDirection": "column",
+    "minHeight": "100%",
+    "backgroundColor": "$color.background",
+    "justifyContent": "flex-end"
+   },
+   "children": [
+    {
+     "id": "box_54",
+     "component": "Box",
+     "style": {
+      "display": "flex",
+      "flexDirection": "column",
+      "flexGrow": 1,
+      "opacity": 0.35,
+      "padding": "$spacing.lg"
+     },
+     "children": [
+      {
+       "id": "box_53",
+       "component": "Box",
+       "style": {
+        "display": "flex",
+        "flexDirection": "column",
+        "gap": "$spacing.md",
+        "flexGrow": 1,
+        "justifyContent": "flex-end",
+        "paddingBottom": "$spacing.md"
+       },
+       "children": [
+        {
+         "id": "messagebubble_51",
+         "component": "MessageBubble",
+         "props": {
+          "text": "Start EXP-2430 and EXP-2439 and tell me when CI on #4005 is done.",
+          "side": "out",
+          "time": "14:02"
+         }
+        },
+        {
+         "id": "markdown_52",
+         "component": "Markdown",
+         "props": {
+          "text": "Started **EXP-2430** and **EXP-2439** on mint. I'm waiting on both sessions, CI on #4005, EXP-2401 reaching Done, and I'll check back at 16:30."
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "box_88",
+     "component": "Box",
+     "style": {
+      "display": "flex",
+      "flexDirection": "column",
+      "backgroundColor": "$color.card",
+      "borderWidth": 1,
+      "borderColor": "$color.border",
+      "borderTopLeftRadius": 24,
+      "borderTopRightRadius": 24,
+      "overflow": "hidden"
+     },
+     "children": [
+      {
+       "id": "stack_85",
+       "component": "Stack",
+       "props": {
+        "direction": "horizontal",
+        "gap": "sm",
+        "align": "center"
+       },
+       "style": {
+        "paddingHorizontal": "$spacing.lg",
+        "paddingTop": "$spacing.md",
+        "paddingBottom": "$spacing.sm"
+       },
+       "children": [
+        {
+         "id": "icon_81",
+         "component": "Icon",
+         "props": {
+          "name": "ui-clock",
+          "size": "sm",
+          "tone": "neutral"
+         }
+        },
+        {
+         "id": "text_82",
+         "component": "Text",
+         "props": {
+          "text": "Waiting on",
+          "variant": "label"
+         }
+        },
+        {
+         "id": "text_83",
+         "component": "Text",
+         "props": {
+          "text": "7",
+          "variant": "muted"
+         },
+         "style": {
+          "flexGrow": 1
+         }
+        },
+        {
+         "id": "button_84",
+         "component": "Button",
+         "props": {
+          "icon": "x",
+          "variant": "ghost",
+          "size": "icon-xs",
+          "label": ""
+         }
+        }
+       ]
+      },
+      {
+       "id": "box_80",
+       "component": "Box",
+       "style": {
+        "display": "flex",
+        "flexDirection": "column",
+        "gap": "$spacing.sm",
+        "paddingHorizontal": "$spacing.sm",
+        "paddingBottom": "$spacing.sm"
+       },
+       "children": [
+        {
+         "id": "section_64",
+         "component": "Section",
+         "props": {
+          "title": "Sessions",
+          "count": 3
+         },
+         "children": [
+          {
+           "id": "row_57",
+           "component": "Row",
+           "props": {
+            "title": "Room entities from rows.json",
+            "subtitle": "Needs input \u00b7 asked 4 min ago",
+            "meta": "12m",
+            "icon": "coding-needs-input",
+            "pressable": true,
+            "chevron": "none",
+            "identifier": "EXP-2430"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_56",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Open session",
+                "value": "open",
+                "icon": "external-link"
+               },
+               {
+                "kind": "separator",
+                "label": "",
+                "value": "sep"
+               },
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_55",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          },
+          {
+           "id": "row_60",
+           "component": "Row",
+           "props": {
+            "title": "CI run page: job list",
+            "subtitle": "Working \u00b7 6 min",
+            "meta": "40m",
+            "icon": "coding-running",
+            "pressable": true,
+            "chevron": "none",
+            "identifier": "EXP-2439"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_59",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Open session",
+                "value": "open",
+                "icon": "external-link"
+               },
+               {
+                "kind": "separator",
+                "label": "",
+                "value": "sep"
+               },
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_58",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          },
+          {
+           "id": "row_63",
+           "component": "Row",
+           "props": {
+            "title": "AudioPlayer plays one at a time",
+            "subtitle": "Idle \u00b7 2 h",
+            "meta": "3h",
+            "icon": "circle-pause",
+            "pressable": true,
+            "chevron": "none",
+            "identifier": "FEED-346"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_62",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Open session",
+                "value": "open",
+                "icon": "external-link"
+               },
+               {
+                "kind": "separator",
+                "label": "",
+                "value": "sep"
+               },
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_61",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          }
+         ]
+        },
+        {
+         "id": "section_71",
+         "component": "Section",
+         "props": {
+          "title": "Pull requests",
+          "count": 2
+         },
+         "children": [
+          {
+           "id": "row_67",
+           "component": "Row",
+           "props": {
+            "title": "Generate Android's Room entities",
+            "subtitle": "CI running \u00b7 wakes when it settles",
+            "meta": "8m",
+            "icon": "ci-running",
+            "pressable": true,
+            "chevron": "none",
+            "identifier": "#4005"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_66",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Open pull request",
+                "value": "open",
+                "icon": "external-link"
+               },
+               {
+                "kind": "separator",
+                "label": "",
+                "value": "sep"
+               },
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_65",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          },
+          {
+           "id": "row_70",
+           "component": "Row",
+           "props": {
+            "title": "@exp/ui sideEffects",
+            "subtitle": "In review \u00b7 wakes on merge or close",
+            "meta": "1h",
+            "icon": "pr-open",
+            "pressable": true,
+            "chevron": "none",
+            "identifier": "#4006"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_69",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Open pull request",
+                "value": "open",
+                "icon": "external-link"
+               },
+               {
+                "kind": "separator",
+                "label": "",
+                "value": "sep"
+               },
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_68",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          }
+         ]
+        },
+        {
+         "id": "section_75",
+         "component": "Section",
+         "props": {
+          "title": "Issues",
+          "count": 1
+         },
+         "children": [
+          {
+           "id": "row_74",
+           "component": "Row",
+           "props": {
+            "title": "Inbox filters",
+            "subtitle": "In review \u00b7 wakes on Done",
+            "meta": "2h",
+            "icon": "status-in-review",
+            "pressable": true,
+            "chevron": "none",
+            "identifier": "EXP-2401"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_73",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Open issue",
+                "value": "open",
+                "icon": "external-link"
+               },
+               {
+                "kind": "separator",
+                "label": "",
+                "value": "sep"
+               },
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_72",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          }
+         ]
+        },
+        {
+         "id": "section_79",
+         "component": "Section",
+         "props": {
+          "title": "Times",
+          "count": 1
+         },
+         "children": [
+          {
+           "id": "row_78",
+           "component": "Row",
+           "props": {
+            "title": "16:30",
+            "subtitle": "Wakes in 25 min",
+            "meta": "1h",
+            "icon": "clock",
+            "pressable": false,
+            "chevron": "none"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_77",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_76",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "stack_87",
+       "component": "Stack",
+       "props": {
+        "direction": "horizontal",
+        "justify": "end"
+       },
+       "style": {
+        "paddingHorizontal": "$spacing.lg",
+        "paddingVertical": "$spacing.sm",
+        "borderTopWidth": 1,
+        "borderColor": "$color.border"
+       },
+       "children": [
+        {
+         "id": "button_86",
+         "component": "Button",
+         "props": {
+          "label": "Stop waiting on idle (1)",
+          "variant": "ghost",
+          "size": "sm",
+          "icon": "bell-off"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "data": {}
+ },
+ {
+  "id": "exponential-ui-eval-waits-many",
+  "corpusId": "waits-many",
+  "title": "Waits draft: many",
+  "node": {
+   "id": "root",
+   "component": "Box",
+   "style": {
+    "display": "flex",
+    "flexDirection": "column",
+    "minHeight": "100%",
+    "backgroundColor": "$color.background",
+    "justifyContent": "flex-end"
+   },
+   "children": [
+    {
+     "id": "box_146",
+     "component": "Box",
+     "style": {
+      "display": "flex",
+      "flexDirection": "column",
+      "flexGrow": 1,
+      "justifyContent": "flex-end",
+      "opacity": 0.35,
+      "padding": "$spacing.lg"
+     },
+     "children": [
+      {
+       "id": "dockcard_145",
+       "component": "DockCard",
+       "props": {
+        "label": "Waiting on",
+        "caption": "41 sessions \u00b7 4 PRs \u00b7 2 times",
+        "title": "2 need input \u00b7 EXP-2430 Room entities",
+        "meta": "47",
+        "icon": "ui-clock",
+        "tone": "neutral"
+       }
+      }
+     ]
+    },
+    {
+     "id": "box_144",
+     "component": "Box",
+     "style": {
+      "display": "flex",
+      "flexDirection": "column",
+      "backgroundColor": "$color.card",
+      "borderWidth": 1,
+      "borderColor": "$color.border",
+      "borderTopLeftRadius": 24,
+      "borderTopRightRadius": 24,
+      "overflow": "hidden"
+     },
+     "children": [
+      {
+       "id": "stack_143",
+       "component": "Stack",
+       "props": {
+        "direction": "horizontal",
+        "gap": "sm",
+        "align": "center"
+       },
+       "style": {
+        "paddingHorizontal": "$spacing.lg",
+        "paddingTop": "$spacing.md",
+        "paddingBottom": "$spacing.sm"
+       },
+       "children": [
+        {
+         "id": "icon_139",
+         "component": "Icon",
+         "props": {
+          "name": "ui-clock",
+          "size": "sm",
+          "tone": "neutral"
+         }
+        },
+        {
+         "id": "text_140",
+         "component": "Text",
+         "props": {
+          "text": "Waiting on",
+          "variant": "label"
+         }
+        },
+        {
+         "id": "text_141",
+         "component": "Text",
+         "props": {
+          "text": "47",
+          "variant": "muted"
+         },
+         "style": {
+          "flexGrow": 1
+         }
+        },
+        {
+         "id": "button_142",
+         "component": "Button",
+         "props": {
+          "icon": "x",
+          "variant": "ghost",
+          "size": "icon-xs",
+          "label": ""
+         }
+        }
+       ]
+      },
+      {
+       "id": "box_138",
+       "component": "Box",
+       "style": {
+        "display": "flex",
+        "flexDirection": "column",
+        "gap": "$spacing.sm",
+        "paddingHorizontal": "$spacing.sm",
+        "paddingBottom": "$spacing.sm"
+       },
+       "children": [
+        {
+         "id": "input_118",
+         "component": "Input",
+         "props": {
+          "label": "Search",
+          "name": "q",
+          "type": "search",
+          "placeholder": "Search 47 waits",
+          "variant": "box",
+          "size": "sm"
+         }
+        },
+        {
+         "id": "section_135",
+         "component": "Section",
+         "props": {
+          "title": "Sessions",
+          "count": 41,
+          "collapsible": true,
+          "open": true,
+          "actionLabel": "Stop idle (23)"
+         },
+         "children": [
+          {
+           "id": "row_121",
+           "component": "Row",
+           "props": {
+            "title": "Room entities from rows.json",
+            "subtitle": "Needs input \u00b7 asked 4 min ago",
+            "meta": "12m",
+            "icon": "coding-needs-input",
+            "pressable": true,
+            "chevron": "none",
+            "identifier": "EXP-2430"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_120",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Open session",
+                "value": "open",
+                "icon": "external-link"
+               },
+               {
+                "kind": "separator",
+                "label": "",
+                "value": "sep"
+               },
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_119",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          },
+          {
+           "id": "row_124",
+           "component": "Row",
+           "props": {
+            "title": "Deploy staging web image",
+            "subtitle": "Needs input \u00b7 asked 1 h ago",
+            "meta": "2h",
+            "icon": "coding-needs-input",
+            "pressable": true,
+            "chevron": "none",
+            "identifier": "EXP-2412"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_123",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Open session",
+                "value": "open",
+                "icon": "external-link"
+               },
+               {
+                "kind": "separator",
+                "label": "",
+                "value": "sep"
+               },
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_122",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          },
+          {
+           "id": "row_127",
+           "component": "Row",
+           "props": {
+            "title": "CI run page: job list",
+            "subtitle": "Working \u00b7 6 min",
+            "meta": "40m",
+            "icon": "coding-running",
+            "pressable": true,
+            "chevron": "none",
+            "identifier": "EXP-2439"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_126",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Open session",
+                "value": "open",
+                "icon": "external-link"
+               },
+               {
+                "kind": "separator",
+                "label": "",
+                "value": "sep"
+               },
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_125",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          },
+          {
+           "id": "row_130",
+           "component": "Row",
+           "props": {
+            "title": "Destructive alert token \u00d74",
+            "subtitle": "Working \u00b7 1 min",
+            "meta": "35m",
+            "icon": "coding-running",
+            "pressable": true,
+            "chevron": "none",
+            "identifier": "EXP-2440"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_129",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Open session",
+                "value": "open",
+                "icon": "external-link"
+               },
+               {
+                "kind": "separator",
+                "label": "",
+                "value": "sep"
+               },
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_128",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          },
+          {
+           "id": "row_133",
+           "component": "Row",
+           "props": {
+            "title": "AudioPlayer plays one at a time",
+            "subtitle": "Idle \u00b7 2 h",
+            "meta": "3h",
+            "icon": "circle-pause",
+            "pressable": true,
+            "chevron": "none",
+            "identifier": "FEED-346"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_132",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Open session",
+                "value": "open",
+                "icon": "external-link"
+               },
+               {
+                "kind": "separator",
+                "label": "",
+                "value": "sep"
+               },
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_131",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          },
+          {
+           "id": "row_134",
+           "component": "Row",
+           "props": {
+            "title": "Show 36 more",
+            "chevron": "down",
+            "pressable": true,
+            "density": "compact"
+           }
+          }
+         ]
+        },
+        {
+         "id": "section_136",
+         "component": "Section",
+         "props": {
+          "title": "Pull requests",
+          "count": 4,
+          "collapsible": true,
+          "open": false
+         }
+        },
+        {
+         "id": "section_137",
+         "component": "Section",
+         "props": {
+          "title": "Times",
+          "count": 2,
+          "collapsible": true,
+          "open": false
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "data": {}
+ },
+ {
+  "id": "exponential-ui-eval-waits-menu",
+  "corpusId": "waits-menu",
+  "title": "Waits draft: menu",
+  "node": {
+   "id": "root",
+   "component": "Box",
+   "style": {
+    "display": "flex",
+    "flexDirection": "column",
+    "minHeight": "100%",
+    "backgroundColor": "$color.background",
+    "justifyContent": "flex-end"
+   },
+   "children": [
+    {
+     "id": "box_180",
+     "component": "Box",
+     "style": {
+      "display": "flex",
+      "flexDirection": "column",
+      "backgroundColor": "$color.card",
+      "borderWidth": 1,
+      "borderColor": "$color.border",
+      "borderTopLeftRadius": 24,
+      "borderTopRightRadius": 24,
+      "overflow": "hidden"
+     },
+     "children": [
+      {
+       "id": "stack_171",
+       "component": "Stack",
+       "props": {
+        "direction": "horizontal",
+        "gap": "sm",
+        "align": "center"
+       },
+       "style": {
+        "paddingHorizontal": "$spacing.lg",
+        "paddingTop": "$spacing.md",
+        "paddingBottom": "$spacing.sm"
+       },
+       "children": [
+        {
+         "id": "icon_167",
+         "component": "Icon",
+         "props": {
+          "name": "ui-clock",
+          "size": "sm",
+          "tone": "neutral"
+         }
+        },
+        {
+         "id": "text_168",
+         "component": "Text",
+         "props": {
+          "text": "Waiting on",
+          "variant": "label"
+         }
+        },
+        {
+         "id": "text_169",
+         "component": "Text",
+         "props": {
+          "text": "7",
+          "variant": "muted"
+         },
+         "style": {
+          "flexGrow": 1
+         }
+        },
+        {
+         "id": "button_170",
+         "component": "Button",
+         "props": {
+          "icon": "x",
+          "variant": "ghost",
+          "size": "icon-xs",
+          "label": ""
+         }
+        }
+       ]
+      },
+      {
+       "id": "box_179",
+       "component": "Box",
+       "style": {
+        "paddingHorizontal": "$spacing.sm",
+        "paddingBottom": "$spacing.xl"
+       },
+       "children": [
+        {
+         "id": "section_178",
+         "component": "Section",
+         "props": {
+          "title": "Sessions",
+          "count": 3
+         },
+         "children": [
+          {
+           "id": "row_174",
+           "component": "Row",
+           "props": {
+            "title": "Room entities from rows.json",
+            "subtitle": "Needs input \u00b7 asked 4 min ago",
+            "meta": "12m",
+            "icon": "coding-needs-input",
+            "pressable": true,
+            "chevron": "none",
+            "identifier": "EXP-2430"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_173",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Open session",
+                "value": "open",
+                "icon": "external-link"
+               },
+               {
+                "kind": "separator",
+                "label": "",
+                "value": "sep"
+               },
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_172",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          },
+          {
+           "id": "row_177",
+           "component": "Row",
+           "props": {
+            "title": "CI run page: job list",
+            "subtitle": "Working \u00b7 6 min",
+            "meta": "40m",
+            "icon": "coding-running",
+            "pressable": true,
+            "chevron": "none",
+            "identifier": "EXP-2439"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_176",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Open session",
+                "value": "open",
+                "icon": "external-link"
+               },
+               {
+                "kind": "separator",
+                "label": "",
+                "value": "sep"
+               },
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_175",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          },
+          {
+           "id": "row_166",
+           "component": "Row",
+           "props": {
+            "title": "AudioPlayer plays one at a time",
+            "subtitle": "Idle \u00b7 2 h",
+            "meta": "3h",
+            "icon": "circle-pause",
+            "pressable": true,
+            "chevron": "none",
+            "identifier": "FEED-346"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_165",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Open session",
+                "value": "open",
+                "icon": "external-link"
+               },
+               {
+                "kind": "separator",
+                "label": "",
+                "value": "sep"
+               },
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ],
+              "open": true
+             },
+             "children": [
+              {
+               "id": "button_164",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "data": {}
+ },
+ {
+  "id": "exponential-ui-eval-waits-floating",
+  "corpusId": "waits-floating",
+  "title": "Waits draft: floating",
+  "node": {
+   "id": "root",
+   "component": "Box",
+   "style": {
+    "display": "flex",
+    "flexDirection": "row",
+    "gap": "$spacing.lg",
+    "padding": "$spacing.lg",
+    "minHeight": "100%",
+    "backgroundColor": "$color.background",
+    "alignItems": "flex-end"
+   },
+   "children": [
+    {
+     "id": "box_218",
+     "component": "Box",
+     "style": {
+      "display": "flex",
+      "flexDirection": "column",
+      "gap": "$spacing.sm",
+      "flexGrow": 1,
+      "opacity": 0.6
+     },
+     "children": [
+      {
+       "id": "heading_215",
+       "component": "Heading",
+       "props": {
+        "text": "My issues",
+        "level": "h2"
+       }
+      },
+      {
+       "id": "row_216",
+       "component": "Row",
+       "props": {
+        "title": "Inbox filters",
+        "identifier": "EXP-2401",
+        "meta": "In review"
+       }
+      },
+      {
+       "id": "row_217",
+       "component": "Row",
+       "props": {
+        "title": "CI run page: job list",
+        "identifier": "EXP-2439",
+        "meta": "In progress"
+       }
+      }
+     ]
+    },
+    {
+     "id": "stack_220",
+     "component": "Stack",
+     "props": {
+      "direction": "vertical",
+      "align": "end",
+      "gap": "sm"
+     },
+     "children": [
+      {
+       "id": "box_214",
+       "component": "Box",
+       "style": {
+        "display": "flex",
+        "flexDirection": "column",
+        "width": 400,
+        "height": 600,
+        "borderRadius": 16,
+        "borderWidth": 1,
+        "borderColor": "$color.border",
+        "backgroundColor": "$color.background",
+        "overflow": "hidden",
+        "boxShadow": "0 12px 32px -12px rgba(0,0,0,0.45)"
+       },
+       "children": [
+        {
+         "id": "stack_185",
+         "component": "Stack",
+         "props": {
+          "direction": "horizontal",
+          "gap": "sm",
+          "align": "center"
+         },
+         "style": {
+          "height": 40,
+          "paddingHorizontal": "$spacing.sm",
+          "borderBottomWidth": 1,
+          "borderColor": "$color.border"
+         },
+         "children": [
+          {
+           "id": "button_181",
+           "component": "Button",
+           "props": {
+            "icon": "ui-maximize",
+            "variant": "ghost",
+            "size": "icon-xs",
+            "label": ""
+           }
+          },
+          {
+           "id": "icon_182",
+           "component": "Icon",
+           "props": {
+            "name": "brand-exponential",
+            "size": "sm"
+           }
+          },
+          {
+           "id": "text_183",
+           "component": "Text",
+           "props": {
+            "text": "Assistant",
+            "variant": "label"
+           },
+           "style": {
+            "flexGrow": 1
+           }
+          },
+          {
+           "id": "button_184",
+           "component": "Button",
+           "props": {
+            "icon": "ui-minimize",
+            "variant": "ghost",
+            "size": "icon-xs",
+            "label": ""
+           }
+          }
+         ]
+        },
+        {
+         "id": "box_213",
+         "component": "Box",
+         "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "flexGrow": 1,
+          "justifyContent": "flex-end"
+         },
+         "children": [
+          {
+           "id": "box_212",
+           "component": "Box",
+           "style": {
+            "flexGrow": 1,
+            "opacity": 0.35,
+            "padding": "$spacing.md"
+           },
+           "children": [
+            {
+             "id": "markdown_211",
+             "component": "Markdown",
+             "props": {
+              "text": "Started **EXP-2430** and **EXP-2439**; waiting on both, CI on #4005 and 16:30."
+             }
+            }
+           ]
+          },
+          {
+           "id": "box_210",
+           "component": "Box",
+           "style": {
+            "display": "flex",
+            "flexDirection": "column",
+            "backgroundColor": "$color.card",
+            "borderWidth": 1,
+            "borderColor": "$color.border",
+            "borderTopLeftRadius": 16,
+            "borderTopRightRadius": 16,
+            "overflow": "hidden",
+            "borderBottomWidth": 0
+           },
+           "children": [
+            {
+             "id": "stack_190",
+             "component": "Stack",
+             "props": {
+              "direction": "horizontal",
+              "gap": "sm",
+              "align": "center"
+             },
+             "style": {
+              "paddingHorizontal": "$spacing.lg",
+              "paddingTop": "$spacing.md",
+              "paddingBottom": "$spacing.sm"
+             },
+             "children": [
+              {
+               "id": "icon_186",
+               "component": "Icon",
+               "props": {
+                "name": "ui-clock",
+                "size": "sm",
+                "tone": "neutral"
+               }
+              },
+              {
+               "id": "text_187",
+               "component": "Text",
+               "props": {
+                "text": "Waiting on",
+                "variant": "label"
+               }
+              },
+              {
+               "id": "text_188",
+               "component": "Text",
+               "props": {
+                "text": "7",
+                "variant": "muted"
+               },
+               "style": {
+                "flexGrow": 1
+               }
+              },
+              {
+               "id": "button_189",
+               "component": "Button",
+               "props": {
+                "icon": "x",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            },
+            {
+             "id": "box_209",
+             "component": "Box",
+             "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "gap": "$spacing.xs",
+              "paddingHorizontal": "$spacing.xs",
+              "paddingBottom": "$spacing.xs"
+             },
+             "children": [
+              {
+               "id": "section_200",
+               "component": "Section",
+               "props": {
+                "title": "Sessions",
+                "count": 3
+               },
+               "children": [
+                {
+                 "id": "row_193",
+                 "component": "Row",
+                 "props": {
+                  "title": "Room entities from rows.json",
+                  "subtitle": "Needs input \u00b7 asked 4 min ago",
+                  "icon": "coding-needs-input",
+                  "pressable": true,
+                  "chevron": "none",
+                  "identifier": "EXP-2430",
+                  "density": "compact"
+                 },
+                 "slots": {
+                  "trailing": {
+                   "id": "menu_192",
+                   "component": "Menu",
+                   "props": {
+                    "label": "More",
+                    "items": [
+                     {
+                      "label": "Open session",
+                      "value": "open",
+                      "icon": "external-link"
+                     },
+                     {
+                      "kind": "separator",
+                      "label": "",
+                      "value": "sep"
+                     },
+                     {
+                      "label": "Stop waiting",
+                      "value": "stop",
+                      "icon": "bell-off"
+                     }
+                    ]
+                   },
+                   "children": [
+                    {
+                     "id": "button_191",
+                     "component": "Button",
+                     "props": {
+                      "icon": "ellipsis",
+                      "variant": "ghost",
+                      "size": "icon-xs",
+                      "label": ""
+                     }
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "id": "row_196",
+                 "component": "Row",
+                 "props": {
+                  "title": "CI run page: job list",
+                  "subtitle": "Working \u00b7 6 min",
+                  "icon": "coding-running",
+                  "pressable": true,
+                  "chevron": "none",
+                  "identifier": "EXP-2439",
+                  "density": "compact"
+                 },
+                 "slots": {
+                  "trailing": {
+                   "id": "menu_195",
+                   "component": "Menu",
+                   "props": {
+                    "label": "More",
+                    "items": [
+                     {
+                      "label": "Open session",
+                      "value": "open",
+                      "icon": "external-link"
+                     },
+                     {
+                      "kind": "separator",
+                      "label": "",
+                      "value": "sep"
+                     },
+                     {
+                      "label": "Stop waiting",
+                      "value": "stop",
+                      "icon": "bell-off"
+                     }
+                    ]
+                   },
+                   "children": [
+                    {
+                     "id": "button_194",
+                     "component": "Button",
+                     "props": {
+                      "icon": "ellipsis",
+                      "variant": "ghost",
+                      "size": "icon-xs",
+                      "label": ""
+                     }
+                    }
+                   ]
+                  }
+                 }
+                },
+                {
+                 "id": "row_199",
+                 "component": "Row",
+                 "props": {
+                  "title": "AudioPlayer plays one at a time",
+                  "subtitle": "Idle \u00b7 2 h",
+                  "icon": "circle-pause",
+                  "pressable": true,
+                  "chevron": "none",
+                  "identifier": "FEED-346",
+                  "density": "compact"
+                 },
+                 "slots": {
+                  "trailing": {
+                   "id": "menu_198",
+                   "component": "Menu",
+                   "props": {
+                    "label": "More",
+                    "items": [
+                     {
+                      "label": "Open session",
+                      "value": "open",
+                      "icon": "external-link"
+                     },
+                     {
+                      "kind": "separator",
+                      "label": "",
+                      "value": "sep"
+                     },
+                     {
+                      "label": "Stop waiting",
+                      "value": "stop",
+                      "icon": "bell-off"
+                     }
+                    ]
+                   },
+                   "children": [
+                    {
+                     "id": "button_197",
+                     "component": "Button",
+                     "props": {
+                      "icon": "ellipsis",
+                      "variant": "ghost",
+                      "size": "icon-xs",
+                      "label": ""
+                     }
+                    }
+                   ]
+                  }
+                 }
+                }
+               ]
+              },
+              {
+               "id": "section_204",
+               "component": "Section",
+               "props": {
+                "title": "Pull requests",
+                "count": 2
+               },
+               "children": [
+                {
+                 "id": "row_203",
+                 "component": "Row",
+                 "props": {
+                  "title": "Generate Android's Room entities",
+                  "subtitle": "CI running \u00b7 wakes when it settles",
+                  "icon": "ci-running",
+                  "pressable": true,
+                  "chevron": "none",
+                  "identifier": "#4005",
+                  "density": "compact"
+                 },
+                 "slots": {
+                  "trailing": {
+                   "id": "menu_202",
+                   "component": "Menu",
+                   "props": {
+                    "label": "More",
+                    "items": [
+                     {
+                      "label": "Open pull request",
+                      "value": "open",
+                      "icon": "external-link"
+                     },
+                     {
+                      "kind": "separator",
+                      "label": "",
+                      "value": "sep"
+                     },
+                     {
+                      "label": "Stop waiting",
+                      "value": "stop",
+                      "icon": "bell-off"
+                     }
+                    ]
+                   },
+                   "children": [
+                    {
+                     "id": "button_201",
+                     "component": "Button",
+                     "props": {
+                      "icon": "ellipsis",
+                      "variant": "ghost",
+                      "size": "icon-xs",
+                      "label": ""
+                     }
+                    }
+                   ]
+                  }
+                 }
+                }
+               ]
+              },
+              {
+               "id": "section_208",
+               "component": "Section",
+               "props": {
+                "title": "Times",
+                "count": 1
+               },
+               "children": [
+                {
+                 "id": "row_207",
+                 "component": "Row",
+                 "props": {
+                  "title": "16:30",
+                  "subtitle": "Wakes in 25 min",
+                  "icon": "clock",
+                  "pressable": false,
+                  "chevron": "none",
+                  "density": "compact"
+                 },
+                 "slots": {
+                  "trailing": {
+                   "id": "menu_206",
+                   "component": "Menu",
+                   "props": {
+                    "label": "More",
+                    "items": [
+                     {
+                      "label": "Stop waiting",
+                      "value": "stop",
+                      "icon": "bell-off"
+                     }
+                    ]
+                   },
+                   "children": [
+                    {
+                     "id": "button_205",
+                     "component": "Button",
+                     "props": {
+                      "icon": "ellipsis",
+                      "variant": "ghost",
+                      "size": "icon-xs",
+                      "label": ""
+                     }
+                    }
+                   ]
+                  }
+                 }
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "box_219",
+       "component": "Box",
+       "style": {
+        "width": 56,
+        "height": 56,
+        "borderRadius": "$radius.full",
+        "backgroundColor": "$color.foreground"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "data": {}
+ },
+ {
+  "id": "exponential-ui-eval-waits-sheet-wide",
+  "corpusId": "waits-sheet-wide",
+  "title": "Waits draft: sheet (wide)",
+  "node": {
+   "id": "root",
+   "component": "Box",
+   "style": {
+    "display": "flex",
+    "flexDirection": "column",
+    "minHeight": "100%",
+    "backgroundColor": "$color.background",
+    "justifyContent": "flex-end"
+   },
+   "children": [
+    {
+     "id": "box_224",
+     "component": "Box",
+     "style": {
+      "display": "flex",
+      "flexDirection": "column",
+      "flexGrow": 1,
+      "opacity": 0.35,
+      "padding": "$spacing.lg"
+     },
+     "children": [
+      {
+       "id": "box_223",
+       "component": "Box",
+       "style": {
+        "display": "flex",
+        "flexDirection": "column",
+        "gap": "$spacing.md",
+        "flexGrow": 1,
+        "justifyContent": "flex-end",
+        "paddingBottom": "$spacing.md",
+        "maxWidth": 720,
+        "width": "100%",
+        "marginHorizontal": "auto"
+       },
+       "children": [
+        {
+         "id": "messagebubble_221",
+         "component": "MessageBubble",
+         "props": {
+          "text": "Start EXP-2430 and EXP-2439 and tell me when CI on #4005 is done.",
+          "side": "out",
+          "time": "14:02"
+         }
+        },
+        {
+         "id": "markdown_222",
+         "component": "Markdown",
+         "props": {
+          "text": "Started **EXP-2430** and **EXP-2439** on mint. I'm waiting on both sessions, CI on #4005, EXP-2401 reaching Done, and I'll check back at 16:30."
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "box_258",
+     "component": "Box",
+     "style": {
+      "display": "flex",
+      "flexDirection": "column",
+      "backgroundColor": "$color.card",
+      "borderWidth": 1,
+      "borderColor": "$color.border",
+      "borderTopLeftRadius": 24,
+      "borderTopRightRadius": 24,
+      "overflow": "hidden",
+      "maxWidth": 720,
+      "width": "100%",
+      "marginHorizontal": "auto"
+     },
+     "children": [
+      {
+       "id": "stack_255",
+       "component": "Stack",
+       "props": {
+        "direction": "horizontal",
+        "gap": "sm",
+        "align": "center"
+       },
+       "style": {
+        "paddingHorizontal": "$spacing.lg",
+        "paddingTop": "$spacing.md",
+        "paddingBottom": "$spacing.sm"
+       },
+       "children": [
+        {
+         "id": "icon_251",
+         "component": "Icon",
+         "props": {
+          "name": "ui-clock",
+          "size": "sm",
+          "tone": "neutral"
+         }
+        },
+        {
+         "id": "text_252",
+         "component": "Text",
+         "props": {
+          "text": "Waiting on",
+          "variant": "label"
+         }
+        },
+        {
+         "id": "text_253",
+         "component": "Text",
+         "props": {
+          "text": "7",
+          "variant": "muted"
+         },
+         "style": {
+          "flexGrow": 1
+         }
+        },
+        {
+         "id": "button_254",
+         "component": "Button",
+         "props": {
+          "icon": "x",
+          "variant": "ghost",
+          "size": "icon-xs",
+          "label": ""
+         }
+        }
+       ]
+      },
+      {
+       "id": "box_250",
+       "component": "Box",
+       "style": {
+        "display": "flex",
+        "flexDirection": "column",
+        "gap": "$spacing.sm",
+        "paddingHorizontal": "$spacing.sm",
+        "paddingBottom": "$spacing.sm"
+       },
+       "children": [
+        {
+         "id": "section_234",
+         "component": "Section",
+         "props": {
+          "title": "Sessions",
+          "count": 3
+         },
+         "children": [
+          {
+           "id": "row_227",
+           "component": "Row",
+           "props": {
+            "title": "Room entities from rows.json",
+            "subtitle": "Needs input \u00b7 asked 4 min ago",
+            "meta": "12m",
+            "icon": "coding-needs-input",
+            "pressable": true,
+            "chevron": "none",
+            "identifier": "EXP-2430"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_226",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Open session",
+                "value": "open",
+                "icon": "external-link"
+               },
+               {
+                "kind": "separator",
+                "label": "",
+                "value": "sep"
+               },
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_225",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          },
+          {
+           "id": "row_230",
+           "component": "Row",
+           "props": {
+            "title": "CI run page: job list",
+            "subtitle": "Working \u00b7 6 min",
+            "meta": "40m",
+            "icon": "coding-running",
+            "pressable": true,
+            "chevron": "none",
+            "identifier": "EXP-2439"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_229",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Open session",
+                "value": "open",
+                "icon": "external-link"
+               },
+               {
+                "kind": "separator",
+                "label": "",
+                "value": "sep"
+               },
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_228",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          },
+          {
+           "id": "row_233",
+           "component": "Row",
+           "props": {
+            "title": "AudioPlayer plays one at a time",
+            "subtitle": "Idle \u00b7 2 h",
+            "meta": "3h",
+            "icon": "circle-pause",
+            "pressable": true,
+            "chevron": "none",
+            "identifier": "FEED-346"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_232",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Open session",
+                "value": "open",
+                "icon": "external-link"
+               },
+               {
+                "kind": "separator",
+                "label": "",
+                "value": "sep"
+               },
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_231",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          }
+         ]
+        },
+        {
+         "id": "section_241",
+         "component": "Section",
+         "props": {
+          "title": "Pull requests",
+          "count": 2
+         },
+         "children": [
+          {
+           "id": "row_237",
+           "component": "Row",
+           "props": {
+            "title": "Generate Android's Room entities",
+            "subtitle": "CI running \u00b7 wakes when it settles",
+            "meta": "8m",
+            "icon": "ci-running",
+            "pressable": true,
+            "chevron": "none",
+            "identifier": "#4005"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_236",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Open pull request",
+                "value": "open",
+                "icon": "external-link"
+               },
+               {
+                "kind": "separator",
+                "label": "",
+                "value": "sep"
+               },
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_235",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          },
+          {
+           "id": "row_240",
+           "component": "Row",
+           "props": {
+            "title": "@exp/ui sideEffects",
+            "subtitle": "In review \u00b7 wakes on merge or close",
+            "meta": "1h",
+            "icon": "pr-open",
+            "pressable": true,
+            "chevron": "none",
+            "identifier": "#4006"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_239",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Open pull request",
+                "value": "open",
+                "icon": "external-link"
+               },
+               {
+                "kind": "separator",
+                "label": "",
+                "value": "sep"
+               },
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_238",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          }
+         ]
+        },
+        {
+         "id": "section_245",
+         "component": "Section",
+         "props": {
+          "title": "Issues",
+          "count": 1
+         },
+         "children": [
+          {
+           "id": "row_244",
+           "component": "Row",
+           "props": {
+            "title": "Inbox filters",
+            "subtitle": "In review \u00b7 wakes on Done",
+            "meta": "2h",
+            "icon": "status-in-review",
+            "pressable": true,
+            "chevron": "none",
+            "identifier": "EXP-2401"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_243",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Open issue",
+                "value": "open",
+                "icon": "external-link"
+               },
+               {
+                "kind": "separator",
+                "label": "",
+                "value": "sep"
+               },
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_242",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          }
+         ]
+        },
+        {
+         "id": "section_249",
+         "component": "Section",
+         "props": {
+          "title": "Times",
+          "count": 1
+         },
+         "children": [
+          {
+           "id": "row_248",
+           "component": "Row",
+           "props": {
+            "title": "16:30",
+            "subtitle": "Wakes in 25 min",
+            "meta": "1h",
+            "icon": "clock",
+            "pressable": false,
+            "chevron": "none"
+           },
+           "slots": {
+            "trailing": {
+             "id": "menu_247",
+             "component": "Menu",
+             "props": {
+              "label": "More",
+              "items": [
+               {
+                "label": "Stop waiting",
+                "value": "stop",
+                "icon": "bell-off"
+               }
+              ]
+             },
+             "children": [
+              {
+               "id": "button_246",
+               "component": "Button",
+               "props": {
+                "icon": "ellipsis",
+                "variant": "ghost",
+                "size": "icon-xs",
+                "label": ""
+               }
+              }
+             ]
+            }
+           }
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "stack_257",
+       "component": "Stack",
+       "props": {
+        "direction": "horizontal",
+        "justify": "end"
+       },
+       "style": {
+        "paddingHorizontal": "$spacing.lg",
+        "paddingVertical": "$spacing.sm",
+        "borderTopWidth": 1,
+        "borderColor": "$color.border"
+       },
+       "children": [
+        {
+         "id": "button_256",
+         "component": "Button",
+         "props": {
+          "label": "Stop waiting on idle (1)",
+          "variant": "ghost",
+          "size": "sm",
+          "icon": "bell-off"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "data": {}
+ }
+]
