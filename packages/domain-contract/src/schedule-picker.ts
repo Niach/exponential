@@ -6,7 +6,7 @@
 // `SchedulePicker.swift`, Android `domain/SchedulePicker.kt`. The fixture's
 // `$comment` holds the rules.
 
-import fixture from "../fixtures/schedule-picker.json" with { type: "json" }
+import fixture from "../fixtures-runtime/schedule-picker.json" with { type: "json" }
 
 export const SCHEDULE_PICKER_COPY = fixture.copy
 export const SCHEDULE_PICKER_TEST_IDS = fixture.testIds

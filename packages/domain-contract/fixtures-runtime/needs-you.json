@@ -1,0 +1,19 @@
+{
+  "route": "/t/$teamSlug/needs-you",
+  "copy": {
+    "entry": "Needs you",
+    "empty": "Nothing needs you"
+  },
+  "prefix": {
+    "question": "Question: "
+  },
+  "testIds": {
+    "entry": "nav-needs-you",
+    "row": "needs-you-row",
+    "list": "needs-you"
+  },
+  "private": {
+    "plan": "Plan in a private chat",
+    "question": "Question in a private chat"
+  }
+}

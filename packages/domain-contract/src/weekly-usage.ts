@@ -5,7 +5,7 @@
 // desktop `domain::weekly_usage`, iOS ExpCore `WeeklyUsage.swift` and Android
 // `domain/WeeklyUsage.kt`. This is the reference.
 
-import fixture from "../fixtures/weekly-usage.json" with { type: "json" }
+import fixture from "../fixtures-runtime/weekly-usage.json" with { type: "json" }
 
 export const WEEKLY_USAGE = fixture
 export const WEEKLY_USAGE_COPY = fixture.copy

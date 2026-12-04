@@ -1,3 +1,4 @@
+import deviceSandboxFixture from "@exp/domain-contract/fixtures/device-sandbox.json" with { type: "json" }
 import { describe, expect, it, vi, beforeEach } from "vitest"
 
 const h = vi.hoisted(() => {
@@ -207,7 +208,7 @@ import {
   normalizedSandboxHosts,
 } from "@/lib/trpc/devices"
 import { notifyDeviceShareRemoved } from "@/lib/integrations/notifications"
-import { DEVICE_SANDBOX, DEVICE_SANDBOX_COPY, SANDBOX_MAX_HOSTS } from "@exp/domain-contract/device-sandbox"
+import { DEVICE_SANDBOX_COPY, SANDBOX_MAX_HOSTS } from "@exp/domain-contract/device-sandbox"
 import { MAX_AGENT_PROFILES, MAX_DEVICE_DOCTOR_ITEMS } from "@/db/schema"
 
 const caller = devicesRouter.createCaller({
@@ -3389,7 +3390,7 @@ describe(`devices.pendingLogin`, () => {
 
 // #EXP-2231 (device-sandbox.json `hostCases`): what `devices.setSandboxHosts` stores.
 describe(`normalizedSandboxHosts`, () => {
-  it.each(DEVICE_SANDBOX.hostCases)(`$name`, (c) => {
+  it.each(deviceSandboxFixture.hostCases)(`$name`, (c) => {
     const entry = c as { host: string; expected: boolean; stored?: string }
     if (entry.expected) expect(normalizedSandboxHosts([entry.host])).toEqual([entry.stored ?? entry.host.trim().toLowerCase()])
     else expect(() => normalizedSandboxHosts([entry.host])).toThrow(DEVICE_SANDBOX_COPY.hostInvalid)

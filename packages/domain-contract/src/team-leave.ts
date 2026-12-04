@@ -1,4 +1,4 @@
-import fixture from "../fixtures/team-leave.json" with { type: "json" }
+import fixture from "../fixtures-runtime/team-leave.json" with { type: "json" }
 
 // #FEED-328 (fixtures/team-leave.json): what a client drops, and where it
 // lands, when the viewer leaves a team. TS reference; desktop

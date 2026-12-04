@@ -1,0 +1,145 @@
+{
+  "copy": {
+    "tabs": {
+      "chat": "Chat",
+      "issues": "Issues",
+      "sessions": "Sessions",
+      "results": "Results",
+      "preview": "Preview",
+      "data": "Data",
+      "events": "Events",
+      "versions": "Versions"
+    },
+    "settings": "Settings",
+    "separator": " · ",
+    "linkIssue": "Link or file an issue",
+    "status": {
+      "needsInput": "needs input",
+      "working": "working",
+      "queued": "queued",
+      "done": "done",
+      "idle": "idle"
+    },
+    "back": "Back",
+    "menu": {
+      "linkIssue": "Link or file an issue",
+      "publish": "Publish",
+      "compact": "Compact conversation",
+      "newConversation": "New conversation",
+      "details": "Session details",
+      "settings": {
+        "agent": "Agent settings",
+        "assistant": "Agent settings",
+        "app": "App settings"
+      },
+      "export": "Export",
+      "delete": {
+        "session": "Delete",
+        "app": "Delete app"
+      }
+    },
+    "waiting": "waiting on {labels}",
+    "details": {
+      "title": "Session details",
+      "section": "Session",
+      "device": "Device",
+      "model": "Model",
+      "account": "Account",
+      "branch": "Branch",
+      "pullRequest": "Pull request",
+      "issues": "Issues",
+      "noDevice": "No device"
+    }
+  },
+  "testIds": {
+    "tabs": "session-tabs",
+    "beside": "session-beside",
+    "pane": "session-pane",
+    "issues": "session-issues",
+    "sessions": "session-sessions",
+    "menu": "session-menu",
+    "details": "session-details"
+  },
+  "kinds": {
+    "session": {
+      "tabs": [
+        "chat",
+        "issues",
+        "sessions",
+        "results"
+      ],
+      "settings": false,
+      "wideChatTab": true,
+      "wideDefault": "chat",
+      "details": true,
+      "besideTab": null
+    },
+    "agent": {
+      "tabs": [
+        "chat"
+      ],
+      "settings": true,
+      "wideChatTab": true,
+      "wideDefault": "chat",
+      "details": true,
+      "besideTab": null
+    },
+    "assistant": {
+      "tabs": [
+        "chat"
+      ],
+      "settings": true,
+      "wideChatTab": true,
+      "wideDefault": "chat",
+      "details": true,
+      "besideTab": null
+    },
+    "app": {
+      "tabs": [
+        "chat",
+        "preview",
+        "data",
+        "events",
+        "versions"
+      ],
+      "settings": true,
+      "wideChatTab": false,
+      "wideDefault": "preview",
+      "details": false,
+      "besideTab": "preview"
+    }
+  },
+  "counted": [
+    "issues",
+    "sessions",
+    "results"
+  ],
+  "legacyTabs": {
+    "conversation": "chat",
+    "issue": "issues",
+    "session": "sessions",
+    "guide": "results",
+    "stories": "results",
+    "plan": "chat"
+  },
+  "beside": {
+    "breakpoint": 768,
+    "chat": 5,
+    "pane": 7,
+    "chatMinWidth": 360
+  },
+  "menuSends": {
+    "compact": "/compact",
+    "newConversation": "/new"
+  },
+  "menuIcons": {
+    "linkIssue": "ui-link",
+    "publish": "ui-submit",
+    "compact": "coding-compact",
+    "newConversation": "ui-clean",
+    "details": "ui-info",
+    "settings": "nav-settings",
+    "export": "ui-share",
+    "delete": "ui-delete"
+  }
+}

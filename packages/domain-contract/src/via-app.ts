@@ -1,4 +1,4 @@
-import fixture from "../fixtures/via-app.json" with { type: "json" }
+import fixture from "../fixtures-runtime/via-app.json" with { type: "json" }
 import { APP_ACTIONS, declaredActions, functionPatternMatches, parseActionName } from "./app-actions"
 
 // VAPP-229 (fixtures/via-app.json): the "via <app>" caption of every row an

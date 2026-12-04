@@ -2,7 +2,7 @@
 // `fixtures/header-actions.json` (its `$comment` is the spec). Every client
 // replays it: one order, one round button, + never inside the `…`.
 
-import fixture from "../fixtures/header-actions.json" with { type: "json" }
+import fixture from "../fixtures-runtime/header-actions.json" with { type: "json" }
 
 export type HeaderAction = `status` | `primary` | `call` | `page` | `search` | `inbox` | `add` | `more`
 export type HeaderPage = keyof typeof fixture.pages

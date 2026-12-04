@@ -4,7 +4,7 @@
 // `data/push/LiveActivity.kt`. The fixture's `$comment` holds the rules;
 // this is the reference.
 
-import fixture from "../fixtures/live-activity.json" with { type: "json" }
+import fixture from "../fixtures-runtime/live-activity.json" with { type: "json" }
 
 export const LIVE_ACTIVITY = fixture
 

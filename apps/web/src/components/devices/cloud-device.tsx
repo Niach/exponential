@@ -20,7 +20,6 @@ import {
   GlassSectionHeader,
   HeaderAction,
   Menu,
-  MenuPanel,
   Meter,
   Progress,
   Prompt,
@@ -33,9 +32,7 @@ import {
   type MenuEntry,
 } from "@exp/ui"
 import {
-  CLOUD_DEVICE,
   CLOUD_DEVICE_COPY as COPY,
-  CLOUD_SPECIMEN,
   CLOUD_TIERS,
   createCard,
   createProgress,
@@ -526,67 +523,4 @@ export function CloudDeviceSetupCard() {
   const source = useCloudDeviceSource()
   if (!source.enabled) return null
   return <CloudDeviceCard view={source.mine} />
-}
-
-// ── the specimen ────────────────────────────────────────────────────────
-
-const SPECIMEN_SOURCE: CloudDeviceSource = {
-  mine: null,
-  view: (id) => CLOUD_SPECIMEN[id as keyof typeof CLOUD_SPECIMEN] ?? null,
-  enabled: true,
-  act: async () => {
-    throw new Error(COPY.title)
-  },
-}
-
-/** The device page's top for a view: the heading, the Alert, Usage. */
-function SpecimenPage({ view, menuOpen }: { view: CloudDeviceView; menuOpen?: boolean }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex min-w-0 items-center gap-3">
-        <CloudIcon aria-hidden className="size-6 shrink-0 text-muted-foreground" />
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-          <h1 className="min-w-0 truncate text-2xl font-bold">{COPY.title}</h1>
-          <CloudDeviceBadges view={view} />
-          <span className="shrink-0 text-xs text-muted-foreground">v0.14.22</span>
-        </div>
-        <HeaderAction aria-label={SIDEBAR_TREE_COPY.deviceSettings}>
-          <SettingsIcon />
-        </HeaderAction>
-      </div>
-      {menuOpen && (
-        <div className="flex justify-end">
-          <MenuPanel className="w-[14rem]" entries={cloudMenuEntries(view, () => {}, () => {})} />
-        </div>
-      )}
-      <CloudLimitAlert view={view} />
-      <CloudDeviceUsage view={view} />
-    </div>
-  )
-}
-
-/** DEV-ONLY `?dev=cloud-device` (the view catalog's `cloud-device`): the
- *  fixture's `specimen` views through the seam — the create, progress and
- *  queued cards, the device page with its menu, the limit. */
-export function CloudDeviceSpecimen() {
-  const s = CLOUD_SPECIMEN
-  const caption = (text: string) => <p className="px-1 pb-1 text-xs text-muted-foreground">{text}</p>
-  return (
-    <CloudDeviceSourceProvider source={SPECIMEN_SOURCE}>
-      <div data-testid="cloud-device-specimen" className="mx-auto grid max-w-5xl grid-cols-1 gap-6 md:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-2">
-          {caption(CLOUD_DEVICE.cardCases[0]!.name)}
-          <CloudDeviceCard view={s.create} />
-          {caption(CLOUD_DEVICE.progressCases.find((c) => c.step === s.progress?.step && !c.queued)?.name ?? ``)}
-          <CloudDeviceCard view={s.progress} />
-          {caption(CLOUD_DEVICE.progressCases.find((c) => c.queued)?.name ?? ``)}
-          <CloudDeviceCard view={s.queued} />
-        </div>
-        <div className="flex min-w-0 flex-col gap-6">
-          {s.page && <SpecimenPage view={s.page} menuOpen />}
-          {s.limit && <SpecimenPage view={s.limit} />}
-        </div>
-      </div>
-    </CloudDeviceSourceProvider>
-  )
 }

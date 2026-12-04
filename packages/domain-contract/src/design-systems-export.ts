@@ -5,8 +5,8 @@
 // `exportDesignSystem`; nothing here touches I/O, clocks or randomness, so
 // the same input always gives byte-identical files.
 
-import fixture from "../fixtures/design-systems-export.json" with { type: "json" }
-import systems from "../fixtures/design-systems.json" with { type: "json" }
+import fixture from "../fixtures-runtime/design-systems-export.json" with { type: "json" }
+import systems from "../fixtures-runtime/design-systems.json" with { type: "json" }
 import type { DesignSystemDocument } from "./design-systems"
 
 export const DESIGN_SYSTEM_EXPORT = fixture

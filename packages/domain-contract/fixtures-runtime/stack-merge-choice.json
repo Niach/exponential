@@ -1,0 +1,11 @@
+{
+  "_doc": "EXP-1145 -> EXP-1248: the stack merge ASKS through ONE confirm x4 (Merge stack / Merge through here), specified under `confirm` (its own _doc). The old 3-way choice (Merge stack / Merge this pull request / Cancel) is gone on every client.",
+  "confirm": {
+    "_doc": "EXP-1248: the ONE stack merge confirm x4 (web lib/pr-stack.ts stackMergeConfirm; desktop pr_stack::stack_merge_confirm; iOS PrStack.stackMergeConfirm; Android PrStack.stackMergeConfirm). It replaces the 3-way dialog. Input: the issue, the synced issue rows (id, identifier, branch, prBaseBranch, prState, prUrl) and a mode: 'stack' = the ONE merge control, labelled Merge stack on any member of an open stack (lands the whole open chain: input = the TOP member), 'through' = the ghost Merge through here on a hovered stack-rail row / a phone row's long-press (lands that member and every open member beneath it: input = that issue). Only a LINEAR open stack of 2+ pull requests (pr-stack-view.json rules: open rows, one representative per pr_url, no fork) has one; null = the plain merge confirm. title = the primary button = contract diffUi.mergeStack / diffUi.mergeThrough; landing = bottom-first labels (a batch PR = 'EXP-2 +1'); staysOpen = the members above (GitHub retargets them); body = 'Lands 1 pull request: X.' or 'Lands N pull requests, bottom-up: A, B.' plus ' C stays open.' / ' C, D stay open.' when any; input = issues.mergePr({issueId, mergeStack: true}). Server: mergeStack = ONE GitHub merge-async on that member after the line is made a GitHub stack (no fallback).",
+    "labels": {
+      "mergeStack": "Merge stack",
+      "mergeThrough": "Merge through here",
+      "cancel": "Cancel"
+    }
+  }
+}

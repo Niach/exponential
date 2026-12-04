@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test"
+import { ISSUE_LIFECYCLE_CASES, PR_LINK_CASES, SQUASH_TITLE_CASES, ISSUE_TRASH_CAPTION_CASES, ISSUE_TRASH_ACTION_CASES, ISSUE_PURGE_DUE_CASES } from "./issue-lifecycle-cases"
 import {
-  ISSUE_LIFECYCLE_CASES,
-  ISSUE_PURGE_DUE_CASES,
-  ISSUE_TRASH_ACTION_CASES,
-  ISSUE_TRASH_CAPTION_CASES,
-  PR_LINK_CASES,
-  SQUASH_TITLE_CASES,
   isIssuePurgeDue,
   issueLifecycleTarget,
   issueTrashActions,

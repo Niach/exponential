@@ -1,6 +1,6 @@
 // Member spaces (fixtures/member-space.json): the pure rules, replayed by
 // member-space.test.ts and by desktop, iOS and Android.
-import fixture from "../fixtures/member-space.json"
+import fixture from "../fixtures-runtime/member-space.json"
 
 export const MEMBER_SPACE = fixture
 export const MEMBER_SPACE_COPY = fixture.copy

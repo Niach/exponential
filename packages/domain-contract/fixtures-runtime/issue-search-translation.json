@@ -1,0 +1,17 @@
+{
+  "system": "You turn sentences into issue search queries.",
+  "hints": {
+    "time": "heute today gestern yesterday morgen tomorrow tag tage tagen day days woche wochen week weeks monat monate monaten month months jahr jahre jahren year years quartal quarter letzter letzten letzte letztem letztes last past previous vergangene vergangenen vergangener vergangenes diese dieser diesen diesem dieses this seit since ab after nach vor before bis until ago her recently lately neulich kürzlich zuletzt letztens januar january februar february märz march april mai may juni june juli july august september oktober october november dezember december montag monday dienstag tuesday mittwoch wednesday donnerstag thursday freitag friday samstag saturday sonntag sunday wochenende weekend old older oldest alt alte alten älter ältere älteste new newer newest neu neue neuen neuer neueste neuesten latest aktuell aktuelle aktuellen",
+    "state": "open offen offene offenen offener offenes unresolved ungelöst ungelöste ungelösten unfinished unerledigt unerledigte unerledigten closed close geschlossen geschlossene geschlossenen resolved gelöst gelöste gelösten backlog done erledigt erledigte erledigten fertig fertige fertigen completed finished abgeschlossen abgeschlossene abgeschlossenen cancelled canceled abgebrochen abgebrochene abgebrochenen storniert stornierte stornierten duplicate duplicates duplikat duplikate duplikaten progress arbeit bearbeitung review still noch yet pending ausstehend todo fixed behoben gefixt started begonnen angefangen unstarted active aktiv aktive aktiven working wip shipped landed merged"
+  },
+  "limits": {
+    "minWords": 4,
+    "maxTextLength": 200,
+    "maxTokens": 32,
+    "maxWords": 8,
+    "maxWordLength": 40,
+    "maxNames": 40,
+    "timeoutSeconds": 15,
+    "model": "haiku"
+  }
+}

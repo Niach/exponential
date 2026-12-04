@@ -1,4 +1,4 @@
-import fixture from "@exp/domain-contract/fixtures/reporter-text.json"
+import fixture from "@exp/domain-contract/fixtures-runtime/reporter-text.json"
 
 // SLOP-4: widget-reporter text is UNTRUSTED plain text — the submission
 // message and the reporter page's replies. The server escapes it ONCE into

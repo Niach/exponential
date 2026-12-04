@@ -1,5 +1,5 @@
 import contract from "../contract.json" with { type: "json" }
-import uiFixture from "../fixtures/pr-checks.json" with { type: "json" }
+import uiFixture from "../fixtures-runtime/pr-checks.json" with { type: "json" }
 
 // EXP-1610 (fixtures/pr-checks.json): CI on a pull request, provider-neutral.
 // The pure half every writer and reader shares: the aggregate state, the

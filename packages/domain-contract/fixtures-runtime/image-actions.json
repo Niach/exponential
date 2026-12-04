@@ -1,0 +1,105 @@
+{
+  "copy": {
+    "copyImage": "Copy image",
+    "share": "Share",
+    "copied": "Image copied",
+    "copyFailed": "Couldn't copy image",
+    "shareFailed": "Couldn't share image",
+    "linkHost": "Image: {host}"
+  },
+  "icons": {
+    "copyImage": "ui-copy",
+    "share": "ui-share"
+  },
+  "testIds": {
+    "copyImage": "imageCopy",
+    "share": "imageShare"
+  },
+  "toasts": {
+    "copied": "success",
+    "copyFailed": "error",
+    "shareFailed": "error"
+  },
+  "inputs": {
+    "web": [
+      "pointer",
+      "touch"
+    ],
+    "desktop": [
+      "pointer"
+    ],
+    "ede": [
+      "pointer"
+    ],
+    "ios": [
+      "touch"
+    ],
+    "android": [
+      "touch"
+    ]
+  },
+  "gestures": {
+    "pointer": "contextmenu",
+    "touch": "longpress"
+  },
+  "menus": {
+    "pointer": [
+      "copyImage"
+    ],
+    "touch": [
+      "copyImage",
+      "share"
+    ]
+  },
+  "views": {
+    "in": [
+      "markdown-image",
+      "genui-image",
+      "genui-carousel-slide",
+      "genui-mosaic-slide",
+      "genui-zoomable-image",
+      "viewer",
+      "result-tile",
+      "results-tab",
+      "plan-page-picture",
+      "comment-attachment",
+      "chat-attachment",
+      "chat-picture"
+    ],
+    "out": [
+      "avatar",
+      "genui-avatar",
+      "team-mark",
+      "mcp-icon",
+      "brand-icon",
+      "video-poster",
+      "composer-pending",
+      "plan-option-tile",
+      "motion",
+      "canvas"
+    ],
+    "editorBlocks": "keep their own block menu; its Copy image item follows this fixture's copy rule, wording and toasts"
+  },
+  "copyFormat": {
+    "mime": "image/png",
+    "pngSignature": "89504e470d0a1a0a",
+    "animated": "firstFrame",
+    "downscale": false
+  },
+  "sourcePolicy": {
+    "origin": "https://app.exponential.at",
+    "attachmentPath": "/api/attachments/",
+    "dataMimePrefix": "image/",
+    "deniedDataMimes": [
+      "image/svg+xml"
+    ],
+    "localSchemes": [
+      "blob:",
+      "app-file:"
+    ],
+    "linkSchemes": [
+      "https:",
+      "http:"
+    ]
+  }
+}

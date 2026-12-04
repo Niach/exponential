@@ -1,0 +1,16 @@
+{
+  "copy": {
+    "issueSubtitle": "{identifier} · {board}",
+    "chatSubtitle": "Chat"
+  },
+  "issuePrefix": "issue:",
+  "chatPrefix": "chat:",
+  "domainPrefix": "account:",
+  "maxIssues": 2,
+  "maxChats": 2,
+  "debounceMs": 2000,
+  "productionCaps": {
+    "maxIssues": 1000,
+    "maxChats": 200
+  }
+}

@@ -3,7 +3,7 @@
 // branch list (`repoBranches`) and a repo row's checks rollup on Settings ›
 // Repositories (`repoChecksRollup`). Rust: domain::repo_page; Swift: ExpCore
 // RepoPage; Kotlin: com.exponential.app.domain.RepoPage.
-import fixture from "../fixtures/repo-page.json" with { type: "json" }
+import fixture from "../fixtures-runtime/repo-page.json" with { type: "json" }
 
 export const REPO_PAGE_COPY = fixture.copy
 export const REPO_TABS = fixture.tabs as ReadonlyArray<{ id: RepoTab; label: string }>

@@ -1,3 +1,4 @@
+import cloudDeviceFixture from "@exp/domain-contract/fixtures/cloud-device.json" with { type: "json" }
 import { describe, expect, it } from "vitest"
 import { TRPCError } from "@trpc/server"
 import { CLOUD_DEVICE, type CloudState } from "@exp/domain-contract/cloud-device"
@@ -102,7 +103,7 @@ const run = (store: CloudStore, action: string, callerId: string) =>
   )
 
 describe(`cloud actions replay cloud-device.json actionCases`, () => {
-  it.each(CLOUD_DEVICE.actionCases.map((c) => [c.name, c] as const))(`%s`, async (_name, c) => {
+  it.each(cloudDeviceFixture.actionCases.map((c) => [c.name, c] as const))(`%s`, async (_name, c) => {
     const { store, writes } = fakeStore(c as World)
     const callerId = c.caller === `owner` ? OWNER : MATE
     const expected = c.expected as { ok: boolean; state?: string; queued?: boolean; code?: string; message?: string }

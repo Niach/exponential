@@ -1,0 +1,32 @@
+{
+  "format": "exponential-app/1",
+  "fileSuffix": ".app.json",
+  "mime": "application/json",
+  "limits": {
+    "importMaxBytes": 4194304,
+    "recordsMax": 2000,
+    "maxDepth": 64,
+    "issuesShown": 8
+  },
+  "copy": {
+    "export": "Export",
+    "exportTitle": "Export {name}",
+    "includeRecords": "Include records",
+    "import": "Import…",
+    "importTitle": "Import an app",
+    "importPlaceholder": "Paste an app file or a package",
+    "chooseFile": "Choose file",
+    "importAction": "Import",
+    "importNote": "Imported",
+    "moreIssues": "and {n} more"
+  },
+  "capture": {
+    "importText": "{\"format\":\"exponential-app/1\",\"app\":{\"name\":\"Todos\"}}",
+    "issues": [
+      {
+        "path": "/package",
+        "message": "is required"
+      }
+    ]
+  }
+}

@@ -1,0 +1,734 @@
+{
+  "roles": [
+    "cancel",
+    "default",
+    "primary",
+    "destructive",
+    "quietDestructive"
+  ],
+  "prompts": {
+    "delete-issue": {
+      "title": "Move {identifier} to trash?",
+      "body": "After 30 days it is deleted with its comments and files. Until then anyone on the team can restore it in team settings.",
+      "params": [
+        {
+          "name": "identifier",
+          "meaning": "the issue identifier, e.g. EXP-12"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "delete",
+          "label": "Move to trash",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "delete-issues": {
+      "titleOne": "Move 1 issue to trash?",
+      "titleMany": "Move {count} issues to trash?",
+      "bodyOne": "After 30 days it is deleted with its comments and files. Until then anyone on the team can restore it in team settings.",
+      "bodyMany": "After 30 days they are deleted with their comments and files. Until then anyone on the team can restore them in team settings.",
+      "params": [
+        {
+          "name": "count",
+          "meaning": "how many issues are selected in the list"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "delete",
+          "label": "Move to trash",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "purge-issue": {
+      "title": "Delete {identifier}?",
+      "body": "Its comments and files are deleted with it.",
+      "params": [
+        {
+          "name": "identifier",
+          "meaning": "the issue identifier, e.g. EXP-12"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "delete",
+          "label": "Delete",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "delete-file": {
+      "title": "Delete \"{filename}\"?",
+      "body": "A description or comment that embeds it shows a deleted image note instead.",
+      "params": [
+        {
+          "name": "filename",
+          "meaning": "the attachment's file name"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "delete",
+          "label": "Delete",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "move-issue": {
+      "title": "Move {identifier} to \"{board}\"?",
+      "body": "It gets a new identifier in that board.",
+      "params": [
+        {
+          "name": "identifier",
+          "meaning": "the issue identifier"
+        },
+        {
+          "name": "board",
+          "meaning": "the target board's name"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "move",
+          "label": "Move",
+          "role": "primary"
+        }
+      ],
+      "focus": "move"
+    },
+    "merge-issue-pr": {
+      "title": "Merge PR #{number}?",
+      "titleNoNumber": "Merge this pull request?",
+      "bodyOne": "It is squash-merged.",
+      "bodyMany": "It is squash-merged. It covers {count} issues.",
+      "variants": "titleNoNumber when the pull request number is not known yet. bodyOne when the pull request links one issue, bodyMany for a batch pull request.",
+      "params": [
+        {
+          "name": "number",
+          "meaning": "the GitHub pull request number"
+        },
+        {
+          "name": "count",
+          "meaning": "how many issues the pull request links (2 or more)"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "merge",
+          "label": "Merge",
+          "role": "primary"
+        }
+      ],
+      "focus": "merge"
+    },
+    "merge-run-pr": {
+      "title": "Merge PR #{number}?",
+      "titleNoNumber": "Merge this pull request?",
+      "body": "It is squash-merged. No issue is linked to it.",
+      "variants": "titleNoNumber when the pull request number is not known yet.",
+      "params": [
+        {
+          "name": "number",
+          "meaning": "the GitHub pull request number of a session's own, issue-less pull request"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "merge",
+          "label": "Merge",
+          "role": "primary"
+        }
+      ],
+      "focus": "merge"
+    },
+    "merge-now-pr": {
+      "title": "Merge PR #{number} now?",
+      "titleStack": "Merge the stack now?",
+      "body": "It skips the merge queue's tests.",
+      "variants": "#EXP-1707 (merge-train.json `mergeNowPrompt`, `menu` merge-now and the Needs you stuck row's Merge now; owners only): titleStack when the PR sits in an open stack (it lands the whole stack, bottom first).",
+      "params": [
+        {
+          "name": "number",
+          "meaning": "the GitHub pull request number"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "merge",
+          "label": "Merge",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "stop-run": {
+      "title": "Stop this session?",
+      "params": [],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "stop",
+          "label": "Stop",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "resume-run": {
+      "title": "Resume this session on {device}?",
+      "titleNoDevice": "Resume this session?",
+      "body": "The agent continues where it stopped, in the same worktree.",
+      "variants": "titleNoDevice when the device that ran it has no known label.",
+      "params": [
+        {
+          "name": "device",
+          "meaning": "the label of the device that ran the session, unquoted"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "resume",
+          "label": "Resume",
+          "role": "primary"
+        }
+      ],
+      "focus": "resume"
+    },
+    "delete-trigger": {
+      "title": "Delete this trigger?",
+      "body": "Past sessions stay in Sessions.",
+      "params": [],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "delete",
+          "label": "Delete",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "delete-action": {
+      "title": "Delete \"{name}\"?",
+      "body": "Its triggers are deleted with it. Its sessions stay and live ones keep going.",
+      "params": [
+        {
+          "name": "name",
+          "meaning": "the action's name"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "delete",
+          "label": "Delete",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "remove-device": {
+      "title": "Remove \"{name}\"?",
+      "body": "It comes back the next time Exponential starts on it. Sessions teammates started on it end.",
+      "params": [
+        {
+          "name": "name",
+          "meaning": "the device label, or the device id when it has none"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "remove",
+          "label": "Remove",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "remove-device-share": {
+      "title": "Remove \"{name}\" from this team?",
+      "body": "Sessions teammates started on it end.",
+      "params": [
+        {
+          "name": "name",
+          "meaning": "the device label, or the device id when it has none"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "remove",
+          "label": "Remove",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "delete-team": {
+      "title": "Delete \"{name}\"?",
+      "body": "All its boards, issues and files are deleted for good.",
+      "slot": "web: the type-the-team-name field (it takes focus; Delete stays disabled until the name matches).",
+      "params": [
+        {
+          "name": "name",
+          "meaning": "the team's name"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "delete",
+          "label": "Delete",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "trash-board": {
+      "title": "Move \"{name}\" to trash?",
+      "body": "After 48 hours it is deleted with all its issues. Until then an owner can restore it in team settings on the web.",
+      "params": [
+        {
+          "name": "name",
+          "meaning": "the board's name"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "trash",
+          "label": "Move to trash",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "delete-label": {
+      "title": "Delete \"{name}\"?",
+      "body": "It comes off every issue that has it.",
+      "params": [
+        {
+          "name": "name",
+          "meaning": "the label's name"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "delete",
+          "label": "Delete",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "remove-member": {
+      "title": "Remove {name} from this team?",
+      "body": "They lose access immediately.",
+      "params": [
+        {
+          "name": "name",
+          "meaning": "the member's display name (their email when they have none)"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "remove",
+          "label": "Remove",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "leave-team": {
+      "title": "Leave \"{name}\"?",
+      "body": "You need a new invite to come back.",
+      "params": [
+        {
+          "name": "name",
+          "meaning": "the team's name"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "leave",
+          "label": "Leave",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "make-owner": {
+      "title": "Make {name} an owner?",
+      "body": "Owners can manage members and team settings, delete boards and delete the team.",
+      "params": [
+        {
+          "name": "name",
+          "meaning": "the member's display name"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "make-owner",
+          "label": "Make owner",
+          "role": "primary"
+        }
+      ],
+      "focus": "make-owner"
+    },
+    "make-member": {
+      "title": "Make {name} a member?",
+      "body": "They can no longer manage members or delete boards.",
+      "params": [
+        {
+          "name": "name",
+          "meaning": "the owner's display name"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "make-member",
+          "label": "Make member",
+          "role": "primary"
+        }
+      ],
+      "focus": "make-member"
+    },
+    "remove-repository": {
+      "title": "Remove {fullName} from this team?",
+      "body": "Its pull requests and runs go with it. Boards that use it as their default repository keep none.",
+      "params": [
+        {
+          "name": "fullName",
+          "meaning": "the repository's owner/name on GitHub"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "remove",
+          "label": "Remove",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "unlink-sign-in-method": {
+      "title": "Unlink {provider}?",
+      "body": "Your other sign-in methods keep working. You can link it again any time.",
+      "params": [
+        {
+          "name": "provider",
+          "meaning": "the sign-in provider's name (Google, Apple, GitHub, an OIDC provider)"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "unlink",
+          "label": "Unlink",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "remove-password": {
+      "title": "Remove your password?",
+      "body": "Your other sign-in methods keep working.",
+      "params": [],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "remove",
+          "label": "Remove",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "remove-passkey": {
+      "title": "Remove the passkey \"{name}\"?",
+      "body": "The copy on your device stays until you delete it there.",
+      "params": [
+        {
+          "name": "name",
+          "meaning": "the passkey's name, 'Passkey' when it has none"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "remove",
+          "label": "Remove",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "delete-account": {
+      "title": "Delete your account?",
+      "titleOnServer": "Delete your account on {server}?",
+      "body": "Teams where you are the only member are deleted with all their issues. In shared teams your issues stay and your comments are deleted.",
+      "variants": "titleOnServer on the clients that can hold several servers (iOS, Android).",
+      "slot": "web: the consequences list (the teams that are deleted) and the type-your-email field (it takes focus; Delete stays disabled until the email matches). Web shows that list IN PLACE of `body`.",
+      "params": [
+        {
+          "name": "server",
+          "meaning": "the server's display name, unquoted"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "delete",
+          "label": "Delete",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "remove-server": {
+      "title": "Remove {server}?",
+      "body": "You are signed out and its data on this device is deleted. You can add it again any time.",
+      "params": [
+        {
+          "name": "server",
+          "meaning": "the server's display name, unquoted"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "remove",
+          "label": "Remove",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "rotate-webhook-secret": {
+      "title": "Rotate the secret of {hook}?",
+      "body": "The current secret stops working right away. Every sender needs the new one.",
+      "params": [
+        {
+          "name": "hook",
+          "meaning": "the app webhook's name, unquoted"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "rotate",
+          "label": "Rotate",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "revoke-mcp-client": {
+      "title": "Revoke {client}?",
+      "body": "It loses access right away. Connecting it again asks for consent again.",
+      "params": [
+        {
+          "name": "client",
+          "meaning": "the MCP client's name, unquoted"
+        }
+      ],
+      "actions": [
+        {
+          "id": "cancel",
+          "label": "Cancel",
+          "role": "cancel"
+        },
+        {
+          "id": "revoke",
+          "label": "Revoke",
+          "role": "destructive"
+        }
+      ],
+      "focus": "cancel"
+    },
+    "exponential-ui-consent": {
+      "title": "Allow this surface to run {tool}?",
+      "body": "It acts as you, with your access to this team.",
+      "slot": "×4 (VAPP-107; the iOS and Android app hosts since VAPP-110): the call's ARGUMENTS as a compact JSON code block under the body (the CodeBlock, sm, language json, no header): the MCP tool's `arguments` for a harness_mcp call, else the function's args. Web shows the first 160 characters with a Show all disclosure past them (the whole JSON pretty-printed); desktop, iOS and Android show the first 160 characters. No arguments (an empty object) = no block.",
+      "params": [
+        {
+          "name": "tool",
+          "meaning": "the MCP tool a harness_mcp call runs, else the host function's own name"
+        }
+      ],
+      "actions": [
+        {
+          "id": "deny",
+          "label": "Deny",
+          "role": "cancel"
+        },
+        {
+          "id": "allow",
+          "label": "Allow",
+          "role": "default"
+        }
+      ],
+      "focus": "deny"
+    },
+    "exponential-ui-consent-destructive": {
+      "title": "Allow this surface to run {tool}?",
+      "body": "It acts as you, with your access to this team.",
+      "variants": "This entry INSTEAD OF exponential-ui-consent when the call sounds destructive (VAPP-107): a word of the tool name or of its `op` argument (split on anything but letters, lower-cased) is delete, merge, close, end, remove or trash. Same copy and slot; Allow wears the destructive role and Deny keeps focus and Enter.",
+      "slot": "the same arguments block as exponential-ui-consent.",
+      "params": [
+        {
+          "name": "tool",
+          "meaning": "the MCP tool a harness_mcp call runs, else the host function's own name"
+        }
+      ],
+      "actions": [
+        {
+          "id": "deny",
+          "label": "Deny",
+          "role": "cancel"
+        },
+        {
+          "id": "allow",
+          "label": "Allow",
+          "role": "destructive"
+        }
+      ],
+      "focus": "deny"
+    }
+  }
+}

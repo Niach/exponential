@@ -1,0 +1,270 @@
+{
+  "defaultTopic": "Progress",
+  "inlineTileHeight": 240,
+  "earlierLabel": "Earlier",
+  "groups": [
+    {
+      "name": "no inline pictures keep today's groups",
+      "raw": [
+        {
+          "topic": "nav",
+          "label": "web",
+          "attachmentId": "a1"
+        },
+        {
+          "topic": "nav",
+          "label": "ios",
+          "attachmentId": "a2"
+        }
+      ],
+      "expected": [
+        {
+          "topic": "nav",
+          "text": null,
+          "entries": [
+            {
+              "label": "web",
+              "attachmentId": "a1",
+              "inline": false,
+              "caption": null
+            },
+            {
+              "label": "ios",
+              "attachmentId": "a2",
+              "inline": false,
+              "caption": null
+            }
+          ],
+          "earlier": []
+        }
+      ]
+    },
+    {
+      "name": "a topic's only picture stays even when inline",
+      "raw": [
+        {
+          "topic": "Progress",
+          "label": "Shot 1",
+          "attachmentId": "a1",
+          "inline": true,
+          "caption": "  The empty state  "
+        }
+      ],
+      "expected": [
+        {
+          "topic": "Progress",
+          "text": null,
+          "entries": [
+            {
+              "label": "Shot 1",
+              "attachmentId": "a1",
+              "inline": true,
+              "caption": "The empty state"
+            }
+          ],
+          "earlier": []
+        }
+      ]
+    },
+    {
+      "name": "inline pictures fold under earlier beside the final ones",
+      "raw": [
+        {
+          "topic": "Summary",
+          "label": null,
+          "attachmentId": null,
+          "text": "Done"
+        },
+        {
+          "topic": "nav",
+          "label": "Shot 1",
+          "attachmentId": "a1",
+          "inline": true
+        },
+        {
+          "topic": "nav",
+          "label": "web",
+          "attachmentId": "a2"
+        },
+        {
+          "topic": "nav",
+          "label": "Shot 2",
+          "attachmentId": "a3",
+          "inline": true,
+          "caption": ""
+        },
+        {
+          "topic": "nav",
+          "label": "ios",
+          "attachmentId": "a4",
+          "inline": false
+        }
+      ],
+      "expected": [
+        {
+          "topic": "Summary",
+          "text": "Done",
+          "entries": [],
+          "earlier": []
+        },
+        {
+          "topic": "nav",
+          "text": null,
+          "entries": [
+            {
+              "label": "web",
+              "attachmentId": "a2",
+              "inline": false,
+              "caption": null
+            },
+            {
+              "label": "ios",
+              "attachmentId": "a4",
+              "inline": false,
+              "caption": null
+            }
+          ],
+          "earlier": [
+            {
+              "label": "Shot 1",
+              "attachmentId": "a1",
+              "inline": true,
+              "caption": null
+            },
+            {
+              "label": "Shot 2",
+              "attachmentId": "a3",
+              "inline": true,
+              "caption": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a progress topic of inline pictures folds whole",
+      "raw": [
+        {
+          "topic": "Progress",
+          "label": "Shot 1",
+          "attachmentId": "a1",
+          "inline": true,
+          "caption": "Before"
+        },
+        {
+          "topic": "Progress",
+          "label": "Shot 2",
+          "attachmentId": "a2",
+          "inline": "true"
+        },
+        {
+          "topic": "Progress",
+          "label": "Shot 3",
+          "attachmentId": "a3",
+          "inline": true,
+          "caption": "After"
+        }
+      ],
+      "expected": [
+        {
+          "topic": "Progress",
+          "text": null,
+          "entries": [
+            {
+              "label": "Shot 2",
+              "attachmentId": "a2",
+              "inline": false,
+              "caption": null
+            }
+          ],
+          "earlier": [
+            {
+              "label": "Shot 1",
+              "attachmentId": "a1",
+              "inline": true,
+              "caption": "Before"
+            },
+            {
+              "label": "Shot 3",
+              "attachmentId": "a3",
+              "inline": true,
+              "caption": "After"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "lookup": [
+    {
+      "name": "the call's picture by id, its caption on the tile",
+      "raw": [
+        {
+          "topic": "Progress",
+          "label": "Shot 1",
+          "attachmentId": "a1",
+          "inline": true,
+          "caption": "Before"
+        },
+        {
+          "topic": "Progress",
+          "label": "Shot 2",
+          "attachmentId": "a2",
+          "inline": true
+        }
+      ],
+      "attachmentId": "a1",
+      "expected": {
+        "label": "Shot 1",
+        "inline": true,
+        "caption": "Before",
+        "tileCaption": "Before"
+      }
+    },
+    {
+      "name": "without a caption the tile reads the label",
+      "raw": [
+        {
+          "topic": "Progress",
+          "label": "Shot 2",
+          "attachmentId": "a2",
+          "inline": true,
+          "caption": "   "
+        }
+      ],
+      "attachmentId": "a2",
+      "expected": {
+        "label": "Shot 2",
+        "inline": true,
+        "caption": null,
+        "tileCaption": "Shot 2"
+      }
+    },
+    {
+      "name": "an upload still in flight (or a removed picture) renders nothing",
+      "raw": [
+        {
+          "topic": "Progress",
+          "label": "Shot 1",
+          "attachmentId": "a1",
+          "inline": true
+        }
+      ],
+      "attachmentId": "a9",
+      "expected": null
+    },
+    {
+      "name": "a blank id and a text entry never match",
+      "raw": [
+        {
+          "topic": "Summary",
+          "label": null,
+          "attachmentId": null,
+          "text": "Done"
+        }
+      ],
+      "attachmentId": "",
+      "expected": null
+    }
+  ]
+}

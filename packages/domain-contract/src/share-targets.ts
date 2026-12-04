@@ -3,7 +3,7 @@
 // and Android `domain/ShareTargets.kt`. The fixture's `$comment` holds the
 // rules; this is the reference.
 
-import fixture from "../fixtures/share-targets.json" with { type: "json" }
+import fixture from "../fixtures-runtime/share-targets.json" with { type: "json" }
 import { orderedAgents, type AgentRoleLike } from "./agent-settings"
 
 export const SHARE_TARGETS = fixture

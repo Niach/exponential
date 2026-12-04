@@ -9,7 +9,7 @@ import {
   type WorkState,
 } from "@exp/domain-contract/work-card"
 import { plainProse } from "@exp/domain-contract/chat-express"
-import fixture from "@exp/domain-contract/fixtures/work-card.json"
+import fixture from "@exp/domain-contract/fixtures-runtime/work-card.json"
 
 import { cn } from "./cn"
 import { Spinner } from "./feedback"

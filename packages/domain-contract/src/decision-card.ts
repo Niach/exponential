@@ -4,7 +4,7 @@
 // spec); mirrors: desktop `domain::decision_card`, iOS ExpCore
 // `DecisionCard.swift`, Android `domain/DecisionCard.kt`.
 
-import fixture from "../fixtures/decision-card.json" with { type: "json" }
+import fixture from "../fixtures-runtime/decision-card.json" with { type: "json" }
 import { askDockTitle } from "./ask-dock"
 
 export const DECISION_CARD_COPY = fixture.copy

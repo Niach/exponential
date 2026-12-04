@@ -1,0 +1,371 @@
+{
+  "groups": [
+    "open",
+    "kind",
+    "arrange",
+    "settings",
+    "danger"
+  ],
+  "copy": {
+    "open": "Open",
+    "open-new-tab": "Open in new tab",
+    "new-chat": "New chat",
+    "new": "New",
+    "new-folder": "New folder",
+    "new-issue": "New issue",
+    "new-repo-chat": "New chat in this repository",
+    "pull-requests": "Pull requests",
+    "runs": "Runs",
+    "new-team": "New team",
+    "join-team": "Join team",
+    "add-device": "Add device",
+    "compact": "Compact conversation",
+    "new-conversation": "New conversation",
+    "edit": "Edit",
+    "rename": "Rename",
+    "copy-link": "Copy link",
+    "copy-clone-url": "Copy clone URL",
+    "move": "Move to folder",
+    "ungroup": "Ungroup",
+    "add-to-sidebar": "Add to sidebar",
+    "remove-from-sidebar": "Remove from sidebar",
+    "settings": "Settings",
+    "archive": "Archive",
+    "delete": "Delete",
+    "top-level": "Top level",
+    "newTab": "New tab",
+    "linkCopied": "Link copied",
+    "cloneUrlCopied": "Clone URL copied"
+  },
+  "icons": {
+    "open": "ui-arrow-right",
+    "open-new-tab": "ui-external-link",
+    "new-chat": "action-chat",
+    "new": "ui-add",
+    "new-folder": "ui-folder",
+    "new-issue": "nav-create-issue",
+    "new-repo-chat": "action-chat",
+    "pull-requests": "pr-open",
+    "runs": "nav-ci",
+    "new-team": "ui-add",
+    "join-team": "ui-invite",
+    "add-device": "ui-add",
+    "compact": "coding-compact",
+    "new-conversation": "action-chat",
+    "edit": "ui-edit",
+    "rename": "ui-edit",
+    "copy-link": "ui-link",
+    "copy-clone-url": "ui-copy",
+    "move": "ui-folder",
+    "ungroup": "ui-minus",
+    "add-to-sidebar": "ui-add",
+    "remove-from-sidebar": "ui-minus",
+    "settings": "nav-settings",
+    "archive": "ui-archive",
+    "delete": "ui-delete"
+  },
+  "shortcuts": {
+    "new-chat": {
+      "apple": "⌥T",
+      "other": "Alt+T"
+    }
+  },
+  "kinds": {
+    "assistant": {
+      "open": [
+        "open",
+        "open-new-tab"
+      ],
+      "kind": [
+        "compact",
+        "new-conversation"
+      ],
+      "arrange": [],
+      "settings": [
+        "settings"
+      ],
+      "danger": []
+    },
+    "home": {
+      "open": [
+        "open",
+        "open-new-tab"
+      ],
+      "kind": [
+        "new-chat"
+      ],
+      "arrange": [],
+      "settings": [],
+      "danger": []
+    },
+    "needs-you": {
+      "open": [
+        "open",
+        "open-new-tab"
+      ],
+      "kind": [],
+      "arrange": [],
+      "settings": [],
+      "danger": []
+    },
+    "chats": {
+      "open": [
+        "open",
+        "open-new-tab"
+      ],
+      "kind": [
+        "new-chat"
+      ],
+      "arrange": [],
+      "settings": [],
+      "danger": []
+    },
+    "drafts": {
+      "open": [
+        "open",
+        "open-new-tab"
+      ],
+      "kind": [],
+      "arrange": [],
+      "settings": [],
+      "danger": []
+    },
+    "ci": {
+      "open": [
+        "open",
+        "open-new-tab"
+      ],
+      "kind": [],
+      "arrange": [],
+      "settings": [],
+      "danger": []
+    },
+    "devices": {
+      "open": [],
+      "kind": [
+        "add-device"
+      ],
+      "arrange": [],
+      "settings": [],
+      "danger": []
+    },
+    "device": {
+      "open": [
+        "open",
+        "open-new-tab"
+      ],
+      "kind": [],
+      "arrange": [
+        {
+          "id": "rename",
+          "when": "mine"
+        },
+        "copy-link"
+      ],
+      "settings": [
+        "settings"
+      ],
+      "danger": []
+    },
+    "teams": {
+      "open": [],
+      "kind": [
+        "new-team",
+        "join-team"
+      ],
+      "arrange": [],
+      "settings": [],
+      "danger": []
+    },
+    "team": {
+      "open": [],
+      "kind": [
+        "new",
+        "new-folder"
+      ],
+      "arrange": [],
+      "settings": [
+        "settings"
+      ],
+      "danger": []
+    },
+    "folder": {
+      "open": [],
+      "kind": [],
+      "arrange": [
+        "rename",
+        "ungroup"
+      ],
+      "settings": [],
+      "danger": []
+    },
+    "board": {
+      "open": [
+        "open",
+        "open-new-tab"
+      ],
+      "kind": [
+        "new-issue"
+      ],
+      "arrange": [
+        "copy-link",
+        "move"
+      ],
+      "settings": [
+        {
+          "id": "settings",
+          "when": "owner"
+        }
+      ],
+      "danger": [
+        {
+          "id": "archive",
+          "when": "owner"
+        }
+      ]
+    },
+    "repository": {
+      "open": [
+        "open",
+        "open-new-tab"
+      ],
+      "kind": [
+        "new-repo-chat",
+        "pull-requests",
+        "runs"
+      ],
+      "arrange": [
+        "copy-clone-url",
+        "move"
+      ],
+      "settings": [
+        "settings"
+      ],
+      "danger": []
+    },
+    "app": {
+      "open": [
+        "open",
+        "open-new-tab"
+      ],
+      "kind": [
+        "edit"
+      ],
+      "arrange": [
+        "copy-link",
+        "move"
+      ],
+      "settings": [
+        "settings"
+      ],
+      "danger": []
+    },
+    "agent": {
+      "open": [
+        "open",
+        "open-new-tab"
+      ],
+      "kind": [
+        "compact",
+        "new-conversation"
+      ],
+      "arrange": [
+        "move"
+      ],
+      "settings": [
+        {
+          "id": "settings",
+          "when": "owner"
+        }
+      ],
+      "danger": []
+    },
+    "session": {
+      "open": [
+        "open",
+        "open-new-tab"
+      ],
+      "kind": [],
+      "arrange": [
+        "copy-link",
+        "move",
+        "remove-from-sidebar"
+      ],
+      "settings": [],
+      "danger": []
+    },
+    "active-session": {
+      "open": [
+        "open",
+        "open-new-tab"
+      ],
+      "kind": [],
+      "arrange": [
+        "copy-link",
+        "add-to-sidebar"
+      ],
+      "settings": [],
+      "danger": [
+        {
+          "id": "delete",
+          "when": "canDelete"
+        }
+      ]
+    },
+    "getting-started": {
+      "open": [
+        "open"
+      ],
+      "kind": [],
+      "arrange": [],
+      "settings": [],
+      "danger": []
+    }
+  },
+  "newKinds": [
+    "session",
+    "agent",
+    "app",
+    "board",
+    "repository"
+  ],
+  "newOwnerOnly": [
+    "agent",
+    "app",
+    "board",
+    "repository"
+  ],
+  "newCopy": {
+    "session": "Chat",
+    "agent": "Agent",
+    "app": "App",
+    "board": "Board",
+    "repository": "Repository"
+  },
+  "newIcons": {
+    "session": "action-chat",
+    "agent": "settings-agents",
+    "app": "nav-apps",
+    "board": "nav-boards",
+    "repository": "action-repository"
+  },
+  "tabs": {
+    "pages": [
+      "home",
+      "needs-you",
+      "chats",
+      "drafts",
+      "ci",
+      "device",
+      "board",
+      "app",
+      "repository"
+    ],
+    "background": true
+  },
+  "phone": {
+    "drops": [
+      "open-new-tab"
+    ]
+  }
+}

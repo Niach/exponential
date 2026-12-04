@@ -4,7 +4,7 @@
 // `$comment` holds the rules; this is the reference.
 
 import contract from "../contract.json" with { type: "json" }
-import fixture from "../fixtures/home-widgets.json" with { type: "json" }
+import fixture from "../fixtures-runtime/home-widgets.json" with { type: "json" }
 
 export const HOME_WIDGETS = fixture
 

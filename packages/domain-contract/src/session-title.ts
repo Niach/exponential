@@ -3,7 +3,7 @@
 // `domain::session_title`, iOS ExpCore `SessionTitle.swift`, Android
 // `domain/SessionTitle.kt`. The server's `deriveSessionTitle` calls this.
 
-import fixture from "../fixtures/session-title.json" with { type: "json" }
+import fixture from "../fixtures-runtime/session-title.json" with { type: "json" }
 
 export const SESSION_TITLE_COPY = {
   titles: fixture.titles,

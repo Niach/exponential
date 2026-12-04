@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { eq, useLiveQuery } from "@tanstack/react-db"
-import closePrCopy from "@exp/domain-contract/fixtures/close-pr.json"
+import closePrCopy from "@exp/domain-contract/fixtures-runtime/close-pr.json"
 import { MERGE_TRAIN_COPY, MERGE_TRAIN_TEST_IDS, statusPill, type HoldReason, type MergeWait } from "@exp/domain-contract/merge-train"
 import { PR_CHECKS_COPY } from "@exp/domain-contract/pr-checks"
 import {

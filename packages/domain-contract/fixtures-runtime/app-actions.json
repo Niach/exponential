@@ -1,0 +1,497 @@
+{
+  "prefix": "exponential_",
+  "excluded": [
+    "session_self",
+    "guide_write"
+  ],
+  "grantRole": "owner",
+  "destructiveWords": [
+    "delete",
+    "merge",
+    "close",
+    "end",
+    "remove",
+    "trash"
+  ],
+  "destructiveArgs": {
+    "exponential_sessions_send": [
+      "stop"
+    ]
+  },
+  "ownerActions": [
+    "exponential_mcp_servers_create",
+    "exponential_people_add",
+    "exponential_people_invites_create",
+    "exponential_people_invites_revoke",
+    "exponential_prompts_create",
+    "exponential_prompts_update",
+    "exponential_teams_update"
+  ],
+  "functions": [
+    "exponential_agents_get",
+    "exponential_agents_list",
+    "exponential_apps_catalog",
+    "exponential_apps_delete",
+    "exponential_apps_get",
+    "exponential_apps_handoff",
+    "exponential_apps_list",
+    "exponential_apps_records_delete",
+    "exponential_apps_records_list",
+    "exponential_apps_records_upsert",
+    "exponential_apps_upsert",
+    "exponential_attachments_delete",
+    "exponential_attachments_get",
+    "exponential_attachments_list",
+    "exponential_attachments_upload",
+    "exponential_boards_create",
+    "exponential_boards_delete",
+    "exponential_boards_get",
+    "exponential_boards_list",
+    "exponential_boards_set_repository",
+    "exponential_boards_update",
+    "exponential_comments_create",
+    "exponential_comments_delete",
+    "exponential_comments_list",
+    "exponential_comments_update",
+    "exponential_devices_account_login",
+    "exponential_devices_list",
+    "exponential_events_emit",
+    "exponential_events_list",
+    "exponential_issues_activity",
+    "exponential_issues_create",
+    "exponential_issues_delete",
+    "exponential_issues_get",
+    "exponential_issues_labels_add",
+    "exponential_issues_labels_remove",
+    "exponential_issues_list",
+    "exponential_issues_relations_add",
+    "exponential_issues_relations_remove",
+    "exponential_issues_show",
+    "exponential_issues_subscribe",
+    "exponential_issues_unsubscribe",
+    "exponential_issues_update",
+    "exponential_issues_update_status",
+    "exponential_labels_create",
+    "exponential_labels_delete",
+    "exponential_labels_get",
+    "exponential_labels_list",
+    "exponential_labels_update",
+    "exponential_mcp_servers_create",
+    "exponential_mcp_servers_delete",
+    "exponential_mcp_servers_list",
+    "exponential_notifications_list",
+    "exponential_notifications_mark_read",
+    "exponential_people_add",
+    "exponential_people_invites_create",
+    "exponential_people_invites_list",
+    "exponential_people_invites_revoke",
+    "exponential_people_list",
+    "exponential_pr_close",
+    "exponential_pr_files",
+    "exponential_pr_merge",
+    "exponential_pr_open",
+    "exponential_pr_retarget",
+    "exponential_pr_unlink",
+    "exponential_pr_update",
+    "exponential_prompts_create",
+    "exponential_prompts_delete",
+    "exponential_prompts_get",
+    "exponential_prompts_list",
+    "exponential_prompts_update",
+    "exponential_repositories_create",
+    "exponential_repositories_list",
+    "exponential_sessions_end",
+    "exponential_sessions_get",
+    "exponential_sessions_link",
+    "exponential_sessions_list",
+    "exponential_sessions_send",
+    "exponential_sessions_unlink",
+    "exponential_statuses_create",
+    "exponential_statuses_delete",
+    "exponential_statuses_list",
+    "exponential_statuses_update",
+    "exponential_teams_create",
+    "exponential_teams_get",
+    "exponential_teams_list",
+    "exponential_teams_update"
+  ],
+  "tools": {
+    "exponential_issues_list": {
+      "tool": "exponential_issues",
+      "op": "list"
+    },
+    "exponential_issues_get": {
+      "tool": "exponential_issues",
+      "op": "get"
+    },
+    "exponential_issues_show": {
+      "tool": "exponential_issues",
+      "op": "show"
+    },
+    "exponential_issues_create": {
+      "tool": "exponential_issues",
+      "op": "create"
+    },
+    "exponential_issues_update": {
+      "tool": "exponential_issues",
+      "op": "update"
+    },
+    "exponential_issues_delete": {
+      "tool": "exponential_issues",
+      "op": "delete"
+    },
+    "exponential_issues_activity": {
+      "tool": "exponential_issues",
+      "op": "activity"
+    },
+    "exponential_issues_update_status": {
+      "tool": "exponential_issues",
+      "op": "update_status"
+    },
+    "exponential_issues_subscribe": {
+      "tool": "exponential_issues",
+      "op": "subscribe"
+    },
+    "exponential_issues_unsubscribe": {
+      "tool": "exponential_issues",
+      "op": "unsubscribe"
+    },
+    "exponential_issues_labels_add": {
+      "tool": "exponential_issues",
+      "op": "labels_add"
+    },
+    "exponential_issues_labels_remove": {
+      "tool": "exponential_issues",
+      "op": "labels_remove"
+    },
+    "exponential_issues_relations_add": {
+      "tool": "exponential_issues",
+      "op": "relations_add"
+    },
+    "exponential_issues_relations_remove": {
+      "tool": "exponential_issues",
+      "op": "relations_remove"
+    },
+    "exponential_comments_list": {
+      "tool": "exponential_comments",
+      "op": "list"
+    },
+    "exponential_comments_create": {
+      "tool": "exponential_comments",
+      "op": "create"
+    },
+    "exponential_comments_update": {
+      "tool": "exponential_comments",
+      "op": "update"
+    },
+    "exponential_comments_delete": {
+      "tool": "exponential_comments",
+      "op": "delete"
+    },
+    "exponential_attachments_list": {
+      "tool": "exponential_attachments",
+      "op": "list"
+    },
+    "exponential_attachments_get": {
+      "tool": "exponential_attachments",
+      "op": "get"
+    },
+    "exponential_attachments_upload": {
+      "tool": "exponential_attachments",
+      "op": "upload"
+    },
+    "exponential_attachments_delete": {
+      "tool": "exponential_attachments",
+      "op": "delete"
+    },
+    "exponential_boards_list": {
+      "tool": "exponential_boards",
+      "op": "list"
+    },
+    "exponential_boards_get": {
+      "tool": "exponential_boards",
+      "op": "get"
+    },
+    "exponential_boards_create": {
+      "tool": "exponential_boards",
+      "op": "create"
+    },
+    "exponential_boards_update": {
+      "tool": "exponential_boards",
+      "op": "update"
+    },
+    "exponential_boards_delete": {
+      "tool": "exponential_boards",
+      "op": "delete"
+    },
+    "exponential_boards_set_repository": {
+      "tool": "exponential_boards",
+      "op": "set_repository"
+    },
+    "exponential_teams_list": {
+      "tool": "exponential_teams",
+      "op": "list"
+    },
+    "exponential_teams_get": {
+      "tool": "exponential_teams",
+      "op": "get"
+    },
+    "exponential_teams_create": {
+      "tool": "exponential_teams",
+      "op": "create"
+    },
+    "exponential_teams_update": {
+      "tool": "exponential_teams",
+      "op": "update"
+    },
+    "exponential_people_list": {
+      "tool": "exponential_people",
+      "op": "list"
+    },
+    "exponential_people_add": {
+      "tool": "exponential_people",
+      "op": "add"
+    },
+    "exponential_people_invites_list": {
+      "tool": "exponential_people",
+      "op": "invites_list"
+    },
+    "exponential_people_invites_create": {
+      "tool": "exponential_people",
+      "op": "invites_create"
+    },
+    "exponential_people_invites_revoke": {
+      "tool": "exponential_people",
+      "op": "invites_revoke"
+    },
+    "exponential_labels_list": {
+      "tool": "exponential_labels",
+      "op": "list"
+    },
+    "exponential_labels_get": {
+      "tool": "exponential_labels",
+      "op": "get"
+    },
+    "exponential_labels_create": {
+      "tool": "exponential_labels",
+      "op": "create"
+    },
+    "exponential_labels_update": {
+      "tool": "exponential_labels",
+      "op": "update"
+    },
+    "exponential_labels_delete": {
+      "tool": "exponential_labels",
+      "op": "delete"
+    },
+    "exponential_statuses_list": {
+      "tool": "exponential_statuses",
+      "op": "list"
+    },
+    "exponential_statuses_create": {
+      "tool": "exponential_statuses",
+      "op": "create"
+    },
+    "exponential_statuses_update": {
+      "tool": "exponential_statuses",
+      "op": "update"
+    },
+    "exponential_statuses_delete": {
+      "tool": "exponential_statuses",
+      "op": "delete"
+    },
+    "exponential_prompts_list": {
+      "tool": "exponential_prompts",
+      "op": "list"
+    },
+    "exponential_prompts_get": {
+      "tool": "exponential_prompts",
+      "op": "get"
+    },
+    "exponential_prompts_create": {
+      "tool": "exponential_prompts",
+      "op": "create"
+    },
+    "exponential_prompts_update": {
+      "tool": "exponential_prompts",
+      "op": "update"
+    },
+    "exponential_prompts_delete": {
+      "tool": "exponential_prompts",
+      "op": "delete"
+    },
+    "exponential_agents_list": {
+      "tool": "exponential_agents",
+      "op": "list"
+    },
+    "exponential_agents_get": {
+      "tool": "exponential_agents",
+      "op": "get"
+    },
+    "exponential_mcp_servers_list": {
+      "tool": "exponential_mcp_servers",
+      "op": "list"
+    },
+    "exponential_mcp_servers_create": {
+      "tool": "exponential_mcp_servers",
+      "op": "create"
+    },
+    "exponential_mcp_servers_delete": {
+      "tool": "exponential_mcp_servers",
+      "op": "delete"
+    },
+    "exponential_repositories_list": {
+      "tool": "exponential_repositories",
+      "op": "list"
+    },
+    "exponential_repositories_create": {
+      "tool": "exponential_repositories",
+      "op": "create"
+    },
+    "exponential_apps_list": {
+      "tool": "exponential_apps",
+      "op": "list"
+    },
+    "exponential_apps_get": {
+      "tool": "exponential_apps",
+      "op": "get"
+    },
+    "exponential_apps_upsert": {
+      "tool": "exponential_apps",
+      "op": "upsert"
+    },
+    "exponential_apps_delete": {
+      "tool": "exponential_apps",
+      "op": "delete"
+    },
+    "exponential_apps_catalog": {
+      "tool": "exponential_apps",
+      "op": "catalog"
+    },
+    "exponential_apps_handoff": {
+      "tool": "exponential_apps",
+      "op": "handoff"
+    },
+    "exponential_apps_records_list": {
+      "tool": "exponential_apps",
+      "op": "records_list"
+    },
+    "exponential_apps_records_upsert": {
+      "tool": "exponential_apps",
+      "op": "records_upsert"
+    },
+    "exponential_apps_records_delete": {
+      "tool": "exponential_apps",
+      "op": "records_delete"
+    },
+    "exponential_sessions_send": {
+      "tool": "exponential_sessions_send",
+      "op": null
+    },
+    "exponential_sessions_get": {
+      "tool": "exponential_sessions",
+      "op": "get"
+    },
+    "exponential_sessions_list": {
+      "tool": "exponential_sessions",
+      "op": "list"
+    },
+    "exponential_sessions_link": {
+      "tool": "exponential_sessions",
+      "op": "link"
+    },
+    "exponential_sessions_unlink": {
+      "tool": "exponential_sessions",
+      "op": "unlink"
+    },
+    "exponential_sessions_end": {
+      "tool": "exponential_sessions",
+      "op": "end"
+    },
+    "exponential_pr_open": {
+      "tool": "exponential_pr",
+      "op": "open"
+    },
+    "exponential_pr_merge": {
+      "tool": "exponential_pr",
+      "op": "merge"
+    },
+    "exponential_pr_close": {
+      "tool": "exponential_pr",
+      "op": "close"
+    },
+    "exponential_pr_retarget": {
+      "tool": "exponential_pr",
+      "op": "retarget"
+    },
+    "exponential_pr_update": {
+      "tool": "exponential_pr",
+      "op": "update"
+    },
+    "exponential_pr_unlink": {
+      "tool": "exponential_pr",
+      "op": "unlink"
+    },
+    "exponential_pr_files": {
+      "tool": "exponential_pr",
+      "op": "files"
+    },
+    "exponential_devices_list": {
+      "tool": "exponential_devices",
+      "op": "list"
+    },
+    "exponential_devices_account_login": {
+      "tool": "exponential_devices",
+      "op": "account_login"
+    },
+    "exponential_events_emit": {
+      "tool": "exponential_events",
+      "op": "emit"
+    },
+    "exponential_events_list": {
+      "tool": "exponential_events",
+      "op": "list"
+    },
+    "exponential_notifications_list": {
+      "tool": "exponential_notifications",
+      "op": "list"
+    },
+    "exponential_notifications_mark_read": {
+      "tool": "exponential_notifications",
+      "op": "mark_read"
+    }
+  },
+  "aliases": {
+    "exponential_team_config_agents_list": "exponential_agents_list",
+    "exponential_team_config_labels_create": "exponential_labels_create",
+    "exponential_team_config_labels_delete": "exponential_labels_delete",
+    "exponential_team_config_labels_get": "exponential_labels_get",
+    "exponential_team_config_labels_list": "exponential_labels_list",
+    "exponential_team_config_labels_update": "exponential_labels_update",
+    "exponential_team_config_mcp_servers_add": "exponential_mcp_servers_create",
+    "exponential_team_config_mcp_servers_list": "exponential_mcp_servers_list",
+    "exponential_team_config_mcp_servers_remove": "exponential_mcp_servers_delete",
+    "exponential_team_config_prompts_create": "exponential_prompts_create",
+    "exponential_team_config_prompts_delete": "exponential_prompts_delete",
+    "exponential_team_config_prompts_get": "exponential_prompts_get",
+    "exponential_team_config_prompts_list": "exponential_prompts_list",
+    "exponential_team_config_prompts_update": "exponential_prompts_update",
+    "exponential_team_config_repositories_add": "exponential_repositories_create",
+    "exponential_team_config_repositories_list": "exponential_repositories_list",
+    "exponential_team_config_statuses_create": "exponential_statuses_create",
+    "exponential_team_config_statuses_delete": "exponential_statuses_delete",
+    "exponential_team_config_statuses_list": "exponential_statuses_list",
+    "exponential_team_config_statuses_update": "exponential_statuses_update"
+  },
+  "copy": {
+    "title": "Tools",
+    "hint": "What this app may do as you without asking. Anything else asks each time.",
+    "none": "This app uses no tools.",
+    "granted": "Allowed",
+    "always": "Always asks"
+  },
+  "failure": {
+    "runVerb": "run",
+    "fallback": "The operation failed."
+  }
+}

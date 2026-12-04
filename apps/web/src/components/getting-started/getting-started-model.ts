@@ -1,4 +1,4 @@
-import spec from "@exp/domain-contract/fixtures/getting-started.json"
+import spec from "@exp/domain-contract/fixtures-runtime/getting-started.json"
 
 // EXP-1270 (EXP-1259 D6): the pure Getting started model, replayed ×4 off
 // `packages/domain-contract/fixtures/getting-started.json` (desktop

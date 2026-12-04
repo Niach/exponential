@@ -5,7 +5,7 @@
 // card's bottom sheet. TS reference; desktop `domain::dock`, iOS ExpCore
 // `Dock.swift`, Android `domain/Dock.kt` replay `fixtures/dock.json`.
 
-import fixture from "../fixtures/dock.json" with { type: "json" }
+import fixture from "../fixtures-runtime/dock.json" with { type: "json" }
 import { askDockLabel, askDockTitle } from "./ask-dock"
 import type { StackConstants } from "./stack"
 

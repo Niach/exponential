@@ -1,0 +1,62 @@
+{
+  "serverMetaKey": "exponential.at/mcpServer",
+  "orderMetaKey": "exponential.at/fieldOrder",
+  "formKey": "form",
+  "copy": {
+    "submit": "Submit",
+    "decline": "Decline",
+    "cancel": "Cancel",
+    "openLink": "Open link",
+    "done": "I'm done",
+    "missing": "Fill in every required field.",
+    "unknownServer": "MCP server",
+    "warnings": {
+      "punycode": "This address uses look-alike characters.",
+      "ip": "This link goes to an IP address, not a domain.",
+      "insecure": "This link is not encrypted (no https)."
+    },
+    "specimen": {
+      "form": "Form",
+      "url": "URL",
+      "warned": "URL with warnings",
+      "answered": "Answered"
+    }
+  },
+  "icons": {
+    "server": "settings-mcp",
+    "url": "globe"
+  },
+  "testIds": {
+    "card": "elicitation-card",
+    "server": "elicitation-server",
+    "submit": "elicitation-submit",
+    "decline": "elicitation-decline",
+    "cancel": "elicitation-cancel",
+    "openLink": "elicitation-open-link",
+    "done": "elicitation-done"
+  },
+  "multiPartSuffixes": [
+    "co.uk",
+    "org.uk",
+    "ac.uk",
+    "gov.uk",
+    "com.au",
+    "net.au",
+    "org.au",
+    "co.nz",
+    "co.jp",
+    "ne.jp",
+    "or.jp",
+    "com.br",
+    "com.cn",
+    "com.mx",
+    "co.in",
+    "co.za",
+    "com.tr",
+    "co.kr",
+    "com.sg",
+    "co.at",
+    "or.at",
+    "gv.at"
+  ]
+}

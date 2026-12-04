@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
-import agentSettingsFixture from "@exp/domain-contract/fixtures/agent-settings.json"
+import agentSettingsFixture from "@exp/domain-contract/fixtures-runtime/agent-settings.json"
 import { agents, issues, sessions } from "@/db/schema"
 import { emitIssueEventInTx } from "@/lib/events"
 import { nudgeAgentHost, postAgentInputInTx } from "@/lib/agents/triggers"

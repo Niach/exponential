@@ -1,5 +1,5 @@
 import type { IconConcept } from "@exp/icons"
-import spec from "@exp/domain-contract/fixtures/getting-started.json"
+import spec from "@exp/domain-contract/fixtures-runtime/getting-started.json"
 
 import { Button } from "./button"
 import { cn } from "./cn"

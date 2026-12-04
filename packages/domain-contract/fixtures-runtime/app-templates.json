@@ -1,0 +1,49 @@
+{
+  "dir": "samples/apps",
+  "fileSuffix": ".app.json",
+  "signer": {
+    "name": "Exponential",
+    "key": "ed25519:gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs"
+  },
+  "copy": {
+    "title": "Start from a template",
+    "fromTemplate": "Start from a template",
+    "includeRecords": "Include sample records",
+    "note": "From a template"
+  },
+  "testIds": {
+    "row": "app-template",
+    "records": "app-template-records",
+    "fromTemplate": "app-from-template"
+  },
+  "templates": [
+    {
+      "id": "time-tracker",
+      "name": "Time tracker",
+      "icon": "clock",
+      "color": "#10b981",
+      "description": "Hours per day and week against a monthly target"
+    },
+    {
+      "id": "crm",
+      "name": "CRM",
+      "icon": "briefcase",
+      "color": "#6366f1",
+      "description": "Companies, contacts and the deal pipeline"
+    },
+    {
+      "id": "standup",
+      "name": "Standup",
+      "icon": "users",
+      "color": "#f59e0b",
+      "description": "The async daily standup"
+    },
+    {
+      "id": "leave-planner",
+      "name": "Leave planner",
+      "icon": "calendar",
+      "color": "#0ea5e9",
+      "description": "Who is out: a leave calendar and timeline"
+    }
+  ]
+}

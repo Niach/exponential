@@ -1,0 +1,39 @@
+{
+  "doctorKey": "sandbox",
+  "doctorGroup": "storage",
+  "maxHosts": 32,
+  "toolchains": [
+    ".cargo/bin",
+    ".rustup",
+    ".bun/bin",
+    ".nvm",
+    ".local/bin",
+    ".deno/bin",
+    "go/bin",
+    ".volta"
+  ],
+  "copy": {
+    "toggle": "Sandbox",
+    "doctorLabel": "Sandbox support",
+    "hosts": "Allowed hosts",
+    "hostsPlaceholder": "host:port",
+    "hostInvalid": "Use host:port on the local network",
+    "badge": {
+      "sandboxed": "Sandboxed",
+      "fullAccess": "Full access",
+      "unavailable": "Sandbox unavailable"
+    },
+    "sessionChip": "Sandboxed on {device}",
+    "offTitle": "Allow full access?",
+    "offBody": "Teammates' sessions get full access to this machine: your files, credentials, logins, local network and screen.",
+    "offConfirm": "Allow full access",
+    "shareTitle": "Share with {team}?",
+    "shareBody": "The sandbox turns on: teammates' sessions see only their own worktree, with no access to your files, logins, local network or screen.",
+    "shareConfirm": "Share",
+    "unavailable": "{device} can't sandbox teammates' sessions. Its owner can allow full access.",
+    "computerUseOff": "Computer use is off in the sandbox",
+    "noToken": "This login can't be used in the sandbox",
+    "rolloutTitle": "Sandbox turned on for {device}",
+    "rolloutBody": "Teammates' sessions on this machine now run in the sandbox."
+  }
+}

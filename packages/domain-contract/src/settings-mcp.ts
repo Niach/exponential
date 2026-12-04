@@ -2,7 +2,7 @@
 // (fixtures/settings-mcp.json is the spec; desktop `settings/mcp.rs`, iOS
 // `McpSettings.swift`, Android `McpSettings.kt` replay its cases).
 
-import fixture from "../fixtures/settings-mcp.json" with { type: "json" }
+import fixture from "../fixtures-runtime/settings-mcp.json" with { type: "json" }
 
 export const SETTINGS_MCP = fixture
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { eq, inArray, useLiveQuery } from "@tanstack/react-db"
 import type { SurfaceActionEvent, SurfaceState } from "@exponential_app/eui-react"
-import runnerFixture from "@exp/domain-contract/fixtures/runner-settings.json"
+import runnerFixture from "@exp/domain-contract/fixtures-runtime/runner-settings.json"
 import {
   RUNNER_SETTINGS_SPECIMEN,
   RUNNER_SETTINGS_TEST_IDS,

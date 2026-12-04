@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { Link, useNavigate } from "@tanstack/react-router"
-import settingsNav from "@exp/domain-contract/fixtures/settings-nav.json"
+import settingsNav from "@exp/domain-contract/fixtures-runtime/settings-nav.json"
 import { CHATS_COPY } from "@exp/domain-contract/chats"
 import {
   SETTINGS_NAV_ROWS,
@@ -10,7 +10,7 @@ import {
   type SettingsNavRow,
 } from "@exp/domain-contract/settings-nav"
 import { GlassGroup, UserAvatar, conceptIcon } from "@exp/ui"
-import gettingStartedSpec from "@exp/domain-contract/fixtures/getting-started.json"
+import gettingStartedSpec from "@exp/domain-contract/fixtures-runtime/getting-started.json"
 import { AssistantMark } from "@/components/team/assistant-mark"
 import { PAGE_END_CLEARANCE } from "@/components/team/mobile-tab-bar"
 import { MobilePageHeader } from "@/components/team/mobile-page-header"

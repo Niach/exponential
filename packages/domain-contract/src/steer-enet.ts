@@ -5,7 +5,7 @@
 // Mirrors: crates/steer `enet_steer.rs` (device + desktop viewer), the web
 // steer store, iOS and Android.
 
-import fixture from "../fixtures/steer-enet.json" with { type: "json" }
+import fixture from "../fixtures-runtime/steer-enet.json" with { type: "json" }
 import { parseActionInput, type ActionCard } from "./chat-express"
 import { crossSessionInput } from "./transcript-grouping"
 

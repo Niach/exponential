@@ -1,0 +1,11 @@
+{
+  "landing": {
+    "phone": "home",
+    "desktop": "home",
+    "web": "/t/default"
+  },
+  "failure": {
+    "verb": "leave",
+    "thing": "the team"
+  }
+}

@@ -1,0 +1,99 @@
+{
+  "title": "MCP",
+  "sections": [
+    "overview",
+    "servers",
+    "access",
+    "clients"
+  ],
+  "labels": {
+    "servers": "Servers",
+    "clients": "Clients",
+    "access": "Access"
+  },
+  "copy": "Copy",
+  "copied": "Copied",
+  "revoke": "Revoke",
+  "activity": "Activity",
+  "everyoneElse": "Everyone else",
+  "scopes": [
+    {
+      "value": "mine",
+      "label": "Mine"
+    },
+    {
+      "value": "everyone",
+      "label": "Everyone"
+    }
+  ],
+  "levels": [
+    {
+      "value": "none",
+      "label": "None"
+    },
+    {
+      "value": "read",
+      "label": "Read only"
+    },
+    {
+      "value": "write",
+      "label": "Full"
+    }
+  ],
+  "kindLabels": {
+    "builtin": "Exponential tools",
+    "apps": "Apps"
+  },
+  "accessLabels": {
+    "read": "Read only",
+    "full": "Full"
+  },
+  "statusLabels": {
+    "ok": "OK",
+    "denied": "Denied",
+    "invalid": "Invalid",
+    "failed": "Failed",
+    "upstream": "Upstream"
+  },
+  "never": "never used",
+  "builtinApp": "Exponential",
+  "firstParty": "API key",
+  "usedBy": "Used by {apps}",
+  "runsOn": "Runs on {device}",
+  "runsOnLabel": "Runs on",
+  "runsOnServer": "Exponential",
+  "toolCount": {
+    "one": "{n} tool",
+    "other": "{n} tools"
+  },
+  "serverOrder": {},
+  "builtinFilter": "Filter tools",
+  "testIds": {
+    "page": "settings-mcp-page",
+    "overview": "settings-mcp-overview",
+    "servers": "settings-mcp-servers",
+    "builtin": "settings-mcp-builtin",
+    "appsServer": "settings-mcp-apps-server",
+    "serverTools": "settings-mcp-server-tools",
+    "access": "settings-mcp-access",
+    "activity": "settings-mcp-activity",
+    "clients": "settings-mcp-clients"
+  },
+  "overview": "MCP servers your team's sessions, agents and apps can call.",
+  "builtins": {
+    "exponential": {
+      "name": "Exponential",
+      "path": "/api/mcp"
+    },
+    "apps": {
+      "name": "Team apps",
+      "path": "/api/mcp/apps"
+    }
+  },
+  "builtinPill": "Built-in",
+  "toolsConnect": "Connect to see its tools.",
+  "toolsStdio": "A local command: its tools list where a session runs it.",
+  "toolsFailed": "Could not list its tools: {reason}",
+  "toolsNone": "No tools.",
+  "retry": "Retry"
+}

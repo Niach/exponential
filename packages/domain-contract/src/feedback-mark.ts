@@ -5,7 +5,7 @@
 // (`mark.cases`): desktop `ui::feedback::mark`, iOS `ExpUI FeedbackMark`,
 // Android `components/FeedbackMark.kt`, web `@exp/ui` `<FeedbackMark>`.
 
-import fixture from "../fixtures/feedback-states.json" with { type: "json" }
+import fixture from "../fixtures-runtime/feedback-states.json" with { type: "json" }
 
 export const FEEDBACK_STATES = fixture
 export const MARK = fixture.mark
