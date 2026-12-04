@@ -61,9 +61,13 @@ export const WEB_PORT_KINDS: Json = {
  *    (`{server}`: the converter's form of a format 6 `upstreams` entry) that
  *    no action uses: only the screens read it, through their `upstream:`
  *    bindings, which the host serves outside the engine;
+ *  - `exposeUpstream`: such an `mcp` port that only converted `exposes`
+ *    (actions carrying `expose`: agent tools) use: until the cutover the
+ *    format 6 broker serves exposes from `apps.package`
+ *    (docs/spec/apps-flag-day.md §1), never a format 7 host's engine;
  *  - `unserved`: anything else: an action using it rolls back
  *    (`portKindUnknown`) on every host, so the app is held. */
-export type PortClass = `served` | `screenUpstream` | `unserved`
+export type PortClass = `served` | `screenUpstream` | `exposeUpstream` | `unserved`
 
 export interface PortLine {
   name: string
@@ -75,14 +79,22 @@ export interface PortLine {
 export function portLines(body: Json): PortLine[] {
   const declared = isObject(body.ports) ? body.ports : {}
   const actions = isObject(body.actions) ? Object.values(body.actions) : []
-  const used = (name: string) => actions.some((a) => isObject(a) && Array.isArray(a.uses) && a.uses.includes(name))
+  const users = (name: string) => actions.filter((a): a is Json => isObject(a) && Array.isArray(a.uses) && a.uses.includes(name))
   return Object.keys(declared)
     .sort()
     .map((name) => {
       const p = declared[name]
       const kind = isObject(p) && typeof p.kind === `string` ? p.kind : `?`
       const scope = isObject(p) && isObject(p.scope) ? p.scope : {}
-      const cls: PortClass = HOST_SERVED_KINDS.includes(kind) ? `served` : kind === `mcp` && typeof scope.server === `string` && !used(name) ? `screenUpstream` : `unserved`
+      const upstream = kind === `mcp` && typeof scope.server === `string`
+      const by = users(name)
+      const cls: PortClass = HOST_SERVED_KINDS.includes(kind)
+        ? `served`
+        : upstream && by.length === 0
+          ? `screenUpstream`
+          : upstream && by.every((a) => isObject(a.expose))
+            ? `exposeUpstream`
+            : `unserved`
       return { name, kind, class: cls }
     })
 }
@@ -91,7 +103,7 @@ export function portLines(body: Json): PortLine[] {
  *  `UNSERVED` in capitals), null when none is declared. */
 export function portsLine(lines: readonly PortLine[]): string | null {
   if (lines.length === 0) return null
-  return lines.map((l) => `${l.name}: ${l.kind} ${l.class === `served` ? `served` : l.class === `screenUpstream` ? `screen upstream` : `UNSERVED`}`).join(`, `)
+  return lines.map((l) => `${l.name}: ${l.kind} ${l.class === `served` ? `served` : l.class === `screenUpstream` ? `screen upstream` : l.class === `exposeUpstream` ? `expose upstream (broker)` : `UNSERVED`}`).join(`, `)
 }
 
 /** #VAPP-340: the declared ports no synced format 7 host serves
@@ -110,10 +122,20 @@ export async function engineFindings(envelope: Json): Promise<string[]> {
   const e = await serverEngine()
   const unserved = unservedPorts(view.engineBody)
   if (unserved.length > 0) return unserved
-  // A screen-only upstream is the host's, not the engine's: checked without it.
-  const screenOnly = new Set(portLines(view.engineBody).filter((l) => l.class === `screenUpstream`).map((l) => l.name))
+  // An upstream the screens or the broker serve is the host's, not the
+  // engine's: checked without it and without the exposes that use it.
+  const hostOnly = new Set(portLines(view.engineBody).filter((l) => l.class === `screenUpstream` || l.class === `exposeUpstream`).map((l) => l.name))
   const ports = isObject(view.engineBody.ports) ? view.engineBody.ports : {}
-  const body = screenOnly.size ? { ...view.engineBody, ports: Object.fromEntries(Object.entries(ports).filter(([n]) => !screenOnly.has(n))) } : view.engineBody
+  const actions = isObject(view.engineBody.actions) ? view.engineBody.actions : {}
+  const brokered = new Set(Object.entries(actions).filter(([, a]) => isObject(a) && Array.isArray(a.uses) && a.uses.some((u) => hostOnly.has(u as string))).map(([name]) => name))
+  const body = hostOnly.size
+    ? {
+        ...view.engineBody,
+        ports: Object.fromEntries(Object.entries(ports).filter(([n]) => !hostOnly.has(n))),
+        actions: Object.fromEntries(Object.entries(actions).filter(([name]) => !brokered.has(name))),
+        ...(Array.isArray(view.engineBody.tests) ? { tests: (view.engineBody.tests as unknown[]).filter((t) => !(isObject(t) && isObject(t.run) && brokered.has(String(t.run.action)))) } : {}),
+      }
+    : view.engineBody
   const verdict = e.check({ body, portKinds: WEB_PORT_KINDS })
   if (`errors` in verdict) return verdict.errors.map((d) => `${d.code} at ${d.path}`)
   if (`refused` in verdict) return verdict.refused.map((d) => `${d.code} at ${d.path}`)
