@@ -132,7 +132,7 @@ async function exportApps(args: string[]): Promise<number> {
 
 /** #VAPP-340: an exported app's ports status line (its stored format 7
  *  head, else the format 6 head converted as the flag day converts it):
- *  `name: kind served | screen upstream | UNSERVED`, null = no ports. */
+ *  `name: kind served | screen upstream | expose upstream (broker) | UNSERVED`, null = no ports. */
 async function portGateLine(file: ExportedApp): Promise<string | null> {
   const { portLines, portsLine } = await import(`@/lib/apps/express-migrate/engine-check`)
   let envelope = (file.expressDraft ?? file.express) as Record<string, unknown> | null

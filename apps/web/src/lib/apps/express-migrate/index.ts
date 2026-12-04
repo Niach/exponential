@@ -68,7 +68,7 @@ export interface AppReport {
   head?: ConvertedVersion
   /** Stored kind → its format 7 name (the records keep the stored one until the cutover). */
   kinds: Record<string, string>
-  /** #VAPP-340: the converted ports' status line (`name: kind served | screen upstream | UNSERVED`), absent when none. */
+  /** #VAPP-340: the converted ports' status line (`name: kind served | screen upstream | expose upstream (broker) | UNSERVED`), absent when none. */
   ports?: string
   records: Record<string, number>
   supersededVersions: number

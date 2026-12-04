@@ -51,6 +51,30 @@ describe(`the port-kind gate`, () => {
     expect(portLines(env.body as never)).toEqual([{ name: `m5_staging`, kind: `mcp`, class: `screenUpstream` }])
     expect(await engineFindings(env)).toEqual([])
   })
+  it(`an upstream only converted exposes use is the broker's (m5-admin-staging)`, async () => {
+    const env = await converted({
+      ...base,
+      upstreams: [`m5-staging`],
+      exposes: [
+        { name: `staging_whoami`, description: `Who am I on staging`, access: `read`, run: { upstream: `m5-staging`, tool: `whoami`, args: {} } },
+        { name: `staging_list_users`, description: `List staging users`, access: `read`, run: { upstream: `m5-staging`, tool: `list_users`, args: {} } },
+      ],
+      templates: { main: { data: {}, components: [{ id: `root`, component: `Page`, title: `Admin` }] } },
+    })
+    const body = env.body as Record<string, any>
+    expect(Object.keys(body.actions).sort()).toEqual([`staging_list_users`, `staging_whoami`])
+    expect(portsLine(portLines(body))).toBe(`m5_staging: mcp expose upstream (broker)`)
+    expect(await engineFindings(env)).toEqual([])
+  })
+  it(`an upstream a screen action uses is still UNSERVED`, async () => {
+    const env = await converted(base)
+    const body = {
+      ...(env.body as Record<string, unknown>),
+      ports: { m5: { kind: `mcp`, ops: [`whoami`], scope: { server: `m5` } } },
+      actions: { press: { params: [], uses: [`m5`], steps: [{ op: `port`, port: `m5`, call: `whoami`, args: {} }] } },
+    }
+    expect(portsLine(portLines(body))).toBe(`m5: mcp UNSERVED`)
+  })
   it(`a kind no host serves is its own finding and holds the app`, async () => {
     const env = await converted(base)
     const body = { ...(env.body as Record<string, unknown>), ports: { mail: { kind: `test.mail`, ops: [`send`], scope: {} } } }
