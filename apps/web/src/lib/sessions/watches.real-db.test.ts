@@ -130,16 +130,16 @@ describe.skipIf(!ready.ok)(`#NEW-49 event watches`, () => {
 
   it(`#FEED-343: a watch on a PR whose red rows belong to an older head waits for the head; a settled head fires at once with its names`, async () => {
     const w = await world()
-    const prId = await w.pr(1140)
+    const prId = await w.pr(1190)
     await db.update(pullRequests).set({ headSha: `new`, checksState: `failure` }).where(eq(pullRequests.id, prId))
     await db.insert(pullRequestChecks).values({ teamId: w.teamId, pullRequestId: prId, name: `gate`, headSha: `old`, status: `completed`, conclusion: `failure` })
-    await w.watchFrom(w.coordinator, [`pr:1140`])
+    await w.watchFrom(w.coordinator, [`pr:1190`])
     expect(await w.fired(w.coordinator)).toHaveLength(0)
     await db.update(pullRequestChecks).set({ headSha: `new` }).where(eq(pullRequestChecks.pullRequestId, prId))
     const other = (await sendSession({ userId: w.owner, input: { teamId: w.teamId, deviceId: w.deviceId, text: `Other.` } })).sessionId
-    await w.watchFrom(other, [`pr:1140`])
-    expect((await w.fired(other)).map((line) => line.body)).toEqual([`CI on #1140: failure (gate).`])
-    expect(await w.watching(other)).toEqual([expect.objectContaining({ kind: `pr_checks`, label: `CI #1140` })])
+    await w.watchFrom(other, [`pr:1190`])
+    expect((await w.fired(other)).map((line) => line.body)).toEqual([`CI on #1190: failure (gate).`])
+    expect(await w.watching(other)).toEqual([expect.objectContaining({ kind: `pr_checks`, label: `CI #1190` })])
     // The same head's settle later is no news to it.
     await postChecksWake({ pullRequestId: prId, headSha: `new`, state: `failure` })
     expect(await w.fired(other)).toHaveLength(1)
