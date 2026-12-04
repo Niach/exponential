@@ -117,7 +117,7 @@ struct DecisionCardSpecimens: View {
             VStack(spacing: 0) {
                 header
                 transcript
-                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .frame(minHeight: 0, maxHeight: .infinity, alignment: .bottom)
                     .clipped()
                 if kind == "decision-card-folded" {
                     VStack(spacing: DockMetrics.bandGap) {
@@ -137,8 +137,15 @@ struct DecisionCardSpecimens: View {
                             ))
                         }
                     ) {
-                        composer
+                        // #EXP-2382: an answer row's tap = THE composer in
+                        // answer mode (the real one).
+                        if let answering = DecisionDrafts.shared.answering, answering.cardId == model.id {
+                            DecisionAnswerComposer(model: model, answering: answering, busy: false, onSubmit: { _ in })
+                        } else {
+                            composer
+                        }
                     }
+                    .layoutPriority(1)
                 }
             }
         }

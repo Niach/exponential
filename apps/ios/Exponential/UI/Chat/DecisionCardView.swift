@@ -43,6 +43,57 @@ final class DecisionDrafts {
     func stagedAttachments(_ id: String) -> DecisionAttachments? {
         attachments[id].flatMap { $0.isEmpty ? nil : $0 }
     }
+
+    // MARK: #EXP-2382 ANSWER MODE
+
+    /// The field THE session composer types into (host state, never
+    /// synced); nil = the composer is the chat's own.
+    var answering: DecisionAnswering?
+
+    /// A tap on a card's answer row: the composer answers that field (the
+    /// step is the card's, so the plan page's way back lands on it).
+    func answer(_ model: DecisionModel, step: Int, key: String) {
+        steps[model.id] = DecisionCard.clamp(step, steps: model.steps.count)
+        answering = DecisionAnswering(
+            cardId: model.id, step: step, key: key, label: model.answerLabel(step), at: Date()
+        )
+    }
+
+    /// LEAVE (the chip's X, Escape, the card folded or gone): the typed text
+    /// stays in the draft, the chat's own composer comes back.
+    func leaveAnswer(_ cardId: String? = nil) {
+        guard let answering, cardId == nil || answering.cardId == cardId else { return }
+        self.answering = nil
+    }
+
+    /// The composer's draft over the field (one per card field).
+    @ObservationIgnored private var answerDrafts: [String: DecisionAnswerDraft] = [:]
+
+    func answerDraft(_ answering: DecisionAnswering, model: DecisionModel) -> DecisionAnswerDraft {
+        let id = "\(answering.cardId)|\(answering.key)"
+        if let draft = answerDrafts[id] { return draft }
+        let card = draft(model.id)
+        let staged = attachments(model.id, sessionId: model.sessionId)
+        let key = answering.key
+        let editor = staged.editor(key, text: model.fieldText(key, draft: card)) { text in
+            model.writeField(key, text: text, draft: card)
+        }
+        let made = DecisionAnswerDraft(attachments: staged, key: key, editor: editor)
+        answerDrafts[id] = made
+        return made
+    }
+}
+
+/// #EXP-2382: the card field the session composer is answering.
+struct DecisionAnswering: Equatable {
+    let cardId: String
+    let step: Int
+    /// `DecisionAttachments.customKey` / `notesKey`.
+    let key: String
+    /// The answering chip's label: the question prompt, else the plan title.
+    let label: String
+    /// When it was asked (the band's focus request: the card to the front).
+    let at: Date
 }
 
 /// A waiting card's model for the decision card: its kind, pages, steps.
@@ -105,6 +156,65 @@ struct DecisionModel {
         }
     }
 
+    /// #EXP-2382: the answering chip's label for a step's field: the
+    /// question prompt, else the plan title (its first plain line).
+    func answerLabel(_ step: Int) -> String {
+        guard steps.indices.contains(step), steps[step].kind == .page,
+              let prompt = pages[steps[step].index].question?.prompt, !AskDock.title(prompt).isEmpty
+        else { return AskDock.title(title) }
+        return AskDock.title(prompt)
+    }
+
+    /// A field's draft text (the free-text answer, Review's notes).
+    @MainActor
+    func fieldText(_ key: String, draft: PlanCardDraft) -> String {
+        if key == DecisionAttachments.notesKey { return draft.feedback }
+        return questions.first { DecisionAttachments.customKey($0.id) == key }.flatMap { draft.custom[$0.id] } ?? ""
+    }
+
+    /// Typing into a field writes the card's draft.
+    @MainActor
+    func writeField(_ key: String, text: String, draft: PlanCardDraft) {
+        if key == DecisionAttachments.notesKey {
+            draft.feedback = text
+        } else if let question = questions.first(where: { DecisionAttachments.customKey($0.id) == key }) {
+            draft.type(question.id, text: text, multi: question.multi)
+        }
+    }
+
+    /// #EXP-2382 `copy.picked`: the answered field's picked options (Review:
+    /// every question's), else `copy.notAnswered`.
+    @MainActor
+    func pickedLine(_ key: String, draft: PlanCardDraft) -> String {
+        let ids = key == DecisionAttachments.notesKey
+            ? questions.map(\.id)
+            : questions.filter { DecisionAttachments.customKey($0.id) == key }.map(\.id)
+        let labels = ids.flatMap { draft.picks[$0] ?? [] }
+        guard !labels.isEmpty else { return DecisionCard.Copy.notAnswered }
+        return DecisionCard.Copy.picked.replacingOccurrences(of: "{labels}", with: labels.joined(separator: ", "))
+    }
+
+    /// THE question card's answer (`copy.answer`): picks + typed text, nil
+    /// while nothing answers it (the Send answer button and the answer
+    /// composer's send share it).
+    @MainActor
+    func questionAnswer(_ draft: PlanCardDraft) -> ChatCardAnswer? {
+        guard let card = question,
+              PlanCard.answerIssue(
+                  options: card.options.map(\.label), multi: card.multi, custom: card.custom,
+                  input: PlanCard.AnswerInput(labels: draft.answer(""))
+              ) == nil
+        else { return nil }
+        let picked = draft.answer("").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard !picked.isEmpty else { return nil }
+        return ChatCardAnswer(
+            messageId: card.id,
+            answer: PlanCard.joinAnswers(picked),
+            answers: .question(picked),
+            surfaceData: card.surface == nil ? nil : draft.surface.snapshot()
+        )
+    }
+
     /// The band's row for this ask painted as THE folded decision card
     /// (decision-card.json FOLD): `Needs you · Plan` (+ the session), the
     /// folded headline (one line), the counts line as meta.
@@ -132,8 +242,9 @@ struct DecisionStepBody: View {
     var large = false
     /// The stamped answers of a decided card (its options inert).
     var closedAnswers: [String: [String]]?
-    /// #EXP-2324: the card's answer strip (nil = no answer fields attach).
-    var attachments: DecisionAttachments?
+    /// #EXP-2382: after a tap on an answer row entered answer mode (the
+    /// plan page returns to the chat).
+    var onAnswer: (() -> Void)?
     let onJump: (Int) -> Void
 
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -268,29 +379,27 @@ struct DecisionStepBody: View {
                 }
             }
             if question.custom, editable {
-                if let attachments {
-                    DecisionAnswerField(
-                        attachments: attachments,
-                        key: DecisionAttachments.customKey(question.id),
-                        text: draft.custom[question.id] ?? "",
-                        placeholder: PlanCard.Copy.custom,
-                        identifier: PlanCard.TestIds.custom
-                    ) { draft.type(question.id, text: $0, multi: question.multi) }
-                    .padding(.top, 4)
-                } else {
-                    PlanCardField(
-                        placeholder: PlanCard.Copy.custom,
-                        text: Binding(
-                            get: { draft.custom[question.id] ?? "" },
-                            set: { draft.type(question.id, text: $0, multi: question.multi) }
-                        ),
-                        multiline: false,
-                        identifier: PlanCard.TestIds.custom
-                    )
-                    .padding(.top, 4)
-                }
+                DecisionAnswerRow(
+                    text: draft.custom[question.id] ?? "",
+                    placeholder: PlanCard.Copy.custom,
+                    answering: answering(DecisionAttachments.customKey(question.id))
+                ) { answer(DecisionAttachments.customKey(question.id)) }
+                .padding(.top, 4)
             }
         }
+    }
+
+    /// #EXP-2382: the composer is answering this field.
+    private func answering(_ key: String) -> Bool {
+        DecisionDrafts.shared.answering.map { $0.cardId == model.id && $0.key == key } ?? false
+    }
+
+    /// A tap on an answer row: THE session composer answers it (the plan
+    /// page also returns to the chat, `onAnswer`).
+    private func answer(_ key: String) {
+        let position = model.steps.firstIndex { $0.kind == step.kind && $0.index == step.index } ?? 0
+        DecisionDrafts.shared.answer(model, step: position, key: key)
+        onAnswer?()
     }
 
     @ViewBuilder
@@ -313,26 +422,11 @@ struct DecisionStepBody: View {
                 Text(DecisionCard.Copy.notes)
                     .font(.expCaption.weight(.semibold))
                     .foregroundStyle(DesignTokens.Palette.foreground)
-                if let attachments {
-                    DecisionAnswerField(
-                        attachments: attachments,
-                        key: DecisionAttachments.notesKey,
-                        text: draft.feedback,
-                        placeholder: DecisionCard.Copy.notesPlaceholder,
-                        identifier: DecisionCard.TestIds.notes,
-                        lines: 2
-                    ) { draft.feedback = $0 }
-                } else {
-                    GlassTextField(
-                        DecisionCard.Copy.notesPlaceholder,
-                        text: Binding(get: { draft.feedback }, set: { draft.feedback = $0 }),
-                        lines: 2...5,
-                        verticalPadding: PlanCard.Card.optionsGap,
-                        minHeight: PlanCard.Card.fieldMinHeight,
-                        accessibilityIdentifier: DecisionCard.TestIds.notes
-                    )
-                    .font(.expCaption)
-                }
+                DecisionAnswerRow(
+                    text: draft.feedback,
+                    placeholder: DecisionCard.Copy.notesPlaceholder,
+                    answering: answering(DecisionAttachments.notesKey)
+                ) { answer(DecisionAttachments.notesKey) }
             }
         } else if let plan = model.plan, let decision = plan.decision {
             // A decided plan: the decision label + the feedback line.
@@ -442,13 +536,7 @@ struct DecisionFooterControls: View {
         ).map(PlanCard.Copy.issue)
     }
 
-    private var questionAnswerable: Bool {
-        guard let card = model.question else { return false }
-        return PlanCard.answerIssue(
-            options: card.options.map(\.label), multi: card.multi, custom: card.custom,
-            input: PlanCard.AnswerInput(labels: draft.answer(""))
-        ) == nil
-    }
+    private var questionAnswerable: Bool { model.questionAnswer(draft) != nil }
 
     /// Request changes never needs answers; approving waits on them. The
     /// notes ride along as the feedback either way.
@@ -468,15 +556,8 @@ struct DecisionFooterControls: View {
     }
 
     private func answerQuestion() {
-        guard let card = model.question else { return }
-        let picked = draft.answer("").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        guard !picked.isEmpty else { return }
-        onSubmit(ChatCardAnswer(
-            messageId: card.id,
-            answer: PlanCard.joinAnswers(picked),
-            answers: .question(picked),
-            surfaceData: card.surface == nil ? nil : draft.surface.snapshot()
-        ))
+        guard let answer = model.questionAnswer(draft) else { return }
+        onSubmit(answer)
     }
 }
 
@@ -537,47 +618,93 @@ struct DecisionCardView: View {
     private var drafts: DecisionDrafts { .shared }
 
     var body: some View {
+        let attachments = drafts.attachments(model.id, sessionId: model.sessionId)
+        let step = drafts.step(model.id, steps: model.steps.count)
+        // #EXP-2382: while THE composer answers one of this card's fields, the
+        // card yields: the whole card while its body keeps
+        // `layout.answerMinBody`, else its header + the picked line.
+        Group {
+            if let answering = drafts.answering, answering.cardId == model.id, canAnswer {
+                DecisionAnswerSqueeze {
+                    card(squeezable: true)
+                } compact: {
+                    compact(answering)
+                }
+            } else {
+                card(squeezable: false)
+            }
+        }
+        .decisionFileDrop(attachments, field: model.fieldKey(step), enabled: canAnswer && !busy)
+    }
+
+    private func header(step: Int, folded: Bool, squeezable: Bool) -> DecisionCardHeader {
+        DecisionCardHeader(
+            caption: DecisionCard.Copy.caption(model.kind, sessionName: sessionName),
+            headline: DecisionCard.headline(kind: model.kind, title: model.title, folded: folded),
+            counter: DecisionCard.counter(step: step, steps: model.steps.count),
+            markdown: { text in
+                AnyView(
+                    AgentMarkdownText(text: text, context: markdownContext, style: .document.autolinked)
+                        .fixedSize(horizontal: false, vertical: true)
+                )
+            },
+            onOpenFull: model.kind == .plan ? onOpenFull : nil,
+            onFold: onFold,
+            squeezable: squeezable
+        )
+    }
+
+    private func card(squeezable: Bool) -> some View {
         let count = model.steps.count
         let step = drafts.step(model.id, steps: count)
         let draft = drafts.draft(model.id)
         let attachments = drafts.attachments(model.id, sessionId: model.sessionId)
-        DecisionCardFrame(
-            header: DecisionCardHeader(
-                caption: DecisionCard.Copy.caption(model.kind, sessionName: sessionName),
-                headline: DecisionCard.headline(kind: model.kind, title: model.title, folded: false),
-                counter: DecisionCard.counter(step: step, steps: count),
-                markdown: { text in
-                    AnyView(
-                        AgentMarkdownText(text: text, context: markdownContext, style: .document.autolinked)
-                            .fixedSize(horizontal: false, vertical: true)
-                    )
-                },
-                onOpenFull: model.kind == .plan ? onOpenFull : nil,
-                onFold: onFold
-            ),
+        return DecisionCardFrame(
+            header: header(step: step, folded: false, squeezable: squeezable),
             maxBodyHeight: maxBodyHeight,
             stepKey: step,
+            squeezable: squeezable,
             onSwipe: { go(step + $0) }
         ) {
             if model.steps.indices.contains(step) {
                 DecisionStepBody(
                     model: model, step: model.steps[step], draft: draft,
                     editable: canAnswer && !busy, markdownContext: markdownContext,
-                    attachments: canAnswer ? attachments : nil,
                     onJump: { go($0) }
                 )
             }
         } footer: {
-            // #EXP-2324: THE strip between the body and the footer.
+            // #EXP-2324: THE strip between the body and the footer (in
+            // answer mode it rides in the composer instead).
             VStack(alignment: .leading, spacing: CGFloat(DecisionCard.Layout.gap)) {
-                DecisionAttachmentStrip(attachments: attachments)
+                if !squeezable {
+                    DecisionAttachmentStrip(attachments: attachments)
+                }
                 DecisionFooterControls(
                     model: model, step: step, draft: draft, interactive: canAnswer, busy: busy,
                     onStep: { go($0) }, onSubmit: onSubmit
                 )
             }
         }
-        .decisionFileDrop(attachments, field: model.fieldKey(step), enabled: canAnswer && !busy)
+    }
+
+    /// The squeezed card: its header (the headline on one line) + the picked
+    /// line; a tap on the line leaves answer mode.
+    private func compact(_ answering: DecisionAnswering) -> some View {
+        let step = drafts.step(model.id, steps: model.steps.count)
+        return DecisionCardFrame(
+            header: header(step: step, folded: true, squeezable: false),
+            maxBodyHeight: maxBodyHeight,
+            stepKey: step,
+            scrolls: false,
+            onSwipe: { _ in }
+        ) {
+            DecisionPickedLine(model.pickedLine(answering.key, draft: drafts.draft(model.id))) {
+                drafts.leaveAnswer(model.id)
+            }
+        } footer: {
+            EmptyView()
+        }
     }
 
     private func go(_ next: Int) {

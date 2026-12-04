@@ -65,6 +65,10 @@ class DecisionCardTest {
         assertEquals(copy.str("fold"), DecisionCard.Copy.FOLD)
         assertEquals(copy.str("openFull"), DecisionCard.Copy.OPEN_FULL)
         assertEquals(copy.str("attach"), DecisionCard.Copy.ATTACH)
+        assertEquals(copy.str("answering"), DecisionCard.Copy.ANSWERING)
+        assertEquals(copy.str("leaveAnswer"), DecisionCard.Copy.LEAVE_ANSWER)
+        assertEquals(copy.str("answerPlaceholder"), DecisionCard.Copy.ANSWER_PLACEHOLDER)
+        assertEquals(copy.str("picked"), DecisionCard.Copy.PICKED)
         val counts = copy.getValue("counts").jsonObject
         assertEquals(counts.getValue("pages").jsonArray.map { it.jsonPrimitive.content }, DecisionCard.Copy.COUNTS_PAGES)
         assertEquals(counts.getValue("questions").jsonArray.map { it.jsonPrimitive.content }, DecisionCard.Copy.COUNTS_QUESTIONS)
@@ -92,6 +96,7 @@ class DecisionCardTest {
         assertEquals(n("pageDotGap"), DecisionCard.Layout.PAGE_DOT_GAP.toDouble(), 0.0)
         assertEquals(n("maxBodyFraction"), DecisionCard.Layout.MAX_BODY_FRACTION, 0.0)
         assertEquals(n("maxTitleHeight"), DecisionCard.Layout.MAX_TITLE_HEIGHT.toDouble(), 0.0)
+        assertEquals(n("answerMinBody"), DecisionCard.Layout.ANSWER_MIN_BODY.toDouble(), 0.0)
         val ids = fixture.getValue("testIds").jsonObject
         assertEquals(ids.str("card"), DecisionCard.TestIds.CARD)
         assertEquals(ids.str("step"), DecisionCard.TestIds.STEP)
@@ -110,6 +115,33 @@ class DecisionCardTest {
         assertEquals(ids.str("option"), DecisionCard.TestIds.OPTION)
         assertEquals(ids.str("attach"), DecisionCard.TestIds.ATTACH)
         assertEquals(ids.str("attachments"), DecisionCard.TestIds.ATTACHMENTS)
+        assertEquals(ids.str("answerField"), DecisionCard.TestIds.ANSWER_FIELD)
+        assertEquals(ids.str("answering"), DecisionCard.TestIds.ANSWERING)
+    }
+
+    /** #EXP-2382 ANSWER MODE: Send = the field's step action; the chip, the
+     *  compact line and its threshold. */
+    @Test
+    fun answerModeRules() {
+        val custom = DecisionCard.customField("q1")
+        assertEquals(DecisionCard.AnswerSend.Answer, DecisionCard.answerSend(DecisionCard.Kind.Question, DecisionCard.customField(DecisionCard.QUESTION_ID)))
+        assertEquals(DecisionCard.AnswerSend.Next, DecisionCard.answerSend(DecisionCard.Kind.Plan, custom))
+        assertEquals(DecisionCard.AnswerSend.Leave, DecisionCard.answerSend(DecisionCard.Kind.Plan, DecisionCard.NOTES_FIELD))
+        val pages = listOf(
+            DecisionCard.Page(title = "Intro", text = "Hello"),
+            DecisionCard.Page(question = DecisionCard.PageQuestion("q1", "Which **layout**?\nmore", custom = true)),
+        )
+        val steps = DecisionCard.steps(DecisionCard.Kind.Plan, pages)
+        assertEquals(1, DecisionCard.fieldStep(steps, custom))
+        assertEquals(2, DecisionCard.fieldStep(steps, DecisionCard.NOTES_FIELD))
+        assertEquals(null, DecisionCard.fieldStep(steps, DecisionCard.customField("nope")))
+        assertEquals("Which layout?", DecisionCard.answeringLabel(pages, "Plan title", custom))
+        assertEquals("Plan title", DecisionCard.answeringLabel(pages, "Plan title", DecisionCard.NOTES_FIELD))
+        assertEquals("Answering: Plan title", DecisionCard.answeringChip("Plan title"))
+        assertEquals("Picked: A, B", DecisionCard.pickedLine(listOf("A", " B ")))
+        assertEquals(DecisionCard.Copy.NOT_ANSWERED, DecisionCard.pickedLine(emptyList()))
+        assertEquals(true, DecisionCard.answerCompact(95.0))
+        assertEquals(false, DecisionCard.answerCompact(96.0))
     }
 
     @Test

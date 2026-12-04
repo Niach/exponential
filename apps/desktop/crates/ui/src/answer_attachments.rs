@@ -108,6 +108,12 @@ pub(crate) fn stage(message_id: &str, key: Option<&str>, files: Vec<StagedFile>,
     if files.is_empty() {
         return;
     }
+    // #EXP-2382: while the composer answers this card the card's strip IS
+    // the composer's (a drop on the card stages there, at its caret).
+    if let Some(view) = crate::answer_mode::active_view(message_id, cx) {
+        view.update(cx, |this, cx| this.stage_images(files, window, cx));
+        return;
+    }
     let field = key.and_then(|key| field_of(message_id, key, cx));
     let (text, caret) = field.as_ref().map(|field| field.draft(cx)).unwrap_or_default();
     let outcome = card::draft_mut(message_id, cx).attachments.stage_text(files, &text, caret);

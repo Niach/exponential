@@ -215,6 +215,9 @@ pub(crate) struct CardDraft {
     /// #EXP-2324 (decision-card.json ATTACH): THE card's ONE strip, staged
     /// from any of its text fields ([`crate::answer_attachments`]).
     pub(crate) attachments: crate::composer_images::PendingImages,
+    /// #EXP-2382: the free-text fields of a SINGLE choice (their text takes
+    /// the answer INSTEAD of a pick).
+    singles: std::collections::HashSet<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -261,6 +264,41 @@ pub(crate) fn drop_draft(message_id: &str, cx: &mut App) {
 
 pub(crate) fn picks(message_id: &str, key: &str, cx: &App) -> Vec<String> {
     draft(message_id, cx).and_then(|draft| draft.picks.get(key).cloned()).unwrap_or_default()
+}
+
+/// #EXP-2382 ANSWER MODE: the text of the card's answer field `key` (a
+/// free-text row, or THE notes), as the composer and its tap row read it.
+pub(crate) fn field_text(message_id: &str, key: &str, cx: &App) -> String {
+    if key == crate::answer_attachments::NOTES_KEY {
+        return draft(message_id, cx)
+            .and_then(|draft| draft.feedback.as_ref())
+            .map(|state| state.read(cx).value().to_string())
+            .unwrap_or_default();
+    }
+    custom_text(message_id, key, cx)
+}
+
+/// #EXP-2382 ANSWER MODE: the composer's text becomes the field's draft (a
+/// single choice's free text replaces its pick, as typing did). `false` =
+/// the card has no such field (any more).
+pub(crate) fn set_field_text(message_id: &str, key: &str, text: &str, window: &mut Window, cx: &mut App) -> bool {
+    let Some(draft) = draft(message_id, cx) else { return false };
+    if key == crate::answer_attachments::NOTES_KEY {
+        let Some(state) = draft.feedback.clone() else { return false };
+        if state.read(cx).value() != text {
+            state.update(cx, |state, cx| state.set_value(text.to_string(), window, cx));
+        }
+        return true;
+    }
+    let Some(state) = draft.custom.get(key).cloned() else { return false };
+    let single = draft.singles.contains(key);
+    if state.read(cx).value() != text {
+        state.update(cx, |state, cx| state.set_value(text.to_string(), window, cx));
+    }
+    if single && !text.trim().is_empty() {
+        draft_mut(message_id, cx).picks.remove(key);
+    }
+    true
 }
 
 pub(crate) fn custom_text(message_id: &str, key: &str, cx: &App) -> String {
@@ -355,6 +393,9 @@ fn build(message_id: &str, needs: Needs, window: &mut Window, cx: &mut App) {
             }
         });
         let draft = draft_mut(message_id, cx);
+        if single {
+            draft.singles.insert(key.clone());
+        }
         draft.custom.insert(key, state);
         draft._subscriptions.push(subscription);
     }

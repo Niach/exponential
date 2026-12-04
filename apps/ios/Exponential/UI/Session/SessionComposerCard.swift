@@ -33,6 +33,11 @@ protocol SessionComposerDraft: ComposerAttachmentHost {
     /// outbox (its bubble at the transcript's bottom); false = this composer
     /// sends the old way (composer-send.json).
     func sendThroughOutbox(_ text: String, attachmentIds: [String]) -> Bool
+    /// The strip's X (#EXP-2382: a card's strip drops the marker from
+    /// every field of the card).
+    func removePending(id: UUID)
+    /// Whether the send glyph may go (besides the owner's `sendEnabled`).
+    var submittable: Bool { get }
 }
 
 extension SessionComposerDraft {
@@ -52,6 +57,10 @@ extension SessionComposerDraft {
     var hasContent: Bool { !trimmedDraft.isEmpty || hasPendingAttachments }
 
     func sendThroughOutbox(_ text: String, attachmentIds: [String]) -> Bool { false }
+
+    func removePending(id: UUID) { removeAttachment(id: id) }
+
+    var submittable: Bool { hasContent }
 
     /// Send what is in the box. The field stays editable while the send is
     /// out (EXP-1537, `composer-send.json`): what Send saw (the UNTRIMMED
@@ -185,6 +194,9 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
     var onArrow: ((Int) -> Bool)?
     var onEscape: (() -> Bool)?
     var fieldIdentifier: String?
+    /// #EXP-2382 ANSWER MODE: the composer types a waiting card's answer:
+    /// THE answering chip above the field (its X leaves).
+    var answering: DecisionAnsweringChip?
 
     /// The "+" row the sheet closed on, run once it has dismissed (a sheet
     /// cannot present while its sibling is still animating away).
@@ -215,6 +227,12 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(fieldIdentifier ?? "session-composer-field")
         } strip: {
+            if let answering {
+                answering
+                    .padding(.leading, 12)
+                    .padding(.trailing, 6)
+                    .padding(.top, 6)
+            }
             // #EXP-2263: THE scope pill (the flat card's one row is the
             // field's, so the pill leads the strip); #EXP-2321 the one place
             // the pick shows (no chip row).
@@ -229,7 +247,7 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
                 PendingAttachmentStrip(
                     items: PendingStripItem.steer(images: draft.pendingImages, files: draft.pendingFiles)
                 ) { id in
-                    draft.removeAttachment(id: id)
+                    draft.removePending(id: id)
                 }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 4)
@@ -266,7 +284,7 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
             GlassComposerSubmitButton(
                 showsStop ? AppIcons.uiStop : AppIcons.uiSubmit,
                 accessibilityLabel: showsStop ? "Stop" : "Send",
-                enabled: showsStop ? canStop : sendEnabled && draft.hasContent
+                enabled: showsStop ? canStop : sendEnabled && draft.submittable
             ) {
                 if showsStop { onStop() } else { (onSend ?? send)() }
             }
