@@ -593,6 +593,10 @@ export const BUS_COPY = {
   session_offline_input: (label: string | null) =>
     `Waiting for ${label?.trim() || `its device`} to come back: it is offline, so its input waits there. A person sees it under Needs you.`,
   pr_opened: (number: number, url: string) => `Opened PR #${number}: ${url}`,
+  // #EXP-2383: an unattended session nothing can wake (eagent watchdog.json DANGLING): the line on itself, then
+  // its listeners' line once the turn that line caused left it dangling again.
+  session_dangling: `Idle ${minutes.danglingMinutes} minutes with nothing left to wake you (no sub-session, no watch, no pending input). Continue the work, set a wakeOn, or end with exponential_sessions_write {op: "end", summary}.`,
+  session_dangling_listeners: `Idle ${minutes.danglingMinutes}+ minutes with nothing left to wake it, also after a reminder (no sub-session, no watch, no pending input). Message it to continue the work, or end it.`,
 } as const
 
 /** One event line about `child` in its listeners' conversations (`waking`

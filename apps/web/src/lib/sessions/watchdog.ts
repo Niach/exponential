@@ -1,5 +1,5 @@
 import { flagQueuedChecks, sweepUnsettledChecks } from "@/lib/integrations/pr-checks"
-import { and, asc, eq, inArray, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm"
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, not, notInArray, or, sql, type SQL } from "drizzle-orm"
 import type { CodingSessionBlocked } from "@exp/db-schema/domain"
 import { contract } from "@exp/domain-contract"
 import { stampMs } from "@exp/eagent/copy"
@@ -11,7 +11,7 @@ import { fireDueTimeWatches, WATCH_COPY } from "@/lib/sessions/watches"
 import { purgeOldAppRecordEvents, purgeTrashedAppRecords } from "@/lib/app-records-purge"
 import { BUS_COPY, busLine } from "@/lib/sessions/bus"
 import { hostRowCondition, hostedByCondition, resolveSessionHost } from "@/lib/sessions/host"
-import { pendingInput, sessionConversation } from "@/lib/sessions/messages"
+import { inSession, insertMessage, pendingInput, sessionConversation } from "@/lib/sessions/messages"
 import type { Tx } from "@/lib/sessions/tx"
 import { reportSchedulerRun } from "@/lib/metrics/registry"
 import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
@@ -58,6 +58,8 @@ export interface WatchdogRun {
   offlineInput: number
   /** #FEED-211: parked runs that spoke again, busy again. */
   spoke: number
+  /** #EXP-2383: unattended sessions nothing could wake: told on themselves, then their listeners. */
+  dangling: { told: number; listeners: number }
   /** EXP-1374: interruptions their device never continued (Needs you). */
   unresumed: number
   /** #EXP-1675: cut runs whose device stayed away (Needs you). */
@@ -860,6 +862,144 @@ async function flagOfflineInput(now: Date): Promise<number> {
   })
 }
 
+/** eagent `DANGLING_WINDOW` (drift-gated by eagent-spec.test.ts): only a last turn closed within this many
+ *  danglingMinutes counts. */
+export const DANGLING_WINDOW = 6
+
+/** #EXP-2383 (eagent watchdog.json DANGLING): an UNATTENDED session (a
+ *  child, or a root an agent started or a live session watches; never an
+ *  agent's conversation, a person's own root or a subagent row) between turns
+ *  with nothing left to wake it: claimed, not busy, not blocked, not on a
+ *  person, its host up, its last turn closed more than `danglingMinutes`
+ *  ago, no pending input, no open card of its own, no live sub-session (a
+ *  subagent row counts), no watch of its own. Told ONCE on itself (a pending
+ *  `watch_fired` line without a watch, its host nudged); only new input after
+ *  that line re-arms it. If the turn the line caused leaves it dangling
+ *  another `danglingMinutes`, its listeners hear it once (waking; nobody
+ *  listening = nobody). Nothing flags the row. Runs after the time watches. */
+async function flagDangling(now: Date): Promise<{ told: number; listeners: number }> {
+  const cutoff = new Date(now.getTime() - contract.sessionWatchdog.danglingMinutes * MIN)
+  // eagent DANGLING_WINDOW: an older stretch is left alone (a deploy never wakes every forgotten session).
+  const oldest = new Date(now.getTime() - DANGLING_WINDOW * contract.sessionWatchdog.danglingMinutes * MIN)
+  const online = new Date(now.getTime() - contract.device.onlineWindowSeconds * 1000)
+  const mine = sql`${messages.conversationId} = ${sessionConversation(sessions.id)}`
+  const told: Array<Pick<typeof sessions.$inferSelect, `id` | `deviceId` | `userId` | `teamId`>> = []
+  const listeners = await db.transaction(async (tx) => {
+    const rows = await tx
+      .select({
+        id: sessions.id,
+        parentId: sessions.parentId,
+        deviceId: sessions.deviceId,
+        userId: sessions.userId,
+        teamId: sessions.teamId,
+        lastTurnAt: sessions.lastTurnAt,
+      })
+      .from(sessions)
+      .where(
+        and(
+          inArray(sessions.status, [...LIVE]),
+          NOT_SUBAGENT,
+          isNull(sessions.agentId),
+          eq(sessions.busy, false),
+          isNull(sessions.blocked),
+          eq(sessions.needsInput, false),
+          isNotNull(sessions.startedAt),
+          lt(sessions.lastTurnAt, cutoff),
+          gte(sessions.lastTurnAt, oldest),
+          // Unattended: a child, a root an agent started, or one a live session watches (emcp gates `unattended`).
+          or(
+            isNotNull(sessions.parentId),
+            isNotNull(sessions.startedByAgentId),
+            sql`EXISTS (SELECT 1 FROM session_watches sw JOIN sessions w ON w.id = sw.session_id WHERE w.status <> 'ended' AND w.id <> ${sessions.id} AND sw.kind = 'session' AND sw.subject_id = ${sessions.id})`
+          ),
+          // Its host up (rule 4's reading): an offline one is rule 4b's.
+          or(
+            sql`COALESCE(${sessions.lastActivityAt} BETWEEN ${online} AND ${now}, false)`,
+            sql`EXISTS (SELECT 1 FROM ${devices} h WHERE ${hostRowCondition(`h`)} AND h.last_seen_at >= ${online})`
+          ),
+          sql`NOT EXISTS (SELECT 1 FROM session_watches own WHERE own.session_id = ${sessions.id})`,
+          sql`NOT EXISTS (WITH RECURSIVE kids(id, status) AS (SELECT k.id, k.status FROM sessions k WHERE k.parent_id = ${sessions.id} UNION ALL SELECT k.id, k.status FROM sessions k JOIN kids ON k.parent_id = kids.id) SELECT 1 FROM kids WHERE kids.status <> 'ended')`,
+          // `pendingInput()` names the messages table itself: no alias here.
+          sql`NOT EXISTS (SELECT 1 FROM ${messages} WHERE ${mine} AND ${messages.consumedAt} IS NULL AND (${pendingInput()}))`,
+          sql`NOT EXISTS (SELECT 1 FROM ${messages} WHERE ${mine} AND ${messages.answeredAt} IS NULL AND ${messages.card} ->> 'kind' IN ('question', 'plan'))`
+        )
+      )
+      .for(`update`, { of: sessions, skipLocked: true })
+    let said = 0
+    for (const row of rows) {
+      const inRow = inSession(row.id)
+      const [line] = await tx
+        .select({ id: messages.id, createdAt: messages.createdAt })
+        .from(messages)
+        .where(and(inRow, isDanglingLine()))
+        .orderBy(desc(messages.createdAt), desc(messages.id))
+        .limit(1)
+      const rearmed =
+        !line ||
+        (
+          await tx
+            .select({ id: messages.id })
+            .from(messages)
+            .where(and(inRow, gt(messages.createdAt, line.createdAt), pendingInput(), not(isDanglingLine())))
+            .limit(1)
+        ).length > 0
+      if (rearmed) {
+        // Pending input like a fired watch's line: the session wakes and reads it.
+        await insertMessage(tx, row.id, {
+          authorKind: `user`,
+          authorId: row.userId,
+          body: BUS_COPY.session_dangling,
+          card: { kind: `event`, event: `watch_fired`, sessionId: row.id },
+        })
+        told.push(row)
+        continue
+      }
+      if (!(row.lastTurnAt && row.lastTurnAt > line.createdAt)) continue
+      const [already] = await tx
+        .select({ id: messages.id })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.authorSessionId, row.id),
+            gt(messages.createdAt, line.createdAt),
+            sql`${messages.card} ->> 'event' = 'session_interrupted'`,
+            eq(messages.body, BUS_COPY.session_dangling_listeners)
+          )
+        )
+        .limit(1)
+      if (already) continue
+      const ids = await busLine(tx, row, `session_interrupted`, BUS_COPY.session_dangling_listeners, {
+        waking: true,
+        selfFallback: false,
+      })
+      if (ids.length > 0) said += 1
+    }
+    return said
+  })
+  // eagent: the told sessions' hosts, nudged once each, after the commit.
+  const config = getSteerRelayConfig()
+  if (config) {
+    const seen = new Set<string>()
+    for (const row of told) {
+      const host = await resolveSessionHost(row)
+      if (!host || seen.has(`${host}:${row.deviceId}`)) continue
+      seen.add(`${host}:${row.deviceId}`)
+      void relayPostNudge(config, host, row.deviceId).catch(() => {})
+    }
+  }
+  return { told: told.length, listeners }
+}
+
+/** #EXP-2383: a session's own dangling line (a server wake on itself: `watch_fired` without a watch). */
+function isDanglingLine(): SQL {
+  return and(
+    sql`${messages.card} ->> 'kind' = 'event'`,
+    sql`${messages.card} ->> 'event' = 'watch_fired'`,
+    sql`${messages.card} ->> 'watchId' IS NULL`,
+    eq(messages.body, BUS_COPY.session_dangling)
+  )!
+}
+
 export async function runWatchdog(now: Date = new Date()): Promise<WatchdogRun> {
   return {
     unclaimed: await flagUnclaimed(now),
@@ -878,6 +1018,8 @@ export async function runWatchdog(now: Date = new Date()): Promise<WatchdogRun> 
       console.error(`[watchdog] time watches failed`, err)
       return 0
     }),
+    // #EXP-2383 (eagent watchdog.json DANGLING): after the time watches, as in the spec.
+    dangling: await flagDangling(now),
     // #NEW-147 (emcp tasks.json): a task's due time watch completes it;
     // tasks past their TTL, spent requestStates and URL elicitations go.
     mcpTasks: await import(`@/lib/sessions/task-watchers`)

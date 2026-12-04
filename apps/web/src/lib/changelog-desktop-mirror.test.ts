@@ -2,7 +2,8 @@
  * EXP-723: the desktop IDE shows the same "What's new" card the web sidebar
  * does, but gpui cannot import a TypeScript array — so `crates/ui/changelog.rs`
  * hand-mirrors the HEAD entry, and `changelog_seen_id` in settings.json keys
- * the dismissal off its id.
+ * the dismissal off its id. The Rust file holds ONLY that entry, `LATEST`
+ * (#EXP-2406): a release replaces it in place, this file keeps the history.
  *
  * A mirror nobody checks is a mirror that goes stale on the very next release:
  * the web card would re-surface and the desktop one would not. This test is
