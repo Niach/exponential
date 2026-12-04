@@ -712,6 +712,8 @@ struct MainNavigator: View {
         .environment(\.chatLanding, chatLanding)
         .environment(\.issueDraftLeaveGuard, draftLeaveGuard)
         .environment(\.accountId, deps.auth.activeAccountId ?? "")
+        // #EXP-2369: the cloud device seam off the synced rows + the plan.
+        .liveCloudDevices(accountId: deps.auth.activeAccountId ?? "")
         // #EXP-1384: every page header's inbox count (#FEED-232).
         .environment(\.inboxUnreadCount, activeInboxUnreadCount)
         // #FEED-232 (nav-badges.json `appIconCases`): the OS app icon = the

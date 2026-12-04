@@ -534,6 +534,7 @@ struct TeamSetupDevicesStep: View {
             if setupBlock {
                 TeamSetupCard(title: TeamSetup.Copy.Devices.title, id: "onboarding-devices-step") {
                     DeviceSetup(accountId: model.accountId) { _ in }
+                        .liveCloudDevices(accountId: model.accountId)
                 }
             } else {
                 TeamSetupCard(title: TeamSetup.Copy.fill(TeamSetup.Copy.Devices.shareTitle, team: model.result.team), id: "onboarding-devices-step") {

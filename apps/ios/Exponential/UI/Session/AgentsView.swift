@@ -115,6 +115,8 @@ struct AgentsView: View {
                   latest != latestVersions else { return }
             latestVersions = latest
         }
+        // #EXP-2369: the plan (the cloud card's tier and limits).
+        .task { await cloudSource.refresh() }
         .onAppear {
             if latestVersions == nil {
                 latestVersions = deps.devicesApi.latestVersionsCache.value(accountId: accountId)
@@ -526,8 +528,9 @@ struct AgentsView: View {
         let updateItem = row.attention.first { $0.kind != .login }
         let settings = device.isMine && device.isRegistered
         let dropShareTeamId = dropShareTeamId(device)
-        // #EXP-2369: a cloud device's view off the seam (none live yet).
-        let cloud = device.kind == "cloud" && device.isMine ? cloudSource.view(device.deviceId) : nil
+        // #EXP-2369: a cloud device = a cloud_devices row naming this
+        // devices row (`device_row_id`), never the kind.
+        let cloud = device.isMine ? device.rowId.flatMap(cloudSource.view) : nil
         let cloudItems = cloud.map { CloudDevice.menuItems(state: $0.state) } ?? []
         return VStack(alignment: .leading, spacing: 12) {
             DeviceCardHeader(
