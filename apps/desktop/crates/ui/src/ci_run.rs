@@ -614,6 +614,11 @@ impl CiRunView {
         Self { source, requested, logs: Default::default(), tail: None, busy: None, filter: String::new(), view, last: Value::Null, scroll: gpui::ScrollHandle::new(), _subscriptions: subscriptions }
     }
 
+    #[cfg(test)]
+    pub(crate) fn surface(&self) -> Entity<SurfaceView> {
+        self.view.clone()
+    }
+
     /// Whether this view shows `run_id` with `job` asked for.
     pub(crate) fn shows(&self, run_id: &str, job: Option<&str>) -> bool {
         self.source == Source::Live(run_id.to_string()) && self.requested.as_deref() == job
