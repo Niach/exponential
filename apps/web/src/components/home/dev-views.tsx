@@ -1,7 +1,6 @@
 import {
   PrChecksSpecimen,
   ResultsTabSpecimen,
-  NeedsYouSpecimen,
   useIsMobile,
 } from "@exp/ui"
 import {
@@ -30,6 +29,7 @@ import {
   SchedulePickerSpecimen,
   PrRowSpecimen,
   SealedLockedSpecimen,
+  NeedsYouSpecimen,
 } from "@exp/ui/specimens"
 import { CiPageSpecimen } from "@/components/ci/ci-page"
 import { CiRunQueueSpecimen, CiRunSpecimen } from "@/components/ci/ci-run-page"

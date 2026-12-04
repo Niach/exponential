@@ -28,6 +28,7 @@ const WHOLE_FIXTURE_ALLOWED: Record<string, string> = {
   "apps/web/src/lib/code-view-replay.ts": `the replay of code-view.test.ts and the bless script`,
   "packages/domain-contract/src/issue-lifecycle-cases.ts": `the replay case lists (tests only)`,
   "packages/domain-contract/src/issue-move-cases.ts": `the replay case lists (tests only)`,
+  "packages/domain-contract/src/rows-rust.ts": `the desktop row codegen (scripts/rows-rust.ts), never in the app`,
   "packages/domain-contract/src/results-tab.ts": `RESULTS_TAB_SPECIMEN is a case's expected rows`,
   "packages/ui/src/chat-specimens.tsx": SPECIMEN,
   "packages/ui/src/device-readiness-specimen.tsx": SPECIMEN,
