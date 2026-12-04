@@ -87,13 +87,22 @@ public struct SessionWatching: Equatable, Sendable, Identifiable {
     public let subjectId: String?
     public let label: String
     public let at: String?
+    /// #EXP-2443 (waits.json): an issue watch's target status, nil = any move.
+    public let status: String?
+    /// #EXP-2443: when the wait was set (the waits row's meta); nil on old rows.
+    public let createdAt: String?
 
-    public init(id: String, kind: String, subjectId: String? = nil, label: String, at: String? = nil) {
+    public init(
+        id: String, kind: String, subjectId: String? = nil, label: String, at: String? = nil,
+        status: String? = nil, createdAt: String? = nil
+    ) {
         self.id = id
         self.kind = kind
         self.subjectId = subjectId
         self.label = label
         self.at = at
+        self.status = status
+        self.createdAt = createdAt
     }
 
     /// The synced jsonb TEXT, tolerantly: nil, `null`, a non-array or
@@ -113,7 +122,9 @@ public struct SessionWatching: Equatable, Sendable, Identifiable {
                 kind: (object["kind"] as? String) ?? "",
                 subjectId: object["subjectId"] as? String,
                 label: label,
-                at: object["at"] as? String
+                at: object["at"] as? String,
+                status: object["status"] as? String,
+                createdAt: object["createdAt"] as? String
             )
         }
     }
