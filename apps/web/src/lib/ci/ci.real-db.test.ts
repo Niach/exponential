@@ -313,7 +313,7 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     const [build2] = await jobsOf((second as { runId: string }).runId)
     await runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId: build2.id })
     // The clock checks timeouts before lost runners: timed_out wins.
-    await runs.ciTick(new Date(Date.now() + (24 * 60 + 1) * 60_000))
+    await runs.ciTick(new Date(Date.now() + 61 * 60_000))
     const [timedOut] = await db.select().from(ciJobs).where(eq(ciJobs.id, build2.id))
     expect([timedOut.conclusion, timedOut.reason]).toEqual([`timed_out`, null])
   })
