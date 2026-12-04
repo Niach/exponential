@@ -19,6 +19,7 @@
     "embeddings:backfill": "bun scripts/backfill-issue-embeddings.ts",
     "audit:device-first-seen": "bun scripts/audit-device-first-seen.ts",
     "seed:screenshots": "bun scripts/seed-screenshots.ts",
+    "rows:generate": "bun scripts/rows-manifest.ts",
     "screenshots:ids": "bun scripts/screenshot-ids.ts",
     "screenshots:prune-devices": "bun scripts/screenshot-prune-devices.ts",
     "screenshots:desktop": "bun scripts/screenshot-desktop.ts",

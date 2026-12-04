@@ -170,3 +170,13 @@ pub fn express_host_outbox(request_json: String) -> Result<String, EngineError> 
     let request: Value = serde_json::from_str(&request_json).map_err(|e| invalid(format!("request: {e}")))?;
     Ok(eengine::express_ports::outbox_json(&request).to_string())
 }
+
+/// #VAPP-340: the format 6 functions a format 7 view lets its screens call
+/// (`body` JSON → JSON list: `records_*` + `exponential_<op>` per declared
+/// `exponential` op; express-host.json `functionCases`): a host sets them as
+/// the view's `functions`.
+#[uniffi::export]
+pub fn express_host_functions(body_json: String) -> Result<String, EngineError> {
+    let body: Value = serde_json::from_str(&body_json).map_err(|e| invalid(format!("body: {e}")))?;
+    Ok(serde_json::to_string(&eengine::express_ports::host_functions(&body)).unwrap_or_default())
+}

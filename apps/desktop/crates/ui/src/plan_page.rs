@@ -336,7 +336,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
     let layout = &PLAN_PAGE.layout;
     let ids = &PLAN_PAGE.test_ids;
     let copy = &PLAN_PAGE.copy;
-    let crate::decision_card::DecisionModel { kind, pages, questions } = crate::decision_card::model_of(row, cx);
+    let crate::decision_card::DecisionModel { kind, pages, questions, title: card_title } = crate::decision_card::model_of(row, cx);
     let steps = decision_steps(kind, &pages);
     let step = crate::plan_card::current_step(message_id, cx).min(steps.len().saturating_sub(1));
     let decided = facts.decision.is_some();
@@ -451,7 +451,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                 .line_height(relative(1.25))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(foreground)
-                .child(SharedString::from(crate::decision_card::card_title(row, &pages))),
+                .child(SharedString::from(card_title.clone())),
         )
         .child(line);
 
@@ -470,7 +470,6 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
         Some(DecisionStepKind::Page) => {
             let page = &pages[step];
             // Omitted when it IS the plan's title (the header's).
-            let card_title = crate::decision_card::card_title(row, &pages);
             if let Some(title) = page.title.as_deref().filter(|title| title.trim() != card_title.trim()) {
                 content = content.child(
                     div()
