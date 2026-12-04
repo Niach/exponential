@@ -12,13 +12,14 @@
     "maxChildren": 8
   },
   "watchdog": {
-    "$comment": "The server watchdog (every minute). backgroundStuckMinutes: a run busy only with background tasks is alive that long without a sign of life, then measured like any busy one. onlineWindowSeconds: a device not seen this long is offline. offlineMinutes (#EXP-1675): a run cut mid-turn whose device stays away this long is on a person, said once. undeliveredMinutes (#FEED-235): input its device never ran a turn for (pending past the nudges, or a claimed first Request with no turn closed) this long is on a person, said once.",
+    "$comment": "The server watchdog (every minute). backgroundStuckMinutes: a run busy only with background tasks is alive that long without a sign of life, then measured like any busy one. onlineWindowSeconds: a device not seen this long is offline. offlineMinutes (#EXP-1675): a run cut mid-turn whose device stays away this long is on a person, said once. undeliveredMinutes (#FEED-235): input its device never ran a turn for (pending past the nudges, or a claimed first Request with no turn closed) this long is on a person, said once. danglingMinutes (#EXP-2383): an unattended session idle with nothing left to wake it this long hears it once on itself; another as long after that turn, its listeners hear it once.",
     "unclaimedMinutes": 5,
     "nudgeMinutes": 2,
     "undeliveredMinutes": 10,
     "resumeMinutes": 5,
     "offlineMinutes": 30,
     "stuckMinutes": 30,
+    "danglingMinutes": 30,
     "backgroundStuckMinutes": 240,
     "onlineWindowSeconds": 90
   },
@@ -66,6 +67,8 @@
     "offline": "Interrupted: its device has been offline for {minutes}+ minutes. A person sees it under Needs you; it continues when the device is back.",
     "offlineInput": "Waiting for {device} to come back: it is offline, so its input waits there. A person sees it under Needs you.",
     "offlineDevice": "its device",
+    "dangling": "Idle {minutes} minutes with nothing left to wake you (no sub-session, no watch, no pending input). Continue the work, set a wakeOn, or end with exponential_sessions_write {op: \"end\", summary}.",
+    "danglingListeners": "Idle {minutes}+ minutes with nothing left to wake it, also after a reminder (no sub-session, no watch, no pending input). Message it to continue the work, or end it.",
     "prOpened": "Opened PR #{number}: {url}",
     "private": "{lead}\nRead it with exponential_sessions({op: \"get\", id: \"{id}\"}) if your account may see it.",
     "privateReplyLead": "A private chat replied.",
