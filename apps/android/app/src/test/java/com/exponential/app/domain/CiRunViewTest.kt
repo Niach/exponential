@@ -123,6 +123,7 @@ class CiRunViewTest {
                 author = model.str("author"),
                 jobOpen = (case["jobOpen"] as? JsonPrimitive)?.content == "true",
                 context = (model["context"] as? JsonObject)?.let(::context),
+                filter = case.str("filter") ?: "",
             )
             assertEquals(case.str("name"), normalize(case.getValue("tree")), normalize(actual))
         }

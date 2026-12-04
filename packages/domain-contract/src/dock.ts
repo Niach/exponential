@@ -42,7 +42,8 @@ export type DockSource =
   | { kind: `queued`; messages: readonly { id: string; text: string }[] }
   /** #NEW-49: what the session waits on (`sessions.watching`): each a
    *  row of the sheet with its cancel glyph. */
-  | { kind: `watches`; watches: readonly { id: string; label: string }[] }
+  /** #EXP-2443: `strip` = waits.json `waitsView(...).strip` (the live caption, title, meta); absent = the legacy label list. */
+  | { kind: `watches`; watches: readonly { id: string; label: string }[]; strip?: { caption: string; title: string; meta: string | null } | null }
   | {
       kind: `suggestions`
       /** The suggestions row's id (a `messages.id`). */
@@ -181,9 +182,9 @@ export function dockRows(sources: readonly DockSource[]): DockRow[] {
           tint: `muted`,
           icon: fixture.icons.watches,
           label: fixture.copy.watches,
-          caption: null,
-          meta: source.watches.length > 1 ? String(source.watches.length) : null,
-          title: source.watches.map((watch) => watch.label).join(`, `),
+          caption: source.strip?.caption ?? null,
+          meta: source.strip ? source.strip.meta : source.watches.length > 1 ? String(source.watches.length) : null,
+          title: source.strip?.title ?? source.watches.map((watch) => watch.label).join(`, `),
           expandable: true,
           action: null,
         },

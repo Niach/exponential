@@ -27,7 +27,9 @@ enum SessionDock {
 
     /// `tasks` = false: the host passes THE Queue itself (#EXP-1545: a
     /// chat's ONE tasks card, `Dock.chatDockQueue`).
-    static func sources(_ model: AgentSessionModel, session: SessionEntity, tasks: Bool = true) -> [Dock.Source] {
+    static func sources(
+        _ model: AgentSessionModel, session: SessionEntity, tasks: Bool = true, waits: Waits.Strip? = nil
+    ) -> [Dock.Source] {
         var out: [Dock.Source] = []
         // #FEED-237 (dock.json): no `queued` source: the viewer's own pending
         // messages are bubbles at the transcript's bottom (message-delivery.json).
@@ -39,11 +41,11 @@ enum SessionDock {
         let paused = hostPaused(model)
         let hasFeed = model.hasFeed
         let row = model.session ?? session
-        // #NEW-49 (dock.json `watches`): what it waits on, each cancellable
-        // in the card's sheet (`DockWatchesSheet`).
+        // #NEW-49 (dock.json `watches`): what it waits on; #EXP-2443: the
+        // card wears THE waits view's strip, its sheet is `SessionWaitsSheet`.
         if !model.isOver {
             let watching = SessionDock.watches(row)
-            if !watching.isEmpty { out.append(.watches(watching)) }
+            if !watching.isEmpty { out.append(.watches(watching, strip: waits)) }
         }
         let tree = TreeSession(sessionRow: row)
         // EXP-1374 (session-card.json `banner`): a background or queued
@@ -145,56 +147,5 @@ enum SessionDock {
             GlassPill("Reconnect", icon: AppIcons.uiRefresh, mode: .action { model.connect(force: true) })
                 .accessibilityIdentifier("session-reconnect")
         )
-    }
-}
-
-/// #NEW-49 (dock.json `watches`): THE watches card's sheet: one row per
-/// watch (its label, trailing the ghost icon-xs `ui-close` whose label is
-/// `Dock.Copy.cancelWatch`, for a viewer who may steer), hairline-divided
-/// like the suggested tasks' rows. A tap cancels that watch
-/// (`sessions.unwatch`); the last one gone takes the card and its sheet.
-struct DockWatchesSheet: View {
-    let row: Dock.Row
-    let watches: [Dock.Watch]
-    var pending: Set<String> = []
-    /// nil = the viewer may not steer the session (no cancel glyph).
-    var onCancel: ((String) -> Void)?
-    let onClose: () -> Void
-
-    var body: some View {
-        DockSheetChrome(row: row, onClose: onClose) {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(watches.enumerated()), id: \.element.id) { index, watch in
-                    if index > 0 { GlassDivider() }
-                    watchRow(watch)
-                }
-            }
-            .font(.expCaption)
-            .foregroundStyle(.white)
-            // The rows pad themselves (as the suggested tasks' sheet).
-            .padding(.horizontal, -12)
-            .accessibilityIdentifier(Dock.TestIds.watches)
-        }
-    }
-
-    private func watchRow(_ watch: Dock.Watch) -> some View {
-        HStack(spacing: 8) {
-            Text(watch.label)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 8)
-            if let onCancel {
-                GhostIconButton(
-                    AppIcons.uiClose, accessibilityLabel: Dock.Copy.cancelWatch, size: 24, glyphSize: 12,
-                    tint: DesignTokens.Palette.mutedForeground, enabled: !pending.contains(watch.id),
-                    action: { onCancel(watch.id) }
-                )
-                .accessibilityIdentifier("dock-watch-cancel")
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(minHeight: WorkCards.Geometry.row)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("dock-watch")
     }
 }

@@ -13,6 +13,7 @@ import { assertNotAgentApiKeySession } from "@/lib/auth/api-key-kind"
 import { assertTeamMember } from "@/lib/auth/membership"
 import { lockDeviceShares, SHARING_ORDER } from "@/lib/sessions/host"
 import { relayKillTargets, treeKillTargets, type KillTarget } from "@/lib/sessions/lifecycle"
+import { END_LINES, KILL_REASONS } from "@/lib/sessions/end-reasons"
 import type { Tx } from "@/lib/sessions/tx"
 import { assertOutsideSpace } from "@/lib/spaces/context"
 import { deleteSpaceKeys, detachTreesInTx, endSpacesInTx, finishEndedSpaces, spaceIdsOf, spacesOnHosts, type EndedSpace } from "@/lib/spaces/end"
@@ -35,7 +36,7 @@ const personProcedure = authedProcedure.use(async ({ ctx, next }) => {
 /** The Assistant's conversation ends, detached from it (readable, as the
  *  Assistant move kept the dropped ones): the next message starts a fresh
  *  one, whose key is its own. Its kills, read first. */
-async function detachConversationInTx(tx: Tx, assistantId: string, userId: string, now: Date): Promise<KillTarget[]> {
+async function detachConversationInTx(tx: Tx, assistantId: string, userId: string, now: Date, device: string): Promise<KillTarget[]> {
   const roots = (
     await tx
       .select({ id: sessions.id })
@@ -44,7 +45,7 @@ async function detachConversationInTx(tx: Tx, assistantId: string, userId: strin
   ).map((row) => row.id)
   if (roots.length === 0) return []
   const kills = await treeKillTargets(tx, roots)
-  await detachTreesInTx(tx, roots, now)
+  await detachTreesInTx(tx, roots, now, END_LINES.assistantDetached(device))
   return kills
 }
 
@@ -125,12 +126,12 @@ export const memberSpacesRouter = router({
         })
         const own = assistant ?? (await ensureAssistant(userId, null, tx, deviceId))
         if (!own) throw new TRPCError({ code: `CONFLICT`, message: `Your Assistant just changed; try again.` })
-        const kills = await detachConversationInTx(tx, own.id, userId, now)
+        const kills = await detachConversationInTx(tx, own.id, userId, now, host.label)
         await tx.update(agents).set({ deviceId, account: null, updatedAt: now }).where(eq(agents.id, own.id))
         return { txid, host, spaceId, deviceId, ended, kills }
       })
       nudgeDevice(result.host.userId, result.host.deviceId)
-      await relayKillTargets(result.kills).catch(() => {})
+      await relayKillTargets(result.kills, KILL_REASONS.assistantDetached).catch(() => {})
       await finishEndedSpaces(result.ended)
       await syncVoiceMirror(ctx.db, userId).catch((error: unknown) => console.error(`[member-spaces] voice mirror failed`, error))
       return { spaceId: result.spaceId, deviceId: result.deviceId, txid: result.txid }

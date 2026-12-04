@@ -12,6 +12,8 @@ export const CI_RUN_COPY = fixture.copy
 export const CI_RUN_TEST_IDS = fixture.testIds
 export const CI_RUN_LIVE_TAIL_MS: number = fixture.liveTailMs
 export const CI_RUN_LOG_MAX_LINES = fixture.logMaxLines
+/** #EXP-2439: the jobs filter shows above this many jobs. */
+export const CI_RUN_JOB_FILTER_ABOVE: number = fixture.jobFilterAbove
 
 export type CiRunStatus = `queued` | `running` | `passed` | `failed` | `cancelled`
 /** #EXP-2172: THE status tones (ci-page.json `statusTones`): running is

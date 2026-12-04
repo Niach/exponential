@@ -527,12 +527,18 @@ final class SessionTreeTests: XCTestCase {
                 [{"id":"w1","kind":"pr_checks","subjectId":"p1","label":"CI #1130"},
                  {"id":"w2","kind":"future_kind","subjectId":null,"label":"Later"},
                  {"id":"w3","kind":"at","label":"14:30 UTC","at":"2026-11-16T14:30:00.000Z"},
+                 {"id":"w4","kind":"issue_status","subjectId":"i1","label":"EXP-1","status":"done","createdAt":"2026-12-04T14:00:00.000Z"},
                  {"kind":"session","label":"no id"}, 7]
                 """#),
             [
                 SessionWatching(id: "w1", kind: "pr_checks", subjectId: "p1", label: "CI #1130"),
                 SessionWatching(id: "w2", kind: "future_kind", subjectId: nil, label: "Later"),
                 SessionWatching(id: "w3", kind: "at", label: "14:30 UTC", at: "2026-11-16T14:30:00.000Z"),
+                // #EXP-2443: `status` and `createdAt` (waits.json) decode too.
+                SessionWatching(
+                    id: "w4", kind: "issue_status", subjectId: "i1", label: "EXP-1",
+                    status: "done", createdAt: "2026-12-04T14:00:00.000Z"
+                ),
             ]
         )
     }

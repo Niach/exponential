@@ -248,6 +248,7 @@ impl SteerSessionView {
             conv_base: 0,
             tree_asks: None,
             dock: cx.new(|_| crate::dock::DockState::default()),
+            waits: Default::default(),
             replies: None,
             working: false,
             journal_seeded: false,

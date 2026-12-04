@@ -260,8 +260,9 @@ struct AgentSessionView: View {
     @State private var suggestionRows: [SessionChatRow] = []
     /// In-flight suggestion actions (`ChatSuggestionActions.key`).
     @State private var suggestionPending: Set<String> = []
-    /// #NEW-49: the watches whose Stop waiting is in flight.
-    @State private var watchPending: Set<String> = []
+    /// #EXP-2443 (waits.json): THE "Waiting on" view's live subjects, its
+    /// search and Show more, the optimistic stops.
+    @State private var waits = SessionWaitsModel()
     /// #EXP-1715: the Teams pick (nil = every team), seeded from the root's
     /// synced `scope_team_ids` and re-seeded when another client moves it.
     @State private var teamsDraft = AgentSettings.TeamsPickDraft()
@@ -428,6 +429,9 @@ struct AgentSessionView: View {
                 }
                 bottomBar(model)
             }
+        }
+        .task(id: session.id) {
+            await waits.observe(deps: deps, accountId: accountId, sessionId: session.id)
         }
     }
 
@@ -2626,7 +2630,8 @@ struct AgentSessionView: View {
             }
         }
         let models = Dictionary(asks.compactMap { DecisionModel($0) }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return Dock.rows(suggestions + SessionDock.sources(model, session: session) + sources).map { row in
+        let waitsStrip = waits.view(now: Date())?.strip
+        return Dock.rows(suggestions + SessionDock.sources(model, session: session, waits: waitsStrip) + sources).map { row in
             guard let decision = models[row.id], row.kind == .plan || row.kind == .question else { return row }
             return decision.dockRow(row, sessionName: askSessionNames[row.id])
         }
@@ -2688,42 +2693,85 @@ struct AgentSessionView: View {
             ?? SessionDock.sheet(row, model: model, close: close)
     }
 
-    /// #NEW-49 (dock.json `watches`): the watches DockCard's sheet, each
-    /// watch with its Stop waiting for a viewer who may steer the session.
+    /// #EXP-2443 (waits.json): the watches DockCard's sheet, THE waits view
+    /// as ONE genUI surface (Sections by kind, live rows, a ⋯ Menu per row).
     private func watchesSheet(_ row: Dock.Row, model: AgentSessionModel, close: @escaping () -> Void) -> AnyView? {
         guard row.kind == .watches else { return nil }
-        let current = model.session ?? session
-        let sessionId = current.id
-        var onCancel: ((String) -> Void)?
-        if model.mayPost {
-            onCancel = { id in cancelWatch(id, sessionId: sessionId) }
-        }
-        return AnyView(DockWatchesSheet(
+        let now = Date()
+        guard let view = waits.view(now: now) else { return nil }
+        let sessionId = (model.session ?? session).id
+        return AnyView(SessionWaitsSheet(
             row: row,
-            watches: SessionDock.watches(current),
-            pending: watchPending,
-            onCancel: onCancel,
+            sessionId: sessionId,
+            view: view,
+            surface: Waits.surface(view, options: waits.surfaceOptions(view, now: now)),
+            query: waits.query,
+            onEvent: { name, context, payload in waitsEvent(name, context: context, payload: payload, sessionId: sessionId) },
             onClose: close
         ))
     }
 
-    /// #NEW-49: `sessions.unwatch` for one watch; a refusal = the failed
-    /// action toast (feedback-states.json).
-    private func cancelWatch(_ id: String, sessionId: String) {
-        guard !watchPending.contains(id) else { return }
-        watchPending.insert(id)
+    /// The waits surface's events (waits.json `events`): open a row's
+    /// subject, its ⋯ menu (Open · Stop waiting), search, Show more, the bulk
+    /// stop.
+    private func waitsEvent(_ name: String, context: [String: CardJSON]?, payload: [String: CardJSON]?, sessionId: String) {
+        func value(_ key: String) -> String? {
+            for map in [payload, context] { if case let .string(v)? = map?[key] { return v } }
+            return nil
+        }
+        switch name {
+        case Waits.Events.open:
+            if let id = value("id") { openWait(id) }
+        case Waits.Events.menu:
+            guard let id = value("id") else { return }
+            switch value("value") {
+            case "open": openWait(id)
+            case "stop": stopWaits([id], sessionId: sessionId)
+            default: break
+            }
+        case Waits.Events.search:
+            waits.query = value("value") ?? ""
+        case Waits.Events.more:
+            if let kind = value("kind").flatMap(Waits.SectionKind.init(rawValue:)), !waits.expanded.contains(kind) {
+                waits.expanded.append(kind)
+            }
+        case Waits.Events.bulk:
+            if let view = waits.view(now: Date()) { stopWaits(Waits.bulkIds(view), sessionId: sessionId) }
+        default:
+            break
+        }
+    }
+
+    /// A row's subject: the session in place, the issue, the PR's page.
+    private func openWait(_ watchId: String) {
+        guard let row = waits.view(now: Date())?.sections.flatMap(\.rows).first(where: { $0.id == watchId }),
+              let target = row.target
+        else { return }
+        dockOpenId = nil
+        switch target.kind {
+        case .session:
+            Task { pushRoute(await AppRoute.openingSession(target.id, accountId: accountId, deps: deps)) }
+        case .issue:
+            pushRoute(.issue(accountId: accountId, id: target.id))
+        case .pr:
+            if let url = waits.pullRequestUrls[target.id].flatMap(URL.init(string:)) { openURL(url) }
+        }
+    }
+
+    /// `sessions.unwatch`, optimistic: the rows leave at once, a refusal
+    /// brings them back with the failed action toast (feedback-states.json).
+    private func stopWaits(_ ids: [String], sessionId: String) {
+        guard !ids.isEmpty else { return }
+        waits.stop(ids)
         let api = deps.sessionsApi
         let accountId = accountId
         Task {
             do {
-                try await api.unwatch(accountId: accountId, sessionId: sessionId, ids: [id])
+                try await api.unwatch(accountId: accountId, sessionId: sessionId, ids: ids)
             } catch {
-                toaster.error(
-                    FeedbackStates.Errors.title(verb: "stop", thing: "waiting"),
-                    description: error.userFacingMessage
-                )
+                waits.restore(ids)
+                toaster.error(Waits.Copy.stopFailed, description: error.userFacingMessage)
             }
-            watchPending.remove(id)
         }
     }
 

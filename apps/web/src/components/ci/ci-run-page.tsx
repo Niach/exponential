@@ -47,12 +47,17 @@ export function CiRunView({
 }) {
   const phone = useIsMobile()
   const selected = ciDefaultJob(model.jobs, requestedJob)
+  // #EXP-2439: the jobs filter field's text.
+  const [filter, setFilter] = useState(``)
   const tree = useMemo(
-    () => ciRunTree(model, { selected, log, now, phone, busy, jobOpen: phone && jobOpen }),
-    [model, selected, log, now, phone, busy, jobOpen]
+    () => ciRunTree(model, { selected, log, now, phone, busy, jobOpen: phone && jobOpen, filter }),
+    [model, selected, log, now, phone, busy, jobOpen, filter]
   )
   const onAction = (event: SurfaceActionEvent) => {
-    if (event.name === CI_RUN_EVENTS.select) {
+    if (event.name === CI_RUN_EVENTS.filter) {
+      const value = event.payload?.value
+      setFilter(typeof value === `string` ? value : ``)
+    } else if (event.name === CI_RUN_EVENTS.select) {
       const job = event.context.job
       if (typeof job === `string` && (phone || job !== selected)) onSelectJob(job)
     } else if (event.name === CI_RUN_EVENTS.menu) {

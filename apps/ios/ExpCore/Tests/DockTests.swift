@@ -60,9 +60,13 @@ final class DockTests: XCTestCase {
             return .queued(try XCTUnwrap(raw["messages"] as? [[String: Any]]).map { $0["text"] as? String ?? "" })
         case "watches":
             // #NEW-49: what the session waits on.
+            // #EXP-2443: with the waits strip.
+            let strip = (raw["strip"] as? [String: Any]).map {
+                Waits.Strip(caption: $0["caption"] as? String ?? "", title: $0["title"] as? String ?? "", meta: $0["meta"] as? String)
+            }
             return .watches(try XCTUnwrap(raw["watches"] as? [[String: Any]]).map {
                 Dock.Watch(id: $0["id"] as? String ?? "", label: $0["label"] as? String ?? "")
-            })
+            }, strip: strip)
         default:
             return .banner(
                 id: try XCTUnwrap(raw["id"] as? String), icon: try XCTUnwrap(raw["icon"] as? String),

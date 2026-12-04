@@ -2969,6 +2969,8 @@ export interface SessionWatchingJson {
   label: string
   /** `at` only (ISO). */
   at?: string | null
+  /** #EXP-2443: when the watch was set (ISO; absent on rows synced before). */
+  createdAt?: string | null
 }
 
 // EXP-1458: a session tree's secret, wrapped (`push_seal`) for each reader
