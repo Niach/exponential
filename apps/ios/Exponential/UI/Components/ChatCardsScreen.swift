@@ -786,6 +786,12 @@ private struct PlanCardSpecimens: View {
     {"kind":"plan","plan":"1. One","decision":"dismissed","fresh":false,"dismissed":true}
     """#
 
+    /// #FEED-344 (waiting-cards.json WITHDRAW): the same plan, withdrawn.
+    private static let withdrawnPlan = #"""
+    {"kind":"plan","plan":"1. One","decision":"dismissed","fresh":false,"dismissed":true,"withdrawn":true,
+     "withdrawnReason":"\#(WaitingCards.Withdraw.specimenReason)"}
+    """#
+
     private static func row(
         _ id: String, _ card: String, createdAt: String, answeredAt: String?, consumedAt: String?
     ) -> SessionChatRow? {
@@ -841,6 +847,10 @@ private struct PlanCardSpecimens: View {
                         Self.row(
                             "o3", Self.dismissedPlan, createdAt: "2026-10-13T10:03:00.000Z",
                             answeredAt: "2026-10-13T10:06:00.000Z", consumedAt: "2026-10-13T10:00:02.000Z"
+                        ),
+                        Self.row(
+                            "o4", Self.withdrawnPlan, createdAt: "2026-10-13T10:04:00.000Z",
+                            answeredAt: "2026-10-13T10:07:00.000Z", consumedAt: "2026-10-13T10:00:03.000Z"
                         ),
                     ].compactMap { $0 }, id: \.id) { row in
                         ChatAskCard(row: row)
