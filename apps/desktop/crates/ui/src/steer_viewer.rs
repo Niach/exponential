@@ -11867,6 +11867,12 @@ fn may_seed_from_journal(row: &domain::rows::SessionRow, device_id: &str) -> boo
     !row.is_ended() && row.on_device(device_id)
 }
 
+// #EXP-2416: the view-level characterization tests (reset/replay, the
+// answer lock, the composer's submit path).
+#[cfg(test)]
+#[path = "steer_viewer/view_tests.rs"]
+mod view_tests;
+
 #[cfg(test)]
 mod tests {
     /// #EXP-2074 (chat-express.json: FINAL = a row of its OWN lane follows
