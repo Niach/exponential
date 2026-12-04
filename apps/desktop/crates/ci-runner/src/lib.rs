@@ -17,7 +17,7 @@
 //!   app's data from a job (#EXP-2181).
 //!
 //! A host that quits or restarts mid-job calls [`stop_all`]: each job is cut
-//! and handed back (`ci.release`), and the server queues it again once.
+//! and handed back (`ci.release`), and the server queues it again (every time, #EXP-2377; a lost runner only once).
 
 pub mod busy;
 pub mod ecode_jobs;
@@ -196,7 +196,7 @@ pub fn hold_left(now: Instant) -> Option<Duration> {
 }
 
 /// Cut every running job and hand it back to the server (`ci.release`: it is
-/// queued again, once). Waits up to `wait` for the jobs to stop; the number
+/// queued again, every time: #EXP-2377). Waits up to `wait` for the jobs to stop; the number
 /// still running then.
 pub fn stop_all(wait: Duration) -> usize {
     set_draining(true);
