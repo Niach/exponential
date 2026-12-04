@@ -12,6 +12,9 @@ pub struct HostConfig {
     pub host_id: String,
     /// apps/web's host endpoint (`wss://…/api/cloud-hosts/ws`).
     pub server_url: String,
+    /// The server's ed25519 public key (64 hex, the raw 32 bytes): every
+    /// command frame must carry its signature (`protocol::CommandGate`).
+    pub server_public_key: String,
     /// The URL guests sign in against (MMDS `server_url`).
     pub guest_server_url: String,
     /// VM records, overlays, snapshots, the jail tree.
@@ -171,6 +174,9 @@ impl HostConfig {
     /// The production rules: a jailer launch must come with netns networking
     /// and LUKS; the shortcuts exist only for direct (unjailed) runs.
     pub fn validate(&self) -> Result<()> {
+        if self.server_public_key.len() != 64 || !self.server_public_key.chars().all(|c| c.is_ascii_hexdigit()) {
+            bail!("serverPublicKey must be the server's ed25519 public key as 64 hex");
+        }
         if let Launch::Jailer { .. } = self.launch {
             if self.encryption != Encryption::Luks {
                 bail!("a jailed host encrypts overlays (encryption: luks)");
@@ -282,6 +288,7 @@ pub(crate) fn test_config(dir: &Path, jailed: bool) -> HostConfig {
     HostConfig {
         host_id: "host-1".into(),
         server_url: "wss://exponential.example/api/cloud-hosts/ws".into(),
+        server_public_key: "11".repeat(32),
         guest_server_url: "https://exponential.example".into(),
         data_dir: dir.join("data"),
         key_path: dir.join("host.key"),
@@ -337,6 +344,20 @@ mod tests {
         cfg.network = Network::Test { resolver_ip: "10.199.0.1".into(), host_addresses: vec![] };
         assert!(cfg.validate().is_err());
         test_config(dir, false).validate().unwrap();
+    }
+
+    #[test]
+    fn the_server_key_is_required_and_checked() {
+        let dir = Path::new("/tmp/x");
+        for bad in [String::new(), "11".into(), "zz".repeat(32), "11".repeat(33)] {
+            let mut cfg = test_config(dir, false);
+            cfg.server_public_key = bad.clone();
+            assert!(cfg.validate().is_err(), "{bad:?}");
+        }
+        let mut v = serde_json::to_value(test_config(dir, false)).unwrap();
+        assert_eq!(v["serverPublicKey"], "11".repeat(32));
+        v.as_object_mut().unwrap().remove("serverPublicKey");
+        assert!(serde_json::from_value::<HostConfig>(v).is_err(), "required");
     }
 
     #[test]
