@@ -157,13 +157,12 @@ struct DecisionModel {
     }
 
     /// #EXP-2382: the answering chip's label for a step's field: the
-    /// question prompt, else the plan title.
+    /// question prompt, else the plan title (its first plain line).
     func answerLabel(_ step: Int) -> String {
         guard steps.indices.contains(step), steps[step].kind == .page,
-              let prompt = pages[steps[step].index].question?.prompt.trimmingCharacters(in: .whitespacesAndNewlines),
-              !prompt.isEmpty
-        else { return title }
-        return prompt
+              let prompt = pages[steps[step].index].question?.prompt, !AskDock.title(prompt).isEmpty
+        else { return AskDock.title(title) }
+        return AskDock.title(prompt)
     }
 
     /// A field's draft text (the free-text answer, Review's notes).
@@ -697,6 +696,7 @@ struct DecisionCardView: View {
             header: header(step: step, folded: true, squeezable: false),
             maxBodyHeight: maxBodyHeight,
             stepKey: step,
+            scrolls: false,
             onSwipe: { _ in }
         ) {
             DecisionPickedLine(model.pickedLine(answering.key, draft: drafts.draft(model.id))) {

@@ -117,7 +117,7 @@ struct DecisionCardSpecimens: View {
             VStack(spacing: 0) {
                 header
                 transcript
-                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .frame(minHeight: 0, maxHeight: .infinity, alignment: .bottom)
                     .clipped()
                 if kind == "decision-card-folded" {
                     VStack(spacing: DockMetrics.bandGap) {

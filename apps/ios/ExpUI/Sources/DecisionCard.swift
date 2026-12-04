@@ -100,13 +100,14 @@ public struct DecisionCardHeader: View {
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollIndicators(.hidden)
                 // #EXP-2379: flexible, so a squeezed band (the keyboard up)
-                // shrinks it before the header row and the footer.
+                // shrinks it first: the options keep their room, the
+                // question text scrolls in what is left.
                 .frame(
                     minHeight: 0,
                     idealHeight: squeezable ? 0 : min(max(titleHeight, 1), CGFloat(maxHeight)),
                     maxHeight: min(max(titleHeight, 1), CGFloat(maxHeight))
                 )
-                .layoutPriority(-1)
+                .layoutPriority(-2)
             } else {
                 title
             }
@@ -374,6 +375,9 @@ public struct DecisionCardFrame<Content: View, Footer: View>: View {
     /// `layout.answerMinBody` (`DecisionAnswerSqueeze` swaps to the picked
     /// line below it).
     let squeezable: Bool
+    /// false = the body is drawn as is, never scrolled or squeezed (the
+    /// answering card's picked line).
+    let scrolls: Bool
 
     @State private var contentHeight: CGFloat = 0
     /// #EXP-2324: files hover the card: THE composer card's drop state.
@@ -384,6 +388,7 @@ public struct DecisionCardFrame<Content: View, Footer: View>: View {
         maxBodyHeight: CGFloat,
         stepKey: Int,
         squeezable: Bool = false,
+        scrolls: Bool = true,
         onSwipe: @escaping (Int) -> Void,
         @ViewBuilder content: () -> Content,
         @ViewBuilder footer: () -> Footer
@@ -392,6 +397,7 @@ public struct DecisionCardFrame<Content: View, Footer: View>: View {
         self.maxBodyHeight = maxBodyHeight
         self.stepKey = stepKey
         self.squeezable = squeezable
+        self.scrolls = scrolls
         self.onSwipe = onSwipe
         self.content = content()
         self.footer = footer()
@@ -399,33 +405,15 @@ public struct DecisionCardFrame<Content: View, Footer: View>: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: CGFloat(DecisionCard.Layout.gap)) {
+            // #EXP-2379: sized after the body (its caption row never shrinks,
+            // the headline's scroll takes what the body leaves).
             header
-            ScrollView {
+                .layoutPriority(-2)
+            if scrolls {
+                scrollingBody
+            } else {
                 content
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier(DecisionCard.TestIds.step)
             }
-            .id(stepKey)
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollIndicators(.hidden)
-            // #EXP-2379: the body takes what the band leaves it (up to its
-            // content, capped), never a fixed height: the composer and the
-            // card's header and footer get theirs first; the rest scrolls.
-            .frame(
-                minHeight: 0,
-                idealHeight: bodyIdeal,
-                maxHeight: min(max(contentHeight, 1), maxBodyHeight)
-            )
-            .layoutPriority(-1)
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 24).onEnded { drag in
-                    let dx = drag.translation.width
-                    guard abs(dx) > 56, abs(dx) > abs(drag.translation.height) * 1.5 else { return }
-                    onSwipe(dx < 0 ? 1 : -1)
-                }
-            )
             footer
         }
         .padding(CGFloat(DecisionCard.Layout.padding))
@@ -447,6 +435,35 @@ public struct DecisionCardFrame<Content: View, Footer: View>: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(DecisionCard.TestIds.card)
+    }
+
+    private var scrollingBody: some View {
+        ScrollView {
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier(DecisionCard.TestIds.step)
+        }
+        .id(stepKey)
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(.hidden)
+        // #EXP-2379: the body takes what the band leaves it (up to its
+        // content, capped), never a fixed height: the composer and the
+        // card's header and footer get theirs first; the rest scrolls.
+        .frame(
+            minHeight: 0,
+            idealHeight: bodyIdeal,
+            maxHeight: min(max(contentHeight, 1), maxBodyHeight)
+        )
+        .layoutPriority(-1)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24).onEnded { drag in
+                let dx = drag.translation.width
+                guard abs(dx) > 56, abs(dx) > abs(drag.translation.height) * 1.5 else { return }
+                onSwipe(dx < 0 ? 1 : -1)
+            }
+        )
     }
 
     private var bodyIdeal: CGFloat {
