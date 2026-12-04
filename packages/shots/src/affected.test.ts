@@ -735,7 +735,7 @@ describe(`fail-safe`, () => {
     const named = affectedScope({
       changedFiles: [
         `apps/desktop/crates/ui/src/session_screen.rs`,
-        `apps/desktop/crates/ui/src/steer_viewer.rs`,
+        `apps/desktop/crates/ui/src/steer_viewer/render_feed.rs`,
         `apps/desktop/crates/steer/src/viewer.rs`,
         `apps/desktop/crates/engine/src/mapper.rs`,
       ],

@@ -4021,7 +4021,7 @@
     },
     "AudioPlayer": {
       "type": "object",
-      "description": "Audio with a play control.",
+      "description": "Audio with a play control; one plays at a time per app.",
       "properties": {
         "component": {
           "const": "AudioPlayer"

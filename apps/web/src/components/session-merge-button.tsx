@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { eq, useLiveQuery } from "@tanstack/react-db"
 import closePrCopy from "@exp/domain-contract/fixtures/close-pr.json"
-import { contract } from "@exp/domain-contract"
 import { MERGE_TRAIN_COPY, MERGE_TRAIN_TEST_IDS, statusPill, type HoldReason, type MergeWait } from "@exp/domain-contract/merge-train"
 import { PR_CHECKS_COPY } from "@exp/domain-contract/pr-checks"
 import {
@@ -37,7 +36,6 @@ import { trpc } from "@/lib/trpc-client"
 // (`pullRequests.close`) rides the caller's menu (`usePullRequestClose`),
 // copy = `close-pr.json` ×4.
 
-export const MERGE_PR_LABEL = contract.diffUi.mergePr
 export { MERGE_STACK_LABEL }
 
 const PrMergedIcon = conceptIcon(`pr-merged`)

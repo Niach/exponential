@@ -79,8 +79,6 @@ data class TableData(
     /** Every cell in row-major order, header first. */
     val allCells: List<TableCell> get() = header + rows.flatten()
 
-    fun alignmentAt(col: Int): TableAlignment = alignments.getOrElse(col) { TableAlignment.None }
-
     /** The cell at (row, col) — row 0 is the header. */
     fun cellAt(row: Int, col: Int): TableCell? =
         (if (row == 0) header else rows.getOrNull(row - 1))?.getOrNull(col)

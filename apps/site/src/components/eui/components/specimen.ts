@@ -194,7 +194,7 @@ export function variantsTree(doc: ComponentDoc): NestedNode | null {
 }
 
 // ---------------------------------------------------------------------------
-// Playground link (the encoding of apps/marketing/ui/src/sdk/share.ts:
+// Playground link (the encoding of the retired apps/marketing's share.ts:
 // JSON → deflate-raw → base64url in `#s=`)
 // ---------------------------------------------------------------------------
 

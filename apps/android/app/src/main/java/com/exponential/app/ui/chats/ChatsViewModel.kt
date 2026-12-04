@@ -122,7 +122,9 @@ class ChatsViewModel @Inject constructor(
     // #ERR-28: only a CHANGED digest is parsed again (Chats.DigestMessagesCache).
     private val digestCache = Chats.DigestMessagesCache()
     private val digestMessagesById = sessionRows.map { rows ->
-        digestCache.read(rows.map { it.id to it.digest })
+        // #ERR-35: a child's agent times fold to its newest (only a root's
+        // are ever counted): the list's live messages drop ~5x.
+        digestCache.read(rows.map { it.id to it.digest }, children = rows.filter { it.parentId != null }.mapTo(HashSet()) { it.id })
     }
         .flowOn(Dispatchers.Default)
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)

@@ -1,4 +1,4 @@
-import { useRef, useState, type TouchEvent } from "react"
+import { useRef, useState, type CSSProperties, type TouchEvent } from "react"
 import { mosaicTiles, PLAN_PAGE_COPY, PLAN_PAGE_MOSAIC, PLAN_PAGE_TEST_IDS } from "@exp/domain-contract/plan-page"
 import { cn } from "./cn"
 import { imageMenuProps } from "@exponential_app/eui/web"
@@ -9,12 +9,31 @@ const PENDING = `upload:`
 
 /** #EXP-2322 (plan-page.json): a picture whose upload never landed = THE
  *  placeholder tile (glyph + `copy.picturePending: <label>`), never fetched. */
-function PendingPicture({ src }: { src: string }) {
+function PendingPicture({ src, failed }: { src: string; failed?: string }) {
   return (
     <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted px-3 text-center text-xs text-muted-foreground">
       <PendingPictureIcon aria-hidden="true" className="size-5 opacity-60" />
-      <span>{`${PLAN_PAGE_COPY.picturePending}: ${src.slice(PENDING.length)}`}</span>
+      <span>{failed !== undefined ? `${PLAN_PAGE_COPY.pictureFailed}: ${failed || `unnamed`}` : `${PLAN_PAGE_COPY.picturePending}: ${src.slice(PENDING.length)}`}</span>
     </span>
+  )
+}
+
+/** #EXP-2374 (plan-card.json `pages`): a picture whose load FAILS = the
+ *  same tile with `copy.pictureFailed: <alt>`, never an empty frame. */
+function GroupImage({ src, alt, className, style, menu }: { src: string; alt: string; className: string; style?: CSSProperties; menu?: boolean }) {
+  const [failed, setFailed] = useState<string | null>(null)
+  if (src.startsWith(PENDING)) return <PendingPicture src={src} />
+  if (failed === src) return <PendingPicture src={src} failed={alt} />
+  return (
+    <img
+      src={src}
+      alt={alt}
+      {...(menu ? imageMenuProps(src) : {})}
+      draggable={false}
+      onError={() => setFailed(src)}
+      className={className}
+      style={style}
+    />
   )
 }
 
@@ -59,11 +78,7 @@ export function Mosaic({
         className="relative min-h-0 min-w-0 overflow-hidden border border-glass-stroke bg-muted outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         style={{ borderRadius: radius }}
       >
-        {picture.src.startsWith(PENDING) ? (
-          <PendingPicture src={picture.src} />
-        ) : (
-          <img src={picture.src} alt={picture.alt} draggable={false} className="size-full object-cover" />
-        )}
+        <GroupImage src={picture.src} alt={picture.alt} className="size-full object-cover" />
         {entry.more > 0 && (
           <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-lg font-semibold text-white">
             +{entry.more}
@@ -168,18 +183,13 @@ export function PictureCarousel({
                 : undefined,
           }}
         >
-          {picture.src.startsWith(PENDING) ? (
-            <PendingPicture src={picture.src} />
-          ) : (
-            <img
-              src={picture.src}
-              alt={picture.alt}
-              {...imageMenuProps(picture.src)}
-              draggable={false}
-              className={cn(`size-full`, fit === `cover` ? `object-cover` : `object-contain`)}
-              style={{ borderRadius: fit === `cover` ? PLAN_PAGE_MOSAIC.radius : undefined }}
-            />
-          )}
+          <GroupImage
+            src={picture.src}
+            alt={picture.alt}
+            menu
+            className={cn(`size-full`, fit === `cover` ? `object-cover` : `object-contain`)}
+            style={{ borderRadius: fit === `cover` ? PLAN_PAGE_MOSAIC.radius : undefined }}
+          />
         </button>
         {count > 1 && (
           <span

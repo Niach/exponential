@@ -287,30 +287,6 @@ export async function boardBranchOverride(
   return row?.defaultBranch ?? null
 }
 
-// The override for a (team, "owner/name") pair, or null when the team follows
-// GitHub (or never connected the repo — a PR-URL-derived repo may not have a
-// row). For the paths that resolve the default branch live from GitHub
-// (retargetPr, prepareConflictFix, stacked-PR healing) instead of loading the
-// repo row.
-export async function repoBranchOverride(
-  teamId: string,
-  fullName: string
-): Promise<string | null> {
-  const { db } = await import(`@/db/connection`)
-  const [row] = await db
-    .select({ defaultBranchOverride: repositories.defaultBranchOverride })
-    .from(repositories)
-    .where(
-      and(
-        eq(repositories.teamId, teamId),
-        eq(repositories.fullName, fullName),
-        isNull(repositories.archivedAt)
-      )
-    )
-    .limit(1)
-  return row?.defaultBranchOverride ?? null
-}
-
 // Board → repo resolution (v4): a board is backed by exactly one repo via
 // `boards.repositoryId`. Returns null only for dangling data (archived repo).
 // Shared by repositories.forIssue and steer.startSession's precondition.
@@ -486,47 +462,6 @@ export async function resolveGatedRepoToken(repo: {
     return null
   }
   return resolved.token
-}
-
-// The team's repo row by full name (a PR url names its repo only that way),
-// never archived (a retired repo takes no writes), the same projection
-// `loadRepository` returns. Authorization stays with the caller.
-export async function loadRepositoryByFullName(
-  teamId: string,
-  fullName: string
-): Promise<Awaited<ReturnType<typeof loadRepository>>> {
-  const { db } = await import(`@/db/connection`)
-  const [repo] = await db
-    .select({
-      id: repositories.id,
-      teamId: repositories.teamId,
-      provider: repositories.provider,
-      fullName: repositories.fullName,
-      remoteUrl: repositories.remoteUrl,
-      defaultBranch: repositories.defaultBranch,
-      defaultBranchOverride: repositories.defaultBranchOverride,
-      private: repositories.private,
-      installationId: repoInstallationId(),
-      inaccessibleAt: repositories.inaccessibleAt,
-      sharedByUserId: repositories.sharedByUserId,
-      archivedAt: repositories.archivedAt,
-    })
-    .from(repositories)
-    .where(
-      and(
-        eq(repositories.teamId, teamId),
-        eq(repositories.fullName, fullName),
-        isNull(repositories.archivedAt)
-      )
-    )
-    .limit(1)
-  if (!repo) {
-    throw new TRPCError({
-      code: `NOT_FOUND`,
-      message: `${fullName} is not a repository of this team`,
-    })
-  }
-  return repo
 }
 
 /** The JIT credential behind `installationToken` and `credentials`

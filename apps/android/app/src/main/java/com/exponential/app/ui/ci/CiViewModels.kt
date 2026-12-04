@@ -218,10 +218,6 @@ class CiRunViewModel @Inject constructor(
     val selectedJobId: StateFlow<String?> = combine(jobs, picked) { jobs, picked -> CiRun.defaultJob(jobs, picked) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    fun selectJob(jobId: String) {
-        picked.value = jobId
-    }
-
     private val _log = MutableStateFlow(CiLogState())
     val log: StateFlow<CiLogState> = _log
 

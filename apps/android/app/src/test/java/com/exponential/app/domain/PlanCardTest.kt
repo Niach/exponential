@@ -91,7 +91,14 @@ class PlanCardTest {
                     }
                     SessionTree.planQuestions(JsonObject(wrapped)).first()
                 }
-                PlanCard.Page(page.str("title"), page.str("text"), page.getValue("pictures").jsonArray.map { it.jsonPrimitive.content }, question)
+                assertTrue("${case.str("name")}: expected pages spell out surface", page.containsKey("surface"))
+                PlanCard.Page(
+                    page.str("title"),
+                    page.str("text"),
+                    page.getValue("pictures").jsonArray.map { it.jsonPrimitive.content },
+                    SessionTree.cardSurface(page["surface"]),
+                    question,
+                )
             }
             assertEquals(case.str("name"), expected, PlanCard.pages(card))
         }

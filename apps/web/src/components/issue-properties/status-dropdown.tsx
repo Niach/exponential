@@ -1,4 +1,3 @@
-import type { CSSProperties } from "react"
 import {
   Button,
   ICON_COMPONENTS,
@@ -26,12 +25,6 @@ import {
 // — the same treatment labels get.
 export function statusColorClass(option: StatusRowOption): string {
   return option.builtinKey ? getIssueStatusConfig(option.builtinKey).color : ``
-}
-
-export function statusColorStyle(
-  option: StatusRowOption
-): CSSProperties | undefined {
-  return option.builtinKey ? undefined : { color: option.colorHex }
 }
 
 /**

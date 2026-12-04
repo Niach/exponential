@@ -38,9 +38,6 @@ val AppPrimitiveTokens: PrimitiveTokens = PrimitiveTokens(
     sansFont = ExpSans,
 )
 
-/** The app's primitive tokens (one value; dark-only like the theme). */
-fun appPrimitiveTokens(): PrimitiveTokens = AppPrimitiveTokens
-
 /**
  * THE toggle palette (EXP-698), as the SDK drawn-switch colours: off = the
  * shared active fill with a white knob and no border, on = the primary

@@ -22,7 +22,7 @@ case "$lib" in
   etalk) crates="etalk etalk-codec etalk-engine etalk-crispasr etalk-wakeword etalk-gpui" ;;
   epilot) crates="epilot epilot-screen" ;;
   emcp) crates="emcp" ;;
-  eagent) crates="eagent exponential-agent-runtime" ;;
+  eagent) crates="eagent" ;;
   eengine) crates="eengine" ;;
   *) echo "unknown library: $lib" >&2; exit 2 ;;
 esac

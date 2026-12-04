@@ -4,6 +4,7 @@ import {
   getUserTeamIds,
 } from "@/lib/team-membership"
 import { createShapeRouteHandler } from "@/lib/shape-route"
+import { COMMENT_COLUMNS } from "@/lib/shape-columns"
 
 // Server-pinned column allowlist — excludes the `board_deleted_at` trash
 // mirror (REV2-5) and the `board_archived_at` archive mirror (EXP-500), both
@@ -12,24 +13,6 @@ import { createShapeRouteHandler } from "@/lib/shape-route"
 // user|mcp|reporter source; SLOP-4 the team|reporter audience (and a
 // NULLABLE author_id for reporter rows); every client's local schema
 // carries all of them.
-export const COMMENT_COLUMNS = [
-  `id`,
-  `issue_id`,
-  `team_id`,
-  `board_id`,
-  `author_id`,
-  `parent_id`,
-  `source`,
-  `audience`,
-  `body`,
-  `edited_at`,
-  // #EXP-1383: the agent whose session wrote it (author_id = its member).
-  `author_agent_id`,
-  `via_app_id`,
-  `created_at`,
-  `updated_at`,
-]
-
 export const Route = createFileRoute(`/api/shapes/comments`)({
   server: {
     handlers: {

@@ -697,51 +697,6 @@ private struct LargeAttachmentImage: View {
     }
 }
 
-/// A 64pt center-cropped thumbnail for a synced image attachment, fetched (and
-/// process-cached) through the editor's loader so a thumb and the same image
-/// inline in a description share one download. The PENDING/compose strips keep
-/// it; posted comments render `LargeAttachmentImage` instead.
-private struct AttachmentThumb: View {
-    let attachment: AttachmentEntity
-    let baseURL: URL?
-    let accountId: String
-    let httpClient: HTTPClient?
-    let isLoading: Bool
-
-    @State private var image: UIImage?
-
-    var body: some View {
-        ZStack {
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Color.white.opacity(0.06)
-            }
-            if isLoading {
-                ProgressView()
-                    .controlSize(.small)
-                    .tint(.white)
-            }
-        }
-        .frame(width: 64, height: 64)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.1), lineWidth: 0.5)
-        )
-        .task(id: attachment.id) {
-            let loader = AttachmentImageLoader(
-                baseURL: baseURL,
-                accountId: accountId,
-                httpClient: httpClient,
-                pendingImages: [:]
-            )
-            image = try? await loader.load(attachment.url)
-        }
-    }
-}
-
 // MARK: - Picking
 
 /// The outcome of turning one pick into a pending attachment: exactly one of the

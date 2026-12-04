@@ -32,6 +32,8 @@ pub(crate) const COMPOSER: &str = "chat_composer";
 pub(crate) const PLUS: &str = "chat_plus";
 /// The context ring's Embed in its `trailing` slot.
 pub(crate) const RING: &str = "chat_ring";
+/// #EXP-2382: THE answering chip (decision-card.json `testIds.answering`).
+pub(crate) const ANSWERING: &str = "chat_answering";
 /// #EXP-2249: THE scope pill's Embed, right of the "+".
 pub(crate) const SCOPE: &str = "chat_scope";
 /// The pill's height (THE small glass pill).
@@ -187,6 +189,8 @@ pub(crate) enum ComposerEvent {
     Plus(PlusAction),
     Reply { message_id: String, reply_id: String },
     DismissReplies(String),
+    /// #EXP-2382: the answering chip's X.
+    LeaveAnswer,
 }
 
 pub(crate) fn composer_event(args: &Value) -> Option<ComposerEvent> {
@@ -202,6 +206,7 @@ pub(crate) fn composer_event(args: &Value) -> Option<ComposerEvent> {
         "plus" => ComposerEvent::Plus(plus_action(&arg("value"))?),
         "reply" => ComposerEvent::Reply { message_id: arg("messageId"), reply_id: arg("replyId") },
         "dismissReplies" => ComposerEvent::DismissReplies(arg("messageId")),
+        "leaveAnswer" => ComposerEvent::LeaveAnswer,
         _ => return None,
     })
 }
@@ -272,6 +277,24 @@ pub(crate) fn strip_key(key: &str) -> Option<u64> {
     key.parse().ok()
 }
 
+/// #EXP-2382 (decision-card.json ANSWER MODE): THE answering chip: the
+/// `coding-needs-input` glyph, `copy.answering` on one truncated line, the
+/// ghost X `copy.leaveAnswer`; drawn while `/chatAnswer/open`.
+fn answering_chip() -> Value {
+    let copy = &domain::decision_card::DECISION_CARD.copy;
+    json!({
+        "id": ANSWERING, "component": "Box",
+        "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 5.25, "minWidth": 0, "marginTop": 5.5, "paddingLeft": 8.75, "paddingRight": 2.5},
+        "visible": {"@path": "/chatAnswer/open"},
+        "@accessibility": {"label": {"@path": "/chatAnswer/label"}},
+        "children": [
+            {"id": "chat_answering_icon", "component": "Icon", "props": {"name": "ui-edit", "size": "sm"}, "style": {"color": "$color.mutedForeground", "flexShrink": 0}},
+            {"id": "chat_answering_label", "component": "Text", "props": {"text": {"@path": "/chatAnswer/label"}, "variant": "caption", "lines": 1}, "style": {"flexGrow": 1, "flexShrink": 1, "minWidth": 0, "color": "$color.mutedForeground"}},
+            {"id": "chat_answering_leave", "component": "Button", "props": {"label": copy.leave_answer, "icon": "ui-close", "variant": "ghost", "size": "icon-xs"}, "on": {"press": {"event": {"name": "ede_chat", "context": {"action": "leaveAnswer"}}}}},
+        ],
+    })
+}
+
 /// The chat document narrowed to its footer, in THE Dock band's box: no
 /// column, gutter or padding of its own (the band has them).
 pub(crate) fn document() -> uicore_gpui::inline::Document {
@@ -286,6 +309,14 @@ fn scoped_document(width: Option<f32>) -> uicore_gpui::inline::Document {
     for (key, value) in [("maxWidth", Value::Null), ("alignSelf", Value::Null), ("paddingLeft", json!(0)), ("paddingRight", json!(0)), ("paddingBottom", json!(0))] {
         uicore_gpui::inline::set_style(&mut doc, "chat_footer", key, value);
     }
+    // #EXP-2382 ANSWER MODE: THE answering chip above the field, over the strip.
+    uicore_gpui::inline::wrap_slot(&mut doc, COMPOSER, "above", |files| {
+        json!({
+            "id": "chat_above", "component": "Box",
+            "style": {"display": "flex", "flexDirection": "column", "alignItems": "stretch"},
+            "children": [answering_chip(), files],
+        })
+    });
     if let Some(width) = width {
         // The row centres the "+" on the pill.
         uicore_gpui::inline::set_style(&mut doc, "chat_plus_button", "marginTop", json!(0));
@@ -334,6 +365,8 @@ pub(crate) struct ComposerDoc {
     shown_input: Option<(uicore_model::chat::ChatInput, String)>,
     menu: Value,
     files: Value,
+    /// #EXP-2382: `/chatAnswer` as shown last.
+    answering: Value,
     /// The draft the document's field holds (as it last reported it, or as
     /// the host last wrote it).
     pub(crate) draft: String,
@@ -473,6 +506,8 @@ pub(crate) struct ComposerFrame {
     pub send_blocked: bool,
     /// What THE scope pill reads (`None` = this composer has none).
     pub scope: Option<String>,
+    /// #EXP-2382: the answering chip's line (`None` = not answering).
+    pub answering: Option<String>,
 }
 
 impl ComposerDoc {
@@ -516,6 +551,11 @@ impl ComposerDoc {
         if frame.menu != self.menu {
             self.menu = frame.menu.clone();
             ComposerDoc::set(&view, "/chatMenu", frame.menu, cx);
+        }
+        let answering = json!({"open": frame.answering.is_some(), "label": frame.answering.clone().unwrap_or_default()});
+        if answering != self.answering {
+            self.answering = answering.clone();
+            ComposerDoc::set(&view, "/chatAnswer", answering, cx);
         }
         if frame.files != self.files {
             self.files = frame.files.clone();
@@ -667,7 +707,13 @@ impl HostPlugin for FooterHost {
 impl SteerSessionView {
     /// THE composer: the chat document's footer.
     pub(super) fn render_doc_composer(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> AnyElement {
-        self.sync_composer_draft(window, cx);
+        // #EXP-2382: while answering, the field is the CARD's draft (the
+        // chat's synced draft is set aside, untouched).
+        if self.answer_mode.is_some() {
+            self.sync_answer_field(window, cx);
+        } else {
+            self.sync_composer_draft(window, cx);
+        }
         let frame = {
             let _span = tracing::trace_span!("composer.frame").entered();
             self.composer_frame(cx)
@@ -706,6 +752,13 @@ impl SteerSessionView {
             .w_full()
             .min_w_0()
             .child(element)
+            // #EXP-2382: Escape leaves answer mode (the text stays the card's).
+            .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                if this.answer_mode.is_some() && event.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    this.leave_answer(window, cx);
+                }
+            }))
             .on_drag_move::<gpui::ExternalPaths>(move |ev, _, cx| {
                 let inside = ev.bounds.contains(&ev.event.position) && !ev.drag(cx).paths().is_empty();
                 if let Some(view) = &over_view {
@@ -747,7 +800,9 @@ impl SteerSessionView {
 
     fn composer_frame(&mut self, cx: &mut gpui::Context<Self>) -> ComposerFrame {
         let draft = self.input.read(cx).value().to_string();
-        let menu = self.composer_menu(&draft, cx);
+        let answering = self.answer_mode.as_ref().map(|mode| domain::decision_card::DECISION_CARD.copy.answering_line(&mode.label));
+        // #EXP-2382: answering = no `/` or `@` menus.
+        let menu = if answering.is_some() { json!({"open": false, "rows": []}) } else { self.composer_menu(&draft, cx) };
         let files: Vec<StripFile> = self
             .pending_images
             .items()
@@ -756,6 +811,32 @@ impl SteerSessionView {
             .collect();
         let files = strip(&files);
         let ring = !self.source.read_only() && !self.session_over() && crate::usage_bar::context_percent(self.usage().as_ref()).is_some();
+        if let Some(answering) = answering {
+            // #EXP-2382 ANSWER MODE: THE composer, nothing else: its field,
+            // the "+" (surface `answer`), the card's strip, send. No Stop,
+            // ring, scope pill, quick replies, `/` commands.
+            let input = uicore_model::chat::ChatInput {
+                session_id: Some(self.session_id.to_string()),
+                slash_commands: false,
+                busy: false,
+                sending: self.sending,
+                plus: self.plus_rows(cx),
+                replies: None,
+                ring: false,
+                ..Default::default()
+            };
+            return ComposerFrame {
+                input,
+                scope: None,
+                placeholder: domain::decision_card::DECISION_CARD.copy.answer_placeholder.clone(),
+                menu,
+                files,
+                draft,
+                submits_empty: true,
+                send_blocked: false,
+                answering: Some(answering),
+            };
+        }
         let input = uicore_model::chat::ChatInput {
             session_id: Some(self.session_id.to_string()),
             slash_commands: true,
@@ -777,7 +858,7 @@ impl SteerSessionView {
             ..Default::default()
         };
         let scope = self.scope_pill(cx).map(|pill| pill.label(cx));
-        ComposerFrame { input, scope, placeholder: self.composer_placeholder.to_string(), menu, files, draft, submits_empty: !self.pending_images.is_empty() && !self.sending && self.may_message, send_blocked: crate::weekly_usage::send_disabled(&self.session_id) }
+        ComposerFrame { input, scope, answering: None, placeholder: self.composer_placeholder.to_string(), menu, files, draft, submits_empty: !self.pending_images.is_empty() && !self.sending && self.may_message, send_blocked: crate::weekly_usage::send_disabled(&self.session_id) }
     }
 
     /// #EXP-2249 (composer-menu.json `scopePill`): the Assistant's and a plain
@@ -875,7 +956,10 @@ impl SteerSessionView {
     fn plus_rows(&self, cx: &App) -> Vec<ChatPlusRow> {
         use crate::chat_screen::{composer_menu_rows, ComposerMenuConditions, ComposerMenuRow as Row, ComposerSurface};
         use domain::chat_document as d;
-        let surface = if self.row.as_ref().and_then(|row| row.agent_id.as_deref()).is_some_and(|id| !id.is_empty()) {
+        let surface = if self.answer_mode.is_some() {
+            // #EXP-2382: the answer composer: Photo or file only.
+            ComposerSurface::Answer
+        } else if self.row.as_ref().and_then(|row| row.agent_id.as_deref()).is_some_and(|id| !id.is_empty()) {
             ComposerSurface::Agent
         } else {
             ComposerSurface::Session
@@ -1042,9 +1126,14 @@ impl SteerSessionView {
                 if !text.is_empty() && self.input.read(cx).value().trim() != text.trim() {
                     self.set_draft(text, window, cx);
                 }
+                if self.answer_mode.is_some() {
+                    self.send_answer(window, cx);
+                    return;
+                }
                 self.composer_doc.submitted = true;
                 self.send(window, cx);
             }
+            ComposerEvent::LeaveAnswer => self.leave_answer(window, cx),
             ComposerEvent::Stop => self.stop_turn(window, cx),
             ComposerEvent::Pick { insert, prompt } => self.composer_pick(&insert, &prompt, window, cx),
             ComposerEvent::Key(key) => self.composer_key(&key, window, cx),
@@ -1391,6 +1480,28 @@ mod tests {
         }
     }
 
+    /// #EXP-2382 ANSWER MODE: THE answering chip sits above the field (the
+    /// Composer's `above` slot, over the strip): the `ui-edit` glyph, the
+    /// line, the X `copy.leaveAnswer` firing `leaveAnswer`; drawn only while
+    /// `/chatAnswer/open`.
+    #[test]
+    fn the_answering_chip_sits_above_the_field() {
+        let doc = document();
+        let tree = uicore_gpui::inline::root_json(&doc).unwrap();
+        let text = tree.to_string();
+        assert!(text.contains(&format!("\"id\":\"{ANSWERING}\"")));
+        let chip = answering_chip();
+        assert_eq!(chip["visible"], json!({"@path": "/chatAnswer/open"}));
+        assert_eq!(chip["children"][0]["props"]["name"], "ui-edit");
+        assert_eq!(chip["children"][1]["props"]["text"], json!({"@path": "/chatAnswer/label"}));
+        assert_eq!(chip["children"][1]["props"]["lines"], 1);
+        let leave = &chip["children"][2];
+        assert_eq!(leave["props"]["label"], domain::decision_card::DECISION_CARD.copy.leave_answer.as_str());
+        let context = leave["on"]["press"]["event"]["context"].clone();
+        assert_eq!(composer_event(&context), Some(ComposerEvent::LeaveAnswer));
+        assert!(crate::icons::registry::concept_by_name("ui-edit").is_some());
+    }
+
     /// #EDE-65 lane T: the "+" rows carry the IDE's captions and marks.
     #[test]
     fn an_account_row_carries_its_mark_badge_and_usage_card() {
@@ -1440,7 +1551,10 @@ mod tests {
         assert_eq!(popover["props"]["matchAnchorWidth"], true);
         assert_eq!(popover["props"]["open"], json!({"@path": "/chatMenu/open"}));
         assert!(node(popover, "chat_slash").is_some());
-        let strip = composer["slots"]["above"].clone();
+        // #EXP-2382: the answering chip over the strip in the `above` slot.
+        let above = composer["slots"]["above"].clone();
+        assert_eq!(above["children"][0]["id"], ANSWERING);
+        let strip = above["children"][1].clone();
         assert_eq!((strip["id"].as_str(), strip["style"]["flexWrap"].as_str()), (Some("chat_files"), Some("wrap")));
         let picture = node(&strip, "chat_file_image").expect("the picture tile");
         assert_eq!((picture["style"]["width"].as_i64(), picture["style"]["height"].as_i64()), (Some(48), Some(48)));
@@ -1551,3 +1665,151 @@ mod perf_tests {
 #[cfg(test)]
 #[path = "steer_teams_live_tests.rs"]
 mod teams_live_tests;
+
+// ---------------------------------------------------------------------------
+// #EXP-2382 ANSWER MODE (decision-card.json `$comment`, its first paragraph)
+// ---------------------------------------------------------------------------
+
+/// THE composer typing a waiting card's answer field: what it answers, the
+/// chip's label, and the chat's own draft and strip set aside until it
+/// leaves (restored untouched).
+pub(crate) struct AnswerMode {
+    pub(crate) message_id: String,
+    pub(crate) key: String,
+    pub(crate) label: String,
+    saved_draft: String,
+    saved_images: crate::composer_images::PendingImages,
+}
+
+impl SteerSessionView {
+    /// The band's side, once per frame (`asks` = its waiting cards, `front`
+    /// = the open one): a tap row's request for a card it holds brings that
+    /// card to the front and enters answer mode; the answered card gone,
+    /// folded, behind another or no longer answerable leaves it.
+    pub(crate) fn answer_band(&mut self, asks: &[&str], front: Option<&str>, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        let may = self.may_message;
+        if let Some(request) = crate::answer_mode::take_request(|id| may && asks.contains(&id), cx) {
+            if front != Some(request.message_id.as_str()) {
+                crate::decision_card::bring_front(&request.message_id, cx);
+            }
+            cx.defer_in(window, move |this, window, cx| this.enter_answer(request, window, cx));
+            return;
+        }
+        let Some(mode) = self.answer_mode.as_ref() else { return };
+        let gone = front != Some(mode.message_id.as_str()) || !may || crate::session_chat::answering(&mode.message_id, cx);
+        if gone {
+            cx.defer_in(window, |this, window, cx| this.leave_answer(window, cx));
+        }
+    }
+
+    /// Enter answer mode for the request's field: the chat's draft and strip
+    /// set aside, the field's draft (+ the key that started it) and the
+    /// card's strip in the composer, focused, its caret at the end.
+    pub(crate) fn enter_answer(&mut self, request: crate::answer_mode::AnswerRequest, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        let crate::answer_mode::AnswerRequest { message_id, key, typed } = request;
+        if self.answer_mode.as_ref().is_some_and(|mode| mode.message_id == message_id && mode.key == key) {
+            if let Some(typed) = typed {
+                let text = format!("{}{typed}", self.input.read(cx).value());
+                mirror_draft(&self.input, text.clone(), window, cx);
+                self.composer_doc.assign_draft(text.clone(), Some(text.len()), cx);
+            }
+            self.focus_answer_field(window, cx);
+            return;
+        }
+        self.leave_answer(window, cx);
+        let Some((row, _)) = self.band_asks().into_iter().find(|(row, _)| row.id() == message_id) else { return };
+        if crate::plan_card::draft(&message_id, cx).is_none() {
+            return;
+        }
+        let label = crate::decision_card::answer_label(&row, &key, cx);
+        let text = format!("{}{}", crate::plan_card::field_text(&message_id, &key, cx), typed.unwrap_or_default());
+        let saved_draft = self.input.read(cx).value().to_string();
+        let card_images = std::mem::take(&mut crate::plan_card::draft_mut(&message_id, cx).attachments);
+        let saved_images = std::mem::replace(&mut self.pending_images, card_images);
+        mirror_draft(&self.input, text.clone(), window, cx);
+        self.composer_doc.assign_draft(text.clone(), Some(text.len()), cx);
+        crate::plan_card::set_field_text(&message_id, &key, &text, window, cx);
+        self.slash = None;
+        crate::answer_mode::set_active(&message_id, &key, cx.entity().downgrade(), cx);
+        self.answer_mode = Some(AnswerMode { message_id, key, label, saved_draft, saved_images });
+        self.focus_answer_field(window, cx);
+        cx.notify();
+    }
+
+    fn focus_answer_field(&self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        if let Some(focus) = self.composer_doc.field_focus(cx) {
+            window.focus(&focus, cx);
+        }
+    }
+
+    /// Leave answer mode: the text stays the card's draft (its tap row shows
+    /// it), the strip goes back to the card, the chat's draft and strip come
+    /// back untouched.
+    pub(crate) fn leave_answer(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        let Some(mode) = self.answer_mode.take() else { return };
+        let text = self.input.read(cx).value().to_string();
+        crate::plan_card::set_field_text(&mode.message_id, &mode.key, &text, window, cx);
+        let staged = std::mem::replace(&mut self.pending_images, mode.saved_images);
+        if crate::plan_card::draft(&mode.message_id, cx).is_some() {
+            crate::plan_card::draft_mut(&mode.message_id, cx).attachments = staged;
+        }
+        crate::answer_mode::clear_active(&mode.message_id, cx);
+        mirror_draft(&self.input, mode.saved_draft.clone(), window, cx);
+        self.draft_seen = mode.saved_draft.clone();
+        self.composer_doc.assign_draft(mode.saved_draft, None, cx);
+        cx.notify();
+    }
+
+    /// The field's text into the card's draft, once per frame while
+    /// answering (the card's picks, Review and the tap row read it).
+    fn sync_answer_field(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        let Some(mode) = self.answer_mode.as_ref() else { return };
+        let (id, key) = (mode.message_id.clone(), mode.key.clone());
+        let text = self.input.read(cx).value().to_string();
+        if crate::plan_card::field_text(&id, &key, cx) != text {
+            crate::plan_card::set_field_text(&id, &key, &text, window, cx);
+            cx.refresh_windows();
+        }
+    }
+
+    /// SEND in answer mode (the send button, Enter): a question card = Send
+    /// answer (picks + text + the strip); a plan question = keep the text,
+    /// Next; Review's notes = keep the text, leave.
+    fn send_answer(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        let Some(mode) = self.answer_mode.as_ref() else { return };
+        let (id, key) = (mode.message_id.clone(), mode.key.clone());
+        let Some((row, _)) = self.band_asks().into_iter().find(|(row, _)| row.id() == id) else {
+            self.leave_answer(window, cx);
+            return;
+        };
+        self.sync_answer_field(window, cx);
+        use crate::decision_card::AnswerSend;
+        match crate::decision_card::answer_send(&row, &key) {
+            AnswerSend::Answer => {
+                let labels = crate::plan_card::question_answer(
+                    &crate::plan_card::picks(&id, crate::plan_card::QUESTION_KEY, cx),
+                    &crate::plan_card::custom_text(&id, crate::plan_card::QUESTION_KEY, cx),
+                    matches!(row, domain::session_tree::SessionChatRow::Question { multi: true, .. }),
+                );
+                let domain::session_tree::SessionChatRow::Question { options, multi, custom, .. } = &row else { return };
+                if crate::plan_card::question_issue(options, *multi, *custom, &labels).is_some() {
+                    // Not yet answerable: the field keeps what it holds.
+                    self.composer_doc.submitted = true;
+                    return;
+                }
+                self.composer_doc.submitted = true;
+                self.leave_answer(window, cx);
+                crate::decision_card::send_question(&row, window, cx);
+            }
+            AnswerSend::Next => {
+                self.composer_doc.submitted = true;
+                self.leave_answer(window, cx);
+                crate::decision_card::step_next(&row, cx);
+            }
+            AnswerSend::Keep => {
+                self.composer_doc.submitted = true;
+                self.leave_answer(window, cx);
+            }
+        }
+    }
+}

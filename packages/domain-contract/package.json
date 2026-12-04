@@ -5,7 +5,7 @@
   "type": "module",
   "main": "./src/index.ts",
   "scripts": {
-    "generate": "bun run ./scripts/generate.ts",
+    "generate": "bun run ./scripts/generate.ts && bun run ./scripts/rows-rust.ts",
     "test": "bun test ./src"
   },
   "dependencies": {
@@ -60,7 +60,6 @@
     "./step-up": "./src/step-up.ts",
     "./inbox-route": "./src/inbox-route.ts",
     "./chat-row-action": "./src/chat-row-action.ts",
-    "./message-conversation": "./src/message-conversation.ts",
     "./message-session": "./src/message-session.ts",
     "./guide-viewer": "./src/guide-viewer.ts",
     "./member-space": "./src/member-space.ts",

@@ -14,7 +14,7 @@ A git dependency on a release tag: the contract is compiled in from the repo's f
 eagent = { git = "https://github.com/Niach/exponential", tag = "eagent-v0.2.0" }
 ```
 
-Coming from `exponential-agent-runtime`: [Migrating](/docs/sdk/agents/reference/migrating/).
+Coming from `exponential-agent-runtime` (the old name, retired): [Migrating](/docs/sdk/agents/reference/migrating/).
 
 ## Run an agent without a server
 

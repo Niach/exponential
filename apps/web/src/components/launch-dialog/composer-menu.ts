@@ -25,8 +25,8 @@ export type ComposerMenuCondition = keyof typeof fixture.conditions
 
 export type ComposerMenuConditions = Record<ComposerMenuCondition, boolean>
 
-/** S-3: which composer the "+" sits on (a row's `surfaces`). */
-export type ComposerMenuSurface = `launch` | `session` | `agent`
+/** S-3: which composer the "+" sits on (a row's `surfaces`); #EXP-2382 `answer` = the session composer typing a card's answer. */
+export type ComposerMenuSurface = `launch` | `session` | `agent` | `answer`
 
 export interface ComposerMenuRow {
   id: ComposerMenuRowId
@@ -89,11 +89,6 @@ export function computerUseSendKey(
   if (target === `agent`) return on === (seed ?? false) ? undefined : on
   return on ? undefined : false
 }
-
-/** SLOP-28: the Implement issue submenu = the search list at
- *  ONE row height, at most this many rows visible before it scrolls. */
-export const COMPOSER_SUBMENU_ROW_HEIGHT = fixture.submenuRowHeight
-export const COMPOSER_SUBMENU_MAX_ROWS = fixture.submenuMaxRows
 
 export function composerMenuRowTestId(id: ComposerMenuRowId): string {
   return fixture.testIds.row.replace(`{id}`, id)

@@ -6,6 +6,7 @@ import {
   sqlStringLiteral,
 } from "@/lib/team-membership"
 import { createShapeRouteHandler } from "@/lib/shape-route"
+import { DEVICE_WORKTREE_COLUMNS } from "@/lib/shape-columns"
 
 // EXP-481: the 18th synced shape — per-device worktree inventory, reported by
 // the device (devices.reportWorktrees). Powers resume offers, the
@@ -18,20 +19,6 @@ import { createShapeRouteHandler } from "@/lib/shape-route"
 // uuid[], hence the `&&` overlap arm). Identity rotates ONLY
 // on team-membership changes — never a device-id list (the forbidden
 // pattern; exactly what the denormalized mirrors buy).
-const DEVICE_WORKTREE_COLUMNS = [
-  `id`,
-  `device_row_id`,
-  `repo_full_name`,
-  `branch`,
-  `issue_identifier`,
-  `agents`,
-  `dirty`,
-  `busy`,
-  `reported_at`,
-  `created_at`,
-  `updated_at`,
-]
-
 export const Route = createFileRoute(`/api/shapes/device-worktrees`)({
   server: {
     handlers: {

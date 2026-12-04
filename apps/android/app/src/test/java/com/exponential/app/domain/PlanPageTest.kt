@@ -80,6 +80,7 @@ class PlanPageTest {
         assertEquals(copy.str("needsYou"), PlanPage.Copy.NEEDS_YOU)
         assertEquals(copy.str("rowPrefix"), PlanPage.Copy.ROW_PREFIX)
         assertEquals(copy.str("picturePending"), PlanPage.Copy.PICTURE_PENDING)
+        assertEquals(copy.str("pictureFailed"), PlanPage.Copy.PICTURE_FAILED)
         val counts = copy.getValue("counts").jsonObject
         fun words(key: String) = counts.getValue(key).jsonArray.map { it.jsonPrimitive.content }
         assertEquals(words("sections"), PlanPage.Copy.SECTIONS)

@@ -627,9 +627,6 @@ class ChatStoreManager internal constructor(
     internal suspend fun answerPage(peer: PeerNode, from: String, sessionId: String, frame: JsonObject) =
         answer(null, peer, from, sessionId, frame)
 
-    /** Test hook: a pass now (the node and the store must be up). */
-    internal suspend fun passNow(): Boolean = open.value?.let { runPass(it) != null } ?: false
-
     /** Test hook: the open store. */
     internal val openStoreForTests: ChatStore? get() = open.value?.store
 

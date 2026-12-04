@@ -139,6 +139,7 @@ export { voiceWaveBars, voiceWaveBarsBox, voiceWaveVariant, VOICE_WAVE_BARS, VOI
 export type { VoiceWaveBar, VoiceWaveBars, VoiceWaveBarsInput, VoiceWaveSizeName, VoiceWaveVariant } from "./voice-wave"
 export { arcPath, ringArcs, waveformBars, seekFraction, WAVEFORM } from "./data-viz"
 export type { RingArc, RingArcs, RingInput, WaveBar } from "./data-viz"
+export { AudioSession } from "./audio-session"
 export { qrMatrix, qrLayout, qrLevel, qrVersion, QR_CODE, QR_LEVELS } from "./qr-code"
 export type { QrLevel, QrMatrix } from "./qr-code"
 export { countBadgeLabel, countBadgeTone, COUNT_BADGE_MAX, COUNT_BADGE_TONES } from "./count-badge"

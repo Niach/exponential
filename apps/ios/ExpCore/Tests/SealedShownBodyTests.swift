@@ -31,7 +31,7 @@ final class SealedShownBodyTests: XCTestCase {
 
     private func ownRow(body: String) -> MessageEntity {
         MessageEntity(
-            id: "m1", conversationId: "c1", rootId: "r1", teamId: "t1", authorKind: "user", authorId: "me",
+            id: "m1", rootId: "r1", teamId: "t1", authorKind: "user", authorId: "me",
             body: body, createdAt: "2026-11-18T10:00:00Z", updatedAt: "2026-11-18T10:00:00Z", sessionId: "r1"
         )
     }

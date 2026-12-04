@@ -46,7 +46,7 @@ describe(`one records service`, () => {
     const broker = read(`lib/emcp/apps-broker.ts`)
     for (const fn of [`getAppRecord(`, `readAppRecordRows(`, `upsertRecord(`]) expect(broker).toContain(fn)
     // The MCP apps noun's records ops run the tRPC router (and so the service).
-    const tools = read(`lib/emcp/tools.ts`)
+    const tools = read(`lib/emcp/tool-groups/apps.ts`)
     for (const op of [`apps.records.list(`, `apps.records.query(`, `apps.records.upsert(`, `apps.records.delete(`]) expect(tools).toContain(op)
   })
 

@@ -17,7 +17,6 @@ import {
 } from "@/lib/collections"
 import { sessionTitles } from "@exp/domain-contract/session-title"
 import { CHATS_TRANSCRIPT, digestMessages, type ConversationDigest } from "@exp/domain-contract/chats"
-import { sessionWaitingCard } from "@exp/domain-contract/chat-row-action"
 import { useNow } from "@/hooks/use-now"
 import { teamScopeIds } from "@/lib/team-scope"
 import { peekSharedLiveQuery, sharedLiveQuery } from "@/lib/shared-live-query"
@@ -28,8 +27,6 @@ import {
   type AgentLike,
   partitionChats,
   sessionCard,
-  chatAskRow,
-  type SessionChatRow,
   toTreeIssue,
   toTreeMessages,
   toTreePullRequest,
@@ -1095,26 +1092,6 @@ export function useSessionMessagePage(sessionId: string | null | undefined): { r
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const opened = useMemo(() => keyMessageRows(rows), [rows, keyVersion])
   return useMemo(() => ({ rows: opened, more }), [opened, more])
-}
-
-/** #EXP-1464 (chat-row-action.json): an expanded session row's waiting
- *  question / plan card (`sessionWaitingCard` over the session's newest
- *  messages + its digest's waiting card, any tree); undefined = loading. */
-export function useSessionWaitingCard(
-  sessionId: string
-): Extract<SessionChatRow, { type: `question` | `plan` }> | null | undefined {
-  const sessionIds = useMemo(() => [sessionId], [sessionId])
-  const { rows, isReady } = useNewestMessages({ key: sessionId, sessionIds })
-  const keyVersion = useKeyVersion()
-  return useMemo(() => {
-    // EXP-1459: sealed cards open here (keyVersion re-opens them once a key lands).
-    const messages = toTreeMessages(keyMessageRows(rows))
-    const id = sessionWaitingCard(sessionId, messages)
-    const message = id ? messages.find((row) => row.id === id) : undefined
-    if (message) return chatAskRow(message)
-    return isReady ? null : undefined
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, isReady, sessionId, keyVersion])
 }
 
 /** Every message of ONE tree (`root_id`): an agent's conversation shows

@@ -291,24 +291,6 @@ struct ChatRows: Sendable {
         )
     }
 
-    /// #EXP-1736: a Conversation row as a grouping item: a card-less
-    /// message = `message`, a child's report = a message from its session,
-    /// a subagent line = `trace`, every card `full`.
-    static func transcriptItem(_ row: SessionChatRow) -> TranscriptGrouping.Item {
-        switch row {
-        case let .message(id, author, authorId, _, _, authorSessionId, _):
-            TranscriptGrouping.Item(
-                id: id, kind: .message, authorKind: author, authorId: authorId, authorSessionId: authorSessionId
-            )
-        case let .report(id, sessionId, _, _, _):
-            TranscriptGrouping.Item(id: id, kind: .message, authorKind: DomainContract.messageAuthorKindAgent, authorSessionId: sessionId)
-        case let .subagent(id, _, _):
-            TranscriptGrouping.Item(id: id, kind: .trace)
-        default:
-            TranscriptGrouping.Item(id: row.id, kind: .full)
-        }
-    }
-
     /// #EXP-1736: a sender's avatar: a member's (their picture or
     /// initials in hue), an agent's mark (the defaults while its definition
     /// is not synced), a session's glyph.
@@ -402,13 +384,6 @@ struct ChatRows: Sendable {
             }
         }
         return changed ? view.replacingRows(rows) : nil
-    }
-
-    /// Whether a card's session is ANOTHER root (a chat an agent or a
-    /// chat started): its card opens that chat, not the raw session.
-    func isOtherRoot(_ sessionId: String) -> Bool {
-        guard sessionId != root.id, let session = session(id: sessionId) else { return false }
-        return session.parentId == nil
     }
 
     /// The chat view (fixture `session-chat.json`).

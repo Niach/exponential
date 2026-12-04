@@ -24,7 +24,6 @@ import {
   type ImportPlan,
   type ImportPreview,
   type ImportRouting,
-  type StatusPlan,
   type UserPlan,
 } from "@/lib/import/bundle"
 
@@ -266,24 +265,6 @@ export function buildDefaultPlan(
 // ---------------------------------------------------------------------------
 // Dry run
 // ---------------------------------------------------------------------------
-
-function statusPlanCategory(
-  plan: StatusPlan,
-  state: TeamState
-): IssueStatusCategory | null {
-  switch (plan.mode) {
-    case `builtin`: {
-      const builtin = BUILTIN_STATUS_DEFAULTS.find(
-        (row) => row.key === plan.builtinKey
-      )
-      return builtin?.category ?? null
-    }
-    case `existing`:
-      return state.statuses.find((row) => row.id === plan.statusId)?.category ?? null
-    case `create`:
-      return plan.category
-  }
-}
 
 function userPlanTarget(plan: UserPlan | undefined): `member` | `importer` {
   return plan?.mode === `member` || plan?.mode === `placeholder` || plan?.mode === `invite`
@@ -704,15 +685,6 @@ export function evaluatePlan(
       events,
     },
   }
-}
-
-// Which status category an issue lands in under the plan — the writer uses
-// it for the completedAt rule, the tests for expectations.
-export function plannedStatusCategory(
-  plan: StatusPlan | undefined,
-  state: TeamState
-): IssueStatusCategory | null {
-  return plan ? statusPlanCategory(plan, state) : null
 }
 
 // Status, label and user keys any non-skipped issue (or, with history on, any

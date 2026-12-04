@@ -114,8 +114,19 @@ export interface PickChoice {
 
 export type PickVerdict = { kind: `ask`; request: ElicitRequest } | { kind: `use`; id: string } | { kind: `legacy` }
 
-/** A team or device pick over the caller's choices. */
-export function pickRequest(pick: PickKind, choices: readonly PickChoice[], modes: ElicitationModes): PickVerdict {
+/** A team or device pick over the caller's choices. #FEED-341: `implied` =
+ *  the teams the call's own arguments name (`teamPick.implied`): one of the
+ *  choices = used silently; any other = no ask (the call runs, the server
+ *  takes or refuses it). */
+export function pickRequest(
+  pick: PickKind,
+  choices: readonly PickChoice[],
+  modes: ElicitationModes,
+  implied: readonly string[] = []
+): PickVerdict {
+  if (implied.length > 0) {
+    return implied.length === 1 && choices.some((c) => c.id === implied[0]) ? { kind: `use`, id: implied[0]! } : { kind: `legacy` }
+  }
   if (choices.length === 1) return { kind: `use`, id: choices[0]!.id }
   if (choices.length === 0 || !modes.form) return { kind: `legacy` }
   const spec = pick === `team` ? fixture.teamPick : fixture.devicePick

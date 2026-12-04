@@ -21,7 +21,6 @@ publish = false
 # retention, a denylist pause, and the `get_screenshots` tool on a loopback
 # MCP endpoint of its own (the `epilot` crate's topology: per-run bearer,
 # served by emcp). gpui-free.
-serde = { workspace = true }
 serde_json = { workspace = true }
 log = "0.4"
 uuid = { workspace = true }

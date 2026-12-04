@@ -36,6 +36,7 @@ import {
   treeReadersMany,
   WRAPPED_RE,
   type Reader,
+  type Root,
   type TreeReader,
 } from "@/lib/sessions/tree-keys"
 import { RESIGN_MAX_WRAPS } from "@exp/domain-contract/wrap-signature"
@@ -48,8 +49,10 @@ const EPOCH_MAX = 2_147_483_647
 /** `pending` returns at most this many pairs per call. */
 export const SESSION_KEYS_PENDING_MAX = 200
 const BATCH_MAX = 500
-/** `pending` resolves readers this many trees at a time. */
-const PENDING_CHUNK = 100
+/** `pending` resolves readers this many trees at a time (#PERF-30: a few
+ *  hundred held trees, the steady state, in one pass; still bounded so one
+ *  pass's `IN` lists stay far below Postgres' parameter limit). */
+const PENDING_CHUNK = 500
 
 
 const uuid = z.string().uuid()
@@ -65,6 +68,30 @@ async function heldEpochs(database: Reader, installId: string, rootIds?: string[
     (row) => row.installId === installId && (!rootIds || rootIds.includes(row.rootId))
   )
 }
+
+/** #PERF-30: the roots of which one install holds a wrap (any epoch), sorted;
+ *  the root ids only, not the wraps (`heldEpochs`). */
+async function heldRootIds(database: Reader, installId: string, rootIds?: string[]): Promise<string[]> {
+  const where = rootIds
+    ? and(eq(sessionKeys.installId, installId), inArray(sessionKeys.rootId, rootIds))
+    : eq(sessionKeys.installId, installId)
+  const rows = await database.select({ rootId: sessionKeys.rootId, installId: sessionKeys.installId }).from(sessionKeys).where(where)
+  const held = rows.filter((row) => row.installId === installId && (!rootIds || rootIds.includes(row.rootId)))
+  return [...new Set(held.map((row) => row.rootId))].sort()
+}
+
+/** The `sessions` columns of a `Root` (`treeReadersMany`, `pairsFor`). */
+const ROOT_COLUMNS = {
+  id: sessions.id,
+  teamId: sessions.teamId,
+  userId: sessions.userId,
+  shared: sessions.shared,
+  parentId: sessions.parentId,
+  sealPublicKey: sessions.sealPublicKey,
+  sealEpoch: sessions.sealEpoch,
+  deviceId: sessions.deviceId,
+  agentId: sessions.agentId,
+} satisfies Record<keyof Root, unknown>
 
 /** One epoch's wraps of a root: who holds one, and the epoch's tree public key
  *  where a rotation kept it (null on the current epoch). */
@@ -104,7 +131,7 @@ type PendingPair = {
  *  (#EXP-2119) the starter and whoever holds it on another install. A reader
  *  who joined (or rejoined) after the rotation starts at the new epoch. */
 function readsEpoch(
-  root: Session,
+  root: Root,
   reader: TreeReader,
   keyEpoch: number,
   wraps: EpochWraps,
@@ -120,7 +147,7 @@ function readsEpoch(
  *  server never kept goes out with an empty one, to a holder that asks
  *  (`olderEpochs`). Nothing unless `installId` is still a reader. */
 function pairsFor(
-  root: Session,
+  root: Root,
   installId: string,
   readers: ReadonlyMap<string, TreeReader>,
   epochs: ReadonlyMap<number, EpochWraps>,
@@ -445,12 +472,12 @@ export const sessionKeysRouter = router({
     .query(async ({ ctx, input }) => {
       await ownInstall(ctx.db, ctx.session.user.id, input.installId)
       if (input.rootIds?.length === 0) return []
-      const held = await heldEpochs(ctx.db, input.installId, input.rootIds)
-      const rootIds = [...new Set(held.map((row) => row.rootId))].sort()
+      const rootIds = await heldRootIds(ctx.db, input.installId, input.rootIds)
       if (rootIds.length === 0) return []
       // #PERF-6: only the trees of which this install holds an epoch, their
       // readers and wraps fetched per chunk in a fixed number of queries.
-      const roots = (await ctx.db.select().from(sessions).where(inArray(sessions.id, rootIds)))
+      // #PERF-30: only the columns the readers rule reads (never the digest).
+      const roots = (await ctx.db.select(ROOT_COLUMNS).from(sessions).where(inArray(sessions.id, rootIds)))
         .filter(
           (root) =>
             rootIds.includes(root.id) &&

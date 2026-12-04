@@ -194,7 +194,7 @@ jobs:
           echo "engine_ts=$(grep -qE "$engine_ts" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # #EDE-65: the shared contract's fixtures and TS references (every
           # client replays them; their own suite ran only on release tags).
-          contract_ts='^(packages/(domain-contract|etalk|steer-ticket)/|apps/steer-relay/|package\.json$|bun\.lock$|\.github/workflows/test\.yml$)'
+          contract_ts='^(packages/(domain-contract|etalk|steer-ticket)/|apps/desktop/crates/(domain/src/rows|sync/src/shapes)\.generated\.rs$|apps/steer-relay/|package\.json$|bun\.lock$|\.github/workflows/test\.yml$)'
           echo "contract_ts=$(grep -qE "$contract_ts" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
 
   web:
