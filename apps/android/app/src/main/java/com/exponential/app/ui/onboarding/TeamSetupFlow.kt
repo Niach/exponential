@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -356,11 +357,14 @@ private fun SetupRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             } else {
-                // Web `devices-step.tsx`: the badge never truncates, the name
-                // does first; when the name would keep under 4 characters the
-                // badge wraps onto its own line under it. A surface has no
-                // intrinsic width, so the badge's box takes the line's rest and
-                // the badge reports its laid-out width (BADGE_GUESS until then).
+                // Web `devices-step.tsx`: the badge never truncates. On a
+                // compact width (< COMPACT_WIDTH, iOS #4010) it ALWAYS sits on
+                // its own line under the name, so every row has one layout;
+                // wider, the name truncates first and the badge wraps under it
+                // only when the name would keep under 4 characters. A surface
+                // has no intrinsic width, so the badge's box takes the line's
+                // rest and reports its laid-out width (BADGE_GUESS until then).
+                val compact = LocalConfiguration.current.screenWidthDp.dp < COMPACT_WIDTH
                 var badgeWidth by remember { mutableStateOf(BADGE_GUESS) }
                 val style = MaterialTheme.typography.bodyMedium
                 val measurer = rememberTextMeasurer()
@@ -380,7 +384,7 @@ private fun SetupRow(
                             modifier = modifier,
                         )
                     }
-                    if (nameMax >= nameFloor) {
+                    if (!compact && nameMax >= nameFloor) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             name(Modifier.widthIn(max = nameMax))
                             Box(Modifier.weight(1f)) { afterTitle { badgeWidth = it } }
@@ -734,6 +738,9 @@ private fun DeviceRow(row: TeamSetup.DeviceRow, device: SteerDevice, model: Team
         )
     }
 }
+
+/** Below this window width a device row's badge sits on its own line. */
+private val COMPACT_WIDTH = 600.dp
 
 /** A device row's badge width before its surface has laid it out. */
 private val BADGE_GUESS = 112.dp

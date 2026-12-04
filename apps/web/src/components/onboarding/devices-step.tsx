@@ -13,6 +13,7 @@ import {
   GlassGroup,
   SkeletonRows,
   Switch,
+  useIsMobile,
 } from "@exp/ui"
 import type { NestedNode } from "@exponential_app/eui"
 import { CiSurface } from "@/components/ci/ci-surface"
@@ -41,7 +42,8 @@ const SANDBOX_ALERT: NestedNode = {
 /** #EXP-2349 (team-setup.json DEVICES): the row's sandbox badge = the
  *  catalog Badge, `outline`, no colour of its own: the shield when
  *  sandboxed, the `ui-warning` concept for full access / unavailable; one
- *  line after the device name, never truncating (the name truncates first). */
+ *  line, never truncating: under the device name on phones, after it (the
+ *  name truncating first) on wide layouts. */
 export function setupBadgeNode(deviceId: string, badge: SandboxBadgeKind): NestedNode {
   // A horizontal Stack, so the Badge hugs its text (a block surface would
   // stretch it); it never shrinks.
@@ -109,6 +111,7 @@ export function DevicesStep({
   onDone: (shared: SharedDevice[]) => void
 }) {
   const devices = useOwnDevices()
+  const phone = useIsMobile()
   const [ticked, setTicked] = useState<string[] | null>(null)
   const [saving, setSaving] = useState(false)
   const origin = typeof window === `undefined` ? `https://app.exponential.at` : window.location.origin
@@ -198,11 +201,12 @@ export function DevicesStep({
                 <div key={row.deviceId} className="flex items-center gap-3 px-4 py-2.5">
                   <KindIcon className="size-4 shrink-0 text-foreground/70" />
                   <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
-                    {/* The badge never truncates: the name does first. It wraps
-                        onto the badge's own line only when the name would keep
-                        under 4 characters (the name's basis; it grows to its text). */}
-                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                      <div className="min-w-0 max-w-max grow basis-[4ch] truncate text-sm font-medium">{device.deviceLabel || device.deviceId}</div>
+                    {/* The badge never truncates. Phones: on its own line under the
+                        name, every row alike. Wide: after the name, which truncates
+                        first; the badge wraps under a name kept under 4 characters
+                        (the name's basis; it grows to its text). */}
+                    <div className={phone ? `flex min-w-0 flex-col items-start gap-1` : `flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1`}>
+                      <div className={`${phone ? `max-w-full` : `max-w-max grow basis-[4ch]`} min-w-0 truncate text-sm font-medium`}>{device.deviceLabel || device.deviceId}</div>
                       {row.badge && (
                         // A surface is an inline-size container (no intrinsic width of
                         // its own): lifted here so the wrapper hugs the Badge (`!`: the
