@@ -279,13 +279,19 @@ export class CloudHostHub {
         this.conns.delete(previous.socket)
         this.byHost.delete(host.id)
       }
+      const stale = await this.store.hello(host.id, frame, now, this.processId)
+      // Connected only once the hello is written, and only if the socket
+      // is still open (it may have closed while the store wrote).
+      if (this.conns.get(conn.socket) !== conn) {
+        await this.store.disconnect(host.id, this.processId, this.now())
+        return
+      }
       conn.hostId = host.id
       conn.publicKey = host.publicKey
       conn.lastTs = env.ts
       conn.nonce = frame.nonce.toLowerCase()
       this.byHost.set(host.id, conn)
       this.start()
-      const stale = await this.store.hello(host.id, frame, now, this.processId)
       await this.enqueueStale(host.id, stale)
       await this.pump()
       this.opts.onChange?.()

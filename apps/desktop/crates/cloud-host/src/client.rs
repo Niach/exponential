@@ -1,6 +1,6 @@
 //! The outbound connection to apps/web: hello (with a fresh nonce), then
 //! signed commands in (each through the connection's `CommandGate`) and
-//! signed results out, meters every minute, reconnect with
+//! signed results out, meters (+ audit rows) every minute, reconnect with
 //! backoff. Host operations block (snapshots, cryptsetup), so they run on
 //! the blocking pool.
 
@@ -55,6 +55,10 @@ pub fn apply(host: &Host, cmd: ServerToHost) -> Result<Applied> {
         }
         ServerToHost::NewPeriod { vm_id, .. } => {
             host.new_period(&vm_id)?;
+            host.get(&vm_id).map(|r| r.state)
+        }
+        ServerToHost::SessionBusy { vm_id, busy, .. } => {
+            host.set_session_busy(&vm_id, busy)?;
             host.get(&vm_id).map(|r| r.state)
         }
         ServerToHost::RestoreBackup { vm_id, tier, image_version, device_name, disk_key, .. } => {
@@ -165,6 +169,14 @@ async fn session(host: &Arc<Host>, key: &Arc<HostKey>) -> Result<()> {
                     h.ids().iter().filter_map(|id| h.meter(id).ok()).collect::<Vec<_>>()
                 }).await?;
                 tx.send(send(HostToServer::Meters { reports })).await?;
+                // The watchdog thread acts on its own; the server gets the audit rows here.
+                let events = host.take_audit();
+                if !events.is_empty() {
+                    if let Err(e) = tx.send(send(HostToServer::Audit { events: events.clone() })).await {
+                        host.requeue_audit(events);
+                        return Err(e.into());
+                    }
+                }
             }
         }
     }
@@ -191,6 +203,9 @@ mod tests {
         assert!(p.log().iter().any(|l| l.contains("\"vcpu_count\":2") && l.contains("\"mem_size_mib\":4096")));
         let suspend = r#"{"type":"suspend","cmdId":"c2","vmId":"vm1"}"#;
         assert_eq!(apply(&host, serde_json::from_str(suspend).unwrap()).unwrap().state, Some(VmState::Suspended));
+        let busy = r#"{"type":"sessionBusy","cmdId":"c2b","vmId":"vm1","busy":true}"#;
+        assert_eq!(apply(&host, serde_json::from_str(busy).unwrap()).unwrap().state, Some(VmState::Suspended));
+        assert!(host.get("vm1").unwrap().session_busy);
         let delete = r#"{"type":"delete","cmdId":"c3","vmId":"vm1"}"#;
         assert_eq!(apply(&host, serde_json::from_str(delete).unwrap()).unwrap().state, None);
         let resume = r#"{"type":"resume","cmdId":"c4","vmId":"vm1","imageVersion":"v1","diskKey":""}"#;

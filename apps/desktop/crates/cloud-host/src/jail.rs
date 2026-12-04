@@ -113,8 +113,9 @@ pub fn spawn(cfg: &HostConfig, layout: &Layout, slot: Slot, vm_id: &str, limits:
         // netns: the tap and the egress ruleset are real, inside it.
         Launch::Direct { userns_net: true } => {
             let nft = netns_rules.map(|p| format!("nft -f '{}' && ", p.display())).unwrap_or_default();
+            let hook = cfg.test_netns_hook.as_ref().map(|h| format!("{h} && ")).unwrap_or_default();
             let script = format!(
-                "ip link set lo up && ip tuntap add dev {TAP} mode tap && ip addr add {GATEWAY_IP}/30 dev {TAP} && ip link set {TAP} up && {nft}exec '{fc}' --api-sock '{api}'"
+                "ip link set lo up && ip tuntap add dev {TAP} mode tap && ip addr add {GATEWAY_IP}/30 dev {TAP} && ip link set {TAP} up && {nft}{hook}exec '{fc}' --api-sock '{api}'"
             );
             Spawn {
                 program: "unshare".into(),
@@ -192,5 +193,8 @@ mod tests {
         let script = s.args.last().unwrap();
         assert!(script.contains("ip tuntap add dev tap0 mode tap && ip addr add 172.16.0.1/30 dev tap0"));
         assert!(script.contains("nft -f '/r.nft' && exec '/usr/local/bin/firecracker' --api-sock"));
+        cfg.test_netns_hook = Some("sh /sink.sh".into());
+        let s = spawn(&cfg, &layout, Slot(0), "vm1", &Tier::S.limits(), Some(Path::new("/r.nft")));
+        assert!(s.args.last().unwrap().contains("nft -f '/r.nft' && sh /sink.sh && exec '/usr/local/bin/firecracker'"));
     }
 }

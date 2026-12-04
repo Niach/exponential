@@ -35,11 +35,13 @@ fn config(dir: &Path, host: &str, restic: &Path, repos: &Path) -> HostConfig {
         firecracker_bin: "/nonexistent/firecracker".into(),
         images_dir: dir.join("images"),
         launch: Launch::Direct { userns_net: false },
-        network: Network::Test { resolver_ip: "10.199.0.1".into() },
+        network: Network::Test { resolver_ip: "10.199.0.1".into(), host_addresses: vec![] },
         encryption: Encryption::Plain,
         restore: Restore::File,
         max_vms: 4,
         guest_init: None,
+        watchdog: Default::default(),
+        test_netns_hook: None,
         backup: Some(BackupConfig { restic_bin: restic.into(), target: BackupTarget::Local { dir: repos.into() }, keep: 7 }),
     }
 }
@@ -70,6 +72,8 @@ fn suspended_device(cfg: &HostConfig, id: &str) -> PathBuf {
         snapshot_at_ms: None,
         cold_boots: 0,
         backup_at_ms: None,
+        session_busy: false,
+        watch: Default::default(),
     };
     std::fs::write(layout.record(), serde_json::to_vec(&rec).unwrap()).unwrap();
     let file = layout.overlay_file();
