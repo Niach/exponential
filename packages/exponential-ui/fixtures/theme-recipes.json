@@ -27087,7 +27087,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -27108,7 +27108,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -27130,7 +27130,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -27142,7 +27142,7 @@
               "backgroundColor": "#171717",
               "color": "#fafafa",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -27152,7 +27152,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -27174,7 +27174,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -27198,7 +27198,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -27219,7 +27219,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -27241,7 +27241,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -27253,7 +27253,7 @@
               "backgroundColor": "#e5e5e5",
               "color": "#171717",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -27263,7 +27263,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -27285,7 +27285,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -27615,7 +27615,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -27636,7 +27636,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -27658,7 +27658,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -27670,7 +27670,7 @@
               "backgroundColor": "#c2410c",
               "color": "#ffffff",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -27680,7 +27680,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -27702,7 +27702,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -27726,7 +27726,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -27747,7 +27747,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -27769,7 +27769,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -27781,7 +27781,7 @@
               "backgroundColor": "#fb923c",
               "color": "#431407",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -27791,7 +27791,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -27813,7 +27813,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28156,7 +28156,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28177,7 +28177,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28199,7 +28199,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28211,7 +28211,7 @@
               "backgroundColor": "#f5f5f5",
               "color": "#171717",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -28221,7 +28221,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28243,7 +28243,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28267,7 +28267,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28276,7 +28276,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ffffff0f",
+              "backgroundColor": "#262626",
               "color": "#fafafa",
               "boxShadow": []
             },
@@ -28288,7 +28288,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28297,7 +28297,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ffffff0f",
+              "backgroundColor": "#262626",
               "color": "#fafafa",
               "boxShadow": [],
               "opacity": 0.8
@@ -28310,7 +28310,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28319,10 +28319,10 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ffffff0f",
+              "backgroundColor": "#262626",
               "color": "#fafafa",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -28332,7 +28332,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28341,7 +28341,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ffffff0f",
+              "backgroundColor": "#262626",
               "color": "#fafafa",
               "boxShadow": [],
               "borderColor": "#737373"
@@ -28354,7 +28354,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28363,7 +28363,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ffffff0f",
+              "backgroundColor": "#262626",
               "color": "#fafafa",
               "boxShadow": [],
               "opacity": 0.5
@@ -28684,7 +28684,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28705,7 +28705,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28727,7 +28727,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28739,7 +28739,7 @@
               "backgroundColor": "#f5f5f5",
               "color": "#171717",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -28749,7 +28749,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28771,7 +28771,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28795,7 +28795,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28804,7 +28804,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ffffff0f",
+              "backgroundColor": "#262626",
               "color": "#fafafa",
               "boxShadow": []
             },
@@ -28816,7 +28816,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28825,7 +28825,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ffffff0f",
+              "backgroundColor": "#262626",
               "color": "#fafafa",
               "boxShadow": [],
               "opacity": 0.8
@@ -28838,7 +28838,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28847,10 +28847,10 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ffffff0f",
+              "backgroundColor": "#262626",
               "color": "#fafafa",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -28860,7 +28860,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28869,7 +28869,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ffffff0f",
+              "backgroundColor": "#262626",
               "color": "#fafafa",
               "boxShadow": [],
               "borderColor": "#f97316"
@@ -28882,7 +28882,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -28891,7 +28891,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ffffff0f",
+              "backgroundColor": "#262626",
               "color": "#fafafa",
               "boxShadow": [],
               "opacity": 0.5
@@ -29231,7 +29231,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -29253,7 +29253,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -29275,7 +29275,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -29288,7 +29288,7 @@
               "color": "#0a0a0a",
               "boxShadow": [],
               "borderColor": "#e5e5e5",
-              "opacity": 0.8
+              "opacity": 1
             },
             "disabled": {
               "transition": 120,
@@ -29298,7 +29298,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -29323,7 +29323,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -29345,7 +29345,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -29367,7 +29367,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -29380,7 +29380,7 @@
               "color": "#fafafa",
               "boxShadow": [],
               "borderColor": "#ffffff1a",
-              "opacity": 0.8
+              "opacity": 1
             },
             "disabled": {
               "transition": 120,
@@ -29390,7 +29390,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -29667,7 +29667,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -29689,7 +29689,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -29711,7 +29711,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -29724,7 +29724,7 @@
               "color": "#0a0a0a",
               "boxShadow": [],
               "borderColor": "#e5e5e5",
-              "opacity": 0.8
+              "opacity": 1
             },
             "disabled": {
               "transition": 120,
@@ -29734,7 +29734,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -29759,7 +29759,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -29781,7 +29781,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -29803,7 +29803,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -29816,7 +29816,7 @@
               "color": "#fafafa",
               "boxShadow": [],
               "borderColor": "#ffffff1a",
-              "opacity": 0.8
+              "opacity": 1
             },
             "disabled": {
               "transition": 120,
@@ -29826,7 +29826,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -30088,7 +30088,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -30109,7 +30109,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -30130,7 +30130,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -30142,7 +30142,7 @@
               "backgroundColor": "#00000000",
               "color": "#0a0a0a",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -30152,7 +30152,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -30174,7 +30174,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -30198,7 +30198,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -30219,7 +30219,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -30228,7 +30228,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ffffff1c",
+              "backgroundColor": "#ffffff0e",
               "color": "#fafafa",
               "boxShadow": []
             },
@@ -30240,7 +30240,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -30252,7 +30252,7 @@
               "backgroundColor": "#00000000",
               "color": "#fafafa",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -30262,7 +30262,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -30284,7 +30284,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -30532,7 +30532,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -30553,7 +30553,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -30562,7 +30562,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ffedd5",
+              "backgroundColor": "#f5f5f5",
               "color": "#7c2d12",
               "boxShadow": []
             },
@@ -30574,7 +30574,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -30586,7 +30586,7 @@
               "backgroundColor": "#00000000",
               "color": "#0a0a0a",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -30596,7 +30596,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -30618,7 +30618,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -30642,7 +30642,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -30663,7 +30663,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -30672,7 +30672,7 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#431407",
+              "backgroundColor": "#ffffff0e",
               "color": "#fed7aa",
               "boxShadow": []
             },
@@ -30684,7 +30684,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -30696,7 +30696,7 @@
               "backgroundColor": "#00000000",
               "color": "#fafafa",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -30706,7 +30706,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -30728,7 +30728,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31071,7 +31071,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31092,7 +31092,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31114,7 +31114,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31126,7 +31126,7 @@
               "backgroundColor": "#e7000b",
               "color": "#ffffff",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -31136,7 +31136,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31158,7 +31158,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31182,7 +31182,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31191,8 +31191,8 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ff6467",
-              "color": "#0a0a0a",
+              "backgroundColor": "#ff646799",
+              "color": "#ffffff",
               "boxShadow": []
             },
             "hover": {
@@ -31203,7 +31203,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31212,8 +31212,8 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ff6467",
-              "color": "#0a0a0a",
+              "backgroundColor": "#ff646799",
+              "color": "#ffffff",
               "boxShadow": [],
               "opacity": 0.9
             },
@@ -31225,7 +31225,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31234,10 +31234,10 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ff6467",
-              "color": "#0a0a0a",
+              "backgroundColor": "#ff646799",
+              "color": "#ffffff",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -31247,7 +31247,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31256,8 +31256,8 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ff6467",
-              "color": "#0a0a0a",
+              "backgroundColor": "#ff646799",
+              "color": "#ffffff",
               "boxShadow": [],
               "borderColor": "#737373"
             },
@@ -31269,7 +31269,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31278,8 +31278,8 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ff6467",
-              "color": "#0a0a0a",
+              "backgroundColor": "#ff646799",
+              "color": "#ffffff",
               "boxShadow": [],
               "opacity": 0.5
             }
@@ -31599,7 +31599,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31620,7 +31620,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31642,7 +31642,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31654,7 +31654,7 @@
               "backgroundColor": "#e7000b",
               "color": "#ffffff",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -31664,7 +31664,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31686,7 +31686,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31710,7 +31710,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31719,8 +31719,8 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ff6467",
-              "color": "#0a0a0a",
+              "backgroundColor": "#ff646799",
+              "color": "#ffffff",
               "boxShadow": []
             },
             "hover": {
@@ -31731,7 +31731,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31740,8 +31740,8 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ff6467",
-              "color": "#0a0a0a",
+              "backgroundColor": "#ff646799",
+              "color": "#ffffff",
               "boxShadow": [],
               "opacity": 0.9
             },
@@ -31753,7 +31753,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31762,10 +31762,10 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ff6467",
-              "color": "#0a0a0a",
+              "backgroundColor": "#ff646799",
+              "color": "#ffffff",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -31775,7 +31775,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31784,8 +31784,8 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ff6467",
-              "color": "#0a0a0a",
+              "backgroundColor": "#ff646799",
+              "color": "#ffffff",
               "boxShadow": [],
               "borderColor": "#f97316"
             },
@@ -31797,7 +31797,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -31806,8 +31806,8 @@
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ff6467",
-              "color": "#0a0a0a",
+              "backgroundColor": "#ff646799",
+              "color": "#ffffff",
               "boxShadow": [],
               "opacity": 0.5
             }
@@ -32060,7 +32060,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderRadius": 10,
@@ -32081,7 +32081,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderRadius": 10,
@@ -32103,7 +32103,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderRadius": 10,
@@ -32115,7 +32115,7 @@
               "backgroundColor": "#00000000",
               "color": "#171717",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -32125,7 +32125,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderRadius": 10,
@@ -32147,7 +32147,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderRadius": 10,
@@ -32171,7 +32171,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderRadius": 10,
@@ -32192,7 +32192,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderRadius": 10,
@@ -32214,7 +32214,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderRadius": 10,
@@ -32226,7 +32226,7 @@
               "backgroundColor": "#00000000",
               "color": "#e5e5e5",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -32236,7 +32236,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderRadius": 10,
@@ -32258,7 +32258,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderRadius": 10,
@@ -32508,7 +32508,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderRadius": 10,
@@ -32529,7 +32529,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderRadius": 10,
@@ -32551,7 +32551,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderRadius": 10,
@@ -32563,7 +32563,7 @@
               "backgroundColor": "#00000000",
               "color": "#c2410c",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -32573,7 +32573,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderRadius": 10,
@@ -32595,7 +32595,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderRadius": 10,
@@ -32619,7 +32619,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderRadius": 10,
@@ -32640,7 +32640,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderRadius": 10,
@@ -32662,7 +32662,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderRadius": 10,
@@ -32674,7 +32674,7 @@
               "backgroundColor": "#00000000",
               "color": "#fb923c",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -32684,7 +32684,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderRadius": 10,
@@ -32706,7 +32706,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderRadius": 10,
@@ -33870,9 +33870,9 @@
                 0,
                 1
               ],
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
@@ -33891,9 +33891,9 @@
                 0,
                 1
               ],
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
@@ -33913,9 +33913,9 @@
                 0,
                 1
               ],
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
@@ -33925,7 +33925,7 @@
               "backgroundColor": "#171717",
               "color": "#fafafa",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -33935,9 +33935,9 @@
                 0,
                 1
               ],
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderRadius": 10,
               "borderWidth": 1,
               "fontFamily": "Inter",
@@ -33957,9 +33957,9 @@
                 0,
                 1
               ],
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
@@ -33981,9 +33981,9 @@
                 0,
                 1
               ],
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
@@ -34002,9 +34002,9 @@
                 0,
                 1
               ],
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
@@ -34024,9 +34024,9 @@
                 0,
                 1
               ],
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
@@ -34036,7 +34036,7 @@
               "backgroundColor": "#e5e5e5",
               "color": "#171717",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -34046,9 +34046,9 @@
                 0,
                 1
               ],
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderRadius": 10,
               "borderWidth": 1,
               "fontFamily": "Inter",
@@ -34068,9 +34068,9 @@
                 0,
                 1
               ],
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
@@ -34398,9 +34398,9 @@
                 0,
                 1
               ],
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
@@ -34419,9 +34419,9 @@
                 0,
                 1
               ],
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
@@ -34441,9 +34441,9 @@
                 0,
                 1
               ],
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
@@ -34453,7 +34453,7 @@
               "backgroundColor": "#c2410c",
               "color": "#ffffff",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -34463,9 +34463,9 @@
                 0,
                 1
               ],
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderRadius": 10,
               "borderWidth": 1,
               "fontFamily": "Inter",
@@ -34485,9 +34485,9 @@
                 0,
                 1
               ],
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
@@ -34509,9 +34509,9 @@
                 0,
                 1
               ],
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
@@ -34530,9 +34530,9 @@
                 0,
                 1
               ],
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
@@ -34552,9 +34552,9 @@
                 0,
                 1
               ],
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
@@ -34564,7 +34564,7 @@
               "backgroundColor": "#fb923c",
               "color": "#431407",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -34574,9 +34574,9 @@
                 0,
                 1
               ],
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderRadius": 10,
               "borderWidth": 1,
               "fontFamily": "Inter",
@@ -34596,9 +34596,9 @@
                 0,
                 1
               ],
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
@@ -34939,7 +34939,7 @@
                 0,
                 1
               ],
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderRadius": 10,
@@ -34960,7 +34960,7 @@
                 0,
                 1
               ],
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderRadius": 10,
@@ -34982,7 +34982,7 @@
                 0,
                 1
               ],
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderRadius": 10,
@@ -34994,7 +34994,7 @@
               "backgroundColor": "#171717",
               "color": "#fafafa",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -35004,7 +35004,7 @@
                 0,
                 1
               ],
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderRadius": 10,
@@ -35026,7 +35026,7 @@
                 0,
                 1
               ],
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderRadius": 10,
@@ -35050,7 +35050,7 @@
                 0,
                 1
               ],
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderRadius": 10,
@@ -35071,7 +35071,7 @@
                 0,
                 1
               ],
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderRadius": 10,
@@ -35093,7 +35093,7 @@
                 0,
                 1
               ],
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderRadius": 10,
@@ -35105,7 +35105,7 @@
               "backgroundColor": "#e5e5e5",
               "color": "#171717",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -35115,7 +35115,7 @@
                 0,
                 1
               ],
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderRadius": 10,
@@ -35137,7 +35137,7 @@
                 0,
                 1
               ],
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderRadius": 10,
@@ -35467,7 +35467,7 @@
                 0,
                 1
               ],
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderRadius": 10,
@@ -35488,7 +35488,7 @@
                 0,
                 1
               ],
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderRadius": 10,
@@ -35510,7 +35510,7 @@
                 0,
                 1
               ],
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderRadius": 10,
@@ -35522,7 +35522,7 @@
               "backgroundColor": "#c2410c",
               "color": "#ffffff",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -35532,7 +35532,7 @@
                 0,
                 1
               ],
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderRadius": 10,
@@ -35554,7 +35554,7 @@
                 0,
                 1
               ],
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderRadius": 10,
@@ -35578,7 +35578,7 @@
                 0,
                 1
               ],
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderRadius": 10,
@@ -35599,7 +35599,7 @@
                 0,
                 1
               ],
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderRadius": 10,
@@ -35621,7 +35621,7 @@
                 0,
                 1
               ],
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderRadius": 10,
@@ -35633,7 +35633,7 @@
               "backgroundColor": "#fb923c",
               "color": "#431407",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -35643,7 +35643,7 @@
                 0,
                 1
               ],
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderRadius": 10,
@@ -35665,7 +35665,7 @@
                 0,
                 1
               ],
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderRadius": 10,
@@ -36018,10 +36018,10 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 10,
+              "borderRadius": 9999,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -36030,7 +36030,7 @@
               "backgroundColor": "#171717",
               "color": "#fafafa",
               "boxShadow": [],
-              "width": 32
+              "width": 36
             },
             "hover": {
               "transition": 120,
@@ -36040,10 +36040,10 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 10,
+              "borderRadius": 9999,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -36052,7 +36052,7 @@
               "backgroundColor": "#171717",
               "color": "#fafafa",
               "boxShadow": [],
-              "width": 32,
+              "width": 36,
               "opacity": 0.9
             },
             "pressed": {
@@ -36063,10 +36063,10 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 10,
+              "borderRadius": 9999,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -36075,8 +36075,8 @@
               "backgroundColor": "#171717",
               "color": "#fafafa",
               "boxShadow": [],
-              "width": 32,
-              "opacity": 0.8
+              "width": 36,
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -36086,10 +36086,10 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 10,
+              "borderRadius": 9999,
               "borderWidth": 1,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -36098,7 +36098,7 @@
               "backgroundColor": "#171717",
               "color": "#fafafa",
               "boxShadow": [],
-              "width": 32,
+              "width": 36,
               "borderColor": "#a1a1a1"
             },
             "disabled": {
@@ -36109,10 +36109,10 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 10,
+              "borderRadius": 9999,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -36121,7 +36121,7 @@
               "backgroundColor": "#171717",
               "color": "#fafafa",
               "boxShadow": [],
-              "width": 32,
+              "width": 36,
               "opacity": 0.5
             }
           },
@@ -36134,10 +36134,10 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 10,
+              "borderRadius": 9999,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -36146,7 +36146,7 @@
               "backgroundColor": "#e5e5e5",
               "color": "#171717",
               "boxShadow": [],
-              "width": 32
+              "width": 36
             },
             "hover": {
               "transition": 120,
@@ -36156,10 +36156,10 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 10,
+              "borderRadius": 9999,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -36168,7 +36168,7 @@
               "backgroundColor": "#e5e5e5",
               "color": "#171717",
               "boxShadow": [],
-              "width": 32,
+              "width": 36,
               "opacity": 0.9
             },
             "pressed": {
@@ -36179,10 +36179,10 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 10,
+              "borderRadius": 9999,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -36191,8 +36191,8 @@
               "backgroundColor": "#e5e5e5",
               "color": "#171717",
               "boxShadow": [],
-              "width": 32,
-              "opacity": 0.8
+              "width": 36,
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -36202,10 +36202,10 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 10,
+              "borderRadius": 9999,
               "borderWidth": 1,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -36214,7 +36214,7 @@
               "backgroundColor": "#e5e5e5",
               "color": "#171717",
               "boxShadow": [],
-              "width": 32,
+              "width": 36,
               "borderColor": "#737373"
             },
             "disabled": {
@@ -36225,10 +36225,10 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 10,
+              "borderRadius": 9999,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -36237,7 +36237,7 @@
               "backgroundColor": "#e5e5e5",
               "color": "#171717",
               "boxShadow": [],
-              "width": 32,
+              "width": 36,
               "opacity": 0.5
             }
           }
@@ -36566,10 +36566,10 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 10,
+              "borderRadius": 9999,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -36578,7 +36578,7 @@
               "backgroundColor": "#c2410c",
               "color": "#ffffff",
               "boxShadow": [],
-              "width": 32
+              "width": 36
             },
             "hover": {
               "transition": 120,
@@ -36588,10 +36588,10 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 10,
+              "borderRadius": 9999,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -36600,7 +36600,7 @@
               "backgroundColor": "#c2410c",
               "color": "#ffffff",
               "boxShadow": [],
-              "width": 32,
+              "width": 36,
               "opacity": 0.9
             },
             "pressed": {
@@ -36611,10 +36611,10 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 10,
+              "borderRadius": 9999,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -36623,8 +36623,8 @@
               "backgroundColor": "#c2410c",
               "color": "#ffffff",
               "boxShadow": [],
-              "width": 32,
-              "opacity": 0.8
+              "width": 36,
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -36634,10 +36634,10 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 10,
+              "borderRadius": 9999,
               "borderWidth": 1,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -36646,7 +36646,7 @@
               "backgroundColor": "#c2410c",
               "color": "#ffffff",
               "boxShadow": [],
-              "width": 32,
+              "width": 36,
               "borderColor": "#ea580c"
             },
             "disabled": {
@@ -36657,10 +36657,10 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 10,
+              "borderRadius": 9999,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -36669,7 +36669,7 @@
               "backgroundColor": "#c2410c",
               "color": "#ffffff",
               "boxShadow": [],
-              "width": 32,
+              "width": 36,
               "opacity": 0.5
             }
           },
@@ -36682,10 +36682,10 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 10,
+              "borderRadius": 9999,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -36694,7 +36694,7 @@
               "backgroundColor": "#fb923c",
               "color": "#431407",
               "boxShadow": [],
-              "width": 32
+              "width": 36
             },
             "hover": {
               "transition": 120,
@@ -36704,10 +36704,10 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 10,
+              "borderRadius": 9999,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -36716,7 +36716,7 @@
               "backgroundColor": "#fb923c",
               "color": "#431407",
               "boxShadow": [],
-              "width": 32,
+              "width": 36,
               "opacity": 0.9
             },
             "pressed": {
@@ -36727,10 +36727,10 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 10,
+              "borderRadius": 9999,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -36739,8 +36739,8 @@
               "backgroundColor": "#fb923c",
               "color": "#431407",
               "boxShadow": [],
-              "width": 32,
-              "opacity": 0.8
+              "width": 36,
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -36750,10 +36750,10 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 10,
+              "borderRadius": 9999,
               "borderWidth": 1,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -36762,7 +36762,7 @@
               "backgroundColor": "#fb923c",
               "color": "#431407",
               "boxShadow": [],
-              "width": 32,
+              "width": 36,
               "borderColor": "#f97316"
             },
             "disabled": {
@@ -36773,10 +36773,10 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 10,
+              "borderRadius": 9999,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -36785,7 +36785,7 @@
               "backgroundColor": "#fb923c",
               "color": "#431407",
               "boxShadow": [],
-              "width": 32,
+              "width": 36,
               "opacity": 0.5
             }
           }
@@ -37185,7 +37185,7 @@
               "color": "#fafafa",
               "boxShadow": [],
               "width": 24,
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -37301,7 +37301,7 @@
               "color": "#171717",
               "boxShadow": [],
               "width": 24,
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -37733,7 +37733,7 @@
               "color": "#ffffff",
               "boxShadow": [],
               "width": 24,
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -37849,7 +37849,7 @@
               "color": "#431407",
               "boxShadow": [],
               "width": 24,
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -38226,7 +38226,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -38247,7 +38247,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -38269,7 +38269,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -38281,7 +38281,7 @@
               "backgroundColor": "#171717",
               "color": "#737373",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -38291,7 +38291,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -38313,7 +38313,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -38337,7 +38337,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -38358,7 +38358,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -38380,7 +38380,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -38392,7 +38392,7 @@
               "backgroundColor": "#e5e5e5",
               "color": "#a1a1a1",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -38402,7 +38402,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -38424,7 +38424,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -38754,7 +38754,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -38775,7 +38775,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -38797,7 +38797,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -38809,7 +38809,7 @@
               "backgroundColor": "#c2410c",
               "color": "#737373",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -38819,7 +38819,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -38841,7 +38841,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -38865,7 +38865,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -38886,7 +38886,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -38908,7 +38908,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -38920,7 +38920,7 @@
               "backgroundColor": "#fb923c",
               "color": "#a1a1a1",
               "boxShadow": [],
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -38930,7 +38930,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -38952,7 +38952,7 @@
                 0,
                 1
               ],
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderRadius": 10,
@@ -78559,7 +78559,7 @@
               "height": 24,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 9999,
+              "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -78581,7 +78581,7 @@
               "height": 24,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 9999,
+              "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -78603,7 +78603,7 @@
               "height": 24,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 9999,
+              "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -78613,7 +78613,7 @@
               "color": "#737373",
               "boxShadow": [],
               "width": 24,
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -78626,7 +78626,7 @@
               "height": 24,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 9999,
+              "borderRadius": 10,
               "borderWidth": 1,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -78649,7 +78649,7 @@
               "height": 24,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 9999,
+              "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -78674,7 +78674,7 @@
               "height": 24,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 9999,
+              "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -78696,13 +78696,13 @@
               "height": 24,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 9999,
+              "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ffffff1c",
+              "backgroundColor": "#ffffff0e",
               "color": "#a1a1a1",
               "boxShadow": [],
               "width": 24
@@ -78718,7 +78718,7 @@
               "height": 24,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 9999,
+              "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -78728,7 +78728,7 @@
               "color": "#a1a1a1",
               "boxShadow": [],
               "width": 24,
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -78741,7 +78741,7 @@
               "height": 24,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 9999,
+              "borderRadius": 10,
               "borderWidth": 1,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -78764,7 +78764,7 @@
               "height": 24,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 9999,
+              "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -79023,7 +79023,7 @@
               "height": 24,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 9999,
+              "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -79045,13 +79045,13 @@
               "height": 24,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 9999,
+              "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#ffedd5",
+              "backgroundColor": "#f5f5f5",
               "color": "#737373",
               "boxShadow": [],
               "width": 24
@@ -79067,7 +79067,7 @@
               "height": 24,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 9999,
+              "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -79077,7 +79077,7 @@
               "color": "#737373",
               "boxShadow": [],
               "width": 24,
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -79090,7 +79090,7 @@
               "height": 24,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 9999,
+              "borderRadius": 10,
               "borderWidth": 1,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -79113,7 +79113,7 @@
               "height": 24,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 9999,
+              "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -79138,7 +79138,7 @@
               "height": 24,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 9999,
+              "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -79160,13 +79160,13 @@
               "height": 24,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 9999,
+              "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
               "lineHeight": 20,
               "fontWeight": 500,
-              "backgroundColor": "#431407",
+              "backgroundColor": "#ffffff0e",
               "color": "#a1a1a1",
               "boxShadow": [],
               "width": 24
@@ -79182,7 +79182,7 @@
               "height": 24,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 9999,
+              "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -79192,7 +79192,7 @@
               "color": "#a1a1a1",
               "boxShadow": [],
               "width": 24,
-              "opacity": 0.8
+              "opacity": 1
             },
             "focus": {
               "transition": 120,
@@ -79205,7 +79205,7 @@
               "height": 24,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 9999,
+              "borderRadius": 10,
               "borderWidth": 1,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -79228,7 +79228,7 @@
               "height": 24,
               "paddingHorizontal": 0,
               "gap": 8,
-              "borderRadius": 9999,
+              "borderRadius": 10,
               "borderWidth": 0,
               "fontFamily": "Inter",
               "fontSize": 14,
@@ -88140,7 +88140,7 @@
           },
           "dark": {
             "default": {
-              "color": "#0a0a0a",
+              "color": "#ffffff",
               "fontWeight": 500
             }
           }
@@ -88168,7 +88168,7 @@
           },
           "dark": {
             "default": {
-              "color": "#0a0a0a",
+              "color": "#ffffff",
               "fontWeight": 500
             }
           }
@@ -91355,7 +91355,7 @@
           "dark": {
             "default": {
               "backgroundColor": "#ff6467",
-              "color": "#0a0a0a",
+              "color": "#ffffff",
               "boxShadow": []
             }
           }
@@ -91387,7 +91387,7 @@
           "dark": {
             "default": {
               "backgroundColor": "#ff6467",
-              "color": "#0a0a0a",
+              "color": "#ffffff",
               "boxShadow": []
             }
           }
@@ -91422,7 +91422,7 @@
           },
           "dark": {
             "default": {
-              "color": "#0a0a0a"
+              "color": "#ffffff"
             }
           }
         },
@@ -91446,7 +91446,7 @@
           },
           "dark": {
             "default": {
-              "color": "#0a0a0a"
+              "color": "#ffffff"
             }
           }
         }
@@ -92247,11 +92247,15 @@
         "exponential": {
           "light": {
             "default": {
+              "width": 32,
+              "height": 32,
               "backgroundColor": "#ffffff08"
             }
           },
           "dark": {
             "default": {
+              "width": 32,
+              "height": 32,
               "backgroundColor": "#ffffff08"
             }
           }
@@ -92267,11 +92271,15 @@
         "orange": {
           "light": {
             "default": {
+              "width": 32,
+              "height": 32,
               "backgroundColor": "#ffffff08"
             }
           },
           "dark": {
             "default": {
+              "width": 32,
+              "height": 32,
               "backgroundColor": "#ffffff08"
             }
           }
@@ -92802,17 +92810,25 @@
         "exponential": {
           "light": {
             "default": {
+              "width": 32,
+              "height": 32,
               "backgroundColor": "#ffffff08"
             },
             "open": {
+              "width": 32,
+              "height": 32,
               "backgroundColor": "#ffffff12"
             }
           },
           "dark": {
             "default": {
+              "width": 32,
+              "height": 32,
               "backgroundColor": "#ffffff08"
             },
             "open": {
+              "width": 32,
+              "height": 32,
               "backgroundColor": "#ffffff12"
             }
           }
@@ -92828,17 +92844,25 @@
         "orange": {
           "light": {
             "default": {
+              "width": 32,
+              "height": 32,
               "backgroundColor": "#ffffff08"
             },
             "open": {
+              "width": 32,
+              "height": 32,
               "backgroundColor": "#ffffff12"
             }
           },
           "dark": {
             "default": {
+              "width": 32,
+              "height": 32,
               "backgroundColor": "#ffffff08"
             },
             "open": {
+              "width": 32,
+              "height": 32,
               "backgroundColor": "#ffffff12"
             }
           }
@@ -94767,7 +94791,8 @@
                 0,
                 0,
                 1
-              ]
+              ],
+              "height": 24
             },
             "hover": {
               "borderRadius": 10,
@@ -94778,7 +94803,8 @@
                 0,
                 0,
                 1
-              ]
+              ],
+              "height": 24
             },
             "focus": {
               "borderRadius": 10,
@@ -94790,6 +94816,7 @@
                 0,
                 1
               ],
+              "height": 24,
               "borderColor": "#a1a1a1"
             }
           },
@@ -94803,7 +94830,8 @@
                 0,
                 0,
                 1
-              ]
+              ],
+              "height": 24
             },
             "hover": {
               "borderRadius": 10,
@@ -94814,7 +94842,8 @@
                 0,
                 0,
                 1
-              ]
+              ],
+              "height": 24
             },
             "focus": {
               "borderRadius": 10,
@@ -94826,6 +94855,7 @@
                 0,
                 1
               ],
+              "height": 24,
               "borderColor": "#737373"
             }
           }
@@ -94915,7 +94945,8 @@
                 0,
                 0,
                 1
-              ]
+              ],
+              "height": 24
             },
             "hover": {
               "borderRadius": 10,
@@ -94926,7 +94957,8 @@
                 0,
                 0,
                 1
-              ]
+              ],
+              "height": 24
             },
             "focus": {
               "borderRadius": 10,
@@ -94938,6 +94970,7 @@
                 0,
                 1
               ],
+              "height": 24,
               "borderColor": "#ea580c"
             }
           },
@@ -94951,7 +94984,8 @@
                 0,
                 0,
                 1
-              ]
+              ],
+              "height": 24
             },
             "hover": {
               "borderRadius": 10,
@@ -94962,7 +94996,8 @@
                 0,
                 0,
                 1
-              ]
+              ],
+              "height": 24
             },
             "focus": {
               "borderRadius": 10,
@@ -94974,6 +95009,7 @@
                 0,
                 1
               ],
+              "height": 24,
               "borderColor": "#f97316"
             }
           }
@@ -95123,7 +95159,8 @@
                 0,
                 0,
                 1
-              ]
+              ],
+              "height": 24
             },
             "focus": {
               "borderRadius": 10,
@@ -95135,6 +95172,7 @@
                 0,
                 1
               ],
+              "height": 24,
               "borderColor": "#a1a1a1"
             }
           },
@@ -95148,7 +95186,8 @@
                 0,
                 0,
                 1
-              ]
+              ],
+              "height": 24
             },
             "focus": {
               "borderRadius": 10,
@@ -95160,6 +95199,7 @@
                 0,
                 1
               ],
+              "height": 24,
               "borderColor": "#737373"
             }
           }
@@ -95227,7 +95267,8 @@
                 0,
                 0,
                 1
-              ]
+              ],
+              "height": 24
             },
             "focus": {
               "borderRadius": 10,
@@ -95239,6 +95280,7 @@
                 0,
                 1
               ],
+              "height": 24,
               "borderColor": "#ea580c"
             }
           },
@@ -95252,7 +95294,8 @@
                 0,
                 0,
                 1
-              ]
+              ],
+              "height": 24
             },
             "focus": {
               "borderRadius": 10,
@@ -95264,6 +95307,7 @@
                 0,
                 1
               ],
+              "height": 24,
               "borderColor": "#f97316"
             }
           }
@@ -97014,6 +97058,53 @@
           "dark": {
             "default": {
               "backgroundColor": "#ffffff0a"
+            }
+          }
+        }
+      }
+    },
+    {
+      "component": "Board",
+      "part": "header",
+      "props": {},
+      "visuals": {
+        "neutral": {
+          "light": {
+            "default": {}
+          },
+          "dark": {
+            "default": {}
+          }
+        },
+        "exponential": {
+          "light": {
+            "default": {
+              "minHeight": 24
+            }
+          },
+          "dark": {
+            "default": {
+              "minHeight": 24
+            }
+          }
+        },
+        "playful": {
+          "light": {
+            "default": {}
+          },
+          "dark": {
+            "default": {}
+          }
+        },
+        "orange": {
+          "light": {
+            "default": {
+              "minHeight": 24
+            }
+          },
+          "dark": {
+            "default": {
+              "minHeight": 24
             }
           }
         }

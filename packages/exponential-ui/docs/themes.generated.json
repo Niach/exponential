@@ -518,7 +518,7 @@
           },
           "exponential": {
             "light": "#ffffff",
-            "dark": "#0a0a0a"
+            "dark": "#ffffff"
           },
           "playful": {
             "light": "#ffffff",
@@ -526,7 +526,7 @@
           },
           "orange": {
             "light": "#ffffff",
-            "dark": "#0a0a0a"
+            "dark": "#ffffff"
           }
         }
       },
@@ -1123,6 +1123,50 @@
             "dark": "#f59e0b99"
           }
         }
+      },
+      {
+        "name": "secondaryFill",
+        "ref": "$color.secondaryFill",
+        "values": {
+          "neutral": {
+            "light": "#f5f5f5",
+            "dark": "#262626"
+          },
+          "exponential": {
+            "light": "#f5f5f5",
+            "dark": "#262626"
+          },
+          "playful": {
+            "light": "#ccfbf1",
+            "dark": "#134e4a"
+          },
+          "orange": {
+            "light": "#f5f5f5",
+            "dark": "#262626"
+          }
+        }
+      },
+      {
+        "name": "destructiveFill",
+        "ref": "$color.destructiveFill",
+        "values": {
+          "neutral": {
+            "light": "#e7000b",
+            "dark": "#ff6467"
+          },
+          "exponential": {
+            "light": "#e7000b",
+            "dark": "#ff646799"
+          },
+          "playful": {
+            "light": "#e11d48",
+            "dark": "#fb7185"
+          },
+          "orange": {
+            "light": "#e7000b",
+            "dark": "#ff646799"
+          }
+        }
       }
     ],
     "spacing": [
@@ -1523,9 +1567,9 @@
         "ref": "$control.buttonSm",
         "values": {
           "neutral": 32,
-          "exponential": 24,
+          "exponential": 32,
           "playful": 32,
-          "orange": 24
+          "orange": 32
         }
       },
       {
@@ -1533,9 +1577,9 @@
         "ref": "$control.buttonMd",
         "values": {
           "neutral": 36,
-          "exponential": 32,
+          "exponential": 36,
           "playful": 40,
-          "orange": 32
+          "orange": 36
         }
       },
       {
@@ -1543,9 +1587,9 @@
         "ref": "$control.buttonLg",
         "values": {
           "neutral": 40,
-          "exponential": 36,
+          "exponential": 40,
           "playful": 48,
-          "orange": 36
+          "orange": 40
         }
       },
       {
@@ -1553,9 +1597,9 @@
         "ref": "$control.buttonIcon",
         "values": {
           "neutral": 36,
-          "exponential": 32,
+          "exponential": 36,
           "playful": 40,
-          "orange": 32
+          "orange": 36
         }
       },
       {

@@ -734,6 +734,22 @@
           "message": "missing value for $color.matchCurrent"
         },
         {
+          "path": "modes.light.color.secondaryFill",
+          "message": "missing value for $color.secondaryFill"
+        },
+        {
+          "path": "modes.dark.color.secondaryFill",
+          "message": "missing value for $color.secondaryFill"
+        },
+        {
+          "path": "modes.light.color.destructiveFill",
+          "message": "missing value for $color.destructiveFill"
+        },
+        {
+          "path": "modes.dark.color.destructiveFill",
+          "message": "missing value for $color.destructiveFill"
+        },
+        {
           "path": "tokens.spacing.none",
           "message": "missing value for $spacing.none"
         },

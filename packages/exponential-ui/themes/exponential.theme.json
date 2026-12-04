@@ -30,6 +30,7 @@
         "chart3": "#104e64",
         "chart4": "#ffb900",
         "chart5": "#fe9a00",
+        "secondaryFill": "#f5f5f5",
         "link": "#2b59c8",
         "borderStrong": "#d4d4d4",
         "ghostHover": "#f5f5f5",
@@ -45,7 +46,8 @@
         "warningForeground": "#1c1917",
         "infoForeground": "#ffffff",
         "successForeground": "#ffffff",
-        "destructiveForeground": "#ffffff"
+        "destructiveForeground": "#ffffff",
+        "destructiveFill": "#e7000b"
       },
       "shadow": {
         "none": [],
@@ -151,6 +153,7 @@
         "chart3": "#fe9a00",
         "chart4": "#ad46ff",
         "chart5": "#ff2056",
+        "secondaryFill": "#262626",
         "link": "#5f8bea",
         "borderStrong": "#ffffff1f",
         "ghostHover": "#ffffff0e",
@@ -166,7 +169,8 @@
         "warningForeground": "#1c1917",
         "infoForeground": "#ffffff",
         "successForeground": "#052e16",
-        "destructiveForeground": "#0a0a0a"
+        "destructiveForeground": "#ffffff",
+        "destructiveFill": "#ff646799"
       },
       "shadow": {
         "none": [],
@@ -302,10 +306,10 @@
       }
     },
     "control": {
-      "buttonSm": 24,
-      "buttonMd": 32,
-      "buttonLg": 36,
-      "buttonIcon": 32,
+      "buttonSm": 32,
+      "buttonMd": 36,
+      "buttonLg": 40,
+      "buttonIcon": 36,
       "input": 36,
       "textarea": 64,
       "row": 32,
@@ -762,6 +766,65 @@
         }
       ]
     },
+    "Toggle": {
+      "root": [
+        {
+          "when": {
+            "size": "sm"
+          },
+          "style": {
+            "height": "$control.pill"
+          }
+        },
+        {
+          "when": {
+            "size": "lg"
+          },
+          "style": {
+            "height": "$control.input"
+          }
+        }
+      ]
+    },
+    "Slider": {
+      "end": [
+        {
+          "style": {
+            "minWidth": "$control.toggle"
+          }
+        }
+      ]
+    },
+    "AudioPlayer": {
+      "controls": [
+        {
+          "when": {
+            "size": "compact"
+          },
+          "style": {
+            "height": "$control.pill"
+          }
+        }
+      ]
+    },
+    "NavBar": {
+      "link": [
+        {
+          "style": {
+            "height": "$control.pill"
+          }
+        }
+      ]
+    },
+    "Board": {
+      "header": [
+        {
+          "style": {
+            "minHeight": "$control.pill"
+          }
+        }
+      ]
+    },
     "Button": {
       "root": [
         {
@@ -794,16 +857,63 @@
             "variant": "secondary"
           },
           "style": {
-            "backgroundColor": "$color.secondary"
+            "backgroundColor": "$color.secondaryFill"
           }
         },
         {
           "when": {
-            "size": "icon-xs"
+            "variant": "ghost",
+            "state": "hover"
           },
           "style": {
-            "height": "$control.buttonSm",
-            "width": "$control.buttonSm"
+            "backgroundColor": "$color.ghostHover"
+          }
+        },
+        {
+          "when": {
+            "variant": "destructive"
+          },
+          "style": {
+            "backgroundColor": "$color.destructiveFill"
+          }
+        },
+        {
+          "when": {
+            "size": "sm"
+          },
+          "style": {
+            "gap": 6
+          }
+        },
+        {
+          "when": {
+            "size": [
+              "icon",
+              "icon-xs"
+            ]
+          },
+          "style": {
+            "borderRadius": "$radius.full"
+          }
+        },
+        {
+          "when": {
+            "variant": "ghost",
+            "size": [
+              "icon",
+              "icon-xs"
+            ]
+          },
+          "style": {
+            "borderRadius": "$radius.md"
+          }
+        },
+        {
+          "when": {
+            "state": "pressed"
+          },
+          "style": {
+            "opacity": 1
           }
         }
       ],
@@ -821,6 +931,14 @@
     },
     "Input": {
       "field": [
+        {
+          "when": {
+            "size": "sm"
+          },
+          "style": {
+            "height": "$control.toggle"
+          }
+        },
         {
           "style": {
             "backgroundColor": "$color.card",
@@ -1580,6 +1698,12 @@
       "trigger": [
         {
           "style": {
+            "width": "$control.toggle",
+            "height": "$control.toggle"
+          }
+        },
+        {
+          "style": {
             "backgroundColor": "#ffffff08"
           }
         }
@@ -1650,6 +1774,12 @@
       "trigger": [
         {
           "style": {
+            "width": "$control.toggle",
+            "height": "$control.toggle"
+          }
+        },
+        {
+          "style": {
             "backgroundColor": "#ffffff08"
           }
         },
@@ -1684,6 +1814,14 @@
       ]
     },
     "DatePicker": {
+      "day": [
+        {
+          "style": {
+            "width": "$control.pill",
+            "height": "$control.pill"
+          }
+        }
+      ],
       "trigger": [
         {
           "style": {
@@ -1729,6 +1867,11 @@
       ],
       "field": [
         {
+          "style": {
+            "minHeight": "$control.toggle"
+          }
+        },
+        {
           "when": {
             "layout": "flat"
           },
@@ -1740,6 +1883,12 @@
         }
       ],
       "send": [
+        {
+          "style": {
+            "width": "$control.toggle",
+            "height": "$control.toggle"
+          }
+        },
         {
           "when": {
             "state": "disabled"
@@ -1774,6 +1923,14 @@
       ]
     },
     "Tabs": {
+      "new": [
+        {
+          "style": {
+            "width": "$control.pill",
+            "height": "$control.pill"
+          }
+        }
+      ],
       "list": [
         {
           "style": {
@@ -1790,6 +1947,11 @@
         }
       ],
       "tab": [
+        {
+          "style": {
+            "height": "$control.pill"
+          }
+        },
         {
           "when": {
             "state": "selected"
@@ -1815,7 +1977,7 @@
             "variant": "strip"
           },
           "style": {
-            "height": "$control.buttonMd"
+            "height": "$control.toggle"
           }
         }
       ],
@@ -1825,7 +1987,7 @@
             "variant": "strip"
           },
           "style": {
-            "height": "$control.buttonMd"
+            "height": "$control.toggle"
           }
         }
       ]
@@ -1842,6 +2004,40 @@
         }
       ],
       "item": [
+        {
+          "when": {
+            "variant": "segmented"
+          },
+          "style": {
+            "height": "$control.pill"
+          }
+        },
+        {
+          "when": {
+            "variant": [
+              "toggles",
+              "outline",
+              "segmented"
+            ],
+            "size": "sm"
+          },
+          "style": {
+            "height": "$control.pill"
+          }
+        },
+        {
+          "when": {
+            "variant": [
+              "toggles",
+              "outline",
+              "segmented"
+            ],
+            "size": "lg"
+          },
+          "style": {
+            "height": "$control.input"
+          }
+        },
         {
           "when": {
             "variant": "segmented",
@@ -1935,7 +2131,19 @@
       ]
     },
     "Menu": {
+      "trigger": [
+        {
+          "style": {
+            "height": "$control.toggle"
+          }
+        }
+      ],
       "item": [
+        {
+          "style": {
+            "height": "$control.pill"
+          }
+        },
         {
           "when": {
             "state": "hover"
@@ -2006,6 +2214,14 @@
       ]
     },
     "Dialog": {
+      "close": [
+        {
+          "style": {
+            "width": "$control.toggle",
+            "height": "$control.toggle"
+          }
+        }
+      ],
       "content": [
         {
           "style": {
@@ -2221,6 +2437,22 @@
       ]
     },
     "NumberField": {
+      "decrement": [
+        {
+          "style": {
+            "width": "$control.toggle",
+            "height": "$control.toggle"
+          }
+        }
+      ],
+      "increment": [
+        {
+          "style": {
+            "width": "$control.toggle",
+            "height": "$control.toggle"
+          }
+        }
+      ],
       "field": [
         {
           "style": {
@@ -2262,6 +2494,11 @@
       ],
       "item": [
         {
+          "style": {
+            "height": "$control.pill"
+          }
+        },
+        {
           "when": {
             "state": "hover"
           },
@@ -2272,6 +2509,14 @@
       ]
     },
     "DateRangePicker": {
+      "day": [
+        {
+          "style": {
+            "width": "$control.pill",
+            "height": "$control.pill"
+          }
+        }
+      ],
       "trigger": [
         {
           "style": {
@@ -2283,6 +2528,21 @@
       ]
     },
     "Toast": {
+      "action": [
+        {
+          "style": {
+            "height": "$control.pill"
+          }
+        }
+      ],
+      "close": [
+        {
+          "style": {
+            "width": "$control.toggle",
+            "height": "$control.toggle"
+          }
+        }
+      ],
       "root": [
         {
           "style": {
@@ -2303,6 +2563,36 @@
       ]
     },
     "LogLines": {
+      "prev": [
+        {
+          "style": {
+            "width": "$control.pill",
+            "height": "$control.pill"
+          }
+        }
+      ],
+      "next": [
+        {
+          "style": {
+            "width": "$control.pill",
+            "height": "$control.pill"
+          }
+        }
+      ],
+      "follow": [
+        {
+          "style": {
+            "height": "$control.pill"
+          }
+        }
+      ],
+      "timestamps": [
+        {
+          "style": {
+            "height": "$control.pill"
+          }
+        }
+      ],
       "body": [
         {
           "style": {
@@ -2332,6 +2622,14 @@
       ]
     },
     "FileUpload": {
+      "remove": [
+        {
+          "style": {
+            "width": "$control.toggle",
+            "height": "$control.toggle"
+          }
+        }
+      ],
       "dropzone": [
         {
           "style": {

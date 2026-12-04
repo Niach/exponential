@@ -1695,7 +1695,7 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderWidth": 0,
@@ -1711,7 +1711,7 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderWidth": 0,
@@ -1727,7 +1727,7 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderWidth": 0,
@@ -1743,7 +1743,7 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderWidth": 1,
@@ -1759,7 +1759,7 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderWidth": 0,
@@ -1775,7 +1775,7 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderWidth": 0,
@@ -1791,7 +1791,7 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderWidth": 0,
@@ -1824,9 +1824,9 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderWidth": 0,
               "borderRadius": 10
             }
@@ -1840,7 +1840,7 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderWidth": 0,
@@ -1856,7 +1856,7 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderWidth": 0,
@@ -1872,12 +1872,12 @@
               "tone": "default"
             },
             "geometry": {
-              "width": 32,
-              "height": 32,
+              "width": 36,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderWidth": 0,
-              "borderRadius": 10
+              "borderRadius": 9999
             }
           },
           "size=icon-xs": {
@@ -1906,7 +1906,7 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderWidth": 0,
@@ -1922,7 +1922,7 @@
               "tone": "muted"
             },
             "geometry": {
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderWidth": 0,
@@ -5023,7 +5023,7 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderWidth": 0,
@@ -5039,7 +5039,7 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderWidth": 0,
@@ -5055,7 +5055,7 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderWidth": 0,
@@ -5071,7 +5071,7 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderWidth": 1,
@@ -5087,7 +5087,7 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderWidth": 0,
@@ -5103,7 +5103,7 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderWidth": 0,
@@ -5119,7 +5119,7 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderWidth": 0,
@@ -5152,9 +5152,9 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 24,
+              "height": 32,
               "paddingHorizontal": 12,
-              "gap": 4,
+              "gap": 6,
               "borderWidth": 0,
               "borderRadius": 10
             }
@@ -5168,7 +5168,7 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderWidth": 0,
@@ -5184,7 +5184,7 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 36,
+              "height": 40,
               "paddingHorizontal": 24,
               "gap": 8,
               "borderWidth": 0,
@@ -5200,12 +5200,12 @@
               "tone": "default"
             },
             "geometry": {
-              "width": 32,
-              "height": 32,
+              "width": 36,
+              "height": 36,
               "paddingHorizontal": 0,
               "gap": 8,
               "borderWidth": 0,
-              "borderRadius": 10
+              "borderRadius": 9999
             }
           },
           "size=icon-xs": {
@@ -5234,7 +5234,7 @@
               "tone": "default"
             },
             "geometry": {
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderWidth": 0,
@@ -5250,7 +5250,7 @@
               "tone": "muted"
             },
             "geometry": {
-              "height": 32,
+              "height": 36,
               "paddingHorizontal": 16,
               "gap": 8,
               "borderWidth": 0,

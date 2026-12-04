@@ -126,7 +126,14 @@ impl Surface {
         let gaps: HashMap<&str, f32> = ["none", "xxs", "xs", "sm", "md", "lg", "xl", "xl2", "xl3"].iter().map(|g| (*g, self.gap_px(g))).collect();
         let wide = self.breakpoints().get("md").is_some_and(|md| vw >= *md);
         let token = |name: &str, default: f32| self.effective.as_ref().and_then(|t| t.tokens.control.get(name).copied()).map(|v| v as f32).unwrap_or(default);
-        let (hairline, row_extent, menu_row) = (token("hairline", 1.0), token("row", crate::list::DEFAULT_ESTIMATED_ITEM_HEIGHT), token("buttonSm", 32.0));
+        // #EXP-2419: a menu row is the theme's `Menu/item` height (the
+        // exponential theme pins it apart from the Button ladder), else
+        // `$control.buttonSm`.
+        let menu_item = self.effective.as_ref().and_then(|t| {
+            let query = crate::theme::RecipeQuery::new("Menu", "item", crate::types::Props::new(), Vec::new());
+            crate::theme::resolve_recipe(t, &query, crate::theme::Mode::Light).get("height").and_then(Value::as_f64)
+        });
+        let (hairline, row_extent, menu_row) = (token("hairline", 1.0), token("row", crate::list::DEFAULT_ESTIMATED_ITEM_HEIGHT), menu_item.map(|v| v as f32).unwrap_or_else(|| token("buttonSm", 32.0)));
         // VAPP-162: `$control.tabBar`, a vertical bar Segmented's item height.
         let tab_bar = token("tabBar", 56.0);
         // EXP-1548: `$control.checkbox`, a Table's selection column.

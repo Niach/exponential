@@ -470,8 +470,8 @@ pub struct BuildContext<'a> {
     /// `$control.row` (the extent of an unmeasured list item).
     pub hairline: f32,
     pub row_extent: f32,
-    /// EXP-1259: `$control.buttonSm`, a menu row's height (a searchable
-    /// submenu's list window).
+    /// EXP-1259: a menu row's height (a searchable submenu's list window):
+    /// the theme's `Menu/item` height, else `$control.buttonSm` (#EXP-2419).
     pub menu_row: f32,
     /// VAPP-162: `$control.tabBar`, the item height of a vertical `bar`
     /// Segmented (the navigation rail).
