@@ -20,7 +20,7 @@ use crate::merge_train::{ordinal, MERGE_TRAIN};
 use crate::nav_badges::{CountBadgeTone, CountBadgeValue};
 use crate::pr_checks::format_check_duration;
 
-const CI_PAGE_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/ci-page.json");
+runtime_fixture! { const CI_PAGE_JSON = "ci-page.json"; }
 
 /// ci-page.json as parsed once.
 pub static CI_PAGE: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(CI_PAGE_JSON).expect("ci-page.json parses"));
@@ -1672,8 +1672,12 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// The FULL file (its cases): `CI_PAGE` may be the slim copy (#EXP-2444).
     fn fixture() -> &'static Value {
-        &CI_PAGE
+        static FULL: LazyLock<Value> = LazyLock::new(|| {
+            serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/ci-page.json")).expect("ci-page.json parses")
+        });
+        &FULL
     }
 
     fn filter_of(case: &Value) -> CiRunFilter {

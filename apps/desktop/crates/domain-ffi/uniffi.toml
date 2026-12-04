@@ -1,0 +1,10 @@
+[bindings.swift]
+module_name = "ExponentialDomainFFI"
+
+[bindings.kotlin]
+package_name = "at.exponential.domain.ffi"
+cdylib_name = "domain_ffi"
+# Binding and .so ship together (exponential-mobile-ffi), as the other facades.
+omit_checksums = true
+android = true
+android_cleaner = true

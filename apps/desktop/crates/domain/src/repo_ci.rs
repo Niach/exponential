@@ -14,7 +14,7 @@ use crate::ci_run::{ci_run_status, CiRunStatus};
 use crate::pr_checks::{format_check_duration, CheckGlyph, CheckTone};
 use crate::rows::{CiJobRow, CiRunRow};
 
-const REPO_CI_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/repo-ci.json");
+runtime_fixture! { const REPO_CI_JSON = "repo-ci.json"; }
 
 /// repo-ci.json as parsed once.
 pub static REPO_CI: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(REPO_CI_JSON).expect("repo-ci.json parses"));

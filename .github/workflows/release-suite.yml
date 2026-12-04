@@ -894,6 +894,10 @@ jobs:
       - name: Build the chat store facade for the JVM unit tests
         working-directory: apps/desktop
         run: cargo build -p chat-store-ffi --release
+      # #EXP-2444: the domain core's facade (DomainFfiSmokeTest).
+      - name: Build the domain core facade for the JVM unit tests
+        working-directory: apps/desktop
+        run: cargo build -p domain-ffi --release
       - name: Build the eui facade for the JVM unit tests
         working-directory: apps/desktop
         run: cargo build -p exponential-ui-ffi --release

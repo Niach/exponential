@@ -136,6 +136,26 @@ module ExponentialChatStoreFFIFFI {
     use "ExponentialNetFFIFFI"
 }
 M
+# #EXP-2444: the domain core's C module (`ExponentialDomainFFIFFI`), the same
+# way as the chat store's: its binding compiles into ExpCore too, so it takes
+# UniFFI's shared types from the P2P module and re-exports it.
+DOMAIN="$CRATES/domain-ffi/bindings/swift"
+mkdir -p "$WORK/headers/mobile/ExponentialDomainFFIFFI"
+cp "$DOMAIN/ExponentialDomainFFIFFI.h" "$WORK/headers/mobile/ExponentialDomainFFIFFI/"
+cat >"$WORK/headers/mobile/ExponentialDomainFFIFFI/ExponentialDomainFFIFFI-umbrella.h" <<'H'
+#include <ExponentialNetFFIFFI/ExponentialNetFFIFFI.h>
+#include "ExponentialDomainFFIFFI.h"
+H
+cat >"$WORK/headers/mobile/ExponentialDomainFFIFFI/module.modulemap" <<'M'
+module ExponentialDomainFFIFFI {
+    header "ExponentialDomainFFIFFI-umbrella.h"
+    export *
+    use "Darwin"
+    use "_Builtin_stdbool"
+    use "_Builtin_stdint"
+    use "ExponentialNetFFIFFI"
+}
+M
 mobile_lib() { echo "$THIN/$1/libexponential_mobile_ffi.a"; }
 xcframework "$HERE/out/ExponentialMobileFFI.xcframework" libexponential_mobile_ffi.a "$WORK/headers/mobile" mobile_lib
 
