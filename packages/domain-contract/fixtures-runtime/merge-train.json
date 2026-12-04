@@ -1160,6 +1160,29 @@
       }
     },
     {
+      "name": "#EXP-2438: landed earlier merges a PR a re-run is testing again",
+      "pr": {
+        "state": "testing",
+        "attempts": 1,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "landed_earlier"
+      },
+      "expected": {
+        "pr": {
+          "state": "merged",
+          "attempts": 1,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": "merged"
+      }
+    },
+    {
       "name": "#FEED-222: landed earlier clears a bounces hold",
       "pr": {
         "state": "held",
