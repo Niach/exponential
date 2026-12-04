@@ -1,6 +1,7 @@
 import { defineConfig } from "vitest/config"
 import viteReact from "@vitejs/plugin-react"
 import viteTsConfigPaths from "vite-tsconfig-paths"
+import { changelogDefine } from "./scripts/lib/changelog-define"
 
 export default defineConfig({
   plugins: [
@@ -9,6 +10,7 @@ export default defineConfig({
     }),
     viteReact(),
   ],
+  define: changelogDefine(),
   test: {
     environment: `jsdom`,
     globals: true,
