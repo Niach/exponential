@@ -9,94 +9,7 @@ import GRDB
 // text; logs never sync (tRPC `ci.log`). Every non-PK field decodes
 // permissively: a required field absent on the wire drops the row forever.
 
-public struct CiRunEntity: FetchableRecord, PersistableRecord, Identifiable, Equatable, Sendable {
-    public static let databaseTableName = "ci_runs"
-
-    public let id: String
-    public let teamId: String
-    public let repositoryId: String
-    public let number: Int
-    public let name: String
-    public let sha: String
-    public let ref: String?
-    /// push | pull_request | tag | merge_train | manual.
-    public let trigger: String
-    public let pullRequestId: String?
-    /// pending | success | failure.
-    public let state: String
-    /// The pipeline file did not plan (its message).
-    public let error: String?
-    public let rerunOf: String?
-    public let createdByUserId: String?
-    public let startedAt: String?
-    public let completedAt: String?
-    public let createdAt: String
-    public let updatedAt: String
-    /// #EXP-2172: `exponential` (ours) | `github` (a GitHub Actions run).
-    public let provider: String
-    /// GitHub's run id, its page, the attempt shown, the installation's
-    /// Actions permission (`read` | `write`; nil = unknown).
-    public let externalId: String?
-    public let externalUrl: String?
-    public let externalAttempt: Int?
-    public let externalAccess: String?
-    /// #EXP-2172 redesign: what the run is about (nil = unknown).
-    public let title: String?
-    /// #EXP-2214: the merge queue run it tests (trigger merge_train).
-    public let mergeTrainId: String?
-
-    public init(
-        id: String, teamId: String, repositoryId: String = "", number: Int, name: String = "", sha: String = "",
-        ref: String? = nil, trigger: String = "push", pullRequestId: String? = nil, state: String = "pending",
-        error: String? = nil, rerunOf: String? = nil, createdByUserId: String? = nil, startedAt: String? = nil,
-        completedAt: String? = nil, createdAt: String, updatedAt: String, provider: String = "exponential",
-        externalId: String? = nil, externalUrl: String? = nil, externalAttempt: Int? = nil, externalAccess: String? = nil,
-        title: String? = nil, mergeTrainId: String? = nil
-    ) {
-        self.id = id
-        self.title = title
-        self.mergeTrainId = mergeTrainId
-        self.teamId = teamId
-        self.repositoryId = repositoryId
-        self.number = number
-        self.provider = provider
-        self.externalId = externalId
-        self.externalUrl = externalUrl
-        self.externalAttempt = externalAttempt
-        self.externalAccess = externalAccess
-        self.name = name
-        self.sha = sha
-        self.ref = ref
-        self.trigger = trigger
-        self.pullRequestId = pullRequestId
-        self.state = state
-        self.error = error
-        self.rerunOf = rerunOf
-        self.createdByUserId = createdByUserId
-        self.startedAt = startedAt
-        self.completedAt = completedAt
-        self.createdAt = createdAt
-        self.updatedAt = updatedAt
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case id, number, name, sha, ref, trigger, state, error, provider, title
-        case teamId = "team_id"
-        case mergeTrainId = "merge_train_id"
-        case externalId = "external_id"
-        case externalUrl = "external_url"
-        case externalAttempt = "external_attempt"
-        case externalAccess = "external_access"
-        case repositoryId = "repository_id"
-        case pullRequestId = "pull_request_id"
-        case rerunOf = "rerun_of"
-        case createdByUserId = "created_by_user_id"
-        case startedAt = "started_at"
-        case completedAt = "completed_at"
-        case createdAt = "created_at"
-        case updatedAt = "updated_at"
-    }
-
+extension CiRunEntity {
     /// The run page's pure input.
     public var run: CiRun.Run {
         CiRun.Run(
@@ -107,126 +20,7 @@ public struct CiRunEntity: FetchableRecord, PersistableRecord, Identifiable, Equ
     }
 }
 
-extension CiRunEntity: Codable {
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        teamId = try c.decode(String.self, forKey: .teamId)
-        repositoryId = try c.decodeIfPresent(String.self, forKey: .repositoryId) ?? ""
-        number = (try? c.decodeWireInt(forKey: .number)) ?? 0
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
-        sha = try c.decodeIfPresent(String.self, forKey: .sha) ?? ""
-        ref = try c.decodeIfPresent(String.self, forKey: .ref)
-        trigger = try c.decodeIfPresent(String.self, forKey: .trigger) ?? "push"
-        pullRequestId = try c.decodeIfPresent(String.self, forKey: .pullRequestId)
-        state = try c.decodeIfPresent(String.self, forKey: .state) ?? "pending"
-        error = try c.decodeIfPresent(String.self, forKey: .error)
-        rerunOf = try c.decodeIfPresent(String.self, forKey: .rerunOf)
-        createdByUserId = try c.decodeIfPresent(String.self, forKey: .createdByUserId)
-        startedAt = try c.decodeIfPresent(String.self, forKey: .startedAt)
-        completedAt = try c.decodeIfPresent(String.self, forKey: .completedAt)
-        createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
-        updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt) ?? ""
-        provider = try c.decodeIfPresent(String.self, forKey: .provider) ?? "exponential"
-        externalId = try c.decodeIfPresent(String.self, forKey: .externalId)
-        externalUrl = try c.decodeIfPresent(String.self, forKey: .externalUrl)
-        externalAttempt = try? c.decodeWireInt(forKey: .externalAttempt)
-        externalAccess = try c.decodeIfPresent(String.self, forKey: .externalAccess)
-        title = try c.decodeIfPresent(String.self, forKey: .title)
-        mergeTrainId = try c.decodeIfPresent(String.self, forKey: .mergeTrainId)
-    }
-}
-
-public struct CiJobEntity: FetchableRecord, PersistableRecord, Identifiable, Equatable, Sendable {
-    public static let databaseTableName = "ci_jobs"
-
-    public let id: String
-    public let teamId: String
-    public let runId: String
-    public let key: String
-    public let check: String
-    /// The planner order on the run page.
-    public let position: Int
-    /// jsonb string[] / string[] / object, stored as JSON text.
-    public let runsOn: String?
-    public let needs: String?
-    public let matrix: String?
-    public let timeoutMin: Int
-    /// contract prCheckStatus.
-    public let status: String
-    /// contract prCheckConclusion; nil while running.
-    public let conclusion: String?
-    /// A planned skip (`fork`, `paths`, `needs`) or `runner_lost` / `reused`.
-    public let reason: String?
-    /// The devices ROW id that ran it.
-    public let runnerDeviceId: String?
-    /// jsonb `[{name, status, conclusion, startedAt, completedAt}]` (epoch ms).
-    public let steps: String?
-    public let logKey: String?
-    public let logBytes: Int
-    public let queuedAt: String?
-    public let startedAt: String?
-    public let completedAt: String?
-    public let createdAt: String
-    public let updatedAt: String
-    /// #EXP-2172: `exponential` | `github`; GitHub's job id and page.
-    public let provider: String
-    public let externalId: String?
-    public let externalUrl: String?
-
-    public init(
-        id: String, teamId: String, runId: String, key: String = "", check: String, position: Int = 0,
-        runsOn: String? = nil, needs: String? = nil, matrix: String? = nil, timeoutMin: Int = 60,
-        status: String = "queued", conclusion: String? = nil, reason: String? = nil, runnerDeviceId: String? = nil,
-        steps: String? = nil, logKey: String? = nil, logBytes: Int = 0, queuedAt: String? = nil,
-        startedAt: String? = nil, completedAt: String? = nil, createdAt: String, updatedAt: String,
-        provider: String = "exponential", externalId: String? = nil, externalUrl: String? = nil
-    ) {
-        self.id = id
-        self.teamId = teamId
-        self.runId = runId
-        self.provider = provider
-        self.externalId = externalId
-        self.externalUrl = externalUrl
-        self.key = key
-        self.check = check
-        self.position = position
-        self.runsOn = runsOn
-        self.needs = needs
-        self.matrix = matrix
-        self.timeoutMin = timeoutMin
-        self.status = status
-        self.conclusion = conclusion
-        self.reason = reason
-        self.runnerDeviceId = runnerDeviceId
-        self.steps = steps
-        self.logKey = logKey
-        self.logBytes = logBytes
-        self.queuedAt = queuedAt
-        self.startedAt = startedAt
-        self.completedAt = completedAt
-        self.createdAt = createdAt
-        self.updatedAt = updatedAt
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case id, key, check, position, needs, matrix, status, conclusion, reason, steps, provider
-        case teamId = "team_id"
-        case externalId = "external_id"
-        case externalUrl = "external_url"
-        case runId = "run_id"
-        case runsOn = "runs_on"
-        case timeoutMin = "timeout_min"
-        case runnerDeviceId = "runner_device_id"
-        case logKey = "log_key"
-        case logBytes = "log_bytes"
-        case queuedAt = "queued_at"
-        case startedAt = "started_at"
-        case completedAt = "completed_at"
-        case createdAt = "created_at"
-        case updatedAt = "updated_at"
-    }
-
+extension CiJobEntity {
     /// The synced steps; anything unreadable = none.
     public var parsedSteps: [CiRun.Step] {
         guard let steps, let data = steps.data(using: .utf8),
@@ -253,37 +47,6 @@ public struct CiJobEntity: FetchableRecord, PersistableRecord, Identifiable, Equ
     }
 }
 
-extension CiJobEntity: Codable {
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        teamId = try c.decode(String.self, forKey: .teamId)
-        runId = try c.decode(String.self, forKey: .runId)
-        key = try c.decodeIfPresent(String.self, forKey: .key) ?? ""
-        check = try c.decodeIfPresent(String.self, forKey: .check) ?? ""
-        position = (try? c.decodeWireInt(forKey: .position)) ?? 0
-        runsOn = c.decodeWireJsonString(forKey: .runsOn)
-        needs = c.decodeWireJsonString(forKey: .needs)
-        matrix = c.decodeWireJsonString(forKey: .matrix)
-        timeoutMin = (try? c.decodeWireInt(forKey: .timeoutMin)) ?? 60
-        status = try c.decodeIfPresent(String.self, forKey: .status) ?? DomainContract.prCheckStatusQueued
-        conclusion = try c.decodeIfPresent(String.self, forKey: .conclusion)
-        reason = try c.decodeIfPresent(String.self, forKey: .reason)
-        runnerDeviceId = try c.decodeIfPresent(String.self, forKey: .runnerDeviceId)
-        steps = c.decodeWireJsonString(forKey: .steps)
-        logKey = try c.decodeIfPresent(String.self, forKey: .logKey)
-        logBytes = (try? c.decodeWireInt(forKey: .logBytes)) ?? 0
-        queuedAt = try c.decodeIfPresent(String.self, forKey: .queuedAt)
-        startedAt = try c.decodeIfPresent(String.self, forKey: .startedAt)
-        completedAt = try c.decodeIfPresent(String.self, forKey: .completedAt)
-        createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
-        updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt) ?? ""
-        provider = try c.decodeIfPresent(String.self, forKey: .provider) ?? "exponential"
-        externalId = try c.decodeIfPresent(String.self, forKey: .externalId)
-        externalUrl = try c.decodeIfPresent(String.self, forKey: .externalUrl)
-    }
-}
-
 // MARK: - MergeTrain / MergeTrainEvent (#EXP-2214)
 
 // The merge queue's synced rows (shapes `merge-trains` / `merge-train-events`,
@@ -292,63 +55,7 @@ extension CiJobEntity: Codable {
 // columns are stored as their JSON text; every non-PK field decodes
 // permissively.
 
-public struct MergeTrainEntity: FetchableRecord, PersistableRecord, Identifiable, Equatable, Sendable {
-    public static let databaseTableName = "merge_trains"
-
-    public let id: String
-    public let teamId: String
-    public let repositoryId: String
-    public let base: String
-    public let baseSha: String?
-    /// jsonb string[][] (PR ids per unit), as JSON text.
-    public let units: String?
-    /// dispatching | composing | testing | green | landed | failed | …
-    public let state: String
-    public let attempt: Int
-    public let bisectOf: String?
-    /// jsonb string[][][] (the bisect halves still to test), as JSON text.
-    public let pending: String?
-    public let untested: Bool
-    public let testedSha: String?
-    public let finishedAt: String?
-    public let createdAt: String
-    public let updatedAt: String
-
-    public init(
-        id: String, teamId: String, repositoryId: String = "", base: String = "", baseSha: String? = nil,
-        units: String? = nil, state: String = "", attempt: Int = 0, bisectOf: String? = nil, pending: String? = nil,
-        untested: Bool = false, testedSha: String? = nil, finishedAt: String? = nil, createdAt: String = "",
-        updatedAt: String = ""
-    ) {
-        self.id = id
-        self.teamId = teamId
-        self.repositoryId = repositoryId
-        self.base = base
-        self.baseSha = baseSha
-        self.units = units
-        self.state = state
-        self.attempt = attempt
-        self.bisectOf = bisectOf
-        self.pending = pending
-        self.untested = untested
-        self.testedSha = testedSha
-        self.finishedAt = finishedAt
-        self.createdAt = createdAt
-        self.updatedAt = updatedAt
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case id, base, units, state, attempt, pending, untested
-        case teamId = "team_id"
-        case repositoryId = "repository_id"
-        case baseSha = "base_sha"
-        case bisectOf = "bisect_of"
-        case testedSha = "tested_sha"
-        case finishedAt = "finished_at"
-        case createdAt = "created_at"
-        case updatedAt = "updated_at"
-    }
-
+extension MergeTrainEntity {
     /// The page's pure input; anything unreadable = none.
     public var pageTrain: CiPage.Train {
         func decode<T: Decodable>(_ text: String?, as _: T.Type) -> T? {
@@ -364,86 +71,7 @@ public struct MergeTrainEntity: FetchableRecord, PersistableRecord, Identifiable
     }
 }
 
-extension MergeTrainEntity: Codable {
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        teamId = try c.decode(String.self, forKey: .teamId)
-        repositoryId = try c.decodeIfPresent(String.self, forKey: .repositoryId) ?? ""
-        base = try c.decodeIfPresent(String.self, forKey: .base) ?? ""
-        baseSha = try c.decodeIfPresent(String.self, forKey: .baseSha)
-        units = c.decodeWireJsonString(forKey: .units)
-        state = try c.decodeIfPresent(String.self, forKey: .state) ?? ""
-        attempt = (try? c.decodeWireInt(forKey: .attempt)) ?? 0
-        bisectOf = try c.decodeIfPresent(String.self, forKey: .bisectOf)
-        pending = c.decodeWireJsonString(forKey: .pending)
-        untested = c.decodeWireBool(forKey: .untested, default: false)
-        testedSha = try c.decodeIfPresent(String.self, forKey: .testedSha)
-        finishedAt = try c.decodeIfPresent(String.self, forKey: .finishedAt)
-        createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
-        updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt) ?? ""
-    }
-}
-
-public struct MergeTrainEventEntity: FetchableRecord, PersistableRecord, Identifiable, Equatable, Sendable {
-    public static let databaseTableName = "merge_train_events"
-
-    public let id: String
-    public let teamId: String
-    public let repositoryId: String
-    public let pullRequestId: String
-    public let mergeTrainId: String?
-    /// landed | failing | conflict | held | merge_now | resumed.
-    public let kind: String
-    public let base: String
-    public let attempt: Int
-    public let reason: String?
-    /// jsonb string[] (the red required checks), as JSON text.
-    public let checks: String?
-    public let ciJobId: String?
-    public let jobUrl: String?
-    /// jsonb string[] (the conflict files), as JSON text.
-    public let files: String?
-    public let sha: String?
-    public let byUserId: String?
-    public let createdAt: String
-
-    public init(
-        id: String, teamId: String, repositoryId: String = "", pullRequestId: String = "", mergeTrainId: String? = nil,
-        kind: String = "", base: String = "", attempt: Int = 0, reason: String? = nil, checks: String? = nil,
-        ciJobId: String? = nil, jobUrl: String? = nil, files: String? = nil, sha: String? = nil, byUserId: String? = nil,
-        createdAt: String = ""
-    ) {
-        self.id = id
-        self.teamId = teamId
-        self.repositoryId = repositoryId
-        self.pullRequestId = pullRequestId
-        self.mergeTrainId = mergeTrainId
-        self.kind = kind
-        self.base = base
-        self.attempt = attempt
-        self.reason = reason
-        self.checks = checks
-        self.ciJobId = ciJobId
-        self.jobUrl = jobUrl
-        self.files = files
-        self.sha = sha
-        self.byUserId = byUserId
-        self.createdAt = createdAt
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case id, kind, base, attempt, reason, checks, files, sha
-        case teamId = "team_id"
-        case repositoryId = "repository_id"
-        case pullRequestId = "pull_request_id"
-        case mergeTrainId = "merge_train_id"
-        case ciJobId = "ci_job_id"
-        case jobUrl = "job_url"
-        case byUserId = "by_user_id"
-        case createdAt = "created_at"
-    }
-
+extension MergeTrainEventEntity {
     public var pageEvent: CiPage.TrainEvent {
         func strings(_ text: String?) -> [String] {
             guard let data = text?.data(using: .utf8) else { return [] }
@@ -454,28 +82,6 @@ public struct MergeTrainEventEntity: FetchableRecord, PersistableRecord, Identif
             base: base, attempt: attempt, reason: reason, checks: strings(checks), ciJobId: ciJobId, jobUrl: jobUrl,
             files: strings(files), sha: sha, byUserId: byUserId, createdAt: createdAt
         )
-    }
-}
-
-extension MergeTrainEventEntity: Codable {
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        teamId = try c.decode(String.self, forKey: .teamId)
-        repositoryId = try c.decodeIfPresent(String.self, forKey: .repositoryId) ?? ""
-        pullRequestId = try c.decodeIfPresent(String.self, forKey: .pullRequestId) ?? ""
-        mergeTrainId = try c.decodeIfPresent(String.self, forKey: .mergeTrainId)
-        kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? ""
-        base = try c.decodeIfPresent(String.self, forKey: .base) ?? ""
-        attempt = (try? c.decodeWireInt(forKey: .attempt)) ?? 0
-        reason = try c.decodeIfPresent(String.self, forKey: .reason)
-        checks = c.decodeWireJsonString(forKey: .checks)
-        ciJobId = try c.decodeIfPresent(String.self, forKey: .ciJobId)
-        jobUrl = try c.decodeIfPresent(String.self, forKey: .jobUrl)
-        files = c.decodeWireJsonString(forKey: .files)
-        sha = try c.decodeIfPresent(String.self, forKey: .sha)
-        byUserId = try c.decodeIfPresent(String.self, forKey: .byUserId)
-        createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
     }
 }
 
