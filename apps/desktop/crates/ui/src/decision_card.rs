@@ -331,6 +331,10 @@ pub(crate) fn answer_row(message_id: &str, key: &str, placeholder: &str, on_tab:
     let (id, field, session) = (message_id.to_string(), key.to_string(), on_tab.map(str::to_string));
     h_flex()
         .id(SharedString::from(format!("{}-{message_id}-{key}", DECISION_CARD.test_ids.answer_field)))
+        .debug_selector({
+            let selector = format!("{}-{message_id}-{key}", DECISION_CARD.test_ids.answer_field);
+            move || selector
+        })
         .role(gpui::Role::Button)
         .aria_label(DECISION_CARD.copy.answer_placeholder.clone())
         .w_full()
@@ -355,10 +359,13 @@ pub(crate) fn answer_row(message_id: &str, key: &str, placeholder: &str, on_tab:
         )
         .on_click(move |_, _, cx| {
             cx.stop_propagation();
+            // #EXP-2404: from wherever the row is drawn (the band, the
+            // transcript's inline card, the plan page) the card comes open
+            // to the band's front and THE composer answers it.
             if let Some(session_id) = &session {
                 crate::session_chat::leave_plan_tab(session_id, cx);
-                bring_front(&id, cx);
             }
+            bring_front(&id, cx);
             crate::answer_mode::request(&id, &field, None, cx);
         })
         .into_any_element()
