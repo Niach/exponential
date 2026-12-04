@@ -764,9 +764,17 @@ export function SessionComposer({
   // strip and the send are the card's; the chat's draft and files wait aside.
   const answering = useAnswerBinding()
   const answerKey = answering ? `${answering.rowId}:${answering.field.kind}:${answering.field.kind === `custom` ? answering.field.questionId : ``}` : null
+  // Entering answer mode TAKES the focus (setCaret only restores it), the
+  // caret behind the field's draft.
+  const fieldBoxRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
-    if (answerKey) requestAnimationFrame(() => fieldRef.current?.setCaret(answering?.text.length ?? 0))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (!answerKey) return
+    requestAnimationFrame(() => {
+      const field = fieldBoxRef.current?.querySelector(`textarea`)
+      if (!field) return
+      field.focus()
+      field.setSelectionRange(field.value.length, field.value.length)
+    })
   }, [answerKey])
   const answerFiles = (picked: File[]) => {
     if (!answering?.attach) return
@@ -944,7 +952,7 @@ export function SessionComposer({
         // #EXP-2253: the card is the drop target (drop state while files hover).
         onFiles={answering ? answerFiles : addFiles}
       >
-        <div className="relative">
+        <div className="relative" ref={fieldBoxRef}>
           <MentionTextarea
             ref={fieldRef}
             value={answering ? answering.text : text}
