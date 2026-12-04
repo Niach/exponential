@@ -597,6 +597,8 @@ mod tests {
             answers: None,
             feedback: None,
             surface_data: None,
+            withdrawn: None,
+            withdrawn_reason: None,
             title: None,
         }
     }

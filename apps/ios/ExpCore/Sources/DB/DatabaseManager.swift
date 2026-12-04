@@ -170,6 +170,9 @@ public final class DatabaseManager: @unchecked Sendable {
 
     static func runMigrations(on dbPool: DatabasePool) throws {
         try makeMigrator().migrate(dbPool)
+        // #EXP-2431: then the generated schema (a missing synced column is
+        // added, an incompatible synced table rebuilt and re-snapshotted).
+        try dbPool.write { db in try SyncedSchema.reconcile(db) }
     }
 
     /// The canonical migrator. Extracted (and `internal`, not `private`) so the

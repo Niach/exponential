@@ -149,6 +149,7 @@ pub mod licenses;
 mod links;
 mod login;
 mod device_readiness;
+mod cloud_device;
 mod device_sandbox;
 mod device_settings;
 mod device_page;
@@ -175,6 +176,8 @@ mod menu_window;
 mod overlay_anchor_tests;
 #[cfg(test)]
 mod pointer_menu_live_tests;
+#[cfg(test)]
+mod dock_sheet_area_tests;
 #[cfg(test)]
 mod assistant_fab_live_tests;
 mod wysiwyg;

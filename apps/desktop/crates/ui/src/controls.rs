@@ -2281,6 +2281,7 @@ mod tests {
 }
 
 /// One tab of [`page_tabs`]: its value, label and (muted) count.
+#[derive(Clone, PartialEq)]
 pub(crate) struct PageTab {
     pub value: String,
     pub label: String,

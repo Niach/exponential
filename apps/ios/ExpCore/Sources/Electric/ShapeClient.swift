@@ -259,10 +259,7 @@ public final class ShapeClient<T: Codable & Sendable>: Sendable {
     /// one is presumed dead after a run of schema-class failures.
     private func persistNeedsRefetch() async {
         try? await pool.write { db in
-            try ElectricOffset(
-                shape: self.shapeName, handle: "", offset: initialOffset,
-                needsRefetch: true, isLive: false
-            ).save(db)
+            try ElectricOffset.refetch(shape: self.shapeName).save(db)
         }
     }
 

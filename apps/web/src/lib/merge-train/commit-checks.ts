@@ -107,7 +107,9 @@ export async function readCommitChecks(forge: Forge, repo: ForgeRepo, sha: strin
   for (const check of remote) {
     await writeCommitCheck({ repoFullName: repo.fullName, sha, check })
   }
-  return remote
+  // #EXP-2377: our own CI's rows (`ecode …`) are not the forge's: keep them.
+  const names = new Set(remote.map((c) => c.name))
+  return [...remote, ...local.filter((c) => !names.has(c.name))]
 }
 
 /** The watchdog's prune: a train commit's checks matter for days, not weeks. */

@@ -267,6 +267,9 @@ pub(crate) struct AssistantFab {
     /// #EXP-1876: the content card's size as last painted (the widget's
     /// size follows it, re-clamped on every resize).
     card: Rc<Cell<Option<AssistantWidgetSize>>>,
+    /// #EXP-2443: the chat body's window bounds: its Dock sheets open
+    /// INSIDE them ([`crate::dock::contain_sheets`]), never over the page.
+    sheet_area: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// The member's dragged size on this device (ui-prefs.json), read back
     /// through the clamp; `None` = the responsive default.
     stored: Option<AssistantWidgetSize>,
@@ -340,6 +343,7 @@ impl AssistantFab {
             _entrance_done: None,
             bubble_height: 0.,
             card: Rc::new(Cell::new(None)),
+            sheet_area: Rc::new(Cell::new(None)),
             stored: crate::ui_prefs::assistant_widget_size(&size_key(crate::session_data::signed_in_user(cx).as_deref()))
                 .map(|(width, height)| AssistantWidgetSize { width, height }),
             drag: None,
@@ -611,6 +615,12 @@ impl AssistantFab {
 
     /// #EXP-1876 `assistantWidgetSize`: the size the widget paints at in
     /// the card as last measured (the floor before the first measure).
+    /// #EXP-2443 (tests): the chat body's bounds its Dock sheets open in.
+    #[cfg(test)]
+    pub(crate) fn sheet_area_for_test(&self) -> Option<Bounds<Pixels>> {
+        self.sheet_area.get()
+    }
+
     fn widget_size(&self) -> AssistantWidgetSize {
         let spec = &ASSISTANT_FAB.widget;
         match self.card.get() {
@@ -1120,6 +1130,7 @@ impl Render for AssistantFab {
         let assistant_id = derived.assistant_id.clone();
         let header_fab = fab.clone();
         let drag = self.drag;
+        let sheet_area = self.sheet_area.clone();
         let content = move |_: &mut gpui_component::popover::PopoverState, _: &mut Window, cx: &mut gpui::Context<gpui_component::popover::PopoverState>| {
             let maximize_fab = header_fab.clone();
             let minimize_fab = header_fab.clone();
@@ -1189,7 +1200,8 @@ impl Render for AssistantFab {
                 .min_h_0()
                 .overflow_hidden()
                 .child(header)
-                .child(div().flex_1().min_h_0().children(chat.clone()))
+                // #EXP-2443: the chat's Dock sheets open inside this body.
+                .child(crate::dock::contain_sheets(sheet_area.clone(), div().flex_1().min_h_0().children(chat.clone())))
                 .child(edge(RESIZE_TEST_IDS.0, false, true, CursorStyle::ResizeUpDown))
                 .child(edge(RESIZE_TEST_IDS.1, true, false, CursorStyle::ResizeLeftRight))
                 .child(edge(RESIZE_TEST_IDS.2, true, true, CursorStyle::ResizeUpLeftDownRight))

@@ -37,6 +37,9 @@ struct AgentsView: View {
     /// The `⋯` menu's Device settings — the sheet it opens (name, default
     /// device, sharing, launch defaults, update + remove).
     @State private var settingsTarget: DeviceSettingsTarget?
+    /// #EXP-2369: the cloud device seam and a Reset/Delete awaiting its confirm.
+    @Environment(\.cloudDeviceSource) private var cloudSource
+    @State private var cloudConfirm: CloudDeviceConfirm?
     /// EXP-862: the sign-in a chip (or the Accounts section) asked for, and
     /// the removal a chip is confirming.
     @State private var loginTarget: AgentLoginTarget?
@@ -315,6 +318,9 @@ struct AgentsView: View {
                 )
             }
         }
+        .cloudDeviceConfirm($cloudConfirm) { key in
+            if let action = CloudDeviceSource.Action(key: key) { cloudSource.run(action, toaster: toaster) }
+        }
         // One presentation per node is the rule, so the login sheet, the
         // account confirm and the Add device sheet hang off zero-size nodes
         // of their own.
@@ -520,6 +526,9 @@ struct AgentsView: View {
         let updateItem = row.attention.first { $0.kind != .login }
         let settings = device.isMine && device.isRegistered
         let dropShareTeamId = dropShareTeamId(device)
+        // #EXP-2369: a cloud device's view off the seam (none live yet).
+        let cloud = device.kind == "cloud" && device.isMine ? cloudSource.view(device.deviceId) : nil
+        let cloudItems = cloud.map { CloudDevice.menuItems(state: $0.state) } ?? []
         return VStack(alignment: .leading, spacing: 12) {
             DeviceCardHeader(
                 icon: DeviceIconDisplay.iconName(for: device),
@@ -530,6 +539,9 @@ struct AgentsView: View {
                 accessibilityName: device.owner.map { "\(device.deviceLabel), shared by \($0.name)" } ?? device.deviceLabel,
                 accessibilityId: "device-row-\(device.deviceId)"
             ) {
+                if let cloud {
+                    CloudDeviceBadges(view: cloud)
+                } else {
                 HStack(spacing: 6) {
                     deviceStatusLine(device)
                     // EXP-432: one of the caller's own machines shared
@@ -545,9 +557,10 @@ struct AgentsView: View {
                     // a shared device, mine or a teammate's.
                     SandboxBadgeTag(device: device)
                 }
+                }
             } trailing: {
                 // EXP-1560: the `⋯`; a card with no item keeps the slot empty.
-                if DeviceCardMenu.hasItems(
+                if !cloudItems.isEmpty || DeviceCardMenu.hasItems(
                     updateItem: updateItem,
                     settings: settings,
                     removeFromTeam: dropShareTeamId != nil
@@ -576,12 +589,19 @@ struct AgentsView: View {
                             device.rowId.flatMap { rowId in
                                 device.assistantTeamIds.contains(teamId) ? { dropAssistants(rowId: rowId, teamId: teamId) } : nil
                             }
-                        }
+                        },
+                        cloudItems: cloudItems,
+                        onCloud: { runCloud($0) }
                     )
                 } else {
                     Color.clear
                         .frame(width: DevicesList.Card.iconSize, height: DevicesList.Card.iconSize)
                 }
+            }
+
+            // #EXP-2369: the limit Alert and the Usage section.
+            if let cloud {
+                CloudDeviceUsage(view: cloud)
             }
 
             // EXP-849/EXP-862/EXP-909: the machine's logins with the repairs
@@ -608,6 +628,15 @@ struct AgentsView: View {
         )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("device-card-\(device.deviceId)")
+    }
+
+    /// #EXP-2369: a cloud menu pick; Reset and Delete confirm first.
+    private func runCloud(_ key: String) {
+        if key == "reset" || key == "delete" {
+            cloudConfirm = CloudDeviceConfirm(action: key)
+        } else if let action = CloudDeviceSource.Action(key: key) {
+            cloudSource.run(action, toaster: toaster)
+        }
     }
 
     /// The sign-in sheet on ONE login (its account panel's Sign in) —
