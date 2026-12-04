@@ -51,22 +51,23 @@ class DomainFfiSmokeTest {
     private val unified = "diff --git a/src/café.rs b/src/café.rs\n--- a/src/café.rs\n+++ b/src/café.rs\n$patch\n"
     private val file: DcDiffFile by lazy { diffParsePatch("src/café.rs", DcDiffStatus.MODIFIED, patch) }
 
-    // #EXP-2452: an index fed by [feed] answers what the one-shot snapshot
-    // answers over the same rows ([rows]: the scenario's viewer + clock + those rows).
-    private val clockOnly: DcCiPageInput by lazy {
-        DcCiPageInput(
-            runs = emptyList(), jobs = emptyList(), repos = emptyList(), pullRequests = emptyList(), sessions = emptyList(),
-            runners = emptyList(), users = emptyList(), trains = emptyList(), trainEvents = emptyList(),
-            viewerId = scenario.viewerId, now = scenario.now, utcOffsetMinutes = scenario.utcOffsetMinutes,
-        )
-    }
+    // #EXP-2452: the index (rows patched in, one call per recompute) answers what the one-shot snapshot
+    // answers over the same rows.
     private val anyFilter = DcCiRunFilter(status = null, repositoryId = null, source = null)
     private fun query(tab: DcCiTab, input: DcCiPageInput = scenario) = DcCiPageQuery(tab, anyFilter, null, null, input.now, input.utcOffsetMinutes)
-    private fun indexCase(rows: DcCiPageInput, feed: DcCiPageIndex.() -> Unit) = DcCiPageIndex().use { index ->
-        index.setViewer(scenario.viewerId)
-        index.feed()
-        for (tab in DcCiTab.entries) assertEquals(ciPageSnapshot(rows, tab, anyFilter, null, null), index.snapshot(query(tab, rows)))
-    }
+    private fun whole(i: DcCiPageInput) = DcCiPagePatch(
+        viewerId = i.viewerId,
+        runs = DcCiRunsPatch(i.runs.map { it.id }, emptyList(), i.runs, emptyList()),
+        jobs = DcCiJobsPatch(i.jobs.map { it.id }, emptyList(), i.jobs, emptyList()),
+        repos = DcCiReposPatch(i.repos.map { it.id }, emptyList(), i.repos, emptyList()),
+        pullRequests = DcCiPullRequestsPatch(i.pullRequests.map { it.id }, emptyList(), i.pullRequests, emptyList()),
+        sessions = DcCiSessionsPatch(i.sessions.map { it.id }, emptyList(), i.sessions, emptyList()),
+        runners = DcCiRunnersPatch(i.runners.map { it.id }, emptyList(), i.runners, emptyList()),
+        users = DcCiUsersPatch(i.users.map { it.id }, emptyList(), i.users, emptyList()),
+        trains = DcCiTrainsPatch(i.trains.map { it.id }, emptyList(), i.trains, emptyList()),
+        trainEvents = DcCiTrainEventsPatch(i.trainEvents.map { it.id }, emptyList(), i.trainEvents, emptyList()),
+    )
+    private val noPatch = DcCiPagePatch(null, null, null, null, null, null, null, null, null, null)
 
     private val smokes: Map<String, () -> Unit> = linkedMapOf(
         // ── ci_page ──
@@ -125,32 +126,22 @@ class DomainFfiSmokeTest {
             assertEquals(ciPageTabCounts(scenario), snap.tabCounts)
             assertTrue(snap.queue.isEmpty() && snap.needsYou.isEmpty())
         },
-        "DcCiPageIndex.new" to { indexCase(clockOnly) {} },
-        "DcCiPageIndex.set_viewer" to { indexCase(clockOnly.copy(viewerId = "u-other")) { setViewer("u-other") } },
+        "DcCiPageIndex.new" to {
+            DcCiPageIndex().use { assertEquals(0L, it.snapshot(query(DcCiTab.RUNNERS), noPatch).tabCounts.runners) }
+        },
         "DcCiPageIndex.snapshot" to {
-            indexCase(clockOnly.copy(now = "2026-11-28T10:30:00.000Z", utcOffsetMinutes = 0)) {}
-            DcCiPageIndex().use { assertEquals(0L, it.snapshot(query(DcCiTab.RUNNERS)).tabCounts.runners) }
-        },
-        "DcCiPageIndex.patch_runs" to {
-            indexCase(clockOnly.copy(runs = scenario.runs)) { patchRuns(scenario.runs.map { it.id }, scenario.runs) }
-            // In place: one row changes; a row the index does not hold is Stale.
-            val flipped = scenario.runs.mapIndexed { i, run -> if (i == 0) run.copy(state = "failure") else run }
-            indexCase(clockOnly.copy(runs = flipped)) { patchRuns(scenario.runs.map { it.id }, scenario.runs); patchRuns(null, listOf(flipped[0])) }
             DcCiPageIndex().use { index ->
-                try { index.patchRuns(null, listOf(flipped[0])); throw AssertionError("not stale") } catch (_: DcException.Stale) {}
+                // Whole, then a clock tick with no rows, then one run changed in place.
+                for (tab in DcCiTab.entries) {
+                    assertEquals(ciPageSnapshot(scenario, tab, anyFilter, null, null), index.snapshot(query(tab), if (tab == DcCiTab.OVERVIEW) whole(scenario) else noPatch))
+                }
+                val later = scenario.copy(now = "2026-11-27T10:31:00.000Z", runs = scenario.runs.mapIndexed { i, r -> if (i == 0) r.copy(state = "failure") else r })
+                val flip = noPatch.copy(runs = DcCiRunsPatch(null, emptyList(), listOf(later.runs[0]), listOf(-1L)))
+                assertEquals(ciPageSnapshot(later, DcCiTab.OVERVIEW, anyFilter, null, null), index.snapshot(query(DcCiTab.OVERVIEW, later), flip))
+                // A row it does not hold: Stale, nothing applied.
+                val stale = noPatch.copy(runs = DcCiRunsPatch(null, listOf("nope"), emptyList(), emptyList()))
+                try { index.snapshot(query(DcCiTab.OVERVIEW, later), stale); throw AssertionError("not stale") } catch (_: DcException.Stale) {}
             }
-        },
-        "DcCiPageIndex.patch_jobs" to { indexCase(clockOnly.copy(jobs = scenario.jobs)) { patchJobs(scenario.jobs.map { it.id }, scenario.jobs) } },
-        "DcCiPageIndex.patch_repos" to { indexCase(clockOnly.copy(repos = scenario.repos)) { patchRepos(scenario.repos.map { it.id }, scenario.repos) } },
-        "DcCiPageIndex.patch_pull_requests" to {
-            indexCase(clockOnly.copy(pullRequests = scenario.pullRequests)) { patchPullRequests(scenario.pullRequests.map { it.id }, scenario.pullRequests) }
-        },
-        "DcCiPageIndex.patch_sessions" to { indexCase(clockOnly.copy(sessions = scenario.sessions)) { patchSessions(scenario.sessions.map { it.id }, scenario.sessions) } },
-        "DcCiPageIndex.patch_runners" to { indexCase(clockOnly.copy(runners = scenario.runners)) { patchRunners(scenario.runners.map { it.id }, scenario.runners) } },
-        "DcCiPageIndex.patch_users" to { indexCase(clockOnly.copy(users = scenario.users)) { patchUsers(scenario.users.map { it.id }, scenario.users) } },
-        "DcCiPageIndex.patch_trains" to { indexCase(clockOnly.copy(trains = scenario.trains)) { patchTrains(scenario.trains.map { it.id }, scenario.trains) } },
-        "DcCiPageIndex.patch_train_events" to {
-            indexCase(clockOnly.copy(trainEvents = scenario.trainEvents)) { patchTrainEvents(scenario.trainEvents.map { it.id }, scenario.trainEvents) }
         },
         // ── ci_run ──
         "ci_run_copy" to { assertEquals("Run #{number}", ciRunCopy("title")) },

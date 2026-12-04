@@ -1357,13 +1357,70 @@ pub struct DcCiPageQuery {
 }
 
 /// #EXP-2452: the page's rows, held on the core's side of the boundary. A
-/// screen keeps one per page and patches a table with the rows that changed
-/// (`patch_*`); a recompute ([`Self::snapshot`]) then crosses with the tab,
-/// the filter and the clock alone. Same answers as [`ci_page_snapshot`] over
-/// the same rows.
+/// screen keeps one per page; a recompute ([`Self::snapshot`]) is ONE call
+/// carrying the tab, the filter, the clock and a [`DcCiPagePatch`] of the
+/// rows that changed since the last call (usually none or a few). Same
+/// answers as [`ci_page_snapshot`] over the same rows.
 #[derive(Debug, Default, uniffi::Object)]
 pub struct DcCiPageIndex {
     input: Mutex<d::CiPageInput>,
+}
+
+macro_rules! table_patch {
+    ($($(#[$doc:meta])* $name:ident: $row:ty;)*) => {$(
+        $(#[$doc])*
+        #[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
+        pub struct $name {
+            /// Every id in the table's new order: the table is `rows` + the
+            /// held rows it names (`removed`, `at` empty). `None` = edits.
+            pub order: Option<Vec<String>>,
+            /// The ids that left the table.
+            pub removed: Vec<String>,
+            /// The new and the changed rows.
+            pub rows: Vec<$row>,
+            /// Per row: its index in the new table when it is new (ascending),
+            /// -1 when it replaces the held row of its id in place.
+            pub at: Vec<i64>,
+        }
+    )*};
+}
+
+table_patch! {
+    /// One table's patch ([`DcCiPagePatch`]), `ci_runs`.
+    DcCiRunsPatch: DcCiPageRun;
+    /// `ci_jobs`.
+    DcCiJobsPatch: DcCiPageJob;
+    /// The repositories.
+    DcCiReposPatch: DcCiPageRepo;
+    /// The pull requests.
+    DcCiPullRequestsPatch: DcCiPagePr;
+    /// The PRs' root sessions.
+    DcCiSessionsPatch: DcCiPageSession;
+    /// The runner devices.
+    DcCiRunnersPatch: DcCiPageRunner;
+    /// The people a run names.
+    DcCiUsersPatch: DcCiPageUser;
+    /// The merge queue's runs.
+    DcCiTrainsPatch: DcCiPageTrain;
+    /// The merge queue's history.
+    DcCiTrainEventsPatch: DcCiPageTrainEvent;
+}
+
+/// #EXP-2452: what changed since the index's last call; `None` = unchanged.
+/// A patch that does not fit the rows held fails WHOLE with
+/// [`DcError::Stale`] (nothing applied): the caller sends every table whole.
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
+pub struct DcCiPagePatch {
+    pub viewer_id: Option<String>,
+    pub runs: Option<DcCiRunsPatch>,
+    pub jobs: Option<DcCiJobsPatch>,
+    pub repos: Option<DcCiReposPatch>,
+    pub pull_requests: Option<DcCiPullRequestsPatch>,
+    pub sessions: Option<DcCiSessionsPatch>,
+    pub runners: Option<DcCiRunnersPatch>,
+    pub users: Option<DcCiUsersPatch>,
+    pub trains: Option<DcCiTrainsPatch>,
+    pub train_events: Option<DcCiTrainEventsPatch>,
 }
 
 /// A synced row: its primary key.
@@ -1374,49 +1431,179 @@ trait Keyed {
 macro_rules! keyed {
     ($($t:ty),*) => { $(impl Keyed for $t { fn key(&self) -> &str { &self.id } })* };
 }
+keyed!(DcCiPageRun, DcCiPageJob, DcCiPageRepo, DcCiPagePr, DcCiPageSession, DcCiPageRunner, DcCiPageUser, DcCiPageTrain, DcCiPageTrainEvent);
 keyed!(d::CiPageRun, d::CiPageJob, d::CiPageRepo, d::CiPagePr, d::CiPageSession, d::CiPageRunner, d::CiPageUser, d::CiPageTrain, d::CiPageTrainEvent);
 
-/// One table's patch: `rows` = the new and the changed rows (by id); `order`
-/// = every id in the table's new order when it changed (an insert, a delete,
-/// a move), `None` = same ids in the same order. An id the patch cannot
-/// place leaves the table as it was and comes back as an error (the caller
-/// sends the whole table).
-fn patch<T: Keyed, D: Into<T>>(table: &mut Vec<T>, order: Option<Vec<String>>, rows: Vec<D>) -> DcResult<()> {
-    let rows: Vec<T> = rows.into_iter().map(Into::into).collect();
-    let stale = |id: &str| DcError::Stale { reason: format!("the ci page index holds no row {id}") };
-    let at: HashMap<&str, usize> = table.iter().enumerate().map(|(i, row)| (row.key(), i)).collect();
-    let Some(order) = order else {
-        let places = rows.iter().map(|row| at.get(row.key()).copied().ok_or_else(|| stale(row.key()))).collect::<DcResult<Vec<_>>>()?;
-        for (i, row) in places.into_iter().zip(rows) {
-            table[i] = row;
+/// One table's patch, unpacked.
+struct Edit<D> {
+    order: Option<Vec<String>>,
+    removed: Vec<String>,
+    rows: Vec<D>,
+    at: Vec<i64>,
+}
+
+macro_rules! edit_of {
+    ($($name:ident: $row:ty),*) => {$(
+        impl From<$name> for Edit<$row> {
+            fn from(p: $name) -> Self {
+                Edit { order: p.order, removed: p.removed, rows: p.rows, at: p.at }
+            }
         }
-        return Ok(());
-    };
-    // Checked before the table moves: every id once, each fresh or held.
-    let mut fresh: HashMap<String, T> = rows.into_iter().map(|row| (row.key().to_string(), row)).collect();
-    let mut seen = HashSet::with_capacity(order.len());
-    if let Some(id) = order.iter().find(|id| !seen.insert(id.as_str()) || !(fresh.contains_key(*id) || at.contains_key(id.as_str()))) {
-        return Err(stale(id));
+    )*};
+}
+edit_of!(
+    DcCiRunsPatch: DcCiPageRun,
+    DcCiJobsPatch: DcCiPageJob,
+    DcCiReposPatch: DcCiPageRepo,
+    DcCiPullRequestsPatch: DcCiPagePr,
+    DcCiSessionsPatch: DcCiPageSession,
+    DcCiRunnersPatch: DcCiPageRunner,
+    DcCiUsersPatch: DcCiPageUser,
+    DcCiTrainsPatch: DcCiPageTrain,
+    DcCiTrainEventsPatch: DcCiPageTrainEvent
+);
+
+fn stale(what: impl std::fmt::Display) -> DcError {
+    DcError::Stale { reason: format!("ci page index: {what}") }
+}
+
+impl<D: Keyed> Edit<D> {
+    /// Whether this patch fits `table` (checked before anything applies).
+    fn check<T: Keyed>(&self, table: &[T]) -> DcResult<()> {
+        let held: HashSet<&str> = table.iter().map(Keyed::key).collect();
+        let fresh: HashSet<&str> = self.rows.iter().map(Keyed::key).collect();
+        if fresh.len() != self.rows.len() {
+            return Err(stale("a row twice"));
+        }
+        if let Some(order) = &self.order {
+            let mut seen = HashSet::with_capacity(order.len());
+            if !self.removed.is_empty() || !self.at.is_empty() {
+                return Err(stale("an order with edits"));
+            }
+            return match order.iter().find(|id| !seen.insert(id.as_str()) || !(fresh.contains(id.as_str()) || held.contains(id.as_str()))) {
+                Some(id) => Err(stale(format_args!("no row {id}"))),
+                None => Ok(()),
+            };
+        }
+        if self.at.len() != self.rows.len() {
+            return Err(stale("rows and indices differ"));
+        }
+        let removed: HashSet<&str> = self.removed.iter().map(String::as_str).collect();
+        if removed.len() != self.removed.len() || self.removed.iter().any(|id| !held.contains(id.as_str())) {
+            return Err(stale("a removed row it does not hold"));
+        }
+        let mut len = table.len() - removed.len();
+        let mut last = -1i64;
+        for (row, &at) in self.rows.iter().zip(&self.at) {
+            let id = row.key();
+            if at < 0 {
+                if !held.contains(id) || removed.contains(id) {
+                    return Err(stale(format_args!("no row {id} to replace")));
+                }
+            } else {
+                if held.contains(id) && !removed.contains(id) || at <= last || at as usize > len {
+                    return Err(stale(format_args!("row {id} cannot go to {at}")));
+                }
+                last = at;
+                len += 1;
+            }
+        }
+        Ok(())
     }
-    let places: Vec<Option<usize>> = order.iter().map(|id| if fresh.contains_key(id) { None } else { at.get(id.as_str()).copied() }).collect();
-    drop(at);
-    let mut held: Vec<Option<T>> = std::mem::take(table).into_iter().map(Some).collect();
-    *table = order
-        .iter()
-        .zip(places)
-        .map(|(id, place)| match place {
-            None => fresh.remove(id),
-            Some(i) => held[i].take(),
-        })
-        .map(|row| row.expect("checked above"))
-        .collect();
-    Ok(())
+
+    /// Applies a checked patch.
+    fn apply<T: Keyed + From<D>>(self, table: &mut Vec<T>) {
+        if let Some(order) = self.order {
+            let mut fresh: HashMap<String, T> = self.rows.into_iter().map(|row| (row.key().to_string(), T::from(row))).collect();
+            let at: HashMap<String, usize> = table.iter().enumerate().map(|(i, row)| (row.key().to_string(), i)).collect();
+            let mut held: Vec<Option<T>> = std::mem::take(table).into_iter().map(Some).collect();
+            *table = order
+                .iter()
+                .map(|id| fresh.remove(id).or_else(|| at.get(id).and_then(|&i| held[i].take())).expect("checked"))
+                .collect();
+            return;
+        }
+        if !self.removed.is_empty() {
+            let removed: HashSet<String> = self.removed.into_iter().collect();
+            table.retain(|row| !removed.contains(row.key()));
+        }
+        let mut inserts = Vec::new();
+        let mut replaced: HashMap<String, T> = HashMap::new();
+        for (row, at) in self.rows.into_iter().zip(self.at) {
+            if at < 0 {
+                replaced.insert(row.key().to_string(), T::from(row));
+            } else {
+                inserts.push((at as usize, T::from(row)));
+            }
+        }
+        if !replaced.is_empty() {
+            for slot in table.iter_mut() {
+                if let Some(row) = replaced.remove(slot.key()) {
+                    *slot = row;
+                }
+            }
+        }
+        for (at, row) in inserts {
+            table.insert(at, row);
+        }
+    }
 }
 
 impl DcCiPageIndex {
-    fn with<T>(&self, f: impl FnOnce(&mut d::CiPageInput) -> DcResult<T>) -> DcResult<T> {
-        // A panic while holding the lock is caught by `guard`; the rows stay usable.
-        guard(|| f(&mut self.input.lock().unwrap_or_else(std::sync::PoisonError::into_inner)))
+    fn patch(input: &mut d::CiPageInput, patch: DcCiPagePatch) -> DcResult<()> {
+        let DcCiPagePatch { viewer_id, runs, jobs, repos, pull_requests, sessions, runners, users, trains, train_events } = patch;
+        let runs = runs.map(Edit::from);
+        let jobs = jobs.map(Edit::from);
+        let repos = repos.map(Edit::from);
+        let pull_requests = pull_requests.map(Edit::from);
+        let sessions = sessions.map(Edit::from);
+        let runners = runners.map(Edit::from);
+        let users = users.map(Edit::from);
+        let trains = trains.map(Edit::from);
+        let train_events = train_events.map(Edit::from);
+        fn check<D: Keyed, T: Keyed>(edit: &Option<Edit<D>>, table: &[T]) -> DcResult<()> {
+            edit.as_ref().map_or(Ok(()), |edit| edit.check(table))
+        }
+        check(&runs, &input.runs)?;
+        check(&jobs, &input.jobs)?;
+        check(&repos, &input.repos)?;
+        check(&pull_requests, &input.pull_requests)?;
+        check(&sessions, &input.sessions)?;
+        check(&runners, &input.runners)?;
+        check(&users, &input.users)?;
+        check(&trains, &input.trains)?;
+        check(&train_events, &input.train_events)?;
+        if let Some(viewer_id) = viewer_id {
+            input.viewer_id = viewer_id;
+        }
+        if let Some(edit) = runs {
+            edit.apply(&mut input.runs);
+        }
+        if let Some(edit) = jobs {
+            edit.apply(&mut input.jobs);
+        }
+        if let Some(edit) = repos {
+            edit.apply(&mut input.repos);
+        }
+        if let Some(edit) = pull_requests {
+            edit.apply(&mut input.pull_requests);
+        }
+        if let Some(edit) = sessions {
+            edit.apply(&mut input.sessions);
+        }
+        if let Some(edit) = runners {
+            edit.apply(&mut input.runners);
+        }
+        if let Some(edit) = users {
+            edit.apply(&mut input.users);
+        }
+        if let Some(edit) = trains {
+            edit.apply(&mut input.trains);
+        }
+        if let Some(edit) = train_events {
+            edit.apply(&mut input.train_events);
+        }
+        Ok(())
     }
 }
 
@@ -1428,55 +1615,15 @@ impl DcCiPageIndex {
         Arc::new(Self::default())
     }
 
-    pub fn set_viewer(&self, viewer_id: String) -> DcResult<()> {
-        self.with(|input| {
-            input.viewer_id = viewer_id;
-            Ok(())
-        })
-    }
-
-    pub fn patch_runs(&self, order: Option<Vec<String>>, rows: Vec<DcCiPageRun>) -> DcResult<()> {
-        self.with(|input| patch(&mut input.runs, order, rows))
-    }
-
-    pub fn patch_jobs(&self, order: Option<Vec<String>>, rows: Vec<DcCiPageJob>) -> DcResult<()> {
-        self.with(|input| patch(&mut input.jobs, order, rows))
-    }
-
-    pub fn patch_repos(&self, order: Option<Vec<String>>, rows: Vec<DcCiPageRepo>) -> DcResult<()> {
-        self.with(|input| patch(&mut input.repos, order, rows))
-    }
-
-    pub fn patch_pull_requests(&self, order: Option<Vec<String>>, rows: Vec<DcCiPagePr>) -> DcResult<()> {
-        self.with(|input| patch(&mut input.pull_requests, order, rows))
-    }
-
-    pub fn patch_sessions(&self, order: Option<Vec<String>>, rows: Vec<DcCiPageSession>) -> DcResult<()> {
-        self.with(|input| patch(&mut input.sessions, order, rows))
-    }
-
-    pub fn patch_runners(&self, order: Option<Vec<String>>, rows: Vec<DcCiPageRunner>) -> DcResult<()> {
-        self.with(|input| patch(&mut input.runners, order, rows))
-    }
-
-    pub fn patch_users(&self, order: Option<Vec<String>>, rows: Vec<DcCiPageUser>) -> DcResult<()> {
-        self.with(|input| patch(&mut input.users, order, rows))
-    }
-
-    pub fn patch_trains(&self, order: Option<Vec<String>>, rows: Vec<DcCiPageTrain>) -> DcResult<()> {
-        self.with(|input| patch(&mut input.trains, order, rows))
-    }
-
-    pub fn patch_train_events(&self, order: Option<Vec<String>>, rows: Vec<DcCiPageTrainEvent>) -> DcResult<()> {
-        self.with(|input| patch(&mut input.train_events, order, rows))
-    }
-
-    /// [`ci_page_snapshot`] over the rows held, at `query`'s clock.
-    pub fn snapshot(&self, query: DcCiPageQuery) -> DcResult<DcCiPageSnapshot> {
-        self.with(|input| {
+    /// [`ci_page_snapshot`] over the rows held after `patch`, at `query`'s clock.
+    pub fn snapshot(&self, query: DcCiPageQuery, patch: DcCiPagePatch) -> DcResult<DcCiPageSnapshot> {
+        guard(|| {
+            // A panic while holding the lock is caught by `guard`; the rows stay usable.
+            let mut input = self.input.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            Self::patch(&mut input, patch)?;
             input.now = query.now;
             input.utc_offset_minutes = query.utc_offset_minutes;
-            Ok(snapshot_of(input, query.tab, query.filter, query.kinds, query.repository_id))
+            Ok(snapshot_of(&input, query.tab, query.filter, query.kinds, query.repository_id))
         })
     }
 }

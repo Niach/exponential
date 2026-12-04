@@ -50,36 +50,30 @@ final class DomainFfiSmokeTests: XCTestCase {
 
     func json(_ text: String) -> Any { try! JSONSerialization.jsonObject(with: Data(text.utf8), options: [.fragmentsAllowed]) }
 
-    // #EXP-2452: an index fed by `feed` answers what the one-shot snapshot
-    // answers over the same rows (`rows`: the scenario's viewer + clock + those rows).
-    var clockOnly: DcCiPageInput {
-        DcCiPageInput(
-            runs: [], jobs: [], repos: [], pullRequests: [], sessions: [], runners: [], users: [], trains: [], trainEvents: [],
-            viewerId: scenario.viewerId, now: scenario.now, utcOffsetMinutes: scenario.utcOffsetMinutes
-        )
-    }
-
+    // #EXP-2452: the index (rows patched in, one call per recompute) answers what the one-shot snapshot
+    // answers over the same rows.
     func query(_ tab: DcCiTab, _ input: DcCiPageInput) -> DcCiPageQuery {
         DcCiPageQuery(tab: tab, filter: anyFilter, kinds: nil, repositoryId: nil, now: input.now, utcOffsetMinutes: input.utcOffsetMinutes)
     }
 
-    func indexCase(_ rows: DcCiPageInput, _ feed: (DcCiPageIndex) throws -> Void) throws {
-        let index = DcCiPageIndex()
-        try index.setViewer(viewerId: scenario.viewerId)
-        try feed(index)
-        for tab in [DcCiTab.overview, .train, .runners] {
-            XCTAssertEqual(
-                try index.snapshot(query: query(tab, rows)),
-                try ciPageSnapshot(input: rows, tab: tab, filter: anyFilter, kinds: nil, repositoryId: nil)
-            )
-        }
+    func whole(_ i: DcCiPageInput) -> DcCiPagePatch {
+        DcCiPagePatch(
+            viewerId: i.viewerId,
+            runs: DcCiRunsPatch(order: i.runs.map(\.id), removed: [], rows: i.runs, at: []),
+            jobs: DcCiJobsPatch(order: i.jobs.map(\.id), removed: [], rows: i.jobs, at: []),
+            repos: DcCiReposPatch(order: i.repos.map(\.id), removed: [], rows: i.repos, at: []),
+            pullRequests: DcCiPullRequestsPatch(order: i.pullRequests.map(\.id), removed: [], rows: i.pullRequests, at: []),
+            sessions: DcCiSessionsPatch(order: i.sessions.map(\.id), removed: [], rows: i.sessions, at: []),
+            runners: DcCiRunnersPatch(order: i.runners.map(\.id), removed: [], rows: i.runners, at: []),
+            users: DcCiUsersPatch(order: i.users.map(\.id), removed: [], rows: i.users, at: []),
+            trains: DcCiTrainsPatch(order: i.trains.map(\.id), removed: [], rows: i.trains, at: []),
+            trainEvents: DcCiTrainEventsPatch(order: i.trainEvents.map(\.id), removed: [], rows: i.trainEvents, at: [])
+        )
     }
 
-    func rows(_ edit: (inout DcCiPageInput) -> Void) -> DcCiPageInput {
-        var input = clockOnly
-        edit(&input)
-        return input
-    }
+    let noPatch = DcCiPagePatch(
+        viewerId: nil, runs: nil, jobs: nil, repos: nil, pullRequests: nil, sessions: nil, runners: nil, users: nil, trains: nil, trainEvents: nil
+    )
 
     // swiftlint:disable:next function_body_length
     func smokes() -> [String: () throws -> Void] {
@@ -141,39 +135,33 @@ final class DomainFfiSmokeTests: XCTestCase {
                 XCTAssertEqual(snap.tabCounts, try ciPageTabCounts(input: self.scenario))
                 XCTAssertTrue(snap.queue.isEmpty && snap.needsYou.isEmpty)
             },
-            "DcCiPageIndex.new": { try self.indexCase(self.clockOnly) { _ in } },
-            "DcCiPageIndex.set_viewer": { try self.indexCase(self.rows { $0.viewerId = "u-other" }) { try $0.setViewer(viewerId: "u-other") } },
-            "DcCiPageIndex.snapshot": {
-                try self.indexCase(self.rows { $0.now = "2026-11-28T10:30:00.000Z"; $0.utcOffsetMinutes = 0 }) { _ in }
-                XCTAssertEqual(try DcCiPageIndex().snapshot(query: self.query(.runners, self.scenario)).tabCounts.runners, 0)
+            "DcCiPageIndex.new": {
+                XCTAssertEqual(try DcCiPageIndex().snapshot(query: self.query(.runners, self.scenario), patch: self.noPatch).tabCounts.runners, 0)
             },
-            "DcCiPageIndex.patch_runs": {
-                let runs = self.scenario.runs
-                try self.indexCase(self.rows { $0.runs = runs }) { try $0.patchRuns(order: runs.map(\.id), rows: runs) }
-                // In place: one row changes; a row the index does not hold is Stale.
-                var flipped = runs
-                flipped[0].state = "failure"
-                try self.indexCase(self.rows { $0.runs = flipped }) {
-                    try $0.patchRuns(order: runs.map(\.id), rows: runs)
-                    try $0.patchRuns(order: nil, rows: [flipped[0]])
+            "DcCiPageIndex.snapshot": {
+                let index = DcCiPageIndex()
+                // Whole, then a clock tick with no rows, then one run changed in place.
+                for tab in [DcCiTab.overview, .train, .runners] {
+                    XCTAssertEqual(
+                        try index.snapshot(query: self.query(tab, self.scenario), patch: tab == .overview ? self.whole(self.scenario) : self.noPatch),
+                        try ciPageSnapshot(input: self.scenario, tab: tab, filter: self.anyFilter, kinds: nil, repositoryId: nil)
+                    )
                 }
-                XCTAssertThrowsError(try DcCiPageIndex().patchRuns(order: nil, rows: [flipped[0]])) { error in
+                var later = self.scenario
+                later.now = "2026-11-27T10:31:00.000Z"
+                later.runs[0].state = "failure"
+                var flip = self.noPatch
+                flip.runs = DcCiRunsPatch(order: nil, removed: [], rows: [later.runs[0]], at: [-1])
+                XCTAssertEqual(
+                    try index.snapshot(query: self.query(.overview, later), patch: flip),
+                    try ciPageSnapshot(input: later, tab: .overview, filter: self.anyFilter, kinds: nil, repositoryId: nil)
+                )
+                // A row it does not hold: Stale, nothing applied.
+                var stale = self.noPatch
+                stale.runs = DcCiRunsPatch(order: nil, removed: ["nope"], rows: [], at: [])
+                XCTAssertThrowsError(try index.snapshot(query: self.query(.overview, later), patch: stale)) { error in
                     guard let error = error as? DcError, case .Stale = error else { return XCTFail("not stale") }
                 }
-            },
-            "DcCiPageIndex.patch_jobs": { let r = self.scenario.jobs; try self.indexCase(self.rows { $0.jobs = r }) { try $0.patchJobs(order: r.map(\.id), rows: r) } },
-            "DcCiPageIndex.patch_repos": { let r = self.scenario.repos; try self.indexCase(self.rows { $0.repos = r }) { try $0.patchRepos(order: r.map(\.id), rows: r) } },
-            "DcCiPageIndex.patch_pull_requests": {
-                let r = self.scenario.pullRequests
-                try self.indexCase(self.rows { $0.pullRequests = r }) { try $0.patchPullRequests(order: r.map(\.id), rows: r) }
-            },
-            "DcCiPageIndex.patch_sessions": { let r = self.scenario.sessions; try self.indexCase(self.rows { $0.sessions = r }) { try $0.patchSessions(order: r.map(\.id), rows: r) } },
-            "DcCiPageIndex.patch_runners": { let r = self.scenario.runners; try self.indexCase(self.rows { $0.runners = r }) { try $0.patchRunners(order: r.map(\.id), rows: r) } },
-            "DcCiPageIndex.patch_users": { let r = self.scenario.users; try self.indexCase(self.rows { $0.users = r }) { try $0.patchUsers(order: r.map(\.id), rows: r) } },
-            "DcCiPageIndex.patch_trains": { let r = self.scenario.trains; try self.indexCase(self.rows { $0.trains = r }) { try $0.patchTrains(order: r.map(\.id), rows: r) } },
-            "DcCiPageIndex.patch_train_events": {
-                let r = self.scenario.trainEvents
-                try self.indexCase(self.rows { $0.trainEvents = r }) { try $0.patchTrainEvents(order: r.map(\.id), rows: r) }
             },
             // ── ci_run ──
             "ci_run_copy": { XCTAssertEqual(try ciRunCopy(path: "title"), "Run #{number}") },

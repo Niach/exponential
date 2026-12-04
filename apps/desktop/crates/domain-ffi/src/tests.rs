@@ -688,66 +688,90 @@ fn ci_page_snapshot_is_the_sections_in_one_call() {
 }
 
 /// #EXP-2452: the index answers what the one-shot snapshot answers over the
-/// same rows: after every table was sent whole, after a patch changed one row
-/// in place, after an insert and a delete reordered a table, and a stale patch
-/// changes nothing.
+/// same rows: after every table was sent whole, after a row changed in place,
+/// after a run arrived and one left (edits), after a reorder (an order), and a
+/// stale patch fails whole, applying nothing.
 #[test]
 fn ci_page_index_is_the_snapshot_over_the_rows_it_holds() {
-    fn ids<T>(rows: &[T], id: impl Fn(&T) -> &String) -> Option<Vec<String>> {
+    fn order<T>(rows: &[T], id: impl Fn(&T) -> &String) -> Option<Vec<String>> {
         Some(rows.iter().map(|row| id(row).clone()).collect())
     }
     let input = ci_page_scenario().unwrap();
-    let index = DcCiPageIndex::new();
-    index.set_viewer(input.viewer_id.clone()).unwrap();
-    index.patch_runs(ids(&input.runs, |r| &r.id), input.runs.clone()).unwrap();
-    index.patch_jobs(ids(&input.jobs, |r| &r.id), input.jobs.clone()).unwrap();
-    index.patch_repos(ids(&input.repos, |r| &r.id), input.repos.clone()).unwrap();
-    index.patch_pull_requests(ids(&input.pull_requests, |r| &r.id), input.pull_requests.clone()).unwrap();
-    index.patch_sessions(ids(&input.sessions, |r| &r.id), input.sessions.clone()).unwrap();
-    index.patch_runners(ids(&input.runners, |r| &r.id), input.runners.clone()).unwrap();
-    index.patch_users(ids(&input.users, |r| &r.id), input.users.clone()).unwrap();
-    index.patch_trains(ids(&input.trains, |r| &r.id), input.trains.clone()).unwrap();
-    index.patch_train_events(ids(&input.train_events, |r| &r.id), input.train_events.clone()).unwrap();
-    let query = |input: &DcCiPageInput, tab, filter: &DcCiRunFilter, repository_id: Option<&str>| DcCiPageQuery {
+    let whole = |i: &DcCiPageInput| DcCiPagePatch {
+        viewer_id: Some(i.viewer_id.clone()),
+        runs: Some(DcCiRunsPatch { order: order(&i.runs, |r| &r.id), rows: i.runs.clone(), ..Default::default() }),
+        jobs: Some(DcCiJobsPatch { order: order(&i.jobs, |r| &r.id), rows: i.jobs.clone(), ..Default::default() }),
+        repos: Some(DcCiReposPatch { order: order(&i.repos, |r| &r.id), rows: i.repos.clone(), ..Default::default() }),
+        pull_requests: Some(DcCiPullRequestsPatch { order: order(&i.pull_requests, |r| &r.id), rows: i.pull_requests.clone(), ..Default::default() }),
+        sessions: Some(DcCiSessionsPatch { order: order(&i.sessions, |r| &r.id), rows: i.sessions.clone(), ..Default::default() }),
+        runners: Some(DcCiRunnersPatch { order: order(&i.runners, |r| &r.id), rows: i.runners.clone(), ..Default::default() }),
+        users: Some(DcCiUsersPatch { order: order(&i.users, |r| &r.id), rows: i.users.clone(), ..Default::default() }),
+        trains: Some(DcCiTrainsPatch { order: order(&i.trains, |r| &r.id), rows: i.trains.clone(), ..Default::default() }),
+        train_events: Some(DcCiTrainEventsPatch { order: order(&i.train_events, |r| &r.id), rows: i.train_events.clone(), ..Default::default() }),
+    };
+    let query = |i: &DcCiPageInput, tab, filter: &DcCiRunFilter, repository_id: Option<&str>| DcCiPageQuery {
         tab,
         filter: filter.clone(),
         kinds: None,
         repository_id: repository_id.map(Into::into),
-        now: input.now.clone(),
-        utc_offset_minutes: input.utc_offset_minutes,
+        now: i.now.clone(),
+        utc_offset_minutes: i.utc_offset_minutes,
     };
     let any = DcCiRunFilter { status: None, repository_id: None, source: None };
-    for tab in [DcCiTab::Overview, DcCiTab::Train, DcCiTab::Runners] {
-        assert_eq!(index.snapshot(query(&input, tab, &any, None)).unwrap(), ci_page_snapshot(input.clone(), tab, any.clone(), None, None).unwrap());
-    }
+    let same = |index: &DcCiPageIndex, i: &DcCiPageInput, patch: DcCiPagePatch| {
+        let mut patch = Some(patch);
+        for tab in [DcCiTab::Overview, DcCiTab::Train, DcCiTab::Runners] {
+            let got = index.snapshot(query(i, tab, &any, None), patch.take().unwrap_or_default()).unwrap();
+            assert_eq!(got, ci_page_snapshot(i.clone(), tab, any.clone(), None, None).unwrap(), "{tab:?}");
+        }
+    };
+    let index = DcCiPageIndex::new();
+    same(&index, &input, whole(&input));
+
     // One job flips in place, the clock ticks.
     let mut next = input.clone();
     next.jobs[0].status = "completed".into();
     next.jobs[0].conclusion = Some("failure".into());
     next.now = "2026-11-27T10:31:00.000Z".into();
-    index.patch_jobs(None, vec![next.jobs[0].clone()]).unwrap();
+    let flip = DcCiJobsPatch { rows: vec![next.jobs[0].clone()], at: vec![-1], ..Default::default() };
     let failed = DcCiRunFilter { status: Some(DcCiFilter::Failed), repository_id: None, source: None };
-    let engine = Some("repo-engine");
     assert_eq!(
-        index.snapshot(query(&next, DcCiTab::Overview, &failed, engine)).unwrap(),
-        ci_page_snapshot(next.clone(), DcCiTab::Overview, failed.clone(), None, engine.map(Into::into)).unwrap()
+        index.snapshot(query(&next, DcCiTab::Overview, &failed, Some("repo-engine")), DcCiPagePatch { jobs: Some(flip), ..Default::default() }).unwrap(),
+        ci_page_snapshot(next.clone(), DcCiTab::Overview, failed, None, Some("repo-engine".into())).unwrap()
     );
-    // A run arrives first, the last one goes, two swap: the order crosses, the new row alone.
-    let mut fresh = next.runs[1].clone();
-    fresh.id = "r-new".into();
-    fresh.number = 999;
-    let mut runs = next.runs.clone();
-    runs.pop();
-    runs.swap(1, 2);
-    runs.insert(0, fresh.clone());
-    next.runs = runs;
-    index.patch_runs(ids(&next.runs, |r| &r.id), vec![fresh]).unwrap();
-    for tab in [DcCiTab::Overview, DcCiTab::Train] {
-        assert_eq!(index.snapshot(query(&next, tab, &any, None)).unwrap(), ci_page_snapshot(next.clone(), tab, any.clone(), None, None).unwrap());
+
+    // A run arrives first and one in the middle, the last leaves, one changes: edits.
+    let mut first = next.runs[1].clone();
+    first.id = "r-new".into();
+    first.number = 999;
+    let mut middle = first.clone();
+    middle.id = "r-mid".into();
+    let gone = next.runs.pop().unwrap().id;
+    next.runs[2].state = "failure".into();
+    let changed = next.runs[2].clone();
+    next.runs.insert(0, first.clone());
+    next.runs.insert(4, middle.clone());
+    let edits = DcCiRunsPatch { order: None, removed: vec![gone], rows: vec![first, changed, middle], at: vec![0, -1, 4] };
+    same(&index, &next, DcCiPagePatch { runs: Some(edits), ..Default::default() });
+
+    // A reorder: the order crosses, no rows.
+    next.runs.swap(1, 2);
+    same(&index, &next, DcCiPagePatch { runs: Some(DcCiRunsPatch { order: order(&next.runs, |r| &r.id), ..Default::default() }), ..Default::default() });
+
+    // Stale: nothing applies, not even the valid jobs patch beside it.
+    let mut jobs = next.clone();
+    jobs.jobs[0].status = "queued".into();
+    let valid_jobs = Some(DcCiJobsPatch { rows: vec![jobs.jobs[0].clone()], at: vec![-1], ..Default::default() });
+    let stale = [
+        DcCiRunsPatch { rows: vec![DcCiPageRun { id: "nope".into(), ..Default::default() }], at: vec![-1], ..Default::default() },
+        DcCiRunsPatch { removed: vec!["nope".into()], ..Default::default() },
+        DcCiRunsPatch { rows: vec![next.runs[0].clone()], at: vec![0], ..Default::default() },
+        DcCiRunsPatch { rows: vec![DcCiPageRun { id: "far".into(), ..Default::default() }], at: vec![999], ..Default::default() },
+        DcCiRunsPatch { order: Some(vec![next.runs[0].id.clone(), next.runs[0].id.clone()]), ..Default::default() },
+    ];
+    for runs in stale {
+        let patch = DcCiPagePatch { viewer_id: Some("u-other".into()), runs: Some(runs.clone()), jobs: valid_jobs.clone(), ..Default::default() };
+        assert!(matches!(index.snapshot(query(&next, DcCiTab::Overview, &any, None), patch), Err(crate::DcError::Stale { .. })), "{runs:?}");
     }
-    // Stale: an unknown row, an id twice; the table stays.
-    assert!(matches!(index.patch_runs(None, vec![DcCiPageRun { id: "nope".into(), ..Default::default() }]), Err(crate::DcError::Stale { .. })));
-    let twice = Some(vec![next.runs[0].id.clone(), next.runs[0].id.clone()]);
-    assert!(matches!(index.patch_runs(twice, Vec::new()), Err(crate::DcError::Stale { .. })));
-    assert_eq!(index.snapshot(query(&next, DcCiTab::Overview, &any, None)).unwrap(), ci_page_snapshot(next, DcCiTab::Overview, any, None, None).unwrap());
+    same(&index, &next, DcCiPagePatch::default());
 }
