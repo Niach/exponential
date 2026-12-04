@@ -9,7 +9,13 @@ import Foundation
 // become ONE `records_batch` (`apps.records.batch`); only then the `ui`
 // port's effects apply (setSurface, toast, navigate). A refusal or a rollback
 // = the failed-action toast with the package's message (else the code);
-// nothing is written. Every other port answers `unavailable`.
+// nothing is written. Every other port answers `unavailable`, except
+// (#VAPP-340, express-host.json `portCallCases` / `outboxCases`) the
+// `exponential` port: each call is an `exponential_<noun>_<op>` function,
+// gated as format 6 gated it (the app's grants, else the consent card) and
+// run as the viewer: a `read` op during the run (the run replays with the
+// answers it has), an effect gated before the commit and run after it,
+// before the `ui` effects.
 //
 // Pure: the engine's calls are injected (`AppExpressHost.Engine`; the app
 // target wires eengine-ffi, ExpCore links no engine), so ExpCore's tests and
@@ -93,23 +99,46 @@ public enum AppExpressHost {
         case rolledBack(code: String, message: String?)
     }
 
+    /// A host port's answer to the engine: its result (JSON text) or an error.
+    public enum PortAnswer: Equatable, Sendable {
+        case result(String)
+        case error(String)
+    }
+
+    /// The engine's port calls during one run: `(port, op, args JSON text)`.
+    public typealias Ports = @Sendable (_ port: String, _ op: String, _ args: String) -> PortAnswer
+
     /// The engine as the host calls it: JSON text in, JSON text out.
     public struct Engine: Sendable {
         public var state: @Sendable (String) throws -> String
         public var args: @Sendable (String) throws -> String
         public var changes: @Sendable (String) throws -> String
-        public var run: @Sendable (String) throws -> Outcome
+        /// One run (`{package, body, portKinds, state, invocation}`), its
+        /// `read` / `reserve` ops answered by the ports.
+        public var run: @Sendable (String, @escaping Ports) throws -> Outcome
+        /// #VAPP-340: the run request's `portKinds` (`expressHostPortKinds`).
+        public var portKinds: String
+        /// #VAPP-340: `expressHostPortCall` (`{body, port, op, args}` → `{function, args}` | `{error}`).
+        public var portCall: @Sendable (String) throws -> String
+        /// #VAPP-340: `expressHostOutbox` (`{body, outbox}` → `{ui, calls}` | `{error, port}`).
+        public var outbox: @Sendable (String) throws -> String
 
         public init(
             state: @escaping @Sendable (String) throws -> String,
             args: @escaping @Sendable (String) throws -> String,
             changes: @escaping @Sendable (String) throws -> String,
-            run: @escaping @Sendable (String) throws -> Outcome
+            run: @escaping @Sendable (String, @escaping Ports) throws -> Outcome,
+            portKinds: String,
+            portCall: @escaping @Sendable (String) throws -> String,
+            outbox: @escaping @Sendable (String) throws -> String
         ) {
             self.state = state
             self.args = args
             self.changes = changes
             self.run = run
+            self.portKinds = portKinds
+            self.portCall = portCall
+            self.outbox = outbox
         }
     }
 
@@ -141,36 +170,144 @@ public enum AppExpressHost {
         public let args: String
     }
 
-    /// What a press comes to: the writes (empty = no call) and the effects,
-    /// or the failure the toast shows.
+    /// #VAPP-340: a call of the `exponential` port as the host runs it
+    /// (`expressHostPortCall`): format 6's typed function
+    /// (`exponential_sessions_send`) and its args in stored forms.
+    public struct Call: Equatable, Sendable {
+        public let function: String
+        /// The args, JSON object text.
+        public let args: String
+
+        public init(function: String, args: String) {
+            self.function = function
+            self.args = args
+        }
+    }
+
+    /// #VAPP-340: how the host serves the `exponential` port, as format 6
+    /// served `exponential_<noun>_<op>`: `gate` = the app's grants, else the
+    /// consent card (nil = allowed, else why not); `call` = a tools/call as
+    /// the viewer (its result, JSON text; a throw = the call failed).
+    public struct Serve: Sendable {
+        public var gate: @Sendable (Call) async -> String?
+        public var call: @Sendable (Call) async throws -> String
+
+        public init(gate: @escaping @Sendable (Call) async -> String?, call: @escaping @Sendable (Call) async throws -> String) {
+            self.gate = gate
+            self.call = call
+        }
+    }
+
+    /// What a press comes to: the writes (empty = no batch), the
+    /// `exponential` calls (all gated already) and the effects, or the
+    /// failure the toast shows.
     public enum Press: Equatable, Sendable {
-        case commit(writes: [Write], effects: [Effect])
+        case commit(writes: [Write], calls: [Call], effects: [Effect])
         case failed(String)
     }
 
-    /// The engine request of one press (`{package, body, state, invocation}`).
-    public static func runRequest(app: App, state: String, action: String, args: String, now: Date, rand: String, device: String) -> String {
+    /// #VAPP-340: past this many `read` answers a run stops (a loop that never settles).
+    public static let maxPortReads = 32
+
+    /// The engine request of one press (`{package, body, portKinds, state, invocation}`).
+    public static func runRequest(app: App, state: String, action: String, args: String, now: Date, rand: String, device: String, portKinds: String = "{}") -> String {
         let invocation = "{\"action\":\(JSONRaw.string(action)),\"args\":\(args),\"origin\":\"gesture\",\"now\":\(JSONRaw.string(isoMillis(now))),\"rand\":\(JSONRaw.string(rand)),\"device\":\(JSONRaw.string(device))}"
-        return "{\"package\":\(JSONRaw.string(app.id)),\"body\":\(app.engineBody),\"state\":\(state),\"invocation\":\(invocation),\"screenForms\":true}"
+        return "{\"package\":\(JSONRaw.string(app.id)),\"body\":\(app.engineBody),\"portKinds\":\(portKinds),\"state\":\(state),\"invocation\":\(invocation),\"screenForms\":true}"
     }
 
-    /// Run one press of `action` to its writes and effects. `args` = the
-    /// press's args (JSON object text); `appId` = the apps row's UUID (a
-    /// singleton's id derives from it).
+    /// The engine's ports for one run that REPLAYS answered reads (the web's
+    /// `replayPorts`): the i-th call answers `answers[i]`; the first one past
+    /// them is recorded as `pending` (the host gates and runs it, then runs
+    /// the action again with the same now, rand and args plus that answer)
+    /// and answers an error, so that run rolls back. A call
+    /// `expressHostPortCall` refuses answers its error.
+    final class Replay: @unchecked Sendable {
+        private let body: String
+        private let answers: [PortAnswer]
+        private let engine: Engine
+        private let lock = NSLock()
+        private var next = 0
+        private(set) var pending: Call?
+
+        init(body: String, answers: [PortAnswer], engine: Engine) {
+            self.body = body
+            self.answers = answers
+            self.engine = engine
+        }
+
+        func answer(port: String, op: String, args: String) -> PortAnswer {
+            lock.lock()
+            defer { lock.unlock() }
+            let i = next
+            next += 1
+            if i < answers.count { return answers[i] }
+            let request = "{\"body\":\(body),\"port\":\(JSONRaw.string(port)),\"op\":\(JSONRaw.string(op)),\"args\":\(args.isEmpty ? "{}" : args)}"
+            switch AppExpressHost.call(try? engine.portCall(request)) {
+            case let .failure(error): return .error(error.code)
+            case let .success(call):
+                if pending == nil { pending = call }
+                return .error("pending")
+            }
+        }
+    }
+
+    struct CallRefusal: Error {
+        let code: String
+    }
+
+    /// `expressHostPortCall`'s answer (or one entry of the outbox's `calls`).
+    static func call(_ answer: String?) -> Result<Call, CallRefusal> {
+        guard let answer else { return .failure(CallRefusal(code: "portUnavailable")) }
+        if let error = JSONRaw.object(answer)?["error"] as? String { return .failure(CallRefusal(code: error)) }
+        guard let function = JSONRaw.object(answer)?["function"] as? String else { return .failure(CallRefusal(code: "portUnavailable")) }
+        return .success(Call(function: function, args: JSONRaw.member(answer, "args") ?? "{}"))
+    }
+
+    /// Run one press of `action` to its writes, calls and effects. `args` =
+    /// the press's args (JSON object text); `appId` = the apps row's UUID (a
+    /// singleton's id derives from it). #VAPP-340: with `serve`, the
+    /// `exponential` port answers: a `read` op during the run (gated, run,
+    /// then the action again with its answer, at most `maxPortReads`), every
+    /// outbox call gated BEFORE anything lands (a refusal = the failure);
+    /// without it a call is `portUnavailable`.
     public static func press(
         app: App, appId: String, action: String, args: String, rows: [Row],
-        device: String, now: Date = Date(), rand: String = randHex(), engine: Engine
-    ) -> Press {
+        device: String, now: Date = Date(), rand: String = randHex(), engine: Engine, serve: Serve? = nil
+    ) async -> Press {
         let rowsJson = "[" + rows.map(\.json).joined(separator: ",") + "]"
         let state: String
         let hostArgs: String
-        let outcome: Outcome
         do {
             state = try engine.state("{\"body\":\(app.body),\"rows\":\(rowsJson)}")
             hostArgs = try engine.args("{\"body\":\(app.body),\"action\":\(JSONRaw.string(action)),\"args\":\(args.isEmpty ? "{}" : args),\"rows\":\(rowsJson)}")
-            outcome = try engine.run(runRequest(app: app, state: state, action: action, args: hostArgs, now: now, rand: rand, device: device))
         } catch {
             return .failed("\(error)")
+        }
+        let request = runRequest(app: app, state: state, action: action, args: hostArgs, now: now, rand: rand, device: device, portKinds: engine.portKinds)
+        var answers: [PortAnswer] = []
+        var outcome: Outcome
+        while true {
+            let replay = Replay(body: app.body, answers: answers, engine: engine)
+            let ports: Ports
+            if serve == nil {
+                ports = { _, _, _ in .error(portUnavailable) }
+            } else {
+                ports = { port, op, args in replay.answer(port: port, op: op, args: args) }
+            }
+            do {
+                outcome = try engine.run(request, ports)
+            } catch {
+                return .failed("\(error)")
+            }
+            guard let serve, let pending = replay.pending else { break }
+            // A `read` of the `exponential` port: gate it, run it, run again with its answer.
+            if answers.count >= maxPortReads { return .failed("portFailed") }
+            if let refused = await serve.gate(pending) { return .failed(refused) }
+            do {
+                answers.append(.result(try await serve.call(pending)))
+            } catch {
+                return .failed(message(error))
+            }
         }
         let answer: String
         switch outcome {
@@ -182,13 +319,30 @@ public enum AppExpressHost {
         // `seq` lives in the engine state (`$seq`), which no host stores yet: a
         // number drawn here would be drawn again next time (the web's rule).
         if !sameJson(JSONRaw.member(state, "$seq"), JSONRaw.member(post, "$seq")) { return .failed(portUnavailable) }
-        let ui = app.uiPorts
-        var effects: [Effect] = []
-        for entry in (JSONRaw.object(answer)?["outbox"] as? [[String: Any]]) ?? [] {
-            guard let port = entry["port"] as? String, ui.contains(port) else { return .failed(portUnavailable) }
-            // #VAPP-337: the screens' forms (a Dec a number, a Ref the stored uuid).
-            let args = ((entry["screenArgs"] ?? entry["args"]) as? [String: Any]).flatMap(JSONRaw.text) ?? "{}"
-            effects.append(Effect(op: entry["op"] as? String ?? "", args: args))
+        // The outbox in step order: `ui` effects and `exponential` calls; any other port lands nothing.
+        let released: String
+        do {
+            released = try engine.outbox("{\"body\":\(app.body),\"outbox\":\(JSONRaw.member(answer, "outbox") ?? "[]")}")
+        } catch {
+            return .failed("\(error)")
+        }
+        if let error = JSONRaw.object(released)?["error"] as? String { return .failed(error) }
+        let effects: [Effect] = JSONRaw.elements(JSONRaw.member(released, "ui") ?? "[]").map {
+            Effect(op: JSONRaw.object($0)?["op"] as? String ?? "", args: JSONRaw.member($0, "args") ?? "{}")
+        }
+        var calls: [Call] = []
+        for entry in JSONRaw.elements(JSONRaw.member(released, "calls") ?? "[]") {
+            switch call(entry) {
+            case let .success(c): calls.append(c)
+            case let .failure(refusal): return .failed(refusal.code)
+            }
+        }
+        if !calls.isEmpty {
+            guard let serve else { return .failed("portUnavailable") }
+            // Every call is allowed BEFORE anything lands, as format 6 gated its calls.
+            for c in calls {
+                if let refused = await serve.gate(c) { return .failed(refused) }
+            }
         }
         let changes: String
         do {
@@ -197,7 +351,44 @@ public enum AppExpressHost {
             return .failed("\(error)")
         }
         guard let list = JSONRaw.member(changes, "changes") else { return .failed("changes") }
-        return .commit(writes: writes(changes: list), effects: effects)
+        return .commit(writes: writes(changes: list), calls: calls, effects: effects)
+    }
+
+    /// #VAPP-340: land a press (the web's `runExpressAction` after the
+    /// engine): the writes as ONE batch (none = no call), then each call in
+    /// order as the viewer, then the `ui` effects. A failed batch or call =
+    /// its message (the failed-action toast); the effects after it never apply.
+    @MainActor
+    public static func land(
+        _ press: Press,
+        commit: @MainActor ([Write]) async throws -> Void,
+        call: @MainActor (Call) async throws -> String,
+        effect: @MainActor (Effect) -> Void
+    ) async -> Result<Int, LandFailure> {
+        switch press {
+        case let .failed(message):
+            return .failure(LandFailure(message: message))
+        case let .commit(writes, calls, effects):
+            if !writes.isEmpty {
+                do { try await commit(writes) } catch { return .failure(LandFailure(message: message(error))) }
+            }
+            for c in calls {
+                do { _ = try await call(c) } catch { return .failure(LandFailure(message: message(error))) }
+            }
+            for e in effects { effect(e) }
+            return .success(writes.count)
+        }
+    }
+
+    /// Why a press landed nothing (or stopped part way): the toast's message.
+    public struct LandFailure: LocalizedError, Equatable, Sendable {
+        public let message: String
+        public init(message: String) { self.message = message }
+        public var errorDescription: String? { message }
+    }
+
+    private static func message(_ error: Error) -> String {
+        error.localizedDescription
     }
 
     /// `expressHostChanges`' list → the batch's writes, in order.
