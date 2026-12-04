@@ -74,11 +74,6 @@ fun relationSortKey(type: IssueRelationType?, inverse: Boolean): Int {
     return if (index >= 0) index else relationPicks.size
 }
 
-/** The glyph one SIDE of a relation reads as (the picker's, per side). */
-fun relationIcon(type: IssueRelationType?, inverse: Boolean): ImageVector =
-    relationPicks.firstOrNull { it.type == type && it.inverse == inverse }?.icon
-        ?: ExpIcons.relationRelated
-
 /**
  * The phrase a `relation_added` / `relation_removed` timeline event reads,
  * byte-identical on all four clients: `related` names the act ("added related

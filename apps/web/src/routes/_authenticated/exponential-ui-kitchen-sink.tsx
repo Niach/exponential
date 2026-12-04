@@ -29,7 +29,9 @@ export const Route = createFileRoute(`/_authenticated/exponential-ui-kitchen-sin
   validateSearch: (search: Record<string, unknown>): SinkSearch => {
     const width = Number(search.width)
     return {
-      specimen: isSpecimenId(search.specimen) ? search.specimen : undefined,
+      // The page checks the id (`isSpecimenId` reads specimens.json, which
+      // stays out of the route tree, #EXP-2422).
+      specimen: typeof search.specimen === `string` && search.specimen ? search.specimen : undefined,
       theme: typeof search.theme === `string` && BUILTIN_THEME_IDS.includes(search.theme) ? search.theme : undefined,
       mode: search.mode === `light` ? `light` : undefined,
       width: Number.isFinite(width) && width > 0 ? width : undefined,
@@ -39,16 +41,18 @@ export const Route = createFileRoute(`/_authenticated/exponential-ui-kitchen-sin
   component: KitchenSinkPage,
 })
 
-const { $comment: _comment, ...SINK_DATA } = kitchenSinkData as Record<string, unknown>
-
 function KitchenSinkPage() {
   const { specimen, theme, mode, width, rtl } = Route.useSearch()
-  if (specimen) return <ExponentialUiSpecimen id={specimen} theme={theme} mode={mode} width={width} rtl={rtl} />
+  if (specimen && isSpecimenId(specimen)) return <ExponentialUiSpecimen id={specimen} theme={theme} mode={mode} width={width} rtl={rtl} />
   return <KitchenSink theme={theme} mode={mode} width={width} rtl={rtl} />
 }
 
 function KitchenSink({ theme, mode, width, rtl }: Omit<SinkSearch, `specimen`>) {
-  const surface = useSurface({ surfaceId: `kitchen-sink`, catalogId: CORE_CATALOG_ID, initial: kitchenSink as unknown as NestedNode, data: SINK_DATA })
+  const data = useMemo(() => {
+    const { $comment: _comment, ...rest } = kitchenSinkData as Record<string, unknown>
+    return rest
+  }, [])
+  const surface = useSurface({ surfaceId: `kitchen-sink`, catalogId: CORE_CATALOG_ID, initial: kitchenSink as unknown as NestedNode, data })
   const [echo, setEcho] = useState(``)
   const host = useMemo<HostPlugin>(
     () => ({

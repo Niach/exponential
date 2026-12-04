@@ -471,18 +471,6 @@ class AgentSettingsViewModel @Inject constructor(
         }
     }
 
-    /** Flip one trigger's paused flag; the rest rides unchanged. */
-    fun setTriggerEnabled(triggerId: String, enabled: Boolean) = writeTriggers { existing ->
-        existing.map { if (it.id == triggerId) it.copy(enabled = enabled) else it }
-    }
-
-    /** Save the trigger form ([editing]'s id null = APPEND a new one). */
-    fun saveTrigger(trigger: AgentTrigger, onDone: () -> Unit = {}) = writeTriggers(onDone) { existing ->
-        if (trigger.id == null) existing + trigger else existing.map { if (it.id == trigger.id) trigger else it }
-    }
-
-    fun deleteTrigger(triggerId: String) = writeTriggers { existing -> existing.filter { it.id != triggerId } }
-
     /** #EXP-1846: ONE whole-array trigger write ([AgentTriggersSection]):
      *  [build] maps the current triggers (each kept as stored, its `preset`
      *  included) to the next array; unreadable ones ride along unchanged. */

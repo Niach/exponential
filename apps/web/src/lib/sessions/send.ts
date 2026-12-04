@@ -5,7 +5,9 @@ import { isPersistent, linksIssues } from "@exp/domain-contract/session-kind"
 import { isBlankText } from "@exp/domain-contract/transcript-grouping"
 import { wakeCloudDeviceAfterSend, wakeCloudDeviceForSend } from "@/lib/cloud/wake"
 import { TRPCError } from "@trpc/server"
-import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm"
+import { UUID_RE } from "@exp/db-schema/domain"
+import { sendDeviceId } from "@exp/domain-contract/send-device"
 import { chatRepository } from "@/lib/coding-readiness"
 import {
   SESSION_TREE_MAX_DEPTH,
@@ -125,6 +127,7 @@ import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
 import { fireAndForgetSessionMessageNotify } from "@/lib/integrations/notifications"
 import { copyChatIntoCall } from "@/lib/sessions/call-chat"
 import { pickOfTeam } from "@/lib/agents/team-picks"
+import { impliedRootTeam } from "@/lib/sessions/root-team"
 import { findDesignSystemEditorSession, loadDesignSystem } from "@/lib/design-systems"
 import { DESIGN_SYSTEM_PAGES_COPY, editorTitle as designSystemEditorTitle } from "@exp/domain-contract/design-system-pages"
 
@@ -219,6 +222,13 @@ async function sendTargetTeam(input: SessionsSendInput, caller: Session | null):
   return input.teamId ?? caller?.teamId ?? null
 }
 
+/** #FEED-341: a new root's `teamId` filled from what it names. */
+async function withImpliedRootTeam(userId: string, input: SessionsSendInput): Promise<SessionsSendInput> {
+  if (input.teamId || input.sessionId || input.agentId || input.appId || input.designSystemId || input.parentId) return input
+  const teamId = await impliedRootTeam(userId, input)
+  return teamId ? { ...input, teamId } : input
+}
+
 /** #EXP-1383: a caller speaking for a session sends into, and starts
  *  sessions in, its tree's teams only (FORBIDDEN else). #EXP-1720: a team
  *  agent's tree = its team; the Assistant's = its scope. #EXP-2027: every
@@ -250,6 +260,20 @@ async function childTeam(input: SessionsSendInput, parent: Session): Promise<str
     throw new TRPCError({ code: `FORBIDDEN`, message: TEAM_OUT_OF_SCOPE_MESSAGE })
   }
   return input.teamId
+}
+
+/** #VAPP-341 (send-device.json): an app's device picker may hand out the
+ *  devices ROW id (`exp:devices` `id`); every device rule reads the steer
+ *  device id, so a row id the caller may name becomes its device id first. */
+async function withDeviceIdOfRow(input: SessionsSendInput, callers: readonly string[]): Promise<SessionsSendInput> {
+  const given = input.deviceId
+  if (!given) return input
+  const rows = await db
+    .select({ id: devices.id, deviceId: devices.deviceId, userId: devices.userId, sharedTeamIds: devices.sharedTeamIds })
+    .from(devices)
+    .where(UUID_RE.test(given) ? or(eq(devices.deviceId, given), eq(devices.id, given)) : eq(devices.deviceId, given))
+  const deviceId = sendDeviceId(given, rows, callers)
+  return deviceId === given ? input : { ...input, deviceId }
 }
 
 export const DEVICE_NOT_SHARED_MESSAGE = `This device is not yours and not shared with the team`
@@ -1091,7 +1115,10 @@ async function sendSessionAs(
   }
   const starter = effectiveStarter(args.userId, caller)
   const uploaderIds = [...new Set([args.userId, starter])]
-  const { input } = args
+  // #FEED-341 (tree.json): a new root naming no team takes the one its
+  // repository, issues and prompt name (several = refused), before the
+  // caller's default and before the tree-team check reads it.
+  const input = await withImpliedRootTeam(starter, await withDeviceIdOfRow(args.input, uploaderIds))
   // #FEED-342: in the vocabulary of the agent the picks name (a start
   // decides it in full, `startCli`).
   if (!input.sessionId && !input.agentId) {

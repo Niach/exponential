@@ -1,4 +1,3 @@
-import { useMemo } from "react"
 import type { SessionTurnEvent } from "@exp/ui"
 import type { TurnState } from "@/lib/agent-feed"
 import { parseSteerMessage } from "@/lib/steer-image-message"
@@ -211,25 +210,4 @@ export function releaseTurnLog(sessionId: string): void {
 /** Whether a log is held for the session (tests, diagnostics). */
 export function hasTurnLog(sessionId: string): boolean {
   return logs.has(sessionId)
-}
-
-/** The owner's turn events for `sessionTurns` (see above). */
-export function useSessionTurnEvents(
-  sessionId: string,
-  feed: readonly FeedRow[],
-  turnState: TurnState,
-  turnStartedAt: number | null,
-  runStartedAt: Date | string | number | null | undefined
-): SessionTurnEvent[] {
-  const startMs =
-    runStartedAt === null || runStartedAt === undefined
-      ? null
-      : new Date(runStartedAt).getTime()
-  return useMemo(() => {
-    const log = turnLogFor(sessionId)
-    const now = Date.now()
-    recordTurnSlot(log, turnState, turnStartedAt, now)
-    recordFeedMessages(log, feed, now)
-    return turnEventsOf(log, feed, Number.isFinite(startMs) ? startMs : null)
-  }, [sessionId, feed, turnState, turnStartedAt, startMs])
 }

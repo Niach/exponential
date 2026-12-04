@@ -25,8 +25,6 @@ export function closePrBody(others: number): string {
     : closePrCopy.body
 }
 
-export const CLOSE_PR_COPY = closePrCopy
-
 export function useClosePr(
   issue: Pick<Issue, `id`>,
   { readOnly = false }: { readOnly?: boolean } = {}

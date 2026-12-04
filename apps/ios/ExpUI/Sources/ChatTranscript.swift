@@ -39,8 +39,6 @@ public struct TranscriptDividerPill: View {
 public enum ChatBubbleMetrics {
     /// THE bubble's radius (transcript-grouping.json `layout.radius`).
     public static let radius: CGFloat = TranscriptGrouping.Layout.radius
-    /// A live bubble's rise (`standard` / `decelerate`).
-    public static let arrivalRise: CGFloat = 6
 }
 
 /// #EXP-1736: which side a bubble sits on: the viewer's own RIGHT (#FEED-239
@@ -396,35 +394,6 @@ struct BubbleWidthCap: Layout {
     }
 }
 
-public extension View {
-    /// A NEW bubble (live arrival only) rises in: opacity + 6pt at
-    /// `standard` / `decelerate`; `animate` false (history, a reopen) = none.
-    func chatBubbleArrival(_ animate: Bool) -> some View {
-        modifier(ChatBubbleArrival(animate: animate))
-    }
-
-}
-
-private struct ChatBubbleArrival: ViewModifier {
-    let animate: Bool
-    @Environment(\.motion) private var motion
-    @State private var shown = false
-
-    func body(content: Content) -> some View {
-        let hidden = animate && !shown
-        content
-            .opacity(hidden ? 0 : 1)
-            .offset(y: hidden && !motion.reduceMotion ? ChatBubbleMetrics.arrivalRise : 0)
-            .onAppear {
-                guard animate, !shown else { return }
-                withAnimation(motion.reduceMotion
-                    ? motion.standard
-                    : motion.decelerate(DesignTokens.Motion.Duration.standard)
-                ) { shown = true }
-            }
-    }
-}
-
 private func motionDuration(_ name: String) -> TimeInterval {
     switch name {
     case "fast": DesignTokens.Motion.Duration.fast
@@ -540,27 +509,5 @@ public struct MessageStatusMark: View {
             .accessibilityLabel(MessageDelivery.Copy.status(state))
             .accessibilityIdentifier(MessageDelivery.TestIds.status)
             .accessibilityValue(state.rawValue)
-    }
-}
-
-/// A bubble's footer: the muted `HH:mm`, then (the viewer's own) the mark.
-public struct BubbleTimeStatus: View {
-    let time: String?
-    let status: MessageDelivery.State?
-
-    public init(time: String?, status: MessageDelivery.State?) {
-        self.time = time
-        self.status = status
-    }
-
-    public var body: some View {
-        HStack(spacing: 4) {
-            if let time, !time.isEmpty {
-                BubbleTime(text: time)
-            }
-            if let status {
-                MessageStatusMark(status)
-            }
-        }
     }
 }

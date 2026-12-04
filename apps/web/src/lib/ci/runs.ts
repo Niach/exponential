@@ -72,8 +72,6 @@ export const CI_DISPATCH_STALE_MS = 90_000
  *  `github` row (lib/ci/github-runs.ts) is never planned, numbered,
  *  dispatched, ticked or reported here. */
 export const OWN_CI = `exponential`
-/** A runner beats its job about this often (the daemon's job thread). */
-export const CI_BEAT_MS = 15_000
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 

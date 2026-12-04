@@ -7,10 +7,10 @@ import UIKit
 
 // #EXP-2324 (decision-card.json ATTACH, plan-card.json ANSWER ATTACHMENTS):
 // a waiting card's answer takes pictures and files exactly like THE
-// composer. Every answer TEXT field (a question's or a plan question's free
-// text, Review's notes) is THE composer's caret-bearing field with a trailing
-// ghost paperclip (Camera | Photos | File), a pasted image stages; files
-// dropped on the card stage too. ONE strip per card (part of its draft,
+// composer. #EXP-2382: every answer TEXT field (a question's or a plan
+// question's free text, Review's notes) is typed in THE session composer in
+// answer mode (`DecisionAnswerComposer`), whose "+" and paste stage here;
+// files dropped on the card stage too. ONE strip per card (part of its draft,
 // shared by the band's card and the plan page, never synced): THE composer's
 // strip, its X dropping the image's marker from EVERY field. The decision
 // uploads the strip (the composer's session upload) and sends the ids as the
@@ -160,116 +160,8 @@ extension ChatCardAnswer {
             attachmentIds: attachmentIds
         )
         staged?.clear()
-    }
-}
-
-/// An answer text field: THE composer's caret-bearing field in the field
-/// chrome, the ghost paperclip trailing (Camera | Photos | File); a pasted
-/// image stages at the caret.
-struct DecisionAnswerField: View {
-    let attachments: DecisionAttachments
-    let key: String
-    let text: String
-    let placeholder: String
-    let identifier: String
-    var lines = 1
-    let write: (String) -> Void
-
-    @State private var menu = false
-    @State private var photoPicker = false
-    @State private var fileImporter = false
-    @State private var camera = false
-    @State private var photoItems: [PhotosPickerItem] = []
-    @State private var anchor: CGRect = .zero
-
-    var body: some View {
-        let editor = attachments.editor(key, text: text, write: write)
-        HStack(alignment: .bottom, spacing: 6) {
-            MarkdownComposerField(
-                model: editor,
-                placeholder: placeholder,
-                onReturn: nil,
-                onPasteImage: { image in
-                    attachments.target = key
-                    attachments.ingestPastedImage(image)
-                },
-                minHeight: CGFloat(PlanCard.Card.rowMinHeight) * CGFloat(max(1, lines)) - 8 * CGFloat(max(0, lines - 1)),
-                maxHeight: 120,
-                returnKeyType: .done
-            )
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier(identifier)
-            GhostIconButton(
-                AppIcons.uiAttach, accessibilityLabel: DecisionCard.Copy.attach,
-                size: 24, glyphSize: 14, tint: DesignTokens.Palette.mutedForeground,
-                enabled: !attachments.attachFull
-            ) {
-                attachments.target = key
-                UIApplication.endEditing()
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) { menu = true }
-            }
-            .padding(.bottom, 4)
-            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { anchor = $0 }
-            .accessibilityIdentifier(DecisionCard.TestIds.attach)
-        }
-        .padding(.leading, 4)
-        .padding(.trailing, 4)
-        .fieldChrome(
-            fill: GlassTokens.fillCard,
-            stroke: GlassTokens.strokeCard,
-            focusedStroke: GlassTokens.strokeActive,
-            strokeWidth: GlassTokens.hairline,
-            radius: GlassTokens.fieldRadius,
-            focused: editor.isEditing,
-            strokeCentered: true
-        )
-        // Typing (and a marker landing) writes the field into the draft;
-        // a pick that clears the typed text (a single choice) clears it here.
-        .onChange(of: editor.plainText) { _, _ in attachments.write(key) }
-        .onChange(of: text) { _, next in
-            if editor.plainText != next, !editor.isEditing { editor.setPlainText(next) }
-        }
-        .steerAttachChoiceMenu(
-            isPresented: $menu,
-            anchor: anchor,
-            onCamera: { camera = true },
-            onPhoto: { photoPicker = true },
-            onFile: { fileImporter = true }
-        )
-        .photosPicker(
-            isPresented: $photoPicker,
-            selection: $photoItems,
-            maxSelectionCount: SteerImageMessage.maxImages,
-            matching: .images
-        )
-        .onChange(of: photoItems) { _, items in
-            guard !items.isEmpty else { return }
-            Task {
-                attachments.target = key
-                await attachments.ingestPhotos(items)
-                photoItems = []
-            }
-        }
-        .background {
-            Color.clear.systemCamera(isPresented: $camera) { image in
-                attachments.target = key
-                attachments.ingestPastedImage(image)
-            }
-        }
-        .background {
-            Color.clear.fileImporter(
-                isPresented: $fileImporter, allowedContentTypes: [.item], allowsMultipleSelection: true
-            ) { result in
-                guard case let .success(urls) = result else { return }
-                Task {
-                    attachments.target = key
-                    await attachments.ingestFiles(urls)
-                }
-            }
-        }
+        // #EXP-2382: the answered card leaves answer mode.
+        DecisionDrafts.shared.leaveAnswer(messageId)
     }
 }
 

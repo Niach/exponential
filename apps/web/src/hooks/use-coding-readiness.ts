@@ -38,12 +38,6 @@ type GithubStatus = Awaited<
   ReturnType<typeof trpc.integrations.github.status.query>
 >
 
-// Membership gate shared by every coding surface (the server enforces it
-// regardless; this only decides what renders).
-export function useIsTeamMember(teamId: string, currentUserId: string) {
-  return useTeamMembership(teamId, currentUserId).isMember
-}
-
 function useTeamMembership(teamId: string, currentUserId: string) {
   const { data: memberRows } = useLiveQuery(
     (query) =>

@@ -331,7 +331,7 @@ suspend fun insertPickedMedia(
 ) {
     val filename = withContext(Dispatchers.IO) { MarkdownMediaUtils.guessFilename(context, uri) }
     val label = mediaLinkLabel(filename)
-    // An empty-bytes placeholder keeps the row out of removeDanglingDrafts
+    // An empty-bytes placeholder holds the row's pending slot
     // until the prepared bytes replace it.
     val placeholder = PendingImage(uri, ByteArray(0), filename, contentType, null, null, isMedia = true)
     val rowId = model.insertMediaUrl(draftUrl(), label, placeholder)

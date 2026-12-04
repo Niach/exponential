@@ -791,16 +791,23 @@ pub const PANIC_EXIT: i32 = 101;
 
 /// SIGHUP, SIGINT or SIGTERM (the same numbers on every unix): a signal
 /// from outside, the host being stopped together with its worker (the
-/// daemon's unit stopped, the session ending, Ctrl-C), no crash.
-fn stopped_from_outside(signal: Option<i32>) -> bool {
-    matches!(signal, Some(1 | 2 | 15))
+/// daemon's unit stopped, the session ending, Ctrl-C), no crash. On
+/// Windows the same stop is an exit status (#ERR-42): `DBG_TERMINATE_PROCESS`
+/// (0x40010004, a console child ended at logoff or shutdown) or
+/// `STATUS_CONTROL_C_EXIT` (0xC000013A, Ctrl-C or the console closed).
+fn stopped_from_outside(code: Option<i32>, signal: Option<i32>) -> bool {
+    stopped_from_outside_on(cfg!(windows), code, signal)
+}
+
+fn stopped_from_outside_on(windows: bool, code: Option<i32>, signal: Option<i32>) -> bool {
+    matches!(signal, Some(1 | 2 | 15)) || (windows && signal.is_none() && matches!(code.map(|code| code as u32), Some(0x4001_0004 | 0xC000_013A)))
 }
 
 /// #ERR-29: whether an [`Event::Exited`] is a worker that crashed while it
 /// ran: not one that never started (no status: that failure is an error
 /// where it happened), nor one a signal from outside ended.
 pub fn crashed(code: Option<i32>, signal: Option<i32>) -> bool {
-    (code.is_some() || signal.is_some()) && !stopped_from_outside(signal)
+    (code.is_some() || signal.is_some()) && !stopped_from_outside(code, signal)
 }
 
 /// #ERR-29: what ended a worker nobody stopped, for the error's text: a
@@ -808,12 +815,18 @@ pub fn crashed(code: Option<i32>, signal: Option<i32>) -> bool {
 /// NTSTATUS in hex). A small fixed set, so GlitchTip groups the crashes by
 /// cause.
 pub fn crash_cause(code: Option<i32>, signal: Option<i32>) -> String {
+    crash_cause_on(cfg!(windows), code, signal)
+}
+
+fn crash_cause_on(windows: bool, code: Option<i32>, signal: Option<i32>) -> String {
     if signal.is_none() && code == Some(PANIC_EXIT) {
         return "panic".to_string();
     }
     match (signal, code) {
         (Some(signal), _) => signal_name(signal).map_or_else(|| format!("signal {signal}"), str::to_string),
-        (None, Some(code)) if cfg!(windows) && code < 0 => format!("exit code {:#x}", code as u32),
+        // An NTSTATUS (severity bits set: 0x4…, 0x8…, 0xC…) in hex, as
+        // Windows documents it.
+        (None, Some(code)) if windows && code as u32 >= 0x4000_0000 => format!("exit code {:#x}", code as u32),
         (None, Some(code)) => format!("exit code {code}"),
         (None, None) => "no exit status".to_string(),
     }
@@ -1177,7 +1190,7 @@ impl SpeechClient {
             log::warn!("talk: speech worker (pid {pid}) ended: {how}");
             // An error (a GlitchTip event), unless the host is being
             // stopped with it.
-            if !stopped_from_outside(signal) {
+            if !stopped_from_outside(code, signal) {
                 log::error!("talk: the speech worker crashed ({})", crash_cause(code, signal));
             }
             on_event(Event::Exited { code, signal });
@@ -1487,6 +1500,21 @@ mod tests {
         assert!(crashed(None, Some(11)) && crashed(Some(1), None) && crashed(Some(PANIC_EXIT), None));
         assert!(!crashed(None, None), "it never started: an error where it failed");
         assert!(!crashed(None, Some(15)) && !crashed(None, Some(2)) && !crashed(None, Some(1)), "stopped with its host");
+    }
+
+    /// #ERR-42: Windows ends a console worker at logoff or shutdown with
+    /// an exit status, not a signal; that is a stop from outside too.
+    #[test]
+    fn a_windows_logoff_is_a_stop_from_outside_not_a_crash() {
+        let logoff = Some(0x4001_0004_u32 as i32);
+        let ctrl_c = Some(0xC000_013A_u32 as i32);
+        assert!(stopped_from_outside_on(true, logoff, None) && stopped_from_outside_on(true, ctrl_c, None));
+        assert!(!stopped_from_outside_on(false, logoff, None), "only Windows gives these statuses that meaning");
+        assert!(!stopped_from_outside_on(true, Some(1), None) && !stopped_from_outside_on(true, Some(0xC000_0005_u32 as i32), None));
+        assert_eq!(crash_cause_on(true, Some(0xC000_0005_u32 as i32), None), "exit code 0xc0000005");
+        assert_eq!(crash_cause_on(true, logoff, None), "exit code 0x40010004");
+        assert_eq!(crash_cause_on(true, Some(1), None), "exit code 1");
+        assert_eq!(crash_cause_on(false, logoff, None), "exit code 1073807364");
     }
 
     #[test]

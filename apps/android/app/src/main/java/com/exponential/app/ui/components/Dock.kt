@@ -401,6 +401,10 @@ fun DockCard(
 @Stable
 class DockSheetScope {
     var meta: String? by mutableStateOf(null)
+
+    /** #EXP-2404: closes the sheet (an answer row's tap closes it before
+     *  THE composer answers); null = not in a sheet. */
+    var close: (() -> Unit)? = null
 }
 
 /**
@@ -439,6 +443,7 @@ fun ColumnScope.DockSheetChrome(
     onOpenFull: (() -> Unit)? = null,
     content: @Composable ColumnScope.(DockSheetScope) -> Unit,
 ) {
+    scope.close = onClose
     val tint = dockTint(row.tint)
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),

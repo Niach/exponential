@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -72,6 +73,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -142,13 +144,20 @@ fun PlanPageContent(
     bottomInset: Dp = 0.dp,
     /** The specimen's still: start on this step. */
     initialStep: Int = 0,
+    /** #EXP-2382: an answer row (no composer here): the host returns to the
+     *  chat with the card open on [step] and THE composer answering [field]. */
+    onAnswerField: ((field: String, step: Int) -> Unit)? = null,
 ) {
     val row = state.row
     val model = remember(row) { DecisionModel(row) }
     val draft = remember(row.id) { DecisionDrafts.of(row.id) }
     var step by rememberSaveable(row.id) { mutableIntStateOf(initialStep) }
     val surfaceHandle = remember(row.id) { CardSurfaceHandle() }
-    val pictures = remember(row.plan) { PlanPage.pictures(row.plan) }
+    // THE lightbox: the page groups' loaded pictures, then the plan's inline ones.
+    val pictures = remember(row.plan, model) {
+        (model.pages.flatMap { it.pictures }.filterNot { it.src.startsWith(PlanCard.UPLOAD_SCHEME) } + PlanPage.pictures(row.plan))
+            .distinctBy { it.src }
+    }
     var lightbox by remember { mutableStateOf<Int?>(null) }
     val openPicture: (String) -> Unit = { src ->
         lightbox = pictures.indexOfFirst { it.src == src }.coerceAtLeast(0)
@@ -225,6 +234,7 @@ fun PlanPageContent(
                 large = true,
                 surfaceHandle = surfaceHandle,
                 attach = attach,
+                onAnswerField = onAnswerField,
             )
         }
         DecisionAttachments(model, draft)
@@ -268,21 +278,88 @@ private fun PlanStepper(steps: List<DecisionCard.Step>, step: Int) {
 }
 
 /** One plan picture fitted (contain) on black; the muted fill while it loads
- *  (a styleguide specimen paints its sample, [LocalSpecimenPicture]). */
+ *  (a styleguide specimen paints its sample, [LocalSpecimenPicture]).
+ *  #EXP-2322 + #EXP-2374: a pending `upload:` picture = THE placeholder tile
+ *  (never fetched); a picture whose load FAILS = the same tile with
+ *  `copy.pictureFailed: <alt>`, never an empty frame. */
 @Composable
-internal fun PlanPictureImage(src: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Fit, onClick: (() -> Unit)? = null) {
+internal fun PlanPictureImage(
+    src: String,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Fit,
+    alt: String = "",
+    onClick: (() -> Unit)? = null,
+) {
+    if (src.startsWith(PlanCard.UPLOAD_SCHEME)) {
+        PlanPictureTile(PlanPage.Copy.picturePending(src.removePrefix(PlanCard.UPLOAD_SCHEME)), modifier)
+        return
+    }
     var loaded by remember(src) { mutableStateOf(false) }
+    var failed by remember(src) { mutableStateOf(false) }
+    if (failed) {
+        PlanPictureTile(PlanPage.Copy.pictureFailed(alt), modifier)
+        return
+    }
     // #EXP-1948: a rendered picture's long press = the image menu (the original bytes).
     val context = LocalContext.current
     val bytes = remember(src) { imageBytesForSrc(context, src) }
     ImageActionsBox(bytes = if (loaded) bytes else null, modifier = modifier.background(if (loaded) Color.Black else DesignTokens.Palette.Muted), onClick = onClick) {
         AsyncImage(
             model = LocalSpecimenPicture.current?.invoke(src) ?: src,
-            contentDescription = null,
+            contentDescription = alt.ifBlank { null },
             contentScale = contentScale,
             onSuccess = { loaded = true },
+            onError = { failed = true },
             modifier = Modifier.fillMaxSize(),
         )
+    }
+}
+
+/** THE pending / failed picture tile: the muted fill, the `editor-image`
+ *  glyph (muted) over its one line. */
+@Composable
+internal fun PlanPictureTile(text: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier.background(DesignTokens.Palette.Muted).padding(horizontal = 12.dp).testTag("plan-picture-tile"),
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            ExpIcons.editorImage,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = DesignTokens.Palette.MutedForeground.copy(alpha = 0.6f),
+        )
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+            color = DesignTokens.Palette.MutedForeground,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** #EXP-2374: a page's picture group on a phone: one picture = one tile at
+ *  the mosaic's aspect, several = THE carousel. A tap = [onOpen] (the src). */
+@Composable
+fun PlanPictureGroup(pictures: List<PlanPage.Picture>, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+    if (pictures.isEmpty()) return
+    if (pictures.size == 1) {
+        val picture = pictures.first()
+        val shape = RoundedCornerShape(PlanPage.Mosaic.RADIUS.dp)
+        PlanPictureImage(
+            src = picture.src,
+            alt = picture.alt,
+            modifier = modifier
+                .fillMaxWidth()
+                .aspectRatio(PlanPage.Mosaic.ASPECT)
+                .clip(shape)
+                .border(GlassTokens.Hairline, GlassTokens.StrokeCard, shape)
+                .testTag(PlanPage.TestIds.MOSAIC),
+            onClick = { onOpen(picture.src) },
+        )
+    } else {
+        PlanPictureCarousel(pictures, PlanPage.Mosaic.ASPECT, onOpen = { onOpen(pictures[it].src) }, modifier = modifier)
     }
 }
 
@@ -305,6 +382,7 @@ fun PlanPictureCarousel(pictures: List<PlanPage.Picture>, aspect: Float, onOpen:
             HorizontalPager(state = pager, pageSpacing = 8.dp, modifier = Modifier.fillMaxSize()) { index ->
                 PlanPictureImage(
                     src = pictures[index].src,
+                    alt = pictures[index].alt,
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(shape)

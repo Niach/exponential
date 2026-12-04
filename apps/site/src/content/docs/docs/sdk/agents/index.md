@@ -7,7 +7,7 @@ Agents is the single-account agent core: it spawns the user's own, unmodified `c
 
 ## Status
 
-The core runs every coding session of the Exponential desktop app and the CLI daemon, and is being moved out of the app crate step by step. The crate is `eagent`; the old name, `exponential-agent-runtime` (released as `agent-runtime-v0.1.0`), stays one more release as a re-export shim. See [Migrating](/docs/sdk/agents/reference/migrating/).
+The core runs every coding session of the Exponential desktop app and the CLI daemon, and is being moved out of the app crate step by step. The crate is `eagent`; `exponential-agent-runtime` (released as `agent-runtime-v0.1.0`) was its old name and is retired. See [Migrating](/docs/sdk/agents/reference/migrating/).
 
 | Part | What | State |
 |---|---|---|

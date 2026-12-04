@@ -17,12 +17,16 @@ public enum DecisionCard {
         /// Picture LABELS of the card's `pictures` (the resolved ones, drawn
         /// as attachment images at the end of `text`).
         public let pictures: [String]
+        /// #EXP-2374: the page's own genUI view (plan-card.json `pages`),
+        /// drawn under its text and pictures, never answered.
+        public let surface: CardSurface?
         public let question: ChatPlanQuestion?
 
-        public init(title: String?, text: String?, pictures: [String] = [], question: ChatPlanQuestion?) {
+        public init(title: String?, text: String?, pictures: [String] = [], surface: CardSurface? = nil, question: ChatPlanQuestion?) {
             self.title = title
             self.text = text
             self.pictures = pictures
+            self.surface = surface
             self.question = question
         }
     }
@@ -96,6 +100,12 @@ public enum DecisionCard {
         public static let openFull = "Open full plan"
         /// #EXP-2324 ATTACH: the answer field's paperclip.
         public static let attach = "Attach file or image"
+        /// #EXP-2382 ANSWER MODE: the composer's answering chip ({label}),
+        /// its X, the field's placeholder, the squeezed card's picked line.
+        public static let answering = "Answering: {label}"
+        public static let leaveAnswer = "Stop answering"
+        public static let answerPlaceholder = "Type your answer"
+        public static let picked = "Picked: {labels}"
         public static let pages = ["page", "pages"]
         public static let questions = ["question", "questions"]
 
@@ -134,6 +144,9 @@ public enum DecisionCard {
         public static let maxBodyFraction: Double = 0.5
         /// The open headline's scroll cap (#EXP-2326).
         public static let maxTitleHeight: Double = 160
+        /// #EXP-2382: under this much body the answering card shows its
+        /// header + the picked line only.
+        public static let answerMinBody: Double = 96
     }
 
     public enum TestIds {
@@ -155,6 +168,9 @@ public enum DecisionCard {
         /// #EXP-2324 ATTACH: the paperclip, the card's strip.
         public static let attach = "decision-card-attach"
         public static let attachments = "decision-card-attachments"
+        /// #EXP-2382: the card's answer tap row, the composer's answering chip.
+        public static let answerField = "decision-card-answer-field"
+        public static let answering = "decision-card-answering"
     }
 
     // MARK: - Pages
@@ -182,6 +198,7 @@ public enum DecisionCard {
                     title: page.title,
                     text: text.isEmpty ? nil : text,
                     pictures: page.pictures.map(\.label),
+                    surface: page.surface,
                     question: page.questionId.flatMap { byId[$0] }
                 )
             }
@@ -194,10 +211,14 @@ public enum DecisionCard {
             let lines = text.components(separatedBy: "\n")
             if let title = h1(lines[0]) {
                 let rest = lines.dropFirst().joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-                pages[0] = Page(title: title, text: rest.isEmpty ? nil : rest, pictures: first.pictures, question: first.question)
+                pages[0] = Page(
+                    title: title, text: rest.isEmpty ? nil : rest, pictures: first.pictures, surface: first.surface,
+                    question: first.question
+                )
             }
         }
-        return pages.filter { $0.title != nil || $0.text != nil || $0.question != nil }
+        // #EXP-2374: a page holding only its surface is kept (plan-card.json `pages`).
+        return pages.filter { $0.title != nil || $0.text != nil || $0.surface != nil || $0.question != nil }
     }
 
     /// A plan card's title (web `decisionTitle`): the stored title, else the

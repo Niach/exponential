@@ -17,14 +17,6 @@ export type FirstTouch = {
   landingPath?: string
 }
 
-const ATTRIBUTION_KEYS = [
-  `ref`,
-  `utm_source`,
-  `utm_medium`,
-  `utm_campaign`,
-  `creem_ref`,
-] as const
-
 let captured: FirstTouch | null = null
 
 function capture(): FirstTouch {
@@ -105,8 +97,4 @@ export function withFirstTouchParams(url: string): string {
   } catch {
     return url
   }
-}
-
-export function attributionParamKeys(): readonly string[] {
-  return ATTRIBUTION_KEYS
 }

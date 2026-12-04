@@ -71,10 +71,6 @@ libc = { workspace = true }
 sha2 = { workspace = true }
 log = "0.4"
 
-# EXP-1196/1273: the device's computer-use endpoint, on every OS (pure-Rust
-# X11 on Linux: a server without a display answers "not available" at
-# runtime, nothing is needed at load time).
-epilot = { path = "../epilot" }
 
 # EXP-1603: `exponential motion` (import/compile/decompile/check/render) on
 # the eUI Motion engine with its tiny-skia raster; `gif` (already in the

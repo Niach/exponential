@@ -232,6 +232,7 @@ mod tests {
                 surface_data: None,
                 withdrawn: None,
                 withdrawn_reason: None,
+                title: None,
             },
             SessionChatRow::Question {
                 id: "q".into(),

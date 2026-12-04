@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { fromPullFile, type DiffFile } from "@exp/domain-contract/diff"
 import { FileDiffList, truncatedLinesNote } from "./file-diff-list"
@@ -52,7 +52,7 @@ describe(`FileDiffList`, () => {
     expect(screen.getAllByText(`example.ts`).length).toBeGreaterThanOrEqual(2)
   })
 
-  it(`expands small files by default with line numbers and highlighting`, () => {
+  it(`expands small files by default with line numbers and highlighting`, async () => {
     const { container } = render(<FileDiffList files={[smallFile]} />)
 
     expect(screen.getByText(`@@ -1,2 +1,3 @@`)).toBeTruthy()
@@ -60,7 +60,8 @@ describe(`FileDiffList`, () => {
     // content + the presence of token markup.
     expect(container.textContent).toContain(`removed = 2`)
     expect(container.textContent).toContain(`addedTwo = 4`)
-    expect(container.querySelector(`.diff-code .hljs-keyword`)).toBeTruthy()
+    // #EXP-2422: the grammars load with the first diff, then the lines colour.
+    await waitFor(() => expect(container.querySelector(`.diff-code .hljs-keyword`)).toBeTruthy())
     // Old gutter for the deletion (line 2) and new gutter for the last add
     // (line 3) both render.
     const gutterSelector = `span[class*="tabular-nums"]`

@@ -1,4 +1,4 @@
-/* Per-page SEO for the landing area, ported from apps/marketing/src/lib/seo.ts:
+/* Per-page SEO for the landing area, ported from the retired apps/marketing:
    Starlight already writes description, canonical and og:title/url/
    description; seoHead adds the full <title>, the OG/Twitter image, the
    og:type and the page's JSON-LD (StarlightPage `head`). */

@@ -5,7 +5,7 @@
 const FORBIDDEN: &[&str] = &[
     "api", "steer", "domain", "coding", "engine", "terminal", "ui", "app", "cli", "sync", "codemode", "updater",
     "theme", "exp-http", "observability", "elocal", "epilot", "epilot-screen", "eui-core", "eui-gpui", "etalk",
-    "eagent", "exponential-agent-runtime", "eengine", "emcp",
+    "eagent", "eengine", "emcp",
 ];
 
 /// The path dependencies ecode may take.

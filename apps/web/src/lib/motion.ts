@@ -12,5 +12,3 @@ export const MOTION_DURATION_MS = {
   standard: 180,
   slow: 280,
 } as const
-
-export type MotionSpeed = keyof typeof MOTION_DURATION_MS

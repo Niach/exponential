@@ -15,10 +15,6 @@ depend on a release tag, `eagent-v<version>`, per the git-tag policy in
 eagent = { git = "https://github.com/Niach/exponential", tag = "eagent-v0.2.0" }
 ```
 
-Renamed from `exponential-agent-runtime` (#EXP-1505). For one release a shim crate under the
-old name re-exports this one (`pub use eagent::*;`), and the release workflow still accepts
-`agent-runtime-v*` tags; move to `eagent` (see `docs/libraries.md`, "Migrating").
-
 ## Rules
 
 1. **No server coupling.** No tRPC, token store, device id, steer relay or pickup loop. The crate

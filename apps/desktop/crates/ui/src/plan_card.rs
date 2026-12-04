@@ -199,6 +199,9 @@ pub(crate) struct CardDraft {
     /// THE feedback field (multi-line, `card.fieldMinHeight`).
     pub(crate) feedback: Option<Entity<TextareaState>>,
     surface: Option<Entity<SurfaceView>>,
+    /// #EXP-2374: each page's own view by page index (an entry = attempted;
+    /// `None` = it did not parse). Live, never answered.
+    page_surfaces: HashMap<usize, Option<Entity<SurfaceView>>>,
     /// A `Window::defer` creating the missing pieces is on its way.
     building: bool,
     /// The surface view was attempted (a surface that does not parse is
@@ -212,6 +215,9 @@ pub(crate) struct CardDraft {
     /// #EXP-2324 (decision-card.json ATTACH): THE card's ONE strip, staged
     /// from any of its text fields ([`crate::answer_attachments`]).
     pub(crate) attachments: crate::composer_images::PendingImages,
+    /// #EXP-2382: the free-text fields of a SINGLE choice (their text takes
+    /// the answer INSTEAD of a pick).
+    singles: std::collections::HashSet<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -258,6 +264,41 @@ pub(crate) fn drop_draft(message_id: &str, cx: &mut App) {
 
 pub(crate) fn picks(message_id: &str, key: &str, cx: &App) -> Vec<String> {
     draft(message_id, cx).and_then(|draft| draft.picks.get(key).cloned()).unwrap_or_default()
+}
+
+/// #EXP-2382 ANSWER MODE: the text of the card's answer field `key` (a
+/// free-text row, or THE notes), as the composer and its tap row read it.
+pub(crate) fn field_text(message_id: &str, key: &str, cx: &App) -> String {
+    if key == crate::answer_attachments::NOTES_KEY {
+        return draft(message_id, cx)
+            .and_then(|draft| draft.feedback.as_ref())
+            .map(|state| state.read(cx).value().to_string())
+            .unwrap_or_default();
+    }
+    custom_text(message_id, key, cx)
+}
+
+/// #EXP-2382 ANSWER MODE: the composer's text becomes the field's draft (a
+/// single choice's free text replaces its pick, as typing did). `false` =
+/// the card has no such field (any more).
+pub(crate) fn set_field_text(message_id: &str, key: &str, text: &str, window: &mut Window, cx: &mut App) -> bool {
+    let Some(draft) = draft(message_id, cx) else { return false };
+    if key == crate::answer_attachments::NOTES_KEY {
+        let Some(state) = draft.feedback.clone() else { return false };
+        if state.read(cx).value() != text {
+            state.update(cx, |state, cx| state.set_value(text.to_string(), window, cx));
+        }
+        return true;
+    }
+    let Some(state) = draft.custom.get(key).cloned() else { return false };
+    let single = draft.singles.contains(key);
+    if state.read(cx).value() != text {
+        state.update(cx, |state, cx| state.set_value(text.to_string(), window, cx));
+    }
+    if single && !text.trim().is_empty() {
+        draft_mut(message_id, cx).picks.remove(key);
+    }
+    true
 }
 
 pub(crate) fn custom_text(message_id: &str, key: &str, cx: &App) -> String {
@@ -352,6 +393,9 @@ fn build(message_id: &str, needs: Needs, window: &mut Window, cx: &mut App) {
             }
         });
         let draft = draft_mut(message_id, cx);
+        if single {
+            draft.singles.insert(key.clone());
+        }
         draft.custom.insert(key, state);
         draft._subscriptions.push(subscription);
     }
@@ -595,15 +639,52 @@ pub(crate) fn surface_block(message_id: &str, surface: &CardSurface, cx: &App) -
 /// elicitation card draws none) and `inert` = read-only (web `inert` +
 /// `opacity-80`: an answered elicitation card's surface).
 pub(crate) fn surface_frame(message_id: &str, surface: &CardSurface, with_caption: bool, inert: bool, cx: &App) -> AnyElement {
+    let view = draft(message_id, cx).and_then(|draft| draft.surface.clone());
+    let id = SharedString::from(format!("{}-{message_id}", model::test_ids().surface));
+    framed_surface(id, message_id, surface, view, with_caption, inert, cx)
+}
+
+/// #EXP-2374 (plan-card.json `pages`): page `index`'s own view in THE card
+/// surface frame (the `Preview` caption above), under the page's text and
+/// pictures, above its question. Live (built on the next frame, kept in the
+/// card's draft) but never answered: only the card surface's data rides
+/// `surfaceData`. `inert` = read-only (a decided card).
+pub(crate) fn page_surface_block(message_id: &str, index: usize, raw: &Value, inert: bool, window: &Window, cx: &mut App) -> Option<AnyElement> {
+    let surface = domain::session_tree::card_surface(Some(raw))?;
+    let tried = draft(message_id, cx).is_some_and(|draft| draft.page_surfaces.contains_key(&index));
+    if !tried && surface.readable() {
+        draft_mut(message_id, cx).page_surfaces.insert(index, None);
+        let (id, built) = (message_id.to_string(), surface.clone());
+        window.defer(cx, move |window, cx| {
+            let host = Rc::new(CardSurfaceHost::new(cx));
+            let view = card_surface_view(&format!("plan-card-{id}-page-{index}"), &built, host, window, cx);
+            draft_mut(&id, cx).page_surfaces.insert(index, view);
+            cx.refresh_windows();
+        });
+    }
+    let view = draft(message_id, cx).and_then(|draft| draft.page_surfaces.get(&index).cloned().flatten());
+    let id = SharedString::from(format!("{}-{message_id}-page-{index}", model::test_ids().surface));
+    Some(framed_surface(id, &format!("{message_id}-page-{index}"), &surface, view, true, inert, cx))
+}
+
+#[allow(clippy::too_many_arguments)] // one frame's facts
+fn framed_surface(
+    id: SharedString,
+    marker_key: &str,
+    surface: &CardSurface,
+    view: Option<Entity<SurfaceView>>,
+    with_caption: bool,
+    inert: bool,
+    cx: &App,
+) -> AnyElement {
     let copy = model::copy();
     let card = model::card();
     if !surface.readable() {
-        let marker = crate::surface_card::unread_marker(message_id, cx);
+        let marker = crate::surface_card::unread_marker(marker_key, cx);
         return div().mt(px(card.block_gap)).w_full().min_w_0().child(marker).into_any_element();
     }
-    let view = draft(message_id, cx).and_then(|draft| draft.surface.clone());
     v_flex()
-        .id(SharedString::from(format!("{}-{message_id}", model::test_ids().surface)))
+        .id(id)
         .mt(px(card.block_gap))
         .w_full()
         .min_w_0()
@@ -827,27 +908,6 @@ fn closed_option(option: &QuestionOption, picked: bool, cx: &App) -> AnyElement 
         .into_any_element()
 }
 
-/// The free-text row (`copy.custom`) under a question's options.
-/// #EXP-2324 (decision-card.json ATTACH): its trailing attach button opens
-/// the picker, a paste of files stages them, both at its caret.
-pub(crate) fn custom_field(message_id: &str, key: &str, window: &Window, cx: &App) -> Option<AnyElement> {
-    let state = draft(message_id, cx)?.custom.get(key)?.clone();
-    let field = div()
-        .id(SharedString::from(format!("{}-{message_id}-{key}", model::test_ids().custom)))
-        .mt_1()
-        .w_full()
-        .min_w_0()
-        .child(
-            crate::controls::glass_input(&state, window, cx)
-                .small()
-                // `Input::h` is multi-line only: the box's own min height.
-                .min_h(px(model::card().row_min_height))
-                .text_xs()
-                .suffix(crate::answer_attachments::attach_button(message_id, key, cx)),
-        );
-    Some(crate::answer_attachments::pastes_files(field, message_id, key).into_any_element())
-}
-
 /// A plan draft's answers: picks + free text per question, answered only.
 pub(crate) fn plan_answers(message_id: &str, questions: &[PlanQuestion], cx: &App) -> BTreeMap<String, Vec<String>> {
     questions
@@ -975,8 +1035,17 @@ pub(crate) fn question_content(facts: &QuestionFacts, interactive: bool, images:
                 .into_any_element(),
         );
     }
+    // #EXP-2404 ONE ANSWER PATH: the free-text row is THE answer tap row
+    // (the band card's); a tap brings this card open to the band's front and
+    // THE composer answers it from the card's ONE draft.
     if interactive && facts.custom {
-        content.extend(custom_field(message_id, QUESTION_KEY, window, cx));
+        content.push(
+            div()
+                .mt_1()
+                .w_full()
+                .child(crate::decision_card::answer_row(message_id, QUESTION_KEY, &domain::plan_card::PLAN_CARD.copy.custom, None, cx))
+                .into_any_element(),
+        );
     }
     (content, picked)
 }
@@ -1082,6 +1151,118 @@ mod tests {
     }
 
     use super::*;
+
+    /// #EXP-2404 ONE ANSWER PATH: the transcript's inline question card
+    /// draws THE answer tap row (no field of its own); a press brings the
+    /// card to the band's front and asks THE composer to answer it.
+    #[gpui::test]
+    #[cfg_attr(not(debug_assertions), ignore = "debug_bounds reads gpui debug selectors (debug_assertions only)")]
+    fn a_tap_on_the_inline_free_text_row_enters_answer_mode(cx: &mut gpui::TestAppContext) {
+        struct Inline {
+            images: Entity<ImageCache>,
+        }
+        impl gpui::Render for Inline {
+            fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                let options = [QuestionOption { label: "Token".into(), description: None, attachment_id: None }];
+                let facts = QuestionFacts {
+                    message_id: "q-inline",
+                    options: &options,
+                    multi: false,
+                    custom: true,
+                    surface: None,
+                    answer: None,
+                    answers: None,
+                    surface_data: None,
+                    answered: false,
+                };
+                let (content, controls) = question_parts(&facts, true, &self.images, window, cx);
+                div().w(px(480.)).children(content).child(controls)
+            }
+        }
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let (_view, cx) = cx.add_window_view(|_, cx| Inline { images: cx.new(|_| ImageCache::new(None)) });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let selector = format!("{}-q-inline-{QUESTION_KEY}", domain::decision_card::DECISION_CARD.test_ids.answer_field);
+        let row = cx.debug_bounds(Box::leak(selector.into_boxed_str())).expect("the inline card draws THE answer tap row");
+        cx.simulate_click(row.center(), gpui::Modifiers::default());
+        cx.update(|_, cx| {
+            assert_eq!(crate::decision_card::open_front(&["other", "q-inline"], cx).as_deref(), Some("q-inline"), "the card comes to the band's front");
+            let request = crate::answer_mode::take_request(|id| id == "q-inline", cx).expect("THE composer is asked to answer");
+            assert_eq!(request.key, QUESTION_KEY);
+        });
+    }
+
+    /// #EXP-2404 pictures: the transcript's inline question card with THE
+    /// answer tap row (placeholder, then the card draft's text the composer
+    /// typed). Run with `EXP_ANSWER_SHOTS=/tmp/answer cargo test -p ui --
+    /// --ignored inline_answer_row_pictures --nocapture`.
+    #[test]
+    #[ignore]
+    fn inline_answer_row_pictures() {
+        let dir = std::env::var("EXP_ANSWER_SHOTS").expect("EXP_ANSWER_SHOTS = the output folder");
+        struct Inline {
+            images: Entity<ImageCache>,
+        }
+        impl gpui::Render for Inline {
+            fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                let options = [
+                    QuestionOption { label: "Battle.net token".into(), description: None, attachment_id: None },
+                    QuestionOption { label: "Password + authenticator".into(), description: None, attachment_id: None },
+                ];
+                let facts = QuestionFacts {
+                    message_id: "q-inline",
+                    options: &options,
+                    multi: false,
+                    custom: true,
+                    surface: None,
+                    answer: None,
+                    answers: None,
+                    surface_data: None,
+                    answered: false,
+                };
+                let (content, controls) = question_parts(&facts, true, &self.images, window, cx);
+                let body = v_flex()
+                    .w_full()
+                    .child(div().text_sm().text_color(cx.theme().foreground).child("Which login flow should the bot use for the WoW account?"))
+                    .children(content)
+                    .child(controls);
+                div()
+                    .size_full()
+                    .p_6()
+                    .bg(cx.theme().background)
+                    .child(div().w(px(560.)).child(crate::steer_viewer::ask_card_chrome_with(false, None, None, None, None, body, cx)))
+            }
+        }
+        let mut cx = gpui::HeadlessAppContext::with_platform(crate::test_text_system(), std::sync::Arc::new(crate::shell_bench::Assets), gpui_platform::current_headless_renderer);
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let window = cx
+            .open_window(gpui::size(px(620.), px(300.)), |_, cx| cx.new(|cx| Inline { images: cx.new(|_| ImageCache::new(None)) }))
+            .expect("a headless window");
+        let frames = |cx: &mut gpui::HeadlessAppContext| {
+            for _ in 0..4 {
+                cx.update_window(window.into(), |_, window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                })
+                .expect("a frame draws");
+                cx.run_until_parked();
+            }
+        };
+        frames(&mut cx);
+        cx.capture_screenshot(window.into()).expect("a capture").save(format!("{dir}/desktop-inline-answer-row.png")).expect("saved");
+        cx.update_window(window.into(), |_, window, cx| {
+            assert!(set_field_text("q-inline", QUESTION_KEY, "Use the launcher's token, fall back to the authenticator after a day.", window, cx), "the draft field");
+        })
+        .expect("typed");
+        frames(&mut cx);
+        cx.capture_screenshot(window.into()).expect("a capture").save(format!("{dir}/desktop-inline-answer-row-draft.png")).expect("saved");
+    }
 
     /// Sandbox: the card's host plays no media and opens no picker (web's
     /// inert host) — a `Video` / `AudioPlayer` press and a `FileUpload`

@@ -11,6 +11,7 @@ import {
   DecisionStepper,
   decisionTitle,
   useDecision,
+  type DecisionField,
   useDecisionDrop,
   useDecisionKeys,
   useDecisionSwipe,
@@ -55,6 +56,7 @@ export function PlanPage({
   attachmentSrc = (id) => `/api/attachments/${id}`,
   busy,
   onDecide,
+  onAnswerField,
   topInset = 0,
   className,
 }: {
@@ -64,6 +66,8 @@ export function PlanPage({
   attachmentSrc?: (attachmentId: string) => string
   busy: boolean
   onDecide?: (input: ChatPlanDecision) => void
+  /** #EXP-2382: an answer row (the host returns to the chat, the composer answering). */
+  onAnswerField?: (field: DecisionField) => void
   /** The phone header band over the body. */
   topInset?: number
   /** Kept for the specimens (the paged body has no scroll-spy). */
@@ -208,6 +212,7 @@ export function PlanPage({
               attachmentSrc={attachmentSrc}
               size="page"
               hideTitle={title}
+              onAnswerField={onAnswerField}
             />
           </div>
         </div>

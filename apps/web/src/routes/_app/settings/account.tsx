@@ -1,10 +1,7 @@
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
 import { personalSettingsPath } from "@/lib/app-paths"
-import {
-  AccountSettingsBody,
-  loadAccountSettings,
-  parseAccountSearch,
-} from "@/components/settings/personal-settings"
+import { AccountSettingsBody } from "@/components/settings/personal-settings"
+import { loadAccountSettings, parseAccountSearch } from "@/lib/personal-settings-loaders"
 import { pageTitle } from "@/lib/page-title"
 
 // #EXP-2027 (settings-nav.json `desktopNavs.personal`): the team-less Account

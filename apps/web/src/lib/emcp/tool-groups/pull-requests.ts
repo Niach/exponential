@@ -1,0 +1,303 @@
+// #EXP-2407: Pull requests: open, merge, close, retarget, update, unlink,
+// files. Moved verbatim out of tools.ts's registerExponentialTools, which
+// composes the groups in registration order.
+import { mergeNowQueuedText } from "@exp/domain-contract/merge-train"
+import { pullRequestChecksBrief } from "@/lib/integrations/pr-checks"
+import { z } from "zod"
+import { getIssueTeamContext, getTeamMember } from "@/lib/team-membership"
+import { noteAgentIssueActivity } from "@/lib/integrations/pr-actor-claims"
+import { loadRepositoryForTeam } from "@/lib/trpc/repositories"
+import { closePullRequestTx, openPullRequest, pullRequestFiles, resolvePullRequest, retargetPullRequest, unlinkPullRequestIssue, updatePullRequest } from "@/lib/pull-requests"
+import { err, ok } from "../helpers"
+import { ALWAYS_LOAD_META } from "../always-load"
+import { trainEdge } from "@/lib/merge-train/edge"
+import { assertBoardGranted, assertTeamFullyGranted } from "../scope"
+import { isRecord, READ_ONLY, resolveIssueId, strictInput, uuidString } from "./shared"
+import type { ToolScope } from "./scope"
+
+export function registerPullRequestTools(scope: ToolScope) {
+  const { server, user, access, loadCallerSession, resolveTeamIssues } = scope
+
+  // -----------------------------------------------------------------------
+  // Pull requests (EXP-1291: `pull_requests` rows; lib/pull-requests.ts)
+  // -----------------------------------------------------------------------
+  // Every PR tool names its PR the same way: pullRequestId, issueId (the
+  // issue's open PR, `pickIssuePullRequest`: several = refused, FEED-111) or
+  // repositoryId + prNumber; none = the caller session's newest open PR. The
+  // PR's team must be fully granted.
+
+  const prSelector = {
+    pullRequestId: uuidString.optional(),
+    issueId: z.string().min(1).optional(),
+    repositoryId: uuidString.optional(),
+    prNumber: z.number().int().positive().optional(),
+  }
+
+  /** #EXP-1711: `pr merge {force}` = Merge now for a team owner, or for a
+   *  session of a team agent (its root is an agent's conversation). */
+  async function mayMergeNow(teamId: string): Promise<boolean> {
+    const own = await loadCallerSession()
+    if (own?.rootAgentId && own.teamId === teamId) return true
+    const member = await getTeamMember(user.id, teamId).catch(() => null)
+    return member?.role === `owner`
+  }
+
+  async function selectPr(args: {
+    pullRequestId?: string
+    issueId?: string
+    repositoryId?: string
+    prNumber?: number
+  }) {
+    if (args.prNumber !== undefined && !args.repositoryId) {
+      throw new Error(`prNumber needs repositoryId`)
+    }
+    const own = await loadCallerSession()
+    const issueId = args.issueId
+      ? await resolveIssueId(args.issueId, user.id, access)
+      : undefined
+    const pr = await resolvePullRequest({
+      userId: user.id,
+      ...(args.pullRequestId ? { pullRequestId: args.pullRequestId } : {}),
+      ...(issueId ? { issueId } : {}),
+      ...(args.repositoryId ? { repositoryId: args.repositoryId } : {}),
+      ...(args.prNumber !== undefined ? { number: args.prNumber } : {}),
+      callerSessionId: own?.id ?? null,
+    })
+    if (!access.full) assertTeamFullyGranted(access, pr.teamId)
+    return { pr, callerSessionId: own?.id ?? null }
+  }
+
+  const prRef = (pr: { id: string; number: number; url: string }) => ({
+    pullRequestId: pr.id,
+    number: pr.number,
+    url: pr.url,
+  })
+
+  // EXP-1610: every `pr` op reports the PR's CI (fixtures/pr-checks.json
+  // `brief`); an unsettled one is re-read first (throttled), so a lost
+  // webhook heals on the next op. Never fails the op.
+  const prChecks = (pullRequestId: string, repair = true) =>
+    pullRequestChecksBrief(pullRequestId, { repair }).catch((e: unknown) => {
+      console.error(`[mcp] checks of ${pullRequestId}`, e)
+      return { state: `none` as const, total: 0, failing: [], pending: [] }
+    })
+
+  server.registerTool(
+    `exponential_pr_open`,
+    {
+      description: `Open a GitHub PR (via the GitHub App, never 'gh') from head (default your session's branch) into base (default: the open PR below head, else the default branch; a PR on another open PR's branch stacks on it). issueIds (UUIDs or identifiers) = the issues it closes. Omitted = your session's SHARE of the tree, not the root's whole list: the issues your session or its children linked plus the root issues your start message names as #IDENT (the root's own PR takes them all; no share links none; issues a merged PR closed are left out). repositoryId when there are none. Body = a server summary + your result pictures. A UI diff needs a result picture per platform (exponential_show pictures, label starts web/web-mobile/ios/android/desktop) or notRun naming the screen you could not run. Linked issues (the result's issues) take the team's PR-open status.`,
+      _meta: ALWAYS_LOAD_META,
+      inputSchema: strictInput({
+        title: z.string().min(1).max(255),
+        body: z.string().max(60_000).optional(),
+        head: z.string().min(1).max(255).optional(),
+        base: z.string().min(1).max(255).optional(),
+        draft: z.boolean().optional(),
+        repositoryId: uuidString.optional(),
+        issueIds: z.array(z.string().min(1)).min(1).max(30).optional(),
+        notRun: z.string().trim().min(1).max(300).optional(),
+      }),
+    },
+    async ({ issueIds: refs, ...rest }) => {
+      try {
+        const own = await loadCallerSession()
+        const issueIds: string[] = []
+        for (const ref of refs ?? []) {
+          const id = await resolveIssueId(ref, user.id, access)
+          if (!access.full) {
+            const ctxIssue = await getIssueTeamContext(id)
+            assertBoardGranted(access, ctxIssue.boardId, ctxIssue.teamId)
+          }
+          if (!issueIds.includes(id)) issueIds.push(id)
+        }
+        if (!access.full && issueIds.length === 0) {
+          const teamId = rest.repositoryId
+            ? (await loadRepositoryForTeam(rest.repositoryId)).teamId
+            : own?.teamId
+          if (!teamId) throw new Error(`Pass issueIds or repositoryId.`)
+          assertTeamFullyGranted(access, teamId)
+        }
+        const result = await openPullRequest({
+          userId: user.id,
+          callerSessionId: own?.id ?? null,
+          ...rest,
+          ...(issueIds.length > 0 ? { issueIds } : {}),
+        })
+        for (const id of issueIds) noteAgentIssueActivity(id, user.id)
+        // EXP-1709: `pr_open` is a merge-train edge (readiness waits while
+        // the opener works).
+        trainEdge(own?.rootId)
+        return ok({ ...result, checks: await prChecks(result.pullRequestId) })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_pr_merge`,
+    {
+      description: `Queue an open PR in the merge train now and report where it stands (mergeQueue: state, position, testingWith, error = why its last run did not land it). It lands by itself once tested and pr_merge wakes you, so end your turn; never poll. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR. Queues that PR only; stack: true = its whole stack. Merging your own PR never ends your session. force: true from a team owner or a team agent = Merge now: next, alone, untested, past any session wait (only when a person says so).`,
+      _meta: ALWAYS_LOAD_META,
+      inputSchema: strictInput({
+        ...prSelector,
+        stack: z.boolean().optional(),
+        force: z.boolean().optional(),
+      }),
+    },
+    async ({ stack, force, ...selector }) => {
+      try {
+        const { pr } = await selectPr(selector)
+        const checks = await prChecks(pr.id)
+        // EXP-1709: the merge train (the only merge) queues it (#FEED-307:
+        // its stack only on `stack: true`) and reports the position.
+        const train = await import(`@/lib/merge-train/worker`)
+        // #EXP-1711 (merge-train.json `merge_now`): force from a team owner
+        // or a team agent = Merge now: next, alone, past any session wait.
+        // #FEED-293: past its own red checks, recorded (who, which red); a
+        // draft or a person's Hold is refused with its reason, never queued.
+        if (force && (await mayMergeNow(pr.teamId))) {
+          const now = await train.mergeNowPullRequest(pr.id, { keepPersonHolds: true, by: user.id, stack: stack === true })
+          if (now.refused) {
+            return ok({ ...prRef(pr), merged: false, queued: false, mergeNow: false, refused: now.refused, mergeQueue: await train.queueReport(pr.id), checks })
+          }
+          await train.runRepository(pr.repositoryId)
+          const mergeQueue = await train.queueReport(pr.id)
+          const note = mergeNowQueuedText(pr.number, now.red, mergeQueue?.behind ?? [])
+          return ok({ ...prRef(pr), merged: false, queued: true, mergeNow: true, note, mergeQueue, checks })
+        }
+        await train.queuePullRequest(pr.id, { stack: stack === true })
+        await train.runRepository(pr.repositoryId)
+        return ok({ ...prRef(pr), merged: false, queued: true, mergeQueue: await train.queueReport(pr.id), checks })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_pr_close`,
+    {
+      description: `Close an open PR without merging (via the GitHub App), e.g. one superseded by another PR. Its issues keep their status. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR. Only when a person asks.`,
+      inputSchema: strictInput({ ...prSelector }),
+    },
+    async (selector) => {
+      try {
+        const { pr } = await selectPr(selector)
+        await closePullRequestTx({ userId: user.id, pullRequestId: pr.id })
+        return ok({ ...prRef(pr), closed: true, checks: await prChecks(pr.id, false) })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_pr_retarget`,
+    {
+      description: `Change an open PR's base branch (omitted = the repo's default branch), e.g. when its base PR merged. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR. Then rebase onto the new base and push with --force-with-lease.`,
+      inputSchema: strictInput({
+        ...prSelector,
+        base: z.string().min(1).max(255).optional(),
+      }),
+    },
+    async ({ base, ...selector }) => {
+      try {
+        const { pr } = await selectPr(selector)
+        const result = await retargetPullRequest({
+          userId: user.id,
+          pullRequestId: pr.id,
+          ...(base ? { base } : {}),
+        })
+        return ok({ ...prRef(pr), ...result, checks: await prChecks(pr.id) })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_pr_update`,
+    {
+      description: `Rewrite an open PR's title or body, flip draft, or hold auto-merge (hold: true; false resumes it, only when a person asks). Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR.`,
+      inputSchema: strictInput({
+        ...prSelector,
+        title: z.string().min(1).max(255).optional(),
+        body: z.string().max(60_000).optional(),
+        draft: z.boolean().optional(),
+        hold: z.boolean().optional(),
+      }),
+    },
+    async ({ title, body, draft, hold, ...selector }) => {
+      try {
+        if (title === undefined && body === undefined && draft === undefined && hold === undefined) {
+          throw new Error(`Pass title, body, draft or hold`)
+        }
+        const { pr } = await selectPr(selector)
+        // EXP-1709: hold / resume auto-merge (merge-train.json `hold`, `resume`).
+        if (hold !== undefined) {
+          const train = await import(`@/lib/merge-train/worker`)
+          await (hold ? train.holdPullRequest : train.resumePullRequest)(pr.id)
+          if (title === undefined && body === undefined && draft === undefined) {
+            return ok({ ...prRef(pr), mergeQueue: await train.queueReport(pr.id), checks: await prChecks(pr.id) })
+          }
+        }
+        const result = await updatePullRequest({
+          userId: user.id,
+          pullRequestId: pr.id,
+          ...(title !== undefined ? { title } : {}),
+          ...(body !== undefined ? { body } : {}),
+          ...(draft !== undefined ? { draft } : {}),
+        })
+        return ok({ ...prRef(pr), ...(isRecord(result) ? result : {}), checks: await prChecks(pr.id) })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_pr_unlink`,
+    {
+      description: `Unlink one issue (UUID or identifier) from a PR: it stays only a reference, the PR never moves it; its status stays as is (already: true = it was unlinked before; errors when the PR never linked it). A later pr_open naming it in issueIds links it again. Name the PR by pullRequestId or repositoryId + prNumber; default = your session's newest open PR.`,
+      inputSchema: strictInput({
+        pullRequestId: prSelector.pullRequestId,
+        repositoryId: prSelector.repositoryId,
+        prNumber: prSelector.prNumber,
+        issueId: z.string().min(1),
+      }),
+    },
+    async ({ issueId: ref, ...selector }) => {
+      try {
+        const { pr } = await selectPr(selector)
+        const [issueId] = await resolveTeamIssues([ref], pr.teamId)
+        const result = await unlinkPullRequestIssue({
+          userId: user.id,
+          pullRequestId: pr.id,
+          issueId: issueId!,
+        })
+        return ok({ ...prRef(pr), issueId, ...result, checks: await prChecks(pr.id, false) })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_pr_files`,
+    {
+      annotations: READ_ONLY,
+      description: `List a PR's changed files with patches and add/delete counts. Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR.`,
+      inputSchema: strictInput({ ...prSelector }),
+    },
+    async (selector) => {
+      try {
+        const { pr } = await selectPr(selector)
+        const result = await pullRequestFiles({ userId: user.id, pullRequestId: pr.id })
+        return ok({ ...prRef(pr), ...result, checks: await prChecks(pr.id) })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+}

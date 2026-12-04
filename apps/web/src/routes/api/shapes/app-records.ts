@@ -3,6 +3,7 @@ import { buildWhereClause, getUserTeamIds } from "@/lib/team-membership"
 import { andClauses } from "@/lib/auth/shape-where"
 import { createShapeRouteHandler } from "@/lib/shape-route"
 import { appRecordClauses, appShapeRules } from "@/lib/apps/records-shape"
+import { APP_RECORD_COLUMNS } from "@/lib/shape-columns"
 
 // VAPP-122: an app's RECORDS (its own data). Member-only, team-scoped; the
 // two trash predicates are STATIC literals (the record's own `deleted_at`,
@@ -14,24 +15,6 @@ import { appRecordClauses, appShapeRules } from "@/lib/apps/records-shape"
 // lets them read (lib/apps/records-shape.ts).
 // VAPP-159: the web loads it ON DEMAND, one app's subset at a time
 // (app-records.json SYNC); the natives keep the whole shape.
-export const APP_RECORD_COLUMNS = [
-  `id`,
-  `app_id`,
-  `team_id`,
-  `kind`,
-  `data`,
-  `created_by`,
-  // VAPP-187: whose record it is + the last writer (ownership).
-  `author_id`,
-  `updated_by`,
-  // VAPP-229: the app whose tool created it ("via <app>", via-app.json).
-  `via_app_id`,
-  // VAPP-241: the public link that created it (app-share.json: reads Guest).
-  `share_name`,
-  `created_at`,
-  `updated_at`,
-]
-
 export const Route = createFileRoute(`/api/shapes/app-records`)({
   server: {
     handlers: {

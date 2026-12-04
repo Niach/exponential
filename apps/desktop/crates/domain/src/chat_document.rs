@@ -842,6 +842,7 @@ mod tests {
             surface_data: None,
             withdrawn: None,
             withdrawn_reason: None,
+            title: None,
         };
         let ChatRowInput::Card { title, text, target, .. } = &rows(&[plan], &HashMap::new(), |_| None, None)[0] else { panic!() };
         assert_eq!(title, &crate::plan_page::plan_row_label("# Lazy-load the editor\n\nsteps"));
@@ -897,6 +898,7 @@ mod tests {
             surface_data: answered.clone(),
             withdrawn: None,
             withdrawn_reason: None,
+            title: None,
         };
         let question = SessionChatRow::Question {
             id: "q".into(),
@@ -940,6 +942,7 @@ mod tests {
             surface_data: None,
             withdrawn: None,
             withdrawn_reason: None,
+            title: None,
         };
         let rows = [surface, plan];
         let reply = serde_json::json!({"text": " Ship "});

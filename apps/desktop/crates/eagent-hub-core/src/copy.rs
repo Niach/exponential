@@ -35,6 +35,8 @@ pub struct Watchdog {
     pub resume_minutes: i64,
     pub offline_minutes: i64,
     pub stuck_minutes: i64,
+    /// #EXP-2383: an unattended session idle with nothing left to wake it this long is told.
+    pub dangling_minutes: i64,
     pub background_stuck_minutes: i64,
     pub online_window_seconds: i64,
 }
@@ -154,6 +156,16 @@ pub fn unresumed_text() -> String {
 
 pub fn offline_text() -> String {
     fill(text(&["offline"]), &[("minutes", &rules().watchdog.offline_minutes.to_string())])
+}
+
+/// #EXP-2383: an unattended session idle with nothing left to wake it: the line on itself.
+pub fn dangling_text() -> String {
+    fill(text(&["dangling"]), &[("minutes", &rules().watchdog.dangling_minutes.to_string())])
+}
+
+/// #EXP-2383: the same session still dangling after the turn that line caused: its listeners' line.
+pub fn dangling_listeners_text() -> String {
+    fill(text(&["danglingListeners"]), &[("minutes", &rules().watchdog.dangling_minutes.to_string())])
 }
 
 pub fn pr_opened_text(number: &str, url: &str) -> String {
