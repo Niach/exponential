@@ -2266,8 +2266,8 @@
         "file": "shots/ede-agent-spaces/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 18680,
-        "sha256": "c2b7c0b9591fd3256c522140d1dea78e2b055d195a83e0a1c2d47887e88767b0"
+        "bytes": 18692,
+        "sha256": "ae114c03344a5efe372d1c29f581a42cb24a8128810b48b7b5828426c2ceed5d"
       }
     },
     "ede-applet-battery": {
@@ -2293,8 +2293,8 @@
         "file": "shots/ede-applet-calendar/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 14848,
-        "sha256": "53e4bee833c8bfea86d40ea8fa4ca909e58dbb31b8c0fe711ae5634825e54bba"
+        "bytes": 14602,
+        "sha256": "420dc6569b5f6093badca329d19382dc34fb44ca381de33517668e8506d1f276"
       }
     },
     "ede-applet-drives": {
@@ -2311,8 +2311,8 @@
         "file": "shots/ede-applet-keyboard/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 7616,
-        "sha256": "e365371d2db09fc15c1a15097b88a25a67dd2f21b8813b095f009c019b69078e"
+        "bytes": 8092,
+        "sha256": "544ac510ade5edd94342bb35549708f95235ce23a7949cd4e2e1b142d13ae96c"
       }
     },
     "ede-applet-network": {
@@ -2446,8 +2446,8 @@
         "file": "shots/ede-settings-module/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 13240,
-        "sha256": "f008f02d44ba33811db81d0e212399542fc64c2b2e128d5c73b2958e916b6d30"
+        "bytes": 13236,
+        "sha256": "6e274cebd433d7d2905d0ca919de114f089370de8ce277ef5c27423be297e412"
       }
     },
     "ede-settings-share": {
@@ -2482,8 +2482,8 @@
         "file": "shots/ede-taskbar-menu/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 11546,
-        "sha256": "c629fff69ef9270b8841798b282260770af801c6fb4c9d46da19982171ce8352"
+        "bytes": 11584,
+        "sha256": "874f89096c7cd743e1060e832b7d64f9eba7e2500a9f7f027cf39ec12bfde913"
       }
     },
     "ede-window-menu": {
@@ -2491,8 +2491,8 @@
         "file": "shots/ede-window-menu/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 10626,
-        "sha256": "e9db4c6f84b27fe490e3bd42cdf1e7daa40a2b0127f1768323f43d6e6d655e79"
+        "bytes": 11308,
+        "sha256": "86f142e2c65282447e7313c827ce0888186c0677878ee0634cc30624636d20ba"
       }
     },
     "elicitation-card": {
