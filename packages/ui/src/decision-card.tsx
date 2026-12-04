@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react"
-import { askDockTitle, PLAN_OPTIONS } from "@exp/domain-contract/ask-dock"
+import { PLAN_OPTIONS } from "@exp/domain-contract/ask-dock"
 import {
   DECISION_CARD_COPY,
   DECISION_CARD_LAYOUT,
@@ -9,7 +9,7 @@ import {
   decisionFooter,
   decisionHeadline,
   decisionSteps,
-  planTitle,
+  planCardTitle,
   reviewRows,
   type DecisionStep,
 } from "@exp/domain-contract/decision-card"
@@ -113,7 +113,7 @@ export function decisionTitle(row: DecisionRow, pages: readonly DecisionCardPage
 export function decisionFullTitle(row: DecisionRow, pages: readonly DecisionCardPage[]): string {
   if (row.type === `question`) return stripPendingUploads(row.question)
   // The card's own title, else the plan's h1, else the first page's title.
-  return row.title?.trim() || askDockTitle(row.plan) || planTitle(pages, row.plan)
+  return planCardTitle(row.title, pages, row.plan)
 }
 
 // ── THE draft: picks, free text and notes per card, shared by the band's

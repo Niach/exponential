@@ -1,0 +1,2178 @@
+use super::*;
+use crate::backend::Target;
+use ede_protocol::{read_frame, write_frame, Call, Envelope, Message};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::Arc;
+
+fn env<'a>(vars: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+    move |name| vars.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string())
+}
+
+#[test]
+fn ede_is_its_desktop_name_and_its_socket() {
+    assert_eq!(session_of(env(&[("XDG_CURRENT_DESKTOP", "X-Cinnamon"), ("WAYLAND_DISPLAY", "wayland-0")])), None);
+    assert_eq!(session_of(env(&[])), None);
+    assert!(matches!(session_of(env(&[("XDG_CURRENT_DESKTOP", "Exponential")])), Some(Err(_))));
+    let session = session_of(env(&[("XDG_CURRENT_DESKTOP", "GNOME:Exponential"), ("XDG_RUNTIME_DIR", "/run/user/1000"), ("WAYLAND_DISPLAY", "wayland-1")]))
+        .unwrap()
+        .unwrap();
+    assert_eq!(session.socket, Path::new("/run/user/1000/exponential-desktop/wayland-1.sock"));
+    assert_eq!(session.token_file, Path::new("/run/user/1000/exponential-desktop/wayland-1.token"));
+    let reason = unsupported(&Ok(session)).unwrap();
+    assert!(reason.contains("control socket is missing"), "{reason}");
+}
+
+#[test]
+fn captures_become_rgba_and_buttons_evdev() {
+    let info = ede_protocol::CaptureInfo { width: 2, height: 1, stride: 12, format: "argb8888".into(), serial: 0, unchanged: false, notice: None };
+    let pixels = [0xff10_2030u32, 0xff00_00ff, 0].iter().flat_map(|p| p.to_le_bytes()).collect();
+    let image = rgba_of(&ede_protocol::Capture { info, pixels }).unwrap();
+    assert_eq!((image.width, image.height), (2, 1));
+    assert_eq!(image.rgba, [0x10, 0x20, 0x30, 255, 0, 0, 0xff, 255]);
+    assert_eq!(evdev_button(Button::Left), 272);
+    assert_eq!(window_number(&WindowId::new("w42").unwrap()), Some(42));
+}
+
+/// A fake compositor on a socketpair: the hold is taken, the person's
+/// Esc reaches `on_esc`, and dropping the guard closes the connection.
+#[test]
+fn the_hold_hears_esc_and_lets_go_on_drop() {
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    let server = std::thread::spawn(move || {
+        let mut theirs = theirs;
+        let mut ops = Vec::new();
+        let reply = |stream: &mut UnixStream, id: u64, result: serde_json::Value| {
+            write_frame(stream, &serde_json::to_vec(&Message::Reply { id, result }).unwrap()).unwrap();
+        };
+        for _ in 0..2 {
+            let call: Call = serde_json::from_slice(&read_frame(&mut theirs).unwrap()).unwrap();
+            let result = match &call.request {
+                Request::Hello { .. } => serde_json::json!({"version": 1, "capabilities": ["input:person"], "session_id": "epilot"}),
+                _ => serde_json::Value::Null,
+            };
+            ops.push(serde_json::to_value(&call).unwrap()["op"].as_str().unwrap().to_string());
+            reply(&mut theirs, call.id, result);
+        }
+        let escape = Envelope::new("ev-1", ede_protocol::events::INPUT_ESCAPE, 0, ede_protocol::EVENT_SOURCE, None, serde_json::Value::Null);
+        write_frame(&mut theirs, &serde_json::to_vec(&Message::Event { event: escape }).unwrap()).unwrap();
+        // The guard's drop closes the stream: EOF.
+        let closed = read_frame(&mut theirs).is_err();
+        (ops, closed)
+    });
+    let client = Client::over(ours, Token::new("a".repeat(64)).unwrap()).unwrap();
+    let escaped = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let tx = Mutex::new(tx);
+    let flag = escaped.clone();
+    let guard = Hold::take(
+        client,
+        Box::new(move || {
+            flag.store(true, Ordering::SeqCst);
+            let _ = tx.lock().unwrap().send(());
+        }),
+    )
+    .unwrap();
+    rx.recv_timeout(Duration::from_secs(5)).expect("on_esc");
+    assert!(escaped.load(Ordering::SeqCst));
+    drop(guard);
+    let (ops, closed) = server.join().unwrap();
+    assert_eq!(ops, ["hello", "hold_input"]);
+    assert!(closed);
+}
+
+/// A fake compositor that answers hello and the hold, then does `then`
+/// with its end of the connection.
+fn held(then: impl FnOnce(UnixStream) + Send + 'static) -> (Client, std::thread::JoinHandle<()>) {
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    let server = std::thread::spawn(move || {
+        let mut theirs = theirs;
+        for _ in 0..2 {
+            let call: Call = serde_json::from_slice(&read_frame(&mut theirs).unwrap()).unwrap();
+            let result = match &call.request {
+                Request::Hello { .. } => serde_json::json!({"version": 1, "capabilities": ["input:person"], "session_id": "epilot"}),
+                _ => serde_json::Value::Null,
+            };
+            write_frame(&mut theirs, &serde_json::to_vec(&Message::Reply { id: call.id, result }).unwrap()).unwrap();
+        }
+        then(theirs);
+    });
+    (Client::over(ours, Token::new("a".repeat(64)).unwrap()).unwrap(), server)
+}
+
+/// #EXP-1893: the compositor went away under the hold (a crash, a
+/// restart): the input is no longer held, so the host hears an abort.
+#[test]
+fn a_dead_hold_connection_is_an_abort() {
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let (client, server) = held(move |theirs| {
+        let _ = released.recv();
+        drop(theirs);
+    });
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let tx = Mutex::new(tx);
+    let guard = Hold::take(client, Box::new(move || { let _ = tx.lock().unwrap().send(()); })).unwrap();
+    assert!(rx.recv_timeout(Duration::from_millis(200)).is_err(), "nothing happened yet");
+    release.send(()).unwrap();
+    rx.recv_timeout(Duration::from_secs(5)).expect("the dead hold reaches on_esc");
+    drop(guard);
+    server.join().unwrap();
+}
+
+/// Dropping the guard closes the same connection: that is the host's
+/// own release, never an abort.
+#[test]
+fn dropping_the_hold_is_not_an_abort() {
+    let (client, server) = held(|mut theirs| assert!(read_frame(&mut theirs).is_err()));
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let tx = Mutex::new(tx);
+    let guard = Hold::take(client, Box::new(move || { let _ = tx.lock().unwrap().send(()); })).unwrap();
+    drop(guard);
+    server.join().unwrap();
+    assert!(rx.recv_timeout(Duration::from_millis(500)).is_err(), "on_esc fired on the guard's own drop");
+}
+
+/// A fake compositor answering the clipboard ops from a script; the
+/// ops it saw come back.
+fn fake_compositor(replies: Vec<Result<serde_json::Value, &'static str>>) -> (Ede, std::thread::JoinHandle<Vec<serde_json::Value>>) {
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    let server = std::thread::spawn(move || {
+        let mut theirs = theirs;
+        let mut seen = Vec::new();
+        let mut replies = replies.into_iter();
+        loop {
+            let Ok(frame) = read_frame(&mut theirs) else { return seen };
+            let call: Call = serde_json::from_slice(&frame).unwrap();
+            let message = if let Request::Hello { .. } = call.request {
+                Message::Reply { id: call.id, result: serde_json::json!({"version": 1, "capabilities": ["capture", "input:person"], "session_id": "epilot"}) }
+            } else {
+                seen.push(serde_json::to_value(&call.request).unwrap());
+                match replies.next().expect("a scripted reply") {
+                    Ok(result) => Message::Reply { id: call.id, result },
+                    // An older compositor cannot parse the call: id 0.
+                    Err(message) => Message::Error { id: 0, error: ede_protocol::Failure::new(ede_protocol::ErrorCode::Invalid, message) },
+                }
+            };
+            write_frame(&mut theirs, &serde_json::to_vec(&message).unwrap()).unwrap();
+        }
+    });
+    let client = Client::over(ours, Token::new("a".repeat(64)).unwrap()).unwrap();
+    let session = Session { socket: PathBuf::from("/nonexistent"), token_file: PathBuf::from("/nonexistent"), token: None };
+    (Ede { client: Mutex::new(client), session, run: None, target: Target::Person, space: None, notice: Mutex::new(None) }, server)
+}
+
+/// What [`fake_socket_of`] plays.
+#[derive(Clone, Copy)]
+struct Fake {
+    /// Its hello offers `spaces`.
+    spaces: bool,
+    /// The token file's grant holds `system`.
+    root_system: bool,
+    /// #EXP-1514: its hello says `space-readiness` and this is how it
+    /// answers; `None` = eDE 0.2.29 (`spaces` and no readiness).
+    ready: Option<Ready>,
+    /// How many spaces it says it holds at most.
+    max: u32,
+    /// `create_space` refused with this code and these words.
+    create: Option<(ErrorCode, &'static str)>,
+    /// `launch` refused with this code and these words.
+    launch: Option<(ErrorCode, &'static str)>,
+    /// Spaces of other sessions the root lists beside the ones made here.
+    others: usize,
+    /// #EDE-193: the clock its grants expire by, as the compositor's
+    /// do: a hello or a call on an expired or revoked grant is
+    /// `unauthorized` (logged `refused <op>`), and [`Faked::tick`]
+    /// closes a space whose session held no live space grant for
+    /// [`GRACE_TICKS`] ticks. `None` = its grants never expire.
+    clock: Option<fn() -> i64>,
+}
+
+/// #EDE-193: ede-compositor's `EXPIRY_GRACE`: a space whose session
+/// holds no live space grant closes after 30 of its 1 s ticks.
+const GRACE_TICKS: u32 = 30;
+
+/// How [`Fake`] answers `space_readiness`.
+#[derive(Clone, Copy)]
+enum Ready {
+    Yes,
+    Block(&'static str),
+    /// It says the feature and cannot read the op.
+    Unsupported,
+    /// It never answers.
+    Silent,
+}
+
+impl Fake {
+    /// A compositor that makes spaces and says one is ready.
+    const READY: Fake = Fake { spaces: true, root_system: true, ready: Some(Ready::Yes), max: 4, create: None, launch: None, others: 0, clock: None };
+}
+
+/// The fake's handles: the mints, revokes and every other op it saw
+/// (`mint <session> <expiry?>`, `revoke <token>`, else the op's name,
+/// `create_space WxH`), and a switch that ends every space.
+struct Faked {
+    session: Session,
+    log: Arc<Mutex<Vec<String>>>,
+    dir: PathBuf,
+    end_spaces: Arc<AtomicBool>,
+    /// Forget every grant minted so far (a restart): their hello is
+    /// refused `unauthorized`, in words of its own.
+    forget: Arc<AtomicBool>,
+    /// #EXP-1514: how many connections said hello with the root token.
+    roots: Arc<std::sync::atomic::AtomicUsize>,
+    /// #EDE-193: every mint as (its clock then, its session, its expiry).
+    mints: Arc<Mutex<Vec<(i64, String, Option<i64>)>>>,
+    /// Its grants: token → (session, capabilities, expiry).
+    grants: Arc<Mutex<HashMap<String, (SessionId, Vec<Capability>, Option<i64>)>>>,
+    revoked: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// Its spaces: how many were made, and each session's.
+    spaces: Arc<Mutex<(u32, HashMap<String, ede_protocol::SpaceInfo>)>>,
+    /// Per session: its ticks in a row without a live space grant.
+    expired_ticks: Arc<Mutex<HashMap<String, u32>>>,
+    clock: Option<fn() -> i64>,
+    /// #EXP-2098: a mint is logged, then answered only once this is
+    /// free: a test that holds it stops a mint half way.
+    mint_gate: Arc<Mutex<()>>,
+    /// #EDE-272: the person stopped computer use (the tray's Stop):
+    /// `create_space` is `conflict` "stopped by user" while it is set.
+    parked: Arc<AtomicBool>,
+}
+
+impl Faked {
+    /// #EDE-193: one of the compositor's 1 s ticks (`spaces_expire`) by
+    /// the fake's clock: a space whose session has held no live
+    /// `[space]` grant for [`GRACE_TICKS`] ticks in a row closes
+    /// (logged `closed <space>`); a live grant starts its count over.
+    /// Answers the spaces it closed.
+    fn tick(&self) -> Vec<String> {
+        let now = (self.clock.expect("a fake with a clock"))();
+        let (grants, revoked) = (self.grants.lock().unwrap(), self.revoked.lock().unwrap());
+        let live = |session: &str| {
+            grants.iter().any(|(token, (of, held, expires))| of.as_str() == session && held == &SPACE_CAPABILITIES && expires.is_none_or(|e| now < e) && !revoked.contains(token))
+        };
+        let (mut spaces, mut ticks) = (self.spaces.lock().unwrap(), self.expired_ticks.lock().unwrap());
+        let mut closed = Vec::new();
+        spaces.1.retain(|session, space| {
+            let count = ticks.entry(session.clone()).or_default();
+            *count = if live(session) { 0 } else { *count + 1 };
+            let keep = *count < GRACE_TICKS;
+            if !keep {
+                closed.push(space.id.as_str().to_string());
+            }
+            keep
+        });
+        ticks.retain(|session, _| spaces.1.contains_key(session));
+        self.log.lock().unwrap().extend(closed.iter().map(|id| format!("closed {id}")));
+        closed
+    }
+
+    /// #EDE-193: each grant minted for `session` as (its clock then,
+    /// how long it lives).
+    fn lives(&self, session: &str) -> Vec<(i64, i64)> {
+        self.mints.lock().unwrap().iter().filter(|(_, of, _)| of == session).map(|(at, _, expires)| (*at, expires.expect("a grant that expires") - at)).collect()
+    }
+}
+
+/// #EXP-1925: a fake compositor on a socket of its own: the root token
+/// mints, every mint and revoke is logged.
+fn fake_socket() -> (Session, Arc<Mutex<Vec<String>>>, PathBuf) {
+    let faked = fake_socket_of(Fake { spaces: false, ready: None, ..Fake::READY });
+    (faked.session, faked.log, faked.dir)
+}
+
+/// #EDE-126: the same with agent spaces: a minted grant says hello with
+/// what it was minted (its session, its capabilities), a space grant
+/// has a space once it made one, and an op in no space is `not_found`.
+fn fake_socket_of(fake: Fake) -> Faked {
+    use ede_protocol::{ErrorCode, Failure, SpaceId, SpaceInfo};
+    let dir = std::env::temp_dir().join(format!("epilot-grants-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (socket, token_file) = (dir.join("ede.sock"), dir.join("token"));
+    let root = "f".repeat(64);
+    std::fs::write(&token_file, &root).unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let end_spaces = Arc::new(AtomicBool::new(false));
+    let forget = Arc::new(AtomicBool::new(false));
+    let roots = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let minted = Arc::new(Mutex::new(HashMap::<String, (SessionId, Vec<Capability>, Option<i64>)>::new()));
+    let forgotten = Arc::new(Mutex::new(Vec::<String>::new()));
+    let spaces = Arc::new(Mutex::new((0u32, HashMap::<String, SpaceInfo>::new())));
+    let (mints, revoked) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(std::collections::HashSet::new())));
+    let (seen, end, forgets, rooted) = (log.clone(), end_spaces.clone(), forget.clone(), roots.clone());
+    let mint_gate = Arc::new(Mutex::new(()));
+    let gate = mint_gate.clone();
+    let parked = Arc::new(AtomicBool::new(false));
+    let park = parked.clone();
+    let (all_minted, all_spaces, all_mints, all_revoked) = (minted.clone(), spaces.clone(), mints.clone(), revoked.clone());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let (log, minted, spaces, end, root) = (seen.clone(), minted.clone(), spaces.clone(), end.clone(), root.clone());
+            let (forgets, forgotten, rooted, mints, revoked) = (forgets.clone(), forgotten.clone(), rooted.clone(), mints.clone(), revoked.clone());
+            let (gate, park) = (gate.clone(), park.clone());
+            std::thread::spawn(move || {
+                let mut me = SessionId::new("s").unwrap();
+                let mut is_root = false;
+                // #EDE-193: the grant this connection said hello with.
+                let mut mine: Option<String> = None;
+                // With a clock: expired or revoked, as the compositor no longer lets it in.
+                let gone = |token: &str| {
+                    fake.clock.is_some_and(|now| {
+                        let revoked = revoked.lock().unwrap().contains(token);
+                        let expired = minted.lock().unwrap().get(token).and_then(|(_, _, expires)| *expires).is_some_and(|e| now() >= e);
+                        revoked || expired
+                    })
+                };
+                loop {
+                    let Ok(frame) = read_frame(&mut stream) else { return };
+                    let call: Call = serde_json::from_slice(&frame).unwrap();
+                    if end.swap(false, Ordering::SeqCst) {
+                        spaces.lock().unwrap().1.clear();
+                    }
+                    if forgets.swap(false, Ordering::SeqCst) {
+                        let lost: Vec<String> = minted.lock().unwrap().drain().map(|(token, _)| token).collect();
+                        forgotten.lock().unwrap().extend(lost);
+                    }
+                    let op = serde_json::to_value(&call.request).unwrap()["op"].as_str().unwrap().to_string();
+                    let space = spaces.lock().unwrap().1.get(me.as_str()).cloned();
+                    if let Request::SpaceReadiness = call.request {
+                        log.lock().unwrap().push(op.clone());
+                        let message = match fake.ready {
+                            Some(Ready::Silent) => continue,
+                            Some(Ready::Yes) => Message::Reply { id: call.id, result: serde_json::json!({"ready": true, "max": fake.max}) },
+                            Some(Ready::Block(block)) => Message::Reply { id: call.id, result: serde_json::json!({"ready": false, "block": block, "max": fake.max}) },
+                            // An older compositor cannot parse it: id 0.
+                            Some(Ready::Unsupported) | None => Message::Error { id: 0, error: Failure::new(ErrorCode::Invalid, "unknown variant `space_readiness`") },
+                        };
+                        write_frame(&mut stream, &serde_json::to_vec(&message).unwrap()).unwrap();
+                        continue;
+                    }
+                    let result = match call.request {
+                        Request::Hello { token: Some(token), .. } if forgotten.lock().unwrap().contains(&token.as_str().to_string()) => {
+                            Err(Failure::new(ErrorCode::Unauthorized, "this grant means nothing to me"))
+                        }
+                        Request::Hello { token: Some(ref token), .. } if gone(token.as_str()) => {
+                            log.lock().unwrap().push(format!("refused {op}"));
+                            Err(Failure::new(ErrorCode::Unauthorized, "unknown or expired token"))
+                        }
+                        // The compositor checks the grant on every call.
+                        ref request if !matches!(request, Request::Hello { .. }) && mine.as_deref().is_some_and(gone) => {
+                            log.lock().unwrap().push(format!("refused {op}"));
+                            Err(Failure::new(ErrorCode::Unauthorized, "the grant expired"))
+                        }
+                        Request::Hello { token: Some(token), .. } => {
+                            mine = Some(token.as_str().to_string());
+                            is_root = token.as_str() == root;
+                            if is_root {
+                                rooted.fetch_add(1, Ordering::SeqCst);
+                            }
+                            let mut capabilities = vec![Capability::Capture, Capability::InputPerson, Capability::Ui];
+                            if token.as_str() == root && fake.root_system {
+                                capabilities.push(Capability::System);
+                            }
+                            if let Some((session, held, _)) = minted.lock().unwrap().get(token.as_str()).cloned() {
+                                (me, capabilities) = (session, held);
+                            }
+                            let features: &[&str] = match (fake.spaces, fake.ready) {
+                                (true, Some(_)) => &["spaces", "space-readiness"],
+                                (true, None) => &["spaces"],
+                                (false, _) => &[],
+                            };
+                            Ok(serde_json::json!({"version": 1, "capabilities": capabilities, "session_id": me, "features": features}))
+                        }
+                        Request::MintGrant { session_id, expires_at, capabilities, .. } => {
+                            log.lock().unwrap().push(format!("mint {session_id} {}", expires_at.is_some()));
+                            drop(gate.lock().unwrap_or_else(|p| p.into_inner()));
+                            // Numbered past the forgotten ones: a new grant is never an old one.
+                            let past = forgotten.lock().unwrap().len();
+                            let token = Token::new(format!("{:064x}", minted.lock().unwrap().len() + past + 1)).unwrap();
+                            minted.lock().unwrap().insert(token.as_str().to_string(), (session_id.clone(), capabilities.clone(), expires_at));
+                            mints.lock().unwrap().push((fake.clock.map_or_else(now_ms, |now| now()), session_id.as_str().to_string(), expires_at));
+                            Ok(serde_json::to_value(ede_protocol::Grant { token, session_id, run_id: None, capabilities, expires_at }).unwrap())
+                        }
+                        Request::RevokeGrant { token } => {
+                            log.lock().unwrap().push(format!("revoke {}", token.as_str()));
+                            revoked.lock().unwrap().insert(token.as_str().to_string());
+                            Ok(serde_json::Value::Null)
+                        }
+                        Request::CreateSpace { width, height } if park.load(Ordering::SeqCst) => {
+                            log.lock().unwrap().push(format!("create_space {width}x{height}"));
+                            Err(Failure::new(ErrorCode::Conflict, ede_protocol::STOPPED_BY_USER))
+                        }
+                        Request::CreateSpace { width, height } if fake.create.is_some() => {
+                            log.lock().unwrap().push(format!("create_space {width}x{height}"));
+                            let (code, words) = fake.create.unwrap();
+                            Err(Failure::new(code, words))
+                        }
+                        Request::Launch { argv, .. } if space.is_some() && fake.launch.is_some() => {
+                            log.lock().unwrap().push(format!("launch {argv:?}"));
+                            let (code, words) = fake.launch.unwrap();
+                            Err(Failure::new(code, words))
+                        }
+                        Request::DestroySpace { space } if is_root => {
+                            log.lock().unwrap().push(format!("destroy_space {}", space.as_str()));
+                            spaces.lock().unwrap().1.retain(|_, info| info.id != space);
+                            Ok(serde_json::Value::Null)
+                        }
+                        Request::SpaceBusy => {
+                            log.lock().unwrap().push(format!("space_busy {me}"));
+                            if space.is_some() { Ok(serde_json::Value::Null) } else { Err(Failure::new(ErrorCode::NotFound, "this grant has no space")) }
+                        }
+                        // A session has one space: a second call answers the same.
+                        Request::CreateSpace { width, height } if space.is_some() => {
+                            log.lock().unwrap().push(format!("create_space {width}x{height}"));
+                            Ok(serde_json::to_value(space.clone().unwrap()).unwrap())
+                        }
+                        Request::ListSpaces if is_root => {
+                            log.lock().unwrap().push(op);
+                            let mine: Vec<SpaceInfo> = spaces.lock().unwrap().1.values().cloned().collect();
+                            let others = (0..fake.others).map(|n| SpaceInfo { id: SpaceId::new(format!("space-o{n}")).unwrap(), session_id: SessionId::new(format!("other-{n}")).unwrap(), output: format!("space-o{n}"), width: 640, height: 480, wayland_display: "/nonexistent/wayland-0".into(), control: Default::default() });
+                            Ok(serde_json::to_value(mine.into_iter().chain(others).collect::<Vec<_>>()).unwrap())
+                        }
+                        Request::CreateSpace { width, height } => {
+                            log.lock().unwrap().push(format!("create_space {width}x{height}"));
+                            let mut spaces = spaces.lock().unwrap();
+                            spaces.0 += 1;
+                            let name = format!("space-{}", spaces.0);
+                            let info = SpaceInfo { id: SpaceId::new(&name).unwrap(), session_id: me.clone(), output: name, width, height, wayland_display: "/nonexistent/wayland-0".into(), control: Default::default() };
+                            spaces.1.insert(me.as_str().to_string(), info.clone());
+                            Ok(serde_json::to_value(info).unwrap())
+                        }
+                        Request::Launch { argv, env, cwd } if space.is_some() => {
+                            log.lock().unwrap().push(format!("launch {argv:?} {env:?} {cwd:?}"));
+                            Ok(serde_json::json!({"pid": 77}))
+                        }
+                        other => {
+                            log.lock().unwrap().push(op);
+                            match (other, space) {
+                                (Request::ListSpaces, space) => Ok(serde_json::to_value(space.into_iter().collect::<Vec<_>>()).unwrap()),
+                                (_, None) => Err(Failure::new(ErrorCode::NotFound, "this grant has no space")),
+                                (Request::ListOutputs, Some(space)) => Ok(serde_json::json!([{"name": space.output, "x": 0, "y": 0, "width": space.width, "height": space.height, "scale": 1.0, "space": space.id}])),
+                                (Request::ListWindows, Some(space)) => Ok(serde_json::json!([{"id": "w5", "title": "term", "app_id": "foot", "x": 0, "y": 0, "width": space.width, "height": space.height, "focused": true, "fullscreen": false, "protected": false, "x11": false, "space": space.id}])),
+                                (Request::FocusWindow { .. }, _) => Err(Failure::new(ErrorCode::NotFound, "no such window")),
+                                _ => Ok(serde_json::Value::Null),
+                            }
+                        }
+                    };
+                    let message = match result {
+                        Ok(result) => Message::Reply { id: call.id, result },
+                        Err(error) => Message::Error { id: call.id, error },
+                    };
+                    write_frame(&mut stream, &serde_json::to_vec(&message).unwrap()).unwrap();
+                }
+            });
+        }
+    });
+    Faked {
+        session: Session { socket, token_file, token: None },
+        log,
+        dir,
+        end_spaces,
+        forget,
+        roots,
+        mints: all_mints,
+        grants: all_minted,
+        revoked: all_revoked,
+        spaces: all_spaces,
+        expired_ticks: Default::default(),
+        clock: fake.clock,
+        mint_gate,
+        parked,
+    }
+}
+
+fn logged(faked: &Faked) -> Vec<String> {
+    faked.log.lock().unwrap().clone()
+}
+
+/// `run` as an admitted space run ([`admit`]).
+fn admitted(run: &str) -> &str {
+    admit(run, false);
+    run
+}
+
+/// The fake itself: a minted grant says hello with what it was minted,
+/// and a space lives until the switch ends it.
+#[test]
+fn the_fake_compositor_speaks_spaces() {
+    let faked = fake_socket_of(Fake::READY);
+    let mut root = faked.session.connect_token(faked.session.root_token().unwrap()).unwrap();
+    assert!(root.hello.offers_spaces() && root.hello.capabilities.contains(&Capability::System));
+    let grant = root.mint(SessionId::new("fake-run").unwrap(), vec![Capability::Space], None).unwrap();
+    let mut run = faked.session.connect_token(grant.token).unwrap();
+    assert_eq!((run.hello.capabilities.clone(), run.hello.session_id.as_str()), (vec![Capability::Space], "fake-run"));
+    assert!(run.input(InputEvent::Key { key: 30, pressed: true }).is_err(), "no space yet");
+    let space = run.create_space(640, 480).unwrap();
+    run.input(InputEvent::Key { key: 30, pressed: false }).unwrap();
+    assert_eq!(run.spaces().unwrap(), [space]);
+    faked.end_spaces.store(true, Ordering::SeqCst);
+    assert!(run.spaces().unwrap().is_empty());
+    assert_eq!(logged(&faked), ["mint fake-run false", "input", "create_space 640x480", "input", "list_spaces", "list_spaces"]);
+    let narrow = fake_socket_of(Fake { spaces: false, root_system: false, ready: None, ..Fake::READY });
+    let root = narrow.session.connect_token(narrow.session.root_token().unwrap()).unwrap();
+    assert!(!root.hello.offers_spaces() && !root.hello.capabilities.contains(&Capability::System));
+    for dir in [faked.dir, narrow.dir] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// #EDE-126: a space run's grant is `[space]` and nothing else, its
+/// space is made on its first call and kept, and its backend names its
+/// target.
+#[test]
+fn a_space_run_mints_space_only_and_creates_its_space_once() {
+    let faked = fake_socket_of(Fake::READY);
+    let run = "epilot-test-space-a";
+    let client = faked.session.connect_space(run, SPACE_TIMING).unwrap();
+    assert_eq!((client.hello.capabilities.clone(), client.hello.session_id.as_str()), (vec![Capability::Space], run));
+    drop(client);
+    let first = open_as(&faked.session, Some(admitted(run)), Target::Space(7)).unwrap();
+    assert_eq!(first.target(), Target::Space(7));
+    first.mouse_move(10, 10).unwrap();
+    drop(first);
+    open_as(&faked.session, Some(admitted(run)), Target::Space(7)).unwrap().mouse_move(20, 20).unwrap();
+    assert_eq!(logged(&faked), [format!("mint {run} true"), "space_readiness".to_string(), "list_spaces".to_string(), "create_space 1280x800".to_string(), "input".to_string(), "input".to_string()]);
+    // #EXP-1514: closing it destroys the space, then revokes the grant, and forgets it.
+    close_space(&faked.session, run);
+    assert_eq!(logged(&faked)[6..].iter().map(|line| line.split(' ').next().unwrap()).collect::<Vec<_>>(), ["list_spaces", "destroy_space", "revoke"]);
+    assert!(!lock(&KEPT).contains_key(run));
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EDE-126: an older compositor would serve a `[space]` grant the
+/// capability-free ops on the person's desk: its hello is read before
+/// anything is minted or asked, and there is no fallback to the seat.
+#[test]
+fn an_older_compositor_makes_no_space_and_is_asked_nothing() {
+    let faked = fake_socket_of(Fake { spaces: false, ready: None, ..Fake::READY });
+    let refused = open_as(&faked.session, Some(admitted("epilot-test-space-old")), Target::Space(1)).err().unwrap();
+    assert!(refused.contains("too old"), "{refused}");
+    assert_eq!(ask(&faked.session, GATE_WITHIN).offer, SpaceOffer::No(SpaceBlock::OlderDesktop));
+    assert_eq!(logged(&faked), Vec::<String>::new());
+    assert!(open_as(&faked.session, None, Target::Space(1)).is_err(), "a space belongs to a run");
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EDE-126: the two ways a person run ends up on this process's own
+/// grant are errors for a space run: it has no hold, no gate and no
+/// Esc, so a person grant there would type on the person's seat.
+#[test]
+fn a_person_grant_never_stands_in_for_a_space_grant() {
+    // `EDE_TOKEN` is a grant handed to this process: it cannot mint.
+    let mut handed = fake_socket_of(Fake::READY);
+    handed.session.token = Some("e".repeat(64));
+    // The token file's grant holds no `system`.
+    let narrow = fake_socket_of(Fake { root_system: false, ..Fake::READY });
+    for faked in [&handed, &narrow] {
+        let refused = open_as(&faked.session, Some(admitted("epilot-test-space-p")), Target::Space(1)).err().unwrap();
+        assert!(refused.contains("space grant"), "{refused}");
+        assert_eq!(logged(faked), Vec::<String>::new(), "nothing was minted, created or driven");
+        assert!(faked.session.connect_as(Some("epilot-test-person-p")).is_ok(), "a person run still falls back");
+        let _ = std::fs::remove_dir_all(&faked.dir);
+    }
+}
+
+/// #EDE-126: the space ended under the run (its grant expired past the
+/// grace, the compositor restarted): a new one is made and the call
+/// says so, never silently. A `not_found` inside a live space is the
+/// call's own answer.
+#[test]
+fn a_space_that_ended_is_made_anew_and_told() {
+    let faked = fake_socket_of(Fake::READY);
+    let run = "epilot-test-space-e";
+    let ede = open_as(&faked.session, Some(admitted(run)), Target::Space(1)).unwrap();
+    let missing = ede.activate_window(999).unwrap_err();
+    assert!(missing.contains("no such window"), "{missing}");
+    faked.end_spaces.store(true, Ordering::SeqCst);
+    let told = ede.mouse_move(10, 10).unwrap_err();
+    assert!(told.contains("new and empty"), "{told}");
+    drop(ede);
+    open_as(&faked.session, Some(admitted(run)), Target::Space(1)).unwrap().mouse_move(10, 10).unwrap();
+    assert_eq!(logged(&faked)[2..], ["list_spaces", "create_space 1280x800", "focus_window", "list_spaces", "input", "list_spaces", "create_space 1280x800", "input"]);
+    assert_eq!(lock(&KEPT).get(run).unwrap().space.as_ref().unwrap().id.as_str(), "space-2");
+    close_space(&faked.session, run);
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EDE-272: Stop ended the space and parked the session: the next call
+/// is ONE tool error "stopped by user" (one `create_space`, no new
+/// space, no retry), as is a new run's first call; once the person
+/// allows it again the next call makes a new space and says so.
+#[test]
+fn a_stopped_session_is_told_stopped_by_user_until_allowed() {
+    let faked = fake_socket_of(Fake::READY);
+    let run = "epilot-test-space-stopped";
+    let ede = open_as(&faked.session, Some(admitted(run)), Target::Space(1)).unwrap();
+    ede.mouse_move(10, 10).unwrap();
+    faked.parked.store(true, Ordering::SeqCst);
+    faked.end_spaces.store(true, Ordering::SeqCst);
+    let creates_before = creates(&faked);
+    assert_eq!(ede.mouse_move(10, 10).unwrap_err(), STOPPED_BY_USER);
+    assert_eq!(creates(&faked), creates_before + 1, "asked once, never again in a loop");
+    assert!(STOPPED_BY_USER.starts_with("Computer use was stopped by user") && STOPPED_BY_USER.contains("Allow computer use again"));
+    assert_eq!(ede.mouse_move(20, 20).unwrap_err(), STOPPED_BY_USER, "every call while parked");
+    drop(ede);
+    assert_eq!(open_as(&faked.session, Some(admitted(run)), Target::Space(1)).err().unwrap(), STOPPED_BY_USER, "a new run of the session too");
+    assert!(faked.spaces.lock().unwrap().1.is_empty(), "no space was made");
+    // Allow computer use again: a new space, told new and empty once.
+    faked.parked.store(false, Ordering::SeqCst);
+    let told = open_as(&faked.session, Some(admitted(run)), Target::Space(1)).err().unwrap();
+    assert!(told.contains("new and empty"), "{told}");
+    open_as(&faked.session, Some(admitted(run)), Target::Space(1)).unwrap().mouse_move(10, 10).unwrap();
+    close_space(&faked.session, run);
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EDE-126: a space has no hold; its backend never asks for the
+/// person's (that would take a person grant).
+#[test]
+fn a_space_backend_never_takes_the_persons_hold() {
+    let faked = fake_socket_of(Fake::READY);
+    let run = "epilot-test-space-h";
+    let ede = open_as(&faked.session, Some(admitted(run)), Target::Space(1)).unwrap();
+    assert!(ede.lock(Box::new(|| {})).is_err());
+    assert_eq!(logged(&faked), ["space_readiness".to_string(), format!("mint {run} true"), "list_spaces".to_string(), "create_space 1280x800".to_string()]);
+    close_space(&faked.session, run);
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EDE-126: a space run's screen is its space's output and its
+/// windows are the space's; it asks for no workspaces (the person's)
+/// and its output never enters the person's display sizes.
+#[test]
+fn a_space_backend_lists_its_space_and_nothing_of_the_persons_desk() {
+    let _one = OUTPUTS.lock().unwrap_or_else(|p| p.into_inner());
+    let faked = fake_socket_of(Fake::READY);
+    let run = "epilot-test-space-l";
+    let before = PIXELS.lock().unwrap().clone();
+    let ede = open_as(&faked.session, Some(admitted(run)), Target::Space(1)).unwrap();
+    let displays = ede.displays().unwrap();
+    assert_eq!(displays.iter().map(|display| (display.name.as_str(), display.width, display.height, display.primary)).collect::<Vec<_>>(), [("space-1", 1280, 800, true)]);
+    assert_eq!(ede.list_windows().unwrap().iter().map(|window| (window.id, window.active)).collect::<Vec<_>>(), [(5, true)]);
+    assert_eq!(*PIXELS.lock().unwrap(), before);
+    assert_eq!(logged(&faked)[2..], ["list_spaces", "create_space 1280x800", "list_outputs", "list_windows"]);
+    close_space(&faked.session, run);
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EDE-126: `launch_app` is `launch` with the argv and the cwd and no
+/// environment of ePilot's: the compositor decides what a launch gets.
+/// Only a space backend sends it.
+#[test]
+fn a_launch_goes_to_the_compositor_with_no_environment_of_ours() {
+    let faked = fake_socket_of(Fake::READY);
+    let run = "epilot-test-space-x";
+    let ede = open_as(&faked.session, Some(admitted(run)), Target::Space(1)).unwrap();
+    assert_eq!(ede.launch(&["foot".to_string()], Some("/tmp")).unwrap(), 77);
+    assert_eq!(logged(&faked)[4..], [r#"launch ["foot"] {} Some("/tmp")"#]);
+    let person = open_as(&faked.session, Some("epilot-test-person-x"), Target::Person).unwrap();
+    assert!(person.launch(&["foot".to_string()], None).is_err());
+    assert_eq!(logged(&faked).iter().filter(|line| line.starts_with("launch")).count(), 1);
+    close_space(&faked.session, run);
+    faked.session.end_run("epilot-test-person-x");
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+fn mints(faked: &Faked) -> usize {
+    logged(faked).iter().filter(|line| line.starts_with("mint ")).count()
+}
+
+/// #EXP-1514: a process that asks once (`exponential doctor`) reads the
+/// compositor's first answer, not the empty cache's older desktop.
+#[test]
+fn a_one_shot_read_waits_for_the_first_answer() {
+    let faked = fake_socket_of(Fake::READY);
+    assert_eq!(space_offer_settled(&faked.session, Duration::from_secs(5)), SpaceOffer::Offered);
+    let featureless = fake_socket_of(Fake { ready: None, ..Fake::READY });
+    assert_eq!(space_offer_settled(&featureless.session, Duration::from_secs(5)), SpaceOffer::No(SpaceBlock::OlderDesktop));
+    for dir in [&faked.dir, &featureless.dir] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+fn until(what: &str, mut ok: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !ok() {
+        assert!(std::time::Instant::now() < deadline, "{what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn kept(faked: &Faked, run: &str) -> bool {
+    lock(&KEPT).get(run).is_some_and(|kept| kept.socket == faked.session.socket)
+}
+
+fn kept_token(run: &str) -> Token {
+    lock(&KEPT).get(run).unwrap().grants.last().unwrap().token.clone()
+}
+
+fn revokes(faked: &Faked) -> Vec<String> {
+    logged(faked).into_iter().filter(|line| line.starts_with("revoke ")).collect()
+}
+
+fn roots(faked: &Faked) -> usize {
+    faked.roots.load(Ordering::SeqCst)
+}
+
+/// #EXP-1514 (D 5): an idle kept space keeps its grant: the keeper
+/// mints the next one before the last runs out (the compositor closes
+/// a space whose grant expired), after its run's end too. It stops once
+/// the space is closed.
+#[test]
+fn a_kept_space_keeps_its_grant_until_it_is_closed() {
+    let faked = fake_socket_of(Fake::READY);
+    let run = "epilot-test-keeper-a";
+    let short = Timing { ttl: Duration::from_millis(600), renew: Duration::from_millis(300), tick: Duration::from_millis(20), now: now_ms };
+    drop(open_space(&faked.session, admitted(run), Target::Space(1), short).unwrap());
+    assert!(kept(&faked, run));
+    end_space_run(run);
+    until("the keeper renewed no grant", || mints(&faked) >= 3);
+    assert_eq!(creates(&faked), 1, "a renewal makes no space");
+    assert!(revokes(&faked).is_empty(), "the run's end revoked nothing");
+    close_space(&faked.session, run);
+    assert!(!kept(&faked, run));
+    std::thread::sleep(Duration::from_millis(100));
+    let closed = mints(&faked);
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(mints(&faked), closed, "the keeper outlived the space");
+    assert!(!lock(&KEEPERS).contains_key(&faked.session.socket), "nothing kept, no keeper");
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EXP-2098: a space closed while the keeper's round mints its next
+/// grant stays closed: `close_space` took it out of the kept ones
+/// before it returned, the round does not put it back, and the grant
+/// it minted meanwhile is revoked. (The round read the space as due,
+/// its mint waits at the compositor, the close runs through, then the
+/// mint answers.)
+#[test]
+fn a_space_closed_while_the_keeper_mints_stays_closed() {
+    static CLOCK: AtomicI64 = AtomicI64::new(0);
+    fn clock() -> i64 {
+        CLOCK.load(Ordering::SeqCst)
+    }
+    CLOCK.store(now_ms(), Ordering::SeqCst);
+    let faked = fake_socket_of(Fake::READY);
+    let run = "epilot-test-keeper-c";
+    let timing = on_clock(clock);
+    drop(open_space(&faked.session, admitted(run), Target::Space(1), timing).unwrap());
+    assert!(kept(&faked, run) && mints(&faked) == 1);
+    // Its grant is due, and the round's mint stops at the compositor.
+    CLOCK.fetch_add(SPACE_GRANT_RENEW.as_millis() as i64, Ordering::SeqCst);
+    let gate = faked.mint_gate.lock().unwrap();
+    let session = faked.session.clone();
+    let round = std::thread::spawn(move || session.keeper_round(timing));
+    until("the round minted nothing", || mints(&faked) == 2);
+    close_space(&faked.session, run);
+    assert!(!kept(&faked, run), "close_space returned with the space still kept");
+    drop(gate);
+    round.join().unwrap();
+    assert!(!kept(&faked, run), "the keeper's round kept a closed space again");
+    assert!(kept_spaces(&faked.session).is_empty());
+    let minted: std::collections::HashSet<String> = faked.grants.lock().unwrap().keys().cloned().collect();
+    assert_eq!(*faked.revoked.lock().unwrap(), minted, "both grants of the closed space are revoked");
+    assert_eq!(creates(&faked), 1);
+    // The next round has nothing to renew.
+    CLOCK.fetch_add(SPACE_GRANT_TTL.as_millis() as i64, Ordering::SeqCst);
+    faked.session.keeper_round(timing);
+    assert_eq!(mints(&faked), 2);
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EXP-1514 (C 12, the clock that jumps): ONE round mints every due
+/// grant over ONE root connection: each minute (less than 4 of its 5
+/// left), and at the first tick after a suspend longer than their life.
+#[test]
+fn a_round_mints_every_due_grant_over_one_connection_each_minute_and_after_a_jump() {
+    static SKEW: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+    fn skewed() -> i64 {
+        now_ms() + SKEW.load(Ordering::SeqCst)
+    }
+    let faked = fake_socket_of(Fake::READY);
+    let timing = Timing { tick: Duration::from_millis(20), now: skewed, ..SPACE_TIMING };
+    let runs = ["epilot-test-round-a", "epilot-test-round-b", "epilot-test-round-c"];
+    for run in runs {
+        drop(open_space(&faked.session, admitted(run), Target::Space(1), timing).unwrap());
+    }
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!(mints(&faked), 3, "fresh grants are left alone");
+    for (round, ahead) in [(1, 61_000), (2, 2 * 60 * 60 * 1000)] {
+        let before = roots(&faked);
+        SKEW.fetch_add(ahead, Ordering::SeqCst);
+        until("no round", || mints(&faked) == 3 + 3 * round);
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(mints(&faked), 3 + 3 * round, "one renewal each, by the clock");
+        assert_eq!(roots(&faked) - before, 1, "round {round}: one root connection for its three grants");
+    }
+    for run in runs {
+        close_space(&faked.session, run);
+    }
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// A person run renews inside its calls and takes the hold: nothing kept.
+#[test]
+fn a_person_run_keeps_nothing() {
+    let faked = fake_socket_of(Fake::READY);
+    let run = "epilot-test-keeper-p";
+    drop(open_as(&faked.session, Some(run), Target::Person).unwrap());
+    assert!(!kept(&faked, run) && lock(&RUN_GRANTS).contains_key(run));
+    faked.session.end_run(run);
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EXP-1514 (row 13): a space run's end revokes nothing at the
+/// compositor; a call of the ended run that arrives late makes nothing;
+/// the session's next run drives the SAME space, never told it is new.
+#[test]
+fn a_space_runs_end_sends_no_revoke_and_the_next_run_drives_the_same_space() {
+    let faked = fake_socket_of(Fake::READY);
+    let run = "epilot-test-life";
+    let first = open_as(&faked.session, Some(admitted(run)), Target::Space(1)).unwrap();
+    first.mouse_move(1, 1).unwrap();
+    drop(first);
+    end_space_run(run);
+    assert!(revokes(&faked).is_empty(), "{:?}", logged(&faked));
+    let late = open_as(&faked.session, Some(run), Target::Space(1)).err().unwrap();
+    assert_eq!(late, crate::host::ENDED);
+    let next = open_as(&faked.session, Some(admitted(run)), Target::Space(2)).unwrap();
+    assert_eq!(next.displays().unwrap()[0].name, "space-1");
+    next.mouse_move(2, 2).unwrap();
+    assert_eq!((mints(&faked), creates(&faked)), (1, 1), "the same grant, the same space");
+    drop(next);
+    close_space(&faked.session, run);
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EXP-1514: a space run, then a person run of the same session: the
+/// person run never gets the space's grant, and its end revokes its
+/// own; a space hello handed to the person path is refused.
+#[test]
+fn a_space_run_then_a_person_run_of_one_session() {
+    let faked = fake_socket_of(Fake::READY);
+    let run = "epilot-test-both";
+    drop(open_as(&faked.session, Some(admitted(run)), Target::Space(1)).unwrap());
+    end_space_run(run);
+    let space_token = kept_token(run);
+    let person = faked.session.connect_as(Some(run)).unwrap();
+    assert_ne!(person.token(), &space_token);
+    assert_eq!(person.hello.capabilities, CAPABILITIES.to_vec());
+    let person_token = person.token().clone();
+    drop(person);
+    faked.session.end_run(run);
+    assert_eq!(revokes(&faked), [format!("revoke {}", person_token.as_str())], "a person run's end revokes its own");
+    // The old shape: a kept `[space]` grant in the person runs' map.
+    lock(&RUN_GRANTS).insert(run.to_string(), vec![RunGrant { socket: faked.session.socket.clone(), token: space_token, expires_at: now_ms() + 10 * 60_000 }]);
+    let refused = faked.session.connect_as(Some(run)).err().unwrap();
+    assert!(refused.contains("agent space's grant"), "{refused}");
+    lock(&RUN_GRANTS).remove(run);
+    close_space(&faked.session, run);
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EXP-1514 (row 14): `close_space` closes while another process's
+/// grant of the session is still live (the process before a restart):
+/// `destroy_space` first, then this host's revokes, never the other's;
+/// a call after it makes nothing until the session's next grant.
+#[test]
+fn close_space_closes_while_another_processs_grant_is_live() {
+    let faked = fake_socket_of(Fake::READY);
+    let run = "epilot-test-close";
+    let mut root = faked.session.connect_token(faked.session.root_token().unwrap()).unwrap();
+    let other = root.mint(SessionId::new(run).unwrap(), vec![Capability::Space], Some(now_ms() + 600_000)).unwrap();
+    faked.session.connect_token(other.token.clone()).unwrap().create_space(1280, 800).unwrap();
+    let ede = open_as(&faked.session, Some(admitted(run)), Target::Space(1)).unwrap();
+    assert_eq!(ede.displays().unwrap()[0].name, "space-1", "the space there is driven, not told new");
+    drop(ede);
+    let ours = kept_token(run);
+    close_space(&faked.session, run);
+    let tail: Vec<String> = logged(&faked).into_iter().rev().take(2).collect();
+    assert_eq!(tail, [format!("revoke {}", ours.as_str()), "destroy_space space-1".to_string()], "destroy first, then our revoke");
+    assert!(!revokes(&faked).contains(&format!("revoke {}", other.token.as_str())));
+    assert!(root.spaces().unwrap().is_empty(), "closed whatever grant keeps it");
+    assert_eq!(open_as(&faked.session, Some(run), Target::Space(1)).err().unwrap(), crate::host::ENDED);
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EXP-1514 (row 15): a second process holds at once (one root
+/// connection), then keeps a live session's space, destroys an ended
+/// one's only while the host-wide registry has no live run of it, and
+/// drops an unknown one's hold; a space no registry lists is left
+/// alone. With the switch off at its start: destroyed, nothing held.
+#[test]
+fn adoption_holds_at_once_then_keeps_destroys_or_drops() {
+    let faked = fake_socket_of(Fake::READY);
+    let mut root = faked.session.connect_token(faked.session.root_token().unwrap()).unwrap();
+    let made = |root: &mut Client, run: &str| {
+        let grant = root.mint(SessionId::new(run).unwrap(), vec![Capability::Space], Some(now_ms() + 600_000)).unwrap();
+        faked.session.connect_token(grant.token).unwrap().create_space(1280, 800).unwrap().id
+    };
+    let names = ["epilot-adopt-live", "epilot-adopt-ended", "epilot-adopt-ended-busy", "epilot-adopt-unknown"];
+    let ids: Vec<_> = names.iter().map(|run| made(&mut root, run)).collect();
+    made(&mut root, "epilot-adopt-other");
+    let registry: Vec<String> = names.iter().map(|run| run.to_string()).collect();
+    let (before, minted) = (roots(&faked), mints(&faked));
+    let mut held = hold_spaces(&faked.session, &registry, true, SPACE_TIMING);
+    held.sort();
+    let mut expected = registry.clone();
+    expected.sort();
+    assert_eq!(held, expected);
+    assert_eq!((roots(&faked) - before, mints(&faked) - minted), (1, 4), "held at once, over one connection");
+    assert_eq!(kept_spaces(&faked.session), expected);
+    let revoked = revokes(&faked).len();
+    settle_spaces(
+        &faked.session,
+        |run| match run {
+            "epilot-adopt-live" => crate::SessionHere::Live,
+            "epilot-adopt-ended" | "epilot-adopt-ended-busy" => crate::SessionHere::Ended,
+            _ => crate::SessionHere::Unknown,
+        },
+        |run| run == "epilot-adopt-ended-busy",
+    );
+    assert_eq!(kept_spaces(&faked.session), ["epilot-adopt-live"]);
+    let destroyed: Vec<String> = logged(&faked).into_iter().filter(|line| line.starts_with("destroy_space")).collect();
+    assert_eq!(destroyed, [format!("destroy_space {}", ids[1].as_str())], "only the ended one without a live run");
+    assert_eq!(revokes(&faked).len() - revoked, 3, "the ended one's grant after its destroy, two dropped holds");
+    let left: Vec<String> = root.spaces().unwrap().iter().map(|space| space.session_id.as_str().to_string()).collect();
+    assert_eq!(left.len(), 4, "{left:?}");
+    // The live one's next run drives its space as it is.
+    let live = "epilot-adopt-live";
+    let next = open_as(&faked.session, Some({ admit(live, true); live }), Target::Space(1)).unwrap();
+    assert_eq!(next.displays().unwrap()[0].name, ids[0].as_str());
+    drop(next);
+    close_space(&faked.session, live);
+
+    // The switch off at the host's start.
+    let off = fake_socket_of(Fake::READY);
+    let mut root = off.session.connect_token(off.session.root_token().unwrap()).unwrap();
+    let made = |root: &mut Client, run: &str| {
+        let grant = root.mint(SessionId::new(run).unwrap(), vec![Capability::Space], Some(now_ms() + 600_000)).unwrap();
+        off.session.connect_token(grant.token).unwrap().create_space(1280, 800).unwrap().id
+    };
+    let ours = made(&mut root, "epilot-adopt-off");
+    made(&mut root, "epilot-adopt-off-other");
+    assert!(hold_spaces(&off.session, &["epilot-adopt-off".to_string()], false, SPACE_TIMING).is_empty());
+    assert!(!kept(&off, "epilot-adopt-off"));
+    assert_eq!(logged(&off).into_iter().filter(|line| line.starts_with("destroy_space")).collect::<Vec<_>>(), [format!("destroy_space {}", ours.as_str())]);
+    assert_eq!(root.spaces().unwrap().len(), 1, "another host's space is left");
+    for dir in [&faked.dir, &off.dir] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// #EXP-1514 (row 9, D 5-9): "new and empty" only when it is true: a
+/// session that never had a space gets its first one silently; one
+/// whose run record says it had one, and whose space is gone, is told
+/// once and drives the new one after. The host hears a first space once.
+#[test]
+fn had_space_decides_new_and_empty() {
+    static HEARD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    crate::backend::set_space_made(std::sync::Arc::new(|run: &str| {
+        if run.starts_with("epilot-test-had") {
+            HEARD.lock().unwrap().push(run.to_string());
+        }
+    }));
+    let faked = fake_socket_of(Fake::READY);
+    let fresh = "epilot-test-had-not";
+    admit(fresh, false);
+    assert!(open_as(&faked.session, Some(fresh), Target::Space(1)).is_ok(), "a first space is made silently");
+    let had = "epilot-test-had";
+    admit(had, true);
+    assert_eq!(open_as(&faked.session, Some(had), Target::Space(1)).err().unwrap(), SPACE_ENDED);
+    assert!(open_as(&faked.session, Some(had), Target::Space(1)).is_ok(), "told once");
+    assert_eq!(creates(&faked), 2);
+    assert_eq!(*HEARD.lock().unwrap(), [fresh.to_string()], "a session that had one is no news");
+    for run in [fresh, had] {
+        close_space(&faked.session, run);
+    }
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EXP-1514 (D 10): `space_busy` goes out each round for a kept
+/// session whose turn runs, on its own space grant, and stops after
+/// `turn_ended`; a kept session with no turn never says it.
+#[test]
+fn space_busy_goes_out_each_round_while_the_turn_runs_and_stops_after_turn_ended() {
+    let faked = fake_socket_of(Fake::READY);
+    let timing = Timing { tick: Duration::from_millis(20), ..SPACE_TIMING };
+    let (run, idle) = ("epilot-test-busy", "epilot-test-busy-idle");
+    for one in [run, idle] {
+        drop(open_space(&faked.session, admitted(one), Target::Space(1), timing).unwrap());
+    }
+    let said = |who: &str| logged(&faked).iter().filter(|line| **line == format!("space_busy {who}")).count();
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(said(run), 0, "no turn runs");
+    crate::backend::turn(run, true);
+    until("no space_busy while the turn runs", || said(run) >= 3);
+    crate::backend::turn(run, false);
+    std::thread::sleep(Duration::from_millis(60));
+    let after = said(run);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(said(run), after, "none after turn_ended");
+    assert_eq!(said(idle), 0);
+    for one in [run, idle] {
+        close_space(&faked.session, one);
+    }
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EXP-1514: an end during an arriving call (it passed the host's
+/// check just before the run's end) leaves no grant and no space.
+#[test]
+fn an_end_during_an_arriving_call_leaves_no_grant_and_no_space() {
+    let faked = fake_socket_of(Fake::READY);
+    let run = "epilot-test-race";
+    admit(run, false);
+    end_space_run(run);
+    assert_eq!(open_as(&faked.session, Some(run), Target::Space(1)).err().unwrap(), crate::host::ENDED);
+    assert_eq!((mints(&faked), creates(&faked)), (0, 0));
+    assert!(!kept(&faked, run));
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EDE-193: a space run's own call mints a kept grant of the keeper's
+/// life (5 minutes), never a person run's 15: a space grant keeps its
+/// space at the compositor for as long as it lives, so a 15-minute one
+/// kept a dead host's space up to 15 min 30 s. A person run still mints
+/// its own 15.
+#[test]
+fn a_space_runs_call_mints_the_keepers_five_minutes_and_a_person_run_its_fifteen() {
+    let faked = fake_socket_of(Fake::READY);
+    let (space, person) = ("epilot-test-life-space", "epilot-test-life-person");
+    drop(open_as(&faked.session, Some(admitted(space)), Target::Space(1)).unwrap());
+    drop(open_as(&faked.session, Some(person), Target::Person).unwrap());
+    let lives = |run: &str, ttl: Duration| {
+        let lives = faked.lives(run);
+        assert!(lives.len() == 1 && (lives[0].1 - ttl.as_millis() as i64).abs() < 2_000, "{run}: {lives:?}");
+    };
+    lives(space, SPACE_GRANT_TTL);
+    lives(person, RUN_GRANT_TTL);
+    close_space(&faked.session, space);
+    faked.session.end_run(person);
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EDE-193: the keeper's timing on a fake clock. Its own thread sleeps
+/// an hour: the test runs its rounds ([`Life::second`]).
+fn on_clock(now: fn() -> i64) -> Timing {
+    Timing { now, tick: Duration::from_secs(60 * 60), ..SPACE_TIMING }
+}
+
+/// #EDE-193: a host and its compositor on a fake clock. Each
+/// [`Life::second`] moves the clock a second and ticks the compositor
+/// ([`Faked::tick`]); while the host lives, its keeper runs a round
+/// every [`KEEPER_TICK`], as its thread does.
+struct Life<'a> {
+    faked: &'a Faked,
+    clock: &'static AtomicI64,
+    timing: Timing,
+    /// The host process runs (its keeper renews).
+    host: bool,
+    seconds: u64,
+    /// Each space the compositor closed, and when by the clock.
+    closed: Vec<(i64, String)>,
+}
+
+impl<'a> Life<'a> {
+    fn new(faked: &'a Faked, clock: &'static AtomicI64, now: fn() -> i64) -> Self {
+        clock.store(now_ms(), Ordering::SeqCst);
+        Life { faked, clock, timing: on_clock(now), host: true, seconds: 0, closed: Vec::new() }
+    }
+
+    fn now(&self) -> i64 {
+        (self.timing.now)()
+    }
+
+    fn second(&mut self) {
+        self.clock.fetch_add(1000, Ordering::SeqCst);
+        self.seconds += 1;
+        if self.host && self.seconds % KEEPER_TICK.as_secs() == 0 {
+            self.faked.session.keeper_round(self.timing);
+        }
+        let now = self.now();
+        self.closed.extend(self.faked.tick().into_iter().map(|id| (now, id)));
+    }
+
+    fn seconds(&mut self, n: u64) {
+        for _ in 0..n {
+            self.second();
+        }
+    }
+
+    /// One call of `run` as its host makes it: its backend, a pointer move.
+    fn call(&self, run: &str) -> Result<Box<dyn Backend>, String> {
+        let ede = open_space(&self.faked.session, run, Target::Space(1), self.timing)?;
+        ede.mouse_move(5, 5)?;
+        Ok(ede)
+    }
+
+    /// The host dies (`kill -9`): what it held goes with the process,
+    /// nothing is revoked or destroyed, and no keeper renews.
+    fn kill(&mut self, run: &str) {
+        self.host = false;
+        lock(&KEEPERS).remove(&self.faked.session.socket);
+        lock(&KEPT).remove(run);
+        lock(&ADMITTED).remove(run);
+        lock(&HAD).remove(run);
+        lock(&TURNS).remove(run);
+    }
+
+    /// It stays away until the compositor closed a space.
+    fn away_until_closed(&mut self) -> (i64, String) {
+        let since = self.now();
+        while self.closed.is_empty() {
+            assert!(self.now() < since + 20 * 60_000, "the space outlived its host by 20 minutes");
+            self.second();
+        }
+        self.closed.remove(0)
+    }
+
+    fn refused(&self) -> Vec<String> {
+        logged(self.faked).into_iter().filter(|line| line.starts_with("refused")).collect()
+    }
+}
+
+const TTL_MS: i64 = SPACE_GRANT_TTL.as_millis() as i64;
+const GRACE_MS: i64 = GRACE_TICKS as i64 * 1000;
+
+/// #EDE-193 (S9): the host dies (`kill -9`) right after its run's last
+/// call. Every grant of the space lived the keeper's 5 minutes, the
+/// first call's own too, so the compositor closes the space within 5
+/// minutes and its grace of the host's last renewal (at most 5 min 30 s
+/// after the kill), and not while that grant lived.
+#[test]
+fn a_killed_hosts_space_closes_within_five_minutes_and_the_grace_of_its_last_renewal() {
+    static NOW: AtomicI64 = AtomicI64::new(0);
+    fn now() -> i64 {
+        NOW.load(Ordering::SeqCst)
+    }
+    let faked = fake_socket_of(Fake { clock: Some(now), ..Fake::READY });
+    let mut life = Life::new(&faked, &NOW, now);
+    let run = "epilot-test-killed";
+    drop(life.call(admitted(run)).unwrap());
+    // It calls every 20 s for 7 minutes while the keeper renews, and
+    // once more right before the kill.
+    for second in 1..=7 * 60 + 13 {
+        life.second();
+        if second % 20 == 0 {
+            drop(life.call(run).unwrap());
+        }
+    }
+    drop(life.call(run).unwrap());
+    let lives = faked.lives(run);
+    assert!(lives.iter().all(|(_, life)| *life == TTL_MS), "every grant of the space lives 5 minutes: {lives:?}");
+    assert_eq!(lives.len(), 8, "the first call's, then one each minute: {lives:?}");
+    let (last, killed) = (lives.last().unwrap().0, life.now());
+    life.kill(run);
+    let (closed, space) = life.away_until_closed();
+    assert_eq!(space, "space-1");
+    assert!(closed >= last + TTL_MS, "closed while its last grant lived");
+    assert!(closed <= last + TTL_MS + GRACE_MS, "closed {} s after the host's last renewal", (closed - last) / 1000);
+    assert!(closed - killed <= TTL_MS + GRACE_MS, "closed {} s after the kill", (closed - killed) / 1000);
+    assert_eq!(life.refused(), Vec::<String>::new());
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EDE-193: a live run is never cut off between renewals. For half an
+/// hour it calls every 7 s, one call holding its connection for 90 s
+/// across a renewal (the grant before is left to run out, never
+/// revoked under it), while the keeper renews each minute; then it
+/// idles 10 minutes on the keeper alone. Every call answers on the same
+/// space and the compositor refuses nothing.
+#[test]
+fn a_live_run_is_never_cut_off_between_renewals() {
+    static NOW: AtomicI64 = AtomicI64::new(0);
+    fn now() -> i64 {
+        NOW.load(Ordering::SeqCst)
+    }
+    let faked = fake_socket_of(Fake { clock: Some(now), ..Fake::READY });
+    let mut life = Life::new(&faked, &NOW, now);
+    let run = "epilot-test-alive";
+    drop(life.call(admitted(run)).unwrap());
+    let mut held: Option<Box<dyn Backend>> = None;
+    for second in 1..=30 * 60 {
+        life.second();
+        if second % 7 == 0 {
+            drop(life.call(run).unwrap_or_else(|err| panic!("cut off at {second} s: {err}")));
+        }
+        match second {
+            150 => held = Some(life.call(run).unwrap()),
+            240 => held = None,
+            _ => {}
+        }
+        if let Some(ede) = &held {
+            ede.mouse_move(1, 1).unwrap_or_else(|err| panic!("the held call was cut off at {second} s: {err}"));
+        }
+    }
+    life.seconds(10 * 60);
+    let ede = life.call(run).unwrap();
+    assert_eq!(ede.displays().unwrap()[0].name, "space-1", "the same space, never new and empty");
+    drop(ede);
+    assert_eq!((life.closed.clone(), creates(&faked)), (Vec::new(), 1));
+    assert_eq!(life.refused(), Vec::<String>::new());
+    assert!(revokes(&faked).is_empty(), "a renewal revokes nothing: {:?}", revokes(&faked));
+    let lives = faked.lives(run);
+    assert!(lives.iter().all(|(_, life)| *life == TTL_MS), "{lives:?}");
+    assert_eq!(lives.len(), 1 + 40, "the first call's, then one each minute for 40 minutes");
+    close_space(&faked.session, run);
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EDE-193 (row 15, S9): "new and empty" is still said once after a
+/// restart, and only when it is true. A host back inside its grants'
+/// life holds the space and drives it as it is; one away past 5 minutes
+/// and the grace finds it closed: the session's first call says so
+/// once, and the next ones drive the new space.
+#[test]
+fn new_and_empty_is_said_once_after_a_restart() {
+    static NOW: AtomicI64 = AtomicI64::new(0);
+    fn now() -> i64 {
+        NOW.load(Ordering::SeqCst)
+    }
+    let faked = fake_socket_of(Fake { clock: Some(now), ..Fake::READY });
+    let mut life = Life::new(&faked, &NOW, now);
+    let run = "epilot-test-restart";
+    let registry = [run.to_string()];
+    drop(life.call(admitted(run)).unwrap());
+    life.seconds(3 * 60);
+    // Killed, and back 2 minutes later: held at once, driven as it is.
+    life.kill(run);
+    life.seconds(2 * 60);
+    life.host = true;
+    assert_eq!(hold_spaces(&faked.session, &registry, true, life.timing), registry);
+    admit(run, true);
+    let ede = life.call(run).unwrap();
+    assert_eq!(ede.displays().unwrap()[0].name, "space-1", "a restart inside the grants' life keeps the space");
+    drop(ede);
+    life.seconds(3 * 60);
+    // Killed again, and away until the space closed.
+    life.kill(run);
+    assert_eq!(life.away_until_closed().1, "space-1");
+    // Back: nothing to hold; its record says the session had a space.
+    life.host = true;
+    assert!(hold_spaces(&faked.session, &registry, true, life.timing).is_empty());
+    admit(run, true);
+    assert_eq!(life.call(run).err().as_deref(), Some(SPACE_ENDED));
+    for _ in 0..3 {
+        let ede = life.call(run).unwrap();
+        assert_eq!(ede.displays().unwrap()[0].name, "space-2", "told once, then the new space");
+        drop(ede);
+        life.seconds(90);
+    }
+    assert_eq!(creates(&faked), 2);
+    assert_eq!(life.refused(), Vec::<String>::new());
+    close_space(&faked.session, run);
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EXP-1514: the gate's answer for `faked`, asked now.
+fn offer_of(faked: &Faked) -> SpaceOffer {
+    ask(&faked.session, GATE_WITHIN).offer
+}
+
+fn creates(faked: &Faked) -> usize {
+    logged(faked).iter().filter(|line| line.starts_with("create_space")).count()
+}
+
+/// #EXP-1514: each `SpaceBlock` and its cause, and for each a space run
+/// that makes NO space: nothing minted, nothing created, the block's
+/// words in the call's answer.
+#[test]
+fn each_block_and_its_cause() {
+    use crate::backend::space_offer_of;
+    // Not eDE, a local fact; an eDE session that cannot be read.
+    assert_eq!(space_offer_of(None), SpaceOffer::No(SpaceBlock::NotDesktop));
+    assert_eq!(space_offer_of(Some(Err("no XDG_RUNTIME_DIR".into()))), SpaceOffer::No(SpaceBlock::Unavailable("no XDG_RUNTIME_DIR".into())));
+    let unavailable = |cause: &str| SpaceOffer::No(SpaceBlock::Unavailable(cause.to_string()));
+    let cases = [
+        // eDE 0.2.29: `spaces`, no `space-readiness`.
+        (Fake { ready: None, ..Fake::READY }, SpaceOffer::No(SpaceBlock::OlderDesktop), "too old"),
+        // Says it and cannot read the op.
+        (Fake { ready: Some(Ready::Unsupported), ..Fake::READY }, SpaceOffer::No(SpaceBlock::OlderDesktop), "too old"),
+        // Older still: no spaces at all.
+        (Fake { spaces: false, ready: None, ..Fake::READY }, SpaceOffer::No(SpaceBlock::OlderDesktop), "too old"),
+        // A root that cannot mint: today such a run read as offered and every call failed.
+        (Fake { root_system: false, ..Fake::READY }, unavailable(NO_MINT), "cannot mint a space grant"),
+        (Fake { ready: Some(Ready::Block("no_user_manager")), ..Fake::READY }, unavailable("no systemd user manager"), "no systemd user manager"),
+        (Fake { ready: Some(Ready::Block("session")), ..Fake::READY }, unavailable("an agent space's session did not start"), "session did not start"),
+        // #EDE-146..148: the guard or polkit.
+        (Fake { ready: Some(Ready::Block("guard")), ..Fake::READY }, unavailable("the space guard or polkit does not guard agent spaces"), "(the space guard or polkit"),
+        // A block this build does not know is a no all the same.
+        (Fake { ready: Some(Ready::Block("later")), ..Fake::READY }, unavailable("later"), "(later)"),
+        (Fake { ready: Some(Ready::Block("driver")), ..Fake::READY }, SpaceOffer::No(SpaceBlock::Driver), "graphics driver"),
+    ];
+    for (n, (fake, offer, words)) in cases.into_iter().enumerate() {
+        let faked = fake_socket_of(fake);
+        assert_eq!(offer_of(&faked), offer, "case {n}");
+        let run = format!("epilot-test-block-{n}");
+        let refused = open_as(&faked.session, Some(admitted(&run)), Target::Space(1)).err().unwrap();
+        assert!(refused.starts_with("This desktop offers no agent space: ") && refused.contains(words), "case {n}: {refused}");
+        assert_eq!((mints(&faked), creates(&faked)), (0, 0), "case {n}: {:?}", logged(&faked));
+        assert!(!RUN_GRANTS.lock().unwrap().contains_key(&run) && !kept(&faked, &run), "case {n}");
+        let _ = std::fs::remove_dir_all(&faked.dir);
+    }
+    // Ready: the space is made.
+    let faked = fake_socket_of(Fake::READY);
+    assert_eq!(offer_of(&faked), SpaceOffer::Offered);
+    let run = "epilot-test-block-ready";
+    drop(open_as(&faked.session, Some(admitted(run)), Target::Space(1)).unwrap());
+    assert_eq!((mints(&faked), creates(&faked)), (1, 1));
+    close_space(&faked.session, run);
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EXP-1514: a 0.2.29-style hello (`spaces` alone) makes NO space,
+/// also for a run admitted while the desktop did not answer (the
+/// launch's `Unknown`), and a `ready` heard longer ago than the gate
+/// trusts is asked again.
+#[test]
+fn a_0229_hello_makes_no_space_also_for_a_run_admitted_on_unknown() {
+    let faked = fake_socket_of(Fake { ready: None, ..Fake::READY });
+    let run = "epilot-test-0229";
+    let older = || open_as(&faked.session, Some(admitted(run)), Target::Space(1)).err().unwrap();
+    assert!(older().contains("too old"), "{}", older());
+    // The launch found the desktop silent: the run was admitted on Unknown.
+    remember(&faked.session.socket, Said { at: Instant::now(), offer: SpaceOffer::Unknown, max: None });
+    assert!(older().contains("too old"));
+    // A `ready` from before the gate's trust ran out (the desktop was
+    // replaced by an older one since).
+    let long_ago = Instant::now().checked_sub(READY_FOR + Duration::from_secs(1)).unwrap();
+    remember(&faked.session.socket, Said { at: long_ago, offer: SpaceOffer::Offered, max: Some(4) });
+    assert!(older().contains("too old"));
+    assert_eq!(logged(&faked), Vec::<String>::new(), "nothing minted, created or asked of it");
+    // The same run on a desktop that says ready: its first call makes the space.
+    let ready = fake_socket_of(Fake::READY);
+    remember(&ready.session.socket, Said { at: Instant::now(), offer: SpaceOffer::Unknown, max: None });
+    drop(open_as(&ready.session, Some(admitted(run)), Target::Space(1)).unwrap());
+    assert_eq!(logged(&ready), ["space_readiness".to_string(), format!("mint {run} true"), "list_spaces".to_string(), "create_space 1280x800".to_string()]);
+    close_space(&ready.session, run);
+    for dir in [&faked.dir, &ready.dir] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// #EXP-1514: no socket, a compositor that never answers its hello and
+/// one that never answers the question are all `Unknown`, inside the
+/// deadline; a space run's call says the desktop did not answer.
+#[test]
+fn no_socket_and_a_silent_compositor_are_unknown_inside_the_deadline() {
+    let dir = std::env::temp_dir().join(format!("epilot-silent-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("token"), "f".repeat(64)).unwrap();
+    let at = |socket: PathBuf| Session { socket, token_file: dir.join("token"), token: None };
+    let within = Duration::from_millis(300);
+    // No socket.
+    let gone = at(dir.join("gone.sock"));
+    let started = Instant::now();
+    assert_eq!(ask(&gone, within).offer, SpaceOffer::Unknown);
+    assert!(started.elapsed() < within);
+    // A socket nobody accepts on (a stopped compositor): the hello goes unanswered.
+    let _stopped = std::os::unix::net::UnixListener::bind(dir.join("stopped.sock")).unwrap();
+    let stopped = at(dir.join("stopped.sock"));
+    let started = Instant::now();
+    assert_eq!(ask(&stopped, within).offer, SpaceOffer::Unknown);
+    assert!(started.elapsed() < within * 3, "{:?}", started.elapsed());
+    // The hello answered, the question never.
+    let silent = fake_socket_of(Fake { ready: Some(Ready::Silent), ..Fake::READY });
+    let started = Instant::now();
+    assert_eq!(ask(&silent.session, within).offer, SpaceOffer::Unknown);
+    assert!(started.elapsed() < within * 3, "{:?}", started.elapsed());
+    let refused = open_as(&gone, Some(admitted("epilot-test-silent")), Target::Space(1)).err().unwrap();
+    assert!(refused.contains("did not answer"), "{refused}");
+    assert_eq!(creates(&silent), 0);
+    for dir in [&dir, &silent.dir] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// #EXP-1514: the offer is read from the cache and never waits on the
+/// desktop: a silent one answers at once, every time (`Unknown`); a
+/// ready one's answer arrives from the refresh's own thread.
+#[test]
+fn the_offer_is_read_from_a_cache_refreshed_on_its_own_thread() {
+    let silent = fake_socket_of(Fake { ready: Some(Ready::Silent), ..Fake::READY });
+    for _ in 0..3 {
+        let started = Instant::now();
+        assert_eq!(space_offer(&silent.session), SpaceOffer::Unknown);
+        assert!(started.elapsed() < Duration::from_millis(100), "the read waited {:?}", started.elapsed());
+    }
+    let ready = fake_socket_of(Fake::READY);
+    until("the refresh never answered", || space_offer(&ready.session) == SpaceOffer::Offered);
+    let older = fake_socket_of(Fake { ready: None, ..Fake::READY });
+    until("the refresh never answered", || space_offer(&older.session) == SpaceOffer::No(SpaceBlock::OlderDesktop));
+    assert_eq!(logged(&ready).iter().filter(|line| *line == "space_readiness").count(), 1, "one question while the answer is fresh");
+    for dir in [&silent.dir, &ready.dir, &older.dir] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// #EXP-2065: no answer is never an older desktop. The empty cache, no
+/// socket (eDE restarting), a hello nobody answers (eDE's consent
+/// question open, a stopped or busy compositor) all read `Unknown`, so
+/// the doctor says Not responding, never Update Exponential Desktop.
+/// Only a hello without `space-readiness` (eDE 0.2.29) is older.
+#[test]
+fn no_answer_is_never_an_older_desktop() {
+    let older = SpaceOffer::No(SpaceBlock::OlderDesktop);
+    let answered = |session: &Session| {
+        READINESS.lock().unwrap().get(&session.socket).is_some_and(|(said, asking)| said.is_some() && !*asking)
+    };
+    // An eDE before the flip: its own answer says older.
+    let featureless = fake_socket_of(Fake { ready: None, ..Fake::READY });
+    assert_eq!(space_offer(&featureless.session), SpaceOffer::Unknown, "the empty cache");
+    until("the refresh never answered", || answered(&featureless.session));
+    assert_eq!(space_offer(&featureless.session), older);
+    assert_eq!(launch_offer(&featureless.session), older, "a launch keeps the screen on an older eDE");
+    // No socket and one nobody answers on.
+    let dir = std::env::temp_dir().join(format!("epilot-dark-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("token"), "f".repeat(64)).unwrap();
+    let _stopped = std::os::unix::net::UnixListener::bind(dir.join("stopped.sock")).unwrap();
+    for socket in ["gone.sock", "stopped.sock"] {
+        let session = Session { socket: dir.join(socket), token_file: dir.join("token"), token: None };
+        assert_eq!(space_offer(&session), SpaceOffer::Unknown, "{socket}: the empty cache");
+        until("the refresh never gave up", || answered(&session));
+        assert_eq!(space_offer(&session), SpaceOffer::Unknown, "{socket}: a timeout is no answer");
+    }
+    // A compositor of the flip that falls silent.
+    let silent = fake_socket_of(Fake { ready: Some(Ready::Silent), ..Fake::READY });
+    assert_eq!(space_offer(&silent.session), SpaceOffer::Unknown);
+    assert_eq!(ask(&silent.session, Duration::from_millis(200)).offer, SpaceOffer::Unknown);
+    for dir in [&featureless.dir, &dir, &silent.dir] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// #EXP-2065: a launch never places its run by a cached timeout: it asks
+/// the desktop now, so the first launch after the person allowed eDE's
+/// consent question gets its space. A fresh real answer is read without
+/// asking; a timeout the launch itself hits is not remembered.
+#[test]
+fn a_launch_asks_again_over_a_cached_timeout() {
+    let questions = |faked: &Faked| logged(faked).iter().filter(|line| *line == "space_readiness").count();
+    // The consent question was open at the beat: its timeout is cached.
+    let ready = fake_socket_of(Fake::READY);
+    let at = Instant::now();
+    *READINESS.lock().unwrap().entry(ready.session.socket.clone()).or_default() = (Some(Said { at, offer: SpaceOffer::Unknown, max: None }), false);
+    assert_eq!(space_offer(&ready.session), SpaceOffer::Unknown, "the beat reads the timeout");
+    // Allowed: the launch asks now and gets the space.
+    assert_eq!(launch_offer(&ready.session), SpaceOffer::Offered);
+    let asked = questions(&ready);
+    assert!(asked >= 1, "the launch asked");
+    // Its answer is remembered: the next launch reads it.
+    assert_eq!(launch_offer(&ready.session), SpaceOffer::Offered);
+    assert_eq!(questions(&ready), asked, "a fresh real answer is not asked again");
+    assert_eq!(space_offer(&ready.session), SpaceOffer::Offered);
+    // A stale real answer is asked again.
+    *READINESS.lock().unwrap().entry(ready.session.socket.clone()).or_default() = (Some(Said { at: at - OFFER_REFRESH, offer: SpaceOffer::No(SpaceBlock::OlderDesktop), max: None }), true);
+    assert_eq!(launch_offer(&ready.session), SpaceOffer::Offered, "a stale answer is not the launch's");
+    // A desktop that does not answer the launch: Unknown (a space run
+    // that asks again at its first call), and nothing is cached.
+    let dir = std::env::temp_dir().join(format!("epilot-consent-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("token"), "f".repeat(64)).unwrap();
+    let _held = std::os::unix::net::UnixListener::bind(dir.join("held.sock")).unwrap();
+    let held = Session { socket: dir.join("held.sock"), token_file: dir.join("token"), token: None };
+    assert_eq!(launch_offer(&held), SpaceOffer::Unknown);
+    assert!(READINESS.lock().unwrap().get(&held.socket).is_none_or(|(said, _)| said.is_none()), "a timeout is never cached by the launch");
+    for dir in [&ready.dir, &dir] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// #EXP-1514 (rows 7 and 8): a refused `create_space` by its code: a
+/// full desktop names its count, one out of memory says so, one that
+/// could not make a space says why; a launch the space refuses says it
+/// could not start the program.
+#[test]
+fn the_counts_the_memorys_and_the_unavailable_texts() {
+    let refusal = |fake: Fake| {
+        let faked = fake_socket_of(fake);
+        let told = open_as(&faked.session, Some(admitted("epilot-test-full")), Target::Space(1)).err().unwrap();
+        assert_eq!(creates(&faked), 1);
+        assert!(!kept(&faked, "epilot-test-full"), "a run without a space has nothing to keep");
+        close_space(&faked.session, "epilot-test-full");
+        let _ = std::fs::remove_dir_all(&faked.dir);
+        told
+    };
+    let full = Fake { create: Some((ErrorCode::Limit, "4 spaces at most")), others: 4, ..Fake::READY };
+    assert_eq!(refusal(full), "Every agent space on this desktop is in use (4 at most). The person can stop one in the taskbar's computer-use tray.");
+    let memory = Fake { create: Some((ErrorCode::Limit, "no memory for another space")), others: 2, ..Fake::READY };
+    assert_eq!(refusal(memory), SPACES_OUT_OF_MEMORY);
+    let broken = Fake { create: Some((ErrorCode::Unavailable, "no runtime directory for spaces")), ..Fake::READY };
+    assert_eq!(refusal(broken), "This desktop could not make an agent space: no runtime directory for spaces.");
+    for (n, (code, words)) in [(ErrorCode::Limit, "32 launched processes in this space at most"), (ErrorCode::Unavailable, "the systemd user manager is gone")].into_iter().enumerate() {
+        let faked = fake_socket_of(Fake { launch: Some((code, words)), ..Fake::READY });
+        let run = &format!("epilot-test-launch-refused-{n}");
+        let ede = open_as(&faked.session, Some(admitted(run)), Target::Space(1)).unwrap();
+        assert_eq!(ede.launch(&["firefox".to_string()], None).unwrap_err(), format!("The agent space could not start firefox: {words}."));
+        drop(ede);
+        close_space(&faked.session, run);
+        let _ = std::fs::remove_dir_all(&faked.dir);
+    }
+}
+
+/// #EXP-1994: a compositor that forgot the run's grant (a restart)
+/// refuses it `unauthorized`, in whatever words: a new grant is minted
+/// and the call goes on.
+#[test]
+fn a_forgotten_grant_is_minted_again_by_its_code_not_its_words() {
+    let faked = fake_socket_of(Fake { spaces: false, ready: None, ..Fake::READY });
+    let run = "epilot-test-run-forgotten";
+    let first = faked.session.connect_as(Some(run)).unwrap().token().clone();
+    assert_eq!(faked.session.connect_as(Some(run)).unwrap().token(), &first, "kept while the compositor knows it");
+    faked.forget.store(true, Ordering::SeqCst);
+    let refused = faked.session.hello(first.clone()).err().expect("forgotten");
+    assert!(forgotten(&refused) && !refused.to_string().contains("unknown or expired token"), "{refused}");
+    let again = faked.session.connect_as(Some(run)).unwrap().token().clone();
+    assert_ne!(again, first, "minted again");
+    assert_eq!(logged(&faked).iter().filter(|line| line.starts_with("mint ")).count(), 2);
+    faked.session.end_run(run);
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EXP-1925: two runs mint two grants (each its own, with an expiry;
+/// a run's next call reuses its grant), and a run's end revokes
+/// exactly its own.
+#[test]
+fn each_run_mints_its_own_grant_and_its_end_revokes_only_that() {
+    let (session, log, dir) = fake_socket();
+    let (a, b) = ("epilot-test-run-a", "epilot-test-run-b");
+    let token_a = session.connect_as(Some(a)).unwrap().token().clone();
+    let token_b = session.connect_as(Some(b)).unwrap().token().clone();
+    assert_ne!(token_a, token_b);
+    assert_eq!(session.connect_as(Some(a)).unwrap().token(), &token_a, "a run's next call mints anew");
+    assert_eq!(log.lock().unwrap().clone(), [format!("mint {a} true"), format!("mint {b} true")]);
+    session.end_run(a);
+    assert_eq!(log.lock().unwrap()[2..], [format!("revoke {}", token_a.as_str())]);
+    assert!(RUN_GRANTS.lock().unwrap().contains_key(b) && !RUN_GRANTS.lock().unwrap().contains_key(a));
+    session.end_run(b);
+    assert_eq!(log.lock().unwrap()[3..], [format!("revoke {}", token_b.as_str())]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// paste_text's round on eDE: save = snapshot, set = every text type
+/// (+ the hint when sensitive), wait = poll `clipboard_taken`, restore
+/// = set the saved types back (sensitive again when they carry the
+/// hint), text = `clipboard_text`.
+#[test]
+fn the_clipboard_is_the_compositors() {
+    use serde_json::json;
+    let (ede, server) = fake_compositor(vec![
+        Ok(json!({"serial": 4})),
+        Ok(json!({"serial": 4, "items": [{"mime": "image/png", "data": "AAE="}, {"mime": CLIPBOARD_SECRET_HINT, "data": "c2VjcmV0"}], "unread": []})),
+        Ok(json!({"serial": 5})),
+        Ok(json!({"serial": 5, "taken": false})),
+        Ok(json!({"serial": 5, "taken": true})),
+        Ok(json!({"serial": 6})),
+        Ok(json!({"serial": 6, "text": "copied"})),
+        Ok(json!({"serial": 7})),
+        Ok(json!({"serial": 8, "taken": false})),
+    ]);
+    let clipboard = ede.clipboard().unwrap();
+    assert_eq!(clipboard.change_count().unwrap(), 4);
+    let saved = clipboard.save().unwrap();
+    assert_eq!(saved.formats, vec![("image/png".to_string(), vec![0, 1]), (CLIPBOARD_SECRET_HINT.to_string(), b"secret".to_vec())]);
+    assert!(!saved.partial);
+    clipboard.set_text("pw", true).unwrap();
+    assert_eq!(clipboard.wait_pasted(Duration::from_secs(2)), Pasted::Taken);
+    clipboard.restore(saved).unwrap();
+    assert_eq!(clipboard.text().unwrap().as_deref(), Some("copied"));
+    clipboard.set_text("again", false).unwrap();
+    // Someone else's selection (serial 8) before ours was read.
+    assert_eq!(clipboard.wait_pasted(Duration::from_secs(2)), Pasted::Missed);
+    drop(clipboard);
+    drop(ede);
+    let seen = server.join().unwrap();
+    let ops: Vec<&str> = seen.iter().map(|op| op["op"].as_str().unwrap()).collect();
+    assert_eq!(ops, ["clipboard_serial", "clipboard_snapshot", "clipboard_set", "clipboard_taken", "clipboard_taken", "clipboard_set", "clipboard_text", "clipboard_set", "clipboard_taken"]);
+    let mimes = |set: &serde_json::Value| set["items"].as_array().unwrap().iter().map(|item| item["mime"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(mimes(&seen[2]), ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "TEXT", "STRING", CLIPBOARD_SECRET_HINT]);
+    assert_eq!(seen[2]["items"][0]["data"], "cHc=");
+    assert_eq!(seen[2]["sensitive"], true);
+    assert_eq!(seen[3]["serial"], 5);
+    assert_eq!(mimes(&seen[5]), ["image/png", CLIPBOARD_SECRET_HINT]);
+    assert_eq!(seen[5]["sensitive"], true, "a restored secret stays one");
+    assert_eq!(mimes(&seen[7]).len(), 5);
+    assert_eq!(seen[7].get("sensitive"), None);
+}
+
+/// #EXP-1994: an eDE without the clipboard ops answers without the
+/// call's id, in whatever words.
+#[test]
+fn an_old_ede_says_to_update() {
+    let (ede, _server) = fake_compositor(vec![Err("this op means nothing to me")]);
+    let err = ede.clipboard().unwrap().change_count().unwrap_err();
+    assert_eq!(err, "This eDE is too old for the clipboard; update eDE.");
+}
+
+/// #EXP-1900: a snapshot that names a type it left out is a partial
+/// save, and so is one from an eDE that cannot say (no `unread`).
+#[test]
+fn a_snapshot_with_unread_types_or_from_an_old_ede_is_a_partial_save() {
+    use serde_json::json;
+    let (ede, server) = fake_compositor(vec![
+        Ok(json!({"serial": 4, "items": [{"mime": "text/plain", "data": "YQ=="}], "unread": ["image/png"]})),
+        Ok(json!({"serial": 4, "items": [{"mime": "text/plain", "data": "YQ=="}]})),
+        Ok(json!({"serial": 4, "items": [], "unread": []})),
+    ]);
+    let clipboard = ede.clipboard().unwrap();
+    let named = clipboard.save().unwrap();
+    assert!(named.partial);
+    assert_eq!(named.formats.len(), 1);
+    assert!(clipboard.save().unwrap().partial, "an old eDE cannot say it read everything");
+    assert!(!clipboard.save().unwrap().partial, "an empty clipboard is whole");
+    drop(clipboard);
+    drop(ede);
+    server.join().unwrap();
+}
+
+#[test]
+fn an_empty_save_restores_as_a_clear() {
+    let (ede, server) = fake_compositor(vec![Ok(serde_json::json!({"serial": 2}))]);
+    ede.clipboard().unwrap().restore(SavedClipboard::default()).unwrap();
+    drop(ede);
+    let seen = server.join().unwrap();
+    assert_eq!(seen, [serde_json::json!({"op": "clipboard_set", "items": []})]);
+}
+
+/// #EXP-1897: `activate_window` is `focus_window`, which the compositor
+/// admits only with `ui`: the grant ePilot mints has to hold it.
+#[test]
+fn the_grant_admits_focus_window() {
+    let needs = Request::FocusWindow { window: WindowId::new("w1").unwrap() }.capability().unwrap();
+    assert!(CAPABILITIES.contains(&needs), "the grant lacks {}", needs.as_str());
+}
+
+/// #EXP-1897: a window parked on another workspace is not on screen: a
+/// fullscreen one there must not make its display a gaming display.
+#[test]
+fn parked_windows_are_not_on_screen() {
+    use serde_json::json;
+    let window = |id: &str, workspace: usize, focused: bool, fullscreen: bool, minimized: bool| {
+        json!({"id": id, "title": id, "app_id": "app", "x": 0, "y": 0, "width": 640, "height": 480, "focused": focused, "fullscreen": fullscreen, "protected": false, "x11": false, "workspace": workspace, "minimized": minimized})
+    };
+    let (ede, _server) = fake_compositor(vec![
+        Ok(json!([window("w1", 0, false, false, false), window("w2", 0, true, false, false), window("w3", 1, false, true, false), window("w4", 0, false, false, true)])),
+        Ok(json!([{"index": 0, "active": true, "windows": ["w1", "w2", "w4"]}, {"index": 1, "active": false, "windows": ["w3"]}])),
+    ]);
+    let listed: Vec<(u64, bool, bool)> = ede.list_windows().unwrap().into_iter().map(|window| (window.id, window.active, window.fullscreen)).collect();
+    assert_eq!(listed, [(2, true, false), (1, false, false)], "top first, the active workspace only");
+}
+
+/// #EDE-91: the person's run (and screen memory, which reads through
+/// this backend) sees the person's desk only: no window or output of
+/// an agent space.
+#[test]
+fn a_space_is_not_the_persons_desk() {
+    use serde_json::json;
+    let _one = OUTPUTS.lock().unwrap_or_else(|p| p.into_inner());
+    let window = |id: &str, space: Option<&str>| {
+        let mut window = json!({"id": id, "title": id, "app_id": "app", "x": 0, "y": 0, "width": 640, "height": 480, "focused": false, "fullscreen": false, "protected": false, "x11": false, "workspace": 0, "minimized": false});
+        if let Some(space) = space {
+            window["space"] = json!(space);
+        }
+        window
+    };
+    let (ede, _server) = fake_compositor(vec![
+        Ok(json!([window("w1", None), window("w2", Some("sp1"))])),
+        Ok(json!([{"index": 0, "active": true, "windows": ["w1", "w2"]}])),
+        Ok(json!([{"name": "SPACE-1", "x": 0, "y": 0, "width": 1024, "height": 768, "scale": 1.0, "space": "sp1"}, {"name": "DP-1", "x": 0, "y": 0, "width": 1280, "height": 800, "scale": 1.0}])),
+    ]);
+    assert_eq!(ede.list_windows().unwrap().into_iter().map(|window| window.id).collect::<Vec<_>>(), [1]);
+    let displays = ede.displays().unwrap();
+    assert_eq!(displays.iter().map(|display| (display.name.as_str(), display.primary)).collect::<Vec<_>>(), [("DP-1", true)]);
+}
+
+/// The displays cache [`pixel_size`] reads is one per process.
+static OUTPUTS: Mutex<()> = Mutex::new(());
+
+/// #EXP-1897: eDE speaks logical units (like macOS points); the pixel
+/// size is the output's mode, which is what a capture carries.
+#[test]
+fn a_scaled_output_reports_physical_pixels() {
+    use serde_json::json;
+    let _one = OUTPUTS.lock().unwrap_or_else(|p| p.into_inner());
+    let (ede, _server) = fake_compositor(vec![Ok(json!([
+        {"name": "DP-1", "x": 0, "y": 0, "width": 1707, "height": 960, "scale": 1.5, "modes": [{"width": 1920, "height": 1080, "refresh": 60000, "preferred": false, "current": false}, {"width": 2560, "height": 1440, "refresh": 60000, "preferred": true, "current": true}]},
+        {"name": "DP-2", "x": 1707, "y": 0, "width": 1280, "height": 800, "scale": 1.25},
+    ]))]);
+    let displays = ede.displays().unwrap();
+    let pixels: Vec<(u32, u32)> = displays.iter().map(|display| crate::backend::pixel_size(display.x, display.y, display.width, display.height)).collect();
+    assert_eq!((displays[0].width, displays[0].height), (1707, 960), "the pointer's units stay logical");
+    assert_eq!(pixels, [(2560, 1440), (1600, 1000)], "the current mode, else the scaled size");
+}
+
+/// A headless `exponential-compositor`, ended with the guard: on a
+/// runtime directory of its own (removed with it), or, live
+/// ([`live_compositor`]), on this machine's (`XDG_RUNTIME_DIR`), where
+/// the user manager, the space guard and polkit are real.
+struct Kill {
+    child: std::process::Child,
+    runtime: PathBuf,
+    binary: std::ffi::OsString,
+    /// The test's own directory: the config, and the runtime directory
+    /// unless the run is live. Removed at the end.
+    own: PathBuf,
+    /// #EXP-1514 (live): the file its first program writes its
+    /// `WAYLAND_DISPLAY` into (the machine's runtime directory has other
+    /// compositors' sockets too).
+    display_file: Option<PathBuf>,
+}
+
+impl Drop for Kill {
+    fn drop(&mut self) {
+        match self.display_file {
+            // Live: ended as a session ends it (SIGTERM, then its own
+            // exit stops the slice of its spaces), never left to the
+            // lingering user manager.
+            Some(_) => {
+                let pid = self.child.id();
+                let _ = std::process::Command::new("kill").args(["-TERM", &pid.to_string()]).status();
+                let deadline = std::time::Instant::now() + Duration::from_secs(10);
+                while matches!(self.child.try_wait(), Ok(None)) && std::time::Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                let _ = self.child.kill();
+                let _ = self.child.wait();
+                let _ = std::process::Command::new(&self.binary).args(["space-end", &pid.to_string()]).status();
+            }
+            None => {
+                let _ = self.child.kill();
+                let _ = self.child.wait();
+            }
+        }
+        let _ = std::fs::remove_dir_all(&self.own);
+    }
+}
+
+impl Kill {
+    fn spawn(binary: &std::ffi::OsStr, runtime: &Path, own: &Path, display_file: Option<&Path>) -> std::process::Child {
+        let mut command = std::process::Command::new(binary);
+        command
+            .args(["--headless", "640x480", "--no-xwayland", "--config"])
+            .arg(own.join("compositor.toml"))
+            .env("XDG_RUNTIME_DIR", runtime)
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .env("RUST_LOG", "warn");
+        if let Some(file) = display_file {
+            // Its first program says where it listens and lives as long as it does.
+            let line = format!("printf %s \"$WAYLAND_DISPLAY\" > '{0}.tmp' && mv '{0}.tmp' '{0}'; while kill -0 $PPID 2>/dev/null; do sleep 1; done", file.display());
+            command.args(["--", "sh", "-c", &line]);
+        }
+        command.spawn().unwrap()
+    }
+
+    /// The session of the compositor running on the runtime directory,
+    /// once it answers its own token (after a kill the dead one's
+    /// socket and token file are still there).
+    fn session(&self) -> Session {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let of = |display: &str| session_of(env(&[("XDG_CURRENT_DESKTOP", "Exponential"), ("XDG_RUNTIME_DIR", self.runtime.to_str().unwrap()), ("WAYLAND_DISPLAY", display)])).unwrap().unwrap();
+        loop {
+            let displays: Vec<String> = match &self.display_file {
+                Some(file) => std::fs::read_to_string(file).into_iter().collect(),
+                None => std::fs::read_dir(self.runtime.join("exponential-desktop"))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .map(|entry| entry.path())
+                    .filter(|path| path.extension().is_some_and(|ext| ext == "sock"))
+                    .map(|socket| socket.file_stem().unwrap().to_string_lossy().into_owned())
+                    .collect(),
+            };
+            for display in displays {
+                let session = of(&display);
+                if session.root_token().and_then(|root| session.connect_token(root)).is_ok() {
+                    return session;
+                }
+            }
+            assert!(std::time::Instant::now() < deadline, "exponential-compositor did not open its socket");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// The compositor dies as in a crash (its sockets and token file
+    /// stay behind) and a new one starts on the same runtime directory.
+    fn restart(&mut self) -> Session {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        if let Some(file) = &self.display_file {
+            let _ = std::fs::remove_file(file);
+        }
+        self.child = Kill::spawn(&self.binary, &self.runtime, &self.own, self.display_file.as_deref());
+        self.session()
+    }
+}
+
+fn compositor_binary() -> Option<std::ffi::OsString> {
+    let binary = std::env::var_os("EDE_COMPOSITOR");
+    if binary.is_none() {
+        assert!(std::env::var_os("EDE_COMPOSITOR_REQUIRED").is_none(), "EDE_COMPOSITOR_REQUIRED is set but EDE_COMPOSITOR is not");
+        eprintln!("EDE_COMPOSITOR unset: skipping the headless eDE run");
+    }
+    binary
+}
+
+/// The test's own directory, with the compositor's config.
+fn own_dir() -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let own = std::env::temp_dir().join(format!("epilot-ede-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::write(own.join("compositor.toml"), "background = \"#102030\"\n").unwrap();
+    own
+}
+
+/// `None` = `EDE_COMPOSITOR` is unset: the test is skipped, unless
+/// `EDE_COMPOSITOR_REQUIRED` is set (CI, #EDE-140): then it fails. On a
+/// runtime directory of its own: no user manager, so no agent space.
+fn headless_compositor() -> Option<(Kill, Session)> {
+    let binary = compositor_binary()?;
+    let own = own_dir();
+    let kill = Kill { child: Kill::spawn(&binary, &own, &own, None), runtime: own.clone(), binary, own, display_file: None };
+    let session = kill.session();
+    Some((kill, session))
+}
+
+/// #EXP-1514 (#EXP-2011): a compositor on this machine's runtime
+/// directory, so that its readiness is real: the person's user manager,
+/// the space guard and polkit. Only with `EDE_SPACE_LIVE=1` (the release
+/// suite's `epilot-space-live` job, a hosted runner with all three);
+/// skipped elsewhere: the gate's container has no user manager.
+fn live_compositor() -> Option<(Kill, Session)> {
+    if std::env::var_os("EDE_SPACE_LIVE").is_none_or(|live| live != "1") {
+        eprintln!("EDE_SPACE_LIVE unset: an agent space needs a desktop that is ready for one (the release suite's epilot-space-live job runs this)");
+        return None;
+    }
+    let binary = std::env::var_os("EDE_COMPOSITOR").expect("EDE_SPACE_LIVE=1 needs EDE_COMPOSITOR");
+    let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").expect("EDE_SPACE_LIVE=1 needs this machine's XDG_RUNTIME_DIR"));
+    let own = own_dir();
+    let display_file = own.join("display");
+    let kill = Kill { child: Kill::spawn(&binary, &runtime, &own, Some(&display_file)), runtime, binary, own, display_file: Some(display_file) };
+    let session = kill.session();
+    Some((kill, session))
+}
+
+/// #EDE-126 against a real headless `exponential-compositor` that makes
+/// spaces: a space run's backend and tools end to end. #EXP-1514: through
+/// the gate, on a desktop whose readiness is real (`EDE_SPACE_LIVE=1`,
+/// [`live_compositor`]): the space run waits for the answer the session's
+/// probes give and makes its space only once it says ready. Its grant is
+/// `[space]`, its screen is its space's, its keys, clicks and clipboard
+/// stay there, `launch_app` starts a process in the space's slice that
+/// the space's end takes along, and the person's desk hears nothing of
+/// it. `EDE_SPACE_APP=<a Wayland program>` also checks its window.
+#[test]
+fn headless_ede_runs_a_space_run() {
+    let Some((kill, session)) = live_compositor() else { return };
+    use serde_json::json;
+    let run = "epilot-live-space";
+    // The guard's and polkit's probes run at the session's start.
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    let offer = loop {
+        let offer = ask(&session, GATE_WITHIN).offer;
+        if offer == SpaceOffer::Offered || std::time::Instant::now() > deadline {
+            break offer;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    assert_eq!(offer, SpaceOffer::Offered, "this desktop says a space is ready (its user manager, the space guard, polkit)");
+    let hello = session.connect_space(run, SPACE_TIMING).unwrap().hello;
+    assert_eq!((hello.capabilities, hello.session_id.as_str()), (vec![Capability::Space], run));
+    let mut root = session.connect_token(session.root_token().unwrap()).unwrap();
+    let person = |root: &mut Client| (root.pointer().unwrap(), root.clipboard_serial().unwrap(), root.windows().unwrap().len());
+    root.clipboard_set(text_items("persons", false), false).unwrap();
+    let before = person(&mut root);
+
+    let ede = open_as(&session, Some(admitted(run)), Target::Space(1)).unwrap();
+    assert!(lock(&KEEPERS).contains_key(&session.socket) && lock(&KEPT).contains_key(run), "a kept space, and its keeper");
+    let spaces = root.spaces().unwrap();
+    assert_eq!((spaces.len(), spaces[0].session_id.as_str(), spaces[0].width, spaces[0].height), (1, run, 1280, 800));
+    let displays = ede.displays().unwrap();
+    assert_eq!(displays.iter().map(|d| (d.name.as_str(), d.width, d.height)).collect::<Vec<_>>(), [("space-1", 1280, 800)]);
+    assert!(ede.lock(Box::new(|| {})).is_err(), "a space has no hold");
+
+    // The tools, as a run calls them (no gate, no hold: `engage` is the host's no-op).
+    let display = std::cell::Cell::new(None);
+    let tool = |name: &str, args: serde_json::Value| {
+        let (mut shown, mut mark) = (display.get(), None);
+        let reply = crate::tools::call(&*ede, name, &args, &mut crate::tools::CallContext { interrupted: &|| false, display: &mut shown, copy_mark: &mut mark, picked: None, engage: &|| Ok(()) });
+        display.set(shown);
+        reply
+    };
+    let ok = |reply: serde_json::Value| {
+        assert_eq!(reply["isError"], serde_json::Value::Null, "{}", reply["content"][0]["text"]);
+        reply
+    };
+    let shot = ok(tool("screenshot", json!({})));
+    let meta = crate::tools::shot_meta(&shot);
+    assert_eq!((meta["width"].as_u64(), meta["height"].as_u64()), (Some(1280), Some(800)));
+    assert_eq!(ede.screenshot(&displays[0]).unwrap().rgba[..4], [0x10, 0x20, 0x30, 255], "the space shows the background, not the person's screen");
+    ok(tool("mouse_move", json!({ "x": 300, "y": 200 })));
+    assert_eq!(ok(tool("cursor_position", json!({})))["structuredContent"], json!({ "x": 300, "y": 200 }));
+    ok(tool("left_click", json!({ "x": 310, "y": 210 })));
+    ok(tool("key", json!({ "combo": "ctrl+a" })));
+    ok(tool("type", json!({ "text": "aB" })));
+    ok(tool("scroll", json!({ "x": 10, "y": 10, "direction": "down" })));
+    ok(tool("drag", json!({ "from_x": 10, "from_y": 10, "to_x": 50, "to_y": 50 })));
+    assert_eq!(ok(tool("list_windows", json!({})))["structuredContent"]["windows"], json!([]));
+    ok(tool("wait", json!({ "seconds": 0 })));
+    // The space's own clipboard: nobody is focused, so a paste is missed, but what it set stays (no restore).
+    assert_eq!(tool("paste_text", json!({ "text": "agents" }))["isError"], true);
+    assert_eq!(ok(tool("read_clipboard", json!({})))["content"][0]["text"], "agents");
+    assert_eq!(root.clipboard_text().unwrap().text.as_deref(), Some("persons"), "the person's clipboard is theirs");
+
+    // launch_app: a process of the space's, with the space's environment.
+    let seen = std::env::temp_dir().join(format!("epilot-live-space-{}", uuid::Uuid::new_v4()));
+    let line = format!("env > {0}.tmp; mv {0}.tmp {0}; exec sleep 60", seen.display());
+    let pid = ok(tool("launch_app", json!({ "argv": ["sh", "-c", line], "cwd": "/tmp" })))["structuredContent"]["pid"].as_u64().unwrap();
+    until("the launched program never ran", || seen.exists());
+    let env = std::fs::read_to_string(&seen).unwrap();
+    let _ = std::fs::remove_file(&seen);
+    let var = |name: &str| env.lines().find_map(|line| line.strip_prefix(&format!("{name}="))).map(str::to_string);
+    assert_eq!(var("WAYLAND_DISPLAY"), Some(spaces[0].wayland_display.clone()));
+    // #EDE-138: on disk beside the other spaces' homes of this compositor
+    // (`$XDG_CACHE_HOME/exponential-desktop/spaces/p<pid>/space-1/config`),
+    // or in the space's own directory where the compositor has no cache
+    // directory to put it in (a test's bare environment).
+    assert!(var("XDG_CONFIG_HOME").is_some_and(|home| home.contains("/space-1/") && home.ends_with("/config")), "a profile of the space's own: {:?}", var("XDG_CONFIG_HOME"));
+    assert_eq!((var("DISPLAY"), var("EDE_TOKEN")), (None, None));
+    assert!(Path::new(&format!("/proc/{pid}")).exists());
+    // #EXP-1514: in a scope of the space's own slice, never the person's session.
+    let compositor = kill.child.id();
+    let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).unwrap();
+    assert!(cgroup.contains(&format!("/app-exponential_p{compositor}.slice/app-exponential_p{compositor}-s1.slice/")), "{cgroup}");
+    if let Ok(app) = std::env::var("EDE_SPACE_APP") {
+        ok(tool("launch_app", json!({ "argv": [app] })));
+        until("the app's window never opened in the space", || tool("list_windows", json!({}))["structuredContent"]["windows"].as_array().is_some_and(|w| !w.is_empty()));
+        ok(tool("screenshot", json!({})));
+    }
+
+    // The person's desk heard nothing of all that.
+    assert_eq!(person(&mut root), before, "the person's pointer, clipboard or windows moved");
+    assert_eq!(ede_protocol::persons(root.outputs().unwrap()).len(), 1);
+    assert!(ede.launch(&["no-such-program-epilot".to_string()], None).unwrap_err().contains("no such program"));
+
+    // #EXP-1514 (D 5): the run ends; its space lives on with its session,
+    // and the session's next run drives it with what ran in it.
+    drop(ede);
+    end_space_run(run);
+    assert_eq!(root.spaces().unwrap().len(), 1, "the space ended with its run");
+    assert!(Path::new(&format!("/proc/{pid}")).exists());
+    let next = open_as(&session, Some(admitted(run)), Target::Space(2)).unwrap();
+    assert_eq!(next.displays().unwrap()[0].name, "space-1");
+    drop(next);
+    // Closed: `destroy_space`, then the revokes; what it launched ends.
+    close_space(&session, run);
+    until("the space outlived its close", || root.spaces().unwrap().is_empty());
+    let stat = || std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    until("the launched program outlived its space", || stat().is_empty() || stat().contains(") Z "));
+    assert!(!lock(&KEPT).contains_key(run));
+    // The session's next run: told once that its space is new and empty, then the new one.
+    assert_eq!(open_as(&session, Some(admitted(run)), Target::Space(2)).err().unwrap(), SPACE_ENDED);
+    let again = open_as(&session, Some(run), Target::Space(2)).unwrap();
+    assert_eq!(again.displays().unwrap()[0].name, "space-2");
+    drop(again);
+    close_space(&session, run);
+}
+
+/// #EXP-1514 against the real compositor in a place without a user
+/// manager (its own runtime directory; the gate's container has none
+/// either): it says `space-readiness` (#EXP-2011, the flip) and answers
+/// why not, so ePilot makes NO space there, and a space run's first call
+/// says why. Never the person's screen.
+#[test]
+fn headless_ede_says_why_it_makes_no_space() {
+    let Some((_kill, session)) = headless_compositor() else { return };
+    let run = "epilot-live-unready";
+    let mut root = session.connect_token(session.root_token().unwrap()).unwrap();
+    assert!(root.hello.offers_spaces() && root.hello.says_space_readiness(), "{:?}", root.hello.features);
+    let answer = root.space_readiness().unwrap();
+    assert_eq!((answer.ready, answer.block.as_deref()), (false, Some("no_user_manager")), "{answer:?}");
+    let offer = SpaceOffer::No(SpaceBlock::Unavailable("no systemd user manager".into()));
+    assert_eq!(ask(&session, GATE_WITHIN).offer, offer);
+    let refused = open_as(&session, Some(admitted(run)), Target::Space(1)).err().unwrap();
+    assert_eq!(refused, no_space(&offer));
+    assert!(refused.contains("not available here (no systemd user manager)"), "{refused}");
+    assert!(root.spaces().unwrap().is_empty(), "a space was made");
+    assert!(!RUN_GRANTS.lock().unwrap().contains_key(run), "a grant was minted");
+    assert!(root.windows().is_ok());
+}
+
+/// #EDE-23 against a real headless `exponential-compositor` (pixman, no
+/// seat, no GPU): `EDE_COMPOSITOR=<path to the binary> cargo test -p
+/// epilot headless_ede`. Skipped without it (the gate's `ede` job builds
+/// the compositor and sets it, #EDE-140; its desktop job builds no
+/// eDE). Checks the grant too: the connection holds `capture`,
+/// `input:person` and `ui` only, never the root's `system`. #EDE-140:
+/// with windows of its own (listed, activated, typed into, a protected
+/// one refused), the person's Esc during a hold, and a compositor that
+/// restarted.
+#[test]
+fn headless_ede_drives_and_captures() {
+    let Some((mut compositor, session)) = headless_compositor() else { return };
+    assert_eq!(unsupported(&Ok(session.clone())), None);
+    let ede = open(&session).unwrap();
+    let held = session.connect().unwrap().hello.capabilities;
+    assert_eq!(held, CAPABILITIES.to_vec(), "a grant of its own, not the root token");
+    // #EXP-1897: focusing is admitted (there is no such window here).
+    let refused = ede.activate_window(999).unwrap_err();
+    assert!(refused.contains("no such window"), "{refused}");
+
+    let displays = ede.displays().unwrap();
+    assert_eq!(displays.len(), 1);
+    let screen = &displays[0];
+    assert_eq!((screen.id.as_str(), screen.width, screen.height, screen.primary), ("output:HEADLESS-1", 640, 480, true));
+    let shot = ede.screenshot(screen).unwrap();
+    assert_eq!((shot.width, shot.height), (640, 480));
+    assert_eq!(&shot.rgba[..4], [0x10, 0x20, 0x30, 255]);
+
+    ede.mouse_move(100, 50).unwrap();
+    assert_eq!(ede.cursor_position().unwrap(), (100, 50));
+    ede.mouse_button(Button::Left, true).unwrap();
+    ede.mouse_button(Button::Left, false).unwrap();
+    ede.scroll(0, 2).unwrap();
+    ede.key(Key::Named(crate::keys::Named::Return), true).unwrap();
+    ede.key(Key::Named(crate::keys::Named::Return), false).unwrap();
+    ede.type_char('A').unwrap();
+    // #EDE-85: no key on the default layout makes a snowman; a throwaway
+    // keymap types it all the same.
+    ede.type_char('\u{2603}').unwrap();
+    assert_eq!(ede.list_windows().unwrap(), vec![]);
+
+    // The hold is taken and given back, again and again.
+    for _ in 0..2 {
+        let guard = ede.lock(Box::new(|| {})).unwrap();
+        ede.mouse_move(10, 10).unwrap();
+        drop(guard);
+    }
+    assert_eq!(ede.cursor_position().unwrap(), (10, 10));
+
+    // #EDE-140: real windows (a Wayland client of the test's own). The
+    // list, top to bottom; a second window of the app in front takes
+    // the keyboard.
+    const KEYS: [u32; 4] = [30, 28, 48, 1]; // evdev: A, Enter, B, Esc
+    let wayland = session.socket.parent().and_then(Path::parent).unwrap().join(session.socket.file_stem().unwrap());
+    let mut app = test_client::App::connect(&wayland);
+    let notes = app.window("notes", "epilot.notes", (200, 150), 0xff20_60a0);
+    let other = app.window("other", "epilot.other", (200, 150), 0xffa0_6020);
+    until("the second window never took the keyboard", || app.focused(&other));
+    let listed = ede.list_windows().unwrap();
+    let seen: Vec<_> = listed.iter().map(|window| (window.title.as_str(), window.app.as_str(), window.active)).collect();
+    assert_eq!(seen, [("other", "epilot.other", true), ("notes", "epilot.notes", false)]);
+
+    // activate_window brings the one behind forward, with the keyboard;
+    // the agent's keys reach it and a capture shows it as drawn.
+    let behind = listed[1].id;
+    ede.activate_window(behind).unwrap();
+    until("the activated window never took the keyboard", || app.focused(&notes));
+    let listed = ede.list_windows().unwrap();
+    assert_eq!((listed[0].id, listed[0].active, listed[1].active), (behind, true, false));
+    ede.type_char('a').unwrap();
+    ede.key(Key::Named(crate::keys::Named::Return), true).unwrap();
+    ede.key(Key::Named(crate::keys::Named::Return), false).unwrap();
+    until("the agent's keys never reached the window", || app.keys() == KEYS[..2]);
+    let centre = |shot: &Image, window: &WindowInfo| {
+        let (x, y) = (window.x + window.width as i32 / 2, window.y + window.height as i32 / 2);
+        let at = (y as usize * shot.width as usize + x as usize) * 4;
+        shot.rgba[at..at + 4].to_vec()
+    };
+    assert_eq!(centre(&ede.screenshot(screen).unwrap(), &listed[0]), [0x20, 0x60, 0xa0, 255], "the window in front, as drawn");
+
+    // The hold: the person's keys stay out while the agent's land;
+    // their Esc (their keyboard: through the compositor's bindings)
+    // ends it, the host hears it and no window does.
+    let mut person = session.connect_token(session.root_token().unwrap()).unwrap();
+    let tap = |person: &mut Client, key: u32| {
+        for pressed in [true, false] {
+            person.input_as_person(InputEvent::Key { key, pressed }).unwrap();
+        }
+    };
+    let (esc, escaped) = std::sync::mpsc::channel();
+    let guard = ede
+        .lock(Box::new(move || {
+            let _ = esc.send(());
+        }))
+        .unwrap();
+    tap(&mut person, KEYS[2]);
+    ede.type_char('a').unwrap();
+    until("the agent's key never landed during the hold", || app.keys() == [KEYS[0], KEYS[1], KEYS[0]]);
+    tap(&mut person, KEYS[3]);
+    escaped.recv_timeout(Duration::from_secs(5)).expect("the person's Esc never reached the hold");
+    drop(guard);
+    tap(&mut person, KEYS[2]);
+    let typed = [KEYS[0], KEYS[1], KEYS[0], KEYS[2]];
+    until("the person's key never landed after the hold", || app.keys() == typed);
+    drop(person);
+
+    // A protected window (a password manager) is never driven, never
+    // named and black in a capture.
+    let vault = app.window("My passwords", "org.keepassxc.KeePassXC", (200, 150), 0xffc0_2020);
+    until("the password manager never took the keyboard", || app.focused(&vault));
+    let refused = ede.type_char('a').unwrap_err();
+    assert!(refused.contains("protected"), "{refused}");
+    let listed = ede.list_windows().unwrap();
+    assert_eq!((listed[0].title.as_str(), listed[0].app.as_str(), listed[0].active), ("", "org.keepassxc.KeePassXC", true));
+    let refused = ede.mouse_move(listed[0].x + 10, listed[0].y + 10).unwrap_err();
+    assert!(refused.contains("protected"), "{refused}");
+    assert_eq!(centre(&ede.screenshot(screen).unwrap(), &listed[0]), [0, 0, 0, 255], "a protected window is black in a capture");
+    assert_eq!(app.keys(), typed, "a key reached the password manager");
+    for window in [vault, other, notes] {
+        app.close(window);
+    }
+    until("the windows never closed", || ede.list_windows().unwrap().is_empty());
+    drop(app);
+
+    // The clipboard: set, read back, nobody focused takes it, restore.
+    let clipboard = ede.clipboard().unwrap();
+    let before = clipboard.change_count().unwrap();
+    let saved = clipboard.save().unwrap();
+    assert!(saved.formats.is_empty());
+    clipboard.set_text("hello", false).unwrap();
+    assert!(clipboard.change_count().unwrap() > before);
+    assert_eq!(clipboard.text().unwrap().as_deref(), Some("hello"));
+    assert_eq!(clipboard.wait_pasted(Duration::from_millis(100)), Pasted::Missed);
+    clipboard.restore(saved).unwrap();
+    assert_eq!(clipboard.text().unwrap(), None);
+    drop(clipboard);
+
+    // #EXP-1897: at scale 1.5 the display is logical (what the pointer
+    // speaks) and its pixel size is the frame's.
+    let _one = OUTPUTS.lock().unwrap_or_else(|p| p.into_inner());
+    let mut root = session.connect_token(session.root_token().unwrap()).unwrap();
+    root.set_output("HEADLESS-1", None, Some(1.5), None).unwrap();
+    let displays = ede.displays().unwrap();
+    let screen = &displays[0];
+    assert_eq!((screen.width, screen.height), (427, 320));
+    let pixels = crate::backend::pixel_size(screen.x, screen.y, screen.width, screen.height);
+    let shot = ede.screenshot(screen).unwrap();
+    assert_eq!((pixels, (shot.width, shot.height)), ((640, 480), (640, 480)));
+
+    // #EXP-1897: turning computer use off ends the grant; the next call
+    // mints a new one.
+    let (_, token) = GRANT.lock().unwrap().clone().unwrap();
+    session.connect_token(token.clone()).expect("the grant lives until it is revoked");
+    session.revoke();
+    let gone = session.connect_token(token).err().expect("a revoked grant connects no more");
+    assert!(gone.contains("unknown or expired token"), "{gone}");
+    assert_eq!(session.connect().unwrap().hello.capabilities, CAPABILITIES.to_vec());
+
+    // #EDE-140: the compositor crashes and comes back on the same
+    // runtime directory. It knows nothing of the grant this process
+    // still holds: the next backend mints a new one and works.
+    let (_, stale) = GRANT.lock().unwrap().clone().unwrap();
+    drop((root, ede));
+    let session = compositor.restart();
+    let gone = session.connect_token(stale.clone()).err().expect("a new compositor knows no old grant");
+    assert!(gone.contains("unknown or expired token"), "{gone}");
+    let ede = open(&session).expect("the grant is minted again after a restart");
+    assert!(GRANT.lock().unwrap().clone().unwrap().1 != stale, "the stale grant is not kept");
+    assert_eq!(session.connect().unwrap().hello.capabilities, CAPABILITIES.to_vec());
+    let displays = ede.displays().unwrap();
+    assert_eq!((displays[0].width, displays[0].height), (640, 480), "the new compositor's own output, at its own scale");
+    assert_eq!(ede.screenshot(&displays[0]).unwrap().rgba[..4], [0x10, 0x20, 0x30, 255]);
+    ede.mouse_move(20, 30).unwrap();
+    assert_eq!(ede.cursor_position().unwrap(), (20, 30));
+}

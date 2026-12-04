@@ -745,6 +745,7 @@ private fun AuthenticatedNav(
     val cloudAlreadyAddedLatest = rememberUpdatedState(cloudAlreadyAdded)
     val unreadCountLatest = rememberUpdatedState(unreadCount)
     val onSetInstanceUrlLatest = rememberUpdatedState(onSetInstanceUrl)
+    val authenticatedStart = remember { AuthenticatedStart() }
     Box(modifier = Modifier.fillMaxSize()) {
     CompositionLocalProvider(
         LocalBottomBarSuppression provides barSuppression,
@@ -763,7 +764,8 @@ private fun AuthenticatedNav(
             .then(if (barVisible) Modifier else Modifier.consumeWindowInsets(PaddingValues(bottom = noticesInset))),
         // Chats is the stack ROOT (where the app lands); every other tab is
         // one entry above it, so Back from a tab returns to Chats.
-        startDestination = if (needsOnboarding) "onboarding" else MainTabs.CHATS,
+        // #EXP-2346: held per account, so the wizard's flag flip never rebuilds the graph.
+        startDestination = authenticatedStart.route(activeAccountId, needsOnboarding),
         // iOS-style horizontal push/pop transitions — except a tab switch
         // (EXP-1210): tab roots are siblings, so moving between them (and
         // Back from a tab root to the Chats root) swaps with no transition.
@@ -786,11 +788,7 @@ private fun AuthenticatedNav(
     ) {
         composable("onboarding") {
             OnboardingScreen(
-                onDone = { teamId ->
-                    navController.navigate(MainTabs.CHATS) { popUpTo("onboarding") { inclusive = true } }
-                    // #EXP-2277: the done step's `Open {team}` lands on that team.
-                    teamId?.let { navController.openTeam(it, tabSwitch) }
-                },
+                onDone = { teamId -> navController.landAfterOnboarding(teamId, tabSwitch) },
             )
         }
         composable(MainTabs.ASSISTANT) {

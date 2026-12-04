@@ -4,6 +4,7 @@ import {
   getUserTeamIds,
 } from "@/lib/team-membership"
 import { createShapeRouteHandler } from "@/lib/shape-route"
+import { LABEL_COLUMNS } from "@/lib/shape-columns"
 
 export const Route = createFileRoute(`/api/shapes/labels`)({
   server: {
@@ -13,15 +14,7 @@ export const Route = createFileRoute(`/api/shapes/labels`)({
         // Server-pinned allowlist (REV-49): currently the full table, pinned
         // anyway so a future server-only column ships BEHIND it instead of
         // silently reaching (and bricking) every native client's sync loop.
-        columns: [
-          `id`,
-          `team_id`,
-          `name`,
-          `color`,
-          `sort_order`,
-          `created_at`,
-          `updated_at`,
-        ],
+        columns: LABEL_COLUMNS,
         getWhere: async (userId) => {
           if (userId) {
             const teamIds = await getUserTeamIds(userId)
