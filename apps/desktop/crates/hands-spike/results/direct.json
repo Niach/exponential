@@ -1,0 +1,309 @@
+{
+  "computer_screenshot": {
+    "errors": 0,
+    "firstError": null,
+    "handsMs": {
+      "max": 138.51,
+      "mean": 99.76,
+      "min": 87.82,
+      "n": 100,
+      "p50": 99.42,
+      "p95": 105.48
+    },
+    "rttMs": {
+      "max": 151.25,
+      "mean": 109.63,
+      "min": 98.72,
+      "n": 100,
+      "p50": 108.94,
+      "p95": 117.27
+    },
+    "webpKB": {
+      "max": 24.796875,
+      "mean": 24.75,
+      "min": 24.7470703125,
+      "n": 100,
+      "p50": 24.75,
+      "p95": 24.75
+    }
+  },
+  "noop_ping": {
+    "errors": 0,
+    "firstError": null,
+    "handsMs": null,
+    "rttMs": {
+      "max": 10.36,
+      "mean": 6.16,
+      "min": 3.93,
+      "n": 100,
+      "p50": 6.13,
+      "p95": 7.68
+    },
+    "webpKB": null
+  },
+  "pathPerCall": {
+    "direct": 300
+  },
+  "relayOnly": false,
+  "setup": {
+    "dialMs": {
+      "max": 109.53,
+      "mean": 19.22,
+      "min": 10.52,
+      "n": 20,
+      "p50": 12.89,
+      "p95": 34.84
+    },
+    "dialToFirstAnswerMs": {
+      "max": 285.44,
+      "mean": 216.76,
+      "min": 83.61,
+      "n": 20,
+      "p50": 213.68,
+      "p95": 282.46
+    },
+    "directAfterMs": {
+      "max": 26.5,
+      "mean": 1.33,
+      "min": 0.0,
+      "n": 20,
+      "p50": 0.0,
+      "p95": 0.11
+    },
+    "directAtFirstAnswer": 19,
+    "directWithin5s": 20,
+    "homeRelayMs": {
+      "max": 4133.53,
+      "mean": 3180.61,
+      "min": 3109.03,
+      "n": 20,
+      "p50": 3131.61,
+      "p95": 3142.47
+    },
+    "ok": 20,
+    "rows": [
+      {
+        "bindMs": 14.56,
+        "dialMs": 12.03,
+        "dialToFirstAnswerMs": 189.99,
+        "directAfterMs": 0.0,
+        "firstPingMs": 177.91,
+        "homeRelayMs": 3130.17,
+        "i": 0,
+        "pathAtFirstAnswer": "direct"
+      },
+      {
+        "bindMs": 10.63,
+        "dialMs": 11.54,
+        "dialToFirstAnswerMs": 260.38,
+        "directAfterMs": 0.0,
+        "firstPingMs": 248.81,
+        "homeRelayMs": 3109.03,
+        "i": 1,
+        "pathAtFirstAnswer": "direct"
+      },
+      {
+        "bindMs": 22.62,
+        "dialMs": 12.89,
+        "dialToFirstAnswerMs": 154.03,
+        "directAfterMs": 0.01,
+        "firstPingMs": 141.09,
+        "homeRelayMs": 3132.38,
+        "i": 2,
+        "pathAtFirstAnswer": "direct"
+      },
+      {
+        "bindMs": 13.57,
+        "dialMs": 11.86,
+        "dialToFirstAnswerMs": 197.96,
+        "directAfterMs": 0.0,
+        "firstPingMs": 186.06,
+        "homeRelayMs": 3132.69,
+        "i": 3,
+        "pathAtFirstAnswer": "direct"
+      },
+      {
+        "bindMs": 25.1,
+        "dialMs": 11.03,
+        "dialToFirstAnswerMs": 247.6,
+        "directAfterMs": 0.01,
+        "firstPingMs": 236.52,
+        "homeRelayMs": 3131.22,
+        "i": 4,
+        "pathAtFirstAnswer": "direct"
+      },
+      {
+        "bindMs": 15.69,
+        "dialMs": 12.21,
+        "dialToFirstAnswerMs": 208.4,
+        "directAfterMs": 0.0,
+        "firstPingMs": 196.14,
+        "homeRelayMs": 3130.8,
+        "i": 5,
+        "pathAtFirstAnswer": "direct"
+      },
+      {
+        "bindMs": 15.04,
+        "dialMs": 14.52,
+        "dialToFirstAnswerMs": 211.26,
+        "directAfterMs": 0.01,
+        "firstPingMs": 196.68,
+        "homeRelayMs": 4133.53,
+        "i": 6,
+        "pathAtFirstAnswer": "direct"
+      },
+      {
+        "bindMs": 21.04,
+        "dialMs": 12.87,
+        "dialToFirstAnswerMs": 245.74,
+        "directAfterMs": 0.01,
+        "firstPingMs": 232.81,
+        "homeRelayMs": 3133.13,
+        "i": 7,
+        "pathAtFirstAnswer": "direct"
+      },
+      {
+        "bindMs": 18.49,
+        "dialMs": 15.17,
+        "dialToFirstAnswerMs": 83.61,
+        "directAfterMs": 0.11,
+        "firstPingMs": 68.38,
+        "homeRelayMs": 3138.72,
+        "i": 8,
+        "pathAtFirstAnswer": "direct"
+      },
+      {
+        "bindMs": 18.6,
+        "dialMs": 13.08,
+        "dialToFirstAnswerMs": 204.72,
+        "directAfterMs": 0.01,
+        "firstPingMs": 191.59,
+        "homeRelayMs": 3127.06,
+        "i": 9,
+        "pathAtFirstAnswer": "direct"
+      },
+      {
+        "bindMs": 12.47,
+        "dialMs": 25.78,
+        "dialToFirstAnswerMs": 240.38,
+        "directAfterMs": 0.01,
+        "firstPingMs": 214.54,
+        "homeRelayMs": 3132.22,
+        "i": 10,
+        "pathAtFirstAnswer": "direct"
+      },
+      {
+        "bindMs": 27.45,
+        "dialMs": 12.28,
+        "dialToFirstAnswerMs": 285.44,
+        "directAfterMs": 0.0,
+        "firstPingMs": 273.11,
+        "homeRelayMs": 3142.41,
+        "i": 11,
+        "pathAtFirstAnswer": "direct"
+      },
+      {
+        "bindMs": 12.89,
+        "dialMs": 34.84,
+        "dialToFirstAnswerMs": 201.87,
+        "directAfterMs": 0.0,
+        "firstPingMs": 166.99,
+        "homeRelayMs": 3131.61,
+        "i": 12,
+        "pathAtFirstAnswer": "direct"
+      },
+      {
+        "bindMs": 9.75,
+        "dialMs": 13.38,
+        "dialToFirstAnswerMs": 252.04,
+        "directAfterMs": 0.0,
+        "firstPingMs": 238.63,
+        "homeRelayMs": 3129.51,
+        "i": 13,
+        "pathAtFirstAnswer": "direct"
+      },
+      {
+        "bindMs": 11.57,
+        "dialMs": 109.53,
+        "dialToFirstAnswerMs": 172.26,
+        "directAfterMs": 26.5,
+        "firstPingMs": 62.68,
+        "homeRelayMs": 3121.83,
+        "i": 14,
+        "pathAtFirstAnswer": "iroh_relay"
+      },
+      {
+        "bindMs": 17.07,
+        "dialMs": 13.08,
+        "dialToFirstAnswerMs": 213.68,
+        "directAfterMs": 0.0,
+        "firstPingMs": 200.56,
+        "homeRelayMs": 3142.47,
+        "i": 15,
+        "pathAtFirstAnswer": "direct"
+      },
+      {
+        "bindMs": 9.97,
+        "dialMs": 10.52,
+        "dialToFirstAnswerMs": 282.46,
+        "directAfterMs": 0.0,
+        "firstPingMs": 271.9,
+        "homeRelayMs": 3120.86,
+        "i": 16,
+        "pathAtFirstAnswer": "direct"
+      },
+      {
+        "bindMs": 9.82,
+        "dialMs": 11.45,
+        "dialToFirstAnswerMs": 216.75,
+        "directAfterMs": 0.0,
+        "firstPingMs": 205.26,
+        "homeRelayMs": 3122.34,
+        "i": 17,
+        "pathAtFirstAnswer": "direct"
+      },
+      {
+        "bindMs": 11.71,
+        "dialMs": 11.39,
+        "dialToFirstAnswerMs": 262.85,
+        "directAfterMs": 0.0,
+        "firstPingMs": 251.41,
+        "homeRelayMs": 3129.61,
+        "i": 18,
+        "pathAtFirstAnswer": "direct"
+      },
+      {
+        "bindMs": 28.77,
+        "dialMs": 14.97,
+        "dialToFirstAnswerMs": 203.75,
+        "directAfterMs": 0.01,
+        "firstPingMs": 188.71,
+        "homeRelayMs": 3140.65,
+        "i": 19,
+        "pathAtFirstAnswer": "direct"
+      }
+    ],
+    "setups": 20
+  },
+  "shell_run_echo": {
+    "errors": 0,
+    "firstError": null,
+    "handsMs": {
+      "max": 6.28,
+      "mean": 2.81,
+      "min": 2.23,
+      "n": 100,
+      "p50": 2.69,
+      "p95": 3.57
+    },
+    "rttMs": {
+      "max": 18.14,
+      "mean": 8.16,
+      "min": 5.78,
+      "n": 100,
+      "p50": 7.95,
+      "p95": 11.0
+    },
+    "webpKB": null
+  }
+}

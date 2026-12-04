@@ -1,0 +1,302 @@
+{
+  "computer_screenshot": {
+    "errors": 0,
+    "firstError": null,
+    "handsMs": {
+      "max": 132.38,
+      "mean": 98.36,
+      "min": 89.13,
+      "n": 100,
+      "p50": 97.26,
+      "p95": 105.9
+    },
+    "rttMs": {
+      "max": 285.76,
+      "mean": 189.9,
+      "min": 168.98,
+      "n": 100,
+      "p50": 185.39,
+      "p95": 220.99
+    },
+    "webpKB": {
+      "max": 24.78515625,
+      "mean": 24.74,
+      "min": 24.73828125,
+      "n": 100,
+      "p50": 24.73828125,
+      "p95": 24.73828125
+    }
+  },
+  "noop_ping": {
+    "errors": 0,
+    "firstError": null,
+    "handsMs": null,
+    "rttMs": {
+      "max": 68.73,
+      "mean": 53.86,
+      "min": 47.11,
+      "n": 100,
+      "p50": 52.49,
+      "p95": 60.69
+    },
+    "webpKB": null
+  },
+  "pathPerCall": {
+    "iroh_relay": 300
+  },
+  "relayOnly": true,
+  "setup": {
+    "dialMs": {
+      "max": 105.2,
+      "mean": 66.16,
+      "min": 54.3,
+      "n": 20,
+      "p50": 62.04,
+      "p95": 105.18
+    },
+    "dialToFirstAnswerMs": {
+      "max": 199.07,
+      "mean": 135.14,
+      "min": 117.86,
+      "n": 20,
+      "p50": 129.85,
+      "p95": 178.27
+    },
+    "directAfterMs": null,
+    "directAtFirstAnswer": 0,
+    "directWithin5s": 0,
+    "homeRelayMs": {
+      "max": 2492.1,
+      "mean": 650.92,
+      "min": 435.11,
+      "n": 20,
+      "p50": 448.7,
+      "p95": 2464.26
+    },
+    "ok": 20,
+    "rows": [
+      {
+        "bindMs": 18.99,
+        "dialMs": 62.74,
+        "dialToFirstAnswerMs": 125.8,
+        "directAfterMs": null,
+        "firstPingMs": 63.02,
+        "homeRelayMs": 2492.1,
+        "i": 0,
+        "pathAtFirstAnswer": "iroh_relay"
+      },
+      {
+        "bindMs": 17.38,
+        "dialMs": 61.95,
+        "dialToFirstAnswerMs": 126.18,
+        "directAfterMs": null,
+        "firstPingMs": 64.17,
+        "homeRelayMs": 453.15,
+        "i": 1,
+        "pathAtFirstAnswer": "iroh_relay"
+      },
+      {
+        "bindMs": 14.88,
+        "dialMs": 57.84,
+        "dialToFirstAnswerMs": 133.96,
+        "directAfterMs": null,
+        "firstPingMs": 76.07,
+        "homeRelayMs": 463.64,
+        "i": 2,
+        "pathAtFirstAnswer": "iroh_relay"
+      },
+      {
+        "bindMs": 11.48,
+        "dialMs": 64.31,
+        "dialToFirstAnswerMs": 132.62,
+        "directAfterMs": null,
+        "firstPingMs": 68.25,
+        "homeRelayMs": 448.7,
+        "i": 3,
+        "pathAtFirstAnswer": "iroh_relay"
+      },
+      {
+        "bindMs": 17.99,
+        "dialMs": 61.73,
+        "dialToFirstAnswerMs": 123.19,
+        "directAfterMs": null,
+        "firstPingMs": 61.41,
+        "homeRelayMs": 456.85,
+        "i": 4,
+        "pathAtFirstAnswer": "iroh_relay"
+      },
+      {
+        "bindMs": 9.97,
+        "dialMs": 62.04,
+        "dialToFirstAnswerMs": 125.4,
+        "directAfterMs": null,
+        "firstPingMs": 63.31,
+        "homeRelayMs": 441.03,
+        "i": 5,
+        "pathAtFirstAnswer": "iroh_relay"
+      },
+      {
+        "bindMs": 16.6,
+        "dialMs": 66.3,
+        "dialToFirstAnswerMs": 156.38,
+        "directAfterMs": null,
+        "firstPingMs": 90.03,
+        "homeRelayMs": 449.86,
+        "i": 6,
+        "pathAtFirstAnswer": "iroh_relay"
+      },
+      {
+        "bindMs": 9.52,
+        "dialMs": 105.18,
+        "dialToFirstAnswerMs": 199.07,
+        "directAfterMs": null,
+        "firstPingMs": 93.85,
+        "homeRelayMs": 446.91,
+        "i": 7,
+        "pathAtFirstAnswer": "iroh_relay"
+      },
+      {
+        "bindMs": 9.38,
+        "dialMs": 57.43,
+        "dialToFirstAnswerMs": 124.61,
+        "directAfterMs": null,
+        "firstPingMs": 67.14,
+        "homeRelayMs": 440.81,
+        "i": 8,
+        "pathAtFirstAnswer": "iroh_relay"
+      },
+      {
+        "bindMs": 9.79,
+        "dialMs": 62.13,
+        "dialToFirstAnswerMs": 130.39,
+        "directAfterMs": null,
+        "firstPingMs": 68.22,
+        "homeRelayMs": 444.88,
+        "i": 9,
+        "pathAtFirstAnswer": "iroh_relay"
+      },
+      {
+        "bindMs": 9.54,
+        "dialMs": 60.7,
+        "dialToFirstAnswerMs": 124.88,
+        "directAfterMs": null,
+        "firstPingMs": 64.14,
+        "homeRelayMs": 458.37,
+        "i": 10,
+        "pathAtFirstAnswer": "iroh_relay"
+      },
+      {
+        "bindMs": 9.75,
+        "dialMs": 65.59,
+        "dialToFirstAnswerMs": 129.95,
+        "directAfterMs": null,
+        "firstPingMs": 64.32,
+        "homeRelayMs": 436.7,
+        "i": 11,
+        "pathAtFirstAnswer": "iroh_relay"
+      },
+      {
+        "bindMs": 9.68,
+        "dialMs": 66.43,
+        "dialToFirstAnswerMs": 133.88,
+        "directAfterMs": null,
+        "firstPingMs": 67.41,
+        "homeRelayMs": 446.68,
+        "i": 12,
+        "pathAtFirstAnswer": "iroh_relay"
+      },
+      {
+        "bindMs": 9.36,
+        "dialMs": 57.93,
+        "dialToFirstAnswerMs": 118.8,
+        "directAfterMs": null,
+        "firstPingMs": 60.83,
+        "homeRelayMs": 2464.26,
+        "i": 13,
+        "pathAtFirstAnswer": "iroh_relay"
+      },
+      {
+        "bindMs": 9.76,
+        "dialMs": 62.04,
+        "dialToFirstAnswerMs": 126.6,
+        "directAfterMs": null,
+        "firstPingMs": 64.51,
+        "homeRelayMs": 435.11,
+        "i": 14,
+        "pathAtFirstAnswer": "iroh_relay"
+      },
+      {
+        "bindMs": 12.33,
+        "dialMs": 105.2,
+        "dialToFirstAnswerMs": 178.27,
+        "directAfterMs": null,
+        "firstPingMs": 73.04,
+        "homeRelayMs": 450.98,
+        "i": 15,
+        "pathAtFirstAnswer": "iroh_relay"
+      },
+      {
+        "bindMs": 9.33,
+        "dialMs": 59.11,
+        "dialToFirstAnswerMs": 126.31,
+        "directAfterMs": null,
+        "firstPingMs": 67.16,
+        "homeRelayMs": 446.96,
+        "i": 16,
+        "pathAtFirstAnswer": "iroh_relay"
+      },
+      {
+        "bindMs": 9.19,
+        "dialMs": 54.3,
+        "dialToFirstAnswerMs": 117.86,
+        "directAfterMs": null,
+        "firstPingMs": 63.52,
+        "homeRelayMs": 448.48,
+        "i": 17,
+        "pathAtFirstAnswer": "iroh_relay"
+      },
+      {
+        "bindMs": 10.14,
+        "dialMs": 68.29,
+        "dialToFirstAnswerMs": 138.7,
+        "directAfterMs": null,
+        "firstPingMs": 70.37,
+        "homeRelayMs": 450.78,
+        "i": 18,
+        "pathAtFirstAnswer": "iroh_relay"
+      },
+      {
+        "bindMs": 12.55,
+        "dialMs": 61.88,
+        "dialToFirstAnswerMs": 129.85,
+        "directAfterMs": null,
+        "firstPingMs": 67.93,
+        "homeRelayMs": 442.22,
+        "i": 19,
+        "pathAtFirstAnswer": "iroh_relay"
+      }
+    ],
+    "setups": 20
+  },
+  "shell_run_echo": {
+    "errors": 0,
+    "firstError": null,
+    "handsMs": {
+      "max": 11.86,
+      "mean": 6.2,
+      "min": 2.78,
+      "n": 100,
+      "p50": 6.88,
+      "p95": 8.41
+    },
+    "rttMs": {
+      "max": 127.07,
+      "mean": 61.93,
+      "min": 47.1,
+      "n": 100,
+      "p50": 60.28,
+      "p95": 78.71
+    },
+    "webpKB": null
+  }
+}
