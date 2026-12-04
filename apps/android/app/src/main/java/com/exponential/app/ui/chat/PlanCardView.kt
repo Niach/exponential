@@ -845,6 +845,9 @@ internal fun CardTextField(
     minHeight: Dp,
     textStyle: TextStyle,
     modifier: Modifier = Modifier,
+    maxLines: Int = 6,
+    /** Centre a short value vertically (a growing one-line row). */
+    centered: Boolean = singleLine,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -854,7 +857,7 @@ internal fun CardTextField(
         onValueChange = onValueChange,
         enabled = enabled,
         singleLine = singleLine,
-        maxLines = if (singleLine) 1 else 6,
+        maxLines = if (singleLine) 1 else maxLines,
         textStyle = textStyle.copy(color = color),
         cursorBrush = SolidColor(color),
         interactionSource = interaction,
@@ -872,7 +875,7 @@ internal fun CardTextField(
         decorationBox = { inner ->
             Box(
                 Modifier.heightIn(min = minHeight).padding(horizontal = 12.dp, vertical = 6.dp),
-                contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
+                contentAlignment = if (centered) Alignment.CenterStart else Alignment.TopStart,
             ) {
                 if (value.isEmpty()) {
                     Text(placeholder, style = textStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)

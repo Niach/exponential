@@ -233,6 +233,11 @@ fun DecisionCardView(
     val surfaceHandle = remember(ask.id) { CardSurfaceHandle() }
     val shape = RoundedCornerShape(DecisionCard.Layout.RADIUS.dp)
     val maxBody = LocalConfiguration.current.screenHeightDp.dp * DecisionCard.Layout.MAX_BODY_FRACTION.toFloat()
+    // #EXP-2382: a question card's free-text Other row sits PINNED under the
+    // body (with the footer), so typing with the keyboard up never scrolls
+    // it out of the bounded card; the prompt and options scroll above it.
+    val pinnedOther = model.question?.takeIf { !model.answered && model.steps.size == 1 }
+        ?.let { model.pages.firstOrNull()?.question }?.takeIf { it.custom }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -264,7 +269,9 @@ fun DecisionCardView(
             // gives way (scrolling inside), never the band's composer.
             modifier = Modifier.weight(1f, fill = false),
             surfaceHandle = surfaceHandle,
+            pinnedOther = pinnedOther != null,
         )
+        pinnedOther?.let { DecisionOtherField(it, draft, enabled = true) }
         DecisionFooterRow(
             model = model,
             draft = draft,
@@ -362,6 +369,8 @@ internal fun DecisionPager(
     /** The plan page's measure (h2 page titles). */
     large: Boolean = false,
     surfaceHandle: CardSurfaceHandle = remember(model.row.id) { CardSurfaceHandle() },
+    /** #EXP-2382: the host draws the Other row pinned under the body. */
+    pinnedOther: Boolean = false,
 ) {
     val count = model.steps.size.coerceAtLeast(1)
     val pager = rememberPagerState(initialPage = step.coerceIn(0, count - 1)) { count }
@@ -390,6 +399,7 @@ internal fun DecisionPager(
                     draft = draft,
                     large = large,
                     surfaceHandle = surfaceHandle,
+                    pinnedOther = pinnedOther,
                 )
             }
         }
@@ -406,6 +416,7 @@ private fun DecisionPageBody(
     draft: DecisionDraft,
     large: Boolean,
     surfaceHandle: CardSurfaceHandle,
+    pinnedOther: Boolean = false,
 ) {
     val live = !model.answered
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -437,6 +448,7 @@ private fun DecisionPageBody(
                 draft = draft,
                 recorded = if (model.answered) model.recorded[question.id].orEmpty() else null,
                 enabled = live,
+                otherRow = !pinnedOther,
             )
         }
     }
@@ -452,6 +464,8 @@ private fun DecisionQuestion(
     draft: DecisionDraft,
     recorded: List<String>?,
     enabled: Boolean,
+    /** False = the card pins the Other row under the body (#EXP-2382). */
+    otherRow: Boolean = true,
 ) {
     val picked = recorded?.toSet() ?: draft.picks[question.id].orEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(DecisionCard.Layout.OPTION_GAP.dp)) {
@@ -497,21 +511,37 @@ private fun DecisionQuestion(
                     ?.let { typed ->
                         DecisionOptionRow(PlanCard.joinAnswers(typed), null, question.multi, picked = true, enabled = false, onClick = {})
                     }
-            } else {
-                CardTextField(
-                    value = draft.custom[question.id].orEmpty(),
-                    onValueChange = { draft.custom[question.id] = it },
-                    placeholder = PlanCard.Copy.CUSTOM,
-                    enabled = enabled,
-                    singleLine = true,
-                    minHeight = PlanCard.Look.ROW_MIN_HEIGHT.dp,
-                    textStyle = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 4.dp).testTag(PlanCard.TestIds.CUSTOM),
-                )
+            } else if (otherRow) {
+                DecisionOtherField(question, draft, enabled, Modifier.padding(top = 4.dp))
             }
         }
     }
 }
+
+/** A question's free-text Other row: wraps and grows up to
+ *  [OTHER_MAX_LINES] lines (#EXP-2382: never one line scrolling sideways). */
+@Composable
+private fun DecisionOtherField(
+    question: DecisionCard.PageQuestion,
+    draft: DecisionDraft,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    CardTextField(
+        value = draft.custom[question.id].orEmpty(),
+        onValueChange = { draft.custom[question.id] = it },
+        placeholder = PlanCard.Copy.CUSTOM,
+        enabled = enabled,
+        singleLine = false,
+        maxLines = OTHER_MAX_LINES,
+        centered = true,
+        minHeight = PlanCard.Look.ROW_MIN_HEIGHT.dp,
+        textStyle = MaterialTheme.typography.bodySmall,
+        modifier = modifier.testTag(PlanCard.TestIds.CUSTOM),
+    )
+}
+
+private const val OTHER_MAX_LINES = 4
 
 /** THE quiet option row: the leading radio (single; picked = a SOLID dot in
  *  the foreground ring) or checkbox (multi), the label, a muted description;
