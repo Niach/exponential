@@ -11,7 +11,7 @@ import {
   type OnboardingSearch,
   type OnboardingStart,
   type ResumeSignals,
-} from "@/components/onboarding/team-setup-entry"
+} from "@/lib/team-setup-entry"
 import {
   boardCollection,
   deviceCollection,

@@ -1,8 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
-import {
-  loadNotificationSettings,
-  NotificationSettingsBody,
-} from "@/components/settings/personal-settings"
+import { NotificationSettingsBody } from "@/components/settings/personal-settings"
+import { loadNotificationSettings } from "@/lib/personal-settings-loaders"
 import { pageTitle } from "@/lib/page-title"
 
 // #EXP-2027: the team-less Notifications page of web md+ (per user).
