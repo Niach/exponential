@@ -323,7 +323,13 @@ export async function postChecksWake(args: {
         .map((row) => ({ name: row.name, detailsUrl: row.detailsUrl }))
       const body = checksWakeText(pr.number, args.state, failing)
       // #NEW-49: every session watching this PR's CI hears it too (once).
-      const watchers = await fireWatches(tx, { kind: `pr_checks`, subjectId: args.pullRequestId, text: body })
+      // #EXP-2384: they stay for the next head; once per head and state.
+      const watchers = await fireWatches(tx, {
+        kind: `pr_checks`,
+        subjectId: args.pullRequestId,
+        text: body,
+        settled: `${args.headSha}:${args.state}`,
+      })
       const posted = await postPrChecksLine(tx, {
         pullRequestId: args.pullRequestId,
         body,

@@ -1496,6 +1496,8 @@ pub fn ask_card_row(message: &MessageRow) -> Option<SessionChatRow> {
             answered: message.answered_at.is_some(),
             dismissed: (card.get("dismissed").and_then(Value::as_bool) == Some(true)).then_some(true),
             elicitation: crate::elicitation_card::elicitation_sidecar(card.get("elicitation")),
+            withdrawn: withdrawn_flag(card),
+            withdrawn_reason: withdrawn_reason(card),
         },
         Some(MESSAGE_CARD_KIND_PLAN) => SessionChatRow::Plan {
             id: message.id.clone(),
@@ -1508,10 +1510,24 @@ pub fn ask_card_row(message: &MessageRow) -> Option<SessionChatRow> {
             answers: plan_answers(card.get("answers")),
             feedback: card_str(card, "feedback").filter(|text| !text.is_empty()).map(str::to_string),
             surface_data: card.get("surfaceData").filter(|data| data.is_object()).cloned(),
+            withdrawn: withdrawn_flag(card),
+            withdrawn_reason: withdrawn_reason(card),
             title: card_str(card, "title").map(str::to_string),
         },
         _ => return None,
     })
+}
+
+/// #FEED-344 (waiting-cards.json WITHDRAW): a withdrawn card's flag and
+/// reason, present only when set (the TS row's `withdrawn` /
+/// `withdrawnReason`).
+fn withdrawn_flag(card: &Value) -> Option<bool> {
+    (card.get("withdrawn").and_then(Value::as_bool) == Some(true)).then_some(true)
+}
+
+fn withdrawn_reason(card: &Value) -> Option<String> {
+    withdrawn_flag(card)?;
+    card_str(card, "withdrawnReason").filter(|reason| !reason.is_empty()).map(str::to_string)
 }
 
 /// EXP-1280: a TOOL-posted card (`exponential_plan_propose` /
@@ -1646,6 +1662,12 @@ pub enum SessionChatRow {
         /// elicitation; present only on such a card.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         elicitation: Option<crate::elicitation_card::ElicitationSidecar>,
+        /// #FEED-344 (waiting-cards.json WITHDRAW): its session withdrew it
+        /// (+ the reason); present only when set.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        withdrawn: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        withdrawn_reason: Option<String>,
     },
     Plan {
         id: String,
@@ -1662,7 +1684,15 @@ pub enum SessionChatRow {
         feedback: Option<String>,
         /// The surface's data model as the person answered it.
         surface_data: Option<Value>,
-        /// #EXP-2327: the card's own title (`planCardTitle`).
+        /// #FEED-344 (waiting-cards.json WITHDRAW): its session withdrew it
+        /// (+ the reason); present only when set.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        withdrawn: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        withdrawn_reason: Option<String>,
+        /// #EXP-2327: the card's own title (`planCardTitle`); absent when
+        /// unset, like the reference (session-chat.json).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
     },
     Subagent { id: String, title: String, status: String },

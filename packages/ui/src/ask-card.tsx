@@ -1,7 +1,7 @@
 import { createContext, Fragment, useContext, useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from "react"
 import { ASK_DOCK_COPY } from "@exp/domain-contract/ask-dock"
 import { PLAN_CARD_COPY } from "@exp/domain-contract/plan-card"
-import { WAITING_CARDS_COPY, WAITING_CARDS_TEST_IDS } from "@exp/domain-contract/waiting-cards"
+import { dismissedLine, WAITING_CARDS_COPY, WAITING_CARDS_TEST_IDS } from "@exp/domain-contract/waiting-cards"
 import { Button } from "./button"
 import { CheckboxMark } from "./checkbox"
 import { cn } from "./cn"
@@ -175,12 +175,16 @@ export function AskDismissButton({ onClick }: { onClick: () => void }) {
 export function AskDismissedCard({
   plan,
   title,
+  card,
   "data-card-id": cardId,
 }: {
   plan?: boolean
   title: string
+  /** #FEED-344: the row/card (`dismissedLine`: `Withdrawn` + its reason). */
+  card?: unknown
   "data-card-id"?: string
 }) {
+  const line = dismissedLine(card)
   return (
     <AskCard
       plan={plan}
@@ -190,9 +194,14 @@ export function AskDismissedCard({
       data-card-id={cardId}
     >
       <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-        <span className="shrink-0 font-medium">{WAITING_CARDS_COPY.dismissed}</span>
+        <span className="shrink-0 font-medium">{line.label}</span>
         {title && <span className="min-w-0 truncate">{title}</span>}
       </div>
+      {line.reason && (
+        <p data-slot="ask-withdrawn-reason" className="mt-1 line-clamp-2 break-words text-xs text-muted-foreground">
+          {line.reason}
+        </p>
+      )}
     </AskCard>
   )
 }

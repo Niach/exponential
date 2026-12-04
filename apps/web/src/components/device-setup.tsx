@@ -3,7 +3,8 @@
 // join step an invited teammate with no machine gets, the Add device dialog
 // and the readiness "Set up a server" fix (which opens that dialog).
 //
-// Two cards: the desktop download card, then the server card. The caller's
+// Two cards: the desktop download card, then the server card (#EXP-2369:
+// after the cloud device card, once the seam has cloud devices). The caller's
 // OWN machines are NOT part of it: the onboarding step lists them underneath
 // (`OwnDevicesList`, the Skip/Continue signal), the Add device dialog opens
 // over a page that already shows them. The server card is ONE command:
@@ -68,6 +69,7 @@ import { DeviceReadinessBlock } from "@/components/device-readiness-notice"
 import { DEVICE_CARD_COPY } from "@/components/getting-started/getting-started-copy"
 import { ONBOARDING_COPY } from "@/components/onboarding/onboarding-copy"
 import { RunnerOnboarding } from "@/components/ci/runner-section"
+import { CloudDeviceSetupCard } from "@/components/devices/cloud-device"
 
 const CopyIcon = conceptIcon(`ui-copy`)
 const CheckIcon = conceptIcon(`ui-check`)
@@ -283,6 +285,8 @@ export function DeviceSetup({
 
   return (
     <div className="flex flex-col gap-4" data-testid="device-setup">
+      {/* #EXP-2369: the cloud device card leads the block (seam-fed). */}
+      <CloudDeviceSetupCard />
       <GlassRow className="flex-col items-stretch gap-3">
         <div className="flex items-center gap-2 text-sm font-medium">
           <DesktopIcon className="size-4 shrink-0" />

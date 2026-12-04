@@ -61,6 +61,17 @@ describe(`Dock band (phone)`, () => {
     expect(screen.queryByTestId(`dock`)).toBeNull()
     expect(onHeight).toHaveBeenLastCalledWith(0)
   })
+  // #EXP-2379 (decision-card.json BAND BOUNDS): the band never grows past
+  // its box's top (the screen header); the open card's body gives way.
+  it(`is bounded by its box's top and lets the front card shrink`, () => {
+    render(
+      <Dock rows={[]} openId={null} onOpenChange={vi.fn()} renderSheet={() => null} phoneClearance front={<section data-testid="front" />} />
+    )
+    const band = screen.getByTestId(`dock`)
+    expect(band.className).toMatch(/\bmax-h-full\b/)
+    expect(band.className).toMatch(/\bflex-col\b/)
+    expect((band.firstElementChild as HTMLElement).className).toMatch(/\bmin-h-0\b/)
+  })
 })
 
 describe(`Dock open sheet`, () => {

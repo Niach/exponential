@@ -39,6 +39,8 @@ import com.exponential.app.domain.DeviceSandbox
 import com.exponential.app.domain.MemberSpace
 import com.exponential.app.domain.DomainContract
 import com.exponential.app.ui.components.ClaimedFailedActionToast
+import com.exponential.app.ui.components.CloudDeviceSections
+import com.exponential.app.ui.components.LocalCloudDeviceSource
 import com.exponential.app.ui.components.CLI_DEFAULT_EFFORT
 import com.exponential.app.ui.components.COMPUTER_USE_MODEL_LABEL
 import com.exponential.app.ui.components.DEFAULT_AGENT
@@ -372,6 +374,15 @@ fun DeviceSettingsSheet(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
+
+                // ── Cloud device (#EXP-2369, cloud-device.json) ──────────
+                // Badges, the hours Alert and Usage, read through the seam
+                // (live: no data until #EXP-2363, so nothing here).
+                if (device.kind == "cloud") {
+                    LocalCloudDeviceSource.current.view(device.deviceId)?.let { cloud ->
+                        CloudDeviceSections(cloud, device.version, Modifier.padding(bottom = 8.dp))
+                    }
+                }
 
                 // ── Default machine (EXP-622) ───────────────────────────
                 OptionGroup {

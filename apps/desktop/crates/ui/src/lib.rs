@@ -149,6 +149,7 @@ pub mod licenses;
 mod links;
 mod login;
 mod device_readiness;
+mod cloud_device;
 mod device_sandbox;
 mod device_settings;
 mod device_page;

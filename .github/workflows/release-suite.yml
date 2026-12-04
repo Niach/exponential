@@ -351,6 +351,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          # The trigger returns before the rule applies: settle, then fall
+          # back to a chmod so only a host without /dev/kvm fails here.
+          sudo udevadm settle --timeout=30 || true
+          ls -l /dev/kvm
+          test -w /dev/kvm || sudo chmod 0666 /dev/kvm
           test -w /dev/kvm
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           sudo apt-get install -y nftables squashfs-tools
@@ -666,9 +671,10 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@${{ env.WASM_BINDGEN_VERSION }}
-      - run: scripts/build-eengine-express-wasm.sh
+      # The script hashes the sources with bun (SOURCE_HASH, #3851).
       - uses: ./.github/actions/setup-bun
       - uses: ./.github/actions/bun-install
+      - run: scripts/build-eengine-express-wasm.sh
       - name: Replay + size budget
         working-directory: packages/eengine
         run: bun run test:wasm

@@ -57,6 +57,8 @@ fn plan(id: &str) -> SessionChatRow {
         answers: None,
         feedback: None,
         surface_data: None,
+        withdrawn: None,
+        withdrawn_reason: None,
         title: None,
     }
 }
@@ -79,6 +81,8 @@ fn question() -> SessionChatRow {
         answered: false,
         dismissed: None,
         elicitation: None,
+        withdrawn: None,
+        withdrawn_reason: None,
     }
 }
 
