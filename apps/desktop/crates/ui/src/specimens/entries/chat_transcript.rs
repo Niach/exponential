@@ -82,6 +82,7 @@ fn plan(id: &str, text: &str, decision: Option<&str>) -> SessionChatRow {
         answers: None::<BTreeMap<String, Vec<String>>>,
         feedback: None,
         surface_data: None,
+        title: None,
     }
 }
 
