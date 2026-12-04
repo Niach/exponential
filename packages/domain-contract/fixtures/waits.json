@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-2443 (Danny approved the draft 2026-12-04; AMENDS dock.json `watches`' sheet and title): THE \"Waiting on\" view ×4 = `waitsView(input)` (src/waits.ts; mirrors desktop `domain::waits`, iOS ExpCore `Waits.swift`, Android `domain/Waits.kt`, every one replays `cases` comparing the WHOLE expected value). INPUT: `watches` = `sessions.watching` (oldest first, each {id, kind session|pr_checks|pr_closed|issue_status|at, subjectId, label, status?, at?, createdAt?}); the subjects the host ALREADY syncs, resolved LIVE (never the stored label while the subject is visible): `sessions` {id, title = THE display title (session-title.json, the host reads sealed prompts the server cannot), identifier = its first linked issue's or null, state needs_input|working|idle|ended, since = when that state began}, `pullRequests` {id, number, title, state open|draft|merged|closed, checks pending|running|success|failure|null}, `issues` {id, identifier, title, status = the status's display name, category = its anchor}; `query` (the search field), `expanded` (sections whose Show more was pressed), `now` (epoch ms). WHY: the server writes a session watch's `label` ONCE when the watch is set (lib/sessions/watches.ts `sessionWatchLabels`); a child started a moment before has no title, no issue and a sealed prompt then, so it read `Untitled` forever. The label stays the FALLBACK only (a subject the viewer cannot see: `a private chat`, a PR or issue not synced): such a row shows the label, `copy.session`/`copy.pullRequest`/its wake line, opens nothing and offers Stop only. OUTPUT null when nothing waits (no strip; an open sheet closes). Else {strip, folded, sections, bulk}. THE STRIP (the Dock's `watches` DockCard): label `Waiting on` (dock.json copy.watches), caption = the counts by kind (`copy.counts`, joined ` · `, kinds in section order), title = the ONE most relevant wait: a session needing input (one: `copy.strip.needsOne`; more: `needsMany` with the count and the first), else a time due within `rules.soonMinutes` (its subtitle `Wakes in 25 min`), else the first working session (`copy.strip.working`), else the first row's whole line (identifier + title, else its subtitle); a row's name = its identifier, else its title, else its subtitle. meta = the total when more than one. THE SHEET (the Dock sheet: dock.json chrome, header meta = the total): Sections in order Sessions · Pull requests · Issues · Times (genUI Section: title + count; empty kinds are dropped), each a list of genUI Rows: `icon` = the LIVE state (`icons`), `identifier` (`EXP-12`, `#4005`; a session's title drops a leading `#IDENT ` it repeats), `title` (a time: null, the host prints `at` in LOCAL time, `16:30`), `subtitle` = state · what wakes it, `meta` = how long ago the wait was set (`12m`, null without createdAt), trailing ONE ghost icon-xs ⋯ (`icons.menu`) opening THE Menu of `menu` (`Open session|pull request|issue` with `icons.open`, then `Stop waiting` with `icons.stop`; phones: the same Menu as their action sheet, and a long-press on the row opens it too). NO × per row. A press on a row with a `target` opens it (the session in place, the PR page, the issue); a time opens nothing. Order: sessions needs_input, working, idle, ended, unknown, then by createdAt (ties by id); PRs and issues by createdAt; times by `at`. Stop = tRPC `sessions.unwatch {sessionId, ids: [watch id]}` (whoever may steer the session; others see no menu), optimistic: the row leaves at once, a failure brings it back with the `copy.stopFailed` toast. BULK: watched sessions idle for at least `rules.idleMinutes` (state idle, since that long ago); not folded = `bulk`, the sheet's pinned FOOTER ghost button (`icons.stop`, `copy.bulk`); folded = the Sessions Section's action (`copy.bulkFolded`) and `bulk` null; none = absent. One press unwatches all those ids. MANY (`folded`, more than `rules.foldAbove` watches): a search Input (`copy.search` placeholder with the total) pinned under the header; Sections are collapsible, only the FIRST open (plus every `expanded` one); each shows `rules.foldRows` rows then a compact `Show N more` Row (`moreLabel`, `more` rows hidden) that adds its kind to `expanded`. A non-empty `query` (case-insensitive over identifier, title and label) keeps only matching rows, opens every section and shows them all; no hit = no sections, the host draws THE EmptyState list line `copy.noMatch`. The strip always counts every watch. FLOATING CHAT: the same sheet, held inside the widget (dock.json SHEET AREA); rows there are compact (density compact, no meta). Same look ×4 from genUI components only (DockCard, Section, Row, Menu, Input, Button, EmptyState); no nested cards, the neutral card fill, no tinted borders.",
+  "$comment": "#EXP-2443 (Danny approved the draft 2026-12-04; AMENDS dock.json `watches`' sheet and title): THE \"Waiting on\" view ×4 = `waitsView(input)` (src/waits.ts; mirrors desktop `domain::waits`, iOS ExpCore `Waits.swift`, Android `domain/Waits.kt`, every one replays `cases` comparing the WHOLE expected value). INPUT: `watches` = `sessions.watching` (oldest first, each {id, kind session|pr_checks|pr_closed|issue_status|at, subjectId, label, status?, at?, createdAt?}); the subjects the host ALREADY syncs, resolved LIVE (never the stored label while the subject is visible): `sessions` {id, title = THE display title (session-title.json, the host reads sealed prompts the server cannot), identifier = its first linked issue's or null, state needs_input|working|idle|ended, since = when that state began}, `pullRequests` {id, number, title, state open|draft|merged|closed, checks pending|running|success|failure|null}, `issues` {id, identifier, title, status = the status's display name, category = its anchor}; `query` (the search field), `expanded` (sections whose Show more was pressed), `now` (epoch ms). WHY: the server writes a session watch's `label` ONCE when the watch is set (lib/sessions/watches.ts `sessionWatchLabels`); a child started a moment before has no title, no issue and a sealed prompt then, so it read `Untitled` forever. The label stays the FALLBACK only (a subject the viewer cannot see: `a private chat`, a PR or issue not synced): such a row shows the label, `copy.session`/`copy.pullRequest`/its wake line, opens nothing and offers Stop only. OUTPUT null when nothing waits (no strip; an open sheet closes). Else {strip, folded, sections, bulk}. THE STRIP (the Dock's `watches` DockCard): label `Waiting on` (dock.json copy.watches), caption = the counts by kind (`copy.counts`, joined ` · `, kinds in section order), title = the ONE most relevant wait: a session needing input (one: `copy.strip.needsOne`; more: `needsMany` with the count and the first), else a time due within `rules.soonMinutes` (its subtitle `Wakes in 25 min`), else the first working session (`copy.strip.working`), else the first row's whole line (identifier + title, else its subtitle); a row's name = its identifier, else its title, else its subtitle. meta = the total when more than one. THE SHEET (the Dock sheet: dock.json chrome, header meta = the total): Sections in order Sessions · Pull requests · Issues · Times (genUI Section: title + count; empty kinds are dropped), each a list of genUI Rows: `icon` = the LIVE state (`icons`), `identifier` (`EXP-12`, `#4005`; a session's title drops a leading `#IDENT ` it repeats), `title` (a time: null, the host prints `at` in LOCAL time, `16:30`), `subtitle` = state · what wakes it, `meta` = how long ago the wait was set (`12m`, null without createdAt), trailing ONE ghost icon-xs ⋯ (`icons.menu`) opening THE Menu of `menu` (`Open session|pull request|issue` with `icons.open`, then `Stop waiting` with `icons.stop`; phones: the same Menu as their action sheet, and a long-press on the row opens it too). NO × per row. A press on a row with a `target` opens it (the session in place, the PR page, the issue); a time opens nothing. Order: sessions needs_input, working, idle, ended, unknown, then by createdAt (ties by id); PRs and issues by createdAt; times by `at`. Stop = tRPC `sessions.unwatch {sessionId, ids: [watch id]}` (whoever may steer the session; others see no menu), optimistic: the row leaves at once, a failure brings it back with the `copy.stopFailed` toast. BULK: watched sessions idle for at least `rules.idleMinutes` (state idle, since that long ago); not folded = `bulk`, the sheet's pinned FOOTER ghost button (`icons.stop`, `copy.bulk`); folded = the Sessions Section's action (`copy.bulkFolded`) and `bulk` null; none = absent. One press unwatches all those ids. MANY (`folded`, more than `rules.foldAbove` watches): a search Input (`copy.search` placeholder with the total) pinned under the header; Sections are collapsible, only the FIRST open (plus every `expanded` one); each shows `rules.foldRows` rows then a compact `Show N more` Row (`moreLabel`, `more` rows hidden) that adds its kind to `expanded`. A non-empty `query` (case-insensitive over identifier, title and label) keeps only matching rows, opens every section and shows them all; no hit = no sections, the host draws THE EmptyState list line `copy.noMatch`. The strip always counts every watch. FLOATING CHAT: the same sheet, held inside the widget (dock.json SHEET AREA); rows there are compact (density compact, no meta). Same look ×4 from genUI components only (DockCard, Section, Row, Menu, Input, Button, EmptyState); no nested cards, the neutral card fill, no tinted borders. THE SURFACE (`waitsSurface(view, {compact, times, query})`, cases `surfaceCases`: {case = a `cases` name, options} -> {body, footer}): the sheet body and its pinned footer are ONE genUI surface every platform paints with its OWN genUI renderer inside the Dock sheet chrome (nested nodes {id, component, props, slots, children, on}), so the look is the catalogue's ×4 by construction: a Stack of [the search Input when folded] + one Section per kind (collapsible + open when folded, `actionLabel` = the folded bulk) of Rows (+ the `Show N more` Row) + the EmptyState line when a search finds nothing; footer = a Stack with the ghost bulk Button, or null. A time row's title = `times[watch id]` (the host's LOCAL time of `at`). Events the host handles (`events`): `waits_open` {id} (press a row with a target), `waits_menu` {id, value open|stop} (the renderer merges the Menu's `value` over the context), `waits_search` {value}, `waits_more` {kind}, `waits_toggle` {kind, open} (a folded Section's chevron; the host keeps open kinds and re-renders), `waits_bulk` (stop every `bulk.ids`). Ids are `wait_<watch id>` (non-alphanumerics as `_`).",
   "copy": {
     "sections": {
       "sessions": "Sessions",
@@ -70,7 +70,9 @@
     "search": "Search {n} waits",
     "noMatch": "No waits match",
     "stopped": "Stopped waiting",
-    "stopFailed": "Couldn't stop waiting"
+    "stopFailed": "Couldn't stop waiting",
+    "more": "More",
+    "searchLabel": "Search"
   },
   "icons": {
     "session": {
@@ -97,7 +99,16 @@
     "time": "clock",
     "menu": "ellipsis",
     "open": "external-link",
-    "stop": "bell-off"
+    "stop": "bell-off",
+    "noMatch": "search-x"
+  },
+  "events": {
+    "open": "waits_open",
+    "menu": "waits_menu",
+    "search": "waits_search",
+    "more": "waits_more",
+    "bulk": "waits_bulk",
+    "toggle": "waits_toggle"
   },
   "rules": {
     "foldAbove": 20,
@@ -148,6 +159,7 @@
           "title": "EXP-2430 working",
           "meta": null
         },
+        "total": 1,
         "folded": false,
         "sections": [
           {
@@ -301,6 +313,7 @@
           "title": "EXP-2430 needs input",
           "meta": "7"
         },
+        "total": 7,
         "folded": false,
         "sections": [
           {
@@ -562,6 +575,7 @@
           "title": "2 need input · EXP-2430",
           "meta": "2"
         },
+        "total": 2,
         "folded": false,
         "sections": [
           {
@@ -680,6 +694,7 @@
           "title": "Wakes in 25 min",
           "meta": "3"
         },
+        "total": 3,
         "folded": false,
         "sections": [
           {
@@ -810,6 +825,7 @@
           "title": "a private chat",
           "meta": "3"
         },
+        "total": 3,
         "folded": false,
         "sections": [
           {
@@ -973,6 +989,7 @@
           "title": "#3 Three",
           "meta": "4"
         },
+        "total": 4,
         "folded": false,
         "sections": [
           {
@@ -1139,6 +1156,7 @@
           "title": "Old work",
           "meta": "3"
         },
+        "total": 3,
         "folded": false,
         "sections": [
           {
@@ -1597,6 +1615,7 @@
           "title": "2 need input · EXP-3001",
           "meta": "24"
         },
+        "total": 24,
         "folded": true,
         "sections": [
           {
@@ -2137,6 +2156,7 @@
           "title": "2 need input · EXP-3001",
           "meta": "24"
         },
+        "total": 24,
         "folded": true,
         "sections": [
           {
@@ -2546,6 +2566,7 @@
           "title": "2 need input · EXP-3001",
           "meta": "24"
         },
+        "total": 24,
         "folded": true,
         "sections": [],
         "bulk": null
@@ -2908,6 +2929,7 @@
           "title": "2 need input · EXP-3001",
           "meta": "24"
         },
+        "total": 24,
         "folded": true,
         "sections": [
           {
@@ -3523,6 +3545,1841 @@
           }
         ],
         "bulk": null
+      }
+    }
+  ],
+  "surfaceCases": [
+    {
+      "name": "the sheet: rows with meta, menus, the footer bulk",
+      "case": "the draft's seven: grouped by kind, needs input in front, the idle one offered for the bulk stop",
+      "options": {
+        "compact": false,
+        "times": {
+          "w7": "16:30"
+        },
+        "query": ""
+      },
+      "expected": {
+        "body": {
+          "id": "waits",
+          "component": "Stack",
+          "props": {
+            "direction": "vertical",
+            "gap": "sm"
+          },
+          "children": [
+            {
+              "id": "waits_section_sessions",
+              "component": "Section",
+              "props": {
+                "title": "Sessions",
+                "count": 3
+              },
+              "children": [
+                {
+                  "id": "wait_w1",
+                  "component": "Row",
+                  "props": {
+                    "title": "Room entities from rows.json",
+                    "subtitle": "Needs input",
+                    "icon": "coding-needs-input",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-2430",
+                    "meta": "12m"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w1"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w1",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w1"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w1",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "wait_w2",
+                  "component": "Row",
+                  "props": {
+                    "title": "CI run page: job list",
+                    "subtitle": "Working · 6 min",
+                    "icon": "coding-running",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-2439",
+                    "meta": "40m"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w2"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w2",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w2"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w2",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "wait_w3",
+                  "component": "Row",
+                  "props": {
+                    "title": "AudioPlayer plays one at a time",
+                    "subtitle": "Idle · 2 h",
+                    "icon": "circle-pause",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "FEED-346",
+                    "meta": "3h"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w3"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w3",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w3"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w3",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "waits_section_pullRequests",
+              "component": "Section",
+              "props": {
+                "title": "Pull requests",
+                "count": 2
+              },
+              "children": [
+                {
+                  "id": "wait_w5",
+                  "component": "Row",
+                  "props": {
+                    "title": "@exp/ui sideEffects",
+                    "subtitle": "Open · wakes on merge or close",
+                    "icon": "pr-open",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "#4006",
+                    "meta": "1h"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w5"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w5",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open pull request",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w5"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w5",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "wait_w4",
+                  "component": "Row",
+                  "props": {
+                    "title": "Generate Android's Room entities",
+                    "subtitle": "CI running · wakes when it settles",
+                    "icon": "ci-running",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "#4005",
+                    "meta": "8m"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w4"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w4",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open pull request",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w4"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w4",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "waits_section_issues",
+              "component": "Section",
+              "props": {
+                "title": "Issues",
+                "count": 1
+              },
+              "children": [
+                {
+                  "id": "wait_w6",
+                  "component": "Row",
+                  "props": {
+                    "title": "Inbox filters",
+                    "subtitle": "In review · wakes on Done",
+                    "icon": "status-in-review",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-2401",
+                    "meta": "2h"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w6"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w6",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open issue",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w6"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w6",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "waits_section_times",
+              "component": "Section",
+              "props": {
+                "title": "Times",
+                "count": 1
+              },
+              "children": [
+                {
+                  "id": "wait_w7",
+                  "component": "Row",
+                  "props": {
+                    "title": "16:30",
+                    "subtitle": "Wakes in 25 min",
+                    "icon": "clock",
+                    "chevron": "none",
+                    "pressable": false,
+                    "meta": "1h"
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w7",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w7"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w7",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "footer": {
+          "id": "waits_footer",
+          "component": "Stack",
+          "props": {
+            "direction": "horizontal",
+            "justify": "end"
+          },
+          "children": [
+            {
+              "id": "waits_bulk",
+              "component": "Button",
+              "props": {
+                "label": "Stop waiting on idle (1)",
+                "icon": "bell-off",
+                "variant": "ghost",
+                "size": "sm"
+              },
+              "on": {
+                "press": {
+                  "event": {
+                    "name": "waits_bulk"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "the floating chat: compact rows, no meta",
+      "case": "the draft's seven: grouped by kind, needs input in front, the idle one offered for the bulk stop",
+      "options": {
+        "compact": true,
+        "times": {
+          "w7": "16:30"
+        },
+        "query": ""
+      },
+      "expected": {
+        "body": {
+          "id": "waits",
+          "component": "Stack",
+          "props": {
+            "direction": "vertical",
+            "gap": "xs"
+          },
+          "children": [
+            {
+              "id": "waits_section_sessions",
+              "component": "Section",
+              "props": {
+                "title": "Sessions",
+                "count": 3
+              },
+              "children": [
+                {
+                  "id": "wait_w1",
+                  "component": "Row",
+                  "props": {
+                    "title": "Room entities from rows.json",
+                    "subtitle": "Needs input",
+                    "icon": "coding-needs-input",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-2430",
+                    "density": "compact"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w1"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w1",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w1"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w1",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "wait_w2",
+                  "component": "Row",
+                  "props": {
+                    "title": "CI run page: job list",
+                    "subtitle": "Working · 6 min",
+                    "icon": "coding-running",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-2439",
+                    "density": "compact"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w2"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w2",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w2"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w2",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "wait_w3",
+                  "component": "Row",
+                  "props": {
+                    "title": "AudioPlayer plays one at a time",
+                    "subtitle": "Idle · 2 h",
+                    "icon": "circle-pause",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "FEED-346",
+                    "density": "compact"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w3"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w3",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w3"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w3",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "waits_section_pullRequests",
+              "component": "Section",
+              "props": {
+                "title": "Pull requests",
+                "count": 2
+              },
+              "children": [
+                {
+                  "id": "wait_w5",
+                  "component": "Row",
+                  "props": {
+                    "title": "@exp/ui sideEffects",
+                    "subtitle": "Open · wakes on merge or close",
+                    "icon": "pr-open",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "#4006",
+                    "density": "compact"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w5"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w5",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open pull request",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w5"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w5",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "wait_w4",
+                  "component": "Row",
+                  "props": {
+                    "title": "Generate Android's Room entities",
+                    "subtitle": "CI running · wakes when it settles",
+                    "icon": "ci-running",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "#4005",
+                    "density": "compact"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w4"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w4",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open pull request",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w4"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w4",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "waits_section_issues",
+              "component": "Section",
+              "props": {
+                "title": "Issues",
+                "count": 1
+              },
+              "children": [
+                {
+                  "id": "wait_w6",
+                  "component": "Row",
+                  "props": {
+                    "title": "Inbox filters",
+                    "subtitle": "In review · wakes on Done",
+                    "icon": "status-in-review",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-2401",
+                    "density": "compact"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w6"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w6",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open issue",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w6"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w6",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "waits_section_times",
+              "component": "Section",
+              "props": {
+                "title": "Times",
+                "count": 1
+              },
+              "children": [
+                {
+                  "id": "wait_w7",
+                  "component": "Row",
+                  "props": {
+                    "title": "16:30",
+                    "subtitle": "Wakes in 25 min",
+                    "icon": "clock",
+                    "chevron": "none",
+                    "pressable": false,
+                    "density": "compact"
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w7",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w7"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w7",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "footer": {
+          "id": "waits_footer",
+          "component": "Stack",
+          "props": {
+            "direction": "horizontal",
+            "justify": "end"
+          },
+          "children": [
+            {
+              "id": "waits_bulk",
+              "component": "Button",
+              "props": {
+                "label": "Stop waiting on idle (1)",
+                "icon": "bell-off",
+                "variant": "ghost",
+                "size": "sm"
+              },
+              "on": {
+                "press": {
+                  "event": {
+                    "name": "waits_bulk"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "unknown subjects: no press, Stop only",
+      "case": "subjects the host cannot see read their stored label, open nothing, stop only",
+      "options": {
+        "compact": false,
+        "times": {},
+        "query": ""
+      },
+      "expected": {
+        "body": {
+          "id": "waits",
+          "component": "Stack",
+          "props": {
+            "direction": "vertical",
+            "gap": "sm"
+          },
+          "children": [
+            {
+              "id": "waits_section_sessions",
+              "component": "Section",
+              "props": {
+                "title": "Sessions",
+                "count": 1
+              },
+              "children": [
+                {
+                  "id": "wait_w1",
+                  "component": "Row",
+                  "props": {
+                    "title": "a private chat",
+                    "subtitle": "Session",
+                    "icon": "lock",
+                    "chevron": "none",
+                    "pressable": false,
+                    "meta": "5m"
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w1",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w1"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w1",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "waits_section_pullRequests",
+              "component": "Section",
+              "props": {
+                "title": "Pull requests",
+                "count": 1
+              },
+              "children": [
+                {
+                  "id": "wait_w2",
+                  "component": "Row",
+                  "props": {
+                    "title": "CI #4005",
+                    "subtitle": "Pull request",
+                    "icon": "git-pull-request",
+                    "chevron": "none",
+                    "pressable": false,
+                    "meta": "5m"
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w2",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w2"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w2",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "waits_section_issues",
+              "component": "Section",
+              "props": {
+                "title": "Issues",
+                "count": 1
+              },
+              "children": [
+                {
+                  "id": "wait_w3",
+                  "component": "Row",
+                  "props": {
+                    "title": "EXP-9",
+                    "subtitle": "wakes on any move",
+                    "icon": "nav-issues",
+                    "chevron": "none",
+                    "pressable": false,
+                    "meta": "5m"
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w3",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w3"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w3",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "footer": null
+      }
+    },
+    {
+      "name": "folded: search, collapsible sections, Show more, the bulk on the band",
+      "case": "more than 20: folded, the first section open with 5 rows and Show more, the bulk on the Sessions band",
+      "options": {
+        "compact": false,
+        "times": {},
+        "query": ""
+      },
+      "expected": {
+        "body": {
+          "id": "waits",
+          "component": "Stack",
+          "props": {
+            "direction": "vertical",
+            "gap": "sm"
+          },
+          "children": [
+            {
+              "id": "waits_search",
+              "component": "Input",
+              "props": {
+                "label": "Search",
+                "name": "waits_search",
+                "type": "search",
+                "variant": "box",
+                "size": "sm",
+                "placeholder": "Search 24 waits",
+                "value": ""
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "waits_search"
+                  }
+                }
+              }
+            },
+            {
+              "id": "waits_section_sessions",
+              "component": "Section",
+              "props": {
+                "title": "Sessions",
+                "count": 23,
+                "collapsible": true,
+                "open": true,
+                "actionLabel": "Stop idle (9)"
+              },
+              "on": {
+                "action": {
+                  "event": {
+                    "name": "waits_bulk"
+                  }
+                },
+                "change": {
+                  "event": {
+                    "name": "waits_toggle",
+                    "context": {
+                      "kind": "sessions"
+                    }
+                  }
+                }
+              },
+              "children": [
+                {
+                  "id": "wait_w01",
+                  "component": "Row",
+                  "props": {
+                    "title": "Task 1",
+                    "subtitle": "Needs input",
+                    "icon": "coding-needs-input",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-3001",
+                    "meta": "2m"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w01"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w01",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w01"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w01",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "wait_w00",
+                  "component": "Row",
+                  "props": {
+                    "title": "Task 0",
+                    "subtitle": "Needs input",
+                    "icon": "coding-needs-input",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-3000",
+                    "meta": "1m"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w00"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w00",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w00"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w00",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "wait_w05",
+                  "component": "Row",
+                  "props": {
+                    "title": "Task 5",
+                    "subtitle": "Working · 30 min",
+                    "icon": "coding-running",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-3005",
+                    "meta": "6m"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w05"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w05",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w05"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w05",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "wait_w04",
+                  "component": "Row",
+                  "props": {
+                    "title": "Task 4",
+                    "subtitle": "Working · 30 min",
+                    "icon": "coding-running",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-3004",
+                    "meta": "5m"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w04"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w04",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w04"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w04",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "wait_w03",
+                  "component": "Row",
+                  "props": {
+                    "title": "Task 3",
+                    "subtitle": "Working · 30 min",
+                    "icon": "coding-running",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-3003",
+                    "meta": "4m"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w03"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w03",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w03"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w03",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "waits_show_more_sessions",
+                  "component": "Row",
+                  "props": {
+                    "title": "Show 18 more",
+                    "chevron": "none",
+                    "pressable": true,
+                    "density": "compact"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_more",
+                        "context": {
+                          "kind": "sessions"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "waits_section_pullRequests",
+              "component": "Section",
+              "props": {
+                "title": "Pull requests",
+                "count": 1,
+                "collapsible": true,
+                "open": false
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "waits_toggle",
+                    "context": {
+                      "kind": "pullRequests"
+                    }
+                  }
+                }
+              },
+              "children": [
+                {
+                  "id": "wait_wp",
+                  "component": "Row",
+                  "props": {
+                    "title": "Generate Android's Room entities",
+                    "subtitle": "CI running · wakes when it settles",
+                    "icon": "ci-running",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "#4005",
+                    "meta": "10m"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "wp"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_wp",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open pull request",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "wp"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_wp",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "footer": null
+      }
+    },
+    {
+      "name": "folded search without a hit: the empty line",
+      "case": "folded + search without a hit: no sections",
+      "options": {
+        "compact": false,
+        "times": {},
+        "query": "nothing like this"
+      },
+      "expected": {
+        "body": {
+          "id": "waits",
+          "component": "Stack",
+          "props": {
+            "direction": "vertical",
+            "gap": "sm"
+          },
+          "children": [
+            {
+              "id": "waits_search",
+              "component": "Input",
+              "props": {
+                "label": "Search",
+                "name": "waits_search",
+                "type": "search",
+                "variant": "box",
+                "size": "sm",
+                "placeholder": "Search 24 waits",
+                "value": "nothing like this"
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "waits_search"
+                  }
+                }
+              }
+            },
+            {
+              "id": "waits_empty",
+              "component": "EmptyState",
+              "props": {
+                "icon": "search-x",
+                "title": "No waits match",
+                "size": "list"
+              }
+            }
+          ]
+        },
+        "footer": null
       }
     }
   ]

@@ -11,6 +11,7 @@ export const WAITS = {
   copy: fixture.copy,
   icons: fixture.icons,
   rules: fixture.rules,
+  events: fixture.events,
 }
 
 export type WatchKind = `session` | `pr_checks` | `pr_closed` | `issue_status` | `at`
@@ -88,6 +89,8 @@ export interface WaitSection {
 
 export interface WaitsView {
   strip: { caption: string; title: string; meta: string | null }
+  /** Every watch (the search placeholder, the sheet header's meta). */
+  total: number
   folded: boolean
   sections: WaitSection[]
   /** Not folded: the sheet footer's ghost button. */
@@ -291,5 +294,116 @@ export function waitsView(input: WaitsInput): WaitsView | null {
       bulk: folded && kind === `sessions` && idle.length > 0 ? { label: fill(copy.bulkFolded, { n: idle.length }), ids: idle } : null,
     })
   }
-  return { strip, folded, sections, bulk: !folded && idle.length > 0 ? { label: fill(copy.bulk, { n: idle.length }), ids: idle } : null }
+  return { strip, total: built.length, folded, sections, bulk: !folded && idle.length > 0 ? { label: fill(copy.bulk, { n: idle.length }), ids: idle } : null }
+}
+
+/** A genUI nested node (packages/exponential-ui: {id, component, props, style, children, slots, on}). */
+export interface WaitsNode {
+  id: string
+  component: string
+  props?: Record<string, unknown>
+  style?: Record<string, unknown>
+  children?: WaitsNode[]
+  slots?: Record<string, WaitsNode>
+  on?: Record<string, { event: { name: string; context?: Record<string, unknown> } }>
+}
+
+export interface WaitsSurfaceOptions {
+  /** The floating Assistant widget: compact rows, no meta. */
+  compact: boolean
+  /** A time row's title by watch id: `at` in the viewer's local time (`16:30`, `Dec 5, 09:00`). */
+  times: Record<string, string>
+  /** The search field's text (folded only). */
+  query: string
+}
+
+const nodeId = (prefix: string, id: string) => `${prefix}_${id.replace(/[^A-Za-z0-9]/g, `_`)}`
+const event = (name: string, context?: Record<string, unknown>) => ({ event: context ? { name, context } : { name } })
+
+/** THE sheet as ONE genUI surface every platform paints with its own renderer (body + the pinned footer). Events: `events.*`. */
+export function waitsSurface(view: WaitsView, options: WaitsSurfaceOptions): { body: WaitsNode; footer: WaitsNode | null } {
+  const { copy, icons, events } = WAITS
+  const row = (r: WaitRow): WaitsNode => {
+    const items = r.menu.map((item) => ({ label: item.label, value: item.value, icon: item.value === `open` ? icons.open : icons.stop }))
+    const props: Record<string, unknown> = {
+      title: r.title ?? options.times[r.id] ?? r.subtitle,
+      subtitle: r.subtitle,
+      icon: r.icon,
+      chevron: `none`,
+      pressable: r.target !== null,
+    }
+    if (r.identifier) props.identifier = r.identifier
+    if (options.compact) props.density = `compact`
+    else if (r.meta) props.meta = r.meta
+    return {
+      id: nodeId(`wait`, r.id),
+      component: `Row`,
+      props,
+      ...(r.target ? { on: { press: event(events.open, { id: r.id }) } } : {}),
+      slots: {
+        trailing: {
+          id: nodeId(`wait_menu`, r.id),
+          component: `Menu`,
+          props: { label: copy.more, items },
+          on: { select: event(events.menu, { id: r.id }) },
+          children: [{ id: nodeId(`wait_more`, r.id), component: `Button`, props: { icon: icons.menu, variant: `ghost`, size: `icon-xs`, label: copy.more } }],
+        },
+      },
+    }
+  }
+  const children: WaitsNode[] = []
+  if (view.folded) {
+    children.push({
+      id: `waits_search`,
+      component: `Input`,
+      props: { label: copy.searchLabel, name: `waits_search`, type: `search`, variant: `box`, size: `sm`, placeholder: fill(copy.search, { n: view.total }), value: options.query },
+      on: { change: event(events.search) },
+    })
+  }
+  for (const section of view.sections) {
+    const rows = section.rows.map(row)
+    if (section.moreLabel) {
+      rows.push({
+        id: nodeId(`waits_show_more`, section.kind),
+        component: `Row`,
+        props: { title: section.moreLabel, chevron: `none`, pressable: true, density: `compact` },
+        on: { press: event(events.more, { kind: section.kind }) },
+      })
+    }
+    const props: Record<string, unknown> = { title: section.title, count: section.count }
+    if (view.folded) Object.assign(props, { collapsible: true, open: section.open })
+    if (section.bulk) props.actionLabel = section.bulk.label
+    children.push({
+      id: nodeId(`waits_section`, section.kind),
+      component: `Section`,
+      props,
+      ...(section.bulk || view.folded
+        ? {
+            on: {
+              ...(section.bulk ? { action: event(events.bulk) } : {}),
+              ...(view.folded ? { change: event(events.toggle, { kind: section.kind }) } : {}),
+            },
+          }
+        : {}),
+      children: rows,
+    })
+  }
+  if (view.sections.length === 0) {
+    children.push({ id: `waits_empty`, component: `EmptyState`, props: { icon: icons.noMatch, title: copy.noMatch, size: `list` } })
+  }
+  const body: WaitsNode = {
+    id: `waits`,
+    component: `Stack`,
+    props: { direction: `vertical`, gap: options.compact ? `xs` : `sm` },
+    children,
+  }
+  const footer: WaitsNode | null = view.bulk
+    ? {
+        id: `waits_footer`,
+        component: `Stack`,
+        props: { direction: `horizontal`, justify: `end` },
+        children: [{ id: `waits_bulk`, component: `Button`, props: { label: view.bulk.label, icon: icons.stop, variant: `ghost`, size: `sm` }, on: { press: event(events.bulk) } }],
+      }
+    : null
+  return { body, footer }
 }
