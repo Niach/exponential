@@ -119,8 +119,9 @@ export function ciRunHeader(model: CiRunModel): { title: string; subtitle: strin
   return { title: `${model.run.name} #${model.run.number}`, subtitle: model.repository }
 }
 
-/** One job's Card: its summary line, the steps with the open step holding
- *  the log (or the log alone when the job reported no steps). */
+/** One job: its head (check name, summary line), then the steps with the
+ *  open step holding the log (or the log alone when the job reported no
+ *  steps). #EXP-2439: no Card (the log's CodeBlock is the one box). */
 function jobCard(model: CiRunModel, jobId: string, log: string | null, now: Date | string, phone: boolean): NestedNode {
   const job = model.jobs.find((j) => j.id === jobId)!
   const steps = ciSteps(job.steps, now)
@@ -168,11 +169,22 @@ function jobCard(model: CiRunModel, jobId: string, log: string | null, now: Date
             })),
           },
         ]
+  // #EXP-2439: no card around the job: its head over the steps, so the log
+  // (a CodeBlock, the one box) never sits in a second box.
+  const head: NestedNode = {
+    id: `${CI_RUN_TEST_IDS.jobCard}.${job.id}.head`,
+    component: `Stack`,
+    props: { direction: `vertical`, gap: `xs`, align: `stretch` },
+    children: [
+      { id: `${CI_RUN_TEST_IDS.jobCard}.${job.id}.title`, component: `Text`, props: { text: job.check, variant: `title` } },
+      { id: `${CI_RUN_TEST_IDS.jobCard}.${job.id}.summary`, component: `Text`, props: { text: ciJobSummary(job, now), variant: `muted` } },
+    ],
+  }
   return {
     id: `${CI_RUN_TEST_IDS.jobCard}.${job.id}`,
-    component: `Card`,
-    props: { title: job.check, description: ciJobSummary(job, now) },
-    children,
+    component: `Stack`,
+    props: { direction: `vertical`, gap: `md`, align: `stretch` },
+    children: [head, ...children],
   }
 }
 
