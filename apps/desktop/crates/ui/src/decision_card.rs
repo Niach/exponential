@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 
 use domain::decision_card::{
-    decision_counter, decision_counts_line, decision_footer, decision_headline, decision_steps, plan_title, review_rows, DecisionKind, DecisionPage, DecisionPrimary, DecisionSecondary, DecisionStepKind, DECISION_CARD,
+    decision_counter, decision_counts_line, decision_footer, decision_headline, decision_steps, plan_card_title, review_rows, DecisionKind, DecisionPage, DecisionPrimary, DecisionSecondary, DecisionStepKind, DECISION_CARD,
 };
 use domain::dock::{DockKind, DockRow, DockTint};
 use domain::session_tree::{PlanQuestion, QuestionOption, SessionChatRow};
@@ -108,6 +108,9 @@ pub(crate) struct DecisionModel {
     pub kind: DecisionKind,
     pub pages: Vec<DecisionPage>,
     pub questions: Vec<PlanQuestion>,
+    /// #EXP-2327: the card's title ([`card_title`]: a plan's own `title`
+    /// first, as web), the card's and the plan page's heading.
+    pub title: String,
 }
 
 /// The synced card (stored `pages` included), else the card rebuilt from
@@ -120,8 +123,9 @@ fn card_json(row: &SessionChatRow, cx: &App) -> Value {
         return card;
     }
     match row {
-        SessionChatRow::Plan { plan, questions, .. } => json!({
+        SessionChatRow::Plan { plan, questions, title, .. } => json!({
             "kind": "plan",
+            "title": title,
             "plan": plan,
             "questions": questions.iter().map(|question| json!({
                 "id": question.id,
@@ -192,14 +196,17 @@ pub(crate) fn model_of(row: &SessionChatRow, cx: &App) -> DecisionModel {
         }
         _ => (DecisionKind::Question, Vec::new()),
     };
-    DecisionModel { kind, pages, questions }
+    let title = card_title(row, card.get("title").and_then(Value::as_str), &pages);
+    DecisionModel { kind, pages, questions, title }
 }
 
-/// The card's title: `planTitle` for a plan, the question's WHOLE prompt
-/// (#EXP-2326; [`decision_headline`] makes it the open or folded headline).
-pub(crate) fn card_title(row: &SessionChatRow, pages: &[DecisionPage]) -> String {
+/// The card's title: `planCardTitle` for a plan (#EXP-2327: the card's own
+/// `title`, else the plan's first plain line, else the first page's title),
+/// the question's WHOLE prompt (#EXP-2326; [`decision_headline`] makes it
+/// the open or folded headline).
+pub(crate) fn card_title(row: &SessionChatRow, title: Option<&str>, pages: &[DecisionPage]) -> String {
     match row {
-        SessionChatRow::Plan { plan, .. } => domain::decision_card::plan_h1(plan).unwrap_or_else(|| plan_title(pages, plan)),
+        SessionChatRow::Plan { plan, .. } => plan_card_title(title, pages, plan),
         SessionChatRow::Question { question, .. } => question.trim().to_string(),
         _ => String::new(),
     }
@@ -227,11 +234,11 @@ pub(crate) fn fold_row(dock: &mut DockRow, row: &SessionChatRow, session_name: O
     if !matches!(dock.kind, DockKind::Plan | DockKind::Question) {
         return;
     }
-    let DecisionModel { kind, pages, .. } = model_of(row, cx);
+    let DecisionModel { kind, pages, title, .. } = model_of(row, cx);
     dock.tint = DockTint::Muted;
     dock.label = caption_line(kind, session_name);
     dock.caption = None;
-    let title = decision_headline(kind, &card_title(row, &pages), true).text;
+    let title = decision_headline(kind, &title, true).text;
     if !title.is_empty() {
         dock.title = title;
     }
@@ -759,12 +766,12 @@ pub(crate) fn send_question(row: &SessionChatRow, window: &mut Window, cx: &mut 
 /// #EXP-2382: the answering chip's label for the field `key` of `row`: the
 /// question prompt, else the plan title.
 pub(crate) fn answer_label(row: &SessionChatRow, key: &str, cx: &App) -> String {
-    let DecisionModel { pages, questions, .. } = model_of(row, cx);
+    let DecisionModel { questions, title, .. } = model_of(row, cx);
     let prompt = match row {
         SessionChatRow::Question { .. } => None,
         _ => questions.iter().find(|question| question.id == key).map(|question| question.prompt.clone()),
     };
-    let label = prompt.filter(|prompt| !prompt.trim().is_empty()).unwrap_or_else(|| card_title(row, &pages));
+    let label = prompt.filter(|prompt| !prompt.trim().is_empty()).unwrap_or(title);
     label.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -872,12 +879,11 @@ pub(crate) fn decision_card(
     let layout = &DECISION_CARD.layout;
     let copy = &DECISION_CARD.copy;
     let ids = &DECISION_CARD.test_ids;
-    let DecisionModel { kind, pages, questions } = model_of(row, cx);
+    let DecisionModel { kind, pages, questions, title } = model_of(row, cx);
     let steps = decision_steps(kind, &pages);
     let step = card::current_step(&message_id, cx).min(steps.len().saturating_sub(1));
     let interactive = answer && !crate::session_chat::answering(&message_id, cx);
     prepare(row, &questions, window, cx);
-    let title = card_title(row, &pages);
     let theme = cx.theme();
     let (foreground, muted, border) = (theme.foreground, theme.muted_foreground, theme.border);
 
@@ -1104,6 +1110,7 @@ mod tests {
             answers: None,
             feedback: None,
             surface_data: None,
+            title: None,
         }
     }
 

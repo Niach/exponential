@@ -10,6 +10,7 @@ import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.data.db.SidebarLayoutEntity
 import com.exponential.app.data.db.accountDatabaseFlow
 import com.exponential.app.data.db.scopedQuery
+import com.exponential.app.data.db.toEntry
 import com.exponential.app.domain.SidebarFolders
 import com.exponential.app.domain.SidebarTree
 import dagger.hilt.android.qualifiers.ApplicationContext

@@ -41,9 +41,10 @@ bun scripts/express-flag-day.ts --apply --publish-held <app id|slug>,...  # publ
 ```
 
 - **Exit code:** 1 if any app `failed`, else 0.
+- **Re-runs after a converter fix:** the `current` check compares hashes, so a converter change re-migrates what it changes. Since #VAPP-338 a list action param keeps its `max`: an app the script migrated before that whose actions take a list param converts to a new hash, and a re-run `migrate`s it once (a new format 7 version, published as before). Apps whose published or head version an editor wrote stay `current` (#VAPP-339).
 - **Statuses:**
   - `migrate`: written, or would be.
-  - `current`: already migrated.
+  - `current`: already migrated, or (#VAPP-339) its published or head version is a format 7 version the script did not write (an editor's or agent's write, e.g. a held app's rework): the app is left as it is, its line names that version. Without this a re-run converted the frozen format 6 `apps.package` again and, for a held app, unpublished the rework. The script's own rows are the ones with the note `Format 7 (converted from vN)` and no author or session.
   - `held`: converted, but its actions lose something, it declares a port no synced format 7 host serves (#VAPP-340, `portUnserved`), the engine refuses it, or (#VAPP-328) the web renderer would show "This app needs an update" for it (the same package check, `express-migrate/renderer-check.ts`). It gets a draft only and stays unpublished on format 7 hosts; old clients keep running it. Its editor reworks it.
   - `skip`: no version, or (#VAPP-328) a trashed app whose package predates format 6 (no `formatVersion`), noted as such.
   - `failed`: nothing is written for that app.

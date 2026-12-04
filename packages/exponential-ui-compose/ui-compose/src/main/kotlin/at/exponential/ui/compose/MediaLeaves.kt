@@ -543,9 +543,10 @@ internal fun ImageLeaf(cx: LeafContext) {
  * DENIED: nothing loads, the controls stay inert).
  */
 @Composable
-private fun rememberPlayback(model: at.exponential.ui.model.SurfaceModel, src: String): Pair<MediaPlayback, MediaRequest?> {
+private fun rememberPlayback(model: at.exponential.ui.model.SurfaceModel, src: String, audio: Boolean = false): Pair<MediaPlayback, MediaRequest?> {
     val context = LocalContext.current
-    val playback = remember { MediaPlayback(context.applicationContext ?: context) }
+    // FEED-346: an AudioPlayer joins the app's one audio session (a Video stays out).
+    val playback = remember { MediaPlayback(context.applicationContext ?: context, if (audio) AudioSession.app else null) }
     DisposableEffect(playback) { onDispose { playback.stop() } }
     // The leaf's identity (enabled, a src change stops); a press asks
     // `model.mediaRequest(src)` AGAIN (#FEED-323): a host's auth header is read
@@ -692,7 +693,7 @@ internal fun AudioView(
     titleLine: @Composable (String) -> Unit,
 ) {
     val model = cx.model
-    val (playback, request) = rememberPlayback(model, src)
+    val (playback, request) = rememberPlayback(model, src, audio = true)
     val scope = rememberCoroutineScope()
     LaunchedEffect(request) { if (playback.opened != request) playback.stop() }
     // The position while it plays (4 Hz, Swift's periodic observer).

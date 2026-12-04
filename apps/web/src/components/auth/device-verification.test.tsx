@@ -1,5 +1,5 @@
 // Tests for the /auth/device verification page (EXP-403 CLI device-code
-// login). Lives under a `-` prefix so the route generator ignores it.
+// login).
 import { describe, expect, it, vi, beforeEach } from "vitest"
 import { render, screen, fireEvent, waitFor } from "@testing-library/react"
 
@@ -32,7 +32,8 @@ vi.mock(`@/lib/trpc-client`, () => ({
   trpc: { devices: { pendingLogin: { query: mocks.pendingLogin } } },
 }))
 
-import { DeviceVerificationView, normalizeUserCode } from "@/routes/auth/device"
+import { DeviceVerificationView } from "@/components/auth/device-verification"
+import { normalizeUserCode } from "@/lib/auth/device-code"
 
 // Better Auth resolves to `{ data, error }` — it does not throw.
 const resolved = (data: unknown, error: unknown = null) =>

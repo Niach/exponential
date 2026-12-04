@@ -50,13 +50,15 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-04-android-0-14-166",
+    id: "2026-12-04-app-express-clients",
     date: "2026-12-04",
-    title: "Android 0.14.166: fewer out-of-memory crashes, decision cards stay usable",
-    summary: "Android 0.14.166: fewer out-of-memory crashes, and a tall plan or question card keeps the header, the composer and its answer field in view.",
-    body: r##"- **Fewer out-of-memory crashes**: the Chats list and the home widgets keep much less in memory on accounts with many sessions.
-- **Tall cards stay usable**: a long plan or question keeps the session header and the composer in view, and shows the whole question.
-- **The answer field stays above the keyboard**: typing in a question's Other field keeps it and Send answer visible, and a long answer wraps."##,
+    title: "Apps on App Express everywhere, design systems, and files in your answers",
+    summary: "Desktop and CLI 0.14.195, Android 0.14.167 and iOS 0.14.151 (after App Store review): apps run on the App Express engine on every platform, teams get design systems, and you can attach pictures and files when you answer a question or plan.",
+    body: r##"- **Apps on App Express**: every app runs on the new engine on web, desktop, iOS and Android, including apps that start sessions or create issues, after a consent card.
+- **Design systems**: give your team its own look, edit it live, export it to CSS, Tailwind, SwiftUI, Compose or Figma tokens; agents pick it up.
+- **Files in your answers**: attach pictures and files when you answer a question or a plan.
+- **Teams**: leave a team from its settings, and pick several teams at once in the team picker.
+- **Steadier phones**: fewer out-of-memory crashes on Android, and decision cards keep the header, composer and answer field visible."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

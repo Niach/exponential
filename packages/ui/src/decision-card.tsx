@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react"
-import { askDockTitle, PLAN_OPTIONS } from "@exp/domain-contract/ask-dock"
+import { PLAN_OPTIONS } from "@exp/domain-contract/ask-dock"
 import {
   DECISION_CARD_COPY,
   DECISION_CARD_LAYOUT,
@@ -9,7 +9,7 @@ import {
   decisionFooter,
   decisionHeadline,
   decisionSteps,
-  planTitle,
+  planCardTitle,
   reviewRows,
   type DecisionStep,
 } from "@exp/domain-contract/decision-card"
@@ -113,7 +113,7 @@ export function decisionTitle(row: DecisionRow, pages: readonly DecisionCardPage
 export function decisionFullTitle(row: DecisionRow, pages: readonly DecisionCardPage[]): string {
   if (row.type === `question`) return stripPendingUploads(row.question)
   // The card's own title, else the plan's h1, else the first page's title.
-  return row.title?.trim() || askDockTitle(row.plan) || planTitle(pages, row.plan)
+  return planCardTitle(row.title, pages, row.plan)
 }
 
 // ── THE draft: picks, free text and notes per card, shared by the band's
@@ -844,7 +844,7 @@ export function DecisionCard({
       {...drop.props}
       /* #EXP-2326: THE one gray of the band (dock.json): the DockCards' and the desktop card's surface. */
       className={cn(
-        `pointer-events-auto flex min-w-0 flex-col border border-glass-stroke-card bg-glass-card-opaque text-card-foreground outline-none transition-colors`,
+        `pointer-events-auto flex min-h-0 min-w-0 flex-col border border-glass-stroke-card bg-glass-card-opaque text-card-foreground outline-none transition-colors`,
         `data-[dragover]:border-ring data-[dragover]:bg-accent`,
         className
       )}

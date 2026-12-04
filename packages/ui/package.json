@@ -3,10 +3,14 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./specimens": "./src/specimens.ts",
     "./styles.css": "./src/styles.css",
     "./exponential-ui/*": "./exponential-ui/*"
   },

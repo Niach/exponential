@@ -350,3 +350,16 @@ pub fn end_spared_text(working: bool, cause: &EndCause) -> String {
     let key = if working { "endSpared" } else { "endSparedParent" };
     fill(text(&[key]), &[("top", &top), ("actor", &actor), ("why", &end_why(cause))])
 }
+
+/// #EXP-2437 (tree.json CONTINUATION): the line on the parent when someone other than the parent continues its ended
+/// child as a new sibling (the hub's rows carry no titles).
+pub fn continued_by_text(ended_id: &str, fresh_id: &str, actor: &EndActor) -> String {
+    fill(
+        text(&["continuedBy"]),
+        &[
+            ("ended", &end_session_label(ended_id, None)),
+            ("actor", &end_actor_label(Some(actor))),
+            ("fresh", &end_session_label(fresh_id, None)),
+        ],
+    )
+}
