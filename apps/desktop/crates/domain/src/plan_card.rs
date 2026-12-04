@@ -695,6 +695,11 @@ pub struct PlanPage {
     pub title: Option<String>,
     pub text: Option<String>,
     pub pictures: Vec<String>,
+    /// #EXP-2374: the page's own genUI view (`{version, root, data?}`,
+    /// painted under its text and pictures), `None` = none. Stored only
+    /// when set; the card's `surface` is never folded in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<Value>,
     pub question: Option<PlanPageQuestion>,
 }
 
@@ -754,7 +759,63 @@ fn is_fence(line: &str) -> bool {
 
 /// The card as pages: stored `pages`, else the legacy `plan` split at its
 /// `## ` headings then one page per question; a question card = one page.
+/// #EXP-2374: a declared picture no page shows ([`placed_labels`]) joins
+/// the FIRST page's pictures, so it never vanishes.
 pub fn plan_pages(card: &Value) -> Vec<PlanPage> {
+    let mut pages = read_pages(card);
+    let placed = placed_labels(card, &pages);
+    let mut unplaced: Vec<String> = Vec::new();
+    for picture in array_field(card, "pictures") {
+        if let Some(label) = str_field(picture, "label") {
+            if !placed.contains(label) && !unplaced.iter().any(|seen| seen == label) {
+                unplaced.push(label.to_owned());
+            }
+        }
+    }
+    if unplaced.is_empty() {
+        return pages;
+    }
+    match pages.first_mut() {
+        Some(first) => first.pictures.extend(unplaced),
+        None => pages.push(PlanPage { title: None, text: None, pictures: unplaced, surface: None, question: None }),
+    }
+    pages
+}
+
+/// #EXP-2374: the labels some page already shows: a page picture, an option
+/// picture, or an embed in a page's text (`upload:<label>` or, once
+/// uploaded, `/api/attachments/<its id>`).
+fn placed_labels(card: &Value, pages: &[PlanPage]) -> std::collections::HashSet<String> {
+    let mut placed = std::collections::HashSet::new();
+    let texts = pages.iter().map(|page| page.text.as_deref().unwrap_or_default()).collect::<Vec<_>>().join("\n");
+    for page in pages {
+        placed.extend(page.pictures.iter().cloned());
+        for option in page.question.iter().flat_map(|question| &question.options) {
+            if let Some(picture) = &option.picture {
+                placed.insert(picture.clone());
+            }
+        }
+    }
+    for picture in array_field(card, "pictures") {
+        let Some(label) = str_field(picture, "label") else { continue };
+        if texts.contains(&format!("]({}{label})", PLAN_CARD.upload_scheme)) {
+            placed.insert(label.to_owned());
+        }
+        if let Some(id) = str_field(picture, "attachmentId") {
+            if texts.contains(&format!("](/api/attachments/{id})")) {
+                placed.insert(label.to_owned());
+            }
+        }
+    }
+    placed
+}
+
+/// A stored page's `surface`: an object with `root`, else `None`.
+fn page_surface(raw: Option<&Value>) -> Option<Value> {
+    raw.filter(|surface| surface.as_object().is_some_and(|object| object.contains_key("root"))).cloned()
+}
+
+fn read_pages(card: &Value) -> Vec<PlanPage> {
     if str_field(card, "kind") == Some("question") {
         let descriptions = array_field(card, "optionDescriptions");
         let pictures = array_field(card, "optionPictures");
@@ -780,6 +841,7 @@ pub fn plan_pages(card: &Value) -> Vec<PlanPage> {
             title: None,
             text: trimmed_or_none(card.get("text")),
             pictures: strings(array_field(card, "textPictures")),
+            surface: None,
             question: Some(question),
         }];
     }
@@ -792,9 +854,12 @@ pub fn plan_pages(card: &Value) -> Vec<PlanPage> {
                 title: trimmed_or_none(raw.get("title")),
                 text: trimmed_or_none(raw.get("text")),
                 pictures: strings(array_field(raw, "pictures")),
+                surface: page_surface(raw.get("surface")),
                 question: raw.get("question").and_then(page_question),
             })
-            .filter(|page| page.title.is_some() || page.text.is_some() || !page.pictures.is_empty() || page.question.is_some())
+            .filter(|page| {
+                page.title.is_some() || page.text.is_some() || !page.pictures.is_empty() || page.surface.is_some() || page.question.is_some()
+            })
             .collect();
     }
     let mut pages = Vec::new();
@@ -805,7 +870,7 @@ pub fn plan_pages(card: &Value) -> Vec<PlanPage> {
     let flush = |pages: &mut Vec<PlanPage>, title: &Option<String>, lines: &[&str], headed: bool| {
         let text = Some(lines.join("\n").trim().to_owned()).filter(|text| !text.is_empty());
         if headed || text.is_some() {
-            pages.push(PlanPage { title: title.clone(), text, pictures: Vec::new(), question: None });
+            pages.push(PlanPage { title: title.clone(), text, pictures: Vec::new(), surface: None, question: None });
         }
     };
     for line in str_field(card, "plan").unwrap_or_default().split('\n') {
@@ -824,7 +889,7 @@ pub fn plan_pages(card: &Value) -> Vec<PlanPage> {
     flush(&mut pages, &title, &lines, headed);
     for raw in array_field(card, "questions") {
         if let Some(question) = page_question(raw) {
-            pages.push(PlanPage { title: None, text: None, pictures: Vec::new(), question: Some(question) });
+            pages.push(PlanPage { title: None, text: None, pictures: Vec::new(), surface: None, question: Some(question) });
         }
     }
     pages

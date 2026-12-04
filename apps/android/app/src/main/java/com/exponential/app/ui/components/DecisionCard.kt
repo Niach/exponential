@@ -69,6 +69,8 @@ import com.exponential.app.ui.chat.CardButton
 import com.exponential.app.ui.chat.CardButtonLook
 import com.exponential.app.ui.chat.CardSurfaceHandle
 import com.exponential.app.ui.chat.CardSurfaceView
+import com.exponential.app.ui.markdown.LocalMarkdownImageClick
+import com.exponential.app.ui.plan.PlanPictureGroup
 import com.exponential.app.ui.chat.CardTextField
 import com.exponential.app.ui.chat.ChatAnswer
 import com.exponential.app.ui.chat.ChatPlanDecision
@@ -251,6 +253,11 @@ fun DecisionCardView(
     // #EXP-2324 ATTACH: a file drag over the card = the composer's drop look.
     val attach = rememberDecisionAttach(draft, enabled = !model.answered) { DecisionCard.stepField(model.steps, model.pages, step) }
     val over = attach.drop?.over == true
+    // #EXP-2382: a question card's free-text Other row sits PINNED under the
+    // body (with the footer), so typing with the keyboard up never scrolls
+    // it out of the bounded card; the prompt and options scroll above it.
+    val pinnedOther = model.question?.takeIf { !model.answered && model.steps.size == 1 }
+        ?.let { model.pages.firstOrNull()?.question }?.takeIf { it.custom }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -284,7 +291,9 @@ fun DecisionCardView(
             modifier = Modifier.weight(1f, fill = false),
             surfaceHandle = surfaceHandle,
             attach = attach,
+            pinnedOther = pinnedOther != null,
         )
+        pinnedOther?.let { DecisionOtherField(it, draft, enabled = true, attach = attach) }
         DecisionAttachments(model, draft)
         DecisionFooterRow(
             model = model,
@@ -385,6 +394,8 @@ internal fun DecisionPager(
     surfaceHandle: CardSurfaceHandle = remember(model.row.id) { CardSurfaceHandle() },
     /** #EXP-2324: the card's attach host (null = no paperclips). */
     attach: DecisionAttach? = null,
+    /** #EXP-2382: the host draws the Other row pinned under the body. */
+    pinnedOther: Boolean = false,
 ) {
     val count = model.steps.size.coerceAtLeast(1)
     val pager = rememberPagerState(initialPage = step.coerceIn(0, count - 1)) { count }
@@ -414,6 +425,7 @@ internal fun DecisionPager(
                     large = large,
                     surfaceHandle = surfaceHandle,
                     attach = attach,
+                    pinnedOther = pinnedOther,
                 )
             }
         }
@@ -431,6 +443,7 @@ private fun DecisionPageBody(
     large: Boolean,
     surfaceHandle: CardSurfaceHandle,
     attach: DecisionAttach?,
+    pinnedOther: Boolean = false,
 ) {
     val live = !model.answered
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -452,8 +465,19 @@ private fun DecisionPageBody(
                 MarkdownView(PlanCard.withoutPendingUploads(text))
             }
         }
+        // #EXP-2374: THE picture group under the text (pending / failed = THE tile).
+        if (page.pictures.isNotEmpty()) {
+            val open = LocalMarkdownImageClick.current
+            PlanPictureGroup(page.pictures, onOpen = { src -> open?.invoke(src) })
+        }
         if (first) {
             model.surface?.let { CardSurfaceView(it, surfaceHandle, inert = !live) }
+        }
+        // #EXP-2374: the page's own view in THE card surface frame: live, but
+        // its data is never answered (its own handle, never snapshotted).
+        page.surface?.let { pageSurface ->
+            val pageHandle = remember(model.row.id, pageSurface) { CardSurfaceHandle() }
+            CardSurfaceView(pageSurface, pageHandle, inert = !live)
         }
         page.question?.let { question ->
             DecisionQuestion(
@@ -463,6 +487,7 @@ private fun DecisionPageBody(
                 recorded = if (model.answered) model.recorded[question.id].orEmpty() else null,
                 enabled = live,
                 attach = attach,
+                otherRow = !pinnedOther,
             )
         }
     }
@@ -479,6 +504,8 @@ private fun DecisionQuestion(
     recorded: List<String>?,
     enabled: Boolean,
     attach: DecisionAttach? = null,
+    /** False = the card pins the Other row under the body (#EXP-2382). */
+    otherRow: Boolean = true,
 ) {
     val picked = recorded?.toSet() ?: draft.picks[question.id].orEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(DecisionCard.Layout.OPTION_GAP.dp)) {
@@ -524,23 +551,40 @@ private fun DecisionQuestion(
                     ?.let { typed ->
                         DecisionOptionRow(PlanCard.joinAnswers(typed), null, question.multi, picked = true, enabled = false, onClick = {})
                     }
-            } else {
-                val field = DecisionCard.customField(question.id)
-                CardTextField(
-                    value = draft.fields[field] ?: TextFieldValue(),
-                    onValueChange = { draft.fields[field] = it },
-                    placeholder = PlanCard.Copy.CUSTOM,
-                    enabled = enabled,
-                    singleLine = true,
-                    minHeight = PlanCard.Look.ROW_MIN_HEIGHT.dp,
-                    textStyle = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 4.dp).testTag(PlanCard.TestIds.CUSTOM),
-                    trailing = if (attach != null) { { DecisionAttachButton(attach, field, enabled) } } else null,
-                )
+            } else if (otherRow) {
+                DecisionOtherField(question, draft, enabled, attach, Modifier.padding(top = 4.dp))
             }
         }
     }
 }
+
+/** A question's free-text Other row: wraps and grows up to
+ *  [OTHER_MAX_LINES] lines (#EXP-2382: never one line scrolling sideways). */
+@Composable
+private fun DecisionOtherField(
+    question: DecisionCard.PageQuestion,
+    draft: DecisionDraft,
+    enabled: Boolean,
+    attach: DecisionAttach?,
+    modifier: Modifier = Modifier,
+) {
+    val field = DecisionCard.customField(question.id)
+    CardTextField(
+        value = draft.fields[field] ?: TextFieldValue(),
+        onValueChange = { draft.fields[field] = it },
+        placeholder = PlanCard.Copy.CUSTOM,
+        enabled = enabled,
+        singleLine = false,
+        maxLines = OTHER_MAX_LINES,
+        centered = true,
+        minHeight = PlanCard.Look.ROW_MIN_HEIGHT.dp,
+        textStyle = MaterialTheme.typography.bodySmall,
+        modifier = modifier.testTag(PlanCard.TestIds.CUSTOM),
+        trailing = if (attach != null) { { DecisionAttachButton(attach, field, enabled) } } else null,
+    )
+}
+
+private const val OTHER_MAX_LINES = 4
 
 /** THE quiet option row: the leading radio (single; picked = a SOLID dot in
  *  the foreground ring) or checkbox (multi), the label, a muted description;

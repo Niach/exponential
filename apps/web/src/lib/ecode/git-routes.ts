@@ -21,6 +21,7 @@ import { repositories } from "@/db/schema"
 import { resolveTeamAccess } from "@/lib/auth/access"
 import {
   HEADS,
+  WIP,
   livePacks,
   listRefs,
   pruneSuperseded,
@@ -144,7 +145,10 @@ const routes: Record<string, Partial<Record<`GET` | `POST`, Handler>>> = {
       const input = await body(request, z.object({ pack: z.string().nullable().optional(), updates: z.array(updateSchema).max(500) }))
       const updates: RefUpdate[] = input.updates
       for (const u of updates) {
-        if (!u.ref.startsWith(HEADS) && !u.ref.startsWith(`refs/tags/`)) fail(`BAD_REQUEST`, `Only branches and tags are pushed: ${u.ref}`)
+        // #EXP-2393: plus the desktop's work-in-progress snapshots.
+        if (!u.ref.startsWith(HEADS) && !u.ref.startsWith(`refs/tags/`) && !u.ref.startsWith(WIP)) {
+          fail(`BAD_REQUEST`, `Only branches, tags and work-in-progress snapshots are pushed: ${u.ref}`)
+        }
         // The default branch never goes (`git push --delete main`).
         if (u.new === null && u.ref === `${HEADS}${caller.repo.defaultBranch}`) fail(`FORBIDDEN`, `The default branch cannot be deleted`)
       }
@@ -203,7 +207,18 @@ const routes: Record<string, Partial<Record<`GET` | `POST`, Handler>>> = {
 }
 
 /** What GitHub's `push` webhook does, plus the repack once packs pile up. */
-async function afterPush(caller: Caller, updates: RefUpdate[]): Promise<void> {
+async function afterPush(caller: Caller, pushed: RefUpdate[]): Promise<void> {
+  // #EXP-2393: a snapshot (refs/exp-wip/*) moves nothing else: no push event
+  // (PR sync, CI, merge train), no mirror, no code index.
+  const updates = pushed.filter((u) => !u.ref.startsWith(WIP))
+  if (updates.length > 0) await announcePush(caller, updates)
+  if ((await livePacks(caller.repo.id)).length >= REPACK_AT) {
+    const { queueMaintenance } = await import(`@/lib/ecode/jobs`)
+    await queueMaintenance(caller.repo, { op: `repack` }).catch(() => null)
+  }
+}
+
+async function announcePush(caller: Caller, updates: RefUpdate[]): Promise<void> {
   const { pgEcodeHost } = await import(`@/lib/ecode/ecode-host`)
   const repo = { id: caller.repo.id, fullName: caller.repo.fullName, provider: `ecode` as const }
   const events = updates
@@ -221,10 +236,6 @@ async function afterPush(caller: Caller, updates: RefUpdate[]): Promise<void> {
   void import(`@/lib/ecode/code/object-store`)
     .then(({ indexAfterPush }) => indexAfterPush(caller.repo.id))
     .catch((err: unknown) => console.error(`[ecode] indexing the push failed`, err))
-  if ((await livePacks(caller.repo.id)).length >= REPACK_AT) {
-    const { queueMaintenance } = await import(`@/lib/ecode/jobs`)
-    await queueMaintenance(caller.repo, { op: `repack` }).catch(() => null)
-  }
 }
 
 /** The route's one handler: `/api/ecode/git/<op>`. */

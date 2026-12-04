@@ -32,6 +32,7 @@ import {
   mergeWait,
   mergedText,
   mergedNowText,
+  mergedSideText,
   mergeNowFollowUp,
   mergeNowRefusal,
   NO_CHECKS_GRACE_MS,
@@ -171,7 +172,7 @@ export async function stepPullRequestInTx(
       post === `merged`
         ? forcedBy
           ? mergedNowText(pr.number, ctx.base, forcedBy, pr.mergeNowRed ?? [])
-          : mergedText([pr.number], ctx.base)
+          : await mergedLine(tx, pr, ctx.base)
         : post === `conflict`
           ? conflictText(pr.number, ctx.base, ctx.files ?? [], after.attempts)
           : post === `failing`
@@ -245,6 +246,39 @@ async function recordTrainEvent(
     sha: kind === `landed` ? (ctx.landedSha ?? null) : null,
     byUserId: kind === `merge_now` ? (ctx.extra?.mergeNowBy ?? null) : null,
   })
+}
+
+/** #EXP-2385 (merge-train.json `texts` merged_side): a PR that landed on a
+ *  branch that is no development branch of its repo and that no live PR of
+ *  the repo takes anywhere says its change is not on the repo's branch. */
+async function mergedLine(tx: Tx, pr: PrRow, base: string): Promise<string> {
+  const [repo] = await tx
+    .select({
+      teamId: repositories.teamId,
+      fullName: repositories.fullName,
+      defaultBranch: repositories.defaultBranch,
+      defaultBranchOverride: repositories.defaultBranchOverride,
+    })
+    .from(repositories)
+    .where(eq(repositories.id, pr.repositoryId))
+    .limit(1)
+  if (!repo) return mergedText([pr.number], base)
+  const target = repo.defaultBranchOverride ?? repo.defaultBranch
+  if (!target || base === target) return mergedText([pr.number], base)
+  const defaults = await loadRepoDefaultBranches(tx, { teamId: repo.teamId, repoFullName: repo.fullName })
+  if (isRepoDefaultBranch(defaults, base)) return mergedText([pr.number], base)
+  const [onward] = await tx
+    .select({ id: pullRequests.id })
+    .from(pullRequests)
+    .where(
+      and(
+        eq(pullRequests.repositoryId, pr.repositoryId),
+        eq(pullRequests.head, base),
+        inArray(pullRequests.state, [...LIVE_PR_STATES])
+      )
+    )
+    .limit(1)
+  return onward ? mergedText([pr.number], base) : mergedSideText([pr.number], base, target)
 }
 
 async function userName(tx: Tx, userId: string): Promise<string> {

@@ -95,7 +95,11 @@ object DecisionCard {
         val title: String? = null,
         val text: String? = null,
         val question: PageQuestion? = null,
-        val pictures: List<String> = emptyList(),
+        /** The page's picture group (alt = label, src resolved or `upload:`). */
+        val pictures: List<PlanPage.Picture> = emptyList(),
+        /** #EXP-2374: the page's own genUI view (plan-card.json `pages`),
+         *  painted live under its text and pictures, never answered. */
+        val surface: CardSurface? = null,
     )
 
     data class Step(val kind: StepKind, val index: Int, val label: String, val questionId: String?)
@@ -243,7 +247,8 @@ object DecisionCard {
         title = page.title,
         text = page.text,
         question = page.question?.let { PageQuestion(it.id, it.prompt, it.options, it.multi, it.custom) },
-        pictures = page.pictures,
+        pictures = page.sources.ifEmpty { page.pictures.map { PlanPage.Picture(it, "${PlanCard.UPLOAD_SCHEME}$it") } },
+        surface = page.surface,
     )
 
     private val H1 = Regex("""^#\s+(.+?)\s*#*\s*$""")

@@ -62,12 +62,6 @@ struct PlanPageBody: View {
                         // A picture opens THE plan lightbox.
                         .environment(\.markdownImageTapHandler) { src in openLightbox(src: src) }
                     }
-                    if step == 0, let surface = card.surface {
-                        PlanCardSurfaceView(
-                            surface: surface, handle: draft.surface, editable: canAnswer && !decided,
-                            data: decided ? card.surfaceData : nil
-                        )
-                    }
                 }
                 .frame(maxWidth: CGFloat(PlanPage.Layout.columnMaxWidth), alignment: .leading)
                 .frame(maxWidth: .infinity)
@@ -155,7 +149,9 @@ struct PlanPageBody: View {
     }
 
     private func openLightbox(src: String) {
-        let all = PlanPage.pictures(card.plan)
+        // Every page's pictures (a paged card's, an unshown one included).
+        let pages = DecisionCard.pages(card).compactMap(\.text)
+        let all = PlanPage.pictures(pages.isEmpty ? card.plan : pages.joined(separator: "\n\n"))
         let items = all.map { entry in
             let id = Self.attachmentId(entry.src)
             return PictureViewerItem(id: id.isEmpty ? entry.src : id, src: entry.src, label: entry.alt)
@@ -190,6 +186,83 @@ private struct PlanPageDropState: ViewModifier {
                     Rectangle().strokeBorder(DesignTokens.Palette.ring, lineWidth: GlassTokens.hairline)
                 }
             }
+    }
+}
+
+/// One plan picture fitted (contain) on black through the attachment loader.
+/// #EXP-2322 + #EXP-2374 (plan-page.json `copy`): a picture whose upload never
+/// landed (`upload:<label>`) or whose load FAILED = THE placeholder tile (the
+/// `editor-image` glyph over `copy.picturePending: <label>` /
+/// `copy.pictureFailed: <alt>`), never an empty frame.
+struct PlanPictureImage: View {
+    let src: String
+    /// The picture's alt (its label), named by the failed tile.
+    var alt = ""
+    /// A tap opens THE plan lightbox.
+    let onOpen: () -> Void
+
+    @Environment(AppDependencies.self) private var deps
+    @Environment(\.accountId) private var accountId
+    @State private var image: UIImage?
+    @State private var failed: String?
+
+    private static let pending = PlanCard.uploadScheme
+
+    private var loader: AttachmentImageLoader {
+        AttachmentImageLoader(
+            baseURL: deps.auth.instanceBaseURL(forAccountId: accountId),
+            accountId: accountId,
+            httpClient: deps.httpClient,
+            pendingImages: [:]
+        )
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit()
+            } else if src.hasPrefix(Self.pending) {
+                tile("\(PlanPage.Copy.picturePending): \(src.dropFirst(Self.pending.count))")
+            } else if failed == src {
+                tile("\(PlanPage.Copy.pictureFailed): \(alt.isEmpty ? "unnamed" : alt)")
+            } else {
+                // The muted fill while it loads (and on the specimen).
+                DesignTokens.Palette.muted
+            }
+        }
+        // #EXP-1949: THE image menu once the picture rendered; the tap opens.
+        .imageActionsMenu(enabled: image != nil, onTap: onOpen) {
+            if let tile = SpecimenPicture.image(src), let png = tile.pngData() { return png }
+            return try await loader.data(ImageActions.originalSrc(src))
+        }
+        .task(id: src) {
+            image = nil
+            if src.hasPrefix(Self.pending) { return }
+            if let tile = SpecimenPicture.image(src) {
+                image = tile
+                return
+            }
+            image = try? await loader.load(src)
+            if image == nil, !Task.isCancelled { failed = src }
+        }
+    }
+
+    /// THE placeholder tile: the muted fill, the glyph, the line.
+    private func tile(_ line: String) -> some View {
+        ZStack {
+            DesignTokens.Palette.muted
+            VStack(spacing: 8) {
+                AppIcon(AppIcons.editorImage, size: 20)
+                    .opacity(0.6)
+                Text(line)
+                    .font(.expCaption)
+                    .multilineTextAlignment(.center)
+            }
+            .foregroundStyle(DesignTokens.Palette.mutedForeground)
+            .padding(.horizontal, 12)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
