@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { andClauses, buildWhereClause, getUserTeamIds } from "@/lib/team-membership"
 import { createShapeRouteHandler } from "@/lib/shape-route"
+import { REPOSITORY_COLUMNS } from "@/lib/shape-columns"
 
 // #EXP-2171 (sidebar-tree.json `teamItems`): the team's repositories, the
 // 34th shape, member-only by `team_id`. The allowlist keeps the server's
@@ -8,24 +9,6 @@ import { createShapeRouteHandler } from "@/lib/shape-route"
 // `remote_url`, `ci_config`, `pr_sequence`, `sync_token_ciphertext` (#EXP-2176), and `archived_at` (archived
 // rows drop out by the static where, like boards). Checked against the
 // schema by `shape-columns.test.ts`.
-export const REPOSITORY_COLUMNS = [
-  `id`,
-  `team_id`,
-  `provider`,
-  `full_name`,
-  `slug`,
-  `description`,
-  `sync`,
-  `default_branch`,
-  `default_branch_override`,
-  `private`,
-  `inaccessible_at`,
-  `shared_by_user_id`,
-  `sort_order`,
-  `created_at`,
-  `updated_at`,
-] as const
-
 export const Route = createFileRoute(`/api/shapes/repositories`)({
   server: {
     handlers: {
