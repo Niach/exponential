@@ -203,3 +203,7 @@ export function endSparedText(working: boolean, cause: EndCause): string {
     why: endWhy(cause),
   })
 }
+
+/** #EXP-2383 (watchdog.json DANGLING): only a last turn closed within this many danglingMinutes counts (a deploy never
+ *  wakes every forgotten session). */
+export const DANGLING_WINDOW = 6

@@ -32,6 +32,7 @@ import {
   watchAtText,
   type EndActor,
   type EndCause,
+  DANGLING_WINDOW,
 } from "./copy"
 import { sparedOnEnd } from "./spare"
 import type {
@@ -1217,10 +1218,13 @@ const isDanglingLine = (row: HubSession, m: HubMessage) =>
 function dangling(ctx: Ctx, watched: readonly HubSession[]) {
   const now = ctx.now
   const cutoff = now - rules.watchdog.danglingMinutes * MIN
+  // A stretch older than DANGLING_WINDOW × danglingMinutes is left alone: a deploy never wakes every forgotten session.
+  const oldest = now - DANGLING_WINDOW * rules.watchdog.danglingMinutes * MIN
   const nudged = new Set<string>()
   for (const row of watched) {
     if (!isWorking(row) || row.busy || row.blocked || row.needsInput || row.startedAt === null || row.agentId !== null) continue
-    if (row.lastTurnAt === null || !(row.lastTurnAt < cutoff) || row.wakeOn.length > 0 || row.watches.length > 0) continue
+    if (row.lastTurnAt === null || !(row.lastTurnAt < cutoff) || row.lastTurnAt < oldest) continue
+    if (row.wakeOn.length > 0 || row.watches.length > 0) continue
     if (!online(ctx, row.deviceId) && !spokeLately(ctx, row)) continue
     const listeners = busListeners(ctx.state, row)
     if (row.parentId === null && row.startedByAgentId === null && listeners.length === 0) continue

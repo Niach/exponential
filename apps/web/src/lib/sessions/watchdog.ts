@@ -1,5 +1,5 @@
 import { flagQueuedChecks, sweepUnsettledChecks } from "@/lib/integrations/pr-checks"
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, not, notInArray, or, sql, type SQL } from "drizzle-orm"
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, not, notInArray, or, sql, type SQL } from "drizzle-orm"
 import type { CodingSessionBlocked } from "@exp/db-schema/domain"
 import { contract } from "@exp/domain-contract"
 import { stampMs } from "@exp/eagent/copy"
@@ -862,6 +862,10 @@ async function flagOfflineInput(now: Date): Promise<number> {
   })
 }
 
+/** eagent `DANGLING_WINDOW` (drift-gated by eagent-spec.test.ts): only a last turn closed within this many
+ *  danglingMinutes counts. */
+export const DANGLING_WINDOW = 6
+
 /** #EXP-2383 (eagent watchdog.json DANGLING): an UNATTENDED session (a
  *  child, or a root an agent started or a live session watches; never an
  *  agent's conversation, a person's own root or a subagent row) between turns
@@ -875,6 +879,8 @@ async function flagOfflineInput(now: Date): Promise<number> {
  *  listening = nobody). Nothing flags the row. Runs after the time watches. */
 async function flagDangling(now: Date): Promise<{ told: number; listeners: number }> {
   const cutoff = new Date(now.getTime() - contract.sessionWatchdog.danglingMinutes * MIN)
+  // eagent DANGLING_WINDOW: an older stretch is left alone (a deploy never wakes every forgotten session).
+  const oldest = new Date(now.getTime() - DANGLING_WINDOW * contract.sessionWatchdog.danglingMinutes * MIN)
   const online = new Date(now.getTime() - contract.device.onlineWindowSeconds * 1000)
   const mine = sql`${messages.conversationId} = ${sessionConversation(sessions.id)}`
   const told: Array<Pick<typeof sessions.$inferSelect, `id` | `deviceId` | `userId` | `teamId`>> = []
@@ -899,6 +905,7 @@ async function flagDangling(now: Date): Promise<{ told: number; listeners: numbe
           eq(sessions.needsInput, false),
           isNotNull(sessions.startedAt),
           lt(sessions.lastTurnAt, cutoff),
+          gte(sessions.lastTurnAt, oldest),
           // Unattended: a child, a root an agent started, or one a live session watches (emcp gates `unattended`).
           or(
             isNotNull(sessions.parentId),

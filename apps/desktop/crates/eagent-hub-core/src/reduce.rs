@@ -1856,9 +1856,14 @@ fn is_dangling_line(id: &str, m: &HubMessage, body: &str) -> bool {
 /// its own, no live sub-session, no watch, its host up) whose last turn closed more than danglingMinutes ago hears it
 /// ONCE on itself (a waking wake line). Only new input after that line re-arms it; if the turn it caused leaves it
 /// dangling another danglingMinutes, its listeners hear it once (never on itself again).
+/// #EXP-2383 (watchdog.json DANGLING): only a last turn closed within this many danglingMinutes counts.
+const DANGLING_WINDOW: i64 = 6;
+
 fn dangling(ctx: &mut Ctx, watched: &[String]) {
     let now = ctx.now;
     let cutoff = now - rules().watchdog.dangling_minutes * MIN;
+    // A stretch older than DANGLING_WINDOW × danglingMinutes is left alone: a deploy never wakes every forgotten session.
+    let oldest = now - DANGLING_WINDOW * rules().watchdog.dangling_minutes * MIN;
     let line_body = copy::dangling_text();
     let listeners_body = copy::dangling_listeners_text();
     let mut nudged = HashSet::new();
@@ -1867,7 +1872,7 @@ fn dangling(ctx: &mut Ctx, watched: &[String]) {
         if !is_working(row) || row.busy || row.blocked.is_some() || row.needs_input || row.started_at.is_none() || row.agent_id.is_some() {
             continue;
         }
-        let Some(last_turn_at) = row.last_turn_at.filter(|at| *at < cutoff) else { continue };
+        let Some(last_turn_at) = row.last_turn_at.filter(|at| *at < cutoff && *at >= oldest) else { continue };
         if !row.wake_on.is_empty() || !row.watches.is_empty() {
             continue;
         }
