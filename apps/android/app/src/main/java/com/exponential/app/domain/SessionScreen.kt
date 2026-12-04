@@ -227,12 +227,6 @@ object SessionScreen {
     /** The kind's tabs (no counts). */
     fun tabs(kind: Kind): List<Tab> = KINDS.getValue(kind).tabs
 
-    /** Whether the kind has a settings item (`open: settings`). */
-    fun hasSettings(kind: Kind): Boolean = KINDS.getValue(kind).settings
-
-    /** #EXP-2295: whether the kind has the session details page. */
-    fun hasDetails(kind: Kind): Boolean = KINDS.getValue(kind).details
-
     /** The ×4 ALGORITHM (`$comment`); [kind] / [requested] / [open] are wire
      *  values (anything unknown falls back as the fixture says). */
     fun screen(kind: String?, wide: Boolean, requested: String?, open: String?, counts: Counts): Screen =

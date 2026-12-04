@@ -399,6 +399,7 @@ mod tests {
                 surface_data: None,
                 withdrawn: None,
                 withdrawn_reason: None,
+                title: None,
             },
             Some("question") => SessionChatRow::Question {
                 id: s("id"),

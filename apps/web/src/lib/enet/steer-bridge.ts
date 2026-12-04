@@ -313,10 +313,3 @@ export function currentSteerCarrier(): Promise<SteerCarrier | undefined> {
   }
   return client.carrier()
 }
-
-/** EXP-1531 (connStats): how this browser's node reaches `endpointId` right
- *  now; null = no open connection, no node, or an older wasm build. */
-export function enetPathKind(endpointId: string): EnetPathKind | null {
-  if (local) return local.pathKind?.(endpointId) ?? null
-  return client?.pathKind(endpointId) ?? null
-}

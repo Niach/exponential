@@ -33,8 +33,6 @@ import {
 
 /** The numbers and the copy every caller shares (the fixture's `limits`). */
 export const ISSUE_SEARCH_TRANSLATION = fixture.limits
-/** The instruction line both models get beside the prompt. */
-export const ISSUE_SEARCH_TRANSLATION_SYSTEM = fixture.system
 
 // The words that say a sentence names a TIME or a STATE (the fixture's
 // `hints`): a date or a state the model answers without one is dropped.

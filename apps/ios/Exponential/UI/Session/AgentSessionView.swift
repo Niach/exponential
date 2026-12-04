@@ -366,6 +366,10 @@ struct AgentSessionView: View {
             BodySlice {
                 bottomBand(model)
             }
+            // #EXP-2379: the band (composer first, then the card) is sized
+            // before the transcript, which takes what is left; it never
+            // grows over the header.
+            .layoutPriority(1)
             // EXP-1316: the band's measured height is where the feed's
             // scroll area ends; a pinned feed re-pins when it changes
             // (the composer expanding, a card landing, late layout).
@@ -392,25 +396,50 @@ struct AgentSessionView: View {
             renderSheet: { row, close in dockSheet(row, model: model, close: close) },
             renderAction: { row in dockAction(row, model: model) },
             renderDecision: { row, fold in decisionCard(row, model: model, fold: fold) },
-            focus: waitingFocus.flatMap { focus in
-                Date().timeIntervalSince(focus.at) < WaitingFocus.freshness
-                    ? WaitingFocusRequest(id: focus.id, at: focus.at) : nil
-            }
+            // #EXP-2382: entering answer mode (the plan page's way back too)
+            // brings that card to the band's front, open.
+            focus: answerTarget(model).map { WaitingFocusRequest(id: $0.answering.cardId, at: $0.answering.at) }
+                ?? waitingFocus.flatMap { focus in
+                    Date().timeIntervalSince(focus.at) < WaitingFocus.freshness
+                        ? WaitingFocusRequest(id: focus.id, at: focus.at) : nil
+                }
         ) {
-            // #EXP-2370 (weekly-usage.json ALERT): the week used up on the
-            // Exponential AI account, at the composer's top edge.
-            if !bandRetired(model), let alert = model.weeklyView?.alert {
-                weeklyAlert(alert, model: model)
+            if let target = answerTarget(model) {
+                // #EXP-2382 ANSWER MODE: THE composer types the card's answer;
+                // nothing else rides with it (no alert, replies, menus).
+                DecisionAnswerComposer(
+                    model: target.model,
+                    answering: target.answering,
+                    busy: toolAnsweringId == target.model.id,
+                    onSubmit: submitToolAnswer
+                )
+            } else {
+                // #EXP-2370 (weekly-usage.json ALERT): the week used up on the
+                // Exponential AI account, at the composer's top edge.
+                if !bandRetired(model), let alert = model.weeklyView?.alert {
+                    weeklyAlert(alert, model: model)
+                }
+                // EXP-1211: the agent's quick replies, directly above the
+                // composer; gone whenever the composer is.
+                // Web's `/` menu floats over them: they yield while it is up.
+                if !bandRetired(model), composerMenu(model) != .slash {
+                    SessionComposerReplies(sessionId: session.id)
+                        .environment(\.accountId, accountId)
+                }
+                bottomBar(model)
             }
-            // EXP-1211: the agent's quick replies, directly above the
-            // composer; gone whenever the composer is.
-            // Web's `/` menu floats over them: they yield while it is up.
-            if !bandRetired(model), composerMenu(model) != .slash {
-                SessionComposerReplies(sessionId: session.id)
-                    .environment(\.accountId, accountId)
-            }
-            bottomBar(model)
         }
+    }
+
+    /// #EXP-2382: the card field THE composer answers, while that card waits
+    /// in this band and the viewer may answer it (else the chat's composer).
+    private func answerTarget(_ model: AgentSessionModel) -> (answering: DecisionAnswering, model: DecisionModel)? {
+        guard let answering = DecisionDrafts.shared.answering, !bandRetired(model),
+              model.mayPost, !model.sessionEnded,
+              let ask = bandAsks.first(where: { $0.id == answering.cardId }),
+              let decision = DecisionModel(ask)
+        else { return nil }
+        return (answering, decision)
     }
 
     // MARK: - Header
@@ -2250,6 +2279,9 @@ struct AgentSessionView: View {
                     canAnswer: canAnswerCards,
                     answeringId: toolAnsweringId,
                     markdownContext: markdownContext,
+                    // #EXP-2404: THE composer below answers it; the card
+                    // comes to the band's front (the main transcript's band).
+                    onAnswerField: { agentTab = nil },
                     onSubmit: submitToolAnswer
                 )
                 .waitingHighlight(highlightId == id)
@@ -2630,7 +2662,11 @@ struct AgentSessionView: View {
             busy: toolAnsweringId == row.id,
             markdownContext: markdownContext,
             maxBodyHeight: max(160, faceHeight * CGFloat(DecisionCard.Layout.maxBodyFraction)),
-            onFold: fold,
+            // #EXP-2382: a folded card leaves answer mode.
+            onFold: {
+                DecisionDrafts.shared.leaveAnswer(row.id)
+                fold()
+            },
             onOpenFull: { openPlanPage(row.id, sessionId: sessionId ?? session.id) },
             onSubmit: submitToolAnswer
         ))

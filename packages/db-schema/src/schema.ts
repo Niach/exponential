@@ -3797,8 +3797,8 @@ export const sessionReads = pgTable(
     // #EXP-1388: the viewer archived the chat (on the ROOT's row; NULL = in
     // the list). Per viewer, like the read; `sessions.setArchived`.
     archivedAt: timestamp(`archived_at`, { withTimezone: true }),
-    // Written only by old clients' `sessions.markStoriesSeen` (#FEED-191);
-    // no client reads it. A later migration removes it.
+    // #FEED-191 leftover: nothing writes or reads it any more (the clients
+    // still decode it from the shape). A later migration removes it.
     storySeenAt: timestamp(`story_seen_at`, { withTimezone: true }),
     ...timestamps,
   },

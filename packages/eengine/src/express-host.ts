@@ -16,6 +16,8 @@
 // same fixture for desktop, iOS and Android.
 
 import { blake3, kindName7, resolveCatalogUses, toHex } from "@exponential_app/eui/host/package7"
+import exponentialPort from "../fixtures/exponential-port.json" with { type: "json" }
+import type { ExpressPorts, PortAnswer } from "./express"
 
 export { kindName7 }
 
@@ -345,4 +347,149 @@ export function hostChanges(request: { app: string; body: unknown; rows: readonl
  *  `kindName7` is `kind` (the first in `stored` order), else `kind` itself. */
 export function storedKind(kind: string, stored: readonly string[]): string {
   return stored.find((s) => kindName7(s) === kind) ?? kind
+}
+
+// ---------------------------------------------------------------- ports (#VAPP-340)
+
+/** The port kinds a synced format 7 host passes to every engine run
+ *  (`portKinds`) beside the engine's built-ins: `exponential`
+ *  (fixtures/exponential-port.json, generated from the MCP operations). */
+export const HOST_PORT_KINDS: Record<string, { ops: Record<string, { class: string; params: { name: string; type: string; default?: unknown }[]; result: string | null }>; scope: Record<string, unknown> }> =
+  exponentialPort.portKinds as never
+/** The port kinds EVERY synced format 7 host serves (web, desktop, iOS,
+ *  Android): a package declaring any other kind cannot run there (the
+ *  flag-day guard holds it: express-host.json `servedKinds`). */
+export const HOST_SERVED_KINDS: readonly string[] = [`exponential`, `ui`]
+
+const EXP_PREFIX = `exponential_`
+/** `exponential_issues_update_status` → `issues.update_status` (the converter's op name). */
+export function exponentialOp(fn: string): string {
+  const rest = fn.startsWith(EXP_PREFIX) ? fn.slice(EXP_PREFIX.length) : fn
+  const u = rest.indexOf(`_`)
+  return u > 0 ? `${rest.slice(0, u)}.${rest.slice(u + 1)}` : rest
+}
+/** `issues.update_status` → `exponential_issues_update_status`. */
+export const exponentialFunction = (op: string): string => `${EXP_PREFIX}${op.replace(`.`, `_`)}`
+
+/** A port call as the host runs it: format 6's typed function and its args in stored forms. */
+export type HostCall = { function: string; args: Record<string, unknown> }
+
+const portKindOf = (body: unknown, port: string): string | null => {
+  const ports = isObject(body) && isObject(body.ports) ? body.ports : {}
+  const p = ports[port]
+  return isObject(p) && typeof p.kind === `string` ? p.kind : null
+}
+
+/** A call of `port.op` with the engine's JSON args → the function the host
+ *  runs (express-host.json `portCallCases`): the port must be declared with
+ *  kind `exponential` (else `portUnavailable`), the op one of the kind's
+ *  (else `opUnknown`); each arg to its stored form by the op's param type
+ *  (Dec text → a number, per item in a list), a null arg left out. */
+export function hostPortCall(request: { body: unknown; port: string; op: string; args: unknown }): HostCall | { error: string } {
+  if (portKindOf(request.body, request.port) !== `exponential`) return { error: `portUnavailable` }
+  const sig = HOST_PORT_KINDS.exponential?.ops[request.op]
+  if (!sig) return { error: `opUnknown` }
+  const args: Record<string, unknown> = {}
+  for (const [name, v] of Object.entries(isObject(request.args) ? request.args : {})) {
+    if (v === null || v === undefined) continue
+    const type = sig.params.find((p) => p.name === name)?.type ?? `Any`
+    args[name] = toStored(type, v)
+  }
+  return { function: exponentialFunction(request.op), args }
+}
+
+export type OutboxEntry = { port: string; op: string; args: unknown; key?: string; screenArgs?: unknown }
+export type HostOutbox = { ui: { op: string; args: Record<string, unknown> }[]; calls: (HostCall & { key: string })[] } | { error: string; port: string }
+
+/** A committed run's outbox → what the host releases (express-host.json
+ *  `outboxCases`), in step order: `ui` effects (applied on this device
+ *  right after the commit) and `exponential` calls (gated BEFORE the
+ *  commit, run after it); any other port = `portUnavailable` (the action
+ *  lands nothing). An entry's `screenArgs` (#VAPP-337, stored forms) win
+ *  over its engine `args` for both. */
+export function hostOutbox(request: { body: unknown; outbox: readonly OutboxEntry[] }): HostOutbox {
+  const ui: { op: string; args: Record<string, unknown> }[] = []
+  const calls: (HostCall & { key: string })[] = []
+  for (const e of request.outbox) {
+    const kind = portKindOf(request.body, e.port)
+    const args = e.screenArgs ?? e.args
+    if (kind === `ui`) {
+      ui.push({ op: e.op, args: isObject(args) ? args : {} })
+      continue
+    }
+    const call = hostPortCall({ body: request.body, port: e.port, op: e.op, args })
+    if (`error` in call) return { error: call.error, port: e.port }
+    calls.push({ ...call, key: e.key ?? `` })
+  }
+  return { ui, calls }
+}
+
+/** The engine's ports for one run that REPLAYS answered reads: the i-th
+ *  `read` call answers `answers[i]`; the first call past them is recorded
+ *  as `pending()` (the host gates and runs it, then runs the action again
+ *  with the same `now`, `rand` and one more answer) and answers an error, so
+ *  that run rolls back. A call `hostPortCall` refuses answers its error. */
+export function replayPorts(body: unknown, answers: readonly PortAnswer[]): { ports: ExpressPorts; pending: () => HostCall | null } {
+  let next = 0
+  let pending: HostCall | null = null
+  const ports: ExpressPorts = (port, op, args) => {
+    const i = next++
+    if (i < answers.length) return answers[i]!
+    const call = hostPortCall({ body, port, op, args })
+    if (`error` in call) return call
+    pending ??= call
+    return { error: `pending` }
+  }
+  return { ports, pending: () => pending }
+}
+
+// ---------------------------------------------------------------- screen calls (#VAPP-340)
+
+/** The name prefixes of HOST calls a template's `functionCall` can make
+ *  (eui-core `HOST_FUNCTION_PREFIXES`); a catalog function (`set`,
+ *  `formatDate`…) is the renderer's own. */
+export const HOST_CALL_PREFIXES: readonly string[] = [`actions_`, `harness_`, `exponential_`, `tools_`, `upstream_`, `camera_`, `clipboard_`, `files_`, `http_`, `location_`, `notifications_`, `photos_`, `print_`, `share_`, `app_`]
+/** The host functions every host serves to any screen (eui `HOST_FUNCTION_NAMES`' host-side ones). */
+const SCREEN_BUILTINS: readonly string[] = [`app_navigate`, `app_toast`]
+
+/** The format 6 functions a format 7 view lets its SCREENS call
+ *  (express-host.json `functionCases`): `records_*` (the screens' own
+ *  record writes), then `exponential_<noun>_<op>` for every op the body
+ *  declares on a port of kind `exponential` (sorted): a press of one runs
+ *  as format 6 ran it, the app's grants else the consent card. A host adds
+ *  these to `hostView`'s `view.functions`. */
+export function hostFunctions(body: unknown): string[] {
+  const ports = isObject(body) && isObject(body.ports) ? Object.values(body.ports) : []
+  const ops = ports.flatMap((p) => (isObject(p) && p.kind === `exponential` && Array.isArray(p.ops) ? p.ops.filter((o): o is string => typeof o === `string`) : []))
+  return [`records_*`, ...[...new Set(ops.map(exponentialFunction))].sort()]
+}
+
+/** Every host call a template's action makes (`functionCall` `@call` names
+ *  with a host prefix or `records_`, anywhere in `templates`), sorted, each `served` when
+ *  a format 7 view runs it: an engine action (`actions_<name>`), a records
+ *  write, `app_navigate`/`app_toast`, or one of `hostFunctions` (express-host.json
+ *  `screenCallCases`). An unserved one does nothing on format 7: the
+ *  flag-day gate holds the app (`screenCallUnserved`). */
+export function screenCalls(body: unknown): { name: string; served: boolean }[] {
+  const names = new Set<string>()
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) return v.forEach(walk)
+    if (!isObject(v)) return
+    if (isObject(v.functionCall) && typeof v.functionCall[`@call`] === `string`) {
+      const name = v.functionCall[`@call`] as string
+      if (name.startsWith(`records_`) || HOST_CALL_PREFIXES.some((p) => name.startsWith(p))) names.add(name)
+    }
+    Object.values(v).forEach(walk)
+  }
+  walk(isObject(body) ? body.templates : undefined)
+  const actions = isObject(body) && isObject(body.actions) ? body.actions : {}
+  const fns = hostFunctions(body)
+  return [...names].sort().map((name) => ({
+    name,
+    served:
+      (name.startsWith(`actions_`) && own(actions, name.slice(`actions_`.length))) ||
+      name.startsWith(`records_`) ||
+      SCREEN_BUILTINS.includes(name) ||
+      fns.includes(name),
+  }))
 }

@@ -12,11 +12,14 @@ import Foundation
 /// The old `message-agent` row is gone (the agent row picks the recipient).
 public enum ComposerMenu {
     /// S-3: which composer the "+" belongs to (fixture row `surfaces`, case
-    /// `surface`): the launch composer, a session's, an agent chat's.
+    /// `surface`): the launch composer, a session's, an agent chat's;
+    /// #EXP-2382 `answer` = the session composer typing a card's answer
+    /// (only Photo or file).
     public enum Surface: String, Equatable, Sendable, CaseIterable {
         case launch
         case session
         case agent
+        case answer
     }
 
     public enum RowId: String, Equatable, Sendable, CaseIterable {
@@ -168,7 +171,7 @@ public enum ComposerMenu {
 
     /// Fixture `rows` in order; nil = a separator.
     private static let rows: [Row?] = [
-        Row(id: .addFile, kind: .item, label: "Photo or file", codexLabel: nil, icon: "ui-attach", surfaces: everywhere, when: []),
+        Row(id: .addFile, kind: .item, label: "Photo or file", codexLabel: nil, icon: "ui-attach", surfaces: everywhere + [.answer], when: []),
         Row(id: .implementIssue, kind: .submenu, label: "Issue", codexLabel: nil, icon: "editor-issue-ref", surfaces: everywhere, when: []),
         Row(id: .prompts, kind: .submenu, label: "Prompts", codexLabel: nil, icon: "coding-command", surfaces: everywhere, when: [.prompts]),
         Row(id: .teams, kind: .submenu, label: "Teams", codexLabel: nil, icon: "ui-team", surfaces: everywhere, when: [.assistant, .teams]),

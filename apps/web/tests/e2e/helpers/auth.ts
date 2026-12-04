@@ -81,8 +81,8 @@ export async function loginUser(
 }
 
 // Drives the post-signup onboarding wizard (EXP-188, reordered in EXP-725):
-// create-or-join choice → team name → first board → invite (skipped) →
-// devices (skipped), ending on the new team's page. #EXP-2027: on md+ there
+// create-or-join choice → team name → first board → people (skipped) →
+// devices (skipped) → done (`Open {team}`), ending on the new team's page. #EXP-2027: on md+ there
 // is no active team, so the team's page forwards to the team-less Home; the
 // new team's slug is returned either way.
 export async function createTeamThroughOnboarding(
@@ -111,19 +111,23 @@ export async function createTeamThroughOnboarding(
     .toBe(boardName)
   await page.getByRole(`button`, { name: `Create board` }).click()
 
-  // The invite and devices steps, skipped; each arrives once the row it
+  // The people and devices steps, skipped; each arrives once the row it
   // waits on has synced, which can take a while on a busy dev stack.
+  // #EXP-2277 (team-setup.json): the flow ends on the done step, whose
+  // `Open {team}` lands on the team.
   const skip = page.getByRole(`button`, { name: `Skip for now`, exact: true })
+  const open = page.getByRole(`button`, { name: `Open ${teamName}`, exact: true })
   const landed = () => /^\/(t\/[^/]+|home)(\/|$)/.test(new URL(page.url()).pathname)
-  for (let step = 0; step < 4; step += 1) {
+  for (let step = 0; step < 5; step += 1) {
     await expect
-      .poll(async () => landed() || (await skip.isVisible()), { timeout: 60_000 })
+      .poll(async () => landed() || (await skip.isVisible()) || (await open.isVisible()), { timeout: 60_000 })
       .toBe(true)
     if (landed()) break
     // The step can swap out under the click (the next step or the landing
     // replaces it); a bounded click lets the poll above re-read the page
     // instead of waiting on a detached button until the test times out.
-    await skip.click({ timeout: 10_000 }).catch(() => {})
+    const next = (await open.isVisible()) ? open : skip
+    await next.click({ timeout: 10_000 }).catch(() => {})
     await page.waitForTimeout(300)
   }
   await expect(page).toHaveURL(/\/(t\/[^/]+|home)/, { timeout: 30_000 })

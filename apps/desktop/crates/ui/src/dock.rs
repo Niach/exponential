@@ -99,6 +99,13 @@ impl DockState {
         Self { expanded: true, ..Self::default() }
     }
 
+    /// #EXP-2443 (tests): a sheet already slid in.
+    #[cfg(test)]
+    pub(crate) fn open_settled(&mut self, id: impl Into<String>) {
+        self.open(id);
+        self.opened_at = None;
+    }
+
     /// The open sheet's card id.
     pub(crate) fn open_id(&self) -> Option<&str> {
         self.open.as_deref()
@@ -544,6 +551,118 @@ impl gpui::Element for SheetHostScope {
     }
 }
 
+thread_local! {
+    /// #EXP-2443: the regions holding their Dock sheets, innermost last
+    /// ([`contain_sheets`]).
+    static SHEET_AREA: RefCell<Vec<Rc<Cell<Option<Bounds<Pixels>>>>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// #EXP-2443 (dock.json SHEET AREA): a region that HOLDS the Dock sheets
+/// built under it, the floating Assistant chat's body: the sheet, its scrim
+/// and its focus layer cover THAT region (its bottom edge, at most
+/// `sheet.maxHeightFraction` of ITS height, clipped to it), never the
+/// window. Before, the chat's sheet took the window's bottom edge and
+/// height: its rows ran below the widget over the page, and a press on
+/// them read as a click outside the popover.
+pub(crate) fn contain_sheets(area: Rc<Cell<Option<Bounds<Pixels>>>>, child: impl IntoElement) -> AnyElement {
+    SheetArea { area, child: child.into_any_element() }.into_any_element()
+}
+
+/// The area the sheet being built opens in: `None` = the window,
+/// `Some(None)` = a holding region not measured yet.
+fn sheet_area() -> Option<Option<Bounds<Pixels>>> {
+    SHEET_AREA.with(|stack| stack.borrow().last().map(|area| area.get()))
+}
+
+fn in_sheet_area<R>(area: &Rc<Cell<Option<Bounds<Pixels>>>>, build: impl FnOnce() -> R) -> R {
+    SHEET_AREA.with(|stack| stack.borrow_mut().push(area.clone()));
+    let out = build();
+    SHEET_AREA.with(|stack| stack.borrow_mut().pop());
+    out
+}
+
+/// Where a sheet sits in `area` (window coordinates): the composer column
+/// clamped into the area (the whole area without one), its bottom edge on
+/// the area's, at most `maxHeightFraction` of the area tall.
+pub(crate) fn sheet_placement(area: Bounds<Pixels>, column: Option<Bounds<Pixels>>) -> (Pixels, Pixels, Pixels) {
+    let (left, width) = match column {
+        Some(column) => {
+            let left = (column.origin.x - area.origin.x).max(px(0.)).min(area.size.width);
+            (left, column.size.width.min(area.size.width - left))
+        }
+        None => (px(0.), area.size.width),
+    };
+    (left, width, area.size.height * DOCK.sheet.max_height_fraction)
+}
+
+struct SheetArea {
+    area: Rc<Cell<Option<Bounds<Pixels>>>>,
+    child: AnyElement,
+}
+
+impl IntoElement for SheetArea {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl gpui::Element for SheetArea {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&gpui::GlobalElementId>,
+        _: Option<&gpui::InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (gpui::LayoutId, ()) {
+        let area = self.area.clone();
+        (in_sheet_area(&area, || self.child.request_layout(window, cx)), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&gpui::GlobalElementId>,
+        _: Option<&gpui::InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if self.area.get() != Some(bounds) {
+            self.area.set(Some(bounds));
+            // A sheet built against the old bounds re-places next frame.
+            window.refresh();
+        }
+        let area = self.area.clone();
+        in_sheet_area(&area, || self.child.prepaint(window, cx));
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&gpui::GlobalElementId>,
+        _: Option<&gpui::InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
+}
+
 /// A sheet's content: the header's trailing meta (the plan's "Question 2
 /// of 3"), the ONE scrolling body, the pinned footer.
 pub(crate) struct SheetContent {
@@ -673,7 +792,16 @@ pub(crate) fn sheet_frame(row: &DockRow, content: SheetContent, height: f32, cx:
 /// that. It slides up over motion `slow` (decelerate) and out over
 /// `standard` (accelerate); Escape, the scrim or the close glyph closes it.
 pub(crate) fn sheet(state: &Entity<DockState>, row: &DockRow, content: SheetContent, window: &mut Window, cx: &mut App) -> AnyElement {
-    let viewport = window.viewport_size();
+    // #EXP-2443: the window, or the region holding this sheet (the
+    // floating chat's body); a region not measured yet paints next frame.
+    let area = match sheet_area() {
+        None => Bounds::new(point(px(0.), px(0.)), window.viewport_size()),
+        Some(Some(area)) => area,
+        Some(None) => {
+            window.request_animation_frame();
+            return div().into_any_element();
+        }
+    };
     let (opened_at, closing, column, measured) = {
         let state = state.read(cx);
         (state.opened_at, state.closing.clone(), state.column.get(), state.sheet_height.clone())
@@ -704,10 +832,7 @@ pub(crate) fn sheet(state: &Entity<DockState>, row: &DockRow, content: SheetCont
         state.update(cx, |state, _| state.focus_pending = false);
         window.focus(&focus, cx);
     }
-    let (left, width) = match column {
-        Some(bounds) => (bounds.origin.x, bounds.size.width),
-        None => (px(0.), viewport.width),
-    };
+    let (left, width, max_height) = sheet_placement(area, column);
     let close: Rc<dyn Fn(&mut Window, &mut App)> = {
         let state = state.clone();
         Rc::new(move |_, cx| {
@@ -716,7 +841,7 @@ pub(crate) fn sheet(state: &Entity<DockState>, row: &DockRow, content: SheetCont
         })
     };
     let height = measured.get();
-    let drop = px(height.max(f32::from(viewport.height) * 0.3) * (1. - progress));
+    let drop = px(height.max(f32::from(area.size.height) * 0.3) * (1. - progress));
     let scrim_close = close.clone();
     let escape_close = close.clone();
     let probe = canvas(
@@ -728,12 +853,15 @@ pub(crate) fn sheet(state: &Entity<DockState>, row: &DockRow, content: SheetCont
     .left_0()
     .size_full();
     deferred(
-        anchored().position(point(px(0.), px(0.))).child(
+        anchored().position(area.origin).child(
             div()
                 .id(SharedString::from(format!("{}-layer", DOCK.test_ids.sheet)))
+                .debug_selector(|| format!("{}-layer", DOCK.test_ids.sheet))
                 .relative()
-                .w(viewport.width)
-                .h(viewport.height)
+                .w(area.size.width)
+                .h(area.size.height)
+                // The slide stays inside the area (the floating chat's edge).
+                .overflow_hidden()
                 .occlude()
                 .child(
                     div()
@@ -746,6 +874,7 @@ pub(crate) fn sheet(state: &Entity<DockState>, row: &DockRow, content: SheetCont
                 .child(SheetHostScope(
                     sheet_surface()
                         .id(SharedString::from(format!("{}-{}", DOCK.test_ids.sheet, row.id)))
+                        .debug_selector(|| DOCK.test_ids.sheet.clone())
                         .track_focus(&focus)
                         .on_key_down(move |event, window, cx| {
                             if event.keystroke.key == "escape" {
@@ -758,7 +887,7 @@ pub(crate) fn sheet(state: &Entity<DockState>, row: &DockRow, content: SheetCont
                         .left(left)
                         .w(width)
                         .bottom(-drop)
-                        .max_h(viewport.height * DOCK.sheet.max_height_fraction)
+                        .max_h(max_height)
                         .children(sheet_chrome(row, content, Some(close), cx))
                         .child(probe)
                         .into_any_element(),

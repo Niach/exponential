@@ -84,6 +84,7 @@ fn plan(id: &str, text: &str, decision: Option<&str>) -> SessionChatRow {
         surface_data: None,
         withdrawn: None,
         withdrawn_reason: None,
+        title: None,
     }
 }
 

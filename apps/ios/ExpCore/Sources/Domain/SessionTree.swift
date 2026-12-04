@@ -1305,25 +1305,39 @@ public struct ChatPlanPage: Equatable, Sendable {
     public let title: String?
     public let text: String?
     public let pictures: [Picture]
+    /// #EXP-2374: the page's own genUI view (plan-card.json `pages`), else nil.
+    public let surface: CardSurface?
     /// The id of the page's question (in the row's `questions`), else nil.
     public let questionId: String?
 
-    public init(title: String?, text: String?, pictures: [Picture] = [], questionId: String? = nil) {
+    public init(title: String?, text: String?, pictures: [Picture] = [], surface: CardSurface? = nil, questionId: String? = nil) {
         self.title = title
         self.text = text
         self.pictures = pictures
+        self.surface = surface
         self.questionId = questionId
     }
 
-    /// A plan card's stored pages (TS `pagedFields`): nil unless it has a
-    /// non-empty `pages`.
+    /// #EXP-2294 + #EXP-2374 (TS `pagedFields`): the row's pages =
+    /// `PlanCard.pages` over the card (its pictures resolved) when it has
+    /// stored pages, or when a declared picture no page showed had to join
+    /// the first page (a legacy card then reads paged, so the picture never
+    /// vanishes); else nil (the legacy `plan` splits).
     public static func paged(_ card: [String: Any], pictures: [PlanCardPicture]) -> [ChatPlanPage]? {
-        guard card["kind"] as? String == "plan", let stored = card["pages"] as? [Any], !stored.isEmpty else { return nil }
-        return PlanCard.pages(card).map { page in
+        guard card["kind"] as? String == "plan" else { return nil }
+        let paged = ((card["pages"] as? [Any])?.isEmpty == false)
+        var read: [String: Any] = ["kind": "plan", "plan": (card["plan"] as? String) ?? ""]
+        if paged { read["pages"] = card["pages"] }
+        if let questions = card["questions"] as? [Any] { read["questions"] = questions }
+        if let raw = card["pictures"] as? [Any] { read["pictures"] = raw }
+        let pages = PlanCard.pages(read)
+        if !paged && !pages.contains(where: { !$0.pictures.isEmpty }) { return nil }
+        return pages.map { page in
             ChatPlanPage(
                 title: page.title,
                 text: page.text,
                 pictures: page.pictures.map { Picture(label: $0, attachmentId: PlanCard.pictureFor(pictures, label: $0)) },
+                surface: page.surface,
                 questionId: page.question?.id
             )
         }

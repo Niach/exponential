@@ -1,0 +1,390 @@
+package com.exponential.app.ui.components
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import at.exponential.ui.primitives.MeterTrack
+import com.exponential.app.domain.CloudDevice
+import com.exponential.app.ui.ci.CiSurface
+import com.exponential.app.ui.icons.ExpIcons
+import com.exponential.app.ui.theme.DesignTokens
+import com.exponential.app.ui.theme.GlassTokens
+import com.exponential.app.ui.theme.TextEmphasis
+import com.exponential.app.ui.theme.glassCard
+import com.exponential.app.ui.theme.glassRow
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+
+// #EXP-2369 (fixtures/cloud-device.json, UI ×4): the cloud device's pieces,
+// every one reading ONE typed seam ([CloudDeviceSource]): the create card (the
+// FIRST card of the device-setup block), the header badges, the hours-used-up
+// Alert, the Usage rows and the gear menu's rows with their destructive
+// confirms. Live the seam has no data until the cloud_devices shape
+// (#EXP-2363): the card and the cloud sections stay hidden and every action
+// fails with the failed-action toast. The specimen (`sg_cloud-device`) feeds
+// it the fixture's `specimen` views.
+
+/** THE seam: the person's own cloud device, a device's cloud view, and the actions. */
+interface CloudDeviceSource {
+    /** false = no cloud data on this build (live until #EXP-2363): the card stays hidden. */
+    val enabled: Boolean
+
+    /** The person's own cloud device (null = none, or a deleted one). */
+    fun mine(): CloudDevice.View?
+
+    /** A `cloud` device's view (null = none known). */
+    fun view(deviceId: String): CloudDevice.View?
+
+    /** create(tier), suspend, restart, reset, delete, upgrade, ownAccount. */
+    suspend fun act(action: String, tier: String? = null): Result<Unit>
+}
+
+/** Live: no data until the cloud_devices shape and router (#EXP-2363). */
+object LiveCloudDeviceSource : CloudDeviceSource {
+    override val enabled = false
+    override fun mine(): CloudDevice.View? = null
+    override fun view(deviceId: String): CloudDevice.View? = null
+    override suspend fun act(action: String, tier: String?): Result<Unit> =
+        Result.failure(UnsupportedOperationException(CloudDevice.Copy.TITLE))
+}
+
+/** The specimen's source: fixed views, every action fails like live. */
+class SpecimenCloudDeviceSource(
+    private val own: CloudDevice.View?,
+    private val views: Map<String, CloudDevice.View> = emptyMap(),
+) : CloudDeviceSource {
+    override val enabled = true
+    override fun mine(): CloudDevice.View? = own
+    override fun view(deviceId: String): CloudDevice.View? = views[deviceId]
+    override suspend fun act(action: String, tier: String?): Result<Unit> = LiveCloudDeviceSource.act(action, tier)
+}
+
+val LocalCloudDeviceSource = staticCompositionLocalOf<CloudDeviceSource> { LiveCloudDeviceSource }
+
+/** The failed-action toast of an action through the seam. */
+@Composable
+fun rememberCloudAction(): (action: String, tier: String?) -> Unit {
+    val source = LocalCloudDeviceSource.current
+    val toaster = LocalToaster.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    return { action, tier ->
+        scope.launch {
+            // `Couldn't <verb> cloud device` (the fixture has no failure copy
+            // of its own; the toast's words are FeedbackStates').
+            source.act(action, tier).onFailure {
+                toaster.failedAction(CLOUD_VERBS[action] ?: action, CloudDevice.Copy.TITLE.lowercase())
+            }
+        }
+    }
+}
+
+private val CLOUD_VERBS = mapOf("ownAccount" to "update")
+
+/** A badge tone's dot colour (`badges[*].tone`). */
+@Composable
+private fun toneColor(tone: String): Color = when (tone) {
+    "success" -> DesignTokens.Semantic.Green
+    "danger" -> DesignTokens.Semantic.Red
+    "info" -> DesignTokens.Semantic.Blue
+    "warning" -> DesignTokens.Semantic.Yellow
+    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary)
+}
+
+/** A meter's fill by its row's tone (`usageRows`). */
+private fun meterColor(tone: String): Color = when (tone) {
+    "danger" -> DesignTokens.Semantic.Red
+    "warning" -> DesignTokens.Semantic.Yellow
+    else -> GlassTokens.UsageFill
+}
+
+// ── THE create card ──
+
+/**
+ * The device-setup block's FIRST card for [view] (`createCard`): `create` =
+ * the tier rows + `copy.create`, `progress` = the Progress bar over the four
+ * steps, `none` = nothing. [tierPick] seeds the picked tier (null = default).
+ */
+@Composable
+fun CloudCreateCard(view: CloudDevice.View?, modifier: Modifier = Modifier, tierPick: String? = null) {
+    val card = CloudDevice.createCard(view?.state, view?.step)
+    if (card == "none") return
+    val act = rememberCloudAction()
+    var picked by remember { mutableStateOf(tierPick) }
+    Column(
+        modifier = modifier.fillMaxWidth().glassCard().padding(12.dp).testTag("cloud-device-card"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        CardHeader(icon = ExpIcons.uiCloud, title = CloudDevice.Copy.TITLE)
+        if (card == "create") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CloudDevice.tierRows(picked).forEach { row -> TierRow(row) { picked = row.key } }
+            }
+            Row {
+                GlassPill(
+                    label = CloudDevice.Copy.CREATE,
+                    primary = true,
+                    size = PillSize.Sm,
+                    onClick = { act("create", picked ?: CloudDevice.DEFAULT_TIER) },
+                    modifier = Modifier.testTag("cloud-device-create"),
+                )
+            }
+        } else if (view != null) {
+            val progress = CloudDevice.createProgress(view.state, view.step, view.queued)
+            MeterTrack(
+                fraction = progress.value.toFloat(),
+                height = 4.dp,
+                track = GlassTokens.StrokeStrong,
+                fill = MaterialTheme.colorScheme.onSurface,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                progress.steps.forEach { step -> StepRow(step) }
+            }
+        }
+    }
+}
+
+/** One tier: bold label, the muted spec, the picked one bordered + ticked. */
+@Composable
+private fun TierRow(row: CloudDevice.TierRow, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(GlassTokens.RowRadius)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glassRow(active = row.selected)
+            .then(if (row.selected) Modifier.border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary), shape) else Modifier)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("cloud-tier-${row.key}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            row.label,
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            row.spec,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (row.selected) {
+            Icon(ExpIcons.uiCheck, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+/** The readiness marks by CONCEPT (web `STEP_ICON`); running = THE spinner. */
+private val STEP_ICONS = mapOf("done" to "trace-task-done", "pending" to "trace-task-pending", "error" to "trace-failed")
+
+/** One create step with its device-readiness mark: done ✓, running spinner,
+ *  pending dashed ring, error the failed mark; the `detail` (Queued) muted trailing. */
+@Composable
+private fun StepRow(step: CloudDevice.ProgressStep) {
+    Row(
+        modifier = Modifier.fillMaxWidth().testTag("cloud-step-${step.key}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+            when (step.status) {
+                "running" -> InlineSpinner(size = 14.dp, color = MaterialTheme.colorScheme.onSurface)
+                else -> Icon(
+                    ExpIcons.byConcept(STEP_ICONS.getValue(step.status)) ?: ExpIcons.uiMore,
+                    contentDescription = step.status,
+                    tint = when (step.status) {
+                        "done" -> DesignTokens.Semantic.Green
+                        "error" -> DesignTokens.Semantic.Red
+                        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary)
+                    },
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        Text(
+            step.label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (step.status == "pending") TextEmphasis.Tertiary else 1f),
+            modifier = Modifier.weight(1f),
+        )
+        step.detail?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary))
+        }
+    }
+}
+
+// ── THE device page's cloud pieces ──
+
+/** The header's badges: the tier (`tiers[tier].label`), then the state (`stateBadge`). */
+@Composable
+fun CloudDeviceBadges(view: CloudDevice.View) {
+    GlassPill(CloudDevice.TIERS[view.tier]?.label.orEmpty(), size = PillSize.Sm, modifier = Modifier.testTag("cloud-tier-badge"))
+    CloudDevice.stateBadge(view.state, view.queued)?.let { badge ->
+        GlassPill(badge.label, size = PillSize.Sm, dot = toneColor(badge.tone), modifier = Modifier.testTag("cloud-state-badge"))
+    }
+}
+
+/** The inline Alert once the period's hours are used up (`limitAlert`), its actions as buttons. */
+@Composable
+fun CloudLimitAlert(view: CloudDevice.View, modifier: Modifier = Modifier) {
+    val alert = CloudDevice.limitAlert(view.tier, view.activeSeconds, view.periodEnd) ?: return
+    val act = rememberCloudAction()
+    val tree = remember(alert.title) {
+        buildJsonObject {
+            put("id", "cloud-limit-alert")
+            put("component", "Alert")
+            putJsonObject("props") {
+                put("type", "warning")
+                put("title", alert.title)
+            }
+        }
+    }
+    Column(modifier = modifier.fillMaxWidth().testTag("cloud-limit-alert"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        CiSurface(surfaceId = "cloud-limit-alert", tree = tree, modifier = Modifier.fillMaxWidth())
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            alert.actions.forEachIndexed { i, action ->
+                GlassPill(
+                    action.label,
+                    size = PillSize.Sm,
+                    primary = i == 0,
+                    onClick = { act(action.key, null) },
+                    modifier = Modifier.testTag("cloud-alert-${action.key}"),
+                )
+            }
+        }
+    }
+}
+
+/** `copy.usage`: the three rows, label + value on a line, the meter under it (phones). */
+@Composable
+fun CloudUsageSection(view: CloudDevice.View, modifier: Modifier = Modifier) {
+    // The page's section geometry: the band inset like Accounts/Running.
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("cloud-usage")) {
+        SectionHeader(CloudDevice.Copy.USAGE)
+        CloudDevice.usageRows(view.tier, view.activeSeconds, view.diskBytes, view.busySessions).forEach { row ->
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).testTag("cloud-usage-${row.key}"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(row.label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                    Text(row.value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary))
+                }
+                MeterTrack(
+                    fraction = row.fraction.toFloat(),
+                    height = UsageTrackMiniHeight,
+                    track = GlassTokens.StrokeStrong,
+                    fill = meterColor(row.tone),
+                )
+            }
+        }
+    }
+}
+
+/** The gear menu's cloud rows (`menuItems`), in order; Reset/Delete ask
+ *  first ([onConfirm] gets their key), the others act at once. */
+fun cloudMenuItems(view: CloudDevice.View, onAct: (String) -> Unit, onConfirm: (String) -> Unit): List<ChatMenuItem> =
+    CloudDevice.menuItems(view.state).map { item ->
+        ChatMenuItem(
+            label = item.label,
+            icon = ExpIcons.byConcept(CLOUD_MENU_ICONS.getValue(item.key)) ?: ExpIcons.uiMore,
+            onClick = { if (item.destructive) onConfirm(item.key) else onAct(item.key) },
+            destructive = item.destructive,
+            enabled = item.enabled,
+            testTag = "cloud-menu-${item.key}",
+        )
+    }
+
+private val CLOUD_MENU_ICONS = mapOf(
+    "suspend" to "run-pause",
+    "restart" to "ui-refresh",
+    "reset" to "ui-undo",
+    "delete" to "ui-delete",
+)
+
+/** THE destructive confirm of Reset (`copy.reset*`) or Delete (`copy.delete*`). */
+@Composable
+fun CloudDeviceConfirm(action: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val c = CloudDevice.Copy
+    val (title, body, confirm) = if (action == "reset") {
+        Triple(c.RESET_TITLE, c.RESET_BODY, c.RESET_CONFIRM)
+    } else {
+        Triple(c.DELETE_TITLE, c.DELETE_BODY, c.DELETE_CONFIRM)
+    }
+    GlassAlert(
+        title = title,
+        body = body,
+        onDismiss = onDismiss,
+        trailing = listOf(
+            GlassAlertAction("Cancel", onClick = onDismiss),
+            GlassAlertAction(confirm, destructive = true, onClick = onConfirm, testTag = "cloud-confirm-$action"),
+        ),
+        defaultAction = 0,
+    )
+}
+
+/** The header's second line: the cloud glyph, the tier + state badges, the version. */
+@Composable
+fun CloudDeviceBadgeLine(view: CloudDevice.View, version: String?, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.testTag("cloud-device-badges"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            ExpIcons.uiCloud,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+            modifier = Modifier.size(16.dp),
+        )
+        CloudDeviceBadges(view)
+        version?.takeIf { it.isNotBlank() }?.let {
+            Text(
+                "v$it",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** A cloud device's own sections, above its Accounts/Running: the badge line,
+ *  the hours-used-up Alert (when due), then Usage. */
+@Composable
+fun CloudDeviceSections(view: CloudDevice.View, version: String?, modifier: Modifier = Modifier) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        CloudDeviceBadgeLine(view, version, Modifier.padding(horizontal = 16.dp))
+        CloudLimitAlert(view, Modifier.padding(horizontal = 16.dp))
+        CloudUsageSection(view)
+    }
+}

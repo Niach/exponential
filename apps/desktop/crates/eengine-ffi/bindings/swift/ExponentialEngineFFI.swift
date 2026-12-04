@@ -6323,6 +6323,56 @@ public func expressHostChanges(requestJson: String)throws  -> String  {
 })
 }
 /**
+ * #VAPP-340: the format 6 functions a format 7 view lets its screens call
+ * (`body` JSON → JSON list: `records_*` + `exponential_<op>` per declared
+ * `exponential` op; express-host.json `functionCases`): a host sets them as
+ * the view's `functions`.
+ */
+public func expressHostFunctions(bodyJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_host_functions(
+        FfiConverterString.lower(bodyJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * #VAPP-340: a committed run's outbox (`{body, outbox}`) → `{ui, calls}` or
+ * `{error, port}` (express-host.json `outboxCases`).
+ */
+public func expressHostOutbox(requestJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_host_outbox(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * #VAPP-340: an engine call of an `exponential` port (`{body, port, op,
+ * args}`) → `{function, args}` (the format 6 function to gate and run as
+ * the viewer, args in stored forms) or `{error}` (express-host.json `portCallCases`).
+ */
+public func expressHostPortCall(requestJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeEngineError_lift) {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_host_port_call(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * #VAPP-340: the run request's `portKinds` (JSON): the `exponential` kind
+ * every synced format 7 host serves (packages/eengine/fixtures/exponential-port.json).
+ */
+public func expressHostPortKinds() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_eengine_ffi_fn_func_express_host_port_kinds(uniffiCallStatus
+    )
+})
+}
+/**
  * #VAPP-324: stored `app_records` rows → the engine state (`{body, rows}`
  * → `{Kind: [records]}`, express-host.json `stateCases`).
  */
@@ -6471,6 +6521,18 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_func_express_host_changes() != 64507) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_host_functions() != 51632) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_host_outbox() != 28113) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_host_port_call() != 53624) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_eengine_ffi_checksum_func_express_host_port_kinds() != 1698) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_eengine_ffi_checksum_func_express_host_state() != 25107) {

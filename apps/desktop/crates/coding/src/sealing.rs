@@ -169,6 +169,23 @@ impl Keyring {
         read(&self.state).roots.get(session_id).cloned()
     }
 
+    /// #EXP-2389: the one session id this keyring knows that starts with
+    /// `prefix` (an agent's short id, `65606414`); `None` when none or
+    /// several match.
+    pub fn expand_id(&self, prefix: &str) -> Option<String> {
+        let state = read(&self.state);
+        let mut found: Option<&String> = None;
+        for id in state.roots.keys().chain(state.roots.values()) {
+            if id.len() > prefix.len() && id.starts_with(prefix) {
+                match found {
+                    Some(known) if known != id => return None,
+                    _ => found = Some(id),
+                }
+            }
+        }
+        found.cloned()
+    }
+
     /// Records a session's root (an MCP result, a launch).
     pub fn note_root(&self, session_id: &str, root_id: &str) {
         if session_id.is_empty() || root_id.is_empty() {
@@ -731,6 +748,12 @@ pub fn note_users(users: impl IntoIterator<Item = (String, String)>) {
 pub fn mention_user_ids(text: &str) -> Vec<String> {
     let users = read(&USERS);
     domain::sealed::mention_user_ids(text, users.iter().map(|(id, email)| (id.as_str(), email.as_str())))
+}
+
+/// #EXP-2389: the full id of a short session id (a unique prefix of a
+/// session this install knows), when any.
+pub fn expand_session_id(prefix: &str) -> Option<String> {
+    with_keyring(|k| k.expand_id(prefix))
 }
 
 /// The root of `session_id`: a synced row, else the service's lookup.

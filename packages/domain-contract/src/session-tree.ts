@@ -992,17 +992,32 @@ export interface ChatPlanPage {
   text: string | null
   /** The page's pictures (their labels resolved; an unresolved one = null). */
   pictures: { label: string; attachmentId: string | null }[]
+  /** #EXP-2374: the page's own genUI view (plan-card.json `pages`), else null. */
+  surface: CardSurface | null
   /** The id of the page's question (in the row's `questions`), else null. */
   questionId: string | null
 }
 
+/** #EXP-2294 + #EXP-2374: the row's pages = `planPages(card)` (its pictures
+ *  resolved) when the card has stored pages, or when a declared picture no
+ *  page showed had to join the first page (a legacy card then reads paged,
+ *  so the picture never vanishes); else absent (the legacy `plan` splits). */
 function pagedFields(card: Record<string, unknown>): { pages?: ChatPlanPage[]; title?: string | null } {
-  if (!Array.isArray(card.pages) || card.pages.length === 0) return {}
+  const paged = Array.isArray(card.pages) && card.pages.length > 0
   const pictures = Array.isArray(card.pictures) ? (card.pictures as PlanCardPicture[]) : null
-  const pages = planPages({ kind: `plan`, plan: String(card.plan ?? ``), pages: card.pages } as never).map((page) => ({
+  const read = planPages({
+    kind: `plan`,
+    plan: String(card.plan ?? ``),
+    pages: paged ? card.pages : null,
+    questions: Array.isArray(card.questions) ? card.questions : null,
+    pictures,
+  } as never)
+  if (!paged && !read.some((page) => page.pictures.length > 0)) return {}
+  const pages = read.map((page) => ({
     title: page.title,
     text: page.text,
     pictures: page.pictures.map((label) => ({ label, attachmentId: pictureFor(pictures, label) })),
+    surface: page.surface ? cardSurface(page.surface) : null,
     questionId: page.question?.id ?? null,
   }))
   return { pages, title: typeof card.title === `string` && card.title.trim() ? card.title.trim() : null }

@@ -63,8 +63,14 @@ export interface PlanPage {
   title: string | null
   text: string | null
   pictures: string[]
+  /** #EXP-2374: the page's own genUI view (painted under its text and
+   *  pictures), null = none. The card's `surface` is not folded in. */
+  surface: CardSurface | null
   question: PlanPageQuestion | null
 }
+
+/** A page as stored: `surface` only when set (#EXP-2374). */
+export type StoredPlanPage = Omit<PlanPage, `surface`> & { surface?: CardSurface }
 
 /** A page's question, normalized (`multi`/`custom` and every option field set). */
 export interface PlanPageQuestion {
@@ -356,8 +362,45 @@ const FENCE = /^ {0,3}(```|~~~)/
 const HEADING = /^## /
 
 /** The card as pages: stored `pages`, else the legacy `plan` split at its
- *  `## ` headings then one page per question; a question card = one page. */
+ *  `## ` headings then one page per question; a question card = one page.
+ *  #EXP-2374: a declared picture no page shows (`placedLabels`) joins the
+ *  FIRST page's pictures, so it never vanishes. */
 export function planPages(card: AskCardLike): PlanPage[] {
+  const pages = readPages(card)
+  const placed = placedLabels(card, pages)
+  const unplaced = (card.pictures ?? []).flatMap((picture) =>
+    isObject(picture) && typeof picture.label === `string` && !placed.has(picture.label) ? [picture.label] : []
+  )
+  const once = unplaced.filter((label, index) => unplaced.indexOf(label) === index)
+  if (once.length === 0) return pages
+  if (pages.length === 0) return [{ title: null, text: null, pictures: once, surface: null, question: null }]
+  const [first, ...rest] = pages
+  return [{ ...first!, pictures: [...first!.pictures, ...once] }, ...rest]
+}
+
+/** #EXP-2374: the labels some page already shows: a page picture, an option
+ *  picture, or an embed in a page's text (`upload:<label>` or, once
+ *  uploaded, `/api/attachments/<its id>`). */
+function placedLabels(card: AskCardLike, pages: readonly PlanPage[]): Set<string> {
+  const placed = new Set<string>()
+  const texts = pages.map((page) => page.text ?? ``).join(`\n`)
+  for (const page of pages) {
+    for (const label of page.pictures) placed.add(label)
+    for (const option of page.question?.options ?? []) if (option.picture) placed.add(option.picture)
+  }
+  for (const picture of card.pictures ?? []) {
+    if (!isObject(picture) || typeof picture.label !== `string`) continue
+    if (texts.includes(`](${fixture.uploadScheme}${picture.label})`)) placed.add(picture.label)
+    if (typeof picture.attachmentId === `string` && texts.includes(`](/api/attachments/${picture.attachmentId})`)) placed.add(picture.label)
+  }
+  return placed
+}
+
+function pageSurface(raw: unknown): CardSurface | null {
+  return isObject(raw) && `root` in raw ? (raw as unknown as CardSurface) : null
+}
+
+function readPages(card: AskCardLike): PlanPage[] {
   if (card.kind === `question`) {
     const labels = card.options ?? []
     const question: PlanPageQuestion = {
@@ -371,7 +414,7 @@ export function planPages(card: AskCardLike): PlanPage[] {
         picture: stringOrNull(card.optionPictures?.[index]),
       })),
     }
-    return [{ title: null, text: trimmedOrNull(card.text), pictures: labelsOf(card.textPictures), question }]
+    return [{ title: null, text: trimmedOrNull(card.text), pictures: labelsOf(card.textPictures), surface: null, question }]
   }
   if (Array.isArray(card.pages) && card.pages.length > 0) {
     return card.pages.flatMap((raw) => {
@@ -380,9 +423,10 @@ export function planPages(card: AskCardLike): PlanPage[] {
         title: trimmedOrNull(raw.title),
         text: trimmedOrNull(raw.text),
         pictures: labelsOf(raw.pictures),
+        surface: pageSurface(raw.surface),
         question: pageQuestion(raw.question),
       }
-      return page.title || page.text || page.pictures.length > 0 || page.question ? [page] : []
+      return page.title || page.text || page.pictures.length > 0 || page.surface || page.question ? [page] : []
     })
   }
   const pages: PlanPage[] = []
@@ -392,7 +436,7 @@ export function planPages(card: AskCardLike): PlanPage[] {
   let fenced = false
   const flush = () => {
     const text = trimmedOrNull(lines.join(`\n`))
-    if (headed || text) pages.push({ title, text, pictures: [], question: null })
+    if (headed || text) pages.push({ title, text, pictures: [], surface: null, question: null })
   }
   for (const line of card.plan.split(`\n`)) {
     if (FENCE.test(line)) fenced = !fenced
@@ -408,7 +452,7 @@ export function planPages(card: AskCardLike): PlanPage[] {
   flush()
   for (const raw of card.questions ?? []) {
     const question = pageQuestion(raw)
-    if (question) pages.push({ title: null, text: null, pictures: [], question })
+    if (question) pages.push({ title: null, text: null, pictures: [], surface: null, question })
   }
   return pages
 }
@@ -419,7 +463,7 @@ function labelsOf(value: unknown): string[] {
 
 /** The legacy fields a paged plan keeps writing for old clients (server +
  *  desktop gateway): the joined markdown and the questions in page order. */
-export function legacyPlan(title: string | null, pages: readonly PlanPage[]): { plan: string; questions: PlanPageQuestion[] } {
+export function legacyPlan(title: string | null, pages: readonly StoredPlanPage[]): { plan: string; questions: PlanPageQuestion[] } {
   const texts = pages.flatMap((page) => {
     const blocks = [
       ...(page.title ? [`## ${page.title}`] : []),

@@ -1077,4 +1077,30 @@ class SessionTreeTest {
         assertEquals("Auto-merge of PR #12", line(null))
         assertEquals("Auto-merge of PR #12", line("later"))
     }
+
+    /** #EXP-2374 (web `pagedFields`): a row's pages carry the page surface;
+     *  a legacy card's unshown picture joins its first page, resolved. */
+    @Test
+    fun `a plan row's pages carry the page surface and the unshown pictures`() {
+        fun row(card: String) = SessionTree.askRow(
+            SessionTree.Message("m1", "s1", "agent", null, "", Json.parseToJsonElement(card).jsonObject, null, null, "2026-12-03T00:00:00Z"),
+        ) as SessionTree.SessionChatRow.Plan
+        val paged = row(
+            """{"kind":"plan","plan":"x","pages":[{"title":"A","text":null,"pictures":[],"surface":{"version":"1.0","root":{"id":"r","component":"Text","props":{"text":"Hi"}}},"question":null}]}""",
+        )
+        assertEquals("1.0", paged.pages!!.single().surface!!.version)
+        // A page holding only a surface keeps its step.
+        val surfaceOnly = row(
+            """{"kind":"plan","plan":"x","pages":[{"title":"A","text":"a","pictures":[],"question":null},{"title":null,"text":null,"pictures":[],"surface":{"version":"1.0","root":{"id":"r","component":"Text","props":{"text":"Hi"}}},"question":null}]}""",
+        )
+        val steps = DecisionCard.steps(DecisionCard.Kind.Plan, surfaceOnly.pages!!.map(DecisionCard::page))
+        assertEquals(listOf(DecisionCard.StepKind.Page, DecisionCard.StepKind.Page, DecisionCard.StepKind.Review), steps.map { it.kind })
+        val legacy = row(
+            """{"kind":"plan","plan":"## Architecture\n\nThe loop.","pictures":[{"label":"arch","attachmentId":"att-1"},{"label":"wip","attachmentId":null}]}""",
+        )
+        val first = legacy.pages!!.single()
+        assertEquals(listOf("arch", "wip"), first.pictures)
+        assertEquals(listOf(PlanPage.Picture("arch", "/api/attachments/att-1"), PlanPage.Picture("wip", "upload:wip")), first.sources)
+        assertEquals(first.sources, DecisionCard.page(first).pictures)
+    }
 }

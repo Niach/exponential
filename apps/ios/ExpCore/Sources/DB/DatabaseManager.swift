@@ -78,14 +78,6 @@ public final class DatabaseManager: @unchecked Sendable {
         lock.withLock { Array(pools.keys) }
     }
 
-    /// Close every open pool. Intended for app teardown / sign-out-all.
-    public func closeAll() {
-        lock.lock()
-        defer { lock.unlock() }
-        pools.removeAll()
-        shared.removeAll()
-    }
-
     /// Delete the underlying SQLite files for the given account.
     public static func deleteFiles(forAccountId accountId: String) {
         let fm = FileManager.default
@@ -178,6 +170,9 @@ public final class DatabaseManager: @unchecked Sendable {
 
     static func runMigrations(on dbPool: DatabasePool) throws {
         try makeMigrator().migrate(dbPool)
+        // #EXP-2431: then the generated schema (a missing synced column is
+        // added, an incompatible synced table rebuilt and re-snapshotted).
+        try dbPool.write { db in try SyncedSchema.reconcile(db) }
     }
 
     /// The canonical migrator. Extracted (and `internal`, not `private`) so the

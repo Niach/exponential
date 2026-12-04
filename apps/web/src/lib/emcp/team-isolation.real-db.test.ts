@@ -500,6 +500,9 @@ const CASES: Record<string, Case> = {
   [`sessions.list teamId`]: r(`sessions.list`, (w) => ({ op: `list`, teamId: w.b.teamId })),
   [`sessions.list B agent`]: r(`sessions.list`, (w) => ({ op: `list`, agentId: w.b.agentId })),
   [`sessions.list unfiltered`]: r(`sessions.list`, () => ({ op: `list` })),
+  // #EXP-2341: a device's reach naming B's session keeps nothing; B's rows never match.
+  [`sessions.history search`]: r(`sessions.history`, (w) => ({ op: `history`, mode: `search`, query: MARK, reach: [w.b.sessionId] })),
+  [`sessions.history read`]: r(`sessions.history`, (w) => ({ op: `history`, mode: `read`, ref: `t1`, reach: [w.b.sessionId] })),
   [`sessions.link B issue to own`]: wr(`sessions.link`, (w) => ({ op: `link`, issueIds: [w.b.identifier] })),
   [`sessions.link to B session`]: wr(`sessions.link`, (w) => ({ op: `link`, issueIds: [w.issueA.identifier], sessionId: w.b.sessionId })),
   [`sessions.unlink`]: wr(`sessions.unlink`, (w) => ({ op: `unlink`, issueId: w.b.issueId, sessionId: w.b.sessionId })),

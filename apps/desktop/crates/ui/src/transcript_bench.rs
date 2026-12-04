@@ -100,6 +100,7 @@ pub(crate) fn rows() -> Vec<SessionChatRow> {
         surface_data: None,
         withdrawn: None,
         withdrawn_reason: None,
+        title: None,
     });
     for n in 12..18 {
         rows.push(SessionChatRow::Message {

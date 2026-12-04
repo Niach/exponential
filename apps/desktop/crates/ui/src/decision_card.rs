@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 
 use domain::decision_card::{
-    decision_counter, decision_counts_line, decision_footer, decision_headline, decision_steps, plan_title, review_rows, DecisionKind, DecisionPage, DecisionPrimary, DecisionSecondary, DecisionStepKind, DECISION_CARD,
+    decision_counter, decision_counts_line, decision_footer, decision_headline, decision_steps, plan_card_title, review_rows, DecisionKind, DecisionPage, DecisionPrimary, DecisionSecondary, DecisionStepKind, DECISION_CARD,
 };
 use domain::dock::{DockKind, DockRow, DockTint};
 use domain::session_tree::{PlanQuestion, QuestionOption, SessionChatRow};
@@ -27,7 +27,6 @@ use gpui::{
 };
 use gpui_component::{
     button::{Button, ButtonVariants as _},
-    input::Textarea,
     h_flex, v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _,
 };
 use serde_json::{json, Value};
@@ -109,6 +108,9 @@ pub(crate) struct DecisionModel {
     pub kind: DecisionKind,
     pub pages: Vec<DecisionPage>,
     pub questions: Vec<PlanQuestion>,
+    /// #EXP-2327: the card's title ([`card_title`]: a plan's own `title`
+    /// first, as web), the card's and the plan page's heading.
+    pub title: String,
 }
 
 /// The synced card (stored `pages` included), else the card rebuilt from
@@ -121,8 +123,9 @@ fn card_json(row: &SessionChatRow, cx: &App) -> Value {
         return card;
     }
     match row {
-        SessionChatRow::Plan { plan, questions, .. } => json!({
+        SessionChatRow::Plan { plan, questions, title, .. } => json!({
             "kind": "plan",
+            "title": title,
             "plan": plan,
             "questions": questions.iter().map(|question| json!({
                 "id": question.id,
@@ -193,14 +196,17 @@ pub(crate) fn model_of(row: &SessionChatRow, cx: &App) -> DecisionModel {
         }
         _ => (DecisionKind::Question, Vec::new()),
     };
-    DecisionModel { kind, pages, questions }
+    let title = card_title(row, card.get("title").and_then(Value::as_str), &pages);
+    DecisionModel { kind, pages, questions, title }
 }
 
-/// The card's title: `planTitle` for a plan, the question's WHOLE prompt
-/// (#EXP-2326; [`decision_headline`] makes it the open or folded headline).
-pub(crate) fn card_title(row: &SessionChatRow, pages: &[DecisionPage]) -> String {
+/// The card's title: `planCardTitle` for a plan (#EXP-2327: the card's own
+/// `title`, else the plan's first plain line, else the first page's title),
+/// the question's WHOLE prompt (#EXP-2326; [`decision_headline`] makes it
+/// the open or folded headline).
+pub(crate) fn card_title(row: &SessionChatRow, title: Option<&str>, pages: &[DecisionPage]) -> String {
     match row {
-        SessionChatRow::Plan { plan, .. } => domain::decision_card::plan_h1(plan).unwrap_or_else(|| plan_title(pages, plan)),
+        SessionChatRow::Plan { plan, .. } => plan_card_title(title, pages, plan),
         SessionChatRow::Question { question, .. } => question.trim().to_string(),
         _ => String::new(),
     }
@@ -228,11 +234,11 @@ pub(crate) fn fold_row(dock: &mut DockRow, row: &SessionChatRow, session_name: O
     if !matches!(dock.kind, DockKind::Plan | DockKind::Question) {
         return;
     }
-    let DecisionModel { kind, pages, .. } = model_of(row, cx);
+    let DecisionModel { kind, pages, title, .. } = model_of(row, cx);
     dock.tint = DockTint::Muted;
     dock.label = caption_line(kind, session_name);
     dock.caption = None;
-    let title = decision_headline(kind, &card_title(row, &pages), true).text;
+    let title = decision_headline(kind, &title, true).text;
     if !title.is_empty() {
         dock.title = title;
     }
@@ -315,6 +321,63 @@ fn option_row(
         .into_any_element()
 }
 
+/// #EXP-2382 ANSWER MODE: an answer text field of a waiting card as ONE
+/// tap row (the option row's look: the `ui-edit` glyph, the typed text on
+/// one truncated line or `placeholder` muted, test id `testIds.answerField`).
+/// A press puts THE session composer into answer mode for it; on THE plan
+/// page (`on_tab` = the card's session) it first returns to the chat, the
+/// card open at the band's front on this step. The field the composer
+/// answers now reads picked.
+pub(crate) fn answer_row(message_id: &str, key: &str, placeholder: &str, on_tab: Option<&str>, cx: &App) -> AnyElement {
+    let layout = &DECISION_CARD.layout;
+    let theme = cx.theme();
+    let (muted_fill, foreground, muted, hover) = (theme.muted, theme.foreground, theme.muted_foreground, theme.list_hover);
+    let text = card::field_text(message_id, key, cx);
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let answering = crate::answer_mode::active_key(message_id, cx).as_deref() == Some(key);
+    let (id, field, session) = (message_id.to_string(), key.to_string(), on_tab.map(str::to_string));
+    h_flex()
+        .id(SharedString::from(format!("{}-{message_id}-{key}", DECISION_CARD.test_ids.answer_field)))
+        .debug_selector({
+            let selector = format!("{}-{message_id}-{key}", DECISION_CARD.test_ids.answer_field);
+            move || selector
+        })
+        .role(gpui::Role::Button)
+        .aria_label(DECISION_CARD.copy.answer_placeholder.clone())
+        .w_full()
+        .min_w_0()
+        .gap_2()
+        .items_center()
+        .py(px(layout.option_row_padding[0]))
+        .px(px(layout.option_row_padding[1]))
+        .rounded(px(layout.option_row_radius))
+        .when(answering, |row| row.bg(muted_fill))
+        .cursor_pointer()
+        .when(!answering, |row| row.hover(move |style| style.bg(hover)))
+        .child(Icon::new(registry::UI_EDIT).xsmall().flex_shrink_0().text_color(muted))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_sm()
+                .text_color(if line.is_empty() { muted } else { foreground })
+                .child(SharedString::from(if line.is_empty() { placeholder.to_string() } else { line })),
+        )
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            // #EXP-2404: from wherever the row is drawn (the band, the
+            // transcript's inline card, the plan page) the card comes open
+            // to the band's front and THE composer answers it.
+            if let Some(session_id) = &session {
+                crate::session_chat::leave_plan_tab(session_id, cx);
+            }
+            bring_front(&id, cx);
+            crate::answer_mode::request(&id, &field, None, cx);
+        })
+        .into_any_element()
+}
+
 /// A page's question block: the prompt (caption semibold), the quiet option
 /// rows (plan-card's TILES once an option has a picture), the free-text row.
 /// `key` = the draft key (the question id; [`card::QUESTION_KEY`] on a
@@ -329,10 +392,12 @@ pub(crate) fn question_block(
     custom: bool,
     interactive: bool,
     closed: Option<&[String]>,
+    on_tab: Option<&str>,
     images: &Entity<ImageCache>,
     window: &Window,
     cx: &mut App,
 ) -> AnyElement {
+    let _ = window;
     let layout = &DECISION_CARD.layout;
     let picked: Vec<String> = match closed {
         Some(closed) => closed.to_vec(),
@@ -370,8 +435,10 @@ pub(crate) fn question_block(
             ));
         }
     }
+    // #EXP-2382: the free-text row is a tap row; the answer is typed in
+    // THE composer.
     if interactive && custom {
-        block = block.children(card::custom_field(message_id, key, window, cx));
+        block = block.child(answer_row(message_id, key, &domain::plan_card::PLAN_CARD.copy.custom, on_tab, cx));
     }
     // A closed card's free-text answer (not an option) reads as a line.
     if !interactive {
@@ -396,6 +463,7 @@ pub(crate) fn review_block(
     pages: &[DecisionPage],
     answers: &BTreeMap<String, Vec<String>>,
     notes: bool,
+    on_tab: Option<&str>,
     window: &Window,
     cx: &App,
 ) -> AnyElement {
@@ -449,32 +517,15 @@ pub(crate) fn review_block(
                 }),
         );
     }
-    let notes = notes.then(|| card::draft(message_id, cx).and_then(|draft| draft.feedback.clone())).flatten().map(|state| {
+    // #EXP-2382: THE notes are a tap row; the text is typed in THE composer.
+    let notes = (notes && card::draft(message_id, cx).is_some_and(|draft| draft.feedback.is_some())).then(|| {
         v_flex()
             .id(SharedString::from(format!("{}-{message_id}", DECISION_CARD.test_ids.notes)))
             .w_full()
             .min_w_0()
             .gap_1p5()
             .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(foreground).child(SharedString::from(copy.notes.clone())))
-            .child(crate::answer_attachments::pastes_files(
-                // #EXP-2324 ATTACH: the trailing attach button in its row.
-                h_flex()
-                    .id(SharedString::from(format!("{}-{message_id}-field", DECISION_CARD.test_ids.notes)))
-                    .w_full()
-                    .min_w_0()
-                    .items_end()
-                    .gap_1()
-                    .pl_2()
-                    .pr_1()
-                    .py_1p5()
-                    .rounded(px(DECISION_CARD.layout.option_row_radius))
-                    .border_1()
-                    .border_color(border)
-                    .child(div().flex_1().min_w_0().child(Textarea::new(&state).appearance(false).w_full().text_sm()))
-                    .child(crate::answer_attachments::attach_button(message_id, crate::answer_attachments::NOTES_KEY, cx)),
-                message_id,
-                crate::answer_attachments::NOTES_KEY,
-            ))
+            .child(answer_row(message_id, crate::answer_attachments::NOTES_KEY, &copy.notes_placeholder, on_tab, cx))
     });
     v_flex()
         .w_full()
@@ -587,7 +638,9 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
             let on_tab = facts.on_tab.then(|| session_id.clone());
             let decide = {
                 let id = message_id.clone();
-                Rc::new(move |decision: &str, fresh: bool, cx: &mut App| {
+                Rc::new(move |decision: &str, fresh: bool, window: &mut Window, cx: &mut App| {
+                    // #EXP-2382: the composer answering it hands back first.
+                    crate::answer_mode::release(&id, window, cx);
                     if let Some(session_id) = &on_tab {
                         crate::session_chat::decide_on_plan_tab(&id, session_id, cx);
                     }
@@ -597,9 +650,9 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
             if model.secondary == Some(DecisionSecondary::RequestChanges) {
                 let decide = decide.clone();
                 leading = leading.child(ghost_small(format!("{}-{message_id}", ids.request_changes), &copy.request_changes).on_click(
-                    move |_, _, cx| {
+                    move |_, window, cx| {
                         cx.stop_propagation();
-                        decide("rejected", false, cx);
+                        decide("rejected", false, window, cx);
                     },
                 ));
             }
@@ -614,9 +667,9 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
                 .icon(Icon::new(registry::UI_CHECK).xsmall())
                 .label(copy.approve.clone())
                 .disabled(blocked.is_some())
-                .on_click(move |_, _, cx| {
+                .on_click(move |_, window, cx| {
                     cx.stop_propagation();
-                    approve("approved", false, cx);
+                    approve("approved", false, window, cx);
                 });
             if let Some(issue) = blocked {
                 main = main.tooltip(issue.copy().to_string());
@@ -636,15 +689,15 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
                 .disabled(blocked.is_some())
                 .pointer_menu(move |menu, _, _| {
                     let fresh = fresh.clone();
-                    menu.item(crate::controls::pointer_label_item(fresh_label.clone(), false).on_click(move |_, _, cx| {
-                        fresh("approved", true, cx);
+                    menu.item(crate::controls::pointer_label_item(fresh_label.clone(), false).on_click(move |_, window, cx| {
+                        fresh("approved", true, window, cx);
                     }))
                 })
                 .anchor(gpui::Anchor::BottomRight);
             trailing = trailing.child(h_flex().items_center().child(main).child(menu));
         }
         DecisionPrimary::Answer => {
-            let SessionChatRow::Question { options, multi, custom, surface, .. } = row else {
+            let SessionChatRow::Question { options, multi, custom, .. } = row else {
                 return div().into_any_element();
             };
             if model.secondary == Some(DecisionSecondary::Dismiss) {
@@ -654,14 +707,13 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
                     crate::session_chat::dismiss_card(id.clone(), cx);
                 }));
             }
-            let (options, multi, custom, surface) = (options.clone(), *multi, *custom, surface.clone());
             let labels = card::question_answer(
                 &card::picks(&message_id, card::QUESTION_KEY, cx),
                 &card::custom_text(&message_id, card::QUESTION_KEY, cx),
-                multi,
+                *multi,
             );
-            let blocked = card::question_issue(&options, multi, custom, &labels).is_some();
-            let id = message_id.clone();
+            let blocked = card::question_issue(options, *multi, *custom, &labels).is_some();
+            let row = row.clone();
             trailing = trailing.child(
                 Button::new(SharedString::from(format!("{}-{message_id}", ids.answer)))
                     .primary()
@@ -669,20 +721,9 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
                     .cursor_pointer()
                     .label(copy.answer.clone())
                     .disabled(blocked)
-                    .on_click(move |_, _, cx| {
+                    .on_click(move |_, window, cx| {
                         cx.stop_propagation();
-                        let labels = card::question_answer(&card::picks(&id, card::QUESTION_KEY, cx), &card::custom_text(&id, card::QUESTION_KEY, cx), multi);
-                        if card::question_issue(&options, multi, custom, &labels).is_some() {
-                            return;
-                        }
-                        let input = api::sessions::AnswerInput {
-                            message_id: id.clone(),
-                            answer: Some(labels.join(&domain::plan_card::PLAN_CARD.answer_text.joiner)),
-                            answers: Some(json!(labels)),
-                            surface_data: card::surface_data(&id, surface.as_ref(), cx),
-                            ..Default::default()
-                        };
-                        crate::answer_attachments::answer(input, cx);
+                        send_question(&row, window, cx);
                     }),
             );
         }
@@ -696,6 +737,70 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
         .children(page_dots(&message_id, facts.step, facts.steps, cx))
         .child(trailing)
         .into_any_element()
+}
+
+/// THE question card's Send answer (picks + typed text + the strip);
+/// `false` = it may not go yet (`questionIssue`).
+pub(crate) fn send_question(row: &SessionChatRow, window: &mut Window, cx: &mut App) -> bool {
+    let SessionChatRow::Question { options, multi, custom, surface, .. } = row else {
+        return false;
+    };
+    let id = row.id().to_string();
+    // #EXP-2382: the composer answering it hands the text and the strip back.
+    crate::answer_mode::release(&id, window, cx);
+    let labels = card::question_answer(&card::picks(&id, card::QUESTION_KEY, cx), &card::custom_text(&id, card::QUESTION_KEY, cx), *multi);
+    if card::question_issue(options, *multi, *custom, &labels).is_some() {
+        return false;
+    }
+    let input = api::sessions::AnswerInput {
+        message_id: id.clone(),
+        answer: Some(labels.join(&domain::plan_card::PLAN_CARD.answer_text.joiner)),
+        answers: Some(json!(labels)),
+        surface_data: card::surface_data(&id, surface.as_ref(), cx),
+        ..Default::default()
+    };
+    crate::answer_attachments::answer(input, cx);
+    true
+}
+
+/// #EXP-2382: the answering chip's label for the field `key` of `row`: the
+/// question prompt, else the plan title.
+pub(crate) fn answer_label(row: &SessionChatRow, key: &str, cx: &App) -> String {
+    let DecisionModel { questions, title, .. } = model_of(row, cx);
+    let prompt = match row {
+        SessionChatRow::Question { .. } => None,
+        _ => questions.iter().find(|question| question.id == key).map(|question| question.prompt.clone()),
+    };
+    let label = prompt.filter(|prompt| !prompt.trim().is_empty()).unwrap_or(title);
+    label.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// What THE composer's send does in answer mode (`$comment` SEND).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AnswerSend {
+    /// A question card: Send answer (picks + text + the strip).
+    Answer,
+    /// A plan question: keep the text, go Next.
+    Next,
+    /// Review's notes: keep the text, leave.
+    Keep,
+}
+
+pub(crate) fn answer_send(row: &SessionChatRow, key: &str) -> AnswerSend {
+    match row {
+        SessionChatRow::Question { .. } => AnswerSend::Answer,
+        _ if key == crate::answer_attachments::NOTES_KEY => AnswerSend::Keep,
+        _ => AnswerSend::Next,
+    }
+}
+
+/// A plan question's send: the next step (never past Review).
+pub(crate) fn step_next(row: &SessionChatRow, cx: &mut App) {
+    let id = row.id().to_string();
+    let DecisionModel { kind, pages, .. } = model_of(row, cx);
+    let steps = decision_steps(kind, &pages).len();
+    let step = card::current_step(&id, cx);
+    card::set_step(&id, (step + 1).min(steps.saturating_sub(1)), cx);
 }
 
 /// Builds what the card's form needs (the free-text fields, the notes, the
@@ -774,12 +879,11 @@ pub(crate) fn decision_card(
     let layout = &DECISION_CARD.layout;
     let copy = &DECISION_CARD.copy;
     let ids = &DECISION_CARD.test_ids;
-    let DecisionModel { kind, pages, questions } = model_of(row, cx);
+    let DecisionModel { kind, pages, questions, title } = model_of(row, cx);
     let steps = decision_steps(kind, &pages);
     let step = card::current_step(&message_id, cx).min(steps.len().saturating_sub(1));
     let interactive = answer && !crate::session_chat::answering(&message_id, cx);
     prepare(row, &questions, window, cx);
-    let title = card_title(row, &pages);
     let theme = cx.theme();
     let (foreground, muted, border) = (theme.foreground, theme.muted_foreground, theme.border);
 
@@ -860,7 +964,7 @@ pub(crate) fn decision_card(
     match current.map(|step| step.kind) {
         Some(DecisionStepKind::Review) => {
             let answers = plan_answers(row, &questions, cx);
-            body = body.child(review_block(&message_id, &pages, &answers, interactive, window, cx));
+            body = body.child(review_block(&message_id, &pages, &answers, interactive, None, window, cx));
         }
         Some(DecisionStepKind::Page) => {
             let page = &pages[step];
@@ -885,6 +989,10 @@ pub(crate) fn decision_card(
                             body = body.child(card::surface_block(&message_id, surface, cx));
                         }
                     }
+                    // #EXP-2374: the page's own view, live but never answered.
+                    if let Some(raw) = page.surface.as_ref() {
+                        body = body.children(card::page_surface_block(&message_id, step, raw, !interactive, window, cx));
+                    }
                     if let Some(question) = page_question(&questions, page) {
                         body = body.child(question_block(
                             &message_id,
@@ -894,6 +1002,7 @@ pub(crate) fn decision_card(
                             question.multi,
                             question.custom,
                             interactive,
+                            None,
                             None,
                             images,
                             window,
@@ -916,7 +1025,7 @@ pub(crate) fn decision_card(
                     if let Some(surface) = surface {
                         body = body.child(card::surface_block(&message_id, surface, cx));
                     }
-                    body = body.child(question_block(&message_id, card::QUESTION_KEY, None, options, *multi, *custom, interactive, None, images, window, cx));
+                    body = body.child(question_block(&message_id, card::QUESTION_KEY, None, options, *multi, *custom, interactive, None, None, images, window, cx));
                 }
                 _ => {}
             }
@@ -947,8 +1056,25 @@ pub(crate) fn decision_card(
             crate::answer_attachments::step_field(&message_id, question.as_deref(), current == Some(DecisionStepKind::Review), cx)
         });
     let fill = crate::dock::card_fill();
+    // #EXP-2382: a key typed while the card has focus starts answering the
+    // current step's field in THE composer.
+    let typing = drop_field.clone().flatten().map(|field| {
+        let focus = crate::answer_mode::card_focus(&message_id, cx);
+        (focus, field)
+    });
     let card = v_flex()
         .id(SharedString::from(format!("{}-{message_id}", ids.card)))
+        .when_some(typing, |card, (focus, field)| {
+            let (id, on_down) = (message_id.clone(), focus.clone());
+            card.track_focus(&focus)
+                .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| window.focus(&on_down, cx))
+                .on_key_down(move |event: &gpui::KeyDownEvent, _, cx| {
+                    if let Some(text) = crate::answer_mode::typed_text(&event.keystroke) {
+                        cx.stop_propagation();
+                        crate::answer_mode::request(&id, &field, Some(text), cx);
+                    }
+                })
+        })
         .occlude()
         .w_full()
         .min_w_0()
@@ -986,6 +1112,7 @@ mod tests {
             surface_data: None,
             withdrawn: None,
             withdrawn_reason: None,
+            title: None,
         }
     }
 
@@ -1006,6 +1133,195 @@ mod tests {
         assert_eq!(dock.label, "Needs you · Plan · Child");
         assert_eq!(dock.title, "Reduce cold start");
         assert_eq!(dock.meta.as_deref(), Some("4 pages · 1 question"), "the h1 intro, two sections, the question");
+    }
+
+    /// #EXP-2374: a paged plan with a page view, a multi question and a
+    /// declared picture no page shows (it joins the first page), plus one
+    /// picture whose load fails.
+    fn paged_card() -> serde_json::Value {
+        let surface = json!({ "version": "1.0", "root": { "id": "s", "component": "Stack", "children": [
+            { "id": "r1", "component": "Row", "props": { "title": "Pixel 6a", "subtitle": "Cold start 740 ms" }, "slots": { "trailing": { "id": "b1", "component": "Badge", "props": { "text": "Under target" } } } },
+            { "id": "r2", "component": "Row", "props": { "title": "Galaxy A54", "subtitle": "Measuring" }, "slots": { "trailing": { "id": "b2", "component": "Badge", "props": { "text": "Running" } } } }
+        ] } });
+        json!({
+            "kind": "plan",
+            "title": "Lazy-load the markdown editor",
+            "plan": "## Where we are\n\nCold start is down to 740 ms.",
+            "pictures": [
+                { "label": "desktop-cold-start", "attachmentId": "00000000-0000-4000-8000-0000000000a1", "width": null, "height": null },
+                { "label": "desktop-trace", "attachmentId": "00000000-0000-4000-8000-0000000000f2", "width": null, "height": null },
+                { "label": "desktop-unshown", "attachmentId": "00000000-0000-4000-8000-0000000000a3", "width": null, "height": null },
+            ],
+            "pages": [
+                { "title": "Where we are", "text": "Cold start is down to **740 ms** on the Pixel 6a, under the 800 ms target.", "pictures": ["desktop-cold-start", "desktop-trace"], "surface": surface, "question": null },
+                { "title": "Devices", "text": "The Galaxy A54 run is still going.", "pictures": [], "question": {
+                    "id": "q-devices", "prompt": "Which devices must pass before merge?", "multi": true, "custom": false, "options": [
+                        { "label": "Pixel 6a", "description": "CI device", "picture": null },
+                        { "label": "Galaxy A54", "description": "Slowest we support", "picture": null },
+                        { "label": "iPhone 13", "description": null, "picture": null },
+                    ] } },
+            ],
+            "surface": null, "decision": null, "fresh": null, "feedback": null, "answers": null, "surfaceData": null,
+        })
+    }
+
+    fn seed_message(id: &str, card: serde_json::Value, cx: &mut App) -> SessionChatRow {
+        use sync::collections::ShapeRow as _;
+        let message = domain::rows::MessageRow {
+            id: id.into(),
+            conversation_id: "c".into(),
+            session_id: "s".into(),
+            author_kind: Some("agent".into()),
+            card: Some(card),
+            ..Default::default()
+        };
+        let row = domain::session_tree::ask_card_row(&message).expect("a plan row");
+        if sync::Store::try_global(cx).is_none() {
+            let store = sync::Store::open(cx, None, None);
+            cx.set_global(store);
+        }
+        let messages = sync::Store::global(cx).collections().messages.clone();
+        messages.update(cx, |collection, cx| {
+            collection.seed(message.key(), message);
+            cx.notify();
+        });
+        row
+    }
+
+    #[gpui::test]
+    fn a_page_carries_its_view_and_the_unshown_picture(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            let mut card = paged_card();
+            let view = card["pages"][0]["surface"].clone();
+            card["pages"].as_array_mut().unwrap().push(json!({ "title": null, "text": null, "pictures": [], "surface": view, "question": null }));
+            let row = seed_message("paged", card, cx);
+            let model = model_of(&row, cx);
+            assert_eq!(model.pages.len(), 3, "a page holding only a view keeps its step");
+            assert!(model.pages[2].surface.is_some() && model.pages[2].text.is_none());
+            assert!(model.pages[0].surface.is_some(), "the page view rides its page");
+            assert!(model.pages[1].surface.is_none());
+            let text = model.pages[0].text.as_deref().unwrap_or_default();
+            assert!(text.contains("](/api/attachments/00000000-0000-4000-8000-0000000000a3)"), "the unshown picture joins the first page: {text}");
+            assert!(model.questions[0].multi);
+        });
+    }
+
+    /// #EXP-2374 pictures: the band card and THE plan page HEADLESS (page 1:
+    /// its view, the mosaic with a failed and an unshown picture; page 2: a
+    /// multi question with two ticks). Run with
+    /// `EXP_PLAN_SHOTS=/tmp/plan cargo test -p ui -- --ignored plan_pages_gallery --nocapture`.
+    #[test]
+    #[ignore]
+    fn plan_pages_gallery() {
+        use gpui::{size, AppContext as _, HeadlessAppContext, Render};
+        let dir = std::env::var("EXP_PLAN_SHOTS").expect("EXP_PLAN_SHOTS = the output folder");
+
+        struct Shot {
+            id: String,
+            state: crate::plan_page::PlanPageState,
+            images: Entity<ImageCache>,
+        }
+        impl Render for Shot {
+            fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                let message = sync::Store::global(cx).collections().messages.read(cx).get(&self.id).cloned().expect("seeded");
+                let row = domain::session_tree::ask_card_row(&message).expect("a plan row");
+                let text = ChatText::default();
+                let card = crate::dock::sheet_host(|| decision_card(&row, None, &text, true, &self.images, window, cx));
+                let page = crate::plan_page::plan_page(
+                    crate::plan_page::PlanPageProps { row: &row, text: &text, images: &self.images, state: &self.state, answer: true },
+                    window,
+                    cx,
+                );
+                h_flex()
+                    .size_full()
+                    .items_start()
+                    .gap_4()
+                    .p_4()
+                    .bg(cx.theme().background)
+                    .child(div().w(px(560.)).flex_shrink_0().child(card))
+                    .child(
+                        div()
+                            .flex_1()
+                            .h_full()
+                            .rounded(px(16.))
+                            .border_1()
+                            .border_color(cx.theme().border)
+                            .bg(crate::dock::card_fill())
+                            .overflow_hidden()
+                            .child(page),
+                    )
+            }
+        }
+
+        let mut cx = HeadlessAppContext::with_platform(
+            crate::test_text_system(),
+            std::sync::Arc::new(gpui_component_assets::Assets),
+            gpui_platform::current_headless_renderer,
+        );
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        for (name, step, picks) in [("page-view-and-pictures", 0usize, &[][..]), ("multi-question", 1, &["Pixel 6a", "Galaxy A54"][..])] {
+            let id = format!("gallery-{name}");
+            cx.update(|cx| {
+                seed_message(&id, paged_card(), cx);
+                card::seed_draft(&id, step, &[("q-devices", picks)], cx);
+            });
+            let window = cx
+                .open_window(size(px(1480.), px(900.)), |_, cx| {
+                    let images = cx.new(|_| {
+                        // Two pictures land; `…f2` is never seeded, so its load fails.
+                        let mut cache = ImageCache::new(None);
+                        for (id, from, to) in [("a1", [99, 102, 241], [236, 72, 153]), ("a3", [16, 185, 129], [59, 130, 246])] {
+                            let bytes = crate::specimen_pictures::picture_png(from, to, 800, 500);
+                            cache.insert_bytes(format!("/api/attachments/00000000-0000-4000-8000-0000000000{id}"), "image/png", bytes);
+                        }
+                        cache
+                    });
+                    cx.new(|_| Shot { id: id.clone(), state: Default::default(), images })
+                })
+                .expect("a headless window");
+            for _ in 0..6 {
+                cx.update_window(window.into(), |_, window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                })
+                .expect("a frame draws");
+                cx.run_until_parked();
+            }
+            let shot = cx.capture_screenshot(window.into()).expect("a capture");
+            shot.save(format!("{dir}/desktop-{name}.png")).expect("saved");
+            eprintln!("{name}");
+        }
+        // The headless app's leak check would fail the views still alive.
+        std::mem::forget(cx);
+    }
+
+    /// #EXP-2382 SEND in answer mode: a question card answers, a plan
+    /// question goes Next, Review's notes stay and leave.
+    #[test]
+    fn the_composers_send_is_the_fields_step_action() {
+        let question = SessionChatRow::Question {
+            id: "q".into(),
+            session_id: "s".into(),
+            question: "Which?".into(),
+            options: Vec::new(),
+            multi: false,
+            custom: true,
+            answered: false,
+            answer: None,
+            answers: None,
+            surface: None,
+            surface_data: None,
+            dismissed: None,
+            withdrawn: None,
+            withdrawn_reason: None,
+            elicitation: None,
+        };
+        assert_eq!(answer_send(&question, card::QUESTION_KEY), AnswerSend::Answer);
+        assert_eq!(answer_send(&plan("p", None), "q1"), AnswerSend::Next);
+        assert_eq!(answer_send(&plan("p", None), crate::answer_attachments::NOTES_KEY), AnswerSend::Keep);
     }
 
     #[gpui::test]

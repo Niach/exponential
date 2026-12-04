@@ -56,73 +56,6 @@ struct WorkingIndicatorRow: View {
     }
 }
 
-/// EXP-861: the queued-messages strip directly above the composer — one line
-/// per message the agent has not read yet in a filled box (EXP-1213: the
-/// task list under it wears the same one), each with a
-/// trailing ghost X that revokes a HELD message
-/// (`{"t":"unqueue","id"}`). EXP-873: a `sent` line (already with the agent,
-/// awaiting its replay) draws no X — only Stop takes it back. The caller
-/// hides the strip when the queue is empty or the run is over.
-struct AgentQueueStrip: View {
-    let messages: [QueuedMessage]
-    /// N-12: inside THE Dock's sheet (no strip chrome, no column).
-    var plain = false
-    let onRemove: (String) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(messages) { message in
-                HStack(spacing: 8) {
-                    AppIcon(AppIcons.uiQueued, size: 11)
-                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
-                    Text(message.text)
-                        .font(.expCaption)
-                        .foregroundStyle(.white.opacity(TextOpacity.secondary))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Spacer(minLength: 0)
-                    if !message.sent {
-                        Button {
-                            onRemove(message.id)
-                        } label: {
-                            AppIcon(AppIcons.uiClose, size: 10, weight: .semibold)
-                                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
-                                .frame(width: 20, height: 20)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(AgentFeed.queueRemoveLabel)
-                        .accessibilityIdentifier("agent-queue-remove")
-                    }
-                }
-            }
-        }
-        .modifier(QueueStripChrome(plain: plain))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(AgentFeed.queueStripTitle)
-        .accessibilityIdentifier("agent-queue-strip")
-    }
-}
-
-/// The strip's own row and column; none inside THE Dock's sheet.
-private struct QueueStripChrome: ViewModifier {
-    let plain: Bool
-
-    func body(content: Content) -> some View {
-        if plain {
-            content
-        } else {
-            content
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .glassRow(isOpaque: true)
-                // EXP-927 §2c "Alignment": the same reading column as the
-                // transcript above it.
-                .transcriptColumn()
-        }
-    }
-}
-
 /// EXP-856 §4: a second copy of a live agent started (a `SendMessage` to a
 /// running agent resumes it from its transcript, and that copy edits the same
 /// files). An amber warning row carrying the wire's sentence VERBATIM — under
@@ -176,24 +109,6 @@ struct WorkflowWorkCardRow: View {
             DuplicateWarnings(details: duplicates)
         }
         .accessibilityIdentifier("agent-workflow-card")
-    }
-}
-
-/// A subagent's work (protocol v2) as THE Work card (EXP-1240): its name, the
-/// calls it made, done or running. The card opens the subagent's own tab,
-/// where its rows live. EXP-748: the count is what the publisher reported
-/// (`toolCount`), not the rows that survived the replay buffer.
-struct SubagentWorkCardRow: View {
-    let run: AgentSubagentRun
-    let onOpen: () -> Void
-
-    var body: some View {
-        WorkCardView(card: AgentFeed.subagentWorkCard(run), onOpenSubagent: onOpen) {
-            // EXP-856: a second copy of this agent started while the first
-            // was still running — amber, verbatim, never folded away.
-            DuplicateWarnings(details: run.duplicateDetail.map { [$0] } ?? [])
-        }
-        .accessibilityIdentifier("agent-subagent-card")
     }
 }
 

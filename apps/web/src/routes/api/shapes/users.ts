@@ -7,6 +7,7 @@ import {
   sqlStringLiteral,
 } from "@/lib/team-membership"
 import { createShapeRouteHandler } from "@/lib/shape-route"
+import { USER_COLUMNS } from "@/lib/shape-columns"
 
 export const Route = createFileRoute(`/api/shapes/users`)({
   server: {
@@ -22,7 +23,7 @@ export const Route = createFileRoute(`/api/shapes/users`)({
         // team_ids scoping mirror below is deliberately excluded too — a shape
         // may FILTER on a column its allowlist drops (Electric evaluates
         // `where` server-side; device_worktrees precedent).
-        columns: [`id`, `name`, `email`, `image`, `created_at`, `updated_at`],
+        columns: USER_COLUMNS,
         // The users shape syncs FULL rows (including email), so its scope is
         // membership-only: co-members of teams the caller has joined, plus
         // themself. Scoped via the trigger-maintained users.team_ids mirror

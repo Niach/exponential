@@ -29,6 +29,10 @@ final class DeviceIconDisplayTests: XCTestCase {
         XCTAssertEqual(
             DeviceIconDisplay.iconName(icon: nil, kind: "desktop"), AppIcons.uiDevice
         )
+        // #EXP-2362 (cloud-device.json `kindCases`): a cloud device wears `cloud`.
+        XCTAssertEqual(
+            DeviceIconDisplay.iconName(icon: nil, kind: "cloud"), CloudDevice.kindIcon("cloud")
+        )
         // A relay-only row carries no kind at all: a desktop by construction.
         XCTAssertEqual(
             DeviceIconDisplay.iconName(icon: nil, kind: nil), AppIcons.uiDevice

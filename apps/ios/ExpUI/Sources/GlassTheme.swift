@@ -325,10 +325,6 @@ extension View {
     public func glassSection() -> some View {
         modifier(GlassSection())
     }
-
-    public func appBackground() -> some View {
-        background { AppBackground() }
-    }
 }
 
 // MARK: - Text Styles

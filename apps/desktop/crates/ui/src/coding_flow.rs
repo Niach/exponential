@@ -597,7 +597,7 @@ pub fn install_quit_hook(cx: &mut App) {
         log::info!("[ui] quit: {}", crate::quit_reason::reason());
         crate::quit_reason::note_quit();
         // #EXP-2174: running CI jobs are cut and handed back to the server
-        // (queued again once) before the app goes.
+        // (queued again, every time) before the app goes.
         if ci_runner::running() > 0 {
             let left = ci_runner::stop_all(crate::ci_runner_host::STOP_WAIT);
             log::info!("[ui] quit: CI jobs handed back ({left} still stopping)");

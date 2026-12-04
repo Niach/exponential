@@ -1127,4 +1127,35 @@ final class SessionTreeTests: XCTestCase {
         }
     }
 
+
+    /// #EXP-2374 (TS `pagedFields`): stored pages carry their surface; a
+    /// legacy card reads paged only when an unshown picture joined its first
+    /// page.
+    func testPlanRowPagesCarrySurfacesAndUnshownPictures() {
+        let surface: [String: Any] = ["version": "1.0", "root": ["id": "r", "component": "Text", "props": ["text": "Hi"]]]
+        let stored: [String: Any] = [
+            "kind": "plan", "plan": "legacy",
+            "pages": [["title": "One", "text": "x", "pictures": [], "surface": surface, "question": NSNull()]],
+        ]
+        let pages = ChatPlanPage.paged(stored, pictures: [])
+        XCTAssertEqual(pages?.count, 1)
+        XCTAssertEqual(pages?.first?.surface, CardSurface.parse(surface))
+
+        let legacy: [String: Any] = ["kind": "plan", "plan": "## Architecture\n\nThe loop."]
+        XCTAssertNil(ChatPlanPage.paged(legacy, pictures: []))
+
+        var pictured = legacy
+        pictured["pictures"] = [["label": "architecture", "attachmentId": "att-1"]]
+        let resolved = PlanCardPicture.list(pictured["pictures"])
+        XCTAssertEqual(ChatPlanPage.paged(pictured, pictures: resolved), [
+            ChatPlanPage(
+                title: "Architecture", text: "The loop.",
+                pictures: [ChatPlanPage.Picture(label: "architecture", attachmentId: "att-1")]
+            ),
+        ])
+
+        var shown = pictured
+        shown["plan"] = "## Architecture\n\n![a](/api/attachments/att-1)"
+        XCTAssertNil(ChatPlanPage.paged(shown, pictures: resolved))
+    }
 }

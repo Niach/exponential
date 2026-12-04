@@ -197,6 +197,7 @@ export const PREVIEW_KINDS: Record<string, EntityRefKind[]> = {
   exponential_sessions_escalate: [`session`],
   exponential_sessions_end: [],
   exponential_sessions_list: [`list`, `session`],
+  exponential_sessions_history: [],
   exponential_session_self_suggest: [],
   exponential_statuses_create: [`status`],
   exponential_statuses_delete: [],

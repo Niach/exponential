@@ -14,11 +14,18 @@
 //!   (`setSurface` → the surface data, `toast`, `navigate`). A refusal or a
 //!   rollback lands nothing: the failed-action toast with its message.
 //!
-//! The engine's ports: only the built-in `ui` kind runs here; a `read` or
-//! `reserve` op of any other port answers `unavailable` (the action rolls back).
+//! The engine's ports (#VAPP-340, express-host.json `portCallCases` /
+//! `outboxCases`): the built-in `ui` kind and the `exponential` kind
+//! (`eengine::express_ports`). An `exponential` call is a format 6 typed
+//! action (`exponential_<noun>_<op>`), gated as a press of one is (the app's
+//! grants, else the consent window) and run as the viewer: a `read` op during
+//! the run (the run replays with the answers it has), an effect gated before
+//! the commit and run after it, before the toasts. Any other port answers
+//! `portUnavailable` (the action lands nothing).
 
 use std::rc::Rc;
 
+use eengine::express_ports;
 use eengine_express::host;
 use eui_gpui::runtime::{ExpressActionHook, ExpressActionPlan, ExpressActionRequest};
 use gpui::{App, Task};
@@ -42,7 +49,11 @@ pub(crate) fn project(envelope: &Value) -> Result<Projected, String> {
     if let Some(why) = v.get("refused").and_then(Value::as_str) {
         return Err(why.to_string());
     }
-    Ok(Projected { view: v["view"].clone(), engine_body: v["engineBody"].clone() })
+    // #VAPP-340: the screens' direct `exponential_*` calls the body declares
+    // run as format 6 ran them (express-host.json `functionCases`).
+    let mut view = v["view"].clone();
+    view["functions"] = json!(express_ports::host_functions(&envelope["body"]));
+    Ok(Projected { view, engine_body: v["engineBody"].clone() })
 }
 
 /// What a committed run lands (the pure part of [`plan`]).
@@ -56,6 +67,17 @@ pub(crate) struct Planned {
     pub(crate) toasts: Vec<(String, String)>,
     /// `ui.navigate`: the last one (screen, params).
     pub(crate) navigate: Option<(String, Map<String, Value>)>,
+    /// #VAPP-340: the `exponential` calls (`{function, args}`), in step
+    /// order: each gated before the commit, run after it.
+    pub(crate) calls: Vec<Value>,
+}
+
+/// One engine run of [`plan`]: a `read` call it needs answered first
+/// (`{function, args}`; then run again with one more answer), or done.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Step {
+    Read(Value),
+    Done(Planned),
 }
 
 /// One run's inputs that are not the app's.
@@ -65,15 +87,18 @@ pub(crate) struct RunInputs<'a> {
     pub(crate) device: &'a str,
 }
 
-/// The engine's ports on this host: nothing but the built-in `ui` kind,
-/// whose ops are effects (never called here).
-struct NoPorts;
+/// The engine's ports on this host: the `exponential` reads, replayed
+/// ([`express_ports::Replay`]); `ui` ops are effects (never called here).
+struct Ports(express_ports::Replay);
 
-impl eengine_express::PortHost for NoPorts {
-    fn call(&mut self, _package: &str, _port: &str, _op: &str, _args: &Value) -> Result<Value, String> {
-        Err("unavailable".into())
+impl eengine_express::PortHost for Ports {
+    fn call(&mut self, _package: &str, port: &str, op: &str, args: &Value) -> Result<Value, String> {
+        self.0.answer(port, op, args)
     }
 }
+
+/// Past this many `read` answers a run stops (a loop that never settles).
+pub(crate) const MAX_PORT_READS: usize = 32;
 
 /// `{op: insert|update|delete, kind, id, data?}` (`host::changes`) → the
 /// `apps.records.batch` write.
@@ -89,9 +114,10 @@ pub(crate) fn batch_write(change: &Value) -> Option<Value> {
 }
 
 /// Run `action` of the app (`app_id` = the apps row) over its stored `rows`
-/// (`{id, kind, data}`): `Ok` = committed (what to land), `Err` = refused or
-/// rolled back (the package's message, else the code).
-pub(crate) fn plan(app_id: &str, envelope: &Value, rows: &[Value], action: &str, args: &Value, inputs: &RunInputs<'_>) -> Result<Planned, String> {
+/// (`{id, kind, data}`) with the `read` answers so far: `Ok(Done)` =
+/// committed (what to land), `Ok(Read)` = a read to answer first, `Err` =
+/// refused or rolled back (the package's message, else the code).
+pub(crate) fn plan(app_id: &str, envelope: &Value, rows: &[Value], action: &str, args: &Value, inputs: &RunInputs<'_>, answers: &[Result<Value, String>]) -> Result<Step, String> {
     let projected = project(envelope).map_err(|why| format!("refused: {why}"))?;
     let body = &envelope["body"];
     let package = envelope.get("id").and_then(Value::as_str).unwrap_or_default();
@@ -101,6 +127,7 @@ pub(crate) fn plan(app_id: &str, envelope: &Value, rows: &[Value], action: &str,
     let request = json!({
         "package": package,
         "body": projected.engine_body,
+        "portKinds": express_ports::port_kinds(),
         "state": state,
         "invocation": {
             "action": action,
@@ -113,16 +140,24 @@ pub(crate) fn plan(app_id: &str, envelope: &Value, rows: &[Value], action: &str,
         // #VAPP-337: the ui effects in the screens' forms (`screenArgs`).
         "screenForms": true,
     });
-    let answer: Value = serde_json::from_str(&eengine_express::run(&request.to_string(), &mut NoPorts)?).map_err(|e| e.to_string())?;
+    let mut ports = Ports(express_ports::Replay::new(body.clone(), answers.to_vec()));
+    let answer: Value = serde_json::from_str(&eengine_express::run(&request.to_string(), &mut ports)?).map_err(|e| e.to_string())?;
+    if let Some(call) = ports.0.pending.take() {
+        return Ok(Step::Read(call));
+    }
     if answer["outcome"] != "committed" {
         let code = answer["code"].as_str().unwrap_or("rolledBack");
         return Err(answer["message"].as_str().unwrap_or(code).to_string());
     }
+    let released = express_ports::outbox(body, &answer["outbox"]);
+    if let Some(error) = released["error"].as_str() {
+        return Err(error.to_string());
+    }
     let changes = host::changes(&json!({ "app": app_id, "body": body, "rows": rows, "post": answer["state"] }))?;
     let mut out = Planned { writes: changes["changes"].as_array().into_iter().flatten().filter_map(batch_write).collect(), ..Planned::default() };
-    let ui_port = |port: &str| body["ports"][port]["kind"] == "ui";
-    for e in answer["outbox"].as_array().into_iter().flatten().filter(|e| e["port"].as_str().is_some_and(ui_port)) {
-        let a = e.get("screenArgs").unwrap_or(&e["args"]);
+    out.calls = released["calls"].as_array().into_iter().flatten().map(|c| json!({ "function": c["function"], "args": c["args"] })).collect();
+    for e in released["ui"].as_array().into_iter().flatten() {
+        let a = &e["args"];
         match e["op"].as_str() {
             Some("setSurface") => out.sets.push((a["path"].as_str().unwrap_or_default().to_string(), a.get("value").cloned().unwrap_or(Value::Null))),
             Some("toast") => out.toasts.push((a["message"].as_str().unwrap_or_default().to_string(), a["tone"].as_str().unwrap_or("info").to_string())),
@@ -132,7 +167,7 @@ pub(crate) fn plan(app_id: &str, envelope: &Value, rows: &[Value], action: &str,
             _ => {}
         }
     }
-    Ok(out)
+    Ok(Step::Done(out))
 }
 
 /// The app's synced records as the boundary reads them (`{id, kind, data}`).
@@ -153,27 +188,81 @@ fn toast_of(message: String, tone: &str) -> Toast {
 /// The screen's navigation for `ui.navigate` (screen, params).
 pub(crate) type Navigate = Rc<dyn Fn(String, Map<String, Value>, &mut App)>;
 
+/// #VAPP-340: how a run reaches Exponential: the gate (the app's grants,
+/// else the consent window: `true` = allowed) and a typed action's call as
+/// the viewer (its result, else the failure, already toasted).
+#[derive(Clone)]
+pub(crate) struct Exponential {
+    pub(crate) gate: Rc<dyn Fn(&eui_gpui::runtime::FunctionCallInfo, &mut App) -> Task<bool>>,
+    pub(crate) call: Rc<dyn Fn(&str, Value, &mut App) -> Task<Result<Value, String>>>,
+}
+
 /// The eui-gpui hook running app `app_id`'s `envelope` for its marked view.
-pub(crate) fn hook(app_id: String, envelope: Value, navigate: Option<Navigate>) -> ExpressActionHook {
+pub(crate) fn hook(app_id: String, envelope: Value, navigate: Option<Navigate>, exponential: Exponential) -> ExpressActionHook {
     Rc::new(move |request: &ExpressActionRequest, cx: &mut App| {
         let rows = stored_rows(&app_id, cx);
         let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
         let rand_hex = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
         let device = crate::device_page::this_device_row_id(cx).unwrap_or_else(|| "desktop".into());
-        let planned = plan(&app_id, &envelope, &rows, &request.action, &request.args, &RunInputs { now_ms, rand_hex: &rand_hex, device: &device });
-        let navigate = navigate.clone();
-        Task::ready(planned.map(|p| ExpressActionPlan {
-            writes: p.writes,
-            sets: p.sets,
-            after: Some(Box::new(move |cx: &mut App| {
-                for (message, tone) in p.toasts {
-                    toast::show_in_active_window(toast_of(message, &tone), cx);
+        let (app_id, envelope, navigate, exponential, request) = (app_id.clone(), envelope.clone(), navigate.clone(), exponential.clone(), request.clone());
+        let info = move |call: &Value| eui_gpui::runtime::FunctionCallInfo {
+            surface_id: request.surface_id.clone(),
+            component_id: String::new(),
+            name: call["function"].as_str().unwrap_or_default().to_string(),
+            args: call["args"].clone(),
+        };
+        cx.spawn(async move |cx| {
+            let inputs = RunInputs { now_ms, rand_hex: &rand_hex, device: &device };
+            let mut answers: Vec<Result<Value, String>> = Vec::new();
+            let planned = loop {
+                match plan(&app_id, &envelope, &rows, &request.action, &request.args, &inputs, &answers)? {
+                    Step::Done(p) => break p,
+                    Step::Read(call) => {
+                        if answers.len() >= MAX_PORT_READS {
+                            return Err("portFailed".into());
+                        }
+                        let c = info(&call);
+                        if !cx.update(|cx| (exponential.gate)(&c, cx)).await {
+                            return Err(format!("{} was not allowed", c.name));
+                        }
+                        let result = cx.update(|cx| (exponential.call)(&c.name, c.args.clone(), cx)).await?;
+                        answers.push(Ok(result));
+                    }
                 }
-                if let (Some((screen, params)), Some(navigate)) = (p.navigate, navigate) {
-                    navigate(screen, params, cx);
+            };
+            // Every call is allowed BEFORE anything lands, as format 6 gated its calls.
+            for call in &planned.calls {
+                let c = info(call);
+                if !cx.update(|cx| (exponential.gate)(&c, cx)).await {
+                    return Err(format!("{} was not allowed", c.name));
                 }
-            })),
-        }))
+            }
+            let (calls, toasts, navigate_to) = (planned.calls.iter().map(info).collect::<Vec<_>>(), planned.toasts, planned.navigate);
+            Ok(ExpressActionPlan {
+                writes: planned.writes,
+                sets: planned.sets,
+                after: Some(Box::new(move |cx: &mut App| {
+                    // The calls in order after the commit, then the toasts and
+                    // the navigation; a failed call (toasted) stops there.
+                    cx.spawn(async move |cx| {
+                        for c in calls {
+                            if cx.update(|cx| (exponential.call)(&c.name, c.args.clone(), cx)).await.is_err() {
+                                return;
+                            }
+                        }
+                        cx.update(|cx| {
+                            for (message, tone) in toasts {
+                                toast::show_in_active_window(toast_of(message, &tone), cx);
+                            }
+                            if let (Some((screen, params)), Some(navigate)) = (navigate_to, navigate) {
+                                navigate(screen, params, cx);
+                            }
+                        });
+                    })
+                    .detach();
+                })),
+            })
+        })
     })
 }
 
@@ -192,6 +281,52 @@ mod tests {
         vec![json!({ "id": ENTRY, "kind": "entry", "data": { "date": "2026-11-12", "hours": 7.5, "note": "Review", "minutes": 450 } })]
     }
 
+    fn done(step: Result<Step, String>) -> Planned {
+        match step {
+            Ok(Step::Done(p)) => p,
+            other => panic!("not done: {other:?}"),
+        }
+    }
+
+    /// express-host.json `portEnvelope`: a converted linear-sync-shaped app.
+    fn port_envelope() -> Value {
+        let f: Value = serde_json::from_str(include_str!("../../../../../packages/eengine/fixtures/express-host.json")).unwrap();
+        f["portEnvelope"].clone()
+    }
+
+    #[test]
+    fn start_releases_sessions_send_with_the_device_and_its_toast() {
+        let device = "4b3c2d1e-0f9a-4b8c-8d7e-6f5a4b3c2d1e";
+        let p = done(plan(APP, &port_envelope(), &[], "start", &json!({ "device": device }), &inputs(), &[]));
+        assert_eq!(p.writes.len(), 1, "{p:?}");
+        assert_eq!(p.calls.len(), 1, "{p:?}");
+        assert_eq!(p.calls[0]["function"], "exponential_sessions_send");
+        assert_eq!(p.calls[0]["args"]["text"], "Sync Linear now");
+        assert!(p.calls[0]["args"]["deviceId"].as_str().is_some());
+        assert_eq!(p.toasts, vec![("Started".to_string(), "info".to_string())]);
+    }
+
+    #[test]
+    fn reads_are_asked_one_at_a_time_then_the_run_commits() {
+        let env = port_envelope();
+        let first = plan(APP, &env, &[], "count", &json!({}), &inputs(), &[]).unwrap();
+        assert_eq!(first, Step::Read(json!({ "function": "exponential_issues_list", "args": { "search": "sync", "limit": 5 } })));
+        let answers = vec![Ok(json!({ "issues": [] }))];
+        let second = plan(APP, &env, &[], "count", &json!({}), &inputs(), &answers).unwrap();
+        assert_eq!(second, Step::Read(json!({ "function": "exponential_issues_list", "args": { "search": "linear", "limit": 5 } })));
+        let answers = vec![Ok(json!({ "issues": [] })), Ok(json!({ "issues": [] }))];
+        let p = done(plan(APP, &env, &[], "count", &json!({}), &inputs(), &answers));
+        assert!(p.calls.is_empty() && p.writes.is_empty());
+        assert_eq!(p.toasts.len(), 1);
+    }
+
+    #[test]
+    fn an_unserved_port_lands_nothing() {
+        let mut env = port_envelope();
+        env["body"]["ports"]["exponential"]["kind"] = json!("net");
+        assert!(plan(APP, &env, &[], "start", &json!({ "device": "d1" }), &inputs(), &[]).is_err());
+    }
+
     fn inputs() -> RunInputs<'static> {
         RunInputs { now_ms: 1_794_000_000_000, rand_hex: "ab".repeat(32).leak(), device: "d1" }
     }
@@ -207,6 +342,12 @@ mod tests {
     }
 
     #[test]
+    fn the_view_lets_screens_call_the_declared_exponential_ops() {
+        let p = project(&port_envelope()).unwrap();
+        assert_eq!(p.view["functions"], json!(["records_*", "exponential_issues_list", "exponential_sessions_send"]));
+    }
+
+    #[test]
     fn a_format_6_package_is_refused() {
         assert_eq!(project(&json!({ "formatVersion": 6, "id": "x", "templates": {} })), Err("format".into()));
     }
@@ -214,7 +355,7 @@ mod tests {
     #[test]
     fn log_inserts_with_the_screen_s_number_and_runs_the_ui_effects() {
         let args = json!({ "date": "2026-11-13", "hours": 1.5, "note": "", "project": "" });
-        let p = plan(APP, &envelope(), &rows(), "log", &args, &inputs()).unwrap();
+        let p = done(plan(APP, &envelope(), &rows(), "log", &args, &inputs(), &[]));
         assert_eq!(p.writes.len(), 1, "{p:?}");
         let w = &p.writes[0];
         assert_eq!((w["op"].as_str(), w["kind"].as_str()), (Some("upsert"), Some("Entry")));
@@ -229,16 +370,16 @@ mod tests {
     #[test]
     fn edit_and_remove_name_the_stored_row() {
         let args = json!({ "entry": ENTRY, "date": "2026-11-12", "hours": 8, "note": "Review", "project": null });
-        let p = plan(APP, &envelope(), &rows(), "edit", &args, &inputs()).unwrap();
+        let p = done(plan(APP, &envelope(), &rows(), "edit", &args, &inputs(), &[]));
         assert_eq!(p.writes, vec![json!({ "op": "upsert", "kind": "Entry", "id": ENTRY, "data": { "hours": 8 } })]);
-        let p = plan(APP, &envelope(), &rows(), "remove", &json!({ "entry": ENTRY }), &inputs()).unwrap();
+        let p = done(plan(APP, &envelope(), &rows(), "remove", &json!({ "entry": ENTRY }), &inputs(), &[]));
         assert_eq!(p.writes, vec![json!({ "op": "delete", "id": ENTRY })]);
     }
 
     #[test]
     fn a_false_require_lands_nothing_with_its_message() {
         let args = json!({ "date": "2026-11-13", "hours": 0, "note": "", "project": "" });
-        assert_eq!(plan(APP, &envelope(), &rows(), "log", &args, &inputs()), Err("Log more than 0 hours".into()));
+        assert_eq!(plan(APP, &envelope(), &rows(), "log", &args, &inputs(), &[]), Err("Log more than 0 hours".into()));
     }
 
     #[test]

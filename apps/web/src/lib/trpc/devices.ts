@@ -129,9 +129,6 @@ const AGENT_LOGIN_CODE_MAX = 512
 /** EXP-1532: the refusal of a retired `agent_login` import (byte-identical
  *  to the device's `agent_login::IMPORT_REMOVED`). */
 export const AGENT_IMPORT_REMOVED = `Import was removed: sign this account in on this device instead.`
-/** EXP-1533: a long-lived login names no claude profile (byte-identical to
- *  the device's `agent_login::LONG_LIVED_NEEDS_PROFILE`). */
-export const AGENT_LONG_LIVED_NEEDS_PROFILE = `A long-lived login needs a Claude account on this machine.`
 /** EXP-1600: a long-lived login for any agent but claude (byte-identical to
  *  the device's `agent_login::LONG_LIVED_CLAUDE_ONLY`). */
 export const AGENT_LONG_LIVED_CLAUDE_ONLY = `A long-lived login is Claude only.`

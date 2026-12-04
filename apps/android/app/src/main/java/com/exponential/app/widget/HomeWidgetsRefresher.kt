@@ -132,7 +132,8 @@ class HomeWidgetsRefresher @Inject constructor(
         // per pass on a 4,500-session account. Made per subscription, so a
         // removed widget lets them go.
         val sessionCache = MappedRows(SessionEntity::id, SessionTree::session)
-        val digestCache = Chats.DigestMessagesCache()
+        // #ERR-35: Needs you reads cards and titles, never an agent time.
+        val digestCache = Chats.DigestMessagesCache(Chats.AgentTimes.None)
         val sessions = dbFlow.scopedQuery(emptyList<SessionEntity>()) { it.sessionDao().observeAll() }
         val issueInputs = combine(
             dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAll() },

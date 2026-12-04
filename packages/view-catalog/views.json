@@ -1455,6 +1455,73 @@
       }
     },
     {
+      "id": "cloud-device",
+      "group": "coding",
+      "title": "Cloud device",
+      "blurb": "#EXP-2369 (cloud-device.json): the cloud device card that leads the device-setup block (the S/M tier rows + Create cloud device, then the create progress with its four steps, Queued), and the device page of a cloud device: the tier and state badges, the gear menu (Suspend, Restart, Reset to clean image, Delete), the Usage meters and the Active hours used up Alert.",
+      "order": 109,
+      "web": {
+        "route": "/home?dev=cloud-device",
+        "anchor": {
+          "testId": "cloud-device-specimen",
+          "timeoutMs": 20000
+        },
+        "settleMs": 800
+      },
+      "webMobile": {
+        "route": "/home?dev=cloud-device",
+        "anchor": {
+          "testId": "cloud-device-specimen",
+          "timeoutMs": 20000
+        },
+        "settleMs": 800
+      },
+      "ios": {
+        "shot": "sg_cloud-device",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_cloud-device",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "specimen:cloud-device"
+        },
+        "anchorDelayMs": 1500
+      },
+      "notes": {
+        "web": "The DEV-ONLY `?dev=cloud-device`: the fixture's `specimen` views through THE seam (live it has no data until the cloud_devices shape, #EXP-2363: the card leads Add device and the onboarding devices step, the rest sits on the device page of a `cloud` device).",
+        "web-mobile": "Inherits web: one column at the phone's width.",
+        "desktop": "The DEV-ONLY `EXP_DEV_SCREEN=specimen:cloud-device`: the same specimen views.",
+        "ios": "The specimen in StyleguideScreenshots, shot sg_cloud-device.",
+        "android": "The specimen in StyleguideScreenshotsTest, shot sg_cloud-device."
+      }
+    },
+    {
+      "id": "cloud-device-page",
+      "group": "coding",
+      "title": "Cloud device · page",
+      "blurb": "#EXP-2369: the phones' second cloud-device frame: the device card of a running cloud device (tier and state badges, Usage meters, the menu) and of one whose active hours are used up (the Alert with its actions).",
+      "order": 110,
+      "ios": {
+        "shot": "sg_cloud-device-page",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_cloud-device-page",
+        "lane": "styleguide"
+      },
+      "notes": {
+        "web": "Part of `cloud-device` (`?dev=cloud-device` draws the page beside the cards).",
+        "web-mobile": "Part of `cloud-device`.",
+        "desktop": "Part of `cloud-device` (`specimen:cloud-device`).",
+        "ios": "The page half of the specimen: a phone frame holds the three cards OR the two device cards, so `sg_cloud-device` + `sg_cloud-device-page`.",
+        "android": "See ios: CloudDeviceSpecimenScreen(part = \"page\")."
+      }
+    },
+    {
       "id": "add-server",
       "group": "coding",
       "title": "Add a device",

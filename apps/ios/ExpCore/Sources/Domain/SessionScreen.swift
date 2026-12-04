@@ -259,12 +259,6 @@ public enum SessionScreen {
     /// The kind's tabs (no counts).
     public static func tabs(_ kind: String) -> [Tab] { spec(kind).tabs }
 
-    /// Whether the kind has a settings item (`open: settings`).
-    public static func hasSettings(_ kind: String) -> Bool { spec(kind).settings }
-
-    /// #EXP-2295: whether the kind has THE session details page.
-    public static func hasDetails(_ kind: String) -> Bool { spec(kind).details }
-
     public static func screen(
         kind: String, wide: Bool, requested: String?, open: String?, counts: Counts
     ) -> Screen {

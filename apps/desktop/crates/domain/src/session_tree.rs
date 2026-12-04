@@ -1512,6 +1512,7 @@ pub fn ask_card_row(message: &MessageRow) -> Option<SessionChatRow> {
             surface_data: card.get("surfaceData").filter(|data| data.is_object()).cloned(),
             withdrawn: withdrawn_flag(card),
             withdrawn_reason: withdrawn_reason(card),
+            title: card_str(card, "title").map(str::to_string),
         },
         _ => return None,
     })
@@ -1689,6 +1690,10 @@ pub enum SessionChatRow {
         withdrawn: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         withdrawn_reason: Option<String>,
+        /// #EXP-2327: the card's own title (`planCardTitle`); absent when
+        /// unset, like the reference (session-chat.json).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
     },
     Subagent { id: String, title: String, status: String },
     Picture {

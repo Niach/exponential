@@ -86,7 +86,21 @@ describe(`buildPlanCard (pages)`, () => {
       { title: `Layout`, text: `The card.`, pictures: [`web-a`], question: null },
       { title: null, text: null, pictures: [], question: normalized },
     ])
-    expect(planPages(card as AskCardLike)).toEqual(card.pages)
+    // #EXP-2374: read back, every page spells out its (absent) view.
+    expect(planPages(card as AskCardLike)).toEqual(card.pages!.map((page) => ({ ...page, surface: null })))
+  })
+
+  // #EXP-2374: a page's own genUI view, stored on the page only when set.
+  it(`stores a page's surface (validated, errors named by page) and keeps a surface-only page`, () => {
+    const view = { version: `1.0` as const, root: { id: `s`, component: `Stack`, children: [{ id: `t`, component: `Text`, props: { text: `Draft` } }] } }
+    const card = buildPlanCard({ pages: [{ title: `Layout`, text: `The card.`, surface: view }, { surface: view }] })
+    expect(card.pages![0]!.surface?.root).toEqual(view.root)
+    expect(card.pages![1]).toMatchObject({ title: null, text: null, pictures: [], question: null })
+    expect(card.pages![1]!.surface?.root).toEqual(view.root)
+    expect(card.plan).toBe(`## Layout\n\nThe card.`)
+    expect(card.surface).toBeNull()
+    expect(planPages(card as AskCardLike).map((page) => page.surface?.root ?? null)).toEqual([view.root, view.root])
+    expect(() => buildPlanCard({ pages: [{ text: `x`, surface: { version: `1.0`, root: { id: `s` } } as never }] })).toThrow(`plan.pages[0].surface`)
   })
 
   it(`refuses mixed forms, empty pages, undeclared pictures and duplicate ids`, () => {

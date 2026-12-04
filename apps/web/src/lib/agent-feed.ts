@@ -1495,12 +1495,6 @@ export interface ContextSegment {
   detail?: string
 }
 
-/** EXP-1051: the latest-wins slot the segments live in — the device publishes
- *  one per conversation (again after a `/clear`, nothing on a compaction), so
- *  an empty array is a real layout with nothing attributed, and `null` is "no
- *  layout published yet". */
-export type ContextLayoutState = ContextSegment[]
-
 const CONTEXT_SEGMENT_KEYS = new Set(
   contract.contextLayout.segments.map((spec) => spec.key)
 )

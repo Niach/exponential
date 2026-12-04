@@ -435,7 +435,7 @@ export async function endSession(args: {
 }
 
 /** #EXP-2335: the person `userId` as an end line names them. */
-async function personActor(userId: string): Promise<EndActor> {
+export async function personActor(userId: string): Promise<EndActor> {
   const [person] = await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, userId)).limit(1)
   return { kind: `person`, name: person?.name?.trim() || person?.email || `` }
 }

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
-import { createElement } from "react"
-import { common, createLowlight } from "lowlight"
+import { createElement, useEffect, useState } from "react"
+import type { createLowlight } from "lowlight"
 
 // EXP-895 — the diff view's syntax highlighting, PRIVATE to the package (it is
 // deliberately absent from `index.ts`): `lowlight` with the same `common`
@@ -11,8 +11,40 @@ import { common, createLowlight } from "lowlight"
 //
 // Moved here from apps/web `components/diff-view.tsx` so the one file-diff
 // renderer owns it; nothing outside `file-diff-card.tsx` imports it.
+//
+// #EXP-2422: the grammars (~290 KB) load the first time a diff mounts
+// (`useLowlight`), never with the package: lines render plain until then.
 
-const lowlight = createLowlight(common)
+type Lowlight = ReturnType<typeof createLowlight>
+
+let lowlight: Lowlight | null = null
+let loading: Promise<Lowlight> | null = null
+
+/** Loads lowlight with the `common` grammars (once). */
+export function loadLowlight(): Promise<Lowlight> {
+  loading ??= import(`lowlight`).then((module) => {
+    lowlight = module.createLowlight(module.common)
+    return lowlight
+  })
+  return loading
+}
+
+/** True once the grammars are in; the first `wanted` call starts loading
+ *  them and re-renders when they arrive. */
+export function useLowlight(wanted = true): boolean {
+  const [ready, setReady] = useState(lowlight !== null)
+  useEffect(() => {
+    if (ready || !wanted) return
+    let live = true
+    void loadLowlight().then(() => {
+      if (live) setReady(true)
+    })
+    return () => {
+      live = false
+    }
+  }, [ready, wanted])
+  return ready
+}
 
 /** Filename extension → highlight.js grammar (only names present in `common`). */
 export const EXT_TO_LANG: Record<string, string> = {
@@ -67,17 +99,18 @@ export const EXT_TO_LANG: Record<string, string> = {
   yml: `yaml`,
 }
 
-/** The grammar a path highlights with, or null when there is none registered. */
+/** The grammar a path highlights with, or null when there is none (every
+ *  value of `EXT_TO_LANG` is a `common` grammar: diff-lang.test.ts). */
 export function languageFor(path: string): string | null {
   const base = path.split(`/`).pop() ?? path
   if (/^makefile$/i.test(base)) return `makefile`
   const dot = base.lastIndexOf(`.`)
   const ext = dot > 0 ? base.slice(dot + 1).toLowerCase() : null
   const lang = ext ? EXT_TO_LANG[ext] : null
-  return lang && lowlight.registered(lang) ? lang : null
+  return lang ?? null
 }
 
-type HastRoot = ReturnType<typeof lowlight.highlight>
+type HastRoot = ReturnType<Lowlight[`highlight`]>
 type HastChild = HastRoot[`children`][number]
 
 /** hast (lowlight's output) → react nodes, class names and all. */
@@ -102,13 +135,14 @@ export function hastToReact(
 }
 
 /** One diff line's content, highlighted. A grammar that throws falls back to
- *  the plain text — a partial line is not valid source. */
+ *  the plain text — a partial line is not valid source — and so does a line
+ *  rendered before the grammars loaded. */
 export function highlightLine(
   lang: string,
   text: string,
   key: string
 ): ReactNode {
-  if (!text) return text
+  if (!text || !lowlight) return text
   try {
     return hastToReact(lowlight.highlight(lang, text).children, key)
   } catch {

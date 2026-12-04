@@ -608,6 +608,13 @@ export function mergedText(numbers: readonly number[], base: string, issues: rea
   return `Merged ${prs(numbers)} into ${base}${tail}.`
 }
 
+/** #EXP-2385: the merged line of a PR that landed on a side branch: a base
+ *  that is not one of the repo's development branches and that no live PR
+ *  takes anywhere, so the change is not on `target` (the repo's branch). */
+export function mergedSideText(numbers: readonly number[], base: string, target: string): string {
+  return `Merged ${prs(numbers)} into ${base}. No open pull request takes ${base} to ${target}, so this change is not on ${target} yet: open one, or retarget your next PR to ${target}.`
+}
+
 export function conflictText(number: number, base: string, files: readonly string[], attempts: number): string {
   return `Auto-merge of #${number} hit a conflict with ${base} in ${list(files)}. Rebase onto ${base}, resolve and push: it re-queues by itself (bounce ${attempts} of ${MERGE_TRAIN_LIMITS.bounces}).`
 }

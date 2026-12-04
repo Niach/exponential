@@ -1091,6 +1091,8 @@ object SessionTree {
              *  (+ the reason); null = not withdrawn / no reason. */
             val withdrawn: Boolean? = null,
             val withdrawnReason: String? = null,
+            /** #EXP-2327: the card's own title (`planCardTitle`), else null. */
+            val title: String? = null,
         ) : SessionChatRow {
             /** #EXP-2294: the card's pages (plan-card.json `pages`), set by
              *  [askRow]; outside equality (derived from the card). */
@@ -1238,6 +1240,7 @@ object SessionTree {
                 answerAttachments = PlanCard.answerAttachments(card),
                 withdrawn = if (card.isTrue("withdrawn")) true else null,
                 withdrawnReason = if (card.isTrue("withdrawn")) card.str("withdrawnReason")?.takeIf { it.isNotEmpty() } else null,
+                title = card.str("title"),
             ).also { it.pages = PlanCard.paintedPages(card) }
             else -> null
         }

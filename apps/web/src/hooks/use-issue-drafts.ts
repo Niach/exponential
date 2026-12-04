@@ -79,19 +79,6 @@ export function useDraftEntries(teamId: string | undefined): DraftEntry[] {
 }
 
 /**
- * EXP-1170: how many drafts the sidebar's Drafts entry counts — every
- * resolved draft EXCEPT the one open on the New issue page right now (it is
- * the page, not something parked). Zero hides the entry.
- */
-export function useSidebarDraftCount(teamId: string | undefined): number {
-  const { draftId } = useParams({ strict: false }) as { draftId?: string }
-  const entries = useDraftEntries(teamId)
-  return draftId
-    ? entries.filter((entry) => entry.draft.id !== draftId).length
-    : entries.length
-}
-
-/**
  * `useDraftEntries` plus readiness: both the drafts and the boards shape have
  * delivered their first snapshot. A surface that REDIRECTS away when no draft
  * exists (the phone inbox's `?tab=drafts`) must wait for this, or a cold deep

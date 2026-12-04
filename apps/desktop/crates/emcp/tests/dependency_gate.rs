@@ -7,7 +7,7 @@
 
 const FORBIDDEN: &[&str] = &[
     "api", "steer", "domain", "coding", "engine", "terminal", "ui", "app", "cli", "sync", "codemode", "updater",
-    "theme", "epilot", "epilot-screen", "eui-core", "eui-gpui", "etalk", "eagent", "exponential-agent-runtime",
+    "theme", "epilot", "epilot-screen", "eui-core", "eui-gpui", "etalk", "eagent",
 ];
 
 /// The path dependencies emcp may take: eCore only.

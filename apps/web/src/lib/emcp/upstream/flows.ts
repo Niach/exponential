@@ -36,7 +36,6 @@ export {
 export const MCP_OAUTH_FLOW_TTL_MS = 10 * 60_000
 
 export const MCP_OAUTH_FLOW_STATUSES = [`pending`, `done`, `failed`] as const
-export type McpOauthFlowStatus = (typeof MCP_OAUTH_FLOW_STATUSES)[number]
 
 /** 32 random bytes, base64url — the one value the callback keys on. */
 export function newFlowState(): string {

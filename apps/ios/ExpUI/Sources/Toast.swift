@@ -91,11 +91,6 @@ public final class Toaster {
         queue.dismiss(id)
     }
 
-    public func dismissAll() {
-        for id in queue.items.map(\.id) { forget(id) }
-        queue.removeAll()
-    }
-
     private func forget(_ id: UUID) {
         clocks.removeValue(forKey: id)?.cancel()
         remaining.removeValue(forKey: id)
