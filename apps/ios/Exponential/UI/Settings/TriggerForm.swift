@@ -10,13 +10,6 @@ import SwiftUI
 // expression shows only for a custom one); an event = the name of an
 // `events` row (a builtin, contract `eventBuiltinNames`, or any custom name).
 
-/// One trigger's own glyph, by kind (a Triggers row's leading mark).
-enum TriggerGlyph {
-    static func icon(for trigger: TriggerWhen) -> String {
-        trigger.isSchedule ? AppIcons.triggerSchedule : AppIcons.triggerEvent
-    }
-}
-
 /// The trigger being edited, in field-shaped values.
 struct TriggerDraft: Equatable {
     /// The event picker's "type a name" row.

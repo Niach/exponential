@@ -353,15 +353,15 @@ final class ChatStoreTests: XCTestCase {
         let ring = SealedKeyRing(persistence: .memory)
         let opener = SealedOpener(crypto: TailFakeCrypto(), ring: ring)
         let at = "2026-11-17T09:00:00.000Z"
-        let plain = MessageEntity(id: "m1", conversationId: "c", rootId: "r1", teamId: "t", authorKind: "user", body: "hi", createdAt: at, updatedAt: at, sessionId: "s1")
-        let sealed = MessageEntity(id: "m2", conversationId: "c", rootId: "r1", teamId: "t", authorKind: "agent", body: "exp-sealed:v1:3:secret", createdAt: at, updatedAt: at, sessionId: "s1")
-        let chatless = MessageEntity(id: "m3", conversationId: "c", rootId: "r1", teamId: "t", authorKind: "user", body: "x", createdAt: at, updatedAt: at)
+        let plain = MessageEntity(id: "m1", rootId: "r1", teamId: "t", authorKind: "user", body: "hi", createdAt: at, updatedAt: at, sessionId: "s1")
+        let sealed = MessageEntity(id: "m2", rootId: "r1", teamId: "t", authorKind: "agent", body: "exp-sealed:v1:3:secret", createdAt: at, updatedAt: at, sessionId: "s1")
+        let chatless = MessageEntity(id: "m3", rootId: "r1", teamId: "t", authorKind: "user", body: "x", createdAt: at, updatedAt: at)
         XCTAssertEqual(ChatStoreHub.storedMessage(plain, opener: opener)?["body"] as? String, "hi")
         XCTAssertEqual(ChatStoreHub.storedMessage(plain, opener: opener)?["createdAt"] as? Int64, ChatStoreWire.isoMs(at))
         XCTAssertTrue(ChatStoreHub.storedMessage(sealed, opener: opener)?["body"] is NSNull, "no key yet: no body")
         XCTAssertNil(ChatStoreHub.storedMessage(chatless, opener: opener))
         // #EXP-1998: a synced row carries the Postgres text form.
-        let synced = MessageEntity(id: "m4", conversationId: "c", rootId: "r1", teamId: "t", authorKind: "agent", body: "zeppelin", createdAt: "2026-11-17 09:00:00+00", updatedAt: at, sessionId: "s1")
+        let synced = MessageEntity(id: "m4", rootId: "r1", teamId: "t", authorKind: "agent", body: "zeppelin", createdAt: "2026-11-17 09:00:00+00", updatedAt: at, sessionId: "s1")
         XCTAssertEqual(ChatStoreHub.storedMessage(synced, opener: opener)?["createdAt"] as? Int64, ChatStoreWire.isoMs(at))
         ring.add([(rootId: "r1", epoch: 3, secret: Data(count: 32))])
         XCTAssertEqual(ChatStoreHub.storedMessage(sealed, opener: opener)?["body"] as? String, "secret")
@@ -375,7 +375,7 @@ final class ChatStoreTests: XCTestCase {
         accounts.append((manager, accountId))
         let pool = try manager.pool(forAccountId: accountId)
         func message(_ id: String, _ at: String) -> MessageEntity {
-            MessageEntity(id: id, conversationId: "c", rootId: "r1", teamId: "t", authorKind: "user", body: id, createdAt: at, updatedAt: at, sessionId: "r1")
+            MessageEntity(id: id, rootId: "r1", teamId: "t", authorKind: "user", body: id, createdAt: at, updatedAt: at, sessionId: "r1")
         }
         try pool.write { db in try message("new", "2026-11-20T09:00:00.000Z").save(db) }
         let fake = FakeFactory()

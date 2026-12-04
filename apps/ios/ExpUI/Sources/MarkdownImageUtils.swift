@@ -248,25 +248,6 @@ public enum MarkdownImageUtils {
         return result
     }
 
-    /// Replaces the URL of every image occurrence whose URL exactly equals
-    /// `oldUrl`, preserving alt text and any title verbatim. Targeted by URL
-    /// (not a blind substring replace) so alt text containing the URL string
-    /// can never be corrupted.
-    public static func replaceImageUrl(in markdown: String, from oldUrl: String, to newUrl: String) -> String {
-        let oldNS = oldUrl as NSString
-        let escapedNew = newUrl
-        return updateImages(in: markdown) { occ -> String? in
-            guard occ.url == oldUrl else { return nil }
-            // Rebuild only the url portion of the matched token, keeping alt + title.
-            let token = (markdown as NSString).substring(with: occ.range) as NSString
-            let relativeURLRange = NSRange(
-                location: occ.urlRange.location - occ.range.location,
-                length: oldNS.length
-            )
-            return token.replacingCharacters(in: relativeURLRange, with: escapedNew)
-        }
-    }
-
     /// Removes `![alt](draft://…)` references whose placeholder is no longer in
     /// `keep` (e.g. the user undid the insertion, or the upload failed and we
     /// are dropping a dangling draft). Only draft URLs are ever removed.
