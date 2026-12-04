@@ -81,6 +81,8 @@ describe(`eagent spec: the server's copy`, () => {
     expect(spec.offlineInputText(`mint`)).toBe(BUS_COPY.session_offline_input(`mint`))
     expect(spec.offlineInputText(null)).toBe(BUS_COPY.session_offline_input(null))
     expect(spec.stuckText(42)).toBe(BUS_COPY.session_stuck(42))
+    expect(spec.danglingText()).toBe(BUS_COPY.session_dangling)
+    expect(spec.danglingListenersText()).toBe(BUS_COPY.session_dangling_listeners)
     expect(spec.prOpenedText(7, `https://x.test/7`)).toBe(BUS_COPY.pr_opened(7, `https://x.test/7`))
     for (const blocked of [
       { window: `weekly`, resetsAt: `2026-11-03T19:00:00.000Z` },
