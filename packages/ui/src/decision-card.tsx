@@ -844,7 +844,7 @@ export function DecisionCard({
       {...drop.props}
       /* #EXP-2326: THE one gray of the band (dock.json): the DockCards' and the desktop card's surface. */
       className={cn(
-        `pointer-events-auto flex min-w-0 flex-col border border-glass-stroke-card bg-glass-card-opaque text-card-foreground outline-none transition-colors`,
+        `pointer-events-auto flex min-h-0 min-w-0 flex-col border border-glass-stroke-card bg-glass-card-opaque text-card-foreground outline-none transition-colors`,
         `data-[dragover]:border-ring data-[dragover]:bg-accent`,
         className
       )}
