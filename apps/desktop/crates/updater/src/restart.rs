@@ -85,8 +85,10 @@ pub struct Observed {
 ///
 /// #EXP-2174: a running CI job holds the restart until it ends, capped at
 /// the job's own timeout: a job cannot resume like a turn, and a cut one
-/// would only run again from the start. It holds no session's turns (the
-/// runner itself takes no new job while an update waits). A person's
+/// would only run again from the start. It holds no session's turns. The
+/// runner stops taking new jobs only once the sessions would let the restart
+/// go ([`Watch::ci_drains`], #EXP-2377): an update waiting on busy sessions
+/// for up to an hour no longer starves the team's CI all that time. A person's
 /// "Update now" asks before it cuts jobs; then, like a build the server
 /// refuses, it waits for nothing.
 pub fn decide(seen: &Observed, rested: Duration, waited: Duration) -> RestartGate {
@@ -135,6 +137,7 @@ pub struct Watch {
     ready_since: Option<Instant>,
     last_working: Option<Instant>,
     speed: u32,
+    ci_drains: bool,
 }
 
 impl Watch {
@@ -151,11 +154,22 @@ impl Watch {
         }
         if !ready {
             self.ready_since = None;
+            self.ci_drains = false;
             return RestartGate::Wait;
         }
         let since = *self.ready_since.get_or_insert(now);
         let rested = self.last_working.map_or(Duration::MAX, |at| now.saturating_duration_since(at));
-        decide(seen, rested, now.saturating_duration_since(since) * self.speed.max(1))
+        let waited = now.saturating_duration_since(since) * self.speed.max(1);
+        self.ci_drains = decide_sessions(seen, rested, waited) != RestartGate::Wait;
+        decide(seen, rested, waited)
+    }
+
+    /// #EXP-2377: whether the CI runner should stop taking new jobs: only
+    /// once the sessions would let the restart go (now or draining), as of
+    /// the last [`tick`](Self::tick). Before that the update waits on turns
+    /// anyway, and CI keeps running.
+    pub fn ci_drains(&self) -> bool {
+        self.ci_drains
     }
 }
 
@@ -193,6 +207,30 @@ mod tests {
             at += 5 * SEC;
         }
         panic!("never restarted");
+    }
+
+    #[test]
+    fn ci_keeps_taking_jobs_while_the_update_waits_on_working_sessions() {
+        // #EXP-2377: 0.14.195 waited on busy sessions and the runner took no
+        // job for the whole wait. Now CI drains only with the sessions.
+        let start = Instant::now();
+        let mut watch = Watch::default();
+        assert_eq!(watch.tick(start, true, &WORKING), RestartGate::Wait);
+        assert!(!watch.ci_drains(), "a working session's wait starves no CI");
+        assert_eq!(watch.tick(start + 10 * MIN, true, &WORKING), RestartGate::Wait);
+        assert!(!watch.ci_drains());
+        // Past DRAIN_AFTER the sessions drain: so does CI.
+        assert_eq!(watch.tick(start + DRAIN_AFTER, true, &WORKING), RestartGate::Drain);
+        assert!(watch.ci_drains());
+        // Sessions at rest would restart now; a running job holds it, and the
+        // runner takes nothing new meanwhile.
+        let mut watch = Watch::default();
+        let held = Observed { ci_left: Some(MIN), ..EMPTY };
+        assert_eq!(watch.tick(start, true, &held), RestartGate::Wait);
+        assert!(watch.ci_drains());
+        // No update: never draining.
+        assert_eq!(watch.tick(start, false, &held), RestartGate::Wait);
+        assert!(!watch.ci_drains());
     }
 
     /// #EXP-2174: a CI job holds the update until its own timeout, never
