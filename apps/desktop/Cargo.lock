@@ -6105,6 +6105,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "hands-spike"
+version = "0.0.0"
+dependencies = [
+ "data-encoding",
+ "emcp",
+ "enet-core",
+ "epilot",
+ "image",
+ "iroh",
+ "serde_json",
+ "tokio",
+ "webp",
+]
+
+[[package]]
 name = "harfrust"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
