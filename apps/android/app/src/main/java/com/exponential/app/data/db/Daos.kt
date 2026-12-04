@@ -1458,11 +1458,28 @@ interface DesignSystemDefaultDao {
     suspend fun clear()
 }
 
+/** #EXP-2369: one cloud device's busy-session count ([CloudDeviceDao.observeBusySessions]). */
+data class CloudBusyCount(val deviceRowId: String, val busy: Int)
+
 /** #EXP-2363: the synced `cloud_devices` shape (the member's cloud device). */
 @Dao
 interface CloudDeviceDao {
     @Query("SELECT * FROM cloud_devices ORDER BY created_at, id")
     fun observeAll(): Flow<List<CloudDeviceEntity>>
+
+    /**
+     * #EXP-2369 (`usageRows` Sessions): the busy sessions per cloud device,
+     * the server scheduler's count: sessions on its devices row's steer id,
+     * not ended, with a running turn or background tasks.
+     */
+    @Query(
+        "SELECT cd.device_row_id AS deviceRowId, COUNT(s.id) AS busy FROM cloud_devices cd " +
+            "JOIN devices d ON d.id = cd.device_row_id " +
+            "JOIN sessions s ON s.device_id = d.device_id " +
+            "WHERE s.status != 'ended' AND (s.busy = 1 OR s.background = 1) " +
+            "GROUP BY cd.device_row_id",
+    )
+    fun observeBusySessions(): Flow<List<CloudBusyCount>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: CloudDeviceEntity)

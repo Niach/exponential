@@ -100,7 +100,7 @@ final class CiRunTests: XCTestCase {
         let c = CiRun.Copy.self
         let statuses: [CiRun.Status] = [.queued, .running, .passed, .failed, .cancelled]
         let ours: [String: Any] = [
-            "title": c.title, "jobs": c.jobs, "steps": c.steps, "log": c.log,
+            "title": c.title, "jobs": c.jobs, "filterJobs": c.filterJobs, "noJobMatches": c.noJobMatches, "steps": c.steps, "log": c.log,
             "rerunFailed": c.rerunFailed, "cancel": c.cancel, "rerunAll": c.rerunAll, "fix": c.fix,
             "openExternal": c.openExternal, "breadcrumbRoot": c.breadcrumbRoot, "pullRequest": c.pullRequest,
             "sources": c.sources,

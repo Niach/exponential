@@ -54,7 +54,7 @@ pub(crate) fn page(key: &str, view: &CloudDeviceView, menu: bool, cx: &mut App) 
         .gap_4()
         .child(header)
         .when(menu, |this| this.child(h_flex().w_full().justify_end().child(crate::cloud_device::menu_rows(view, cx))))
-        .child(crate::cloud_device::page_sections(&format!("specimen-cloud-{key}"), view, cx))
+        .child(crate::cloud_device::page_sections(&format!("specimen-cloud-{key}"), view, None, cx))
 }
 
 pub(crate) fn render(window: &mut Window, cx: &mut App) -> Div {

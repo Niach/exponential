@@ -904,15 +904,21 @@ pub(crate) fn sheet(state: &Entity<DockState>, row: &DockRow, content: SheetCont
     // #EXP-2443: gpui paints every deferred draw of the window in priority
     // order, so a sheet held by the floating widget (a popup) at 0 sank
     // UNDER the widget while its hitboxes stayed on top (invisible rows
-    // took the presses).
+    // took the presses). #EXP-2461: at the widget's own priority, nested
+    // in it (THE LAYER RULE, `crate::toast::LAYER_PRIORITY`).
     .with_priority(if contained { SHEET_PRIORITY } else { 0 })
     .into_any_element()
 }
 
-/// #EXP-2443: the paint priority of a sheet held by a popup region (above
-/// `gpui_base::POPUP_PRIORITY`); its genUI documents' Menus paint above it
-/// ([`crate::ci_run::mount_layered`]).
-pub(crate) const SHEET_PRIORITY: usize = gpui_base::POPUP_PRIORITY + 1;
+/// #EXP-2443 / #EXP-2461: the paint priority of a sheet held by a popup
+/// region: THE region's (`gpui_base::POPUP_PRIORITY`), never above it. The
+/// sheet is nested in the region's layer, so gpui paints and hit-tests it
+/// above the region, and a gpui-component menu or popover opened in the
+/// sheet (also `POPUP_PRIORITY`, nested in the sheet) above the sheet; at
+/// `POPUP_PRIORITY + 1` such a menu painted UNDER the sheet while taking
+/// its presses (THE LAYER RULE, `crate::toast::LAYER_PRIORITY`). Its genUI
+/// documents' Menus paint above it ([`crate::ci_run::mount_layered`]).
+pub(crate) const SHEET_PRIORITY: usize = gpui_base::POPUP_PRIORITY;
 
 #[cfg(test)]
 mod tests {

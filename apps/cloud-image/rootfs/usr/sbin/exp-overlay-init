@@ -1,0 +1,35 @@
+#!/bin/sh
+# #EXP-2365: PID 1 before systemd (boot args `root=/dev/vda ro
+# init=/sbin/exp-overlay-init`, crates/cloud-host GUEST_CONTRACT.md).
+# vda = this image, read-only; vdb = the user's overlay disk (plain ext4 as
+# the guest sees it, label exp-overlay; the host decrypts LUKS and mkfs's it
+# on create). Mount vdb, lay an overlayfs over / with its upper dir, pivot
+# into it, and hand PID 1 to systemd. A missing or broken vdb is fatal on
+# purpose: running on the bare read-only base would silently lose work.
+set -eu
+
+fail() {
+  echo "exp-overlay-init: $*" >&2
+  # PID 1 exits → kernel panic → panic=1 reboot → Firecracker stops the VM
+  # (reboot=k), and the host reports the boot failed.
+  exit 1
+}
+
+mount -t proc proc /proc || fail "mount /proc"
+[ -e /dev/vdb ] || mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+[ -b /dev/vdb ] || fail "no overlay disk (/dev/vdb)"
+
+mount -t ext4 -o rw,noatime /dev/vdb /overlay || fail "mount /dev/vdb"
+mkdir -p /overlay/upper /overlay/work || fail "prepare the overlay"
+mount -t overlay overlay \
+  -o lowerdir=/,upperdir=/overlay/upper,workdir=/overlay/work /newroot || fail "mount the overlayfs"
+
+# Keep the overlay disk reachable inside the new root (backups read it),
+# then pivot: the read-only base stays mounted at /oldroot (the lower dir
+# lives on it).
+mount --move /overlay /newroot/overlay || fail "move /overlay"
+mount --move /dev /newroot/dev || fail "move /dev"
+umount /proc || true
+cd /newroot
+pivot_root . oldroot || fail "pivot_root"
+exec chroot . /sbin/init "$@"

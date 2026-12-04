@@ -522,13 +522,14 @@ fun ChatScreen(
     }
     // EXP-1323: the root's suggested tasks (THE Dock card while one is open:
     // Start, Start all, Do it here, Start on…, Start with…, File, Dismiss).
+    val cloudDevices = com.exponential.app.ui.components.LocalCloudDeviceSource.current
     val suggestionActions = ChatSuggestionActions(
         onStart = { rowId, itemId, deviceId, model -> viewModel.startSuggestion(rowId, itemId, deviceId, model) },
         onStartAll = viewModel::startAllSuggestions,
         onHere = viewModel::suggestionHere,
         onDismiss = viewModel::dismissSuggestion,
         onFile = viewModel::fileSuggestion,
-        devices = startDevices.map { SuggestionDevice(it.deviceId, it.deviceLabel, deviceIcon(it)) },
+        devices = startDevices.map { SuggestionDevice(it.deviceId, it.deviceLabel, deviceIcon(it, cloudDevices.isCloud(it.rowId))) },
         // Contract `codingModel` (fable · opus · sonnet · haiku), never a Default row.
         models = DomainContract.codingModelValues.map { it to modelLabel(it) },
         pending = suggestionPending,

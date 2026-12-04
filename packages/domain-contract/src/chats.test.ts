@@ -249,9 +249,12 @@ describe(`chatList at scale (#PERF-29)`, () => {
     const { groups, messages, reads } = account(2_000, 6)
     const visibleSessionIds = groups[0]!.rows.map((row) => row.sessionId)
     chatList({ groups, messages, reads, now, utcOffsetMinutes: 60, visibleSessionIds })
-    const start = performance.now()
+    // CPU time, not wall time (#EXP-2377): a CI runner at idle priority on a
+    // busy desktop waits for the CPU, which says nothing about the algorithm.
+    const start = process.cpuUsage()
     const list = chatList({ groups, messages, reads, now, utcOffsetMinutes: 60, visibleSessionIds })
-    const elapsed = performance.now() - start
+    const used = process.cpuUsage(start)
+    const elapsed = (used.user + used.system) / 1000
     expect(list.rows.length + list.archived).toBe(2_000)
     // Per-row scans (and a visible-id set per row): ~270 ms on a desktop; grouped once, ~16 ms.
     expect(elapsed).toBeLessThan(100)

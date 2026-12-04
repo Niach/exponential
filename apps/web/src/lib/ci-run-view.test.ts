@@ -39,7 +39,7 @@ function all(node: NestedNode, component: string): NestedNode[] {
 const opts = { selected: `j2`, log: CI_RUN_SPECIMEN.log, now: CI_RUN_SPECIMEN.now, phone: false }
 
 describe(`ciRunTree (ci-run.json LAYOUT, #EXP-2172 redesign)`, () => {
-  it(`wide: no breadcrumb (#EXP-2169), the commit title, the chip strip, Re-run failed + Fix + ⋯, the failure, the job list beside the job Card`, () => {
+  it(`wide: no breadcrumb (#EXP-2169), the commit title, the chip strip, Re-run failed + Fix + ⋯, the failure, the job list beside the job (#EXP-2439: no Card anywhere)`, () => {
     const tree = ciRunTree(specimen(), opts)
     expect(tree.id).toBe(ciFixture.testIds.page)
     expect(all(tree, `Breadcrumb`)).toHaveLength(0)
@@ -56,7 +56,9 @@ describe(`ciRunTree (ci-run.json LAYOUT, #EXP-2172 redesign)`, () => {
     expect(rows.map((r) => r.props?.selected)).toEqual([false, true, false])
     expect(rows[1]!.slots?.leading?.props).toMatchObject({ name: `ci-failed`, tone: `danger` })
     const card = find(tree, `${ciFixture.testIds.jobCard}.j2`)!
-    expect(card.props).toMatchObject({ title: `test (linux)` })
+    expect(card.component).toBe(`Stack`)
+    expect(find(card, `${ciFixture.testIds.jobCard}.j2.title`)?.props?.text).toBe(`test (linux)`)
+    expect(all(tree, `Card`)).toHaveLength(0)
     const steps = all(card, `TraceItem`)
     expect(steps.map((t) => [t.props?.status, t.props?.open])).toEqual([[`done`, false], [`done`, false], [`error`, true], [`skipped`, false]])
     const code = all(steps[2]!, `CodeBlock`)
@@ -64,13 +66,14 @@ describe(`ciRunTree (ci-run.json LAYOUT, #EXP-2172 redesign)`, () => {
     expect(code[0]!.props).toMatchObject({ language: `ansi`, lineNumbers: true, wrap: false, copyable: true, maxLines: ciFixture.logMaxLines.wide, follow: false, highlight: ciLogView(CI_RUN_SPECIMEN.log).highlight })
   })
 
-  it(`phones: no breadcrumb, chevron rows; drilling shows the job Card alone`, () => {
+  it(`phones: no breadcrumb, chevron rows; drilling shows the job alone`, () => {
     const tree = ciRunTree(specimen(), { ...opts, phone: true })
     expect(find(tree, ciFixture.testIds.breadcrumb)).toBeUndefined()
     expect(all(tree, `Row`).every((r) => r.props?.chevron === `right`)).toBe(true)
     expect(all(tree, `Card`)).toHaveLength(0)
     const drilled = ciRunTree(specimen(), { ...opts, phone: true, jobOpen: true })
-    expect(drilled.children?.map((c) => c.component)).toEqual([`Card`])
+    expect(drilled.children?.map((c) => c.id)).toEqual([`${ciFixture.testIds.jobCard}.j2`])
+    expect(all(drilled, `Card`)).toHaveLength(0)
     expect(find(drilled, `${ciFixture.testIds.log}.j2`)?.props?.maxLines).toBe(ciFixture.logMaxLines.phone)
   })
 
