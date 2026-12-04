@@ -1,0 +1,27 @@
+{
+  "copy": {
+    "dismiss": "Dismiss",
+    "dismissed": "Dismissed",
+    "waiting": "Waiting on you",
+    "waitingCount": "{count} waiting"
+  },
+  "icons": {
+    "plan": "coding-plan",
+    "question": "ui-help",
+    "dismiss": "ui-close",
+    "waiting": "ui-help"
+  },
+  "constants": {
+    "labelMax": 24,
+    "ellipsis": "…",
+    "highlightMs": 1600,
+    "deepLinkMs": 10000
+  },
+  "testIds": {
+    "dismiss": "card-dismiss",
+    "dismissed": "card-dismissed",
+    "chip": "waiting-chip",
+    "button": "waiting-button",
+    "menu": "waiting-menu"
+  }
+}

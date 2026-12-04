@@ -7,11 +7,11 @@
 // Android `domain/SessionTree.kt`. The fixtures' `$comment`s hold the rules;
 // this file is the reference.
 
-import cardFixture from "../fixtures/session-card.json" with { type: "json" }
-import chatFixture from "../fixtures/session-chat.json" with { type: "json" }
-import listFixture from "../fixtures/chat-list.json" with { type: "json" }
-import chats from "../fixtures/chats.json" with { type: "json" }
-import mergeTrainFixture from "../fixtures/merge-train.json" with { type: "json" }
+import cardFixture from "../fixtures-runtime/session-card.json" with { type: "json" }
+import chatFixture from "../fixtures-runtime/session-chat.json" with { type: "json" }
+import listFixture from "../fixtures-runtime/chat-list.json" with { type: "json" }
+import chats from "../fixtures-runtime/chats.json" with { type: "json" }
+import mergeTrainFixture from "../fixtures-runtime/merge-train.json" with { type: "json" }
 import { sessionTitles, titleIndex } from "./session-title"
 import { pictureFor, planPages, type CardSurface, type PlanCardPicture } from "./plan-card"
 import { chatTimeLabel, commandDivider } from "./chats"

@@ -4,7 +4,7 @@
 // desktop `domain::waiting_cards`, iOS ExpCore `WaitingCards.swift`,
 // Android `domain/WaitingCards.kt` replay `fixtures/waiting-cards.json`.
 
-import fixture from "../fixtures/waiting-cards.json" with { type: "json" }
+import fixture from "../fixtures-runtime/waiting-cards.json" with { type: "json" }
 import { askDockLabel, askDockTitle, type AskDockKind } from "./ask-dock"
 
 export const WAITING_CARDS_COPY = fixture.copy

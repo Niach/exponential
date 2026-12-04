@@ -3,7 +3,7 @@
 // iOS ExpCore `SystemSearch.swift` and Android `domain/SystemSearch.kt`.
 // The fixture's `$comment` holds the rules; this is the reference.
 
-import fixture from "../fixtures/system-search.json" with { type: "json" }
+import fixture from "../fixtures-runtime/system-search.json" with { type: "json" }
 
 export const SYSTEM_SEARCH = fixture
 

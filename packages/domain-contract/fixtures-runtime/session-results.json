@@ -1,0 +1,312 @@
+{
+  "groups": [
+    {
+      "name": "null blob",
+      "raw": null,
+      "expected": []
+    },
+    {
+      "name": "pictures only keep today's grouping",
+      "raw": [
+        {
+          "topic": "nav",
+          "label": "web",
+          "attachmentId": "a1",
+          "width": 100,
+          "height": 50
+        },
+        {
+          "topic": "nav",
+          "label": "ios",
+          "attachmentId": "a2",
+          "width": null,
+          "height": null
+        },
+        {
+          "topic": "chat",
+          "label": "web",
+          "attachmentId": "a3"
+        }
+      ],
+      "expected": [
+        {
+          "topic": "nav",
+          "text": null,
+          "entries": [
+            {
+              "label": "web",
+              "attachmentId": "a1"
+            },
+            {
+              "label": "ios",
+              "attachmentId": "a2"
+            }
+          ]
+        },
+        {
+          "topic": "chat",
+          "text": null,
+          "entries": [
+            {
+              "label": "web",
+              "attachmentId": "a3"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a summary text first opens the report, text sits on its own topic",
+      "raw": [
+        {
+          "topic": "Summary",
+          "label": null,
+          "attachmentId": null,
+          "width": null,
+          "height": null,
+          "text": "  ## Done\n- shipped #EXP-1\n  "
+        },
+        {
+          "topic": "nav",
+          "label": null,
+          "attachmentId": null,
+          "text": "The nav bar"
+        },
+        {
+          "topic": "nav",
+          "label": "web",
+          "attachmentId": "a1",
+          "width": 100,
+          "height": 50
+        }
+      ],
+      "expected": [
+        {
+          "topic": "Summary",
+          "text": "## Done\n- shipped #EXP-1",
+          "entries": []
+        },
+        {
+          "topic": "nav",
+          "text": "The nav bar",
+          "entries": [
+            {
+              "label": "web",
+              "attachmentId": "a1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "text filed after a topic's pictures still attaches to that topic",
+      "raw": [
+        {
+          "topic": "nav",
+          "label": "web",
+          "attachmentId": "a1"
+        },
+        {
+          "topic": "chat",
+          "label": "web",
+          "attachmentId": "a2"
+        },
+        {
+          "topic": "nav",
+          "label": null,
+          "attachmentId": null,
+          "text": "Later words"
+        }
+      ],
+      "expected": [
+        {
+          "topic": "nav",
+          "text": "Later words",
+          "entries": [
+            {
+              "label": "web",
+              "attachmentId": "a1"
+            }
+          ]
+        },
+        {
+          "topic": "chat",
+          "text": null,
+          "entries": [
+            {
+              "label": "web",
+              "attachmentId": "a2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "blank text, missing topic and malformed rows drop; the first text of a topic wins",
+      "raw": [
+        {
+          "topic": "a",
+          "label": null,
+          "attachmentId": null,
+          "text": "   "
+        },
+        {
+          "label": null,
+          "attachmentId": null,
+          "text": "no topic"
+        },
+        "junk",
+        [
+          1
+        ],
+        {
+          "topic": "b",
+          "text": "first"
+        },
+        {
+          "topic": "b",
+          "text": "second"
+        },
+        {
+          "topic": "c",
+          "label": "web",
+          "attachmentId": "a9",
+          "text": "ignored on a picture"
+        }
+      ],
+      "expected": [
+        {
+          "topic": "b",
+          "text": "first",
+          "entries": []
+        },
+        {
+          "topic": "c",
+          "text": null,
+          "entries": [
+            {
+              "label": "web",
+              "attachmentId": "a9"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a JSON string blob parses like the array",
+      "raw": "[{\"topic\":\"Summary\",\"label\":null,\"attachmentId\":null,\"text\":\"Hi\"}]",
+      "expected": [
+        {
+          "topic": "Summary",
+          "text": "Hi",
+          "entries": []
+        }
+      ]
+    }
+  ],
+  "files": {
+    "maxFiles": 40
+  },
+  "guide": {
+    "sections": [
+      {
+        "name": "summary leads wherever it sits",
+        "topics": [
+          "nav",
+          "Summary",
+          "chat"
+        ],
+        "lead": "Summary",
+        "sections": [
+          [
+            "nav",
+            1,
+            2
+          ],
+          [
+            "chat",
+            2,
+            2
+          ]
+        ]
+      },
+      {
+        "name": "no summary",
+        "topics": [
+          "nav"
+        ],
+        "lead": null,
+        "sections": [
+          [
+            "nav",
+            1,
+            1
+          ]
+        ]
+      },
+      {
+        "name": "case-insensitive, first summary only",
+        "topics": [
+          "SUMMARY",
+          " summary ",
+          "x"
+        ],
+        "lead": "SUMMARY",
+        "sections": [
+          [
+            " summary ",
+            1,
+            2
+          ],
+          [
+            "x",
+            2,
+            2
+          ]
+        ]
+      },
+      {
+        "name": "empty",
+        "topics": [],
+        "lead": null,
+        "sections": []
+      }
+    ],
+    "captions": [
+      {
+        "index": 1,
+        "total": 4,
+        "text": "01 / 04"
+      },
+      {
+        "index": 12,
+        "total": 12,
+        "text": "12 / 12"
+      }
+    ]
+  },
+  "tiles": {},
+  "issueResultsRun": {
+    "now": "2026-09-29T12:00:00Z"
+  },
+  "stream": {},
+  "coverage": {
+    "fileCountLabels": [
+      [
+        0,
+        "0 files"
+      ],
+      [
+        1,
+        "1 file"
+      ],
+      [
+        6,
+        "6 files"
+      ]
+    ]
+  },
+  "prScope": {},
+  "turns": {},
+  "viewer": {}
+}

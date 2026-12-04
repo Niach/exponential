@@ -1,7 +1,7 @@
 import * as React from "react"
 import { Command as CommandPrimitive, useCommandState } from "cmdk"
 import { Popover as PopoverPrimitive } from "radix-ui"
-import spec from "@exp/domain-contract/fixtures/search-list.json"
+import spec from "@exp/domain-contract/fixtures-runtime/search-list.json"
 
 import { cn } from "./cn"
 import {

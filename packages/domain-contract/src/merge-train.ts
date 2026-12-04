@@ -1,5 +1,5 @@
 import contract from "../contract.json" with { type: "json" }
-import fixture from "../fixtures/merge-train.json" with { type: "json" }
+import fixture from "../fixtures-runtime/merge-train.json" with { type: "json" }
 
 // EXP-1707 (fixtures/merge-train.json, epic #EXP-1704): the merge train's
 // pure half. Readiness, the per-PR state machine, batching + bisect, the

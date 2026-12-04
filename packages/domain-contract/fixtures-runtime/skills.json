@@ -1,0 +1,134 @@
+{
+  "title": "Skills",
+  "limits": {
+    "nameMax": 64,
+    "namePattern": "^[a-z0-9-]+$",
+    "descriptionMax": 1024,
+    "bodyMaxBytes": 65536,
+    "perSession": 20
+  },
+  "permissions": {
+    "owner": {
+      "read": true,
+      "write": true,
+      "pick": true
+    },
+    "member": {
+      "read": true,
+      "write": false,
+      "pick": true
+    },
+    "phone": {
+      "read": true,
+      "write": false,
+      "pick": true
+    }
+  },
+  "builtin": {
+    "names": [
+      "exponential-apps",
+      "exponential-express",
+      "exponential-genui",
+      "exponential-motion",
+      "exponential-workflow"
+    ],
+    "editorDelivery": [
+      "exponential-apps",
+      "exponential-express",
+      "exponential-genui",
+      "exponential-motion"
+    ],
+    "pill": "Built-in",
+    "source": "packages/exponential-ui/skills"
+  },
+  "navRow": {
+    "id": "skills",
+    "label": "Skills",
+    "group": "agents",
+    "after": "mcp"
+  },
+  "list": {
+    "newButton": "New skill",
+    "defaultPill": "Default",
+    "empty": {
+      "title": "No skills yet",
+      "ownerAction": "New skill"
+    },
+    "testIds": {
+      "page": "settings-skills-page",
+      "list": "settings-skills-list",
+      "row": "settings-skills-row"
+    }
+  },
+  "page": {
+    "fields": [
+      {
+        "id": "name",
+        "label": "Name",
+        "placeholder": "review-checklist"
+      },
+      {
+        "id": "description",
+        "label": "Description",
+        "placeholder": "What the skill does and when to use it"
+      },
+      {
+        "id": "body",
+        "label": "Instructions",
+        "placeholder": "The SKILL.md body, in markdown"
+      },
+      {
+        "id": "enabledByDefault",
+        "label": "Pre-select in new sessions"
+      },
+      {
+        "id": "delete",
+        "label": "Delete skill",
+        "ownerOnly": true
+      }
+    ],
+    "save": "Save",
+    "deleteConfirm": {
+      "title": "Delete this skill?",
+      "body": "Sessions that picked it run without it from their next start.",
+      "confirm": "Delete",
+      "cancel": "Cancel"
+    },
+    "errors": {
+      "nameRequired": "Name is required",
+      "nameTooLong": "Name is too long",
+      "nameInvalid": "Use lowercase letters, numbers and hyphens",
+      "nameTaken": "A skill with this name already exists",
+      "descriptionRequired": "Description is required",
+      "descriptionTooLong": "Description is too long",
+      "bodyRequired": "Instructions are required",
+      "bodyTooLong": "Instructions are too long"
+    }
+  },
+  "menuRow": {
+    "id": "skills",
+    "kind": "submenu",
+    "label": "Skills",
+    "icon": "ui-docs",
+    "surfaces": [
+      "launch"
+    ],
+    "when": [
+      "temporary",
+      "skills"
+    ],
+    "after": "mcp-servers",
+    "condition": "the team has at least one skill"
+  },
+  "agentRow": {
+    "id": "skills",
+    "label": "Skills",
+    "after": "device",
+    "assistantAfter": "runs-on: the last row",
+    "none": "None"
+  },
+  "menuValue": {
+    "one": "1",
+    "other": "{n}"
+  }
+}

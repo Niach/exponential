@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 // #EXP-2161 (member-space.json): Runs on's team sections, the pick's confirm,
 // the waiting line, the empty device.
+import memberSpaceFixture from "@exp/domain-contract/fixtures/member-space.json" with { type: "json" }
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { MEMBER_SPACE, MEMBER_SPACE_COPY } from "@exp/domain-contract/member-space"
+import { MEMBER_SPACE_COPY } from "@exp/domain-contract/member-space"
 import type { Device } from "@/db/schema"
 
 const request = vi.hoisted(() => vi.fn())
@@ -59,7 +60,7 @@ const show = (deviceId: string | null) => {
 }
 
 describe(`member-space.json sectionCases`, () => {
-  for (const c of MEMBER_SPACE.sectionCases) {
+  for (const c of memberSpaceFixture.sectionCases) {
     it(c.name, () => {
       const { picks, value } = spacePicks(
         c.devices.map((row) => ({ ...row, id: row.rowId, lastSeenAt: seen(row.online), icon: null, kind: `server` })),

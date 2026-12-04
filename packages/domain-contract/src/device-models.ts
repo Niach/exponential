@@ -6,7 +6,7 @@
 // Android `domain/DeviceModels.kt`, web `@exp/domain-contract/device-models`.
 // The fixture's `$comment` holds the rules; this is the reference.
 
-import fixture from "../fixtures/device-models.json" with { type: "json" }
+import fixture from "../fixtures-runtime/device-models.json" with { type: "json" }
 
 export const DEVICE_MODELS_COPY = fixture.copy
 export const DEVICE_MODELS_TEST_IDS = fixture.testIds

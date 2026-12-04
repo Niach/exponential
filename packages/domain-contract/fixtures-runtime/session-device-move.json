@@ -1,0 +1,7 @@
+{
+  "reasons": {
+    "offline": "This device is offline.",
+    "visibility": "This device is shared differently, so the session can't move here.",
+    "noLogin": "This device has no signed-in login for this agent."
+  }
+}

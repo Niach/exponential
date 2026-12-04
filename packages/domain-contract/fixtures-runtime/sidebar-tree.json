@@ -1,0 +1,1648 @@
+{
+  "copy": {
+    "home": "Home",
+    "needsYou": "Needs you",
+    "chats": "Chats",
+    "drafts": "Drafts",
+    "devices": "Devices",
+    "ci": "CI",
+    "teams": "Teams",
+    "addDevice": "Add device",
+    "deviceSettings": "Device settings",
+    "teamActions": "Team actions",
+    "new": "New",
+    "newFolder": "New folder",
+    "settings": "Settings",
+    "board": "Board",
+    "agent": "Agent",
+    "app": "App",
+    "session": "Session",
+    "repository": "Repository",
+    "newTeam": "New team",
+    "joinTeam": "Join team",
+    "removeFromSidebar": "Remove from sidebar"
+  },
+  "maxDepth": 3,
+  "openKeys": {
+    "devices": "sidebar-devices-open",
+    "team": "sidebar-team-open:{teamId}"
+  },
+  "teamsMenu": [
+    "new-team",
+    "join-team"
+  ],
+  "root": [
+    {
+      "name": "nothing pending: the five fixed rows minus the conditional ones",
+      "needsYou": 0,
+      "drafts": 0,
+      "assistant": true,
+      "expected": [
+        "assistant",
+        "home",
+        "chats",
+        "devices",
+        "ci"
+      ]
+    },
+    {
+      "name": "needs you and drafts show while they count",
+      "needsYou": 3,
+      "drafts": 1,
+      "assistant": true,
+      "expected": [
+        "assistant",
+        "home",
+        "needs-you",
+        "chats",
+        "drafts",
+        "devices",
+        "ci"
+      ]
+    },
+    {
+      "name": "drafts only",
+      "needsYou": 0,
+      "drafts": 2,
+      "assistant": true,
+      "expected": [
+        "assistant",
+        "home",
+        "chats",
+        "drafts",
+        "devices",
+        "ci"
+      ]
+    },
+    {
+      "name": "no Assistant yet: no row",
+      "needsYou": 0,
+      "drafts": 0,
+      "assistant": false,
+      "expected": [
+        "home",
+        "chats",
+        "devices",
+        "ci"
+      ]
+    }
+  ],
+  "devices": [
+    {
+      "name": "mine by name, then teammates' shared servers with the first shared team of mine",
+      "viewerTeamIds": [
+        "t-acme",
+        "t-side"
+      ],
+      "devices": [
+        {
+          "id": "d-3",
+          "name": "mint",
+          "mine": true,
+          "online": true,
+          "sharedTeamIds": []
+        },
+        {
+          "id": "d-1",
+          "name": "MacBook",
+          "mine": true,
+          "online": true,
+          "sharedTeamIds": []
+        },
+        {
+          "id": "d-9",
+          "name": "Build server",
+          "mine": false,
+          "online": false,
+          "sharedTeamIds": [
+            "t-other",
+            "t-side",
+            "t-acme"
+          ]
+        },
+        {
+          "id": "d-2",
+          "name": "Windows",
+          "mine": true,
+          "online": false,
+          "sharedTeamIds": []
+        },
+        {
+          "id": "d-8",
+          "name": "Acme CI",
+          "mine": false,
+          "online": true,
+          "sharedTeamIds": [
+            "t-acme"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "d-1",
+          "mine": true,
+          "muted": false,
+          "teamId": null
+        },
+        {
+          "id": "d-3",
+          "mine": true,
+          "muted": false,
+          "teamId": null
+        },
+        {
+          "id": "d-2",
+          "mine": true,
+          "muted": true,
+          "teamId": null
+        },
+        {
+          "id": "d-8",
+          "mine": false,
+          "muted": false,
+          "teamId": "t-acme"
+        },
+        {
+          "id": "d-9",
+          "mine": false,
+          "muted": true,
+          "teamId": "t-acme"
+        }
+      ]
+    },
+    {
+      "name": "a teammate's device shared with no team of mine never shows",
+      "viewerTeamIds": [
+        "t-acme"
+      ],
+      "devices": [
+        {
+          "id": "d-1",
+          "name": "MacBook",
+          "mine": true,
+          "online": true,
+          "sharedTeamIds": []
+        },
+        {
+          "id": "d-7",
+          "name": "Elsewhere",
+          "mine": false,
+          "online": true,
+          "sharedTeamIds": [
+            "t-other"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "d-1",
+          "mine": true,
+          "muted": false,
+          "teamId": null
+        }
+      ]
+    },
+    {
+      "name": "ties by name keep id order",
+      "viewerTeamIds": [],
+      "devices": [
+        {
+          "id": "d-b",
+          "name": "box",
+          "mine": true,
+          "online": true,
+          "sharedTeamIds": []
+        },
+        {
+          "id": "d-a",
+          "name": "Box",
+          "mine": true,
+          "online": true,
+          "sharedTeamIds": []
+        }
+      ],
+      "expected": [
+        {
+          "id": "d-a",
+          "mine": true,
+          "muted": false,
+          "teamId": null
+        },
+        {
+          "id": "d-b",
+          "mine": true,
+          "muted": false,
+          "teamId": null
+        }
+      ]
+    }
+  ],
+  "teams": [
+    {
+      "name": "member teams by name, the personal team never shows",
+      "teams": [
+        {
+          "id": "t-side",
+          "name": "side project",
+          "kind": "team"
+        },
+        {
+          "id": "t-me",
+          "name": "Personal",
+          "kind": "personal"
+        },
+        {
+          "id": "t-acme",
+          "name": "Acme",
+          "kind": "team"
+        },
+        {
+          "id": "t-2",
+          "name": "acme",
+          "kind": "team"
+        }
+      ],
+      "expected": [
+        "t-2",
+        "t-acme",
+        "t-side"
+      ]
+    }
+  ],
+  "teamMenu": [
+    {
+      "name": "an owner gets every New entry",
+      "owner": true,
+      "expected": [
+        {
+          "id": "new",
+          "children": [
+            "session",
+            "agent",
+            "app",
+            "board",
+            "repository"
+          ]
+        },
+        {
+          "id": "new-folder",
+          "children": []
+        },
+        {
+          "id": "settings",
+          "children": []
+        }
+      ]
+    },
+    {
+      "name": "a member creates sessions only",
+      "owner": false,
+      "expected": [
+        {
+          "id": "new",
+          "children": [
+            "session"
+          ]
+        },
+        {
+          "id": "new-folder",
+          "children": []
+        },
+        {
+          "id": "settings",
+          "children": []
+        }
+      ]
+    }
+  ],
+  "teamItems": [
+    {
+      "name": "boards, repositories, agents, apps, then placed sessions",
+      "boards": [
+        {
+          "id": "b-2",
+          "sortOrder": 2
+        },
+        {
+          "id": "b-1",
+          "sortOrder": 1
+        }
+      ],
+      "repositories": [
+        {
+          "id": "r-3",
+          "sortOrder": 0,
+          "fullName": "acme/site"
+        },
+        {
+          "id": "r-1",
+          "sortOrder": 0,
+          "fullName": "acme/Engine"
+        },
+        {
+          "id": "r-2",
+          "sortOrder": -1,
+          "fullName": "acme/zeta"
+        }
+      ],
+      "agents": [
+        {
+          "id": "a-2",
+          "sortOrder": 5,
+          "role": "agent"
+        },
+        {
+          "id": "a-x",
+          "sortOrder": 0,
+          "role": "assistant"
+        },
+        {
+          "id": "a-1",
+          "sortOrder": 1,
+          "role": "agent"
+        }
+      ],
+      "apps": [
+        {
+          "id": "p-2",
+          "name": "crm"
+        },
+        {
+          "id": "p-1",
+          "name": "Calendar"
+        }
+      ],
+      "sessions": [
+        {
+          "id": "s-1",
+          "teamId": "t-acme",
+          "parentId": null
+        },
+        {
+          "id": "s-2",
+          "teamId": "t-acme",
+          "parentId": null
+        },
+        {
+          "id": "s-3",
+          "teamId": "t-side",
+          "parentId": null
+        },
+        {
+          "id": "s-4",
+          "teamId": "t-acme",
+          "parentId": "s-1"
+        }
+      ],
+      "teamId": "t-acme",
+      "entries": [
+        {
+          "id": "e-2",
+          "kind": "item",
+          "targetId": "s-2",
+          "parentId": null,
+          "name": null,
+          "sortOrder": 1
+        },
+        {
+          "id": "e-3",
+          "kind": "item",
+          "targetId": "s-3",
+          "parentId": null,
+          "name": null,
+          "sortOrder": 2
+        },
+        {
+          "id": "e-4",
+          "kind": "item",
+          "targetId": "s-4",
+          "parentId": null,
+          "name": null,
+          "sortOrder": 3
+        },
+        {
+          "id": "e-9",
+          "kind": "item",
+          "targetId": "s-gone",
+          "parentId": null,
+          "name": null,
+          "sortOrder": 4
+        }
+      ],
+      "expected": [
+        {
+          "id": "b-1",
+          "kind": "board"
+        },
+        {
+          "id": "b-2",
+          "kind": "board"
+        },
+        {
+          "id": "r-2",
+          "kind": "repository"
+        },
+        {
+          "id": "r-1",
+          "kind": "repository"
+        },
+        {
+          "id": "r-3",
+          "kind": "repository"
+        },
+        {
+          "id": "a-1",
+          "kind": "agent"
+        },
+        {
+          "id": "a-2",
+          "kind": "agent"
+        },
+        {
+          "id": "p-1",
+          "kind": "app"
+        },
+        {
+          "id": "p-2",
+          "kind": "app"
+        },
+        {
+          "id": "s-2",
+          "kind": "session"
+        }
+      ]
+    },
+    {
+      "name": "an empty team",
+      "boards": [],
+      "repositories": [],
+      "agents": [],
+      "apps": [],
+      "sessions": [],
+      "teamId": "t-acme",
+      "entries": [],
+      "expected": []
+    }
+  ],
+  "teamRows": [
+    {
+      "name": "the team row at depth 0, its nodes one deeper",
+      "teamId": "t-acme",
+      "open": true,
+      "rows": [
+        {
+          "kind": "folder",
+          "id": "f-1",
+          "depth": 0,
+          "group": true,
+          "name": "Mobile",
+          "open": true,
+          "count": 1
+        },
+        {
+          "kind": "item",
+          "id": "b-1",
+          "depth": 1,
+          "group": false,
+          "name": null,
+          "open": false,
+          "count": 0
+        },
+        {
+          "kind": "item",
+          "id": "a-1",
+          "depth": 0,
+          "group": false,
+          "name": null,
+          "open": false,
+          "count": 0
+        }
+      ],
+      "expected": [
+        {
+          "kind": "team",
+          "id": "t-acme",
+          "depth": 0,
+          "group": true,
+          "name": null,
+          "open": true,
+          "count": 2
+        },
+        {
+          "kind": "folder",
+          "id": "f-1",
+          "depth": 1,
+          "group": true,
+          "name": "Mobile",
+          "open": true,
+          "count": 1
+        },
+        {
+          "kind": "item",
+          "id": "b-1",
+          "depth": 2,
+          "group": false,
+          "name": null,
+          "open": false,
+          "count": 0
+        },
+        {
+          "kind": "item",
+          "id": "a-1",
+          "depth": 1,
+          "group": false,
+          "name": null,
+          "open": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "name": "a closed team shows only its row (count = its top-level nodes)",
+      "teamId": "t-acme",
+      "open": false,
+      "rows": [
+        {
+          "kind": "folder",
+          "id": "f-1",
+          "depth": 0,
+          "group": true,
+          "name": "Mobile",
+          "open": true,
+          "count": 1
+        },
+        {
+          "kind": "item",
+          "id": "b-1",
+          "depth": 1,
+          "group": false,
+          "name": null,
+          "open": false,
+          "count": 0
+        },
+        {
+          "kind": "item",
+          "id": "a-1",
+          "depth": 0,
+          "group": false,
+          "name": null,
+          "open": false,
+          "count": 0
+        }
+      ],
+      "expected": [
+        {
+          "kind": "team",
+          "id": "t-acme",
+          "depth": 0,
+          "group": true,
+          "name": null,
+          "open": false,
+          "count": 2
+        }
+      ]
+    }
+  ],
+  "drop": [
+    {
+      "name": "a session dropped into a folder",
+      "teamId": "t-acme",
+      "items": [
+        "b-1",
+        "a-1"
+      ],
+      "entries": [
+        {
+          "id": "f-1",
+          "kind": "folder",
+          "targetId": null,
+          "parentId": null,
+          "name": "Mobile",
+          "sortOrder": 1
+        },
+        {
+          "id": "e-1",
+          "kind": "item",
+          "targetId": "b-1",
+          "parentId": "f-1",
+          "name": null,
+          "sortOrder": 1
+        }
+      ],
+      "session": {
+        "id": "s-1",
+        "teamId": "t-acme",
+        "parentId": null
+      },
+      "move": {
+        "id": "s-1",
+        "into": "f-1"
+      },
+      "newFolderId": "f-new",
+      "expected": {
+        "upserts": [
+          {
+            "id": null,
+            "kind": "item",
+            "targetId": "s-1",
+            "parentId": "f-1",
+            "name": null,
+            "sortOrder": 2
+          },
+          {
+            "id": null,
+            "kind": "item",
+            "targetId": "a-1",
+            "parentId": null,
+            "name": null,
+            "sortOrder": 2
+          }
+        ],
+        "deletes": [],
+        "createdFolderId": null
+      }
+    },
+    {
+      "name": "a session of another team is refused",
+      "teamId": "t-acme",
+      "items": [
+        "b-1"
+      ],
+      "entries": [],
+      "session": {
+        "id": "s-9",
+        "teamId": "t-side",
+        "parentId": null
+      },
+      "move": {
+        "id": "s-9",
+        "after": "b-1"
+      },
+      "newFolderId": "f-new",
+      "expected": null
+    },
+    {
+      "name": "a child session is refused (roots only)",
+      "teamId": "t-acme",
+      "items": [
+        "b-1"
+      ],
+      "entries": [],
+      "session": {
+        "id": "s-5",
+        "teamId": "t-acme",
+        "parentId": "s-1"
+      },
+      "move": {
+        "id": "s-5",
+        "after": "b-1"
+      },
+      "newFolderId": "f-new",
+      "expected": null
+    },
+    {
+      "name": "a session already in the tree is a plain move",
+      "teamId": "t-acme",
+      "items": [
+        "b-1",
+        "s-1"
+      ],
+      "entries": [
+        {
+          "id": "e-1",
+          "kind": "item",
+          "targetId": "b-1",
+          "parentId": null,
+          "name": null,
+          "sortOrder": 1
+        },
+        {
+          "id": "e-2",
+          "kind": "item",
+          "targetId": "s-1",
+          "parentId": null,
+          "name": null,
+          "sortOrder": 2
+        }
+      ],
+      "session": {
+        "id": "s-1",
+        "teamId": "t-acme",
+        "parentId": null
+      },
+      "move": {
+        "id": "s-1",
+        "before": "b-1"
+      },
+      "newFolderId": "f-new",
+      "expected": {
+        "upserts": [
+          {
+            "id": "e-2",
+            "kind": "item",
+            "targetId": "s-1",
+            "parentId": null,
+            "name": null,
+            "sortOrder": 1
+          },
+          {
+            "id": "e-1",
+            "kind": "item",
+            "targetId": "b-1",
+            "parentId": null,
+            "name": null,
+            "sortOrder": 2
+          }
+        ],
+        "deletes": [],
+        "createdFolderId": null
+      }
+    }
+  ],
+  "repositoryRow": {
+    "glyph": "action-repository",
+    "github": "ui-github",
+    "cloneUrl": [
+      {
+        "name": "hosted: its exp:// remote",
+        "provider": "ecode",
+        "fullName": "acme/engine",
+        "expected": "exp://acme/engine"
+      },
+      {
+        "name": "GitHub: its https remote",
+        "provider": "github",
+        "fullName": "acme-inc/site",
+        "expected": "https://github.com/acme-inc/site.git"
+      }
+    ]
+  },
+  "edeLocal": [
+    {
+      "name": "no desktops: the local row alone",
+      "desktops": [],
+      "expected": [
+        {
+          "kind": "local",
+          "id": "local",
+          "desktopId": null,
+          "depth": 0
+        }
+      ]
+    },
+    {
+      "name": "desktops by name (case-insensitive, ties by id), each its boards by sortOrder (ties by id)",
+      "desktops": [
+        {
+          "id": "d-2",
+          "name": "work",
+          "boards": [
+            {
+              "id": "b-3",
+              "name": "Later",
+              "sortOrder": 2
+            },
+            {
+              "id": "b-2",
+              "name": "Inbox",
+              "sortOrder": 1
+            },
+            {
+              "id": "b-1",
+              "name": "Also first",
+              "sortOrder": 1
+            }
+          ]
+        },
+        {
+          "id": "d-3",
+          "name": "Home",
+          "boards": []
+        },
+        {
+          "id": "d-1",
+          "name": "Work",
+          "boards": [
+            {
+              "id": "b-9",
+              "name": "Tasks",
+              "sortOrder": 0
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "local",
+          "id": "local",
+          "desktopId": null,
+          "depth": 0
+        },
+        {
+          "kind": "desktop",
+          "id": "d-3",
+          "desktopId": "d-3",
+          "depth": 1
+        },
+        {
+          "kind": "desktop",
+          "id": "d-1",
+          "desktopId": "d-1",
+          "depth": 1
+        },
+        {
+          "kind": "board",
+          "id": "b-9",
+          "desktopId": "d-1",
+          "depth": 2
+        },
+        {
+          "kind": "desktop",
+          "id": "d-2",
+          "desktopId": "d-2",
+          "depth": 1
+        },
+        {
+          "kind": "board",
+          "id": "b-1",
+          "desktopId": "d-2",
+          "depth": 2
+        },
+        {
+          "kind": "board",
+          "id": "b-2",
+          "desktopId": "d-2",
+          "depth": 2
+        },
+        {
+          "kind": "board",
+          "id": "b-3",
+          "desktopId": "d-2",
+          "depth": 2
+        }
+      ]
+    },
+    {
+      "name": "one desktop without boards",
+      "desktops": [
+        {
+          "id": "d-1",
+          "name": "Laptop",
+          "boards": []
+        }
+      ],
+      "expected": [
+        {
+          "kind": "local",
+          "id": "local",
+          "desktopId": null,
+          "depth": 0
+        },
+        {
+          "kind": "desktop",
+          "id": "d-1",
+          "desktopId": "d-1",
+          "depth": 1
+        }
+      ]
+    }
+  ],
+  "phone": {
+    "rows": [
+      {
+        "name": "an open team: the member's order, the folder's items one deeper, the empty folder hidden, unplaced items after",
+        "teams": [
+          {
+            "id": "t-1",
+            "items": [
+              {
+                "id": "b-1",
+                "kind": "board"
+              },
+              {
+                "id": "b-2",
+                "kind": "board"
+              },
+              {
+                "id": "a-1",
+                "kind": "agent"
+              },
+              {
+                "id": "p-1",
+                "kind": "app"
+              },
+              {
+                "id": "s-1",
+                "kind": "session"
+              }
+            ],
+            "entries": [
+              {
+                "id": "f-1",
+                "kind": "folder",
+                "targetId": null,
+                "parentId": null,
+                "name": "Mobile",
+                "sortOrder": 1
+              },
+              {
+                "id": "e-1",
+                "kind": "item",
+                "targetId": "b-1",
+                "parentId": "f-1",
+                "name": null,
+                "sortOrder": 1
+              },
+              {
+                "id": "e-2",
+                "kind": "item",
+                "targetId": "p-1",
+                "parentId": "f-1",
+                "name": null,
+                "sortOrder": 2
+              },
+              {
+                "id": "e-3",
+                "kind": "item",
+                "targetId": "s-1",
+                "parentId": null,
+                "name": null,
+                "sortOrder": 2
+              },
+              {
+                "id": "f-2",
+                "kind": "folder",
+                "targetId": null,
+                "parentId": null,
+                "name": "Empty",
+                "sortOrder": 3
+              }
+            ],
+            "open": true,
+            "closedFolders": []
+          }
+        ],
+        "expected": [
+          {
+            "kind": "team",
+            "id": "t-1",
+            "teamId": "t-1",
+            "depth": 0,
+            "name": null,
+            "open": true,
+            "count": 4
+          },
+          {
+            "kind": "folder",
+            "id": "f-1",
+            "teamId": "t-1",
+            "depth": 1,
+            "name": "Mobile",
+            "open": true,
+            "count": 2
+          },
+          {
+            "kind": "board",
+            "id": "b-1",
+            "teamId": "t-1",
+            "depth": 2,
+            "name": null,
+            "open": false,
+            "count": 0
+          },
+          {
+            "kind": "app",
+            "id": "p-1",
+            "teamId": "t-1",
+            "depth": 2,
+            "name": null,
+            "open": false,
+            "count": 0
+          },
+          {
+            "kind": "session",
+            "id": "s-1",
+            "teamId": "t-1",
+            "depth": 1,
+            "name": null,
+            "open": false,
+            "count": 0
+          },
+          {
+            "kind": "board",
+            "id": "b-2",
+            "teamId": "t-1",
+            "depth": 1,
+            "name": null,
+            "open": false,
+            "count": 0
+          },
+          {
+            "kind": "agent",
+            "id": "a-1",
+            "teamId": "t-1",
+            "depth": 1,
+            "name": null,
+            "open": false,
+            "count": 0
+          }
+        ]
+      },
+      {
+        "name": "a folded folder keeps its count",
+        "teams": [
+          {
+            "id": "t-1",
+            "items": [
+              {
+                "id": "b-1",
+                "kind": "board"
+              },
+              {
+                "id": "b-2",
+                "kind": "board"
+              },
+              {
+                "id": "a-1",
+                "kind": "agent"
+              },
+              {
+                "id": "p-1",
+                "kind": "app"
+              },
+              {
+                "id": "s-1",
+                "kind": "session"
+              }
+            ],
+            "entries": [
+              {
+                "id": "f-1",
+                "kind": "folder",
+                "targetId": null,
+                "parentId": null,
+                "name": "Mobile",
+                "sortOrder": 1
+              },
+              {
+                "id": "e-1",
+                "kind": "item",
+                "targetId": "b-1",
+                "parentId": "f-1",
+                "name": null,
+                "sortOrder": 1
+              },
+              {
+                "id": "e-2",
+                "kind": "item",
+                "targetId": "p-1",
+                "parentId": "f-1",
+                "name": null,
+                "sortOrder": 2
+              },
+              {
+                "id": "e-3",
+                "kind": "item",
+                "targetId": "s-1",
+                "parentId": null,
+                "name": null,
+                "sortOrder": 2
+              },
+              {
+                "id": "f-2",
+                "kind": "folder",
+                "targetId": null,
+                "parentId": null,
+                "name": "Empty",
+                "sortOrder": 3
+              }
+            ],
+            "open": true,
+            "closedFolders": [
+              "f-1"
+            ]
+          }
+        ],
+        "expected": [
+          {
+            "kind": "team",
+            "id": "t-1",
+            "teamId": "t-1",
+            "depth": 0,
+            "name": null,
+            "open": true,
+            "count": 4
+          },
+          {
+            "kind": "folder",
+            "id": "f-1",
+            "teamId": "t-1",
+            "depth": 1,
+            "name": "Mobile",
+            "open": false,
+            "count": 2
+          },
+          {
+            "kind": "session",
+            "id": "s-1",
+            "teamId": "t-1",
+            "depth": 1,
+            "name": null,
+            "open": false,
+            "count": 0
+          },
+          {
+            "kind": "board",
+            "id": "b-2",
+            "teamId": "t-1",
+            "depth": 1,
+            "name": null,
+            "open": false,
+            "count": 0
+          },
+          {
+            "kind": "agent",
+            "id": "a-1",
+            "teamId": "t-1",
+            "depth": 1,
+            "name": null,
+            "open": false,
+            "count": 0
+          }
+        ]
+      },
+      {
+        "name": "a folded team is its row alone (count = its top-level nodes)",
+        "teams": [
+          {
+            "id": "t-1",
+            "items": [
+              {
+                "id": "b-1",
+                "kind": "board"
+              },
+              {
+                "id": "b-2",
+                "kind": "board"
+              },
+              {
+                "id": "a-1",
+                "kind": "agent"
+              },
+              {
+                "id": "p-1",
+                "kind": "app"
+              },
+              {
+                "id": "s-1",
+                "kind": "session"
+              }
+            ],
+            "entries": [
+              {
+                "id": "f-1",
+                "kind": "folder",
+                "targetId": null,
+                "parentId": null,
+                "name": "Mobile",
+                "sortOrder": 1
+              },
+              {
+                "id": "e-1",
+                "kind": "item",
+                "targetId": "b-1",
+                "parentId": "f-1",
+                "name": null,
+                "sortOrder": 1
+              },
+              {
+                "id": "e-2",
+                "kind": "item",
+                "targetId": "p-1",
+                "parentId": "f-1",
+                "name": null,
+                "sortOrder": 2
+              },
+              {
+                "id": "e-3",
+                "kind": "item",
+                "targetId": "s-1",
+                "parentId": null,
+                "name": null,
+                "sortOrder": 2
+              },
+              {
+                "id": "f-2",
+                "kind": "folder",
+                "targetId": null,
+                "parentId": null,
+                "name": "Empty",
+                "sortOrder": 3
+              }
+            ],
+            "open": false,
+            "closedFolders": []
+          }
+        ],
+        "expected": [
+          {
+            "kind": "team",
+            "id": "t-1",
+            "teamId": "t-1",
+            "depth": 0,
+            "name": null,
+            "open": false,
+            "count": 4
+          }
+        ]
+      },
+      {
+        "name": "teams follow each other; an empty one is its row",
+        "teams": [
+          {
+            "id": "t-1",
+            "items": [
+              {
+                "id": "b-1",
+                "kind": "board"
+              },
+              {
+                "id": "b-2",
+                "kind": "board"
+              },
+              {
+                "id": "a-1",
+                "kind": "agent"
+              },
+              {
+                "id": "p-1",
+                "kind": "app"
+              },
+              {
+                "id": "s-1",
+                "kind": "session"
+              }
+            ],
+            "entries": [
+              {
+                "id": "f-1",
+                "kind": "folder",
+                "targetId": null,
+                "parentId": null,
+                "name": "Mobile",
+                "sortOrder": 1
+              },
+              {
+                "id": "e-1",
+                "kind": "item",
+                "targetId": "b-1",
+                "parentId": "f-1",
+                "name": null,
+                "sortOrder": 1
+              },
+              {
+                "id": "e-2",
+                "kind": "item",
+                "targetId": "p-1",
+                "parentId": "f-1",
+                "name": null,
+                "sortOrder": 2
+              },
+              {
+                "id": "e-3",
+                "kind": "item",
+                "targetId": "s-1",
+                "parentId": null,
+                "name": null,
+                "sortOrder": 2
+              },
+              {
+                "id": "f-2",
+                "kind": "folder",
+                "targetId": null,
+                "parentId": null,
+                "name": "Empty",
+                "sortOrder": 3
+              }
+            ],
+            "open": true,
+            "closedFolders": []
+          },
+          {
+            "id": "t-2",
+            "items": [
+              {
+                "id": "b-9",
+                "kind": "board"
+              }
+            ],
+            "entries": [],
+            "open": false,
+            "closedFolders": []
+          },
+          {
+            "id": "t-3",
+            "items": [],
+            "entries": [],
+            "open": true,
+            "closedFolders": []
+          }
+        ],
+        "expected": [
+          {
+            "kind": "team",
+            "id": "t-1",
+            "teamId": "t-1",
+            "depth": 0,
+            "name": null,
+            "open": true,
+            "count": 4
+          },
+          {
+            "kind": "folder",
+            "id": "f-1",
+            "teamId": "t-1",
+            "depth": 1,
+            "name": "Mobile",
+            "open": true,
+            "count": 2
+          },
+          {
+            "kind": "board",
+            "id": "b-1",
+            "teamId": "t-1",
+            "depth": 2,
+            "name": null,
+            "open": false,
+            "count": 0
+          },
+          {
+            "kind": "app",
+            "id": "p-1",
+            "teamId": "t-1",
+            "depth": 2,
+            "name": null,
+            "open": false,
+            "count": 0
+          },
+          {
+            "kind": "session",
+            "id": "s-1",
+            "teamId": "t-1",
+            "depth": 1,
+            "name": null,
+            "open": false,
+            "count": 0
+          },
+          {
+            "kind": "board",
+            "id": "b-2",
+            "teamId": "t-1",
+            "depth": 1,
+            "name": null,
+            "open": false,
+            "count": 0
+          },
+          {
+            "kind": "agent",
+            "id": "a-1",
+            "teamId": "t-1",
+            "depth": 1,
+            "name": null,
+            "open": false,
+            "count": 0
+          },
+          {
+            "kind": "team",
+            "id": "t-2",
+            "teamId": "t-2",
+            "depth": 0,
+            "name": null,
+            "open": false,
+            "count": 1
+          },
+          {
+            "kind": "team",
+            "id": "t-3",
+            "teamId": "t-3",
+            "depth": 0,
+            "name": null,
+            "open": true,
+            "count": 0
+          }
+        ]
+      },
+      {
+        "name": "nothing placed: the default order",
+        "teams": [
+          {
+            "id": "t-1",
+            "items": [
+              {
+                "id": "b-1",
+                "kind": "board"
+              },
+              {
+                "id": "b-2",
+                "kind": "board"
+              },
+              {
+                "id": "a-1",
+                "kind": "agent"
+              },
+              {
+                "id": "p-1",
+                "kind": "app"
+              },
+              {
+                "id": "s-1",
+                "kind": "session"
+              }
+            ],
+            "entries": [],
+            "open": true,
+            "closedFolders": []
+          }
+        ],
+        "expected": [
+          {
+            "kind": "team",
+            "id": "t-1",
+            "teamId": "t-1",
+            "depth": 0,
+            "name": null,
+            "open": true,
+            "count": 5
+          },
+          {
+            "kind": "board",
+            "id": "b-1",
+            "teamId": "t-1",
+            "depth": 1,
+            "name": null,
+            "open": false,
+            "count": 0
+          },
+          {
+            "kind": "board",
+            "id": "b-2",
+            "teamId": "t-1",
+            "depth": 1,
+            "name": null,
+            "open": false,
+            "count": 0
+          },
+          {
+            "kind": "agent",
+            "id": "a-1",
+            "teamId": "t-1",
+            "depth": 1,
+            "name": null,
+            "open": false,
+            "count": 0
+          },
+          {
+            "kind": "app",
+            "id": "p-1",
+            "teamId": "t-1",
+            "depth": 1,
+            "name": null,
+            "open": false,
+            "count": 0
+          },
+          {
+            "kind": "session",
+            "id": "s-1",
+            "teamId": "t-1",
+            "depth": 1,
+            "name": null,
+            "open": false,
+            "count": 0
+          }
+        ]
+      },
+      {
+        "name": "a repository row carries its kind",
+        "teams": [
+          {
+            "id": "t-1",
+            "items": [
+              {
+                "id": "b-1",
+                "kind": "board"
+              },
+              {
+                "id": "r-1",
+                "kind": "repository"
+              }
+            ],
+            "entries": [
+              {
+                "id": "f-1",
+                "kind": "folder",
+                "targetId": null,
+                "parentId": null,
+                "name": "Code",
+                "sortOrder": 1
+              },
+              {
+                "id": "e-1",
+                "kind": "item",
+                "targetId": "r-1",
+                "parentId": "f-1",
+                "name": null,
+                "sortOrder": 1
+              }
+            ],
+            "open": true,
+            "closedFolders": []
+          }
+        ],
+        "expected": [
+          {
+            "kind": "team",
+            "id": "t-1",
+            "teamId": "t-1",
+            "depth": 0,
+            "name": null,
+            "open": true,
+            "count": 2
+          },
+          {
+            "kind": "folder",
+            "id": "f-1",
+            "teamId": "t-1",
+            "depth": 1,
+            "name": "Code",
+            "open": true,
+            "count": 1
+          },
+          {
+            "kind": "repository",
+            "id": "r-1",
+            "teamId": "t-1",
+            "depth": 2,
+            "name": null,
+            "open": false,
+            "count": 0
+          },
+          {
+            "kind": "board",
+            "id": "b-1",
+            "teamId": "t-1",
+            "depth": 1,
+            "name": null,
+            "open": false,
+            "count": 0
+          }
+        ]
+      },
+      {
+        "name": "no teams",
+        "teams": [],
+        "expected": []
+      }
+    ],
+    "empty": [
+      {
+        "name": "the only team, nothing in it",
+        "teams": [
+          {
+            "id": "t-1",
+            "count": 0
+          }
+        ],
+        "expected": "t-1"
+      },
+      {
+        "name": "the only team has a node",
+        "teams": [
+          {
+            "id": "t-1",
+            "count": 1
+          }
+        ],
+        "expected": null
+      },
+      {
+        "name": "one of several teams is empty",
+        "teams": [
+          {
+            "id": "t-1",
+            "count": 0
+          },
+          {
+            "id": "t-2",
+            "count": 2
+          }
+        ],
+        "expected": null
+      },
+      {
+        "name": "no team",
+        "teams": [],
+        "expected": null
+      }
+    ]
+  }
+}

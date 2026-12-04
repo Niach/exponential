@@ -1,5 +1,5 @@
-import fixture from "@exp/domain-contract/fixtures/issue-draft.json"
-import shareFixture from "@exp/domain-contract/fixtures/share-targets.json"
+import fixture from "@exp/domain-contract/fixtures-runtime/issue-draft.json"
+import shareFixture from "@exp/domain-contract/fixtures-runtime/share-targets.json"
 import {
   isFallbackStatusOption,
   type StatusRowOption,

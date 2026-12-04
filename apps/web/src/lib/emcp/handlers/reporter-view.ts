@@ -9,7 +9,7 @@
 // assignee, relations or any member's data (team replies read "Support",
 // member @mentions read "@Support": reporter-reply.json `reporterView`).
 import { and, asc, desc, eq } from "drizzle-orm"
-import fixture from "@exp/domain-contract/fixtures/reporter-reply.json"
+import fixture from "@exp/domain-contract/fixtures-runtime/reporter-reply.json"
 import { db } from "@/db/connection"
 import { comments } from "@/db/schema"
 import {

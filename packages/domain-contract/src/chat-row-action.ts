@@ -6,7 +6,7 @@
 // inbox-route.json `sessionTarget`. fixtures/chat-row-action.json; mirrors:
 // desktop `domain::chat_row_action`, iOS ExpCore `ChatRowAction.swift`,
 // Android `domain/ChatRowAction.kt`.
-import fixture from "../fixtures/chat-row-action.json" with { type: "json" }
+import fixture from "../fixtures-runtime/chat-row-action.json" with { type: "json" }
 import type { SessionState } from "./session-tree"
 
 export const CHAT_ROW_ACTION_COPY = fixture.copy

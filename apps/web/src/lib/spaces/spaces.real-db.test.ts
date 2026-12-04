@@ -3,6 +3,7 @@
 // #EXP-2161 (domain-contract member-space.json): member spaces against the
 // REAL migrated Postgres, through the real routers, the real api keys and the
 // real credential chokepoint.
+import memberSpaceFixture from "@exp/domain-contract/fixtures/member-space.json" with { type: "json" }
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { and, eq, inArray, like, sql } from "drizzle-orm"
 import { randomBytes } from "node:crypto"
@@ -185,7 +186,7 @@ afterAll(async () => {
 
 describe.skipIf(!ready.ok)(`#EXP-2161 member spaces`, () => {
   it(`optInCases through the procedures`, async () => {
-    for (const c of MEMBER_SPACE.optInCases) {
+    for (const c of memberSpaceFixture.optInCases) {
       const [owner, host, member] = [await user(), await user(), await user()]
       const teamId = await team(owner, host, member)
       const d = await device(host, c.shared ? [teamId] : [], { kind: c.kind, doctor: c.doctor ? doctor(c.doctor) : null })

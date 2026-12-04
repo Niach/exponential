@@ -4,7 +4,7 @@
 // `ExpCore/Sources/Domain/HomeGreeting.swift`, Android `domain/HomeGreeting.kt`.
 // The fixture's `$comment` holds the rules; this is the reference.
 
-import fixture from "../fixtures/composer-home.json" with { type: "json" }
+import fixture from "../fixtures-runtime/composer-home.json" with { type: "json" }
 
 export interface HomeGreetingBucket {
   id: string

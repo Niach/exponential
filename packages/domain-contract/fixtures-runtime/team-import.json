@@ -1,0 +1,119 @@
+{
+  "tables": [
+    "boards",
+    "issue_statuses",
+    "labels",
+    "agents",
+    "prompts",
+    "apps",
+    "issues",
+    "issue_labels",
+    "issue_relations",
+    "comments",
+    "sessions",
+    "session_issues",
+    "conversations",
+    "messages",
+    "app_versions",
+    "app_records",
+    "attachments"
+  ],
+  "textColumns": {
+    "issues": [
+      "description"
+    ],
+    "comments": [
+      "body"
+    ],
+    "messages": [
+      "body"
+    ],
+    "agents": [
+      "instructions"
+    ],
+    "prompts": [
+      "body"
+    ]
+  },
+  "chunk": {
+    "maxRows": 1000,
+    "maxBytes": 2097152
+  },
+  "attachmentsCapBytes": 1073741824,
+  "abandonedAfterHours": 24,
+  "sessionArrival": {
+    "status": "ended",
+    "shared": false,
+    "busy": false,
+    "needsInput": false
+  },
+  "manifest": {
+    "version": 1,
+    "example": {
+      "version": 1,
+      "desktopId": "0f3a2c1e-9b1d-4c1e-8e7a-1d2f3a4b5c6d",
+      "name": "Local",
+      "identity": {
+        "userId": "a1b2c3d4-0000-4000-8000-000000000001",
+        "email": "danny@local.desktop"
+      },
+      "deviceId": "9a8b7c6d-1111-4111-8111-111111111111",
+      "counts": {
+        "boards": 1,
+        "issues": 12
+      },
+      "attachmentBytes": 1048576
+    }
+  },
+  "validateChunk": {},
+  "identity": {},
+  "mentions": {},
+  "statusMatch": {
+    "team": [
+      {
+        "id": "t-backlog",
+        "category": "backlog",
+        "name": "Backlog",
+        "sortOrder": 1,
+        "builtinKey": "backlog"
+      },
+      {
+        "id": "t-progress",
+        "category": "started",
+        "name": "In Progress",
+        "sortOrder": 1,
+        "builtinKey": "in_progress"
+      },
+      {
+        "id": "t-review",
+        "category": "started",
+        "name": "In Review",
+        "sortOrder": 2,
+        "builtinKey": "in_review"
+      },
+      {
+        "id": "t-done",
+        "category": "completed",
+        "name": "Done",
+        "sortOrder": 1,
+        "builtinKey": "done"
+      },
+      {
+        "id": "t-cancelled",
+        "category": "cancelled",
+        "name": "Cancelled",
+        "sortOrder": 1,
+        "builtinKey": "cancelled"
+      },
+      {
+        "id": "t-duplicate",
+        "category": "duplicate",
+        "name": "Duplicate",
+        "sortOrder": 1,
+        "builtinKey": "duplicate"
+      }
+    ]
+  },
+  "remap": {},
+  "chunking": {}
+}

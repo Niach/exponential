@@ -1,0 +1,1675 @@
+[
+  {
+    "name": "empty query lists newest created first, identifier number breaks ties",
+    "rows": [
+      {
+        "id": "a",
+        "identifier": "EXP-1",
+        "title": "Oldest",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-09-01T00:00:00Z"
+      },
+      {
+        "id": "b",
+        "identifier": "EXP-3",
+        "title": "Same day as 2",
+        "createdAt": "2026-02-01T00:00:00Z",
+        "updatedAt": "2026-02-01T00:00:00Z"
+      },
+      {
+        "id": "c",
+        "identifier": "EXP-2",
+        "title": "Same day as 3",
+        "createdAt": "2026-02-01T00:00:00Z",
+        "updatedAt": "2026-02-01T00:00:00Z"
+      },
+      {
+        "id": "d",
+        "identifier": "EXP-10",
+        "title": "Newest",
+        "createdAt": "2026-03-01T00:00:00Z",
+        "updatedAt": "2026-03-01T00:00:00Z"
+      }
+    ],
+    "query": "   ",
+    "expected": [
+      "d",
+      "b",
+      "c",
+      "a"
+    ]
+  },
+  {
+    "name": "a leading hash is stripped and digits rank exact, then number prefix, then substring",
+    "rows": [
+      {
+        "id": "e187",
+        "identifier": "EXP-187",
+        "title": "Contains 87 in the middle",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "e887",
+        "identifier": "EXP-887",
+        "title": "Contains 87 at the end",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-05-01T00:00:00Z"
+      },
+      {
+        "id": "e870",
+        "identifier": "EXP-870",
+        "title": "Number prefix",
+        "createdAt": "2026-01-03T00:00:00Z",
+        "updatedAt": "2026-01-03T00:00:00Z"
+      },
+      {
+        "id": "e78",
+        "identifier": "EXP-78",
+        "title": "Nothing here",
+        "createdAt": "2026-01-04T00:00:00Z",
+        "updatedAt": "2026-01-04T00:00:00Z"
+      },
+      {
+        "id": "e87",
+        "identifier": "EXP-87",
+        "title": "Exact number",
+        "createdAt": "2026-01-05T00:00:00Z",
+        "updatedAt": "2026-01-05T00:00:00Z"
+      }
+    ],
+    "query": "#87",
+    "expected": [
+      "e87",
+      "e870",
+      "e887",
+      "e187"
+    ]
+  },
+  {
+    "name": "an identifier prefix outranks an identifier substring",
+    "rows": [
+      {
+        "id": "x",
+        "identifier": "EXP-12",
+        "title": "Prefix",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "y",
+        "identifier": "EXP-1",
+        "title": "Exact",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-01-02T00:00:00Z"
+      },
+      {
+        "id": "z",
+        "identifier": "REXP-14",
+        "title": "Substring",
+        "createdAt": "2026-01-03T00:00:00Z",
+        "updatedAt": "2026-01-03T00:00:00Z"
+      }
+    ],
+    "query": "exp-1",
+    "expected": [
+      "y",
+      "x",
+      "z"
+    ]
+  },
+  {
+    "name": "a title word prefix outranks a title substring, both case-insensitive",
+    "rows": [
+      {
+        "id": "p",
+        "identifier": "EXP-1",
+        "title": "Compress logs",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-09-01T00:00:00Z"
+      },
+      {
+        "id": "q",
+        "identifier": "EXP-2",
+        "title": "Session RESULTS",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-01-02T00:00:00Z"
+      },
+      {
+        "id": "r",
+        "identifier": "EXP-3",
+        "title": "Unrelated",
+        "createdAt": "2026-01-03T00:00:00Z",
+        "updatedAt": "2026-01-03T00:00:00Z"
+      }
+    ],
+    "query": "RES",
+    "expected": [
+      "q",
+      "p"
+    ]
+  },
+  {
+    "name": "every token must match somewhere (and semantics), scores add up",
+    "rows": [
+      {
+        "id": "s1",
+        "identifier": "EXP-1",
+        "title": "Session results",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "s2",
+        "identifier": "EXP-2",
+        "title": "Session list",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-01-02T00:00:00Z"
+      },
+      {
+        "id": "s3",
+        "identifier": "EXP-3",
+        "title": "Results page",
+        "description": "Shows every session's screenshots",
+        "createdAt": "2026-01-03T00:00:00Z",
+        "updatedAt": "2026-01-03T00:00:00Z"
+      }
+    ],
+    "query": "session res",
+    "expected": [
+      "s1",
+      "s3"
+    ]
+  },
+  {
+    "name": "descriptions are searched, below identifier and title hits",
+    "rows": [
+      {
+        "id": "d1",
+        "identifier": "EXP-1",
+        "title": "Postgres search",
+        "description": "Uses a tsvector index",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-06-01T00:00:00Z"
+      },
+      {
+        "id": "d2",
+        "identifier": "EXP-2",
+        "title": "tsvector expression drift",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-01-02T00:00:00Z"
+      },
+      {
+        "id": "d3",
+        "identifier": "EXP-3",
+        "title": "Nothing",
+        "description": "the idx_issues_fts tsvector must stay byte-identical",
+        "createdAt": "2026-01-03T00:00:00Z",
+        "updatedAt": "2026-01-03T00:00:00Z"
+      },
+      {
+        "id": "d4",
+        "identifier": "EXP-4",
+        "title": "Nothing either",
+        "description": null,
+        "createdAt": "2026-01-04T00:00:00Z",
+        "updatedAt": "2026-01-04T00:00:00Z"
+      }
+    ],
+    "query": "tsvector",
+    "expected": [
+      "d2",
+      "d1",
+      "d3"
+    ]
+  },
+  {
+    "name": "equal scores order by most recently updated",
+    "rows": [
+      {
+        "id": "u1",
+        "identifier": "EXP-1",
+        "title": "Login flicker",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "u2",
+        "identifier": "EXP-2",
+        "title": "Login timeout",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-06-01T00:00:00Z"
+      },
+      {
+        "id": "u3",
+        "identifier": "EXP-3",
+        "title": "Login redirect",
+        "createdAt": "2026-01-03T00:00:00Z",
+        "updatedAt": "2026-03-01T00:00:00Z"
+      }
+    ],
+    "query": "login",
+    "expected": [
+      "u2",
+      "u3",
+      "u1"
+    ]
+  },
+  {
+    "name": "no match yields nothing",
+    "rows": [
+      {
+        "id": "n1",
+        "identifier": "EXP-1",
+        "title": "Fix login flow",
+        "description": "details",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      }
+    ],
+    "query": "zzz",
+    "expected": []
+  },
+  {
+    "name": "excluded ids never appear and the limit caps the list",
+    "rows": [
+      {
+        "id": "l1",
+        "identifier": "EXP-1",
+        "title": "Login a",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "l2",
+        "identifier": "EXP-2",
+        "title": "Login b",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-01-02T00:00:00Z"
+      },
+      {
+        "id": "l3",
+        "identifier": "EXP-3",
+        "title": "Login c",
+        "createdAt": "2026-01-03T00:00:00Z",
+        "updatedAt": "2026-01-03T00:00:00Z"
+      },
+      {
+        "id": "l4",
+        "identifier": "EXP-4",
+        "title": "Login d",
+        "createdAt": "2026-01-04T00:00:00Z",
+        "updatedAt": "2026-01-04T00:00:00Z"
+      }
+    ],
+    "query": "login",
+    "exclude": [
+      "l4"
+    ],
+    "limit": 2,
+    "expected": [
+      "l3",
+      "l2"
+    ]
+  },
+  {
+    "name": "a hash inside the query is stripped per token",
+    "rows": [
+      {
+        "id": "h1",
+        "identifier": "EXP-87",
+        "title": "Fix the thing",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "h2",
+        "identifier": "EXP-88",
+        "title": "Fix another thing",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-01-02T00:00:00Z"
+      }
+    ],
+    "query": "fix #87",
+    "expected": [
+      "h1"
+    ]
+  },
+  {
+    "name": "server hits append after local matches, deduped, unsynced rendered from the hit",
+    "rows": [
+      {
+        "id": "m1",
+        "identifier": "EXP-1",
+        "title": "Login flicker",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "m2",
+        "identifier": "EXP-2",
+        "title": "Only a comment mentions it",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-01-02T00:00:00Z"
+      },
+      {
+        "id": "m3",
+        "identifier": "EXP-3",
+        "title": "Excluded comment hit",
+        "createdAt": "2026-01-03T00:00:00Z",
+        "updatedAt": "2026-01-03T00:00:00Z"
+      }
+    ],
+    "query": "login",
+    "exclude": [
+      "m3"
+    ],
+    "serverHits": [
+      {
+        "id": "m2",
+        "identifier": "EXP-2",
+        "title": "Only a comment mentions it"
+      },
+      {
+        "id": "m1",
+        "identifier": "EXP-1",
+        "title": "Login flicker"
+      },
+      {
+        "id": "m3",
+        "identifier": "EXP-3",
+        "title": "Excluded comment hit"
+      },
+      {
+        "id": "m9",
+        "identifier": "EXP-9",
+        "title": "Not synced yet"
+      }
+    ],
+    "allowUnsynced": true,
+    "expected": [
+      "m1",
+      "m2",
+      "m9"
+    ]
+  },
+  {
+    "name": "server hits outside the local pool are dropped when unsynced rows cannot render, limit spans both",
+    "rows": [
+      {
+        "id": "k1",
+        "identifier": "EXP-1",
+        "title": "Login flicker",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "k2",
+        "identifier": "EXP-2",
+        "title": "Comment hit",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-01-02T00:00:00Z"
+      },
+      {
+        "id": "k3",
+        "identifier": "EXP-3",
+        "title": "Second comment hit",
+        "createdAt": "2026-01-03T00:00:00Z",
+        "updatedAt": "2026-01-03T00:00:00Z"
+      }
+    ],
+    "query": "login",
+    "serverHits": [
+      {
+        "id": "k9",
+        "identifier": "EXP-9",
+        "title": "Not synced"
+      },
+      {
+        "id": "k2",
+        "identifier": "EXP-2",
+        "title": "Comment hit"
+      },
+      {
+        "id": "k3",
+        "identifier": "EXP-3",
+        "title": "Second comment hit"
+      }
+    ],
+    "allowUnsynced": false,
+    "limit": 2,
+    "expected": [
+      "k1",
+      "k2"
+    ]
+  },
+  {
+    "name": "an accented word prefix matches its own spelling only",
+    "rows": [
+      {
+        "id": "v1",
+        "identifier": "EXP-1",
+        "title": "Résumé upload",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "v2",
+        "identifier": "EXP-2",
+        "title": "Resume the run",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-01-02T00:00:00Z"
+      },
+      {
+        "id": "v3",
+        "identifier": "EXP-3",
+        "title": "Nothing here",
+        "description": "a résumé lives in the body",
+        "createdAt": "2026-01-03T00:00:00Z",
+        "updatedAt": "2026-01-03T00:00:00Z"
+      }
+    ],
+    "query": "Résum",
+    "expected": [
+      "v1",
+      "v3"
+    ]
+  },
+  {
+    "name": "a non-breaking space separates two tokens like any other whitespace",
+    "rows": [
+      {
+        "id": "w1",
+        "identifier": "EXP-1",
+        "title": "Session results",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "w2",
+        "identifier": "EXP-2",
+        "title": "Session list",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-01-02T00:00:00Z"
+      },
+      {
+        "id": "w3",
+        "identifier": "EXP-3",
+        "title": "Results page",
+        "createdAt": "2026-01-03T00:00:00Z",
+        "updatedAt": "2026-01-03T00:00:00Z"
+      }
+    ],
+    "query": "session results",
+    "expected": [
+      "w1"
+    ]
+  },
+  {
+    "name": "an undone issue outranks a done one whatever the score",
+    "rows": [
+      {
+        "id": "a1",
+        "identifier": "EXP-1",
+        "title": "Login flicker",
+        "status": "done",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-06-01T00:00:00Z"
+      },
+      {
+        "id": "a2",
+        "identifier": "EXP-2",
+        "title": "Nothing here",
+        "description": "a login bug in the body",
+        "status": "backlog",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-01-02T00:00:00Z"
+      },
+      {
+        "id": "a3",
+        "identifier": "EXP-3",
+        "title": "Login timeout",
+        "status": "in_progress",
+        "createdAt": "2026-01-03T00:00:00Z",
+        "updatedAt": "2026-01-03T00:00:00Z"
+      }
+    ],
+    "query": "login",
+    "expected": [
+      "a3",
+      "a2",
+      "a1"
+    ]
+  },
+  {
+    "name": "an exact identifier hit stays on top even when it is done",
+    "rows": [
+      {
+        "id": "b1",
+        "identifier": "EXP-42",
+        "title": "Finished long ago",
+        "status": "done",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "b2",
+        "identifier": "EXP-7",
+        "title": "Reverts exp-42 for now",
+        "status": "in_progress",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-01-02T00:00:00Z"
+      },
+      {
+        "id": "b3",
+        "identifier": "EXP-420",
+        "title": "Open follow up",
+        "status": "backlog",
+        "createdAt": "2026-01-03T00:00:00Z",
+        "updatedAt": "2026-01-03T00:00:00Z"
+      }
+    ],
+    "query": "exp-42",
+    "expected": [
+      "b1",
+      "b3",
+      "b2"
+    ]
+  },
+  {
+    "name": "cancelled and duplicate finish an issue too, an absent or unknown status is open",
+    "rows": [
+      {
+        "id": "c1",
+        "identifier": "EXP-1",
+        "title": "Cache warmup",
+        "status": "cancelled",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-09-01T00:00:00Z"
+      },
+      {
+        "id": "c2",
+        "identifier": "EXP-2",
+        "title": "Cache miss",
+        "status": "duplicate",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-08-01T00:00:00Z"
+      },
+      {
+        "id": "c3",
+        "identifier": "EXP-3",
+        "title": "Cache purge",
+        "createdAt": "2026-01-03T00:00:00Z",
+        "updatedAt": "2026-01-03T00:00:00Z"
+      },
+      {
+        "id": "c4",
+        "identifier": "EXP-4",
+        "title": "Cache headers",
+        "status": "in_review",
+        "createdAt": "2026-01-04T00:00:00Z",
+        "updatedAt": "2026-01-04T00:00:00Z"
+      },
+      {
+        "id": "c5",
+        "identifier": "EXP-5",
+        "title": "Cache eviction",
+        "status": "triaging",
+        "createdAt": "2026-01-05T00:00:00Z",
+        "updatedAt": "2026-01-05T00:00:00Z"
+      }
+    ],
+    "query": "cache",
+    "expected": [
+      "c5",
+      "c4",
+      "c3",
+      "c1",
+      "c2"
+    ]
+  },
+  {
+    "name": "the empty query lists open work first, newest created inside each half",
+    "rows": [
+      {
+        "id": "d1",
+        "identifier": "EXP-1",
+        "title": "Oldest open",
+        "status": "backlog",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "d2",
+        "identifier": "EXP-2",
+        "title": "Newest, but done",
+        "status": "done",
+        "createdAt": "2026-05-01T00:00:00Z",
+        "updatedAt": "2026-05-01T00:00:00Z"
+      },
+      {
+        "id": "d3",
+        "identifier": "EXP-3",
+        "title": "Newer open",
+        "status": "in_progress",
+        "createdAt": "2026-03-01T00:00:00Z",
+        "updatedAt": "2026-03-01T00:00:00Z"
+      },
+      {
+        "id": "d4",
+        "identifier": "EXP-4",
+        "title": "Cancelled, newest of all",
+        "status": "cancelled",
+        "createdAt": "2026-06-01T00:00:00Z",
+        "updatedAt": "2026-06-01T00:00:00Z"
+      }
+    ],
+    "query": "  ",
+    "expected": [
+      "d3",
+      "d1",
+      "d4",
+      "d2"
+    ]
+  },
+  {
+    "name": "a done local row still sits above the server hits spliced in behind it",
+    "rows": [
+      {
+        "id": "e1",
+        "identifier": "EXP-1",
+        "title": "Retry backoff",
+        "status": "done",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "e2",
+        "identifier": "EXP-2",
+        "title": "Retry storm",
+        "status": "backlog",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-01-02T00:00:00Z"
+      }
+    ],
+    "query": "retry",
+    "serverHits": [
+      {
+        "id": "e9",
+        "identifier": "EXP-9",
+        "title": "Only a comment mentions retry"
+      }
+    ],
+    "allowUnsynced": true,
+    "expected": [
+      "e2",
+      "e1",
+      "e9"
+    ]
+  },
+  {
+    "name": "the # typeahead takes the default limit: twelve matches all come back (no 6/8 cap)",
+    "rows": [
+      {
+        "id": "t0",
+        "identifier": "EXP-1240",
+        "title": "sidebar thing 0",
+        "createdAt": "2026-10-01T00:00:00Z",
+        "updatedAt": "2026-10-01T00:00:00Z"
+      },
+      {
+        "id": "t1",
+        "identifier": "EXP-1241",
+        "title": "sidebar thing 1",
+        "createdAt": "2026-10-02T00:00:00Z",
+        "updatedAt": "2026-10-02T00:00:00Z"
+      },
+      {
+        "id": "t2",
+        "identifier": "EXP-1242",
+        "title": "sidebar thing 2",
+        "createdAt": "2026-10-03T00:00:00Z",
+        "updatedAt": "2026-10-03T00:00:00Z"
+      },
+      {
+        "id": "t3",
+        "identifier": "EXP-1243",
+        "title": "sidebar thing 3",
+        "createdAt": "2026-10-04T00:00:00Z",
+        "updatedAt": "2026-10-04T00:00:00Z"
+      },
+      {
+        "id": "t4",
+        "identifier": "EXP-1244",
+        "title": "sidebar thing 4",
+        "createdAt": "2026-10-05T00:00:00Z",
+        "updatedAt": "2026-10-05T00:00:00Z"
+      },
+      {
+        "id": "t5",
+        "identifier": "EXP-1245",
+        "title": "sidebar thing 5",
+        "createdAt": "2026-10-06T00:00:00Z",
+        "updatedAt": "2026-10-06T00:00:00Z"
+      },
+      {
+        "id": "t6",
+        "identifier": "EXP-1246",
+        "title": "sidebar thing 6",
+        "createdAt": "2026-10-07T00:00:00Z",
+        "updatedAt": "2026-10-07T00:00:00Z"
+      },
+      {
+        "id": "t7",
+        "identifier": "EXP-1247",
+        "title": "sidebar thing 7",
+        "createdAt": "2026-10-08T00:00:00Z",
+        "updatedAt": "2026-10-08T00:00:00Z"
+      },
+      {
+        "id": "t8",
+        "identifier": "EXP-1248",
+        "title": "sidebar thing 8",
+        "createdAt": "2026-10-09T00:00:00Z",
+        "updatedAt": "2026-10-09T00:00:00Z"
+      },
+      {
+        "id": "t9",
+        "identifier": "EXP-1249",
+        "title": "sidebar thing 9",
+        "createdAt": "2026-10-10T00:00:00Z",
+        "updatedAt": "2026-10-10T00:00:00Z"
+      },
+      {
+        "id": "t10",
+        "identifier": "EXP-1250",
+        "title": "sidebar thing 10",
+        "createdAt": "2026-10-11T00:00:00Z",
+        "updatedAt": "2026-10-11T00:00:00Z"
+      },
+      {
+        "id": "t11",
+        "identifier": "EXP-1251",
+        "title": "sidebar thing 11",
+        "createdAt": "2026-10-12T00:00:00Z",
+        "updatedAt": "2026-10-12T00:00:00Z"
+      }
+    ],
+    "query": "sid",
+    "expected": [
+      "t11",
+      "t10",
+      "t9",
+      "t8",
+      "t7",
+      "t6",
+      "t5",
+      "t4",
+      "t3",
+      "t2",
+      "t1",
+      "t0"
+    ]
+  },
+  {
+    "name": "a by: token narrows to issues the creator filed, alongside the other words",
+    "rows": [
+      {
+        "id": "c1",
+        "identifier": "EXP-1",
+        "title": "Editor toolbar",
+        "creatorName": "Lukas Maier",
+        "creatorEmail": "lukas.maier@matflow.at",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "c2",
+        "identifier": "EXP-2",
+        "title": "Editor crash",
+        "creatorName": "Anna Berg",
+        "creatorEmail": "anna@matflow.at",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-06-01T00:00:00Z"
+      },
+      {
+        "id": "c3",
+        "identifier": "EXP-3",
+        "title": "Fix login",
+        "creatorName": "Lukas Maier",
+        "creatorEmail": "lukas.maier@matflow.at",
+        "createdAt": "2026-01-03T00:00:00Z",
+        "updatedAt": "2026-01-03T00:00:00Z"
+      }
+    ],
+    "query": "editor by:lukas",
+    "expected": [
+      "c1"
+    ]
+  },
+  {
+    "name": "a by:-only query lists the creator's issues open first, newest created, matching a name word or the email prefix",
+    "rows": [
+      {
+        "id": "o1",
+        "identifier": "EXP-1",
+        "title": "Editor toolbar",
+        "status": "backlog",
+        "creatorName": "Lukas Maier",
+        "creatorEmail": "lukas.maier@matflow.at",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-09-01T00:00:00Z"
+      },
+      {
+        "id": "o2",
+        "identifier": "EXP-2",
+        "title": "Editor crash",
+        "status": "backlog",
+        "creatorName": "Anna Berg",
+        "creatorEmail": "anna@matflow.at",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-01-02T00:00:00Z"
+      },
+      {
+        "id": "o3",
+        "identifier": "EXP-3",
+        "title": "Fix login",
+        "status": "in_progress",
+        "creatorName": "Lukas Maier",
+        "creatorEmail": "lukas.maier@matflow.at",
+        "createdAt": "2026-01-03T00:00:00Z",
+        "updatedAt": "2026-01-03T00:00:00Z"
+      },
+      {
+        "id": "o4",
+        "identifier": "EXP-4",
+        "title": "Shipped already",
+        "status": "done",
+        "creatorName": "Lukas Maier",
+        "creatorEmail": "lukas.maier@matflow.at",
+        "createdAt": "2026-01-04T00:00:00Z",
+        "updatedAt": "2026-01-04T00:00:00Z"
+      }
+    ],
+    "query": "BY:lukas.mai",
+    "expected": [
+      "o3",
+      "o1",
+      "o4"
+    ]
+  },
+  {
+    "name": "a by: token matches the agent that filed the issue, a leading @ is dropped",
+    "rows": [
+      {
+        "id": "g1",
+        "identifier": "EXP-1",
+        "title": "Search ranking",
+        "creatorName": "Lukas Maier",
+        "creatorEmail": "lukas.maier@matflow.at",
+        "creatorAgentName": "Triage Bot",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "g2",
+        "identifier": "EXP-2",
+        "title": "Search sheet",
+        "creatorName": "Anna Berg",
+        "creatorEmail": "anna@matflow.at",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-09-01T00:00:00Z"
+      },
+      {
+        "id": "g3",
+        "identifier": "EXP-3",
+        "title": "Search page",
+        "creatorAgentName": "Triage Bot",
+        "createdAt": "2026-01-03T00:00:00Z",
+        "updatedAt": "2026-03-01T00:00:00Z"
+      }
+    ],
+    "query": "search by:@triage",
+    "expected": [
+      "g3",
+      "g1"
+    ]
+  },
+  {
+    "name": "bare words match the creator's name below title and description hits, never the email",
+    "rows": [
+      {
+        "id": "b1",
+        "identifier": "EXP-1",
+        "title": "Lukas onboarding",
+        "creatorName": "Anna Berg",
+        "creatorEmail": "anna@matflow.at",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "b2",
+        "identifier": "EXP-2",
+        "title": "Nothing",
+        "description": "ask lukas first",
+        "creatorName": "Anna Berg",
+        "creatorEmail": "anna@matflow.at",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-01-02T00:00:00Z"
+      },
+      {
+        "id": "b3",
+        "identifier": "EXP-3",
+        "title": "Toolbar",
+        "creatorName": "Lukas Maier",
+        "creatorEmail": "lukas.maier@matflow.at",
+        "createdAt": "2026-01-03T00:00:00Z",
+        "updatedAt": "2026-09-01T00:00:00Z"
+      },
+      {
+        "id": "b4",
+        "identifier": "EXP-4",
+        "title": "Other",
+        "creatorName": "Anna Berg",
+        "creatorEmail": "anna@matflow.at",
+        "createdAt": "2026-01-04T00:00:00Z",
+        "updatedAt": "2026-09-02T00:00:00Z"
+      },
+      {
+        "id": "b5",
+        "identifier": "EXP-5",
+        "title": "Something",
+        "creatorName": "L. M.",
+        "creatorEmail": "lukas@matflow.at",
+        "createdAt": "2026-01-05T00:00:00Z",
+        "updatedAt": "2026-09-03T00:00:00Z"
+      }
+    ],
+    "query": "lukas",
+    "expected": [
+      "b1",
+      "b2",
+      "b3"
+    ]
+  },
+  {
+    "name": "an empty by: token is ignored",
+    "rows": [
+      {
+        "id": "e1",
+        "identifier": "EXP-1",
+        "title": "Login flicker",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "e2",
+        "identifier": "EXP-2",
+        "title": "Login timeout",
+        "creatorName": "Anna Berg",
+        "creatorEmail": "anna@matflow.at",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-06-01T00:00:00Z"
+      }
+    ],
+    "query": "login by:",
+    "expected": [
+      "e2",
+      "e1"
+    ]
+  },
+  {
+    "name": "a row with no creator never matches a by: token",
+    "rows": [
+      {
+        "id": "n1",
+        "identifier": "EXP-1",
+        "title": "Anna's login",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-09-01T00:00:00Z"
+      },
+      {
+        "id": "n2",
+        "identifier": "EXP-2",
+        "title": "Login",
+        "creatorName": "Anna Berg",
+        "creatorEmail": "anna@matflow.at",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-01-02T00:00:00Z"
+      }
+    ],
+    "query": "by:anna",
+    "expected": [
+      "n2"
+    ]
+  },
+  {
+    "name": "an is:closed token keeps finished issues only, alongside the words",
+    "rows": [
+      {
+        "id": "o",
+        "identifier": "EXP-1",
+        "title": "Login fails",
+        "createdAt": "2026-11-01T00:00:00Z",
+        "updatedAt": "2026-11-09T00:00:00Z",
+        "status": "backlog"
+      },
+      {
+        "id": "d",
+        "identifier": "EXP-2",
+        "title": "Login copy",
+        "createdAt": "2026-11-02T00:00:00Z",
+        "updatedAt": "2026-11-05T00:00:00Z",
+        "status": "done"
+      },
+      {
+        "id": "c",
+        "identifier": "EXP-3",
+        "title": "Login retry",
+        "createdAt": "2026-11-03T00:00:00Z",
+        "updatedAt": "2026-11-07T00:00:00Z",
+        "status": "cancelled"
+      },
+      {
+        "id": "x",
+        "identifier": "EXP-4",
+        "title": "Signup",
+        "createdAt": "2026-11-04T00:00:00Z",
+        "updatedAt": "2026-11-04T00:00:00Z",
+        "status": "done"
+      }
+    ],
+    "query": "login is:closed",
+    "expected": [
+      "c",
+      "d"
+    ]
+  },
+  {
+    "name": "an is:open-only query lists undone issues newest created, an absent status counts as open",
+    "rows": [
+      {
+        "id": "a",
+        "identifier": "EXP-1",
+        "title": "Alpha",
+        "createdAt": "2026-11-01T00:00:00Z",
+        "updatedAt": "2026-11-01T00:00:00Z",
+        "status": "in_progress"
+      },
+      {
+        "id": "b",
+        "identifier": "EXP-2",
+        "title": "Beta",
+        "createdAt": "2026-11-03T00:00:00Z",
+        "updatedAt": "2026-11-03T00:00:00Z",
+        "status": "duplicate"
+      },
+      {
+        "id": "c",
+        "identifier": "EXP-3",
+        "title": "Gamma",
+        "createdAt": "2026-11-02T00:00:00Z",
+        "updatedAt": "2026-11-02T00:00:00Z"
+      },
+      {
+        "id": "d",
+        "identifier": "EXP-4",
+        "title": "Delta",
+        "createdAt": "2026-10-01T00:00:00Z",
+        "updatedAt": "2026-10-01T00:00:00Z",
+        "status": "backlog"
+      }
+    ],
+    "query": "IS:OPEN",
+    "expected": [
+      "c",
+      "a",
+      "d"
+    ]
+  },
+  {
+    "name": "a status: token matches a word of the anchor or of the team status name",
+    "rows": [
+      {
+        "id": "a",
+        "identifier": "EXP-1",
+        "title": "Anchor word",
+        "createdAt": "2026-11-01T00:00:00Z",
+        "updatedAt": "2026-11-01T00:00:00Z",
+        "status": "in_review",
+        "statusName": "In Review"
+      },
+      {
+        "id": "b",
+        "identifier": "EXP-2",
+        "title": "Custom name",
+        "createdAt": "2026-11-02T00:00:00Z",
+        "updatedAt": "2026-11-02T00:00:00Z",
+        "status": "in_progress",
+        "statusName": "Needs review"
+      },
+      {
+        "id": "c",
+        "identifier": "EXP-3",
+        "title": "Elsewhere",
+        "createdAt": "2026-11-03T00:00:00Z",
+        "updatedAt": "2026-11-03T00:00:00Z",
+        "status": "in_progress",
+        "statusName": "Doing"
+      },
+      {
+        "id": "d",
+        "identifier": "EXP-4",
+        "title": "No status",
+        "createdAt": "2026-11-04T00:00:00Z",
+        "updatedAt": "2026-11-04T00:00:00Z"
+      }
+    ],
+    "query": "status:rev",
+    "expected": [
+      "b",
+      "a"
+    ]
+  },
+  {
+    "name": "created:<n>d keeps issues created in the last n days before now, the boundary included",
+    "now": "2026-11-14T12:00:00Z",
+    "rows": [
+      {
+        "id": "in",
+        "identifier": "EXP-1",
+        "title": "Editor paste",
+        "createdAt": "2026-11-10T00:00:00Z",
+        "updatedAt": "2026-11-10T00:00:00Z"
+      },
+      {
+        "id": "edge",
+        "identifier": "EXP-2",
+        "title": "Editor toolbar",
+        "createdAt": "2026-11-07T12:00:00Z",
+        "updatedAt": "2026-11-07T12:00:00Z"
+      },
+      {
+        "id": "old",
+        "identifier": "EXP-3",
+        "title": "Editor undo",
+        "createdAt": "2026-11-07T11:59:59Z",
+        "updatedAt": "2026-11-07T11:59:59Z"
+      },
+      {
+        "id": "none",
+        "identifier": "EXP-4",
+        "title": "Editor blank"
+      }
+    ],
+    "query": "editor created:7d",
+    "expected": [
+      "in",
+      "edge"
+    ]
+  },
+  {
+    "name": "weeks, months and years count back 7, 30 and 365 days on updatedAt",
+    "now": "2026-11-14T12:00:00Z",
+    "rows": [
+      {
+        "id": "w",
+        "identifier": "EXP-1",
+        "title": "Two weeks",
+        "createdAt": "2025-01-01T00:00:00Z",
+        "updatedAt": "2026-11-01T00:00:00Z"
+      },
+      {
+        "id": "m",
+        "identifier": "EXP-2",
+        "title": "A month",
+        "createdAt": "2025-01-01T00:00:00Z",
+        "updatedAt": "2026-10-16T00:00:00Z"
+      },
+      {
+        "id": "y",
+        "identifier": "EXP-3",
+        "title": "A year",
+        "createdAt": "2025-01-01T00:00:00Z",
+        "updatedAt": "2025-11-20T00:00:00Z"
+      }
+    ],
+    "query": "updated:1m",
+    "expected": [
+      "m",
+      "w"
+    ]
+  },
+  {
+    "name": "today is since the UTC day of now began, yesterday the UTC day before it",
+    "now": "2026-11-14T12:00:00Z",
+    "rows": [
+      {
+        "id": "t1",
+        "identifier": "EXP-1",
+        "title": "This morning",
+        "createdAt": "2026-11-14T00:00:00Z",
+        "updatedAt": "2026-11-14T00:00:00Z"
+      },
+      {
+        "id": "t2",
+        "identifier": "EXP-2",
+        "title": "Later today",
+        "createdAt": "2026-11-14T18:00:00Z",
+        "updatedAt": "2026-11-14T18:00:00Z"
+      },
+      {
+        "id": "y1",
+        "identifier": "EXP-3",
+        "title": "Last night",
+        "createdAt": "2026-11-13T23:59:59Z",
+        "updatedAt": "2026-11-14T09:00:00Z"
+      },
+      {
+        "id": "y2",
+        "identifier": "EXP-4",
+        "title": "Yesterday at dawn",
+        "createdAt": "2026-11-13T00:00:00Z",
+        "updatedAt": "2026-11-13T00:00:00Z"
+      },
+      {
+        "id": "o",
+        "identifier": "EXP-5",
+        "title": "Two days ago",
+        "createdAt": "2026-11-12T23:59:59Z",
+        "updatedAt": "2026-11-12T23:59:59Z"
+      }
+    ],
+    "query": "created:yesterday updated:today",
+    "expected": [
+      "y1"
+    ]
+  },
+  {
+    "name": "a created: day or month is that UTC day or month",
+    "rows": [
+      {
+        "id": "a",
+        "identifier": "EXP-1",
+        "title": "Start of day",
+        "createdAt": "2026-11-03T00:00:00Z",
+        "updatedAt": "2026-11-03T00:00:00Z"
+      },
+      {
+        "id": "b",
+        "identifier": "EXP-2",
+        "title": "End of day",
+        "createdAt": "2026-11-03T23:59:59Z",
+        "updatedAt": "2026-11-03T23:59:59Z"
+      },
+      {
+        "id": "c",
+        "identifier": "EXP-3",
+        "title": "Next day",
+        "createdAt": "2026-11-04T00:00:00Z",
+        "updatedAt": "2026-11-04T00:00:00Z"
+      },
+      {
+        "id": "e",
+        "identifier": "EXP-5",
+        "title": "Offset still the 3rd in UTC",
+        "createdAt": "2026-11-04T00:30:00+01:00",
+        "updatedAt": "2026-11-04T00:30:00+01:00"
+      },
+      {
+        "id": "f",
+        "identifier": "EXP-6",
+        "title": "Day before",
+        "createdAt": "2026-11-02T23:59:59Z",
+        "updatedAt": "2026-11-02T23:59:59Z"
+      }
+    ],
+    "query": "created:2026-11-03",
+    "expected": [
+      "b",
+      "e",
+      "a"
+    ]
+  },
+  {
+    "name": "a created: month spans the whole month, February knows leap years",
+    "rows": [
+      {
+        "id": "a",
+        "identifier": "EXP-1",
+        "title": "Leap day",
+        "createdAt": "2028-02-29T10:00:00Z",
+        "updatedAt": "2028-02-29T10:00:00Z"
+      },
+      {
+        "id": "b",
+        "identifier": "EXP-2",
+        "title": "March first",
+        "createdAt": "2028-03-01T00:00:00Z",
+        "updatedAt": "2028-03-01T00:00:00Z"
+      },
+      {
+        "id": "c",
+        "identifier": "EXP-3",
+        "title": "February first",
+        "createdAt": "2028-02-01T00:00:00Z",
+        "updatedAt": "2028-02-01T00:00:00Z"
+      },
+      {
+        "id": "d",
+        "identifier": "EXP-4",
+        "title": "January last",
+        "createdAt": "2028-01-31T23:59:59Z",
+        "updatedAt": "2028-01-31T23:59:59Z"
+      }
+    ],
+    "query": "created:2028-02",
+    "expected": [
+      "a",
+      "c"
+    ]
+  },
+  {
+    "name": "comparisons: > after the date ends, >= from its start, < before its start, <= until its end",
+    "rows": [
+      {
+        "id": "a",
+        "identifier": "EXP-1",
+        "title": "Oct 31",
+        "createdAt": "2026-10-31T12:00:00Z",
+        "updatedAt": "2026-10-31T12:00:00Z"
+      },
+      {
+        "id": "b",
+        "identifier": "EXP-2",
+        "title": "Nov 1",
+        "createdAt": "2026-11-01T12:00:00Z",
+        "updatedAt": "2026-11-01T12:00:00Z"
+      },
+      {
+        "id": "c",
+        "identifier": "EXP-3",
+        "title": "Nov 2",
+        "createdAt": "2026-11-02T12:00:00Z",
+        "updatedAt": "2026-11-02T12:00:00Z"
+      },
+      {
+        "id": "d",
+        "identifier": "EXP-4",
+        "title": "Nov 10",
+        "createdAt": "2026-11-10T12:00:00Z",
+        "updatedAt": "2026-11-10T12:00:00Z"
+      },
+      {
+        "id": "e",
+        "identifier": "EXP-5",
+        "title": "Nov 11",
+        "createdAt": "2026-11-11T00:00:00Z",
+        "updatedAt": "2026-11-11T00:00:00Z"
+      }
+    ],
+    "query": "created:>2026-11-01 created:<=2026-11-10",
+    "expected": [
+      "d",
+      "c"
+    ]
+  },
+  {
+    "name": "a D..D range runs from the first day's start to the second day's end",
+    "rows": [
+      {
+        "id": "a",
+        "identifier": "EXP-1",
+        "title": "Oct 31",
+        "createdAt": "2026-10-31T12:00:00Z",
+        "updatedAt": "2026-10-31T12:00:00Z"
+      },
+      {
+        "id": "b",
+        "identifier": "EXP-2",
+        "title": "Nov 1",
+        "createdAt": "2026-11-01T00:00:00Z",
+        "updatedAt": "2026-11-01T00:00:00Z"
+      },
+      {
+        "id": "c",
+        "identifier": "EXP-3",
+        "title": "Oct 15",
+        "createdAt": "2026-10-15T00:00:00Z",
+        "updatedAt": "2026-10-15T00:00:00Z"
+      },
+      {
+        "id": "d",
+        "identifier": "EXP-4",
+        "title": "Nov 2",
+        "createdAt": "2026-11-02T00:00:00Z",
+        "updatedAt": "2026-11-02T00:00:00Z"
+      }
+    ],
+    "query": "created:2026-10-31..2026-11-01",
+    "expected": [
+      "b",
+      "a"
+    ]
+  },
+  {
+    "name": "an empty or unparseable is:, status:, created: or updated: value is ignored, never a word",
+    "now": "2026-11-14T12:00:00Z",
+    "rows": [
+      {
+        "id": "a",
+        "identifier": "EXP-1",
+        "title": "Login",
+        "createdAt": "2026-11-01T00:00:00Z",
+        "updatedAt": "2026-11-01T00:00:00Z"
+      },
+      {
+        "id": "b",
+        "identifier": "EXP-2",
+        "title": "Signup",
+        "createdAt": "2026-11-02T00:00:00Z",
+        "updatedAt": "2026-11-02T00:00:00Z",
+        "status": "done"
+      }
+    ],
+    "query": "login is:maybe status: created:2026-13 created:2026-02-30 created:0d updated:soon created:2026-11..x",
+    "expected": [
+      "a"
+    ]
+  },
+  {
+    "name": "the structured form of a sentence: words, by:, is:open and created: together",
+    "now": "2026-11-14T12:00:00Z",
+    "rows": [
+      {
+        "id": "hit",
+        "identifier": "EXP-1",
+        "title": "Editor loses cursor",
+        "createdAt": "2026-11-12T09:00:00Z",
+        "updatedAt": "2026-11-12T09:00:00Z",
+        "status": "in_progress",
+        "creatorName": "Lukas Mai"
+      },
+      {
+        "id": "done",
+        "identifier": "EXP-2",
+        "title": "Editor crash",
+        "createdAt": "2026-11-11T09:00:00Z",
+        "updatedAt": "2026-11-11T09:00:00Z",
+        "status": "done",
+        "creatorName": "Lukas Mai"
+      },
+      {
+        "id": "old",
+        "identifier": "EXP-3",
+        "title": "Editor toolbar",
+        "createdAt": "2026-10-01T09:00:00Z",
+        "updatedAt": "2026-10-01T09:00:00Z",
+        "status": "backlog",
+        "creatorName": "Lukas Mai"
+      },
+      {
+        "id": "anna",
+        "identifier": "EXP-4",
+        "title": "Editor paste",
+        "createdAt": "2026-11-13T09:00:00Z",
+        "updatedAt": "2026-11-13T09:00:00Z",
+        "status": "backlog",
+        "creatorName": "Anna Berg"
+      }
+    ],
+    "query": "editor by:lukas is:open created:7d",
+    "expected": [
+      "hit"
+    ]
+  },
+  {
+    "name": "a similar: token ranks no local rows, the server's order is the list",
+    "rows": [
+      {
+        "id": "src",
+        "identifier": "EXP-1",
+        "title": "Login fails after the update",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "twin",
+        "identifier": "EXP-2",
+        "title": "Anmeldung schlägt nach dem Update fehl",
+        "status": "done",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-01-02T00:00:00Z"
+      },
+      {
+        "id": "near",
+        "identifier": "EXP-3",
+        "title": "Sign-in loops forever",
+        "createdAt": "2026-01-03T00:00:00Z",
+        "updatedAt": "2026-01-03T00:00:00Z"
+      },
+      {
+        "id": "far",
+        "identifier": "EXP-4",
+        "title": "Dark mode",
+        "createdAt": "2026-01-04T00:00:00Z",
+        "updatedAt": "2026-01-04T00:00:00Z"
+      }
+    ],
+    "query": "similar:EXP-1",
+    "serverHits": [
+      {
+        "id": "twin",
+        "identifier": "EXP-2",
+        "title": "Anmeldung schlägt nach dem Update fehl"
+      },
+      {
+        "id": "near",
+        "identifier": "EXP-3",
+        "title": "Sign-in loops forever"
+      }
+    ],
+    "allowUnsynced": false,
+    "expected": [
+      "twin",
+      "near"
+    ]
+  },
+  {
+    "name": "a similar: query lists nothing without server hits, whatever else it says",
+    "rows": [
+      {
+        "id": "a",
+        "identifier": "EXP-1",
+        "title": "Login fails",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z",
+        "creatorName": "Lukas Mai"
+      },
+      {
+        "id": "b",
+        "identifier": "EXP-2",
+        "title": "Login loops",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-01-02T00:00:00Z",
+        "creatorName": "Lukas Mai"
+      }
+    ],
+    "query": "login by:lukas is:open similar:#EXP-1",
+    "expected": []
+  },
+  {
+    "name": "an empty similar: token is ignored, never a word",
+    "rows": [
+      {
+        "id": "a",
+        "identifier": "EXP-1",
+        "title": "Login fails",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "b",
+        "identifier": "EXP-2",
+        "title": "Similar: a word in a title",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-01-02T00:00:00Z"
+      }
+    ],
+    "query": "login similar: SIMILAR:#",
+    "expected": [
+      "a"
+    ]
+  },
+  {
+    "name": "an unsynced similar: hit renders from its own fields, excluded ids and the limit still hold",
+    "rows": [
+      {
+        "id": "src",
+        "identifier": "EXP-1",
+        "title": "Login fails",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "own",
+        "identifier": "EXP-2",
+        "title": "Login loops",
+        "createdAt": "2026-01-02T00:00:00Z",
+        "updatedAt": "2026-01-02T00:00:00Z"
+      }
+    ],
+    "query": "similar:exp-1",
+    "exclude": [
+      "src"
+    ],
+    "limit": 2,
+    "serverHits": [
+      {
+        "id": "src",
+        "identifier": "EXP-1",
+        "title": "Login fails"
+      },
+      {
+        "id": "z9",
+        "identifier": "OTHER-9",
+        "title": "Not synced yet"
+      },
+      {
+        "id": "own",
+        "identifier": "EXP-2",
+        "title": "Login loops"
+      },
+      {
+        "id": "z8",
+        "identifier": "OTHER-8",
+        "title": "Cut by the limit"
+      }
+    ],
+    "allowUnsynced": true,
+    "expected": [
+      "z9",
+      "own"
+    ]
+  }
+]

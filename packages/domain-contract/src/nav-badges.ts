@@ -1,4 +1,4 @@
-import fixture from "../fixtures/nav-badges.json" with { type: "json" }
+import fixture from "../fixtures-runtime/nav-badges.json" with { type: "json" }
 import type { ChatsListGroup, TreeSessionRead } from "./session-tree"
 
 // #FEED-232 — ONE count badge ×4: every nav destination says HOW MANY things

@@ -1,4 +1,4 @@
-import fixture from "../fixtures/team-import.json" with { type: "json" }
+import fixture from "../fixtures-runtime/team-import.json" with { type: "json" }
 
 // #EXP-1713 (fixtures/team-import.json): TEAM IMPORT, the tRPC-only API
 // `imports.create / chunk / commit` that Share a Local desktop as a team

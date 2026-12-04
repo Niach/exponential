@@ -5,7 +5,7 @@
 // Android `domain/TranscriptGrouping.kt`.
 
 import contract from "../contract.json" with { type: "json" }
-import fixture from "../fixtures/transcript-grouping.json" with { type: "json" }
+import fixture from "../fixtures-runtime/transcript-grouping.json" with { type: "json" }
 
 export const TRANSCRIPT_LAYOUT = fixture.layout
 export const TRANSCRIPT_COPY = fixture.copy

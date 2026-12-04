@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
+import { ISSUE_MOVE_CASES } from "./issue-move-cases"
 import {
-  ISSUE_MOVE_CASES,
   ISSUE_MOVE_LINK_CASES,
   ISSUE_MOVE_PEOPLE_CASES,
   ISSUE_MOVE_REFUSALS,

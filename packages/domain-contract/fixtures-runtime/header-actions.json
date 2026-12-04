@@ -1,0 +1,331 @@
+{
+  "circle": 44,
+  "glyph": 20,
+  "wideCircle": 32,
+  "wideGlyph": 16,
+  "gap": 8,
+  "leading": {
+    "back": "ui-back",
+    "close": "ui-close"
+  },
+  "collapse": {
+    "titleMinShare": 0.6,
+    "order": [
+      "primary",
+      "status"
+    ]
+  },
+  "order": [
+    "status",
+    "primary",
+    "call",
+    "page",
+    "search",
+    "inbox",
+    "add",
+    "more"
+  ],
+  "icons": {
+    "call": "voice-call",
+    "search": "nav-search",
+    "inbox": "nav-inbox",
+    "add": "ui-add",
+    "more": "ui-more"
+  },
+  "adds": {
+    "teams": "teamsMenu",
+    "team": "newKinds",
+    "board": "new-issue"
+  },
+  "rows": {
+    "team": [
+      "add",
+      "more"
+    ]
+  },
+  "menuDrops": [
+    "open",
+    "open-new-tab",
+    "move",
+    "new",
+    "new-issue"
+  ],
+  "pages": {
+    "chats": {
+      "phone": [
+        "search",
+        "inbox"
+      ],
+      "wide": null
+    },
+    "archived-chats": {
+      "phone": [],
+      "wide": null
+    },
+    "teams": {
+      "phone": [
+        "search",
+        "inbox",
+        "add"
+      ],
+      "wide": null
+    },
+    "settings": {
+      "phone": [
+        "search",
+        "inbox"
+      ],
+      "wide": null
+    },
+    "settings-page": {
+      "phone": [],
+      "wide": []
+    },
+    "board": {
+      "phone": [
+        "add",
+        "more"
+      ],
+      "wide": [
+        "add",
+        "more"
+      ]
+    },
+    "agent-chat": {
+      "phone": [
+        "status",
+        "primary",
+        "call",
+        "more"
+      ],
+      "wide": [
+        "status",
+        "primary",
+        "call",
+        "more"
+      ]
+    },
+    "chat": {
+      "phone": [
+        "status",
+        "primary",
+        "more"
+      ],
+      "wide": [
+        "status",
+        "primary",
+        "more"
+      ]
+    },
+    "issue": {
+      "phone": [
+        "status",
+        "more"
+      ],
+      "wide": [
+        "status",
+        "primary",
+        "more"
+      ]
+    },
+    "issue-draft": {
+      "phone": [
+        "primary"
+      ],
+      "wide": [
+        "primary"
+      ]
+    },
+    "app-run": {
+      "phone": [
+        "more"
+      ],
+      "wide": null
+    },
+    "app-editor": {
+      "phone": [
+        "more"
+      ],
+      "wide": [
+        "primary",
+        "more"
+      ]
+    },
+    "needs-you": {
+      "phone": [],
+      "wide": null
+    },
+    "inbox": {
+      "phone": [
+        "page"
+      ],
+      "wide": [
+        "page"
+      ]
+    },
+    "drafts": {
+      "phone": [],
+      "wide": null
+    },
+    "devices": {
+      "phone": [],
+      "wide": null
+    },
+    "device": {
+      "phone": [
+        "page"
+      ],
+      "wide": [
+        "page"
+      ]
+    },
+    "home": {
+      "phone": [],
+      "wide": null
+    },
+    "repo": {
+      "phone": [],
+      "wide": []
+    },
+    "ci-run": {
+      "phone": [],
+      "wide": []
+    },
+    "agent": {
+      "phone": [
+        "call",
+        "more"
+      ],
+      "wide": [
+        "call",
+        "more"
+      ]
+    },
+    "call-view": {
+      "phone": [],
+      "wide": null
+    },
+    "plan": {
+      "phone": [],
+      "wide": []
+    },
+    "find": {
+      "phone": [
+        "page"
+      ],
+      "wide": [
+        "page"
+      ]
+    },
+    "device-settings": {
+      "phone": [],
+      "wide": []
+    },
+    "review": {
+      "phone": null,
+      "wide": []
+    }
+  },
+  "guard": {
+    "android": {
+      "roots": [
+        "apps/android/app/src/main/java"
+      ],
+      "ext": ".kt",
+      "round": "PageHeaderCircle",
+      "hosts": [
+        "PageHeader",
+        "ChatHeader",
+        "WorkTopBar",
+        "FindInChatHeader"
+      ],
+      "banned": [
+        "CircleIconButton",
+        "IconButton",
+        "BarCircle",
+        "GlassIconButton",
+        "TopAppBar"
+      ],
+      "gone": [
+        "TopBarBackButton",
+        "TopBarActionButton",
+        "ChatHeaderButton"
+      ],
+      "shared": []
+    },
+    "ios": {
+      "roots": [
+        "apps/ios/Exponential/UI"
+      ],
+      "ext": ".swift",
+      "round": "HeaderCircleButton",
+      "hosts": [
+        "ChatHeader",
+        ".toolbar",
+        ".ownChromeToolbarItem"
+      ],
+      "banned": [
+        "ChatHeaderGhostButton",
+        "GlassMenuBarButton",
+        "CircleIconButton",
+        "PageHeaderGlyph",
+        "HeaderCircleFace",
+        "AppIcon"
+      ],
+      "gone": [
+        "ChatHeaderGhostButton",
+        "ChatHeaderGhostGlyph"
+      ],
+      "shared": [
+        "apps/ios/Exponential/UI/Navigation/PageHeader.swift",
+        "apps/ios/Exponential/UI/Chat/ChatHeader.swift"
+      ]
+    },
+    "web": {
+      "roots": [
+        "apps/web/src",
+        "packages/ui/src"
+      ],
+      "ext": ".tsx",
+      "round": "HeaderAction",
+      "hosts": [
+        "<MobileDetailHeader",
+        "<PageHeader",
+        "<ChatsHeader",
+        "<WorkHeader"
+      ],
+      "banned": [
+        "<FabButton",
+        "variant=\"ghost\"",
+        "size=\"icon"
+      ],
+      "gone": [
+        "HEADER_BUTTON_CLASS",
+        "HEADER_ACTION_CLASS"
+      ],
+      "shared": [
+        "packages/ui/src/header-action.tsx"
+      ]
+    },
+    "desktop": {
+      "roots": [
+        "apps/desktop/crates/ui/src"
+      ],
+      "ext": ".rs",
+      "round": "header_button",
+      "hosts": [
+        "ScreenHeader",
+        "header_cluster"
+      ],
+      "banned": [
+        "ghost_icon_button",
+        "glass_icon_button",
+        "Button::new"
+      ],
+      "gone": [],
+      "shared": [
+        "apps/desktop/crates/ui/src/controls.rs"
+      ]
+    }
+  }
+}

@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore, type CSSProperties, type ReactNode } from "react"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
-import toastStack from "@exp/domain-contract/fixtures/toast-stack.json"
+import toastStack from "@exp/domain-contract/fixtures-runtime/toast-stack.json"
 
 import { cn } from "./cn"
 import { conceptIcon } from "./icons.generated"

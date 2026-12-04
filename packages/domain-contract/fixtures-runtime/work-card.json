@@ -1,0 +1,36 @@
+{
+  "copy": {
+    "workflow": "Workflow",
+    "tasks": "Tasks",
+    "subagent": "Subagent",
+    "phase": "Phase",
+    "loosePhase": "Agents",
+    "agent": "Agent",
+    "lane": "lane",
+    "lanes": "lanes",
+    "call": "call",
+    "calls": "calls",
+    "running": "running",
+    "done": "done",
+    "failed": "failed"
+  },
+  "icons": {
+    "workflow": "session-tree",
+    "tasks": "ui-checklist",
+    "subagent": "coding-subagent"
+  },
+  "testIds": {
+    "card": "work-card",
+    "lane": "work-card-lane",
+    "folded": "work-card-folded"
+  },
+  "geometry": {
+    "header": 40,
+    "row": 32,
+    "lane": 28,
+    "laneIndent": 28,
+    "segmentHeight": 3,
+    "segmentGap": 4
+  },
+  "caption": {}
+}

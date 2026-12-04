@@ -1,6 +1,6 @@
 import { formatDistanceToNowStrict } from "date-fns"
 import type { Comment, User } from "@/db/schema"
-import fixture from "@exp/domain-contract/fixtures/reporter-reply.json"
+import fixture from "@exp/domain-contract/fixtures-runtime/reporter-reply.json"
 import { displayUserName } from "@/lib/user-display"
 import {
   REPORTER_REPLY_COPY,

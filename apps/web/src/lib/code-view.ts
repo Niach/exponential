@@ -10,7 +10,7 @@ import type {
   CodeRefs,
   CodeTree,
 } from "@/lib/ecode/code-types"
-import fixture from "@exp/domain-contract/fixtures/code-view.json"
+import fixture from "@exp/domain-contract/fixtures-runtime/code-view.json"
 
 // #EXP-2227 (fixtures/code-view.json, #EXP-2173 Phase 3): THE CODE TAB, the
 // file view, blame, Go to file and the Commits tab as genUI trees, the same

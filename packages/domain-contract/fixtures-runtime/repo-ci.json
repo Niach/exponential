@@ -1,0 +1,394 @@
+{
+  "copy": {
+    "runs": {
+      "noRef": "—",
+      "columns": {
+        "status": "Status",
+        "run": "Run",
+        "commit": "Commit",
+        "ref": "Branch",
+        "trigger": "Trigger",
+        "duration": "Duration",
+        "started": "Started"
+      }
+    },
+    "triggers": {
+      "push": "Push",
+      "pull_request": "Pull request",
+      "tag": "Tag",
+      "merge_train": "Merge queue",
+      "manual": "Manual"
+    },
+    "status": {
+      "queued": "Queued",
+      "running": "Running",
+      "passed": "Passed",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    },
+    "ci": {
+      "section": "CI",
+      "noPipeline": "No runs yet. Add .exponential/ci.json to run CI here.",
+      "required": {
+        "label": "Required checks",
+        "description": "Checks that must pass before the merge queue lands a pull request.",
+        "placeholder": "Check name"
+      },
+      "secrets": {
+        "title": "Secrets",
+        "columns": {
+          "name": "Name",
+          "updated": "Updated"
+        },
+        "add": "Add secret",
+        "name": "Name",
+        "value": "Value",
+        "save": "Save",
+        "cancel": "Cancel",
+        "delete": "Delete",
+        "deleteTitle": "Delete this secret?",
+        "deleteConfirm": "Delete",
+        "empty": "No secrets yet.",
+        "invalid": "Use A–Z, 0–9 and _, not starting with a digit."
+      },
+      "githubStatuses": {
+        "label": "Report to GitHub",
+        "description": "Our checks also show on GitHub as commit statuses."
+      },
+      "actionsRunners": {
+        "label": "GitHub Actions on team devices",
+        "description": "Team devices with a CI runner also run this repository's GitHub Actions jobs."
+      },
+      "pullRequestSecrets": {
+        "label": "Secrets for pull requests",
+        "description": "Pull request runs get this repository's secrets too. Off: only default-branch, tag and merge-train runs."
+      }
+    }
+  },
+  "limits": {
+    "runs": 50
+  },
+  "testIds": {
+    "runs": "repo-runs",
+    "runRow": "repo-run",
+    "ci": "repo-ci",
+    "pipelines": "repo-ci-pipelines",
+    "required": "repo-ci-required",
+    "secrets": "repo-ci-secrets",
+    "addSecret": "repo-ci-add-secret",
+    "githubStatuses": "repo-ci-github-statuses",
+    "actionsRunners": "repo-ci-actions-runners",
+    "pullRequestSecrets": "repo-ci-pull-request-secrets"
+  },
+  "runRows": [
+    {
+      "name": "newest first, every status, a missing ref",
+      "now": "2026-11-13T10:30:00.000Z",
+      "runs": [
+        {
+          "id": "r10",
+          "number": 10,
+          "name": "ci",
+          "sha": "aaaaaaa1111111",
+          "ref": "main",
+          "trigger": "push",
+          "state": "success",
+          "startedAt": "2026-11-13T09:00:00.000Z",
+          "completedAt": "2026-11-13T09:04:30.000Z"
+        },
+        {
+          "id": "r12",
+          "number": 12,
+          "name": "ci",
+          "sha": "ccccccc3333333",
+          "ref": "feat/x",
+          "trigger": "pull_request",
+          "state": "pending",
+          "startedAt": "2026-11-13T10:25:00.000Z",
+          "completedAt": null
+        },
+        {
+          "id": "r11",
+          "number": 11,
+          "name": "nightly",
+          "sha": "bbbbbbb2222222",
+          "ref": null,
+          "trigger": "manual",
+          "state": "failure",
+          "startedAt": "2026-11-13T10:00:00.000Z",
+          "completedAt": "2026-11-13T10:01:00.000Z"
+        },
+        {
+          "id": "r13",
+          "number": 13,
+          "name": "ci",
+          "sha": "ddddddd4444444",
+          "ref": "main",
+          "trigger": "merge_train",
+          "state": "pending",
+          "startedAt": null,
+          "completedAt": null
+        },
+        {
+          "id": "r9",
+          "number": 9,
+          "name": "ci",
+          "sha": "eeeeeee5555555",
+          "ref": "v1.0",
+          "trigger": "tag",
+          "state": "failure",
+          "startedAt": "2026-11-13T08:00:00.000Z",
+          "completedAt": "2026-11-13T08:00:10.000Z"
+        }
+      ],
+      "jobs": [
+        {
+          "runId": "r12",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "runId": "r12",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "runId": "r11",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "runId": "r13",
+          "status": "queued",
+          "conclusion": null
+        },
+        {
+          "runId": "r9",
+          "status": "completed",
+          "conclusion": "cancelled"
+        },
+        {
+          "runId": "r10",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "expected": [
+        {
+          "id": "r13",
+          "identifier": "#13",
+          "title": "ci",
+          "status": "queued",
+          "statusLabel": "Queued",
+          "glyph": "ci-queued",
+          "tone": "muted",
+          "commit": "ddddddd",
+          "ref": "main",
+          "trigger": "Merge queue",
+          "subtitle": "main · ddddddd · Merge queue",
+          "duration": null,
+          "startedAt": null
+        },
+        {
+          "id": "r12",
+          "identifier": "#12",
+          "title": "ci",
+          "status": "running",
+          "statusLabel": "Running",
+          "glyph": "ci-running",
+          "tone": "muted",
+          "commit": "ccccccc",
+          "ref": "feat/x",
+          "trigger": "Pull request",
+          "subtitle": "feat/x · ccccccc · Pull request",
+          "duration": "5m 0s",
+          "startedAt": "2026-11-13T10:25:00.000Z"
+        },
+        {
+          "id": "r11",
+          "identifier": "#11",
+          "title": "nightly",
+          "status": "failed",
+          "statusLabel": "Failed",
+          "glyph": "ci-failed",
+          "tone": "red",
+          "commit": "bbbbbbb",
+          "ref": "—",
+          "trigger": "Manual",
+          "subtitle": "— · bbbbbbb · Manual",
+          "duration": "1m 0s",
+          "startedAt": "2026-11-13T10:00:00.000Z"
+        },
+        {
+          "id": "r10",
+          "identifier": "#10",
+          "title": "ci",
+          "status": "passed",
+          "statusLabel": "Passed",
+          "glyph": "ci-passed",
+          "tone": "green",
+          "commit": "aaaaaaa",
+          "ref": "main",
+          "trigger": "Push",
+          "subtitle": "main · aaaaaaa · Push",
+          "duration": "4m 30s",
+          "startedAt": "2026-11-13T09:00:00.000Z"
+        },
+        {
+          "id": "r9",
+          "identifier": "#9",
+          "title": "ci",
+          "status": "cancelled",
+          "statusLabel": "Cancelled",
+          "glyph": "ci-skipped",
+          "tone": "muted",
+          "commit": "eeeeeee",
+          "ref": "v1.0",
+          "trigger": "Tag",
+          "subtitle": "v1.0 · eeeeeee · Tag",
+          "duration": "10s",
+          "startedAt": "2026-11-13T08:00:00.000Z"
+        }
+      ]
+    }
+  ],
+  "pipelineRows": [
+    {
+      "name": "the newest run of each pipeline, by name",
+      "runs": [
+        {
+          "id": "r10",
+          "number": 10,
+          "name": "ci",
+          "state": "success"
+        },
+        {
+          "id": "r12",
+          "number": 12,
+          "name": "ci",
+          "state": "pending"
+        },
+        {
+          "id": "r11",
+          "number": 11,
+          "name": "nightly",
+          "state": "failure"
+        }
+      ],
+      "expected": [
+        {
+          "name": "ci",
+          "runId": "r12",
+          "state": "pending"
+        },
+        {
+          "name": "nightly",
+          "runId": "r11",
+          "state": "failure"
+        }
+      ]
+    },
+    {
+      "name": "no runs",
+      "runs": [],
+      "expected": []
+    }
+  ],
+  "requiredSuggestions": [
+    {
+      "name": "the newest run's checks of every pipeline, minus the required ones",
+      "required": [
+        "build"
+      ],
+      "runs": [
+        {
+          "id": "r1",
+          "number": 1,
+          "name": "ci"
+        },
+        {
+          "id": "r2",
+          "number": 2,
+          "name": "ci"
+        },
+        {
+          "id": "r3",
+          "number": 3,
+          "name": "lint"
+        }
+      ],
+      "jobs": [
+        {
+          "runId": "r1",
+          "check": "old-job"
+        },
+        {
+          "runId": "r2",
+          "check": "test (linux)"
+        },
+        {
+          "runId": "r2",
+          "check": "build"
+        },
+        {
+          "runId": "r3",
+          "check": "eslint"
+        },
+        {
+          "runId": "r2",
+          "check": "test (linux)"
+        }
+      ],
+      "expected": [
+        "eslint",
+        "test (linux)"
+      ]
+    }
+  ],
+  "secretName": [
+    {
+      "input": "NPM_TOKEN",
+      "valid": true
+    },
+    {
+      "input": "_X1",
+      "valid": true
+    },
+    {
+      "input": "npm_token",
+      "valid": false
+    },
+    {
+      "input": "1TOKEN",
+      "valid": false
+    },
+    {
+      "input": "",
+      "valid": false
+    },
+    {
+      "input": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "valid": false
+    },
+    {
+      "input": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "valid": true
+    }
+  ],
+  "switches": [
+    {
+      "provider": "github",
+      "expected": [
+        "githubStatuses",
+        "actionsRunners",
+        "pullRequestSecrets"
+      ]
+    },
+    {
+      "provider": "ecode",
+      "expected": [
+        "pullRequestSecrets"
+      ]
+    }
+  ]
+}

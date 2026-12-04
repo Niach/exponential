@@ -5,7 +5,7 @@
 // `domain::plan_page`, iOS ExpCore `PlanPage.swift`, Android
 // `domain/PlanPage.kt`.
 
-import fixture from "../fixtures/plan-page.json" with { type: "json" }
+import fixture from "../fixtures-runtime/plan-page.json" with { type: "json" }
 import { askDockTitle } from "./ask-dock"
 
 export const PLAN_PAGE_COPY = fixture.copy

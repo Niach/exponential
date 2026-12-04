@@ -1,0 +1,223 @@
+{
+  "kinds": [
+    "inline",
+    "pending",
+    "placeholder",
+    "mark",
+    "blocking",
+    "error"
+  ],
+  "testIds": {
+    "spinner": "feedback-spinner",
+    "pending": "feedback-pending",
+    "skeleton": "feedback-skeleton",
+    "mark": "feedback-mark",
+    "blocking": "feedback-blocking",
+    "starting": "composer-starting"
+  },
+  "inline": {
+    "spinner": 10,
+    "gap": 6,
+    "words": {
+      "saving": "Saving",
+      "saved": "Saved",
+      "loading": "Loading"
+    }
+  },
+  "pending": {
+    "delayMs": 150,
+    "spinner": 12,
+    "words": {
+      "start": "Starting",
+      "connect": "Connecting",
+      "save": "Saving",
+      "delete": "Deleting",
+      "send": "Sending",
+      "merge": "Merging",
+      "invite": "Inviting"
+    }
+  },
+  "placeholder": {
+    "rows": 3,
+    "barHeight": 8,
+    "radius": 4,
+    "dot": 12,
+    "pulseMs": 1600,
+    "opacity": [
+      0.45,
+      0.9
+    ],
+    "reducedOpacity": 0.6
+  },
+  "mark": {
+    "loopMs": 1200,
+    "samples": 24,
+    "stripeWidth": 6,
+    "sizes": {
+      "inline": 16,
+      "status": 16,
+      "styleguide": 40
+    },
+    "stripes": [
+      {
+        "cubic": [
+          [
+            -5.87,
+            62.01
+          ],
+          [
+            39.09,
+            65.44
+          ],
+          [
+            48.72,
+            28.71
+          ],
+          [
+            49.03,
+            -6.21
+          ]
+        ],
+        "draw": [
+          0,
+          0.3
+        ],
+        "erase": [
+          0.55,
+          0.8
+        ]
+      },
+      {
+        "cubic": [
+          [
+            -5.07,
+            86
+          ],
+          [
+            53.78,
+            84.42
+          ],
+          [
+            71.13,
+            37.29
+          ],
+          [
+            73,
+            -5.09
+          ]
+        ],
+        "draw": [
+          0.12,
+          0.42
+        ],
+        "erase": [
+          0.65,
+          0.9
+        ]
+      },
+      {
+        "cubic": [
+          [
+            -4.27,
+            109.99
+          ],
+          [
+            68.46,
+            103.4
+          ],
+          [
+            93.55,
+            45.86
+          ],
+          [
+            96.98,
+            -3.98
+          ]
+        ],
+        "draw": [
+          0.24,
+          0.54
+        ],
+        "erase": [
+          0.75,
+          1
+        ]
+      }
+    ]
+  },
+  "blocking": {
+    "backdropOpacity": 0.85,
+    "markSize": 40,
+    "gap": 16,
+    "copy": {
+      "switchTeam": "Switching to {team}",
+      "switchAccount": "Switching to {account}",
+      "signOut": "Signing out"
+    }
+  },
+  "starting": {
+    "label": "Starting on {device}",
+    "timeoutMs": 30000,
+    "timeoutToast": {
+      "title": "The session did not start",
+      "description": "{device} did not answer.",
+      "action": "Retry"
+    },
+    "deadlineFrom": "sent",
+    "remoteOnly": true,
+    "startIdKey": "startId",
+    "watchMs": 1800000,
+    "dedupeMs": 1800000,
+    "fingerprint": {
+      "fields": [
+        "deviceId",
+        "text",
+        "issueIds (set)",
+        "repositoryId (chat)",
+        "attachments (set of local pick ids)",
+        "agent",
+        "model",
+        "effort",
+        "planMode",
+        "account",
+        "mcpServerIds (set)",
+        "computerUse",
+        "resume (the composer's Resume toggle; absent = false)"
+      ]
+    },
+    "maybeDelivered": "Recheck R3: a start request whose fate is UNKNOWN (a network or transport error, a client-side timeout, or the server's relay_timeout answer) may have reached the device: the composer shows the failure toast with Retry (same startId) AND follows the start quietly for watchMs, so a late session still lands. A response WITH a definite error (any 4xx, or a 5xx carrying an error body other than relay_timeout) is a definite failure: toast + Retry, no follower. One rule on all four clients."
+  },
+  "autosave": {
+    "debounceMs": 800,
+    "savedHoldMs": 2000,
+    "captions": {
+      "saving": "Saving",
+      "saved": "Saved",
+      "edited": "Edited {ago}"
+    }
+  },
+  "remoteStart": {
+    "durationMs": 4000,
+    "title": "{name} started a session on {thisDevice}",
+    "agentName": "An agent",
+    "thisDevice": {
+      "macos": "this Mac",
+      "other": "this computer"
+    },
+    "description": "{subject}",
+    "chatSubject": "Chat",
+    "action": "Open",
+    "toastWhen": "person"
+  },
+  "errors": {
+    "rule": "ONLY a failure of something the PERSON just did toasts. Automatic or background work (trunk sync, polling, refresh on open or on focus, heartbeats, prefetch, live reloads) NEVER toasts: it keeps its existing quiet surface (the IDE trunk_sync badge + banner, a list's band spinner, its empty state). A FAILED ACTION (save, delete, start, connect, merge, send, invite, sign-in request that reached the server) = toast.error(title, {description: the server's message, action: Retry when re-running the same call is safe}). Title = `Couldn't <verb> <thing>` (sentence case, no period). INVALID INPUT stays INLINE under its field in the rose foreground at 13px (a red field border + the line), never a toast: auth forms, the invite email, URL fields, byte caps, required fields, names already taken. Nothing else renders an error inline: no rose sentences in settings sections, dialogs, option lines, pickers or faces; a section whose automatic LOAD failed shows its empty state (plus its Retry); only a failed Retry tap toasts.",
+    "titlePattern": "Couldn't {verb} {thing}",
+    "retry": "Retry",
+    "mergeRefusal": {
+      "handoff": "Sent to the chat."
+    },
+    "inline": {
+      "size": 13
+    }
+  }
+}

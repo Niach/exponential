@@ -1,0 +1,206 @@
+{
+  "rowKeys": [
+    "id",
+    "createdAt",
+    "updatedAt",
+    "createdBy",
+    "authorId",
+    "author"
+  ],
+  "purge": {
+    "retentionDays": 30,
+    "batch": 500
+  },
+  "dataTab": {
+    "copy": {
+      "kindOption": "{kind} · {n}",
+      "addRecord": "Add record",
+      "edit": "Edit",
+      "delete": "Delete",
+      "deleteTitle": "Delete this record?",
+      "deleteBody": "The app stops showing it.",
+      "by": "by",
+      "updated": "updated",
+      "empty": "No records yet",
+      "noKinds": "This app keeps no records",
+      "emptyTitle": "—",
+      "newTitle": "New {kind}",
+      "editTitle": "Edit {kind}",
+      "save": "Save",
+      "cancel": "Cancel",
+      "yes": "Yes",
+      "no": "No",
+      "none": "None",
+      "optional": "optional",
+      "listHint": "Comma-separated",
+      "author": "Author",
+      "byFor": "{writer} for {author}",
+      "file": "1 file",
+      "files": "{n} files"
+    },
+    "columns": {
+      "byWidth": 96,
+      "updatedWidth": 112,
+      "menuWidth": 40,
+      "minWidth": 64,
+      "typeWidths": {
+        "date": 104,
+        "time": 64,
+        "date-time": 152,
+        "number": 64,
+        "integer": 64,
+        "boolean": 56
+      },
+      "gap": 8
+    },
+    "placeholders": {
+      "date": "YYYY-MM-DD",
+      "time": "HH:MM",
+      "date-time": "YYYY-MM-DDTHH:MM"
+    },
+    "testIds": {
+      "kind": "app-data-kind",
+      "add": "app-data-add",
+      "row": "app-data-row",
+      "menu": "app-data-row-menu",
+      "form": "app-data-form",
+      "save": "app-data-save",
+      "error": "app-data-error",
+      "history": "app-data-history",
+      "historyRow": "app-data-history-row",
+      "restore": "app-data-restore"
+    }
+  },
+  "ownership": {
+    "policy": {
+      "update": "author",
+      "delete": "author"
+    },
+    "refusal": "Only the record's author or a team owner can change it"
+  },
+  "onBehalf": {
+    "refusal": "Only a team owner can write for another member",
+    "notMember": "The author must be a member of the team"
+  },
+  "history": {
+    "undoSeconds": 10,
+    "retentionDays": 90,
+    "batch": 500,
+    "historyLimit": 50,
+    "maxFields": 3,
+    "ops": [
+      "create",
+      "update",
+      "delete",
+      "restore"
+    ],
+    "vias": [
+      "editor",
+      "app",
+      "mcp",
+      "action",
+      "import",
+      "migration"
+    ],
+    "copy": {
+      "history": "History",
+      "restore": "Restore",
+      "undo": "Undo",
+      "created": "Created",
+      "deleted": "Deleted",
+      "restored": "Restored",
+      "changed": "Changed {fields}",
+      "more": "+{n}",
+      "saved": "Saved",
+      "empty": "No history yet",
+      "undoCreate": "Record added",
+      "undoUpdate": "Record saved",
+      "undoDelete": "Record deleted",
+      "undoBatch": "Records saved",
+      "undoVerb": "undo",
+      "undoThing": "the change"
+    }
+  },
+  "outbox": {
+    "ackGraceSeconds": 30,
+    "retryCodes": [
+      "UNAUTHORIZED",
+      "TIMEOUT",
+      "TOO_MANY_REQUESTS",
+      "CLIENT_CLOSED_REQUEST",
+      "INTERNAL_SERVER_ERROR",
+      "BAD_GATEWAY",
+      "SERVICE_UNAVAILABLE",
+      "GATEWAY_TIMEOUT"
+    ],
+    "copy": {
+      "pendingOne": "1 change waiting to sync",
+      "pending": "{n} changes waiting to sync"
+    }
+  },
+  "csvImport": {
+    "maxRows": 500,
+    "previewRows": 5,
+    "issuesShown": 3,
+    "trueWords": [
+      "true",
+      "yes",
+      "y",
+      "1",
+      "x"
+    ],
+    "falseWords": [
+      "false",
+      "no",
+      "n",
+      "0"
+    ],
+    "authorKeys": [
+      "author",
+      "member",
+      "user",
+      "email",
+      "person"
+    ],
+    "copy": {
+      "importButton": "Import…",
+      "title": "Import {kind}",
+      "placeholder": "Paste a CSV or choose a file",
+      "chooseFile": "Choose file",
+      "skip": "Skip",
+      "me": "Me",
+      "column": "Column {n}",
+      "issue": "row {row}: {field}: {message}",
+      "rowIssue": "row {row}: {message}",
+      "moreIssues": "+{n} more",
+      "ready": "{n} of {total} rows ready",
+      "tooMany": "Up to {max} rows per import",
+      "noRows": "No rows",
+      "importAction": "Import {n}",
+      "imported": "{n} records imported"
+    },
+    "issues": {
+      "notNumber": "\"{value}\" is not a number",
+      "notInteger": "\"{value}\" is not a whole number",
+      "notBoolean": "\"{value}\" is not yes or no",
+      "notDate": "\"{value}\" is not a date (YYYY-MM-DD)",
+      "slashDate": "\"{value}\" is ambiguous: write YYYY-MM-DD or DD.MM.YYYY",
+      "notTime": "\"{value}\" is not a time (HH:MM)",
+      "notDateTime": "\"{value}\" is not an ISO date-time",
+      "notEnum": "\"{value}\" is not one of {values}",
+      "notMember": "\"{value}\" is not a member",
+      "extraCells": "{n} cells, the header has {m}"
+    },
+    "testIds": {
+      "button": "app-data-import",
+      "dialog": "app-csv-import",
+      "text": "app-csv-text",
+      "file": "app-csv-file",
+      "map": "app-csv-map",
+      "author": "app-csv-author",
+      "preview": "app-csv-preview",
+      "error": "app-csv-error",
+      "confirm": "app-csv-confirm"
+    }
+  }
+}

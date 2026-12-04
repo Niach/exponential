@@ -1,4 +1,4 @@
-import fixture from "../fixtures/app-share.json" with { type: "json" }
+import fixture from "../fixtures-runtime/app-share.json" with { type: "json" }
 
 // VAPP-241 (fixtures/app-share.json, spec docs/spec/apps.md §9.4): an app's
 // PUBLIC LINKS. TS reference; desktop domain::app_share, iOS ExpCore

@@ -1,0 +1,9 @@
+{
+  "copy": {
+    "row": "Time zone",
+    "device": "Device time zone"
+  },
+  "testIds": {
+    "row": "team-time-zone"
+  }
+}

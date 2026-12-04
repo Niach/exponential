@@ -6,7 +6,7 @@
 // `domain/WorkScreen.kt` (copy + options). #EXP-1514: the agent space
 // (`space`, the launcher's `place`, the gate's `spaceOnly`).
 
-import fixture from "../fixtures/work-screen.json" with { type: "json" }
+import fixture from "../fixtures-runtime/work-screen.json" with { type: "json" }
 
 export const WORK_SCREEN_COPY = fixture.copy
 export const WORK_SCREEN_TEST_IDS = fixture.testIds

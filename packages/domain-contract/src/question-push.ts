@@ -5,7 +5,7 @@
 // Mirrors: iOS ExpPush `QuestionPush.swift` (the NSE), Android
 // `push/QuestionPush.kt` (FcmService).
 
-import fixture from "../fixtures/question-push.json" with { type: "json" }
+import fixture from "../fixtures-runtime/question-push.json" with { type: "json" }
 import { askPreview } from "./chats"
 import { openBody, type TreeKeys } from "./sealed-content"
 import type { TreeMessage } from "./session-tree"

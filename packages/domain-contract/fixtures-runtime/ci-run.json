@@ -1,0 +1,1262 @@
+{
+  "copy": {
+    "title": "Run #{number}",
+    "jobs": "Jobs",
+    "steps": "Steps",
+    "log": "Log",
+    "rerunFailed": "Re-run failed",
+    "cancel": "Cancel",
+    "rerunAll": "Re-run all jobs",
+    "fix": "Fix with an agent",
+    "openExternal": "Open on GitHub",
+    "breadcrumbRoot": "CI",
+    "pullRequest": "Pull request #{number}",
+    "sources": {
+      "exponential": "Exponential",
+      "github": "GitHub Actions"
+    },
+    "fixPrompt": {
+      "head": "CI run #{number} ({name}) failed on {repository} at {ref} ({sha}).",
+      "job": "Failing job: {job}.",
+      "read": "Read its whole log with exponential_repositories {op: \"run_log\", runId: \"{runId}\"}, find the cause, fix it on {ref} and push.",
+      "tail": "The end of its log:"
+    },
+    "emptyLog": "No log yet.",
+    "pipelineError": "The pipeline file did not plan",
+    "none": "—",
+    "status": {
+      "queued": "Queued",
+      "running": "Running",
+      "passed": "Passed",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    },
+    "reasons": {
+      "fork": "Not run: a pull request from a fork",
+      "paths": "Skipped: no changed path matches",
+      "needs": "Skipped: a job it needs did not pass",
+      "runner_lost": "The runner stopped answering",
+      "reused": "Kept from the run it re-runs"
+    },
+    "more": "More actions",
+    "jobsCaption": {
+      "failed": "{count} failed",
+      "running": "{count} running",
+      "queued": "{count} queued",
+      "passed": "{count} passed",
+      "cancelled": "{count} skipped"
+    },
+    "jobSummary": {
+      "failed": "Failed after {duration}",
+      "running": "Running for {duration}",
+      "passed": "Passed in {duration}",
+      "queued": "Waiting for a runner",
+      "skipped": "Skipped",
+      "on": " on {runner}"
+    },
+    "failure": {
+      "title": "Failed in {job}"
+    }
+  },
+  "liveTailMs": 2000,
+  "logMaxLines": {
+    "wide": 32,
+    "phone": 20
+  },
+  "testIds": {
+    "page": "ci-run",
+    "jobRow": "ci-run-job",
+    "steps": "ci-run-steps",
+    "log": "ci-run-log",
+    "rerun": "ci-run-rerun",
+    "cancel": "ci-run-cancel",
+    "rerunAll": "ci-run-rerun-all",
+    "fix": "ci-run-fix",
+    "openExternal": "ci-run-open-external",
+    "breadcrumb": "ci-run-breadcrumb",
+    "source": "ci-run-source",
+    "chips": "ci-run-chips",
+    "more": "ci-run-more",
+    "failure": "ci-run-failure",
+    "jobCard": "ci-run-job-card"
+  },
+  "runStatus": [
+    {
+      "name": "queued: pending, nothing running",
+      "state": "pending",
+      "jobs": [
+        {
+          "status": "queued",
+          "conclusion": null
+        }
+      ],
+      "expected": {
+        "status": "queued",
+        "tone": "neutral"
+      }
+    },
+    {
+      "name": "running",
+      "state": "pending",
+      "jobs": [
+        {
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "status": "in_progress",
+          "conclusion": null
+        }
+      ],
+      "expected": {
+        "status": "running",
+        "tone": "info"
+      }
+    },
+    {
+      "name": "passed",
+      "state": "success",
+      "jobs": [
+        {
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "status": "completed",
+          "conclusion": "skipped"
+        }
+      ],
+      "expected": {
+        "status": "passed",
+        "tone": "success"
+      }
+    },
+    {
+      "name": "failed",
+      "state": "failure",
+      "jobs": [
+        {
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "status": "completed",
+          "conclusion": "cancelled"
+        }
+      ],
+      "expected": {
+        "status": "failed",
+        "tone": "danger"
+      }
+    },
+    {
+      "name": "cancelled: every failing job was cancelled",
+      "state": "failure",
+      "jobs": [
+        {
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "status": "completed",
+          "conclusion": "cancelled"
+        }
+      ],
+      "expected": {
+        "status": "cancelled",
+        "tone": "neutral"
+      }
+    },
+    {
+      "name": "a broken pipeline file has no jobs: failed",
+      "state": "failure",
+      "jobs": [],
+      "expected": {
+        "status": "failed",
+        "tone": "danger"
+      }
+    }
+  ],
+  "jobRows": [
+    {
+      "name": "planner order, glyphs, reasons, durations",
+      "now": "2026-11-13T10:05:00.000Z",
+      "jobs": [
+        {
+          "id": "j2",
+          "check": "test (linux)",
+          "position": 1,
+          "status": "in_progress",
+          "conclusion": null,
+          "reason": null,
+          "startedAt": "2026-11-13T10:03:00.000Z",
+          "completedAt": null
+        },
+        {
+          "id": "j1",
+          "check": "build",
+          "position": 0,
+          "status": "completed",
+          "conclusion": "success",
+          "reason": null,
+          "startedAt": "2026-11-13T10:00:00.000Z",
+          "completedAt": "2026-11-13T10:02:30.000Z"
+        },
+        {
+          "id": "j3",
+          "check": "deploy",
+          "position": 2,
+          "status": "completed",
+          "conclusion": "skipped",
+          "reason": "needs",
+          "startedAt": null,
+          "completedAt": "2026-11-13T10:04:00.000Z"
+        },
+        {
+          "id": "j4",
+          "check": "lint",
+          "position": 3,
+          "status": "queued",
+          "conclusion": null,
+          "reason": null,
+          "startedAt": null,
+          "completedAt": null
+        },
+        {
+          "id": "j5",
+          "check": "e2e",
+          "position": 4,
+          "status": "completed",
+          "conclusion": "failure",
+          "reason": "runner_lost",
+          "startedAt": "2026-11-13T10:00:00.000Z",
+          "completedAt": "2026-11-13T10:04:00.000Z"
+        }
+      ],
+      "expected": [
+        {
+          "id": "j1",
+          "title": "build",
+          "subtitle": null,
+          "glyph": "ci-passed",
+          "tone": "green",
+          "duration": "2m 30s",
+          "status": "passed",
+          "statusTone": "success"
+        },
+        {
+          "id": "j2",
+          "title": "test (linux)",
+          "subtitle": null,
+          "glyph": "ci-running",
+          "tone": "muted",
+          "duration": "2m 0s",
+          "status": "running",
+          "statusTone": "info"
+        },
+        {
+          "id": "j3",
+          "title": "deploy",
+          "subtitle": "Skipped: a job it needs did not pass",
+          "glyph": "ci-skipped",
+          "tone": "muted",
+          "duration": null,
+          "status": "cancelled",
+          "statusTone": "neutral"
+        },
+        {
+          "id": "j4",
+          "title": "lint",
+          "subtitle": null,
+          "glyph": "ci-queued",
+          "tone": "muted",
+          "duration": null,
+          "status": "queued",
+          "statusTone": "neutral"
+        },
+        {
+          "id": "j5",
+          "title": "e2e",
+          "subtitle": "The runner stopped answering",
+          "glyph": "ci-failed",
+          "tone": "red",
+          "duration": "4m 0s",
+          "status": "failed",
+          "statusTone": "danger"
+        }
+      ]
+    }
+  ],
+  "defaultJob": [
+    {
+      "name": "the query param wins",
+      "requested": "j3",
+      "jobs": [
+        {
+          "id": "j1",
+          "position": 0,
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "id": "j3",
+          "position": 1,
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "expected": "j3"
+    },
+    {
+      "name": "an unknown param falls back to the first failing",
+      "requested": "nope",
+      "jobs": [
+        {
+          "id": "j1",
+          "position": 0,
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": "j2",
+          "position": 1,
+          "status": "completed",
+          "conclusion": "timed_out"
+        }
+      ],
+      "expected": "j2"
+    },
+    {
+      "name": "else the first running",
+      "requested": null,
+      "jobs": [
+        {
+          "id": "j1",
+          "position": 0,
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": "j2",
+          "position": 1,
+          "status": "queued",
+          "conclusion": null
+        },
+        {
+          "id": "j3",
+          "position": 2,
+          "status": "in_progress",
+          "conclusion": null
+        }
+      ],
+      "expected": "j3"
+    },
+    {
+      "name": "else the first by position",
+      "requested": null,
+      "jobs": [
+        {
+          "id": "j2",
+          "position": 1,
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": "j1",
+          "position": 0,
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "expected": "j1"
+    },
+    {
+      "name": "no jobs",
+      "requested": null,
+      "jobs": [],
+      "expected": null
+    }
+  ],
+  "steps": [
+    {
+      "name": "every status",
+      "now": "2026-11-13T10:05:00.000Z",
+      "steps": [
+        {
+          "name": "Checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "startedAt": 1794564000000,
+          "completedAt": 1794564004000
+        },
+        {
+          "name": "Install",
+          "status": "completed",
+          "conclusion": "failure",
+          "startedAt": 1794564004000,
+          "completedAt": 1794564065000
+        },
+        {
+          "name": "Flaky",
+          "status": "completed",
+          "conclusion": "timed_out",
+          "startedAt": 1794564065000,
+          "completedAt": 1794564125000
+        },
+        {
+          "name": "Docs",
+          "status": "completed",
+          "conclusion": "skipped",
+          "startedAt": null,
+          "completedAt": null
+        },
+        {
+          "name": "Test",
+          "status": "in_progress",
+          "conclusion": null,
+          "startedAt": 1794564270000,
+          "completedAt": null
+        },
+        {
+          "name": "Upload",
+          "status": "queued",
+          "conclusion": null,
+          "startedAt": null,
+          "completedAt": null
+        }
+      ],
+      "expected": [
+        {
+          "title": "Checkout",
+          "status": "done",
+          "description": "4s"
+        },
+        {
+          "title": "Install",
+          "status": "error",
+          "description": "1m 1s"
+        },
+        {
+          "title": "Flaky",
+          "status": "error",
+          "description": "1m 0s"
+        },
+        {
+          "title": "Docs",
+          "status": "skipped",
+          "description": null
+        },
+        {
+          "title": "Test",
+          "status": "running",
+          "description": "30s"
+        },
+        {
+          "title": "Upload",
+          "status": "pending",
+          "description": null
+        }
+      ]
+    }
+  ],
+  "logView": [
+    {
+      "name": "markers become lines, errors are highlighted",
+      "text": "##[group]Checkout 8f3c2a9d1e7b\n##[endgroup]\n##[group]Test\nrunning 3 tests\ntest a ... ok\n##[warning]secrets not set: TOKEN\n##[error]exited with code 1\n##[endgroup]\n",
+      "expected": {
+        "code": "▸ Checkout 8f3c2a9d1e7b\n▸ Test\nrunning 3 tests\ntest a ... ok\nWarning: secrets not set: TOKEN\nError: exited with code 1",
+        "highlight": [
+          6
+        ]
+      }
+    },
+    {
+      "name": "empty",
+      "text": "",
+      "expected": {
+        "code": "",
+        "highlight": []
+      }
+    },
+    {
+      "name": "ansi colours pass through, a partial last line stays",
+      "text": "\u001b[32mok\u001b[0m\n##[error]boom\npartial",
+      "expected": {
+        "code": "\u001b[32mok\u001b[0m\nError: boom\npartial",
+        "highlight": [
+          2
+        ]
+      }
+    }
+  ],
+  "actions": [
+    {
+      "name": "pending: cancel only",
+      "state": "pending",
+      "error": null,
+      "provider": "exponential",
+      "externalAccess": null,
+      "externalUrl": null,
+      "expected": {
+        "primary": "cancel",
+        "fix": false,
+        "menu": [
+          "rerunAll"
+        ]
+      }
+    },
+    {
+      "name": "failed: re-run failed, re-run all, fix",
+      "state": "failure",
+      "error": null,
+      "provider": "exponential",
+      "externalAccess": null,
+      "externalUrl": null,
+      "expected": {
+        "primary": "rerunFailed",
+        "fix": true,
+        "menu": [
+          "rerunAll"
+        ]
+      }
+    },
+    {
+      "name": "a broken pipeline file re-plans",
+      "state": "failure",
+      "error": "/jobs/Bad: invalid_name",
+      "provider": "exponential",
+      "externalAccess": null,
+      "externalUrl": null,
+      "expected": {
+        "primary": "rerunFailed",
+        "fix": true,
+        "menu": [
+          "rerunAll"
+        ]
+      }
+    },
+    {
+      "name": "passed: re-run all",
+      "state": "success",
+      "error": null,
+      "provider": "exponential",
+      "externalAccess": null,
+      "externalUrl": null,
+      "expected": {
+        "primary": "rerunAll",
+        "fix": false,
+        "menu": []
+      }
+    },
+    {
+      "name": "GitHub, Actions write accepted: as ours, plus Open on GitHub",
+      "state": "failure",
+      "error": null,
+      "provider": "github",
+      "externalAccess": "write",
+      "externalUrl": "https://github.com/acme/mobile/actions/runs/1",
+      "expected": {
+        "primary": "rerunFailed",
+        "fix": true,
+        "menu": [
+          "rerunAll",
+          "openExternal"
+        ]
+      }
+    },
+    {
+      "name": "GitHub, running, write: cancel, Open on GitHub",
+      "state": "pending",
+      "error": null,
+      "provider": "github",
+      "externalAccess": "write",
+      "externalUrl": "https://github.com/acme/mobile/actions/runs/1",
+      "expected": {
+        "primary": "cancel",
+        "fix": false,
+        "menu": [
+          "rerunAll",
+          "openExternal"
+        ]
+      }
+    },
+    {
+      "name": "GitHub, read only (the grant not accepted): Open on GitHub, fix",
+      "state": "failure",
+      "error": null,
+      "provider": "github",
+      "externalAccess": "read",
+      "externalUrl": "https://github.com/acme/mobile/actions/runs/1",
+      "expected": {
+        "primary": null,
+        "fix": true,
+        "menu": [
+          "openExternal"
+        ]
+      }
+    },
+    {
+      "name": "GitHub, access unknown, running: Open on GitHub only",
+      "state": "pending",
+      "error": null,
+      "provider": "github",
+      "externalAccess": null,
+      "externalUrl": "https://github.com/acme/mobile/actions/runs/1",
+      "expected": {
+        "primary": null,
+        "fix": false,
+        "menu": [
+          "openExternal"
+        ]
+      }
+    }
+  ],
+  "fixLogLines": 40,
+  "fixPrompt": [
+    {
+      "name": "a failing job with its log: the last fixLogLines lines",
+      "input": {
+        "run": {
+          "id": "r482",
+          "number": 482,
+          "name": "gate",
+          "sha": "8f3c2a9d1e7b4c6a5f0e9d8c7b6a5f4e3d2c1b0a",
+          "ref": "exp/APP-33"
+        },
+        "repository": "acme/engine",
+        "job": "test (linux)",
+        "log": "##[group]Run bun test\nok 1\nok 2\nok 3\nok 4\nok 5\nok 6\nok 7\nok 8\nok 9\nok 10\nok 11\nok 12\nok 13\nok 14\nok 15\nok 16\nok 17\nok 18\nok 19\nok 20\nok 21\nok 22\nok 23\nok 24\nok 25\nok 26\nok 27\nok 28\nok 29\nok 30\nok 31\nok 32\nok 33\nok 34\nok 35\nok 36\nok 37\nok 38\nok 39\nok 40\nok 41\n##[endgroup]\n##[error]Process completed with exit code 1.\n"
+      },
+      "expected": "CI run #482 (gate) failed on acme/engine at exp/APP-33 (8f3c2a9).\nFailing job: test (linux).\nRead its whole log with exponential_repositories {op: \"run_log\", runId: \"r482\"}, find the cause, fix it on exp/APP-33 and push.\n\nThe end of its log:\n```text\nok 3\nok 4\nok 5\nok 6\nok 7\nok 8\nok 9\nok 10\nok 11\nok 12\nok 13\nok 14\nok 15\nok 16\nok 17\nok 18\nok 19\nok 20\nok 21\nok 22\nok 23\nok 24\nok 25\nok 26\nok 27\nok 28\nok 29\nok 30\nok 31\nok 32\nok 33\nok 34\nok 35\nok 36\nok 37\nok 38\nok 39\nok 40\nok 41\nError: Process completed with exit code 1.\n```"
+    },
+    {
+      "name": "no job named, no log read, no ref",
+      "input": {
+        "run": {
+          "id": "g57",
+          "number": 57,
+          "name": "deploy",
+          "sha": "abcdef0123456789",
+          "ref": null
+        },
+        "repository": "acme/site",
+        "job": null,
+        "log": null
+      },
+      "expected": "CI run #57 (deploy) failed on acme/site at — (abcdef0).\nRead its whole log with exponential_repositories {op: \"run_log\", runId: \"g57\"}, find the cause, fix it on — and push."
+    }
+  ],
+  "specimen": {
+    "now": "2026-11-13T10:14:00.000Z",
+    "run": {
+      "id": "r12",
+      "number": 12,
+      "name": "ci",
+      "state": "failure",
+      "error": null,
+      "sha": "8f3c2a9d1e7b4c6a5f0e9d8c7b6a5f4e3d2c1b0a",
+      "startedAt": "2026-11-13T10:00:00.000Z",
+      "completedAt": "2026-11-13T10:12:40.000Z",
+      "ref": "exp/APP-33",
+      "provider": "exponential",
+      "externalUrl": null,
+      "externalAccess": null,
+      "title": "Mirror prunes deleted branches",
+      "createdAt": "2026-11-13T09:59:50.000Z"
+    },
+    "repository": "acme/engine",
+    "pullRequest": {
+      "number": 213,
+      "base": "main"
+    },
+    "author": "Mara Lind",
+    "jobs": [
+      {
+        "id": "j1",
+        "check": "build",
+        "position": 0,
+        "status": "completed",
+        "conclusion": "success",
+        "reason": null,
+        "runnerLabel": "mint",
+        "startedAt": "2026-11-13T10:00:00.000Z",
+        "completedAt": "2026-11-13T10:04:10.000Z",
+        "steps": []
+      },
+      {
+        "id": "j2",
+        "check": "test (linux)",
+        "position": 1,
+        "status": "completed",
+        "conclusion": "failure",
+        "reason": null,
+        "runnerLabel": "mint",
+        "startedAt": "2026-11-13T10:04:15.000Z",
+        "completedAt": "2026-11-13T10:12:40.000Z",
+        "steps": [
+          {
+            "name": "Checkout",
+            "status": "completed",
+            "conclusion": "success",
+            "startedAt": 1794564255000,
+            "completedAt": 1794564259000
+          },
+          {
+            "name": "Install",
+            "status": "completed",
+            "conclusion": "success",
+            "startedAt": 1794564259000,
+            "completedAt": 1794564301000
+          },
+          {
+            "name": "Unit tests",
+            "status": "completed",
+            "conclusion": "failure",
+            "startedAt": 1794564301000,
+            "completedAt": 1794564760000
+          },
+          {
+            "name": "Upload report",
+            "status": "completed",
+            "conclusion": "skipped",
+            "startedAt": null,
+            "completedAt": null
+          }
+        ]
+      },
+      {
+        "id": "j3",
+        "check": "deploy",
+        "position": 2,
+        "status": "completed",
+        "conclusion": "skipped",
+        "reason": "needs",
+        "runnerLabel": null,
+        "startedAt": null,
+        "completedAt": "2026-11-13T10:12:40.000Z",
+        "steps": []
+      }
+    ],
+    "selected": "j2",
+    "log": "##[group]Checkout 8f3c2a9d1e7b\n##[endgroup]\n##[group]Install\nbun install v1.3.14\n1652 packages installed [611.00ms]\n##[endgroup]\n##[group]Unit tests\n\u001b[32m✓\u001b[0m src/lib/ci/state.test.ts (6 tests) 12ms\n\u001b[32m✓\u001b[0m src/lib/ci/logs.test.ts (3 tests) 9ms\n\u001b[31m×\u001b[0m src/lib/ci/train.test.ts > squashes each PR in order\n  AssertionError: expected 'conflict' to be 'composed'\n Test Files  1 failed | 2 passed (3)\n##[error]exited with code 1\n##[endgroup]\n"
+  },
+  "jobsCaption": [
+    {
+      "name": "the specimen",
+      "jobs": [
+        {
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "status": "completed",
+          "conclusion": "skipped"
+        }
+      ],
+      "expected": "1 failed · 1 passed · 1 skipped"
+    },
+    {
+      "name": "running and queued",
+      "jobs": [
+        {
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "status": "queued",
+          "conclusion": null
+        },
+        {
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "expected": "1 running · 1 queued · 1 passed"
+    },
+    {
+      "name": "cancelled and skipped count as skipped",
+      "jobs": [
+        {
+          "status": "completed",
+          "conclusion": "cancelled"
+        },
+        {
+          "status": "completed",
+          "conclusion": "skipped"
+        }
+      ],
+      "expected": "2 skipped"
+    }
+  ],
+  "jobSummary": [
+    {
+      "name": "failed on a runner",
+      "job": {
+        "id": "j",
+        "check": "test (linux)",
+        "position": 0,
+        "reason": null,
+        "runnerLabel": "mint",
+        "startedAt": "2026-11-13T10:00:00.000Z",
+        "completedAt": "2026-11-13T10:08:25.000Z",
+        "status": "completed",
+        "conclusion": "failure"
+      },
+      "now": "2026-11-13T10:10:00.000Z",
+      "expected": "Failed after 8m 25s on mint"
+    },
+    {
+      "name": "passed, no runner (GitHub)",
+      "job": {
+        "id": "j",
+        "check": "test (linux)",
+        "position": 0,
+        "reason": null,
+        "runnerLabel": null,
+        "startedAt": "2026-11-13T10:00:00.000Z",
+        "completedAt": "2026-11-13T10:08:25.000Z",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      "now": "2026-11-13T10:10:00.000Z",
+      "expected": "Passed in 8m 25s"
+    },
+    {
+      "name": "running",
+      "job": {
+        "id": "j",
+        "check": "test (linux)",
+        "position": 0,
+        "reason": null,
+        "runnerLabel": "mint",
+        "startedAt": "2026-11-13T10:00:00.000Z",
+        "completedAt": null,
+        "status": "in_progress",
+        "conclusion": null
+      },
+      "now": "2026-11-13T10:10:00.000Z",
+      "expected": "Running for 10m 0s on mint"
+    },
+    {
+      "name": "queued",
+      "job": {
+        "id": "j",
+        "check": "test (linux)",
+        "position": 0,
+        "reason": null,
+        "runnerLabel": "mint",
+        "startedAt": null,
+        "completedAt": null,
+        "status": "queued",
+        "conclusion": null
+      },
+      "now": "2026-11-13T10:10:00.000Z",
+      "expected": "Waiting for a runner"
+    },
+    {
+      "name": "skipped with a reason",
+      "job": {
+        "id": "j",
+        "check": "test (linux)",
+        "position": 0,
+        "reason": "needs",
+        "runnerLabel": "mint",
+        "startedAt": null,
+        "completedAt": null,
+        "status": "completed",
+        "conclusion": "skipped"
+      },
+      "now": "2026-11-13T10:10:00.000Z",
+      "expected": "Skipped: a job it needs did not pass"
+    }
+  ],
+  "chips": [
+    {
+      "name": "the specimen with its PR and author",
+      "run": {
+        "id": "r12",
+        "number": 12,
+        "name": "ci",
+        "state": "failure",
+        "error": null,
+        "sha": "8f3c2a9d1e7b4c6a5f0e9d8c7b6a5f4e3d2c1b0a",
+        "startedAt": "2026-11-13T10:00:00.000Z",
+        "completedAt": "2026-11-13T10:12:40.000Z",
+        "ref": "exp/APP-33",
+        "provider": "exponential",
+        "externalUrl": null,
+        "externalAccess": null
+      },
+      "jobs": [
+        {
+          "id": "j1",
+          "check": "build",
+          "position": 0,
+          "status": "completed",
+          "conclusion": "success",
+          "reason": null,
+          "runnerLabel": "mint",
+          "startedAt": "2026-11-13T10:00:00.000Z",
+          "completedAt": "2026-11-13T10:04:10.000Z",
+          "steps": []
+        },
+        {
+          "id": "j2",
+          "check": "test (linux)",
+          "position": 1,
+          "status": "completed",
+          "conclusion": "failure",
+          "reason": null,
+          "runnerLabel": "mint",
+          "startedAt": "2026-11-13T10:04:15.000Z",
+          "completedAt": "2026-11-13T10:12:40.000Z",
+          "steps": [
+            {
+              "name": "Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "startedAt": 1794564255000,
+              "completedAt": 1794564259000
+            },
+            {
+              "name": "Install",
+              "status": "completed",
+              "conclusion": "success",
+              "startedAt": 1794564259000,
+              "completedAt": 1794564301000
+            },
+            {
+              "name": "Unit tests",
+              "status": "completed",
+              "conclusion": "failure",
+              "startedAt": 1794564301000,
+              "completedAt": 1794564760000
+            },
+            {
+              "name": "Upload report",
+              "status": "completed",
+              "conclusion": "skipped",
+              "startedAt": null,
+              "completedAt": null
+            }
+          ]
+        },
+        {
+          "id": "j3",
+          "check": "deploy",
+          "position": 2,
+          "status": "completed",
+          "conclusion": "skipped",
+          "reason": "needs",
+          "runnerLabel": null,
+          "startedAt": null,
+          "completedAt": "2026-11-13T10:12:40.000Z",
+          "steps": []
+        }
+      ],
+      "pullRequest": {
+        "number": 213,
+        "base": "main"
+      },
+      "author": "Mara Lind",
+      "now": "2026-11-13T10:14:00.000Z",
+      "expected": [
+        {
+          "id": "status",
+          "label": "Failed",
+          "icon": null,
+          "dot": "$color.destructive"
+        },
+        {
+          "id": "ref",
+          "label": "exp/APP-33 → main",
+          "icon": "git-branch",
+          "dot": null
+        },
+        {
+          "id": "sha",
+          "label": "8f3c2a9",
+          "icon": "hash",
+          "dot": null
+        },
+        {
+          "id": "pr",
+          "label": "#213",
+          "icon": "git-pull-request",
+          "dot": null
+        },
+        {
+          "id": "author",
+          "label": "Mara Lind",
+          "icon": "user",
+          "dot": null
+        },
+        {
+          "id": "duration",
+          "label": "12m 40s",
+          "icon": "clock",
+          "dot": null
+        },
+        {
+          "id": "runner",
+          "label": "mint",
+          "icon": "server",
+          "dot": null
+        }
+      ]
+    },
+    {
+      "name": "a GitHub run: no PR, no author, no runner",
+      "run": {
+        "id": "r12",
+        "number": 12,
+        "name": "ci",
+        "state": "failure",
+        "error": null,
+        "sha": "8f3c2a9d1e7b4c6a5f0e9d8c7b6a5f4e3d2c1b0a",
+        "startedAt": "2026-11-13T10:00:00.000Z",
+        "completedAt": "2026-11-13T10:12:40.000Z",
+        "ref": "main",
+        "provider": "exponential",
+        "externalUrl": null,
+        "externalAccess": null
+      },
+      "jobs": [
+        {
+          "id": "j1",
+          "check": "build",
+          "position": 0,
+          "status": "completed",
+          "conclusion": "success",
+          "reason": null,
+          "runnerLabel": null,
+          "startedAt": "2026-11-13T10:00:00.000Z",
+          "completedAt": "2026-11-13T10:04:10.000Z",
+          "steps": []
+        },
+        {
+          "id": "j2",
+          "check": "test (linux)",
+          "position": 1,
+          "status": "completed",
+          "conclusion": "failure",
+          "reason": null,
+          "runnerLabel": null,
+          "startedAt": "2026-11-13T10:04:15.000Z",
+          "completedAt": "2026-11-13T10:12:40.000Z",
+          "steps": [
+            {
+              "name": "Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "startedAt": 1794564255000,
+              "completedAt": 1794564259000
+            },
+            {
+              "name": "Install",
+              "status": "completed",
+              "conclusion": "success",
+              "startedAt": 1794564259000,
+              "completedAt": 1794564301000
+            },
+            {
+              "name": "Unit tests",
+              "status": "completed",
+              "conclusion": "failure",
+              "startedAt": 1794564301000,
+              "completedAt": 1794564760000
+            },
+            {
+              "name": "Upload report",
+              "status": "completed",
+              "conclusion": "skipped",
+              "startedAt": null,
+              "completedAt": null
+            }
+          ]
+        },
+        {
+          "id": "j3",
+          "check": "deploy",
+          "position": 2,
+          "status": "completed",
+          "conclusion": "skipped",
+          "reason": "needs",
+          "runnerLabel": null,
+          "startedAt": null,
+          "completedAt": "2026-11-13T10:12:40.000Z",
+          "steps": []
+        }
+      ],
+      "pullRequest": null,
+      "author": null,
+      "now": "2026-11-13T10:14:00.000Z",
+      "expected": [
+        {
+          "id": "status",
+          "label": "Failed",
+          "icon": null,
+          "dot": "$color.destructive"
+        },
+        {
+          "id": "ref",
+          "label": "main",
+          "icon": "git-branch",
+          "dot": null
+        },
+        {
+          "id": "sha",
+          "label": "8f3c2a9",
+          "icon": "hash",
+          "dot": null
+        },
+        {
+          "id": "duration",
+          "label": "12m 40s",
+          "icon": "clock",
+          "dot": null
+        }
+      ]
+    },
+    {
+      "name": "queued: no duration yet",
+      "run": {
+        "id": "r12",
+        "number": 12,
+        "name": "ci",
+        "state": "pending",
+        "error": null,
+        "sha": "8f3c2a9d1e7b4c6a5f0e9d8c7b6a5f4e3d2c1b0a",
+        "startedAt": null,
+        "completedAt": null,
+        "ref": "exp/APP-33",
+        "provider": "exponential",
+        "externalUrl": null,
+        "externalAccess": null
+      },
+      "jobs": [
+        {
+          "id": "j1",
+          "check": "build",
+          "position": 0,
+          "status": "queued",
+          "conclusion": null,
+          "reason": null,
+          "runnerLabel": null,
+          "startedAt": "2026-11-13T10:00:00.000Z",
+          "completedAt": "2026-11-13T10:04:10.000Z",
+          "steps": []
+        },
+        {
+          "id": "j2",
+          "check": "test (linux)",
+          "position": 1,
+          "status": "queued",
+          "conclusion": null,
+          "reason": null,
+          "runnerLabel": null,
+          "startedAt": "2026-11-13T10:04:15.000Z",
+          "completedAt": "2026-11-13T10:12:40.000Z",
+          "steps": [
+            {
+              "name": "Checkout",
+              "status": "completed",
+              "conclusion": "success",
+              "startedAt": 1794564255000,
+              "completedAt": 1794564259000
+            },
+            {
+              "name": "Install",
+              "status": "completed",
+              "conclusion": "success",
+              "startedAt": 1794564259000,
+              "completedAt": 1794564301000
+            },
+            {
+              "name": "Unit tests",
+              "status": "completed",
+              "conclusion": "failure",
+              "startedAt": 1794564301000,
+              "completedAt": 1794564760000
+            },
+            {
+              "name": "Upload report",
+              "status": "completed",
+              "conclusion": "skipped",
+              "startedAt": null,
+              "completedAt": null
+            }
+          ]
+        },
+        {
+          "id": "j3",
+          "check": "deploy",
+          "position": 2,
+          "status": "queued",
+          "conclusion": null,
+          "reason": "needs",
+          "runnerLabel": null,
+          "startedAt": null,
+          "completedAt": "2026-11-13T10:12:40.000Z",
+          "steps": []
+        }
+      ],
+      "pullRequest": null,
+      "author": null,
+      "now": "2026-11-13T10:14:00.000Z",
+      "expected": [
+        {
+          "id": "status",
+          "label": "Queued",
+          "icon": null,
+          "dot": "$color.mutedForeground"
+        },
+        {
+          "id": "ref",
+          "label": "exp/APP-33",
+          "icon": "git-branch",
+          "dot": null
+        },
+        {
+          "id": "sha",
+          "label": "8f3c2a9",
+          "icon": "hash",
+          "dot": null
+        }
+      ]
+    }
+  ],
+  "failureSummary": [
+    {
+      "name": "the specimen's failed job and its log",
+      "job": {
+        "check": "test (linux)"
+      },
+      "log": "##[group]Checkout 8f3c2a9d1e7b\n##[endgroup]\n##[group]Install\nbun install v1.3.14\n1652 packages installed [611.00ms]\n##[endgroup]\n##[group]Unit tests\n\u001b[32m✓\u001b[0m src/lib/ci/state.test.ts (6 tests) 12ms\n\u001b[32m✓\u001b[0m src/lib/ci/logs.test.ts (3 tests) 9ms\n\u001b[31m×\u001b[0m src/lib/ci/train.test.ts > squashes each PR in order\n  AssertionError: expected 'conflict' to be 'composed'\n Test Files  1 failed | 2 passed (3)\n##[error]exited with code 1\n##[endgroup]\n",
+      "expected": {
+        "title": "Failed in test (linux)",
+        "message": "exited with code 1"
+      }
+    },
+    {
+      "name": "no log read yet",
+      "job": {
+        "check": "test (linux)"
+      },
+      "log": null,
+      "expected": null
+    },
+    {
+      "name": "a log without an error line",
+      "job": {
+        "check": "build"
+      },
+      "log": "##[group]Build\nok\n##[endgroup]\n",
+      "expected": null
+    }
+  ]
+}

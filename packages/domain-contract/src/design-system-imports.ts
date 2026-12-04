@@ -5,8 +5,8 @@
 // source whose warnings list every value that was not mapped or was guessed.
 // A screenshot is extracted by the editor chat's agent, not here.
 
-import fixture from "../fixtures/design-system-pages.json" with { type: "json" }
-import model from "../fixtures/design-systems.json" with { type: "json" }
+import fixture from "../fixtures-runtime/design-system-pages.json" with { type: "json" }
+import model from "../fixtures-runtime/design-systems.json" with { type: "json" }
 import type { DesignSystemExtension } from "./design-systems"
 
 export type DesignSystemImportKind = `css` | `tailwind` | `app` | `package` | `screenshot`

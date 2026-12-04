@@ -1,4 +1,4 @@
-import fixture from "../fixtures/image-actions.json" with { type: "json" }
+import fixture from "../fixtures-runtime/image-actions.json" with { type: "json" }
 
 // #EXP-1926 / #EXP-1944 (fixtures/image-actions.json): Copy image on every
 // content picture, and which picture sources load at all. TS reference; the

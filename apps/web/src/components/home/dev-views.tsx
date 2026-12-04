@@ -32,7 +32,7 @@ import {
 import { CiPageSpecimen } from "@/components/ci/ci-page"
 import { CiRunQueueSpecimen, CiRunSpecimen } from "@/components/ci/ci-run-page"
 import { RunnerSettingsSpecimen } from "@/components/ci/runner-section"
-import { DeviceSandboxSpecimen } from "@/components/devices/device-sandbox"
+import { DeviceSandboxSpecimen } from "@/components/devices/device-sandbox-specimen"
 import { PAGE_END_CLEARANCE } from "@/components/team/mobile-tab-bar"
 import { isProductionBuild } from "@/lib/production-build"
 

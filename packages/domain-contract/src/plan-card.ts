@@ -3,7 +3,7 @@
 // desktop `domain::plan_card`, iOS ExpCore `PlanCard.swift`, Android
 // `domain/PlanCard.kt` replay the fixture's cases.
 
-import fixture from "../fixtures/plan-card.json" with { type: "json" }
+import fixture from "../fixtures-runtime/plan-card.json" with { type: "json" }
 import contractJson from "../contract.json" with { type: "json" }
 
 export const PLAN_CARD_COPY = fixture.copy

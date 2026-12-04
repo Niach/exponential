@@ -1,0 +1,741 @@
+{
+  "copy": {
+    "ref": "Branch or tag",
+    "clone": "Clone",
+    "copyClone": "Copy {url}",
+    "copyCloneUrl": "Copy clone URL",
+    "branch": "branch",
+    "branches": "branches",
+    "tag": "tag",
+    "tags": "tags",
+    "goToFile": "Go to file",
+    "commit": "commit",
+    "commits": "commits",
+    "history": "History",
+    "historyFor": "History for {path}",
+    "columns": {
+      "name": "Name",
+      "message": "Last commit message",
+      "age": "Last commit date"
+    },
+    "files": "Files",
+    "file": "file",
+    "filesCount": "files",
+    "notFound": "This path does not exist at this ref",
+    "preview": "Preview",
+    "code": "Code",
+    "blame": "Blame",
+    "raw": "Raw",
+    "viewRaw": "View raw",
+    "copy": "Copy",
+    "download": "Download",
+    "copyLink": "Copy link",
+    "copyLinkTo": "Copy link to {lines}",
+    "more": "More",
+    "line": "line",
+    "lines": "lines",
+    "loc": "loc",
+    "lfs": "Stored with Git LFS",
+    "binary": "Binary file not shown",
+    "tooLarge": "This file is too large to show",
+    "empty": "No commits yet",
+    "emptyHint": "Push to {url} and the code shows here.",
+    "unknownAuthor": "Unknown",
+    "justNow": "now",
+    "commitsOn": "Commits on {date}",
+    "noCommits": "No commits",
+    "loadMore": "Load more",
+    "tabs": {
+      "code": "Code",
+      "commits": "Commits"
+    },
+    "copiedClone": "Clone URL copied",
+    "copiedFile": "File copied",
+    "copiedLink": "Link copied",
+    "copiedPath": "Path copied"
+  },
+  "world": {
+    "now": "2026-11-29T12:00:00.000Z",
+    "repo": {
+      "fullName": "acme/engine",
+      "cloneUrl": "exp://acme/engine"
+    },
+    "refs": {
+      "defaultBranch": "main",
+      "refs": [
+        {
+          "name": "main",
+          "kind": "branch",
+          "sha": "3db841e000000000000000000000000000000000"
+        },
+        {
+          "name": "exp/APP-31",
+          "kind": "branch",
+          "sha": "e555555555555555555555555555555555555555"
+        },
+        {
+          "name": "release/0.4",
+          "kind": "branch",
+          "sha": "c333333333333333333333333333333333333333"
+        },
+        {
+          "name": "wip",
+          "kind": "branch",
+          "sha": "b222222222222222222222222222222222222222"
+        },
+        {
+          "name": "v0.4.0",
+          "kind": "tag",
+          "sha": "c333333333333333333333333333333333333333"
+        }
+      ],
+      "branchCount": 1823,
+      "tagCount": 1184
+    },
+    "commitCount": 1284,
+    "folders": {
+      "": {
+        "commit": "3db841e000000000000000000000000000000000",
+        "path": "",
+        "sha": "0000000000000000000000000000000000000001",
+        "entries": [
+          {
+            "name": ".github",
+            "path": ".github",
+            "kind": "dir",
+            "sha": "00000000000000000000000000004c40eab00f24",
+            "size": null,
+            "mode": "040000"
+          },
+          {
+            "name": "crates",
+            "path": "crates",
+            "kind": "dir",
+            "sha": "0000000000000000000000000000b1d786b9fb0f",
+            "size": null,
+            "mode": "040000"
+          },
+          {
+            "name": "docs",
+            "path": "docs",
+            "kind": "dir",
+            "sha": "000000000000000000000000000071ab8b6afb1b",
+            "size": null,
+            "mode": "040000"
+          },
+          {
+            "name": "scripts",
+            "path": "scripts",
+            "kind": "dir",
+            "sha": "000000000000000000000000000016728d18790d",
+            "size": null,
+            "mode": "040000"
+          },
+          {
+            "name": "src",
+            "path": "src",
+            "kind": "dir",
+            "sha": "0000000000000000000000000000f27fede2220b",
+            "size": null,
+            "mode": "040000"
+          },
+          {
+            "name": ".gitignore",
+            "path": ".gitignore",
+            "kind": "file",
+            "sha": "0000000000000000000000000000a5cc2925ca82",
+            "size": 24,
+            "mode": "100644"
+          },
+          {
+            "name": "Cargo.lock",
+            "path": "Cargo.lock",
+            "kind": "file",
+            "sha": "000000000000000000000000000014a5af756bb0",
+            "size": 48213,
+            "mode": "100644"
+          },
+          {
+            "name": "Cargo.toml",
+            "path": "Cargo.toml",
+            "kind": "file",
+            "sha": "00000000000000000000000000001b290eb38589",
+            "size": 812,
+            "mode": "100644"
+          },
+          {
+            "name": "LICENSE",
+            "path": "LICENSE",
+            "kind": "file",
+            "sha": "00000000000000000000000000000398ccd0f492",
+            "size": 1071,
+            "mode": "100644"
+          },
+          {
+            "name": "README.md",
+            "path": "README.md",
+            "kind": "file",
+            "sha": "00000000000000000000000000008ec9a00bfd09",
+            "size": 467,
+            "mode": "100644"
+          }
+        ]
+      },
+      "src/pack": {
+        "commit": "3db841e000000000000000000000000000000000",
+        "path": "src/pack",
+        "sha": "0000000000000000000000000000000000000002",
+        "entries": [
+          {
+            "name": "delta.ts",
+            "path": "src/pack/delta.ts",
+            "kind": "file",
+            "sha": "00000000000000000000000000009eb0eb9bbddb",
+            "size": 2210,
+            "mode": "100644"
+          },
+          {
+            "name": "index-v2.ts",
+            "path": "src/pack/index-v2.ts",
+            "kind": "file",
+            "sha": "0000000000000000000000000000b7f119621c3c",
+            "size": 1980,
+            "mode": "100644"
+          },
+          {
+            "name": "index.ts",
+            "path": "src/pack/index.ts",
+            "kind": "file",
+            "sha": "0000000000000000000000000000e45a5a5199fe",
+            "size": 312,
+            "mode": "100644"
+          },
+          {
+            "name": "reader.test.ts",
+            "path": "src/pack/reader.test.ts",
+            "kind": "file",
+            "sha": "000000000000000000000000000090e0fcf18f0c",
+            "size": 1402,
+            "mode": "100644"
+          },
+          {
+            "name": "reader.ts",
+            "path": "src/pack/reader.ts",
+            "kind": "file",
+            "sha": "000000000000000000000000000097308f5553de",
+            "size": 1531,
+            "mode": "100644"
+          }
+        ]
+      }
+    },
+    "lastCommits": {
+      "": {
+        "commit": "3db841e000000000000000000000000000000000",
+        "path": "",
+        "folder": {
+          "sha": "3db841e000000000000000000000000000000000",
+          "message": "Pack reader: range reads over the cache",
+          "authorName": "Alex Chen",
+          "authorEmail": "alex@acme.dev",
+          "authorLogin": null,
+          "authorAvatarUrl": null,
+          "authoredAt": "2026-11-29T10:00:00.000Z"
+        },
+        "entries": {
+          ".github": {
+            "sha": "a111111111111111111111111111111111111111",
+            "message": "CI: cache the cargo registry",
+            "authorName": "Maya Lopez",
+            "authorEmail": "maya@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-11-26T09:00:00.000Z"
+          },
+          "crates": {
+            "sha": "3db841e000000000000000000000000000000000",
+            "message": "Pack reader: range reads over the cache",
+            "authorName": "Alex Chen",
+            "authorEmail": "alex@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-11-29T10:00:00.000Z"
+          },
+          "docs": {
+            "sha": "b222222222222222222222222222222222222222",
+            "message": "Document exp:// remotes",
+            "authorName": "Jordan Blake",
+            "authorEmail": "jordan@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-11-28T08:00:00.000Z"
+          },
+          "scripts": {
+            "sha": "c333333333333333333333333333333333333333",
+            "message": "Release script signs the tarball",
+            "authorName": "Maya Lopez",
+            "authorEmail": "maya@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-11-20T08:00:00.000Z"
+          },
+          "src": {
+            "sha": "3db841e000000000000000000000000000000000",
+            "message": "Pack reader: range reads over the cache",
+            "authorName": "Alex Chen",
+            "authorEmail": "alex@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-11-29T10:00:00.000Z"
+          },
+          ".gitignore": {
+            "sha": "d444444444444444444444444444444444444444",
+            "message": "Initial import",
+            "authorName": "Jordan Blake",
+            "authorEmail": "jordan@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-03-29T08:00:00.000Z"
+          },
+          "Cargo.lock": {
+            "sha": "e555555555555555555555555555555555555555",
+            "message": "Bump gix to 0.72",
+            "authorName": "Alex Chen",
+            "authorEmail": "alex@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-11-24T08:00:00.000Z"
+          },
+          "Cargo.toml": {
+            "sha": "e555555555555555555555555555555555555555",
+            "message": "Bump gix to 0.72",
+            "authorName": "Alex Chen",
+            "authorEmail": "alex@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-11-24T08:00:00.000Z"
+          },
+          "LICENSE": {
+            "sha": "d444444444444444444444444444444444444444",
+            "message": "Initial import",
+            "authorName": "Jordan Blake",
+            "authorEmail": "jordan@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-03-29T08:00:00.000Z"
+          },
+          "README.md": {
+            "sha": "f666666666666666666666666666666666666666",
+            "message": "README: hosting and mirrors",
+            "authorName": "Maya Lopez",
+            "authorEmail": "maya@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-11-25T08:00:00.000Z"
+          }
+        }
+      },
+      "src/pack": {
+        "commit": "3db841e000000000000000000000000000000000",
+        "path": "src/pack",
+        "folder": {
+          "sha": "3db841e000000000000000000000000000000000",
+          "message": "Pack reader: range reads over the cache",
+          "authorName": "Alex Chen",
+          "authorEmail": "alex@acme.dev",
+          "authorLogin": null,
+          "authorAvatarUrl": null,
+          "authoredAt": "2026-11-29T10:00:00.000Z"
+        },
+        "entries": {
+          "index.ts": {
+            "sha": "a777777777777777777777777777777777777777",
+            "message": "Split the pack module",
+            "authorName": "Maya Lopez",
+            "authorEmail": "maya@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-11-08T08:00:00.000Z"
+          },
+          "reader.ts": {
+            "sha": "3db841e000000000000000000000000000000000",
+            "message": "Pack reader: range reads over the cache",
+            "authorName": "Alex Chen",
+            "authorEmail": "alex@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-11-29T10:00:00.000Z"
+          },
+          "reader.test.ts": {
+            "sha": "3db841e000000000000000000000000000000000",
+            "message": "Pack reader: range reads over the cache",
+            "authorName": "Alex Chen",
+            "authorEmail": "alex@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-11-29T10:00:00.000Z"
+          },
+          "delta.ts": {
+            "sha": "b888888888888888888888888888888888888888",
+            "message": "Apply ofs-delta chains iteratively",
+            "authorName": "Jordan Blake",
+            "authorEmail": "jordan@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-10-20T08:00:00.000Z"
+          },
+          "index-v2.ts": {
+            "sha": "c999999999999999999999999999999999999999",
+            "message": "Read the 64-bit offset table",
+            "authorName": "Jordan Blake",
+            "authorEmail": "jordan@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-10-18T08:00:00.000Z"
+          }
+        }
+      },
+      "docs": {
+        "commit": "3db841e000000000000000000000000000000000",
+        "path": "docs",
+        "folder": {
+          "sha": "b222222222222222222222222222222222222222",
+          "message": "Document exp:// remotes",
+          "authorName": "Jordan Blake",
+          "authorEmail": "jordan@acme.dev",
+          "authorLogin": null,
+          "authorAvatarUrl": null,
+          "authoredAt": "2026-11-28T08:00:00.000Z"
+        },
+        "entries": {
+          "hosting.md": {
+            "sha": "b222222222222222222222222222222222222222",
+            "message": "Document exp:// remotes",
+            "authorName": "Jordan Blake",
+            "authorEmail": "jordan@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-11-28T08:00:00.000Z"
+          },
+          "pack-reader.md": {
+            "sha": "b222222222222222222222222222222222222222",
+            "message": "Document exp:// remotes",
+            "authorName": "Jordan Blake",
+            "authorEmail": "jordan@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-11-28T08:00:00.000Z"
+          },
+          "logo.png": {
+            "sha": "b222222222222222222222222222222222222222",
+            "message": "Document exp:// remotes",
+            "authorName": "Jordan Blake",
+            "authorEmail": "jordan@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-11-28T08:00:00.000Z"
+          },
+          "engine.wasm": {
+            "sha": "b222222222222222222222222222222222222222",
+            "message": "Document exp:// remotes",
+            "authorName": "Jordan Blake",
+            "authorEmail": "jordan@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-11-28T08:00:00.000Z"
+          },
+          "demo.mp4": {
+            "sha": "b222222222222222222222222222222222222222",
+            "message": "Document exp:// remotes",
+            "authorName": "Jordan Blake",
+            "authorEmail": "jordan@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-11-28T08:00:00.000Z"
+          },
+          "dump.sql": {
+            "sha": "b222222222222222222222222222222222222222",
+            "message": "Document exp:// remotes",
+            "authorName": "Jordan Blake",
+            "authorEmail": "jordan@acme.dev",
+            "authorLogin": null,
+            "authorAvatarUrl": null,
+            "authoredAt": "2026-11-28T08:00:00.000Z"
+          }
+        }
+      }
+    },
+    "blobs": {
+      "README.md": {
+        "commit": "3db841e000000000000000000000000000000000",
+        "path": "README.md",
+        "sha": "00000000000000000000000000006b95e262d702",
+        "size": 467,
+        "rawUrl": "/api/repos/repo-engine/raw/main/README.md",
+        "downloadUrl": "/api/repos/repo-engine/raw/main/README.md?download=1",
+        "kind": "text",
+        "text": "# engine\n\nPack reader, mirror and merge-train helpers for Exponential's hosted git (`exp://`).\n\n## Getting started\n\n```bash\ngit clone exp://acme/engine\ncargo test --workspace\n```\n\n## Layout\n\n| Folder | What lives there |\n| --- | --- |\n| `crates/` | The Rust pack reader and the mirror |\n| `src/` | The TypeScript twin the web server runs |\n| `docs/` | Hosting, mirrors and the merge train |\n\n- Every object is hash-checked on read.\n- Mirrors push on every ref change.",
+        "lines": 21
+      },
+      "src/pack/reader.ts": {
+        "commit": "3db841e000000000000000000000000000000000",
+        "path": "src/pack/reader.ts",
+        "sha": "0000000000000000000000000000ef73c072a2c3",
+        "size": 1531,
+        "rawUrl": "/api/repos/repo-engine/raw/main/src/pack/reader.ts",
+        "downloadUrl": "/api/repos/repo-engine/raw/main/src/pack/reader.ts?download=1",
+        "kind": "text",
+        "text": "import { createHash } from \"node:crypto\"\nimport type { PackIndex } from \"./index-v2\"\nimport { applyDelta } from \"./delta\"\n\n/** One pack, read in ranges: never the whole file. */\nexport interface PackReader {\n  readonly id: string\n  object(oid: string): Promise<GitObject | undefined>\n}\n\nexport type GitObject = { type: \"commit\" | \"tree\" | \"blob\" | \"tag\"; data: Uint8Array }\n\nconst HEADER = 12\nconst CHUNK = 64 * 1024\n\nexport async function openPack(id: string, index: PackIndex, range: RangeRead): Promise<PackReader> {\n  const header = await range(0, HEADER)\n  if (new TextDecoder().decode(header.subarray(0, 4)) !== \"PACK\") {\n    throw new Error(`pack ${id}: not a pack file`)\n  }\n  const version = new DataView(header.buffer).getUint32(4)\n  if (version !== 2 && version !== 3) throw new Error(`pack ${id}: version ${version}`)\n  return {\n    id,\n    async object(oid) {\n      const offset = index.offset(oid)\n      if (offset === undefined) return undefined\n      const object = await readAt(range, offset)\n      const hash = createHash(\"sha1\").update(object.data).digest(\"hex\")\n      if (hash !== oid) throw new Error(`pack ${id}: ${oid} failed its hash check`)\n      return object\n    },\n  }\n}\n\nasync function readAt(range: RangeRead, offset: number): Promise<GitObject> {\n  const head = await range(offset, CHUNK)\n  const { type, size, skip } = parseHeader(head)\n  if (type === \"ofs-delta\") return applyDelta(await readAt(range, offset - skip), head, size)\n  return { type, data: await inflate(range, offset + skip, size) }\n}",
+        "lines": 41
+      },
+      "docs/logo.png": {
+        "commit": "3db841e000000000000000000000000000000000",
+        "path": "docs/logo.png",
+        "sha": "000000000000000000000000000001635defe514",
+        "size": 18342,
+        "rawUrl": "/api/repos/repo-engine/raw/main/docs/logo.png",
+        "downloadUrl": "/api/repos/repo-engine/raw/main/docs/logo.png?download=1",
+        "kind": "image",
+        "mime": "image/png"
+      },
+      "docs/engine.wasm": {
+        "commit": "3db841e000000000000000000000000000000000",
+        "path": "docs/engine.wasm",
+        "sha": "00000000000000000000000000006be147a128c0",
+        "size": 2411724,
+        "rawUrl": "/api/repos/repo-engine/raw/main/docs/engine.wasm",
+        "downloadUrl": "/api/repos/repo-engine/raw/main/docs/engine.wasm?download=1",
+        "kind": "binary"
+      },
+      "docs/demo.mp4": {
+        "commit": "3db841e000000000000000000000000000000000",
+        "path": "docs/demo.mp4",
+        "sha": "000000000000000000000000000053d496061df4",
+        "size": 132,
+        "rawUrl": "/api/repos/repo-engine/raw/main/docs/demo.mp4",
+        "downloadUrl": "/api/repos/repo-engine/raw/main/docs/demo.mp4?download=1",
+        "kind": "lfs",
+        "oid": "9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f",
+        "lfsSize": 48234496
+      },
+      "docs/dump.sql": {
+        "commit": "3db841e000000000000000000000000000000000",
+        "path": "docs/dump.sql",
+        "sha": "0000000000000000000000000000a022badd3910",
+        "size": 3565158,
+        "rawUrl": "/api/repos/repo-engine/raw/main/docs/dump.sql",
+        "downloadUrl": "/api/repos/repo-engine/raw/main/docs/dump.sql?download=1",
+        "kind": "too_large",
+        "lines": 20001
+      }
+    },
+    "blame": {
+      "src/pack/reader.ts": {
+        "commit": "3db841e000000000000000000000000000000000",
+        "path": "src/pack/reader.ts",
+        "ranges": [
+          {
+            "startLine": 1,
+            "endLine": 3,
+            "commit": {
+              "sha": "a777777777777777777777777777777777777777",
+              "message": "Split the pack module",
+              "authorName": "Maya Lopez",
+              "authorEmail": "maya@acme.dev",
+              "authorLogin": null,
+              "authorAvatarUrl": null,
+              "authoredAt": "2026-11-08T08:00:00.000Z"
+            }
+          },
+          {
+            "startLine": 4,
+            "endLine": 9,
+            "commit": {
+              "sha": "3db841e000000000000000000000000000000000",
+              "message": "Pack reader: range reads over the cache",
+              "authorName": "Alex Chen",
+              "authorEmail": "alex@acme.dev",
+              "authorLogin": null,
+              "authorAvatarUrl": null,
+              "authoredAt": "2026-11-29T10:00:00.000Z"
+            }
+          },
+          {
+            "startLine": 10,
+            "endLine": 12,
+            "commit": {
+              "sha": "a777777777777777777777777777777777777777",
+              "message": "Split the pack module",
+              "authorName": "Maya Lopez",
+              "authorEmail": "maya@acme.dev",
+              "authorLogin": null,
+              "authorAvatarUrl": null,
+              "authoredAt": "2026-11-08T08:00:00.000Z"
+            }
+          },
+          {
+            "startLine": 13,
+            "endLine": 15,
+            "commit": {
+              "sha": "b888888888888888888888888888888888888888",
+              "message": "Apply ofs-delta chains iteratively",
+              "authorName": "Jordan Blake",
+              "authorEmail": "jordan@acme.dev",
+              "authorLogin": null,
+              "authorAvatarUrl": null,
+              "authoredAt": "2026-10-20T08:00:00.000Z"
+            }
+          },
+          {
+            "startLine": 16,
+            "endLine": 21,
+            "commit": {
+              "sha": "3db841e000000000000000000000000000000000",
+              "message": "Pack reader: range reads over the cache",
+              "authorName": "Alex Chen",
+              "authorEmail": "alex@acme.dev",
+              "authorLogin": null,
+              "authorAvatarUrl": null,
+              "authoredAt": "2026-11-29T10:00:00.000Z"
+            }
+          },
+          {
+            "startLine": 22,
+            "endLine": 25,
+            "commit": {
+              "sha": "b888888888888888888888888888888888888888",
+              "message": "Apply ofs-delta chains iteratively",
+              "authorName": "Jordan Blake",
+              "authorEmail": "jordan@acme.dev",
+              "authorLogin": null,
+              "authorAvatarUrl": null,
+              "authoredAt": "2026-10-20T08:00:00.000Z"
+            }
+          },
+          {
+            "startLine": 26,
+            "endLine": 36,
+            "commit": {
+              "sha": "3db841e000000000000000000000000000000000",
+              "message": "Pack reader: range reads over the cache",
+              "authorName": "Alex Chen",
+              "authorEmail": "alex@acme.dev",
+              "authorLogin": null,
+              "authorAvatarUrl": null,
+              "authoredAt": "2026-11-29T10:00:00.000Z"
+            }
+          },
+          {
+            "startLine": 37,
+            "endLine": 41,
+            "commit": {
+              "sha": "a777777777777777777777777777777777777777",
+              "message": "Split the pack module",
+              "authorName": "Maya Lopez",
+              "authorEmail": "maya@acme.dev",
+              "authorLogin": null,
+              "authorAvatarUrl": null,
+              "authoredAt": "2026-11-08T08:00:00.000Z"
+            }
+          }
+        ]
+      }
+    },
+    "files": {
+      "commit": "3db841e000000000000000000000000000000000",
+      "paths": [
+        ".github/workflows/ci.yml",
+        "crates/pack/Cargo.toml",
+        "crates/pack/src/lib.rs",
+        "crates/pack/src/reader.rs",
+        "crates/pack/tests/reader.rs",
+        "docs/hosting.md",
+        "docs/pack-reader.md",
+        "scripts/release.sh",
+        "src/main.ts",
+        "src/mirror/push.ts",
+        "src/mirror/ref-reader.ts",
+        "src/pack/delta.ts",
+        "src/pack/index-v2.ts",
+        "src/pack/index.ts",
+        "src/pack/reader.test.ts",
+        "src/pack/reader.ts",
+        "src/train/queue.ts",
+        ".gitignore",
+        "Cargo.lock",
+        "Cargo.toml",
+        "LICENSE",
+        "README.md"
+      ],
+      "truncated": false
+    },
+    "log": {
+      "commits": [
+        {
+          "sha": "3db841e000000000000000000000000000000000",
+          "message": "Pack reader: range reads over the cache",
+          "authorName": "Alex Chen",
+          "authorEmail": "alex@acme.dev",
+          "authorLogin": null,
+          "authorAvatarUrl": null,
+          "authoredAt": "2026-11-29T10:00:00.000Z"
+        },
+        {
+          "sha": "b222222222222222222222222222222222222222",
+          "message": "Document exp:// remotes",
+          "authorName": "Jordan Blake",
+          "authorEmail": "jordan@acme.dev",
+          "authorLogin": null,
+          "authorAvatarUrl": null,
+          "authoredAt": "2026-11-28T08:00:00.000Z"
+        },
+        {
+          "sha": "a111111111111111111111111111111111111111",
+          "message": "CI: cache the cargo registry",
+          "authorName": "Maya Lopez",
+          "authorEmail": "maya@acme.dev",
+          "authorLogin": null,
+          "authorAvatarUrl": null,
+          "authoredAt": "2026-11-26T09:00:00.000Z"
+        },
+        {
+          "sha": "f666666666666666666666666666666666666666",
+          "message": "README: hosting and mirrors",
+          "authorName": "Maya Lopez",
+          "authorEmail": "maya@acme.dev",
+          "authorLogin": null,
+          "authorAvatarUrl": null,
+          "authoredAt": "2026-11-25T08:00:00.000Z"
+        },
+        {
+          "sha": "e555555555555555555555555555555555555555",
+          "message": "Bump gix to 0.72",
+          "authorName": "Alex Chen",
+          "authorEmail": "alex@acme.dev",
+          "authorLogin": null,
+          "authorAvatarUrl": null,
+          "authoredAt": "2026-11-24T08:00:00.000Z"
+        },
+        {
+          "sha": "c333333333333333333333333333333333333333",
+          "message": "Release script signs the tarball",
+          "authorName": "Maya Lopez",
+          "authorEmail": "maya@acme.dev",
+          "authorLogin": null,
+          "authorAvatarUrl": null,
+          "authoredAt": "2026-11-20T08:00:00.000Z"
+        },
+        {
+          "sha": "a777777777777777777777777777777777777777",
+          "message": "Split the pack module",
+          "authorName": "Maya Lopez",
+          "authorEmail": "maya@acme.dev",
+          "authorLogin": null,
+          "authorAvatarUrl": null,
+          "authoredAt": "2026-11-08T08:00:00.000Z"
+        }
+      ],
+      "next": "cursor-2"
+    }
+  }
+}

@@ -7,7 +7,7 @@
 // ExpCore `TaskQueue.swift`, Android `domain/TaskQueue.kt` replay
 // `fixtures/task-queue.json`.
 
-import fixture from "../fixtures/task-queue.json" with { type: "json" }
+import fixture from "../fixtures-runtime/task-queue.json" with { type: "json" }
 import { workDurationLong } from "./work-card"
 
 export interface TaskQueueInput {

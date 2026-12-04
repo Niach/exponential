@@ -1,6 +1,7 @@
 // #EXP-2161 (install-trust.json `space`, member-space.json): the REAL web
 // InstallTrust + KeyHolder over a member space's install: it asks for spaces,
 // Approve signs `space`, the pin covers the own Assistant conversation alone.
+import memberSpaceFixture from "@exp/domain-contract/fixtures/member-space.json" with { type: "json" }
 import type { RootMark, RootSight } from "@exp/domain-contract/member-space"
 import { describe, expect, it, vi } from "vitest"
 import fixture from "@exp/domain-contract/fixtures/install-trust.json" with { type: "json" }
@@ -123,7 +124,7 @@ describe(`install-trust.json space on the web`, () => {
   })
 
   it(`rootMarkCases through the pin store, kept over a reload`, async () => {
-    for (const c of MEMBER_SPACE.rootMarkCases) {
+    for (const c of memberSpaceFixture.rootMarkCases) {
       let sight: RootSight = `unknown`
       const spec = space.stores.withSpace as unknown as StoreSpec
       const store = build(spec)
@@ -258,7 +259,7 @@ describe(`member-space.json pinCases`, () => {
     expect(isOwnAssistantRoot(root, { ...agent, ownerId: `them` }, `me`)).toBe(false)
     expect(isOwnAssistantRoot({ ...root, parentId: `p` }, agent, `me`)).toBe(false)
     expect(isOwnAssistantRoot(root, { role: `agent`, ownerId: `me` }, `me`)).toBe(false)
-    for (const c of MEMBER_SPACE.pinCases) {
+    for (const c of memberSpaceFixture.pinCases) {
       const own = isOwnAssistantRoot(root, c.rootIsOwnAssistant ? agent : { role: `agent`, ownerId: `me` }, `me`)
       expect(pinCovers(c.pin, own), c.name).toBe(c.expected)
     }

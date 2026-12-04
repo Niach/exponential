@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { and, eq, useLiveQuery } from "@tanstack/react-db"
-import spec from "@exp/domain-contract/fixtures/getting-started.json"
+import spec from "@exp/domain-contract/fixtures-runtime/getting-started.json"
 import { TRACE_COPY } from "@exp/domain-contract/trace"
 import {
   CodeBlock,

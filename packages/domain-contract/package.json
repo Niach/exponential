@@ -107,6 +107,7 @@
     "./elicitation-card": "./src/elicitation-card.ts",
     "./steer-enet": "./src/steer-enet.ts",
     "./fixtures/*": "./fixtures/*",
+    "./fixtures-runtime/*": "./fixtures-runtime/*",
     "./team-image": "./src/team-image.ts",
     "./team-leave": "./src/team-leave.ts",
     "./team-import": "./src/team-import.ts",

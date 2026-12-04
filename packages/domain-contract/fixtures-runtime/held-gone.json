@@ -1,0 +1,9 @@
+{
+  "limits": {
+    "batch": 500,
+    "askEveryHours": 6,
+    "confirmHours": 24,
+    "capCount": 20,
+    "killReason": "deleted"
+  }
+}

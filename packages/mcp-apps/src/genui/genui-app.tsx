@@ -3,7 +3,7 @@ import { A2UI_VERSION, DEFAULT_THEME_ID, navScreens, resolveScreen, screenData, 
 import { HostSurface, type IconMap } from "@exponential_app/eui-react"
 import { APPS_COPY, APPS_PREVIEW, APPS_SCREENS, APPS_TEST_IDS, previewTemplate, screenShell, surfaceState } from "@exp/domain-contract/apps"
 import { SEMANTIC_ICONS, type IconConcept, type IconName } from "@exp/icons"
-import promptsFixture from "@exp/domain-contract/fixtures/prompts.json"
+import promptsFixture from "@exp/domain-contract/fixtures-runtime/prompts.json"
 import {
   CardLinksProvider,
   CodeBlock,

@@ -1,0 +1,378 @@
+{
+  "sources": [
+    "issues",
+    "boards",
+    "members",
+    "me",
+    "team",
+    "sessions",
+    "comments",
+    "attachments"
+  ],
+  "limits": {
+    "default": 50,
+    "max": 500
+  },
+  "store": {
+    "team": {
+      "id": "t1",
+      "slug": "acme",
+      "name": "Acme"
+    },
+    "boards": [
+      {
+        "id": "b1",
+        "slug": "mobile-app",
+        "name": "Mobile App",
+        "prefix": "APP",
+        "icon": "code",
+        "color": "#6366f1",
+        "sortOrder": 0,
+        "deletedAt": null
+      },
+      {
+        "id": "b2",
+        "slug": "feedback",
+        "name": "Product Feedback",
+        "prefix": "FB",
+        "icon": "megaphone",
+        "color": "#22c55e",
+        "sortOrder": 1,
+        "deletedAt": null
+      },
+      {
+        "id": "b3",
+        "slug": "old",
+        "name": "Archive",
+        "prefix": "OLD",
+        "icon": null,
+        "color": null,
+        "sortOrder": 2,
+        "deletedAt": "2026-09-01T00:00:00Z"
+      }
+    ],
+    "issues": [
+      {
+        "id": "i1",
+        "boardId": "b1",
+        "identifier": "APP-1",
+        "title": "Crash on launch",
+        "status": "in_progress",
+        "priority": "high",
+        "assigneeId": "u1",
+        "creatorId": "u2",
+        "dueDate": "2026-10-30",
+        "sortOrder": 2,
+        "createdAt": "2026-10-01T09:00:00Z",
+        "updatedAt": "2026-10-20T09:00:00Z"
+      },
+      {
+        "id": "i2",
+        "boardId": "b1",
+        "identifier": "APP-2",
+        "title": "Dark mode toggle",
+        "status": "backlog",
+        "priority": "low",
+        "assigneeId": null,
+        "creatorId": "u1",
+        "dueDate": null,
+        "sortOrder": 1,
+        "createdAt": "2026-10-02T09:00:00Z",
+        "updatedAt": "2026-10-22T09:00:00Z"
+      },
+      {
+        "id": "i3",
+        "boardId": "b1",
+        "identifier": "APP-3",
+        "title": "Image cache leak",
+        "status": "in_progress",
+        "priority": "high",
+        "assigneeId": "u2",
+        "creatorId": "u2",
+        "dueDate": null,
+        "sortOrder": 3,
+        "createdAt": "2026-10-03T09:00:00Z",
+        "updatedAt": "2026-10-21T09:00:00Z"
+      },
+      {
+        "id": "i4",
+        "boardId": "b2",
+        "identifier": "FB-1",
+        "title": "Launch feedback form",
+        "status": "done",
+        "priority": null,
+        "assigneeId": "u1",
+        "creatorId": "u3",
+        "dueDate": null,
+        "sortOrder": 0,
+        "createdAt": "2026-09-28T09:00:00Z",
+        "updatedAt": "2026-10-22T09:00:00Z"
+      },
+      {
+        "id": "i5",
+        "boardId": "b1",
+        "identifier": "APP-5",
+        "title": "Reduce cold start",
+        "status": "in_progress",
+        "priority": "medium",
+        "assigneeId": "u1",
+        "creatorId": "u1",
+        "dueDate": null,
+        "sortOrder": 0,
+        "createdAt": "2026-10-05T09:00:00Z",
+        "updatedAt": "2026-10-22T09:00:00Z"
+      }
+    ],
+    "members": [
+      {
+        "userId": "u1",
+        "role": "owner"
+      },
+      {
+        "userId": "u2",
+        "role": "member"
+      },
+      {
+        "userId": "u3",
+        "role": "member"
+      }
+    ],
+    "users": [
+      {
+        "id": "u1",
+        "name": "Alex Carter",
+        "email": "alex@acme.dev",
+        "image": "https://cdn.example/alex.png"
+      },
+      {
+        "id": "u2",
+        "name": "Jonas Weber",
+        "email": "jonas@acme.dev",
+        "image": null
+      },
+      {
+        "id": "u3",
+        "name": "Mira Sato",
+        "email": null,
+        "image": null
+      },
+      {
+        "id": "u9",
+        "name": "Former Member",
+        "email": "old@acme.dev",
+        "image": null
+      }
+    ],
+    "sessions": [
+      {
+        "id": "s1",
+        "parentId": null,
+        "agentId": null,
+        "appId": null,
+        "userId": "u1",
+        "status": "running",
+        "busy": true,
+        "needsInput": false,
+        "title": "Reduce cold start below 800 ms",
+        "createdAt": "2026-10-20T08:00:00Z",
+        "updatedAt": "2026-10-24T08:00:00Z"
+      },
+      {
+        "id": "s2",
+        "parentId": "s1",
+        "agentId": null,
+        "appId": null,
+        "userId": "u1",
+        "status": "idle",
+        "busy": false,
+        "needsInput": true,
+        "title": "Profile the launch path",
+        "createdAt": "2026-10-20T08:10:00Z",
+        "updatedAt": "2026-10-24T08:10:00Z"
+      },
+      {
+        "id": "s3",
+        "parentId": null,
+        "agentId": "a1",
+        "appId": null,
+        "userId": "u2",
+        "status": "idle",
+        "busy": false,
+        "needsInput": false,
+        "title": "Triage",
+        "createdAt": "2026-10-19T08:00:00Z",
+        "updatedAt": "2026-10-23T08:00:00Z"
+      },
+      {
+        "id": "s4",
+        "parentId": null,
+        "agentId": null,
+        "appId": "app1",
+        "userId": "u1",
+        "status": "idle",
+        "busy": false,
+        "needsInput": false,
+        "title": "Working hours",
+        "createdAt": "2026-10-22T08:00:00Z",
+        "updatedAt": "2026-10-24T09:00:00Z"
+      },
+      {
+        "id": "s5",
+        "parentId": null,
+        "agentId": null,
+        "appId": null,
+        "userId": "u2",
+        "status": "ended",
+        "busy": false,
+        "needsInput": false,
+        "title": null,
+        "createdAt": "2026-10-18T08:00:00Z",
+        "updatedAt": "2026-10-24T08:00:00Z"
+      }
+    ],
+    "comments": [
+      {
+        "id": "c1",
+        "issueId": "i1",
+        "authorId": "u2",
+        "parentId": null,
+        "source": "user",
+        "body": "Repro on the Pixel 8.",
+        "createdAt": "2026-10-20T10:00:00Z"
+      },
+      {
+        "id": "c2",
+        "issueId": "i1",
+        "authorId": "u1",
+        "parentId": "c1",
+        "source": "user",
+        "body": "Fix is in #1210.",
+        "createdAt": "2026-10-21T10:00:00Z"
+      },
+      {
+        "id": "c3",
+        "issueId": "i3",
+        "authorId": null,
+        "parentId": null,
+        "source": "reporter",
+        "body": "Memory climbs after an hour.",
+        "createdAt": "2026-10-21T11:00:00Z"
+      },
+      {
+        "id": "c0",
+        "issueId": "i1",
+        "authorId": "u9",
+        "parentId": null,
+        "source": "mcp",
+        "body": "Filed from the agent.",
+        "createdAt": "2026-10-20T10:00:00Z"
+      }
+    ],
+    "attachments": [
+      {
+        "id": "f1",
+        "issueId": "i1",
+        "commentId": null,
+        "uploaderId": "u2",
+        "filename": "crash.log",
+        "contentType": "text/plain",
+        "sizeBytes": 2048,
+        "width": null,
+        "height": null,
+        "createdAt": "2026-10-20T10:05:00Z",
+        "durationMs": null
+      },
+      {
+        "id": "f2",
+        "issueId": "i1",
+        "commentId": "c2",
+        "uploaderId": "u1",
+        "filename": "screen.png",
+        "contentType": "image/png",
+        "sizeBytes": 512000,
+        "width": 1170,
+        "height": 2532,
+        "createdAt": "2026-10-21T10:05:00Z",
+        "durationMs": null
+      },
+      {
+        "id": "f3",
+        "issueId": "i4",
+        "commentId": null,
+        "uploaderId": "u3",
+        "filename": "form.pdf",
+        "contentType": "application/pdf",
+        "sizeBytes": 90000,
+        "width": null,
+        "height": null,
+        "createdAt": "2026-10-01T10:05:00Z",
+        "durationMs": null
+      },
+      {
+        "id": "f4",
+        "issueId": "i2",
+        "commentId": null,
+        "uploaderId": "u1",
+        "filename": "recording.m4a",
+        "contentType": "audio/mp4",
+        "sizeBytes": 2880000,
+        "width": null,
+        "height": null,
+        "durationMs": 359969,
+        "createdAt": "2026-10-22T08:00:00Z"
+      }
+    ],
+    "issueEvents": [
+      {
+        "id": "e1",
+        "issueId": "i2",
+        "actorUserId": "u1",
+        "createdAt": "2026-10-22T09:00:00Z"
+      },
+      {
+        "id": "e2",
+        "issueId": "i3",
+        "actorUserId": "u2",
+        "createdAt": "2026-10-21T12:00:00Z"
+      },
+      {
+        "id": "e3",
+        "issueId": "i1",
+        "actorUserId": "u1",
+        "createdAt": "2026-10-19T09:00:00Z"
+      },
+      {
+        "id": "e4",
+        "issueId": "i4",
+        "actorUserId": "u1",
+        "createdAt": "2026-10-22T23:30:00Z"
+      },
+      {
+        "id": "e5",
+        "issueId": "i5",
+        "actorUserId": null,
+        "createdAt": "2026-10-22T09:00:00Z"
+      },
+      {
+        "id": "e6",
+        "issueId": "i4",
+        "actorUserId": "u2",
+        "createdAt": "2026-10-23T08:00:00Z"
+      }
+    ],
+    "sessionIssues": [
+      {
+        "sessionId": "s1",
+        "issueId": "i5"
+      },
+      {
+        "sessionId": "s3",
+        "issueId": "i3"
+      },
+      {
+        "sessionId": "s2",
+        "issueId": "i1"
+      }
+    ]
+  }
+}

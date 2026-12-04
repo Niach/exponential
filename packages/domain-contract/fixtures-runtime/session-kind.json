@@ -1,0 +1,14 @@
+{
+  "kinds": {
+    "thread": {
+      "persistent": false,
+      "linksIssues": true,
+      "triggers": false
+    },
+    "agent": {
+      "persistent": true,
+      "linksIssues": false,
+      "triggers": true
+    }
+  }
+}

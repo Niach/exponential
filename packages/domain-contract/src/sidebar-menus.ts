@@ -3,7 +3,7 @@
 // for every sidebar row, THE New list and the new-tab menu; web replays it
 // here, desktop in Rust `domain::sidebar_menus`.
 
-import fixture from "../fixtures/sidebar-menus.json" with { type: "json" }
+import fixture from "../fixtures-runtime/sidebar-menus.json" with { type: "json" }
 
 export type SidebarMenuGroup = `open` | `kind` | `arrange` | `settings` | `danger`
 export type SidebarMenuKind = keyof typeof fixture.kinds

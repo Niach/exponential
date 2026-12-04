@@ -6,7 +6,7 @@
 // Android `domain/ScriptCard.kt` and this file's test.
 
 import contractJson from "../contract.json" with { type: "json" }
-import fixture from "../fixtures/script-card.json" with { type: "json" }
+import fixture from "../fixtures-runtime/script-card.json" with { type: "json" }
 import { expToolIndex } from "./exp-tool-group"
 import { workDurationShort } from "./work-card"
 

@@ -1,0 +1,63 @@
+{
+  "copy": {
+    "queued": {
+      "one": "1 queued",
+      "many": "{count} queued"
+    },
+    "questions": {
+      "one": "1 question",
+      "many": "{count} questions"
+    },
+    "close": "Close",
+    "showAll": "Show all",
+    "watches": "Waiting on",
+    "cancelWatch": "Stop waiting"
+  },
+  "icons": {
+    "plan": "coding-plan",
+    "question": "ui-help",
+    "tasks": "trace-todo",
+    "queued": "ui-queued",
+    "open": "ui-chevron-right",
+    "close": "ui-close",
+    "suggestions": "ui-checklist",
+    "watches": "ui-clock"
+  },
+  "testIds": {
+    "dock": "dock",
+    "pile": "dock-pile",
+    "card": "dock-card",
+    "sheet": "dock-sheet",
+    "sheetBody": "dock-sheet-body",
+    "sheetFooter": "dock-sheet-footer",
+    "close": "dock-sheet-close",
+    "watches": "dock-watches"
+  },
+  "stack": {
+    "peek": 14,
+    "scaleStep": 0.05,
+    "visible": 3,
+    "gap": 6
+  },
+  "sheet": {
+    "maxHeightFraction": 0.85,
+    "radius": 24
+  },
+  "motion": {
+    "pile": "slow",
+    "enter": "standard",
+    "exit": "fast",
+    "sheet": "slow"
+  },
+  "order": [
+    "queued",
+    "tasks",
+    "watches",
+    "suggestions",
+    "banner",
+    "ask"
+  ],
+  "autoOpenGraceMs": 1500,
+  "probeDeadlineMs": 15000,
+  "closedQueueTtlMs": 60000
+}

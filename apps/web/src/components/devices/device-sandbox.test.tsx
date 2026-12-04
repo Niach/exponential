@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // #EXP-2231 (device-sandbox.json UI ×4): THE badge, the off confirm, the
 // first-share confirm and the allowed hosts' validation.
+import deviceSandboxFixture from "@exp/domain-contract/fixtures/device-sandbox.json" with { type: "json" }
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { DEVICE_SANDBOX, DEVICE_SANDBOX_COPY, SANDBOX_DOCTOR_KEY } from "@exp/domain-contract/device-sandbox"
@@ -29,7 +30,7 @@ beforeEach(() => {
 })
 
 describe(`badgeCases`, () => {
-  for (const c of DEVICE_SANDBOX.badgeCases) {
+  for (const c of deviceSandboxFixture.badgeCases) {
     it(c.name, () => {
       const device = {
         sharedTeamIds: c.shared ? [`t1`] : [],
@@ -51,7 +52,7 @@ describe(`badgeCases`, () => {
   it(`a teammate's device is shared by definition`, () => {
     expect(deviceSandboxBadge({ owner: { id: `u`, name: `Jonas` }, sandbox: true, platform: `linux`, doctor: doctor(`ok`) })?.badge).toBe(`sandboxed`)
   })
-  for (const c of DEVICE_SANDBOX.availableCases) {
+  for (const c of deviceSandboxFixture.availableCases) {
     it(`available: ${c.name}`, () => {
       const badge = deviceSandboxBadge({ sharedTeamIds: [`t1`], sandbox: true, platform: c.platform, doctor: doctor(c.doctor) })
       expect(badge?.badge).toBe(c.expected ? `sandboxed` : `unavailable`)
@@ -139,7 +140,7 @@ describe(`the first-share confirm`, () => {
 })
 
 describe(`the allowed hosts`, () => {
-  for (const c of DEVICE_SANDBOX.hostCases) {
+  for (const c of deviceSandboxFixture.hostCases) {
     it(`hostCases: ${c.name}`, () => {
       const result = sandboxHostsFrom([c.host])
       expect(result.refused).toBe(!c.expected)

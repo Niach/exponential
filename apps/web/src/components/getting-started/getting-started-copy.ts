@@ -1,4 +1,4 @@
-import spec from "@exp/domain-contract/fixtures/getting-started.json"
+import spec from "@exp/domain-contract/fixtures-runtime/getting-started.json"
 import type { GettingStartedStepKey } from "@/components/getting-started/getting-started-model"
 
 // EXP-1270 (EXP-1259 D6): Getting started's words are the fixture's

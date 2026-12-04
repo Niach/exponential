@@ -1,6 +1,6 @@
-import fixture from "../fixtures/ci-run.json" with { type: "json" }
-import runnerFixture from "../fixtures/runner-settings.json" with { type: "json" }
-import pageFixture from "../fixtures/ci-page.json" with { type: "json" }
+import fixture from "../fixtures-runtime/ci-run.json" with { type: "json" }
+import runnerFixture from "../fixtures-runtime/runner-settings.json" with { type: "json" }
+import pageFixture from "../fixtures-runtime/ci-page.json" with { type: "json" }
 import { checkDuration, checkGlyph, formatCheckDuration, isFailingCheck, type CheckGlyph, type CheckTone } from "./pr-checks"
 
 // #EXP-1617 / #EXP-1804 (fixtures/ci-run.json, fixtures/runner-settings.json):

@@ -12,6 +12,7 @@
 import { writeFileSync, mkdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { writeRuntimeSlices } from "./runtime-fixtures"
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -1237,3 +1238,6 @@ writeFileSync(settingsNavSwiftPath, settingsNavSwift)
 writeFileSync(settingsNavKotlinPath, settingsNavKotlin)
 console.log(`Wrote ${settingsNavSwiftPath}`)
 console.log(`Wrote ${settingsNavKotlinPath}`)
+
+// #EXP-2422: the fixtures' runtime slices (fixtures-runtime/, what app code imports).
+console.log(`Wrote ${writeRuntimeSlices()} runtime fixture slices`)

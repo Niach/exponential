@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // #EXP-2161 (member-space.json): the opt-in row, its confirm, the Members
 // rows and a team owner's off switch.
+import memberSpaceFixture from "@exp/domain-contract/fixtures/member-space.json" with { type: "json" }
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { MEMBER_SPACE, MEMBER_SPACE_COPY } from "@exp/domain-contract/member-space"
@@ -24,7 +25,7 @@ beforeEach(() => {
 })
 
 describe(`member-space.json optInCases (the owner's row)`, () => {
-  for (const c of MEMBER_SPACE.optInCases.filter((entry) => entry.caller === `deviceOwner` && entry.shared)) {
+  for (const c of memberSpaceFixture.optInCases.filter((entry) => entry.caller === `deviceOwner` && entry.shared)) {
     it(c.name, () => {
       // Turning it to `allowed` is possible = the row is enabled while it reads the opposite.
       expect(optInRow({ checked: !c.allowed, kind: c.kind, doctor: doctor(c.doctor) }).disabled).toBe(!c.expected)

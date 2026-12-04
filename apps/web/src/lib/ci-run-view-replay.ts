@@ -2,7 +2,7 @@
 // computed by the web reference from each case's inputs. Its test replays
 // the fixture; `scripts/bless-ci-run-view.ts` rewrites the outputs after a
 // deliberate change.
-import runnerFixture from "@exp/domain-contract/fixtures/runner-settings.json"
+import runnerFixture from "@exp/domain-contract/fixtures-runtime/runner-settings.json"
 import { runnerRecentJobs, type RunnerClient } from "@exp/domain-contract/ci-run"
 import { ciRunTree, runnerSectionTree, runnerSettingsAfter, type CiRunBusy, type CiRunModel, type RunnerSettings } from "@/lib/ci-run-view"
 

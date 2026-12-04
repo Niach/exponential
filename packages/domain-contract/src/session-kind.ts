@@ -6,7 +6,7 @@
 // fixtures/session-kind.json; mirrors: desktop `domain::session_kind`, iOS
 // `SessionKind.swift`, Android `domain/SessionKind.kt`.
 
-import fixture from "../fixtures/session-kind.json" with { type: "json" }
+import fixture from "../fixtures-runtime/session-kind.json" with { type: "json" }
 
 export interface SessionTraits {
   /** Never ends: exits idle, `sessions.end` refuses, revived by its device. */

@@ -3,7 +3,7 @@
 // every mirror replays: desktop `domain::agent_settings`, iOS ExpCore
 // `AgentSettings.swift`, Android `domain/AgentSettings.kt`.
 
-import fixture from "../fixtures/agent-settings.json" with { type: "json" }
+import fixture from "../fixtures-runtime/agent-settings.json" with { type: "json" }
 import contractJson from "../contract.json" with { type: "json" }
 // #EXP-1859: the wake rules live in eTalk's fixtures (JSON only: @exp/etalk
 // depends on this package).
