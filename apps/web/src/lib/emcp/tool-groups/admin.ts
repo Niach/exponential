@@ -1,0 +1,347 @@
+// #EXP-2407: Owner surface: board delete/repository, team create/update,
+// invites, MCP servers. Moved verbatim out of tools.ts's
+// registerExponentialTools, which composes the groups in registration order.
+import { insertMcpServer, secretValuesFor } from "@/lib/trpc/mcp-servers"
+import { storeSecret } from "@/lib/emcp/upstream/credentials"
+import { probeMcpServer } from "@/lib/emcp/upstream/mcp-client"
+import { z } from "zod"
+import { issueEstimationValues, MAX_MCP_SERVER_NAME, MAX_MCP_SERVER_NAMES, mcpVariableNameSchema, teamMergeModeValues } from "@exp/db-schema/domain"
+import { eq } from "drizzle-orm"
+import { db } from "@/db/connection"
+import { mcpServers, teamInvites, teams } from "@/db/schema"
+import { assertTeamOwner, getBoardTeamId } from "@/lib/team-membership"
+import { appBaseUrl } from "@/lib/notification-email-policy"
+import { err, ok } from "../helpers"
+import { assertBoardGranted, assertFullAccess, assertTeamFullyGranted } from "../scope"
+import { caller, page, pageInput, READ_ONLY, strictInput, uuidString } from "./shared"
+import type { ToolScope } from "./scope"
+
+export function registerAdminTools(scope: ToolScope) {
+  const { server, user, request, access } = scope
+
+  // -----------------------------------------------------------------------
+  // Boards (delete / retarget repository)
+  // -----------------------------------------------------------------------
+
+  server.registerTool(
+    `exponential_boards_delete`,
+    {
+      description: `Move a board to the trash (owner only; by its UUID). Purged with all issues after 48 hours; owners can restore from web settings before then.`,
+      inputSchema: strictInput({ id: uuidString }),
+    },
+    async ({ id }) => {
+      try {
+        if (!access.full) {
+          const board = await getBoardTeamId(id)
+          assertBoardGranted(access, board.id, board.teamId)
+        }
+        await caller(user, request).boards.delete({ boardId: id })
+        return ok({ ok: true, id })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_boards_set_repository`,
+    {
+      description: `Set a board's (UUID) DEFAULT repository (same team), or repositoryId: null to clear it. Owner/admin only. New chats on its issues without a pick or a live PR use it. The branch pin resets unless defaultBranch is passed.`,
+      inputSchema: strictInput({
+        id: uuidString,
+        repositoryId: uuidString.nullable(),
+        defaultBranch: z.string().min(1).max(255).optional(),
+      }),
+    },
+    async ({ id, repositoryId, defaultBranch }) => {
+      try {
+        if (!access.full) {
+          const board = await getBoardTeamId(id)
+          // Retargeting widens the token's GitHub reach to ANY repo in the
+          // team registry (pr_open / pr_files then reach
+          // the new repo through the granted board's issues) — so this is
+          // a team-registry mutation, gated like repositories_add, not
+          // a board-scoped one.
+          assertTeamFullyGranted(access, board.teamId)
+        }
+        const result = await caller(user, request).boards.setRepository({
+          boardId: id,
+          repositoryId,
+          defaultBranch,
+        })
+        return ok(result.board)
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  // -----------------------------------------------------------------------
+  // Teams (create / update)
+  // -----------------------------------------------------------------------
+
+  server.registerTool(
+    `exponential_teams_create`,
+    {
+      description: `Create a new team owned by the MCP user (a unique slug is derived from the name).`,
+      inputSchema: strictInput({
+        name: z.string().min(1).max(255),
+        iconUrl: z.string().url().max(2048).optional(),
+      }),
+    },
+    async (input) => {
+      try {
+        // A new team is outside any selectable grant — full access only.
+        assertFullAccess(access)
+        const result = await caller(user, request).teams.create(input)
+        return ok(result.team)
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_teams_update`,
+    {
+      description: `Update a team's name, icon, estimate scale, merge mode (auto = the merge train lands ready PRs by itself; approval = a person approves first) or time zone (IANA; null = each device's; apps read dates in it) by its UUID. Team owner only.`,
+      inputSchema: strictInput({
+        id: uuidString,
+        name: z.string().min(1).max(255).optional(),
+        iconUrl: z.string().url().max(2048).nullable().optional(),
+        estimationType: z.enum(issueEstimationValues).optional(),
+        // EXP-1709 (merge-train.json MODE).
+        mergeMode: z.enum(teamMergeModeValues).optional(),
+        // VAPP-201: the team time zone (validated by teams.update).
+        timeZone: z.string().max(64).nullable().optional(),
+      }),
+    },
+    async ({ id, ...rest }) => {
+      try {
+        assertTeamFullyGranted(access, id)
+        const result = await caller(user, request).teams.update({
+          teamId: id,
+          ...rest,
+        })
+        return ok(result.team)
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  // -----------------------------------------------------------------------
+  // Team invites (owner-gated)
+  // -----------------------------------------------------------------------
+
+  server.registerTool(
+    `exponential_invites_create`,
+    {
+      description: `Create an invite link for a team, returning the token to share. Owner only. Pass email to have the server mail the link (emailDelivered reports the attempt); an email invite also adds the person to the team at once as a placeholder member (memberUserId, assignable now; their content carries over when they join). name labels that member.`,
+      inputSchema: strictInput({
+        teamId: uuidString,
+        role: z.enum([`owner`, `member`]).default(`member`),
+        email: z.string().email().max(255).optional(),
+        name: z.string().trim().max(180).optional(),
+      }),
+    },
+    async (input) => {
+      try {
+        assertTeamFullyGranted(access, input.teamId)
+        const result = await caller(user, request).teamInvites.create(input)
+        return ok({
+          invite: result.invite,
+          token: result.token,
+          emailDelivered: result.emailDelivered,
+          memberUserId: result.memberUserId,
+        })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_invites_list`,
+    {
+      annotations: READ_ONLY,
+      description: `List the pending (unaccepted) invites for a team. The MCP user must be a member of the team.`,
+      inputSchema: strictInput({ teamId: uuidString, ...pageInput }),
+    },
+    async ({ teamId, limit, offset }) => {
+      try {
+        assertTeamFullyGranted(access, teamId)
+        const result = await caller(user, request).teamInvites.list({
+          teamId,
+        })
+        return ok(page(result.invites, limit, offset))
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_invites_revoke`,
+    {
+      description: `Revoke a pending invite by its UUID. Owner only.`,
+      inputSchema: strictInput({ id: uuidString }),
+    },
+    async ({ id }) => {
+      try {
+        if (!access.full) {
+          const [invite] = await db
+            .select({ teamId: teamInvites.teamId })
+            .from(teamInvites)
+            .where(eq(teamInvites.id, id))
+            .limit(1)
+          if (!invite) throw new Error(`Invite not found`)
+          assertTeamFullyGranted(access, invite.teamId)
+        }
+        await caller(user, request).teamInvites.revoke({ id })
+        return ok({ ok: true, id })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  // -----------------------------------------------------------------------
+  // Team MCP servers (EXP-792): the ONE registry a coding run's extra MCP
+  // servers come from. Each member connects once in Settings (the server
+  // holds the credential), so the tools list/add/remove and hand back a
+  // settings deep link for the connect step — never a credential.
+  // -----------------------------------------------------------------------
+
+  /** Settings → MCP servers, auto-starting the connect for `serverId`. */
+  const mcpConnectUrl = (teamSlug: string, serverId: string) =>
+    `${appBaseUrl()}/t/${encodeURIComponent(teamSlug)}/settings/mcp?connect=${serverId}`
+
+  const loadTeamSlug = async (teamId: string) => {
+    const [team] = await db
+      .select({ slug: teams.slug })
+      .from(teams)
+      .where(eq(teams.id, teamId))
+      .limit(1)
+    if (!team) throw new Error(`Team not found`)
+    return team.slug
+  }
+
+  server.registerTool(
+    `exponential_mcp_servers_list`,
+    {
+      annotations: READ_ONLY,
+      description: `List a team's MCP servers (Linear, Sentry, ...) that coding sessions can connect to, with YOUR connection status (connected | not_connected | expired | error | not_needed), who connected and who shared it with the team's action sessions, and connectUrl: the settings page where you (a person) connect it. Team members only.`,
+      inputSchema: strictInput({ teamId: uuidString, ...pageInput }),
+    },
+    async ({ teamId, limit, offset }) => {
+      try {
+        assertTeamFullyGranted(access, teamId)
+        const rows = await caller(user, request).mcpServers.list({ teamId })
+        const slug = await loadTeamSlug(teamId)
+        return ok(
+          page(rows, limit, offset).map((row) => ({
+            id: row.id,
+            name: row.name,
+            transport: row.transport,
+            url: row.url,
+            command: row.command,
+            auth: row.auth,
+            scopes: row.scopes,
+            enabledByDefault: row.enabledByDefault,
+            connection: row.connection,
+            connectedCount: row.connectedCount,
+            memberCount: row.memberCount,
+            sharedCount: row.sharedCount,
+            sharedUserIds: row.sharedUserIds,
+            connectedUserIds: row.connectedUserIds,
+            connectUrl: row.auth === `none` ? null : mcpConnectUrl(slug, row.id),
+          }))
+        )
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_mcp_servers_add`,
+    {
+      description: `Add a remote (https) MCP server to a team's registry, never a repo .mcp.json. Owner only. Probes the URL to detect OAuth; name defaults from the host. secrets = {headerName: value} for a server behind secret headers (e.g. Cloudflare Access + a bearer token): it is added as a secret server with those header names and the values become YOUR connection (never echoed); no probe. Returns the row and connectUrl, where each member connects once.`,
+      inputSchema: strictInput({
+        teamId: uuidString,
+        url: z.string().url().max(2048),
+        name: z.string().trim().min(1).max(MAX_MCP_SERVER_NAME).optional(),
+        secrets: z.record(mcpVariableNameSchema, z.string().min(1).max(4096)).optional(),
+      }),
+    },
+    async ({ teamId, url, name, secrets }) => {
+      try {
+        assertTeamFullyGranted(access, teamId)
+        // #EXP-1793: straight to the registry helpers (the tRPC router
+        // refuses an agent's key wholesale); the owner rule still applies.
+        // Adding a NEW server is safe for an agent: a secret it stores is
+        // one it already holds, and nothing here retargets an existing row.
+        const headerNames = secrets ? Object.keys(secrets) : []
+        if (secrets && (headerNames.length === 0 || headerNames.length > MAX_MCP_SERVER_NAMES)) {
+          throw new Error(`secrets takes 1 to ${MAX_MCP_SERVER_NAMES} headers`)
+        }
+        await assertTeamOwner(user.id, teamId)
+        const probe = secrets ? null : await probeMcpServer(url)
+        if (probe && (!probe.reachable || probe.error)) {
+          throw new Error(`Could not add ${url}: ${probe.error ?? `unreachable`}`)
+        }
+        const row = await insertMcpServer(db, user.id, {
+          teamId,
+          name: name ?? probe?.suggestedName ?? new URL(url).hostname,
+          transport: `http`,
+          url: probe?.url ?? url,
+          auth: secrets ? `secret` : probe!.auth,
+          scopes: probe?.scopes ?? [],
+          headerNames,
+        })
+        if (secrets) {
+          await storeSecret(db, {
+            serverId: row.id,
+            userId: user.id,
+            teamId,
+            values: secretValuesFor(row, { values: secrets }),
+          })
+        }
+        const slug = await loadTeamSlug(teamId)
+        return ok({
+          ...row,
+          connection: secrets ? `connected` : undefined,
+          connectUrl: row.auth === `none` ? null : mcpConnectUrl(slug, row.id),
+        })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_mcp_servers_remove`,
+    {
+      description: `Remove an MCP server from its team's registry (by UUID); every member's stored connection to it goes too. Owner only.`,
+      inputSchema: strictInput({ id: uuidString }),
+    },
+    async ({ id }) => {
+      try {
+        if (!access.full) {
+          const [row] = await db
+            .select({ teamId: mcpServers.teamId })
+            .from(mcpServers)
+            .where(eq(mcpServers.id, id))
+            .limit(1)
+          if (!row) throw new Error(`MCP server not found`)
+          assertTeamFullyGranted(access, row.teamId)
+        }
+        await caller(user, request).mcpServers.remove({ id })
+        return ok({ ok: true, id })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+}
