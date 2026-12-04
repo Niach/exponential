@@ -414,12 +414,19 @@ public struct PlanCardPage: Equatable, Sendable {
     public let title: String?
     public let text: String?
     public let pictures: [String]
+    /// #EXP-2374: the page's own genUI view (painted under its text and
+    /// pictures), nil = none. The card's `surface` is not folded in.
+    public let surface: CardSurface?
     public let question: ChatPlanQuestion?
 
-    public init(title: String? = nil, text: String? = nil, pictures: [String] = [], question: ChatPlanQuestion? = nil) {
+    public init(
+        title: String? = nil, text: String? = nil, pictures: [String] = [], surface: CardSurface? = nil,
+        question: ChatPlanQuestion? = nil
+    ) {
         self.title = title
         self.text = text
         self.pictures = pictures
+        self.surface = surface
         self.question = question
     }
 }
@@ -445,7 +452,53 @@ extension PlanCard {
     /// The card as pages (web `planPages`): stored `pages`, else the legacy
     /// `plan` split at its `## ` headings then one page per question; a
     /// question card = one page with its text, pictures and the question.
+    /// #EXP-2374: a declared picture no page shows joins the FIRST page's
+    /// pictures, so it never vanishes.
     public static func pages(_ card: [String: Any]) -> [PlanCardPage] {
+        let pages = readPages(card)
+        let placed = placedLabels(card, pages: pages)
+        var unplaced: [String] = []
+        for picture in PlanCardPicture.list(card["pictures"]) where !placed.contains(picture.label) && !unplaced.contains(picture.label) {
+            unplaced.append(picture.label)
+        }
+        if unplaced.isEmpty { return pages }
+        guard let first = pages.first else { return [PlanCardPage(pictures: unplaced)] }
+        let joined = PlanCardPage(
+            title: first.title, text: first.text, pictures: first.pictures + unplaced, surface: first.surface,
+            question: first.question
+        )
+        return [joined] + pages.dropFirst()
+    }
+
+    /// #EXP-2374: the labels some page already shows: a page picture, an
+    /// option picture, or an embed in a page's text (`upload:<label>` or,
+    /// once uploaded, `/api/attachments/<its id>`). Option pictures are read
+    /// raw (the row form resolves them to attachment ids).
+    private static func placedLabels(_ card: [String: Any], pages: [PlanCardPage]) -> Set<String> {
+        var placed = Set(pages.flatMap(\.pictures))
+        func optionPictures(_ raw: Any?) -> [String] {
+            guard let question = raw as? [String: Any], question["id"] is String, question["prompt"] is String else { return [] }
+            return ((question["options"] as? [Any]) ?? []).compactMap { option in
+                guard let option = option as? [String: Any], option["label"] is String else { return nil }
+                return option["picture"] as? String
+            }
+        }
+        if card["kind"] as? String == "question" {
+            placed.formUnion(((card["optionPictures"] as? [Any]) ?? []).compactMap { $0 as? String })
+        } else if let stored = card["pages"] as? [Any], !stored.isEmpty {
+            for raw in stored { placed.formUnion(optionPictures((raw as? [String: Any])?["question"])) }
+        } else {
+            for raw in (card["questions"] as? [Any]) ?? [] { placed.formUnion(optionPictures(raw)) }
+        }
+        let texts = pages.map { $0.text ?? "" }.joined(separator: "\n")
+        for picture in PlanCardPicture.list(card["pictures"]) {
+            if texts.contains("](\(PlanCard.uploadScheme)\(picture.label))") { placed.insert(picture.label) }
+            if let id = picture.attachmentId, texts.contains("](/api/attachments/\(id))") { placed.insert(picture.label) }
+        }
+        return placed
+    }
+
+    private static func readPages(_ card: [String: Any]) -> [PlanCardPage] {
         let pictures = PlanCardPicture.list(card["pictures"])
         if card["kind"] as? String == "question" {
             let descriptions = (card["optionDescriptions"] as? [Any]) ?? []
@@ -473,9 +526,11 @@ extension PlanCard {
                     title: trimmedOrNil(page["title"]),
                     text: trimmedOrNil(page["text"]),
                     pictures: labels(page["pictures"]),
+                    surface: CardSurface.parse(page["surface"]),
                     question: question
                 )
-                let empty = built.title == nil && built.text == nil && built.pictures.isEmpty && built.question == nil
+                let empty = built.title == nil && built.text == nil && built.pictures.isEmpty && built.surface == nil
+                    && built.question == nil
                 return empty ? nil : built
             }
         }
