@@ -127,18 +127,55 @@ impl SealingTransform {
     /// nothing is marked read) and the keyring keeps it. Without this a child
     /// failed "unknown session root" where its root, having read that tree
     /// once, could send.
-    fn lookup_root(&self, upstream: &dyn GatewayUpstream, session_id: &str) -> Option<String> {
-        let result = upstream.call(SESSIONS_TOOL, json!({ "op": "get", "id": session_id, "messages": 0 })).ok()?;
+    /// #EXP-2389: a miss says why (the warn line names it).
+    fn lookup_root(&self, upstream: &dyn GatewayUpstream, session_id: &str) -> Result<String, String> {
+        let result = upstream
+            .call(SESSIONS_TOOL, json!({ "op": "get", "id": session_id, "messages": 0 }))
+            .map_err(|err| format!("server lookup failed: {err}"))?;
         if result.get("isError") == Some(&Value::Bool(true)) {
-            return None;
+            let why = result.pointer("/content/0/text").and_then(Value::as_str).unwrap_or("an error");
+            return Err(format!("server lookup refused: {}", why.chars().take(160).collect::<String>()));
         }
-        let tree = result_json(&result)?;
+        let tree = result_json(&result).ok_or("server lookup answered no tree")?;
         self.learn(&tree);
-        let root = tree.pointer("/root/id").and_then(Value::as_str).filter(|r| !r.is_empty())?.to_string();
+        let root = tree
+            .pointer("/root/id")
+            .and_then(Value::as_str)
+            .filter(|r| !r.is_empty())
+            .ok_or("server lookup answered no root")?
+            .to_string();
         if let Some(service) = sealing::service() {
             service.keyring().note_root(session_id, &root);
         }
-        Some(root)
+        Ok(root)
+    }
+
+    /// #EXP-2389: the full id an agent's target names. Agents often pass
+    /// the 8-character short id they read in a title or a message
+    /// (`65606414`); the keyring and the server know full ids only, so the
+    /// send failed "unknown session root" and the server's own `uuid`
+    /// check would refuse it anyway. A unique prefix of this session, its
+    /// root or a session this install knows becomes that full id; any
+    /// other id is returned as given.
+    fn full_session_id(&self, given: &str) -> Result<String, String> {
+        if !is_short_id(given) {
+            return Ok(given.to_string());
+        }
+        for own in [&self.session_id, &self.root_id] {
+            if !own.is_empty() && own.len() > given.len() && own.starts_with(given) {
+                return Ok(own.clone());
+            }
+        }
+        sealing::expand_session_id(given).ok_or_else(|| {
+            log::warn!(
+                "gateway: sessions_send from {} (root {}) not sent: target {given} is a short id matching no single session known here",
+                self.session_id,
+                self.root_id
+            );
+            format!(
+                "sessions_send was not sent: \"{given}\" is not a full session id and this device knows no single session starting with it. Nothing left this device. Pass the full id (exponential_sessions get lists your tree's ids); retrying the same call cannot help."
+            )
+        })
     }
 
     /// A body for `root`: its current key, else one this install creates
@@ -198,13 +235,45 @@ impl SealingTransform {
         if text.is_none() && name.is_none() {
             return Ok(args);
         }
-        let target = obj.get("sessionId").or_else(|| obj.get("parentId")).and_then(Value::as_str).map(str::to_string);
+        let target_key = if obj.contains_key("sessionId") { "sessionId" } else { "parentId" };
+        let target = match obj.get(target_key).and_then(Value::as_str) {
+            Some(given) => {
+                let full = self.full_session_id(given)?;
+                if full != given {
+                    obj.insert(target_key.into(), Value::String(full.clone()));
+                }
+                Some(full)
+            }
+            None => None,
+        };
         let other = obj.get("agentId").or_else(|| obj.get("appId")).is_some();
         let sealed = match (target, other) {
             (Some(target), _) => {
-                let Some(root) = self.root_for(&target).or_else(|| self.lookup_root(upstream?, &target)) else {
-                    unsealed("sessions_send", &no_root())?;
-                    return Ok(args);
+                let looked = match self.root_for(&target) {
+                    Some(root) => Ok(root),
+                    None => match upstream {
+                        Some(upstream) => self.lookup_root(upstream, &target),
+                        None => Err("no server to look it up".to_string()),
+                    },
+                };
+                let root = match looked {
+                    Ok(root) => root,
+                    Err(why) => {
+                        let err = no_root();
+                        if err != SealError::UnknownRoot {
+                            unsealed("sessions_send", &err)?;
+                            return Ok(args);
+                        }
+                        let kind = if target_key == "sessionId" { "session" } else { "parent (a child start)" };
+                        log::warn!(
+                            "gateway: sessions_send from {} (root {}) to {kind} {target} not sent: its root is unknown (not synced here; {why})",
+                            self.session_id,
+                            self.root_id
+                        );
+                        return Err(format!(
+                            "sessions_send was not sent: session {target} is not known to this device and the server did not resolve it ({why}). Nothing left this device. Check the id: it must be the full id of a session you can see (exponential_sessions get / list); retrying the same call cannot help."
+                        ));
+                    }
                 };
                 let seal = |value: &Option<String>| value.as_deref().map(|v| self.seal_text(&root, v)).transpose();
                 match (seal(&text), seal(&name)) {
@@ -974,6 +1043,14 @@ fn no_holder(root: &str, what: &str, or: &str) -> String {
 fn refused(what: &str, err: &dyn std::fmt::Display) -> String {
     log::warn!("gateway: {what} not sent: it could not be sealed: {err}");
     format!("{what} was not sent: it could not be encrypted ({err}). Nothing left this device; try again in a moment.")
+}
+
+/// #EXP-2389: a short (prefix) session id: 4 to 35 hex digits and dashes,
+/// not a full 36-character UUID.
+fn is_short_id(id: &str) -> bool {
+    (4..36).contains(&id.len())
+        && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+        && id.chars().any(|c| c.is_ascii_hexdigit())
 }
 
 /// Why a session's root is unknown: no key holder at all, or a lookup miss.
@@ -2428,6 +2505,80 @@ mod tests {
         assert_eq!(calls_of(&server, SESSIONS_TOOL).len(), 1);
         codemode::revoke("c-1");
         sealing::uninstall();
+    }
+
+    /// #EXP-2389: agents name sessions by their 8-character short id
+    /// (`65606414`); the gateway knew full ids only, so every such send
+    /// failed "unknown session root … try again in a moment" (52 on mint in
+    /// a week). A unique prefix of a known session (or of the caller itself)
+    /// now goes out as that full id; one nothing here knows, and a full id
+    /// the server does not resolve, fail saying a retry cannot help.
+    #[test]
+    fn a_short_session_id_resolves_to_the_full_one_and_a_real_miss_is_not_transient() {
+        let _serial = serial();
+        const OWN: &str = "1b1ca526-7808-4deb-b981-5c6f9d6d2a6e";
+        const OWN_ROOT: &str = "7ff05912-4741-4b6b-89a7-a13724307b07";
+        const FAR: &str = "65606414-0dd8-4dd9-8c39-0b54eed585ea";
+        const FAR_ROOT: &str = "156f33cd-aaeb-441b-99fa-720198a2aeda";
+        const GONE: &str = "2d0b54bf-0000-0000-0000-000000000000";
+        let install = enet_core::PushKeypair::generate();
+        let fake = Arc::new(crate::sealing::test_support::FakeService { install_public: Some(install.public()), ..Default::default() });
+        sealing::install(fake.clone());
+        let far = enet_core::sealed::generate_tree_key();
+        fake.keyring.set_current(FAR_ROOT, 3, far.public);
+        let own = enet_core::sealed::generate_tree_key();
+        fake.keyring.set_current(OWN_ROOT, 1, own.public);
+        // A synced row of the other tree (another coordinator's child).
+        fake.keyring.note_root(FAR, FAR_ROOT);
+        let answer: Answer = Arc::new(|tool, args| match tool {
+            SESSIONS_TOOL if args["op"] == "get" => json!("Session not found"),
+            _ => json!({ "sessionId": args["sessionId"], "messageId": "m", "status": "running", "deliverTo": null }),
+        });
+        let server = fake_server(answer, json!({}));
+        let grant = gateway(&server, OWN, OWN_ROOT);
+
+        // A message to another tree's session by its short id.
+        let out = call(&grant, SEND_TOOL, json!({ "sessionId": "65606414", "text": "hello lead" }));
+        assert_eq!(out["messageId"], "m", "{out}");
+        let sent = calls_of(&server, SEND_TOOL).pop().unwrap();
+        assert_eq!(sent["sessionId"], FAR, "the full id goes out");
+        let opened = enet_core::sealed::open_body(sent["text"].as_str().unwrap(), &|_| Some(far.secret));
+        assert_eq!(opened.text.as_deref(), Some("hello lead"));
+
+        // A child start under the caller itself, by its short id.
+        let out = call(&grant, SEND_TOOL, json!({ "parentId": "1b1ca526", "deviceId": "d1", "text": "child brief" }));
+        assert_eq!(out["messageId"], "m", "{out}");
+        let sent = calls_of(&server, SEND_TOOL).pop().unwrap();
+        assert_eq!(sent["parentId"], OWN);
+        let opened = enet_core::sealed::open_body(sent["text"].as_str().unwrap(), &|_| Some(own.secret));
+        assert_eq!(opened.text.as_deref(), Some("child brief"));
+        assert!(calls_of(&server, SESSIONS_TOOL).is_empty(), "known locally: no server lookup");
+
+        // A short id nothing here knows: refused, and not as transient.
+        let before = calls_of(&server, SEND_TOOL).len();
+        let out = call(&grant, SEND_TOOL, json!({ "sessionId": "d22feeb5", "text": "lost" }));
+        let err = out["error"].as_str().unwrap_or_default().to_string();
+        assert!(err.contains("not a full session id") && err.contains("cannot help"), "{out}");
+        assert!(!err.contains("try again in a moment"), "{out}");
+
+        // A full id the server does not resolve: refused with the reason.
+        let out = call(&grant, SEND_TOOL, json!({ "sessionId": GONE, "text": "lost" }));
+        let err = out["error"].as_str().unwrap_or_default().to_string();
+        assert!(err.contains(GONE) && err.contains("cannot help"), "{out}");
+        assert!(!err.contains("try again in a moment"), "{out}");
+        assert_eq!(calls_of(&server, SEND_TOOL).len(), before, "nothing left this device");
+        codemode::revoke(OWN);
+        sealing::uninstall();
+    }
+
+    #[test]
+    fn short_ids_are_hex_prefixes_only() {
+        assert!(is_short_id("65606414"));
+        assert!(is_short_id("65606414-0dd8"));
+        assert!(!is_short_id("65606414-0dd8-4dd9-8c39-0b54eed585ea"), "a full id");
+        assert!(!is_short_id("s-far"));
+        assert!(!is_short_id("abc"));
+        assert!(!is_short_id("----"));
     }
 
     /// #EXP-1483: a new chat's key is wrapped for its target device at
