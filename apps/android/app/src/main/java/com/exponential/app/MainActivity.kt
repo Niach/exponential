@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
         // activity leaves Theme.Exponential.Splash once the content view is set.
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        if (intent?.hasExtra("ciBench") == true) Thread({ CiBench.run() }, "ci-bench").start() // EXP-2452 rig, NOT committed
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
