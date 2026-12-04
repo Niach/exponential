@@ -927,12 +927,40 @@
                 "children": [
                   {
                     "id": "ci-run-job-card.j2",
-                    "component": "Card",
+                    "component": "Stack",
                     "props": {
-                      "title": "test (linux)",
-                      "description": "Failed after 8m 25s on mint"
+                      "direction": "vertical",
+                      "gap": "md",
+                      "align": "stretch"
                     },
                     "children": [
+                      {
+                        "id": "ci-run-job-card.j2.head",
+                        "component": "Stack",
+                        "props": {
+                          "direction": "vertical",
+                          "gap": "xs",
+                          "align": "stretch"
+                        },
+                        "children": [
+                          {
+                            "id": "ci-run-job-card.j2.title",
+                            "component": "Text",
+                            "props": {
+                              "text": "test (linux)",
+                              "variant": "title"
+                            }
+                          },
+                          {
+                            "id": "ci-run-job-card.j2.summary",
+                            "component": "Text",
+                            "props": {
+                              "text": "Failed after 8m 25s on mint",
+                              "variant": "muted"
+                            }
+                          }
+                        ]
+                      },
                       {
                         "id": "ci-run-steps.j2",
                         "component": "Trace",
@@ -2056,12 +2084,40 @@
                 "children": [
                   {
                     "id": "ci-run-job-card.j2",
-                    "component": "Card",
+                    "component": "Stack",
                     "props": {
-                      "title": "test (linux)",
-                      "description": "Failed after 8m 25s"
+                      "direction": "vertical",
+                      "gap": "md",
+                      "align": "stretch"
                     },
                     "children": [
+                      {
+                        "id": "ci-run-job-card.j2.head",
+                        "component": "Stack",
+                        "props": {
+                          "direction": "vertical",
+                          "gap": "xs",
+                          "align": "stretch"
+                        },
+                        "children": [
+                          {
+                            "id": "ci-run-job-card.j2.title",
+                            "component": "Text",
+                            "props": {
+                              "text": "test (linux)",
+                              "variant": "title"
+                            }
+                          },
+                          {
+                            "id": "ci-run-job-card.j2.summary",
+                            "component": "Text",
+                            "props": {
+                              "text": "Failed after 8m 25s",
+                              "variant": "muted"
+                            }
+                          }
+                        ]
+                      },
                       {
                         "id": "ci-run-steps.j2",
                         "component": "Trace",
@@ -2668,12 +2724,40 @@
         "children": [
           {
             "id": "ci-run-job-card.j2",
-            "component": "Card",
+            "component": "Stack",
             "props": {
-              "title": "test (linux)",
-              "description": "Failed after 8m 25s on mint"
+              "direction": "vertical",
+              "gap": "md",
+              "align": "stretch"
             },
             "children": [
+              {
+                "id": "ci-run-job-card.j2.head",
+                "component": "Stack",
+                "props": {
+                  "direction": "vertical",
+                  "gap": "xs",
+                  "align": "stretch"
+                },
+                "children": [
+                  {
+                    "id": "ci-run-job-card.j2.title",
+                    "component": "Text",
+                    "props": {
+                      "text": "test (linux)",
+                      "variant": "title"
+                    }
+                  },
+                  {
+                    "id": "ci-run-job-card.j2.summary",
+                    "component": "Text",
+                    "props": {
+                      "text": "Failed after 8m 25s on mint",
+                      "variant": "muted"
+                    }
+                  }
+                ]
+              },
               {
                 "id": "ci-run-steps.j2",
                 "component": "Trace",
@@ -3235,12 +3319,40 @@
                 "children": [
                   {
                     "id": "ci-run-job-card.j87-b",
-                    "component": "Card",
+                    "component": "Stack",
                     "props": {
-                      "title": "test (linux)",
-                      "description": "Failed after 7m 50s on mint"
+                      "direction": "vertical",
+                      "gap": "md",
+                      "align": "stretch"
                     },
                     "children": [
+                      {
+                        "id": "ci-run-job-card.j87-b.head",
+                        "component": "Stack",
+                        "props": {
+                          "direction": "vertical",
+                          "gap": "xs",
+                          "align": "stretch"
+                        },
+                        "children": [
+                          {
+                            "id": "ci-run-job-card.j87-b.title",
+                            "component": "Text",
+                            "props": {
+                              "text": "test (linux)",
+                              "variant": "title"
+                            }
+                          },
+                          {
+                            "id": "ci-run-job-card.j87-b.summary",
+                            "component": "Text",
+                            "props": {
+                              "text": "Failed after 7m 50s on mint",
+                              "variant": "muted"
+                            }
+                          }
+                        ]
+                      },
                       {
                         "id": "ci-run-log.j87-b",
                         "component": "CodeBlock",
@@ -4195,12 +4307,40 @@
                 "children": [
                   {
                     "id": "ci-run-job-card.j2",
-                    "component": "Card",
+                    "component": "Stack",
                     "props": {
-                      "title": "test (linux)",
-                      "description": "Failed after 8m 25s on mint"
+                      "direction": "vertical",
+                      "gap": "md",
+                      "align": "stretch"
                     },
                     "children": [
+                      {
+                        "id": "ci-run-job-card.j2.head",
+                        "component": "Stack",
+                        "props": {
+                          "direction": "vertical",
+                          "gap": "xs",
+                          "align": "stretch"
+                        },
+                        "children": [
+                          {
+                            "id": "ci-run-job-card.j2.title",
+                            "component": "Text",
+                            "props": {
+                              "text": "test (linux)",
+                              "variant": "title"
+                            }
+                          },
+                          {
+                            "id": "ci-run-job-card.j2.summary",
+                            "component": "Text",
+                            "props": {
+                              "text": "Failed after 8m 25s on mint",
+                              "variant": "muted"
+                            }
+                          }
+                        ]
+                      },
                       {
                         "id": "ci-run-steps.j2",
                         "component": "Trace",
@@ -4804,12 +4944,40 @@
                 "children": [
                   {
                     "id": "ci-run-job-card.j2",
-                    "component": "Card",
+                    "component": "Stack",
                     "props": {
-                      "title": "test (linux)",
-                      "description": "Failed after 8m 25s on mint"
+                      "direction": "vertical",
+                      "gap": "md",
+                      "align": "stretch"
                     },
                     "children": [
+                      {
+                        "id": "ci-run-job-card.j2.head",
+                        "component": "Stack",
+                        "props": {
+                          "direction": "vertical",
+                          "gap": "xs",
+                          "align": "stretch"
+                        },
+                        "children": [
+                          {
+                            "id": "ci-run-job-card.j2.title",
+                            "component": "Text",
+                            "props": {
+                              "text": "test (linux)",
+                              "variant": "title"
+                            }
+                          },
+                          {
+                            "id": "ci-run-job-card.j2.summary",
+                            "component": "Text",
+                            "props": {
+                              "text": "Failed after 8m 25s on mint",
+                              "variant": "muted"
+                            }
+                          }
+                        ]
+                      },
                       {
                         "id": "ci-run-steps.j2",
                         "component": "Trace",

@@ -93,9 +93,10 @@ fn activation_token() -> Option<String> {
 }
 
 /// #EDE-227: eDE's component found the lock held. A standalone app that
-/// speaks the bus is asked to hand the login over (it quits); an older one
-/// is waited for (the person quits it, or it was the device of the last
-/// login). Another component (a second `exponential-app` in the same
+/// speaks the bus is asked to hand the login over (it quits); one whose bus
+/// is not up (it binds it late in its boot, after the lock: #EXP-2464 keeps
+/// this path though every app at the floor has a bus) is waited for (the
+/// person quits it, or it was the device of the last login). Another component (a second `exponential-app` in the same
 /// session) takes our launch like any second launch does: `false`.
 fn ask_for_handover(sock_path: &Path) -> bool {
     use api::bus::{Reply, Request, Role};
@@ -224,8 +225,10 @@ fn forward(sock_path: &Path, args: &[String]) -> bool {
 }
 
 /// #EDE-227: the same over the session bus, with this launch's token so
-/// the running instance's window comes to the front; `false` = no bus (an
-/// older app) or it took nothing.
+/// the running instance's window comes to the front; `false` = no bus or it
+/// took nothing. #EXP-2464: the link-socket fallback in [`forward`] stays
+/// though every app at the floor has a bus: the primary binds the link
+/// socket with the lock but its bus late in its boot.
 fn forward_on_bus(sock_path: &Path, args: &[String]) -> bool {
     use api::bus::{Reply, Request};
     let Ok(mut bus) = api::bus::Client::connect(&bus_path(sock_path), api::bus::CALL_TIMEOUT) else { return false };

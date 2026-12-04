@@ -1930,8 +1930,9 @@ class AgentSessionViewModel @AssistedInject constructor(
                 val prsFlow: Flow<List<com.exponential.app.data.db.PullRequestEntity>> = if (w.pullRequests.isEmpty()) flowOf(emptyList()) else
                     dbFlow.scopedQuery(emptyList<com.exponential.app.data.db.PullRequestEntity>()) { it.pullRequestDao().observeByIds(w.pullRequests) }
                 val issuesFlow: Flow<List<IssueEntity>> = dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAll() }
-                val statusesFlow: Flow<List<com.exponential.app.data.db.IssueStatusEntity>> = if (w.issues.isEmpty() || w.teamId.isEmpty()) flowOf(emptyList()) else
-                    dbFlow.scopedQuery(emptyList<com.exponential.app.data.db.IssueStatusEntity>()) { it.issueStatusDao().observeByTeam(w.teamId) }
+                // #EXP-2462: every team's statuses: a watched issue resolves against ITS OWN team.
+                val statusesFlow: Flow<List<com.exponential.app.data.db.IssueStatusEntity>> = if (w.issues.isEmpty()) flowOf(emptyList()) else
+                    dbFlow.scopedQuery(emptyList<com.exponential.app.data.db.IssueStatusEntity>()) { it.issueStatusDao().observeAll() }
                 combine(
                     combine(sessionsFlow, linksFlow, messagesFlow) { a, b, c -> Triple(a, b, c) },
                     prsFlow,
@@ -1964,7 +1965,7 @@ class AgentSessionViewModel @AssistedInject constructor(
         val firstIssue = links.groupBy { it.sessionId }.mapValues { (_, rows) ->
             rows.sortedWith(compareBy({ it.sortOrder }, { it.issueId })).firstNotNullOfOrNull { issuesById[it.issueId]?.identifier }
         }
-        val team = com.exponential.app.domain.IssueStatusResolver.teamStatuses(statuses)
+        val byTeam = statuses.groupBy { it.teamId }.mapValues { (_, rows) -> com.exponential.app.domain.IssueStatusResolver.teamStatuses(rows) }
         return WaitsSubjects(
             sessions = sessions.map { row ->
                 val state = when {
@@ -1997,7 +1998,9 @@ class AgentSessionViewModel @AssistedInject constructor(
             },
             issues = w.issues.mapNotNull { id ->
                 val issue = issuesById[id] ?: return@mapNotNull null
-                val status = com.exponential.app.domain.IssueStatusResolver.resolve(issue, team)
+                // The issue's team = its status row's team (IssueEntity carries no team id), else the watcher's.
+                val teamId = statuses.firstOrNull { it.id == issue.statusId }?.teamId ?: w.teamId
+                val status = com.exponential.app.domain.IssueStatusResolver.resolve(issue, byTeam[teamId] ?: com.exponential.app.domain.IssueStatusResolver.teamStatuses(emptyList()))
                 com.exponential.app.domain.Waits.IssueSubject(
                     id = id,
                     identifier = issue.identifier,

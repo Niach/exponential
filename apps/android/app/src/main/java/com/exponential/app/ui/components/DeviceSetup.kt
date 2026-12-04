@@ -69,8 +69,8 @@ import com.exponential.app.ui.theme.glassRow
  * tab's [AddDeviceSheet], and the coding readiness sheet's "Set up a server"
  * fix (the same sheet). Web and iOS draw the same block.
  *
- * #EXP-2369: the cloud device card first ([CloudCreateCard], hidden until the
- * seam has data). Two install cards (the desktop IDE, the headless CLI daemon) reusing the
+ * #EXP-2369: the cloud device card first ([CloudCreateCard], shown with a
+ * plan or a cloud device). Two install cards (the desktop IDE, the headless CLI daemon) reusing the
  * getting-started checklist's words verbatim, then, for the onboarding hosts
  * only ([listDevices]), the caller's own machines as they arrive over the
  * synced devices shape. A row taps into the same [DeviceSettingsSheet] the
@@ -101,8 +101,9 @@ fun DeviceSetup(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // #EXP-2369 (cloud-device.json `cardCases`): the cloud device card
-        // FIRST, read through the seam (live: no data yet, so no card).
+        // FIRST: shown with a plan (`cloud.status`, read on show) or a device.
         val cloud = LocalCloudDeviceSource.current
+        LaunchedEffect(cloud) { cloud.refresh() }
         if (cloud.enabled) CloudCreateCard(cloud.mine())
         InstallCard(
             icon = ExpIcons.uiDevice,
@@ -398,7 +399,7 @@ private fun OwnDeviceRow(device: SteerDevice, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            deviceIcon(device),
+            deviceIcon(device, isCloudDevice(device)),
             contentDescription = null,
             modifier = Modifier.size(18.dp),
             tint = MaterialTheme.colorScheme.onSurface.copy(

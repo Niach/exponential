@@ -245,12 +245,21 @@ fn job_card(input: &PageInput, job: &CiJobRow, log: Option<&str>) -> Value {
         vec![json!({"id": format!("{}.{}", id("steps"), job.id), "component": "Trace", "props": {"size": "sm"}, "children": items})]
     };
     let runner = (input.runner_label)(job);
-    json!({
-        "id": format!("{}.{}", id("jobCard"), job.id),
-        "component": "Card",
-        "props": {"title": job.check, "description": model::ci_job_summary(job, runner.as_deref(), input.now_ms)},
-        "children": children,
-    })
+    // #EXP-2439: no card around the job: its head over the steps, so the log
+    // (a CodeBlock, the one box) never sits in a second box.
+    let card = format!("{}.{}", id("jobCard"), job.id);
+    let head = json!({
+        "id": format!("{card}.head"),
+        "component": "Stack",
+        "props": {"direction": "vertical", "gap": "xs", "align": "stretch"},
+        "children": [
+            {"id": format!("{card}.title"), "component": "Text", "props": {"text": job.check, "variant": "title"}},
+            {"id": format!("{card}.summary"), "component": "Text", "props": {"text": model::ci_job_summary(job, runner.as_deref(), input.now_ms), "variant": "muted"}},
+        ],
+    });
+    let mut all = vec![head];
+    all.extend(children);
+    json!({"id": card, "component": "Stack", "props": {"direction": "vertical", "gap": "md", "align": "stretch"}, "children": all})
 }
 
 /// #EXP-2439: where the jobs filter field keeps its text (renderer data).

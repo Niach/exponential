@@ -293,7 +293,7 @@ fn face(toast: &Toast, content: f32, dismiss: Option<Dismiss>, cx: &App) -> Div 
     let theme = cx.theme();
     let line = || h_flex().flex_none().h(px(LINE)).items_center().opacity(content);
     let action = toast.action.clone().map(|action| {
-        let button = Button::new("toast-action").label(action.label.clone()).primary().small();
+        let button = Button::new("toast-action").label(action.label.clone()).primary().small().debug_selector(|| "toast-action".into());
         let button = match dismiss.clone() {
             Some(dismiss) => button.on_click(move |_, window, cx| {
                 (action.on_click)(window, cx);
@@ -651,23 +651,38 @@ pub(crate) fn layer_for_window(window: &Window, cx: &mut App) -> Entity<ToastLay
     layer
 }
 
-/// The paint priority of [`render_layer`]: above gpui-component's sheets
-/// (mounted by `Root` after the content) and dialogs (deferred at `10 + id`),
-/// below the popups and tooltips (`gpui_base::POPUP_PRIORITY` and up) and
-/// the blocking wait.
-pub(crate) const LAYER_PRIORITY: usize = gpui_base::POPUP_PRIORITY - 2;
+/// #EXP-2461 THE LAYER RULE (desktop). gpui paints a window's deferred
+/// layers by priority, but HIT-TESTS them in prepaint order: round by round
+/// (a deferred opened inside another one is prepainted a round later), by
+/// priority inside a round. So:
+/// 1. An overlay opened from inside a layer (the floating Assistant widget,
+///    a Dock sheet it holds, a menu in that sheet) is NESTED in it and takes
+///    AT LEAST its priority: at an equal one gpui paints and hit-tests the
+///    nested layer above its parent (`crate::dock::SHEET_PRIORITY`, every
+///    gpui-component popup at `gpui_base::POPUP_PRIORITY`).
+/// 2. The toasts (and over them the blocking wait) are the TOP: [`top_layer`]
+///    paints them above every popup ([`LAYER_PRIORITY`] = genUI's Toast
+///    layer class) and nests them [`TOP_ROUNDS`] deep, so they hit-test
+///    after every overlay too: a press on a toast over the widget reaches
+///    the toast. Before, toasts painted at 98 under the widget (100).
+pub(crate) const LAYER_PRIORITY: usize = 1000;
 
-/// The toast layer as a root overlay (deferred above the dialog layers, so a
-/// toast sits over a dialog): every window root renders this.
+/// How many prepaint rounds the top layers wait: deeper than any overlay
+/// chain (widget → sheet → menu → submenu …); gpui allows 10.
+pub(crate) const TOP_ROUNDS: usize = 6;
+
+/// A top layer (THE LAYER RULE, 2): `content` deferred at `priority`,
+/// nested [`TOP_ROUNDS`] deep.
+pub(crate) fn top_layer(priority: usize, content: impl IntoElement) -> AnyElement {
+    (1..TOP_ROUNDS).fold(deferred(content).with_priority(priority).into_any_element(), |layer, _| {
+        deferred(layer).with_priority(priority).into_any_element()
+    })
+}
+
+/// The toast layer as a root overlay, THE top layer (above the dialogs, the
+/// popups and the floating widget): every window root renders this.
 pub(crate) fn render_layer(window: &mut Window, cx: &mut App) -> AnyElement {
-    deferred(
-        div()
-            .absolute()
-            .inset_0()
-            .child(layer_for_window(window, cx)),
-    )
-    .with_priority(LAYER_PRIORITY)
-    .into_any_element()
+    top_layer(LAYER_PRIORITY, div().absolute().inset_0().child(layer_for_window(window, cx)))
 }
 
 pub(crate) use domain::stack::StackItem;

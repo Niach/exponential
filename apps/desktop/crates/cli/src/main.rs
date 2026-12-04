@@ -11,6 +11,7 @@
 
 mod actions_runner;
 mod agent_login_host;
+mod cloud_guest;
 mod commands;
 mod context;
 mod launch;

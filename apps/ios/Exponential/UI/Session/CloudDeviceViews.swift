@@ -1,38 +1,41 @@
 import ExpCore
 import ExpUI
+import GRDB
 import SwiftUI
 
 // #EXP-2369 (fixtures/cloud-device.json, THE CREATE CARD + THE DEVICE PAGE):
 // the cloud device's surfaces, every one fed by ONE typed seam
-// (`CloudDeviceSource`). Live, the seam has no data until the cloud_devices
-// shape lands (#EXP-2363): the create card and the card's cloud pieces stay
-// hidden, and an action through it fails with the failed-action toast. The
-// `sg_cloud-device` specimen feeds it the fixture's `specimen` views.
+// (`CloudDeviceSource`). Live (`liveCloudDevices`), the seam reads the synced
+// `cloud_devices` rows (`CloudDeviceRows`) and the plan (`cloud.status`), and
+// an action is the `cloud.*` mutation; a refusal is the failed-action toast
+// with the fixture's copy. The `sg_cloud-device` specimen feeds it the
+// fixture's `specimen` views.
 //
 //   CloudDeviceCreateCard — the FIRST card of the device-setup block: the
 //                           tier rows + Create, or the four create steps.
 //   CloudDeviceBadges     — a cloud card's status line: icon, tier, state.
-//   CloudDeviceUsage      — the limit Alert (+ its buttons) and the Usage
-//                           section's Meter rows, a genUI surface.
+//   CloudDeviceUsage      — the limit Alert (+ its buttons: Upgrade opens
+//                           the pricing page, Use own account the device's
+//                           add-account sign-in) and the Usage section's
+//                           Meter rows, a genUI surface.
 //   DeviceCardMenu        — the card's `⋯` lists `menuItems(state)` first;
 //                           Reset and Delete confirm (`cloudDeviceConfirm`).
 
 /// THE seam: the person's own cloud device, a listed device's view, and the
-/// actions. `live` has no data and refuses every action.
+/// actions. The default (no `liveCloudDevices` above) has no data and
+/// refuses every action.
 struct CloudDeviceSource: Sendable {
     enum Action: Equatable, Sendable {
         case create(tier: String)
-        case suspend, restart, reset, delete, upgrade, ownAccount
+        case suspend, restart, reset, delete
 
-        /// A menu or alert key (`menu[].key`, `limitAlert().actions[].key`).
+        /// A menu key (`menu[].key`).
         init?(key: String) {
             switch key {
             case "suspend": self = .suspend
             case "restart": self = .restart
             case "reset": self = .reset
             case "delete": self = .delete
-            case "upgrade": self = .upgrade
-            case "ownAccount": self = .ownAccount
             default: return nil
             }
         }
@@ -46,47 +49,135 @@ struct CloudDeviceSource: Sendable {
             case .restart: return FeedbackStates.Errors.title(verb: "restart", thing: "the \(thing)")
             case .reset: return FeedbackStates.Errors.title(verb: "reset", thing: "the \(thing)")
             case .delete: return FeedbackStates.Errors.title(verb: "delete", thing: "the \(thing)")
-            case .upgrade: return FeedbackStates.Errors.title(verb: "upgrade", thing: "the \(thing)")
-            case .ownAccount: return FeedbackStates.Errors.title(verb: "switch", thing: "to your own account")
+            }
+        }
+
+        /// The `cloud.<action>` mutation on a row (nil = not one).
+        var api: CloudApi.Action? {
+            switch self {
+            case .suspend: .suspend
+            case .restart: .restart
+            case .reset: .reset
+            case .delete: .delete
+            default: nil
             }
         }
     }
 
     struct Unavailable: Error {}
 
-    /// Whether the seam has data at all (false live until #EXP-2363: no card).
+    /// Whether the seam has data at all: a plan or a live row (no card else).
     var available: Bool
+    /// The plan's tier: the create card's rows preselect it and are not
+    /// pickable (nil = pickable, the specimens).
+    var planTier: String?
     /// The caller's cloud device (nil = none).
     var mine: @Sendable () -> CloudDevice.View?
-    /// A listed device's view by its device id (nil = not a cloud device here).
+    /// A listed device's view by its `devices` ROW id (nil = not a cloud device).
     var view: @Sendable (String) -> CloudDevice.View?
     var perform: @Sendable (Action) async throws -> Void
+    /// Reads the plan again (`cloud.status`): the setup block and the
+    /// Devices screen call it when they appear.
+    var refresh: @Sendable () async -> Void = {}
 
-    /// No data until #EXP-2363; every action fails.
-    static let live = CloudDeviceSource(available: false, mine: { nil }, view: { _ in nil }, perform: { _ in throw Unavailable() })
+    /// No data; every action fails.
+    static let none = CloudDeviceSource(available: false, mine: { nil }, view: { _ in nil }, perform: { _ in throw Unavailable() })
 
     /// Capture only: the fixture's views.
     static func specimen(mine: CloudDevice.View?, devices: [String: CloudDevice.View] = [:]) -> CloudDeviceSource {
         CloudDeviceSource(available: true, mine: { mine }, view: { devices[$0] }, perform: { _ in throw Unavailable() })
     }
 
-    /// Runs `action`; a failure is the failed-action toast.
+    /// Runs `action`; a failure is the failed-action toast (a refusal's
+    /// message = the fixture's copy).
     @MainActor
     func run(_ action: Action, toaster: Toaster) {
         Task {
-            do { try await perform(action) } catch { toaster.error(action.failure) }
+            do {
+                try await perform(action)
+            } catch let error as TrpcError {
+                toaster.error(action.failure, description: error.localizedDescription)
+            } catch {
+                toaster.error(action.failure)
+            }
         }
     }
 }
 
 private struct CloudDeviceSourceKey: EnvironmentKey {
-    static let defaultValue = CloudDeviceSource.live
+    static let defaultValue = CloudDeviceSource.none
 }
 
 extension EnvironmentValues {
     var cloudDeviceSource: CloudDeviceSource {
         get { self[CloudDeviceSourceKey.self] }
         set { self[CloudDeviceSourceKey.self] = newValue }
+    }
+}
+
+/// The live seam's state: the synced rows' snapshot and the plan.
+@MainActor
+@Observable
+final class CloudDeviceStore {
+    private(set) var snapshot = CloudDeviceRows.Snapshot.empty
+    private(set) var entitlement: CloudApi.Status.Entitlement?
+
+    func observe(deps: AppDependencies, accountId: String) async {
+        let me = deps.auth.accounts.first { $0.id == accountId }?.userId ?? deps.auth.userId
+        guard let pool = try? deps.db.pool(forAccountId: accountId) else { return }
+        let observation = ValueObservation.tracking { db in try CloudDeviceRows.fetch(db, me: me) }
+        do {
+            for try await next in observation.values(in: pool) where next != snapshot {
+                snapshot = next
+            }
+        } catch {}
+    }
+
+    /// `cloud.status`: the plan (a failed read keeps the last answer).
+    func refresh(api: CloudApi, accountId: String) async {
+        guard let status = try? await api.status(accountId: accountId) else { return }
+        entitlement = status.entitlement
+    }
+
+    func source(deps: AppDependencies, accountId: String) -> CloudDeviceSource {
+        let snapshot = snapshot
+        let api = deps.cloudApi
+        return CloudDeviceSource(
+            available: entitlement != nil || snapshot.mine != nil,
+            planTier: entitlement?.tier ?? snapshot.mine?.view.tier ?? CloudDevice.defaultTier,
+            mine: { snapshot.mine?.view },
+            view: { snapshot.byDeviceRow[$0]?.view },
+            perform: { action in
+                switch action {
+                case .create:
+                    try await api.create(accountId: accountId)
+                default:
+                    guard let call = action.api, let id = snapshot.mine?.id else { throw CloudDeviceSource.Unavailable() }
+                    try await api.run(call, id: id, accountId: accountId)
+                }
+            },
+            refresh: { [weak self] in await self?.refresh(api: api, accountId: accountId) }
+        )
+    }
+}
+
+/// Feeds the content the live seam: the synced rows, and the plan read
+/// whenever a cloud surface appears (`refresh`).
+private struct LiveCloudDevices: ViewModifier {
+    let accountId: String
+    @Environment(AppDependencies.self) private var deps
+    @State private var store = CloudDeviceStore()
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.cloudDeviceSource, store.source(deps: deps, accountId: accountId))
+            .task(id: accountId) { await store.observe(deps: deps, accountId: accountId) }
+    }
+}
+
+extension View {
+    func liveCloudDevices(accountId: String) -> some View {
+        modifier(LiveCloudDevices(accountId: accountId))
     }
 }
 
@@ -115,6 +206,11 @@ struct CloudDeviceCreateCard: View {
     @State private var tier: String?
 
     var body: some View {
+        card.task { await source.refresh() }
+    }
+
+    @ViewBuilder
+    private var card: some View {
         let view = source.mine()
         if source.available {
             switch CloudDevice.createCard(state: view?.state, step: view?.step) {
@@ -153,7 +249,7 @@ struct CloudDeviceCreateCard: View {
 
     private var createContent: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(CloudDevice.tierRows(selected: tier), id: \.key) { row in
+            ForEach(CloudDevice.tierRows(selected: source.planTier ?? tier), id: \.key) { row in
                 Button { tier = row.key } label: {
                     HStack(spacing: 10) {
                         Text(row.label)
@@ -175,11 +271,12 @@ struct CloudDeviceCreateCard: View {
                     .glassRow(isActive: row.selected)
                 }
                 .buttonStyle(.plain)
+                .allowsHitTesting(source.planTier == nil)
                 .accessibilityAddTraits(row.selected ? .isSelected : [])
                 .accessibilityIdentifier("cloud-device-tier-\(row.key)")
             }
             GlassPill(CloudDevice.Copy.create, size: .sm, mode: .action {
-                source.run(.create(tier: tier ?? CloudDevice.defaultTier), toaster: toaster)
+                source.run(.create(tier: source.planTier ?? tier ?? CloudDevice.defaultTier), toaster: toaster)
             }, primary: true)
             .fixedSize()
             .padding(.top, 2)
@@ -264,17 +361,25 @@ struct CloudDeviceBadges: View {
 /// `usageRows` row): THE genUI components.
 struct CloudDeviceUsage: View {
     let view: CloudDevice.View
-
-    @Environment(\.cloudDeviceSource) private var source
-    @Environment(\.toaster) private var toaster
+    /// `ownAccount` = THIS device's add-account sign-in (the Accounts row's
+    /// `+`): the person signs their own subscription into it. Specimens: inert.
+    var onOwnAccount: () -> Void = {}
 
     static let alertEvent = "cloud-device-alert"
 
     var body: some View {
         CiSurface(surfaceId: "cloud-device-usage", tree: Self.tree(view)) { name, context, _ in
-            guard name == Self.alertEvent, case let .string(key)? = context?["action"],
-                  let action = CloudDeviceSource.Action(key: key) else { return }
-            source.run(action, toaster: toaster)
+            guard name == Self.alertEvent, case let .string(key)? = context?["action"] else { return }
+            // The weekly bar's decision (#3931): `upgrade` opens the pricing
+            // page, `ownAccount` the device's sign-in; neither is a toast.
+            switch key {
+            case "upgrade":
+                if let url = URL(string: WeeklyUsage.upgradeUrl) { UIApplication.shared.open(url) }
+            case "ownAccount":
+                onOwnAccount()
+            default:
+                break
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("cloud-device-usage")

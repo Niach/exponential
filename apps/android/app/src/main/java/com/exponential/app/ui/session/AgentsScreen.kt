@@ -97,6 +97,7 @@ import com.exponential.app.ui.components.SectionHeader
 import com.exponential.app.ui.components.CloudDeviceConfirm
 import com.exponential.app.ui.components.LocalCloudDeviceSource
 import com.exponential.app.ui.components.cloudMenuItems
+import com.exponential.app.ui.components.isCloudDevice
 import com.exponential.app.ui.components.rememberCloudAction
 import com.exponential.app.ui.components.agentIconPainter
 import com.exponential.app.ui.components.agentIconTint
@@ -403,8 +404,9 @@ fun AgentsScreen(
 
     // #EXP-2369 (cloud-device.json `menuCases`): a cloud device's owner gets
     // `menuItems` first, Device settings after the separator; Reset/Delete
-    // confirm. Live the seam has no view (#EXP-2363), so none show.
+    // confirm. The plan is read again whenever the screen shows.
     val cloudSource = LocalCloudDeviceSource.current
+    LaunchedEffect(cloudSource) { cloudSource.refresh() }
     val cloudAct = rememberCloudAction()
     var cloudConfirm by remember { mutableStateOf<String?>(null) }
     cloudConfirm?.let { action ->
@@ -419,7 +421,7 @@ fun AgentsScreen(
     }
 
     menuTarget?.let { device ->
-        val cloudView = cloudSource.view(device.deviceId)?.takeIf { device.kind == "cloud" && device.isMine }
+        val cloudView = device.rowId?.let { cloudSource.view(it) }?.takeIf { device.isMine }
         val cloudGroup = cloudView?.let { view ->
             cloudMenuItems(view, onAct = { cloudAct(it, null) }, onConfirm = { cloudConfirm = it }).takeIf { it.isNotEmpty() }
         }
@@ -567,7 +569,7 @@ private fun AccountConfirmDialog(
  * `AddAccountDialog`). Only the agents INSTALLED on that machine are offered.
  */
 @Composable
-private fun AddAccountSheet(
+internal fun AddAccountSheet(
     device: SteerDevice,
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -841,7 +843,7 @@ internal fun DeviceCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
-                deviceIcon(device),
+                deviceIcon(device, isCloudDevice(device)),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
                 modifier = Modifier.padding(top = 1.dp).size(DevicesList.Card.DEVICE_ICON_SIZE.dp),

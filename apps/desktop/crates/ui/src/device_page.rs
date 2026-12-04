@@ -728,14 +728,15 @@ impl Render for DevicePageView {
         let me = crate::queries::active_account(cx).map(|account| account.user_id);
         let mine = row.as_ref().and_then(|row| row.user_id.as_deref()).is_some_and(|user| me.as_deref() == Some(user));
 
-        // #EXP-2369: a cloud device's view through THE seam (none live
-        // until #EXP-2363).
+        // #EXP-2369: a cloud device = a synced cloud_devices row naming
+        // this devices row (never `kind`); its view through THE source.
+        crate::cloud_device::CloudDeviceSource::watch(cx);
         let cloud = row.as_ref().and_then(|row| crate::cloud_device::CloudDeviceSource::view(row, cx));
         let mut column = v_flex().gap_6().child(self.render_header(row.as_ref(), online, mine, cloud.as_ref(), cx));
         if let Some(row) = row.as_ref() {
             crate::tab_probe::content("device", window);
             if let Some(view) = cloud.as_ref() {
-                column = column.child(crate::cloud_device::page_sections("device-page-cloud", view, cx));
+                column = column.child(crate::cloud_device::page_sections("device-page-cloud", view, row.device_id.as_deref(), cx));
             }
             column = column.child(self.render_accounts(row, online, mine, this_device, cx));
             // #EXP-2161: a team owner's off switch on a device they do not own.

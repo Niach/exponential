@@ -79,6 +79,8 @@ class CiRunTest {
         val copy = fixture.obj("copy")
         assertEquals(copy.str("title"), CiRun.Copy.TITLE)
         assertEquals(copy.str("jobs"), CiRun.Copy.JOBS)
+        assertEquals(copy.str("filterJobs"), CiRun.Copy.FILTER_JOBS)
+        assertEquals(copy.str("noJobMatches"), CiRun.Copy.NO_JOB_MATCHES)
         assertEquals(copy.str("steps"), CiRun.Copy.STEPS)
         assertEquals(copy.str("log"), CiRun.Copy.LOG)
         assertEquals(copy.str("rerunFailed"), CiRun.Copy.RERUN_FAILED)

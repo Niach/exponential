@@ -1,6 +1,11 @@
 package com.exponential.app.ui.session
 
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.exponential.app.domain.CloudDevice
+import com.exponential.app.ui.theme.GlassTokens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -222,6 +227,11 @@ fun DeviceSettingsSheet(
     var confirmRemove by remember { mutableStateOf(false) }
     // The readiness block's `sign_in`: the ONE remote sign-in sheet.
     var loginTarget by remember { mutableStateOf<AgentLoginTarget?>(null) }
+    // #EXP-2369: the cloud limit Alert's `Use own account` — the Devices
+    // card's Add account (agent pick), then the same sign-in sheet.
+    var addAccountOpen by remember { mutableStateOf(false) }
+    // A cloud_devices row names this devices row = a cloud device (#EXP-2369).
+    val cloudView = device.rowId?.let { LocalCloudDeviceSource.current.view(it) }
 
     // Live reseeds. The name only re-seeds while the field is idle, the
     // defaults only while nothing of theirs is queued or in flight — otherwise
@@ -314,19 +324,40 @@ fun DeviceSettingsSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 ) {
-                    IconPicker(
-                        // The RESOLVED name, so a machine that never picked one
-                        // shows its kind default selected rather than nothing.
-                        selected = deviceIconName(iconPick ?: device.icon, device.isServer),
-                        onSelect = { picked ->
-                            val previous = iconPick
-                            iconPick = picked
-                            agentsViewModel.setDeviceIcon(device.deviceId, picked) {
-                                iconPick = previous
-                            }
-                        },
-                        pickable = ExpIcons.devicePickable,
-                    )
+                    // #EXP-2369 (cloud-device.json `kindIcons`): a cloud device
+                    // wears the `cloud` glyph, which is NEVER pickable — drawn
+                    // plain in the picker's place, nothing to open.
+                    if (cloudView != null) {
+                        val shape = RoundedCornerShape(GlassTokens.RowRadius)
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Quaternary), shape)
+                                .testTag("device-settings-cloud-icon"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                ExpIcons.byName(CloudDevice.kindIcon("cloud")) ?: ExpIcons.uiCloud,
+                                contentDescription = CloudDevice.Copy.TITLE,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    } else {
+                        IconPicker(
+                            // The RESOLVED name, so a machine that never picked one
+                            // shows its kind default selected rather than nothing.
+                            selected = deviceIconName(iconPick ?: device.icon, device.isServer),
+                            onSelect = { picked ->
+                                val previous = iconPick
+                                iconPick = picked
+                                agentsViewModel.setDeviceIcon(device.deviceId, picked) {
+                                    iconPick = previous
+                                }
+                            },
+                            pickable = ExpIcons.devicePickable,
+                        )
+                    }
                     Column(modifier = Modifier.weight(1f).glassGroup()) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -376,12 +407,17 @@ fun DeviceSettingsSheet(
                 Spacer(Modifier.height(8.dp))
 
                 // ── Cloud device (#EXP-2369, cloud-device.json) ──────────
-                // Badges, the hours Alert and Usage, read through the seam
-                // (live: no data until #EXP-2363, so nothing here).
-                if (device.kind == "cloud") {
-                    LocalCloudDeviceSource.current.view(device.deviceId)?.let { cloud ->
-                        CloudDeviceSections(cloud, device.version, Modifier.padding(bottom = 8.dp))
-                    }
+                // Badges, the hours Alert and Usage: a device with a
+                // cloud_devices row (its devices row id) is a cloud device.
+                cloudView?.let { cloud ->
+                    // `Use own account` = THIS device's Add account sign-in
+                    // (the person's own subscription on the cloud device).
+                    CloudDeviceSections(
+                        cloud,
+                        device.version,
+                        Modifier.padding(bottom = 8.dp),
+                        onOwnAccount = { addAccountOpen = true },
+                    )
                 }
 
                 // ── Default machine (EXP-622) ───────────────────────────
@@ -728,6 +764,17 @@ fun DeviceSettingsSheet(
                 Spacer(Modifier.height(24.dp))
             }
         }
+    }
+
+    if (addAccountOpen) {
+        AddAccountSheet(
+            device = device,
+            onPick = { agent ->
+                addAccountOpen = false
+                loginTarget = AgentLoginTarget(device = device, agent = agent)
+            },
+            onDismiss = { addAccountOpen = false },
+        )
     }
 
     loginTarget?.let { target ->

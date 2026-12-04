@@ -1,4 +1,6 @@
+import { useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
+import { AddAccountDialog } from "@/components/add-account-dialog"
 import { conceptIcon, getDeviceIcon, HeaderAction, HeaderBack, Separator, SkeletonRows } from "@exp/ui"
 import { SIDEBAR_TREE_COPY } from "@exp/domain-contract/sidebar-tree"
 import { DEVICES_LIST_COPY } from "@exp/domain-contract/devices-list"
@@ -41,8 +43,11 @@ function DeviceHeading({
   leading,
   trailing,
   badges,
+  cloud = false,
 }: {
   device: SteerDevice
+  /** A cloud device (its cloud_devices row names this devices row). */
+  cloud?: boolean
   latestVersions: { desktop: string | null; cli: string | null } | null
   leading?: React.ReactNode
   trailing?: React.ReactNode
@@ -50,7 +55,7 @@ function DeviceHeading({
    *  online line: a cloud device is Suspended, never Offline). */
   badges?: React.ReactNode
 }) {
-  const DeviceIcon = getDeviceIcon({ icon: device.icon, kind: device.cloud ? `cloud` : device.kind })
+  const DeviceIcon = getDeviceIcon({ icon: device.icon, kind: cloud ? `cloud` : device.kind })
   const latest = (device.kind === `server` ? latestVersions?.cli : latestVersions?.desktop) ?? null
   const outdated = deviceIsMine(device) && deviceUpdateAvailable(device.version, latest)
   return (
@@ -91,18 +96,21 @@ export function DeviceDetailPage({ deviceId, userId }: { deviceId: string; userI
   const owned = new Set(memberships.filter((row) => row.role === `owner`).map((row) => row.teamId))
   const now = useNow(30_000)
   const cloudSource = useCloudDeviceSource()
+  // #EXP-2369: the limit Alert's `Use own account` = the add-account flow.
+  const [addingAccount, setAddingAccount] = useState(false)
   const device = page.device
   usePageTitle(device ? pageTitle(deviceName(device)) : undefined)
   if (!device) return <DeviceMissing ready={page.ready} />
-  // #EXP-2369: a cloud device's view through THE seam (none live until
-  // #EXP-2363: the page stays the plain device page).
-  const cloud = device.cloud ? cloudSource.view(device.rowId ?? device.deviceId) : null
+  // #EXP-2369: a cloud device's view through THE seam: THE source of truth
+  // is the cloud_devices row naming this devices row (`device_row_id`).
+  const cloud = device.rowId ? cloudSource.view(device.rowId) : null
   const openSettings = () => void navigate({ to: `/devices/$deviceId/settings`, params: { deviceId } })
   return (
     <div className={PAGE_FRAME} data-testid="device-page">
       <DeviceHeading
         device={device}
         latestVersions={page.latestVersions}
+        cloud={cloud !== null}
         badges={cloud ? <CloudDeviceBadges view={cloud} /> : undefined}
         trailing={
           cloud && page.mine ? (
@@ -119,7 +127,7 @@ export function DeviceDetailPage({ deviceId, userId }: { deviceId: string; userI
           ) : undefined
         }
       />
-      {cloud && <CloudLimitAlert view={cloud} />}
+      {cloud && <CloudLimitAlert view={cloud} onOwnAccount={page.mine ? () => setAddingAccount(true) : undefined} />}
       {cloud && <CloudDeviceUsage view={cloud} />}
       {/* A teammate's shared server shows its logins read-only, as the old
           Team devices card did. */}
@@ -132,6 +140,7 @@ export function DeviceDetailPage({ deviceId, userId }: { deviceId: string; userI
         <DeviceSandboxSection deviceId={device.deviceId} rowId={device.rowId} device={device} owner={false} teamOwner />
       )}
       <DeviceRunningSection deviceId={device.deviceId} teams={page.teams} />
+      {cloud && <AddAccountDialog open={addingAccount} onOpenChange={setAddingAccount} device={device} />}
     </div>
   )
 }
