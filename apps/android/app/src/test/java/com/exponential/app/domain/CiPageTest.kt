@@ -22,7 +22,10 @@ import org.junit.Test
 
 /**
  * #EXP-2172: `packages/domain-contract/fixtures/ci-page.json` replayed against
- * [CiPage] (TS `ci-page.test.ts`), comparing the WHOLE result of every case.
+ * [CiPage]. #EXP-2452: [CiPage] wraps the Rust domain core (which replays the
+ * whole fixture in `domain` and `domain-ffi`); this keeps ONE replay through the
+ * wrapper (the run groups: statuses, glyphs, kinds, authors cross back) plus the
+ * specimen and badge checks.
  */
 class CiPageTest {
 
@@ -102,8 +105,6 @@ class CiPageTest {
     }
 
     private fun s(v: String?): JsonElement = v?.let(::JsonPrimitive) ?: JsonNull
-    private fun n(v: Number?): JsonElement = v?.let(::JsonPrimitive) ?: JsonNull
-    private fun strMap(m: Map<String, String>) = JsonObject(m.mapValues { JsonPrimitive(it.value) })
 
     private fun json(u: CiPage.User?): JsonElement =
         u?.let { a -> buildJsonObject { put("id", a.id); put("name", a.name); put("image", s(a.image)) } } ?: JsonNull
@@ -124,136 +125,12 @@ class CiPageTest {
         put("rows", JsonArray(g.rows.map(::json)))
     }
 
-    private fun json(r: CiPage.NeedsRow) = buildJsonObject {
-        put("id", r.id); put("pullRequestId", s(r.pullRequestId)); put("runId", s(r.runId)); put("title", r.title)
-        put("subtitle", r.subtitle); put("phoneSubtitle", r.phoneSubtitle); put("glyph", r.glyph); put("tone", r.tone)
-        put("action", s(r.action)); put("jobId", s(r.jobId)); put("url", s(r.url)); put("at", r.at)
-    }
-
-    private fun json(r: CiPage.LiveRow) = buildJsonObject {
-        put("id", r.id); put("title", r.title); put("subtitle", r.subtitle); put("phoneSubtitle", r.phoneSubtitle)
-        put("glyph", r.glyph.wire); put("tone", r.tone); put("meta", r.meta); put("progress", n(r.progress)); put("runId", s(r.runId))
-    }
-
-    private fun json(r: CiPage.QueueRow) = buildJsonObject {
-        put("id", r.id); put("pullRequestId", r.pullRequestId); put("identifier", r.identifier); put("title", r.title)
-        put("subtitle", r.subtitle); put("glyph", r.glyph); put("tone", r.tone)
-        put("at", s(r.at)); put("action", s(r.action)); put("runId", s(r.runId)); put("jobId", s(r.jobId)); put("url", s(r.url))
-        put("menu", r.menu)
-    }
-
-    private fun json(q: CiPage.QueueRepo) = buildJsonObject {
-        put("repositoryId", q.repositoryId); put("title", q.title); put("caption", q.caption); put("phoneCaption", q.phoneCaption)
-        put("inQueue", q.inQueue); put("quiet", q.quiet); put("quietCaption", q.quietCaption)
-        put("testing", JsonArray(q.testing.map { t ->
-            buildJsonObject {
-                put("trainId", t.trainId); put("title", t.title); put("subtitle", t.subtitle)
-                put("members", JsonArray(t.members.map { m ->
-                    buildJsonObject { put("pullRequestId", m.pullRequestId); put("identifier", m.identifier); put("title", m.title); put("author", json(m.author)) }
-                }))
-                put("status", t.status.wire); put("runId", s(t.runId)); put("elapsed", t.elapsed); put("eta", s(t.eta)); put("progress", n(t.progress))
-            }
-        }))
-        put("upNext", JsonArray(q.upNext.map(::json)))
-        put("waiting", JsonArray(q.waiting.map(::json)))
-        put("sentBack", JsonArray(q.sentBack.map(::json)))
-        put("landed", JsonArray(q.landed.map(::json)))
-    }
-
-    private fun json(c: CiPage.RunContext) = buildJsonObject {
-        put("kind", c.kind); put("badge", c.badge); put("title", s(c.title)); put("caption", s(c.caption))
-        put("outcome", JsonArray(c.outcome.map { o ->
-            buildJsonObject {
-                put("pullRequestId", o.pullRequestId); put("identifier", o.identifier); put("title", o.title); put("text", o.text)
-                put("glyph", o.glyph); put("tone", o.tone); put("jobId", s(o.jobId))
-            }
-        }))
-    }
-
-    /** Numbers compare by value. */
-    private fun normalize(e: JsonElement): JsonElement = when (e) {
-        is JsonObject -> JsonObject(e.mapValues { normalize(it.value) })
-        is JsonArray -> JsonArray(e.map(::normalize))
-        is JsonPrimitive -> if (!e.isString && e !is JsonNull) e.content.toDoubleOrNull()?.let(::JsonPrimitive) ?: e else e
-    }
-
     private fun filter(o: JsonObject): CiPage.RunFilter {
         val f = o.getValue("filter").jsonObject
         return CiPage.RunFilter(f.str("status")!!, f.str("repositoryId"), f.str("source"))
     }
 
     private val scenario by lazy { input(fixture.getValue("scenario").jsonObject) }
-
-    @Test
-    fun `copy, testIds and limits are the fixture's`() {
-        val copy = fixture.getValue("copy").jsonObject
-        val q = CiPage.Copy.Queue
-        val queue = buildJsonObject {
-            for ((key, value) in listOf(
-                "base" to q.BASE, "rerun" to q.RERUN, "split" to q.SPLIT, "untested" to q.UNTESTED,
-                "runningFor" to q.RUNNING_FOR, "left" to q.LEFT, "almostDone" to q.ALMOST_DONE,
-                "openRun" to q.OPEN_RUN, "upNext" to q.UP_NEXT, "position" to q.POSITION, "mergeNow" to q.MERGE_NOW,
-                "notReady" to q.NOT_READY, "sentBack" to q.SENT_BACK, "failedIn" to q.FAILED_IN, "conflictIn" to q.CONFLICT_IN,
-                "tries" to q.TRIES, "landed" to q.LANDED, "landedWith" to q.LANDED_WITH, "mergedNow" to q.MERGED_NOW,
-                "openLog" to q.OPEN_LOG, "resume" to q.RESUME, "more" to q.MORE, "into" to q.INTO, "whatHappened" to q.WHAT_HAPPENED,
-                "landedToday" to q.LANDED_TODAY, "typicalRun" to q.TYPICAL_RUN, "quiet" to q.QUIET, "quietTitle" to q.QUIET_TITLE,
-            )) put(key, value)
-            put("menu", strMap(q.MENU)); put("waits", strMap(q.WAITS))
-            put("holds", strMap(q.HOLDS)); put("outcome", strMap(q.OUTCOME))
-        }
-        val c = CiPage.Copy
-        val mine = buildJsonObject {
-            put("title", c.TITLE); put("tabs", strMap(c.TABS)); put("filters", strMap(c.FILTERS)); put("filterLabels", strMap(c.FILTER_LABELS))
-            put("repositories", buildJsonObject { put("all", c.REPOSITORIES_ALL) })
-            put("sources", JsonObject(mapOf("all" to JsonPrimitive(c.SOURCES_ALL)) + c.SOURCES.mapValues { JsonPrimitive(it.value) }))
-            put("pullRequest", c.PULL_REQUEST); put("triggers", strMap(c.TRIGGERS))
-            put("unknownRepository", c.UNKNOWN_REPOSITORY)
-            put("runners", buildJsonObject {
-                put("busy", c.RUNNERS_BUSY); put("queue", c.RUNNERS_QUEUE); put("offlineSince", c.RUNNERS_OFFLINE_SINCE); put("noLabels", c.RUNNERS_NO_LABELS)
-            })
-            put("empty", buildJsonObject {
-                put("runs", c.EMPTY_RUNS); put("filtered", c.EMPTY_FILTERED); put("train", c.EMPTY_TRAIN); put("runners", c.EMPTY_RUNNERS)
-            })
-            put("today", c.TODAY); put("yesterday", c.YESTERDAY)
-            put("months", JsonArray(c.MONTHS.map(::JsonPrimitive))); put("queued", c.QUEUED); put("batchTitle", c.BATCH_TITLE)
-            put("runnerChip", c.RUNNER_CHIP); put("waitingForRunner", c.WAITING_FOR_RUNNER); put("phoneTabs", strMap(c.PHONE_TABS))
-            put("queue", queue); put("kinds", strMap(c.KINDS)); put("batchOne", c.BATCH_ONE)
-            put("kindFilters", strMap(c.KIND_FILTERS)); put("kindWords", strMap(c.KIND_WORDS))
-            put("needsYou", c.NEEDS_YOU); put("runningNow", c.RUNNING_NOW); put("queueRun", c.QUEUE_RUN)
-        }
-        // The WHOLE copy, key order aside.
-        assertEquals(copy, mine)
-        assertEquals(copy.getValue("tabs").jsonObject.keys.toList(), CiPage.TAB_ORDER)
-        assertEquals(copy.getValue("kindFilters").jsonObject.keys.toList(), CiPage.KIND_FILTERS)
-        val tones = fixture.getValue("statusTones").jsonObject
-        assertEquals(tones.keys, CiPage.STATUS_TONES.keys.map { it.wire }.toSet())
-        for ((status, pair) in CiPage.STATUS_TONES) {
-            val t = tones.getValue(status.wire).jsonObject
-            assertEquals(listOf(t.str("glyph"), t.str("tone")), listOf(pair.first.wire, pair.second))
-        }
-        assertEquals(
-            fixture.getValue("limits"),
-            buildJsonObject {
-                put("runs", CiPage.LIMIT_RUNS); put("runnerOnlineMs", CiPage.RUNNER_ONLINE_MS); put("history", CiPage.LIMIT_HISTORY); put("historyHours", CiPage.HISTORY_HOURS)
-                put("etaSamples", CiPage.ETA_SAMPLES)
-            },
-        )
-        val ids = fixture.getValue("testIds").jsonObject
-        with(CiPage.TestIds) {
-            assertEquals(
-                ids,
-                buildJsonObject {
-                    for ((k, v) in listOf(
-                        "page" to PAGE, "tabs" to TABS, "filters" to FILTERS, "statusFilter" to STATUS_FILTER, "repoFilter" to REPO_FILTER,
-                        "runs" to RUNS, "runRow" to RUN_ROW, "runners" to RUNNERS, "runnerRow" to RUNNER_ROW,
-                        "runnerChip" to RUNNER_CHIP, "queue" to QUEUE, "queueRepo" to QUEUE_REPO,
-                        "queueNow" to QUEUE_NOW, "queueRow" to QUEUE_ROW, "overview" to OVERVIEW, "needs" to NEEDS, "needsRow" to NEEDS_ROW,
-                        "running" to RUNNING, "liveRow" to LIVE_ROW, "kindFilter" to KIND_FILTER, "queueQuiet" to QUEUE_QUIET,
-                    )) put(k, v)
-                },
-            )
-        }
-    }
 
     @Test
     fun `every run list case matches the fixture`() {
@@ -270,85 +147,6 @@ class CiPageTest {
                 CiPage.dayTitle(case.str("day")!!, case.str("now")!!, case.getValue("utcOffsetMinutes").jsonPrimitive.int),
             )
         }
-    }
-
-    @Test
-    fun `every needs you and running now case matches the fixture`() {
-        val needs = fixture.list("needsCases")
-        assertTrue(needs.isNotEmpty())
-        for (case in needs) {
-            assertEquals(case.str("name"), case.getValue("expected"), JsonArray(CiPage.needsYou(input(case.getValue("input").jsonObject)).map(::json)))
-        }
-        val running = fixture.list("runningCases")
-        assertTrue(running.isNotEmpty())
-        for (case in running) {
-            assertEquals(case.str("name"), normalize(case.getValue("expected")), normalize(JsonArray(CiPage.runningNow(scenario, case.str("repositoryId")).map(::json))))
-        }
-    }
-
-    @Test
-    fun `every merge queue case matches the fixture`() {
-        val cases = fixture.list("queueCases")
-        assertTrue(cases.isNotEmpty())
-        val base = fixture.getValue("scenario").jsonObject
-        for (case in cases) {
-            val over = case["input"] as? JsonObject
-            val world = input(if (over == null) base else JsonObject(base + over))
-            assertEquals(case.str("name"), normalize(case.getValue("expected")), normalize(JsonArray(CiPage.queue(world).map(::json))))
-        }
-    }
-
-    @Test
-    fun `kinds, typical runs, ETAs and run contexts match the fixture`() {
-        for (case in fixture.list("kindCases")) {
-            val r = case.getValue("run").jsonObject
-            val kind = CiPage.runKind(
-                r.str("trigger") ?: "", r.str("mergeTrainId"), r.str("ref"), r.str("pullRequestId"), r.str("repositoryId") ?: "",
-                case.list("repos").map(::repo),
-            )
-            assertEquals(case.str("name"), case.str("expected"), kind)
-        }
-        for ((repo, ms) in fixture.getValue("typicalTrainMs").jsonObject) {
-            assertEquals(repo, (ms as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content?.toLong(), CiPage.typicalTrainMs(scenario, repo))
-        }
-        val etas = fixture.list("etaCases")
-        assertTrue(etas.isNotEmpty())
-        for (case in etas) {
-            val typical = (case["typicalMs"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content?.toLong()
-            val eta = CiPage.trainEta(typical, case.getValue("elapsedMs").jsonPrimitive.content.toLong())
-            val actual = eta?.let { buildJsonObject { put("eta", it.eta); put("progress", it.progress) } } ?: JsonNull
-            assertEquals("$typical", normalize(case.getValue("expected")), normalize(actual))
-        }
-        val contexts = fixture.list("runContextCases")
-        assertTrue(contexts.isNotEmpty())
-        for (case in contexts) {
-            val run = scenario.runs.first { it.id == case.str("run") }
-            assertEquals(case.str("run"), case.getValue("expected"), json(CiPage.runContext(run, scenario)))
-        }
-    }
-
-    @Test
-    fun `repo options, tiles, tab counts and runners match the fixture`() {
-        assertEquals(
-            fixture.getValue("repoOptions"),
-            JsonArray(CiPage.repoOptions(scenario).map { buildJsonObject { put("label", it.label); put("value", it.value) } }),
-        )
-        val chip = CiPage.runnerChip(scenario)!!
-        assertEquals(fixture.getValue("runnerChip"), buildJsonObject { put("label", chip.label); put("online", chip.online) })
-        val counts = CiPage.tabCounts(scenario)
-        assertEquals(
-            fixture.getValue("tabCounts"),
-            buildJsonObject { put("overview", counts.overview); put("train", counts.train); put("runners", counts.runners) },
-        )
-        assertEquals(
-            fixture.getValue("runners"),
-            JsonArray(CiPage.runnerRows(scenario).map {
-                buildJsonObject {
-                    put("id", it.id); put("title", it.title); put("subtitle", it.subtitle); put("online", it.online)
-                    put("busy", s(it.busy)); put("queue", s(it.queue)); put("offlineSince", s(it.offlineSince))
-                }
-            }),
-        )
     }
 
     @Test

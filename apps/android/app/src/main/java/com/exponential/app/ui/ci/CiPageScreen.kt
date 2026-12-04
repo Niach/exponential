@@ -37,6 +37,8 @@ import com.exponential.app.data.db.PullRequestEntity
 import com.exponential.app.data.db.accountDatabaseFlow
 import com.exponential.app.data.db.scopedQuery
 import com.exponential.app.domain.CiPage
+import com.exponential.app.domain.perfTrace
+import at.exponential.domain.ffi.DcException
 import com.exponential.app.domain.CiPageView
 import com.exponential.app.ui.components.BottomBarInset
 import com.exponential.app.ui.components.ClaimedFailedActionToast
@@ -233,8 +235,20 @@ fun CiPageContent(
             header = { PageHeader(title = CiPage.Copy.TITLE, onBack = onBack) },
         ) {
             if (input == null) return@PinnedHeaderColumn
-            val tree = remember(input, state) { CiPageView.ciPageTree(input, state) }
-            val counts = remember(input) { CiPage.tabCounts(input) }
+            // #EXP-2452: ONE recompute per input or state change through the
+            // domain core (perfTrace `CiPage.recompute`); a core failure keeps
+            // the last good page.
+            val last = remember { arrayOfNulls<Pair<JsonObject, CiPage.TabCounts>>(1) }
+            val page = remember(input, state) {
+                perfTrace("CiPage.recompute") {
+                    try {
+                        (CiPageView.ciPageTree(input, state) to CiPage.tabCounts(input)).also { last[0] = it }
+                    } catch (_: DcException) {
+                        last[0]
+                    }
+                }
+            } ?: return@PinnedHeaderColumn
+            val (tree, counts) = page
             Column(
                 modifier = Modifier
                     .fillMaxSize()

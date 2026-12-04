@@ -1,102 +1,132 @@
 package com.exponential.app.domain
 
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.longOrNull
+import at.exponential.domain.ffi.DcCheckGlyph
+import at.exponential.domain.ffi.DcCheckTone
+import at.exponential.domain.ffi.DcCiJob
+import at.exponential.domain.ffi.DcCiJobListRow
+import at.exponential.domain.ffi.DcCiPrimary
+import at.exponential.domain.ffi.DcCiPullRequest
+import at.exponential.domain.ffi.DcCiRun
+import at.exponential.domain.ffi.DcCiRunStatus
+import at.exponential.domain.ffi.DcCiStep
+import at.exponential.domain.ffi.DcCiTone
+import at.exponential.domain.ffi.DcCiTraceStatus
+import at.exponential.domain.ffi.DcException
+import at.exponential.domain.ffi.DcRunnerDevice
+import at.exponential.domain.ffi.DcRunnerJob
+import at.exponential.domain.ffi.DcRunnerNotice
+import at.exponential.domain.ffi.DcRunnerSettings
+import at.exponential.domain.ffi.ciRunActions
+import at.exponential.domain.ffi.ciRunChips
+import at.exponential.domain.ffi.ciRunCopy
+import at.exponential.domain.ffi.ciRunDefaultJob
+import at.exponential.domain.ffi.ciRunFailureSummary
+import at.exponential.domain.ffi.ciRunFixPrompt
+import at.exponential.domain.ffi.ciRunJobRows
+import at.exponential.domain.ffi.ciRunJobStatus
+import at.exponential.domain.ffi.ciRunJobSummary
+import at.exponential.domain.ffi.ciRunJobsCaption
+import at.exponential.domain.ffi.ciRunLimits
+import at.exponential.domain.ffi.ciRunLink
+import at.exponential.domain.ffi.ciRunLogView
+import at.exponential.domain.ffi.ciRunStatus
+import at.exponential.domain.ffi.ciRunStatusTone
+import at.exponential.domain.ffi.ciRunSteps
+import at.exponential.domain.ffi.ciRunStepsOf
+import at.exponential.domain.ffi.ciRunTestId
+import at.exponential.domain.ffi.ciRunTitle
+import at.exponential.domain.ffi.runnerCopy
+import at.exponential.domain.ffi.runnerLimits
+import at.exponential.domain.ffi.runnerMemoryOptions
+import at.exponential.domain.ffi.runnerNormalizeLabel
+import at.exponential.domain.ffi.runnerNotice
+import at.exponential.domain.ffi.runnerOnboardingLabel
+import at.exponential.domain.ffi.runnerOnboardingRows
+import at.exponential.domain.ffi.runnerOsLabel
+import at.exponential.domain.ffi.runnerRecentJobs
+import at.exponential.domain.ffi.runnerSettings
+import at.exponential.domain.ffi.runnerTestId
+import at.exponential.domain.ffi.runnerTimeoutOptions
+import at.exponential.domain.ffi.runnerUnsupported
 
 /**
  * #EXP-1617 / #EXP-1804 (fixtures/ci-run.json, fixtures/runner-settings.json):
  * the pure half of the CI run page and of a device's CI runner section.
- * Mirrors the TS reference `packages/domain-contract/src/ci-run.ts`;
- * `CiRunTest` replays both fixtures. Durations and glyphs are [PrChecks]'s.
+ * #EXP-2452 (P4b of #EXP-2408): a thin wrapper over the Rust domain core
+ * (`domain-ffi`'s `ci_run_*` / `runner_*`, which replay both fixtures); this
+ * file only maps the app's types to the binding's `Dc…` records and back.
  */
 object CiRun {
 
     /** ci-run.json `copy`. */
     object Copy {
-        const val TITLE = "Run #{number}"
-        const val JOBS = "Jobs"
-        const val STEPS = "Steps"
-        const val LOG = "Log"
-        const val RERUN_FAILED = "Re-run failed"
-        const val CANCEL = "Cancel"
-        const val RERUN_ALL = "Re-run all jobs"
-        const val MORE = "More actions"
-        val JOBS_CAPTION: Map<RunStatus, String> = linkedMapOf(
-            RunStatus.Failed to "{count} failed",
-            RunStatus.Running to "{count} running",
-            RunStatus.Queued to "{count} queued",
-            RunStatus.Passed to "{count} passed",
-            RunStatus.Cancelled to "{count} skipped",
-        )
-        const val SUMMARY_FAILED = "Failed after {duration}"
-        const val SUMMARY_RUNNING = "Running for {duration}"
-        const val SUMMARY_PASSED = "Passed in {duration}"
-        const val SUMMARY_QUEUED = "Waiting for a runner"
-        const val SUMMARY_SKIPPED = "Skipped"
-        const val SUMMARY_ON = " on {runner}"
-        const val FAILURE_TITLE = "Failed in {job}"
-        const val FIX = "Fix with an agent"
-        const val OPEN_EXTERNAL = "Open on GitHub"
-        const val BREADCRUMB_ROOT = "CI"
-        const val PULL_REQUEST = "Pull request #{number}"
-        val SOURCES: Map<String, String> = linkedMapOf("exponential" to "Exponential", "github" to "GitHub Actions")
-        const val FIX_HEAD = "CI run #{number} ({name}) failed on {repository} at {ref} ({sha})."
-        const val FIX_JOB = "Failing job: {job}."
-        const val FIX_READ = "Read its whole log with exponential_repositories {op: \"run_log\", runId: \"{runId}\"}, find the cause, fix it on {ref} and push."
-        const val FIX_TAIL = "The end of its log:"
-        const val EMPTY_LOG = "No log yet."
-        const val PIPELINE_ERROR = "The pipeline file did not plan"
-        const val NONE = "—"
-        val STATUS: Map<RunStatus, String> = mapOf(
-            RunStatus.Queued to "Queued",
-            RunStatus.Running to "Running",
-            RunStatus.Passed to "Passed",
-            RunStatus.Failed to "Failed",
-            RunStatus.Cancelled to "Cancelled",
-        )
-        val REASONS: Map<String, String> = mapOf(
-            "fork" to "Not run: a pull request from a fork",
-            "paths" to "Skipped: no changed path matches",
-            "needs" to "Skipped: a job it needs did not pass",
-            "runner_lost" to "The runner stopped answering",
-            "reused" to "Kept from the run it re-runs",
-        )
+        val TITLE = ciRunCopy("title")
+        val JOBS = ciRunCopy("jobs")
+        val STEPS = ciRunCopy("steps")
+        val LOG = ciRunCopy("log")
+        val RERUN_FAILED = ciRunCopy("rerunFailed")
+        val CANCEL = ciRunCopy("cancel")
+        val RERUN_ALL = ciRunCopy("rerunAll")
+        val MORE = ciRunCopy("more")
+        val JOBS_CAPTION: Map<RunStatus, String> =
+            listOf(RunStatus.Failed, RunStatus.Running, RunStatus.Queued, RunStatus.Passed, RunStatus.Cancelled)
+                .associateWith { ciRunCopy("jobsCaption.${it.wire}") }
+        val SUMMARY_FAILED = ciRunCopy("jobSummary.failed")
+        val SUMMARY_RUNNING = ciRunCopy("jobSummary.running")
+        val SUMMARY_PASSED = ciRunCopy("jobSummary.passed")
+        val SUMMARY_QUEUED = ciRunCopy("jobSummary.queued")
+        val SUMMARY_SKIPPED = ciRunCopy("jobSummary.skipped")
+        val SUMMARY_ON = ciRunCopy("jobSummary.on")
+        val FAILURE_TITLE = ciRunCopy("failure.title")
+        val FIX = ciRunCopy("fix")
+        val OPEN_EXTERNAL = ciRunCopy("openExternal")
+        val BREADCRUMB_ROOT = ciRunCopy("breadcrumbRoot")
+        val PULL_REQUEST = ciRunCopy("pullRequest")
+        val SOURCES: Map<String, String> = listOf("exponential", "github").associateWith { ciRunCopy("sources.$it") }
+        val FIX_HEAD = ciRunCopy("fixPrompt.head")
+        val FIX_JOB = ciRunCopy("fixPrompt.job")
+        val FIX_READ = ciRunCopy("fixPrompt.read")
+        val FIX_TAIL = ciRunCopy("fixPrompt.tail")
+        val EMPTY_LOG = ciRunCopy("emptyLog")
+        val PIPELINE_ERROR = ciRunCopy("pipelineError")
+        val NONE = ciRunCopy("none")
+        val STATUS: Map<RunStatus, String> = RunStatus.entries.associateWith { ciRunCopy("status.${it.wire}") }
+        val REASONS: Map<String, String> =
+            listOf("fork", "paths", "needs", "runner_lost", "reused").associateWith { ciRunCopy("reasons.$it") }
 
-        fun title(number: Int): String = TITLE.replace("{number}", number.toString())
+        fun title(number: Int): String = ciRunTitle(number.toLong())
     }
 
     /** ci-run.json `testIds`. */
     object TestIds {
-        const val PAGE = "ci-run"
-        const val JOB_ROW = "ci-run-job"
-        const val STEPS = "ci-run-steps"
-        const val LOG = "ci-run-log"
-        const val RERUN = "ci-run-rerun"
-        const val CANCEL = "ci-run-cancel"
-        const val RERUN_ALL = "ci-run-rerun-all"
-        const val FIX = "ci-run-fix"
-        const val OPEN_EXTERNAL = "ci-run-open-external"
-        const val BREADCRUMB = "ci-run-breadcrumb"
-        const val SOURCE = "ci-run-source"
-        const val CHIPS = "ci-run-chips"
-        const val MORE = "ci-run-more"
-        const val FAILURE = "ci-run-failure"
-        const val JOB_CARD = "ci-run-job-card"
+        val PAGE = ciRunTestId("page")
+        val JOB_ROW = ciRunTestId("jobRow")
+        val STEPS = ciRunTestId("steps")
+        val LOG = ciRunTestId("log")
+        val RERUN = ciRunTestId("rerun")
+        val CANCEL = ciRunTestId("cancel")
+        val RERUN_ALL = ciRunTestId("rerunAll")
+        val FIX = ciRunTestId("fix")
+        val OPEN_EXTERNAL = ciRunTestId("openExternal")
+        val BREADCRUMB = ciRunTestId("breadcrumb")
+        val SOURCE = ciRunTestId("source")
+        val CHIPS = ciRunTestId("chips")
+        val MORE = ciRunTestId("more")
+        val FAILURE = ciRunTestId("failure")
+        val JOB_CARD = ciRunTestId("jobCard")
     }
 
+    private val limits = ciRunLimits()
+
     /** ci-run.json `liveTailMs`: the log re-read while incomplete. */
-    const val LIVE_TAIL_MS = 2_000L
+    val LIVE_TAIL_MS: Long = limits.liveTailMs
 
     /** ci-run.json `logMaxLines`. */
-    const val LOG_MAX_LINES_WIDE = 32
-    const val LOG_MAX_LINES_PHONE = 20
+    val LOG_MAX_LINES_WIDE: Int = limits.logMaxLinesWide.toInt()
+    val LOG_MAX_LINES_PHONE: Int = limits.logMaxLinesPhone.toInt()
+
+    /** ci-run.json `fixLogLines`: the log tail Fix with an agent quotes. */
+    val FIX_LOG_LINES: Int = limits.fixLogLines.toInt()
 
     enum class RunStatus(val wire: String) {
         Queued("queued"), Running("running"), Passed("passed"), Failed("failed"), Cancelled("cancelled")
@@ -178,273 +208,185 @@ object CiRun {
 
     data class PullRequest(val number: Int, val base: String)
 
-    /** ci-run.json `fixLogLines`: the log tail Fix with an agent quotes. */
-    const val FIX_LOG_LINES = 40
+    // ── the binding's records ────────────────────────────────────────────
 
-    private fun check(status: String, conclusion: String?, startedAt: String? = null, completedAt: String? = null, name: String = "") =
-        PrChecks.Check(name = name, status = status, conclusion = conclusion, startedAt = startedAt, completedAt = completedAt)
+    private fun Job.toDc() = DcCiJob(
+        id = id, check = check, position = position.toLong(), status = status, conclusion = conclusion, reason = reason,
+        runnerLabel = runnerLabel, startedAt = startedAt, completedAt = completedAt,
+    )
 
-    private fun msOf(value: String?): Long? = value?.takeIf { it.isNotBlank() }?.let(WireTimestamps::parseEpochMs)
+    /** A (status, conclusion) pair as a job (the rules read only those two). */
+    private fun pairJob(status: String, conclusion: String?) = DcCiJob(
+        id = "", check = "", position = 0, status = status, conclusion = conclusion, reason = null,
+        runnerLabel = null, startedAt = null, completedAt = null,
+    )
+
+    private fun Run.toDc() = DcCiRun(
+        id = id, number = number.toLong(), name = name, state = state, error = error, sha = sha, startedAt = startedAt,
+        completedAt = completedAt, refName = ref, provider = provider, externalUrl = externalUrl,
+        externalAccess = externalAccess, title = title, createdAt = createdAt.ifEmpty { null },
+    )
+
+    private fun Step.toDc() = DcCiStep(name, status, conclusion, startedAt, completedAt)
+
+    private fun DcCiStep.toStep() = Step(name, status, conclusion, startedAt, completedAt)
+
+    private fun RunStatus.toDc(): DcCiRunStatus = when (this) {
+        RunStatus.Queued -> DcCiRunStatus.QUEUED
+        RunStatus.Running -> DcCiRunStatus.RUNNING
+        RunStatus.Passed -> DcCiRunStatus.PASSED
+        RunStatus.Failed -> DcCiRunStatus.FAILED
+        RunStatus.Cancelled -> DcCiRunStatus.CANCELLED
+    }
+
+    private fun DcCiRunStatus.toStatus(): RunStatus = when (this) {
+        DcCiRunStatus.QUEUED -> RunStatus.Queued
+        DcCiRunStatus.RUNNING -> RunStatus.Running
+        DcCiRunStatus.PASSED -> RunStatus.Passed
+        DcCiRunStatus.FAILED -> RunStatus.Failed
+        DcCiRunStatus.CANCELLED -> RunStatus.Cancelled
+    }
+
+    private fun DcCiTone.toTone(): Tone = when (this) {
+        DcCiTone.NEUTRAL -> Tone.Neutral
+        DcCiTone.INFO -> Tone.Info
+        DcCiTone.SUCCESS -> Tone.Success
+        DcCiTone.DANGER -> Tone.Danger
+    }
+
+    private fun DcCheckGlyph.toGlyph(): PrChecks.Glyph = when (this) {
+        DcCheckGlyph.FAILED -> PrChecks.Glyph.Failed
+        DcCheckGlyph.RUNNING -> PrChecks.Glyph.Running
+        DcCheckGlyph.QUEUED -> PrChecks.Glyph.Queued
+        DcCheckGlyph.PASSED -> PrChecks.Glyph.Passed
+        DcCheckGlyph.SKIPPED -> PrChecks.Glyph.Skipped
+    }
+
+    private fun DcCheckTone.toTone(): PrChecks.Tone = when (this) {
+        DcCheckTone.MUTED -> PrChecks.Tone.Muted
+        DcCheckTone.GREEN -> PrChecks.Tone.Green
+        DcCheckTone.RED -> PrChecks.Tone.Red
+    }
+
+    private fun DcCiTraceStatus.toStepStatus(): StepStatus = when (this) {
+        DcCiTraceStatus.PENDING -> StepStatus.Pending
+        DcCiTraceStatus.RUNNING -> StepStatus.Running
+        DcCiTraceStatus.DONE -> StepStatus.Done
+        DcCiTraceStatus.SKIPPED -> StepStatus.Skipped
+        DcCiTraceStatus.ERROR -> StepStatus.Error
+    }
+
+    /** A job row of the binding (run page and the runner's recent jobs). */
+    internal fun jobRowOf(row: DcCiJobListRow) = JobRow(
+        id = row.id,
+        title = row.title,
+        subtitle = row.subtitle,
+        glyph = row.glyph.toGlyph(),
+        tone = row.tone.toTone(),
+        duration = row.duration,
+        status = row.status.toStatus(),
+        statusTone = row.statusTone.toTone(),
+    )
+
+    // ── the rules ────────────────────────────────────────────────────────
 
     /** The run's status for its first tile. */
     fun runStatus(state: String, jobs: List<Pair<String, String?>>): Pair<RunStatus, Tone> {
-        val status = when (state) {
-            "pending" -> if (jobs.any { it.first == DomainContract.prCheckStatusInProgress }) RunStatus.Running else RunStatus.Queued
-            "success" -> RunStatus.Passed
-            else -> {
-                val failing = jobs.filter { stopped(it.first, it.second) }
-                if (failing.isNotEmpty() && failing.all { it.second == "cancelled" }) RunStatus.Cancelled else RunStatus.Failed
-            }
-        }
+        val status = ciRunStatus(state, jobs.map { pairJob(it.first, it.second) }).toStatus()
         return status to toneOf(status)
     }
 
     /** ci-page.json `statusTones`' tone as this page's [Tone]. */
-    fun toneOf(status: RunStatus): Tone = when (CiPage.STATUS_TONES.getValue(status).second) {
-        "info" -> Tone.Info
-        "success" -> Tone.Success
-        "danger" -> Tone.Danger
-        else -> Tone.Neutral
-    }
-
-    private fun byPosition(jobs: List<Job>): List<Job> = jobs.sortedBy { it.position }
-
-    private fun reasonText(reason: String?): String? = reason?.let { Copy.REASONS[it] }
-
-    private fun glyphAndDuration(job: Job, nowMs: Long): Triple<PrChecks.Glyph, PrChecks.Tone, String?> {
-        val c = check(job.status, job.conclusion, job.startedAt, job.completedAt, job.check)
-        val (glyph, tone) = PrChecks.checkGlyph(c)
-        return Triple(glyph, tone, PrChecks.checkDuration(c, nowMs))
-    }
+    fun toneOf(status: RunStatus): Tone = ciRunStatusTone(status.toDc()).toTone()
 
     /** The jobs in planner order. */
-    fun jobRows(jobs: List<Job>, nowMs: Long): List<JobRow> = byPosition(jobs).map { job ->
-        val (glyph, tone, duration) = glyphAndDuration(job, nowMs)
-        JobRow(
-            id = job.id,
-            title = job.check,
-            subtitle = if (job.status == DomainContract.prCheckStatusCompleted) reasonText(job.reason) else null,
-            glyph = glyph,
-            tone = tone,
-            duration = duration,
-            status = jobStatus(job.status, job.conclusion),
-            statusTone = toneOf(jobStatus(job.status, job.conclusion)),
-        )
-    }
+    fun jobRows(jobs: List<Job>, nowMs: Long): List<JobRow> = ciRunJobRows(jobs.map { it.toDc() }, nowMs).map(::jobRowOf)
 
     /** A job's status in the run page's terms. */
-    fun jobStatus(status: String, conclusion: String?): RunStatus = when {
-        status == DomainContract.prCheckStatusQueued -> RunStatus.Queued
-        status != DomainContract.prCheckStatusCompleted -> RunStatus.Running
-        PrChecks.isFailing(check(status, conclusion)) && conclusion != "cancelled" -> RunStatus.Failed
-        conclusion == "success" -> RunStatus.Passed
-        else -> RunStatus.Cancelled
-    }
+    fun jobStatus(status: String, conclusion: String?): RunStatus = ciRunJobStatus(status, conclusion).toStatus()
+
+    /** A red or cancelled job (#FEED-315: a run's page still counts a cancelled one). */
+    fun isFailing(job: Job): Boolean =
+        jobStatus(job.status, job.conclusion) == RunStatus.Failed || (job.status == "completed" && job.conclusion == "cancelled")
 
     /** The Jobs section's caption: `1 failed · 3 passed · 1 skipped`. */
-    fun jobsCaption(jobs: List<Pair<String, String?>>): String {
-        val counts = jobs.groupingBy { jobStatus(it.first, it.second) }.eachCount()
-        return Copy.JOBS_CAPTION.entries
-            .filter { (counts[it.key] ?: 0) > 0 }
-            .joinToString(" · ") { it.value.replace("{count}", counts.getValue(it.key).toString()) }
-    }
+    fun jobsCaption(jobs: List<Pair<String, String?>>): String = ciRunJobsCaption(jobs.map { pairJob(it.first, it.second) })
 
     /** The selected job's card line: `Failed after 8m 25s on mint`. */
-    fun jobSummary(job: Job, nowMs: Long): String {
-        val status = jobStatus(job.status, job.conclusion)
-        val duration = PrChecks.checkDuration(check(job.status, job.conclusion, job.startedAt, job.completedAt, job.check), nowMs)
-        val head = when (status) {
-            RunStatus.Queued -> return Copy.SUMMARY_QUEUED
-            RunStatus.Cancelled -> return reasonText(job.reason) ?: Copy.SUMMARY_SKIPPED
-            RunStatus.Failed -> Copy.SUMMARY_FAILED
-            RunStatus.Running -> Copy.SUMMARY_RUNNING
-            RunStatus.Passed -> Copy.SUMMARY_PASSED
-        }.replace("{duration}", duration ?: Copy.NONE)
-        val runner = job.runnerLabel
-        return if (!runner.isNullOrEmpty()) head + Copy.SUMMARY_ON.replace("{runner}", runner) else head
-    }
-
-    private val DOT: Map<Tone, String> = mapOf(
-        Tone.Success to "\$color.success",
-        Tone.Danger to "\$color.destructive",
-        Tone.Info to "\$color.info",
-        Tone.Neutral to "\$color.mutedForeground",
-    )
+    fun jobSummary(job: Job, nowMs: Long): String = ciRunJobSummary(job.toDc(), nowMs)
 
     /** The chip strip: status · ref (→ base) · sha · #PR · author · duration · runners. */
-    fun chips(run: Run, jobs: List<Job>, pullRequest: PullRequest?, author: String?, nowMs: Long): List<Chip> {
-        val (status, tone) = runStatus(run.state, jobs.map { it.status to it.conclusion })
-        val started = msOf(run.startedAt)
-        val end = msOf(run.completedAt) ?: nowMs
-        val runners = jobs.mapNotNull { it.runnerLabel?.takeIf(String::isNotEmpty) }.distinct()
-        val chips = mutableListOf(Chip("status", Copy.STATUS.getValue(status), null, DOT.getValue(tone)))
-        run.ref?.let { ref -> chips += Chip("ref", if (pullRequest != null) "$ref → ${pullRequest.base}" else ref, "git-branch", null) }
-        chips += Chip("sha", run.sha.take(7), "hash", null)
-        if (pullRequest != null) chips += Chip("pr", "#${pullRequest.number}", "git-pull-request", null)
-        if (!author.isNullOrEmpty()) chips += Chip("author", author, "user", null)
-        if (started != null) chips += Chip("duration", PrChecks.formatDuration(end - started), "clock", null)
-        if (runners.isNotEmpty()) chips += Chip("runner", runners.joinToString(", "), "server", null)
-        return chips
-    }
+    fun chips(run: Run, jobs: List<Job>, pullRequest: PullRequest?, author: String?, nowMs: Long): List<Chip> =
+        ciRunChips(
+            run.toDc(),
+            jobs.map { it.toDc() },
+            pullRequest?.let { DcCiPullRequest(it.number.toLong(), it.base) },
+            author?.takeIf { it.isNotEmpty() },
+            nowMs,
+        ).map { Chip(it.id, it.label, it.icon, it.dot) }
 
     /** `Failed in {job}` and the first error line of its log as read. */
-    fun failureSummary(jobCheck: String?, log: String?): Failure? {
-        if (jobCheck == null || log.isNullOrEmpty()) return null
-        val view = logView(log)
-        val first = view.highlight.firstOrNull() ?: return null
-        val line = view.code.split('\n').getOrNull(first - 1).orEmpty()
-        return Failure(Copy.FAILURE_TITLE.replace("{job}", jobCheck), line.removePrefix("Error: "))
-    }
-
-    /** A red or cancelled job (#FEED-315: `cancelled` left the PR checks'
-     *  failing conclusions; a run's page still counts it here). */
-    private fun stopped(status: String, conclusion: String?): Boolean =
-        PrChecks.isFailing(check(status, conclusion)) || (status == "completed" && conclusion == "cancelled")
-
-    fun isFailing(job: Job): Boolean = stopped(job.status, job.conclusion)
+    fun failureSummary(jobCheck: String?, log: String?): Failure? =
+        ciRunFailureSummary(jobCheck, log)?.let { Failure(it.title, it.message) }
 
     /** The selected job: the requested one, else the first failing, running, any. */
-    fun defaultJob(jobs: List<Job>, requested: String?): String? {
-        val ordered = byPosition(jobs)
-        if (!requested.isNullOrEmpty() && ordered.any { it.id == requested }) return requested
-        return (
-            ordered.firstOrNull(::isFailing)
-                ?: ordered.firstOrNull { it.status == DomainContract.prCheckStatusInProgress }
-                ?: ordered.firstOrNull()
-            )?.id
-    }
-
-    private fun stepStatus(step: Step): StepStatus = when {
-        step.status == DomainContract.prCheckStatusQueued -> StepStatus.Pending
-        step.status != DomainContract.prCheckStatusCompleted -> StepStatus.Running
-        step.conclusion == "success" -> StepStatus.Done
-        step.conclusion == "skipped" || step.conclusion == "neutral" -> StepStatus.Skipped
-        else -> StepStatus.Error
-    }
+    fun defaultJob(jobs: List<Job>, requested: String?): String? = ciRunDefaultJob(jobs.map { it.toDc() }, requested)
 
     /** A job's steps as trace items. */
-    fun steps(steps: List<Step>, nowMs: Long): List<TraceItem> = steps.map { step ->
-        val end = when (step.status) {
-            DomainContract.prCheckStatusCompleted -> step.completedAt
-            DomainContract.prCheckStatusInProgress -> nowMs
-            else -> null
-        }
-        TraceItem(
-            title = step.name,
-            status = stepStatus(step),
-            description = if (step.startedAt != null && end != null) PrChecks.formatDuration(end - step.startedAt) else null,
-        )
-    }
-
-    private const val GROUP = "##[group]"
-    private const val END_GROUP = "##[endgroup]"
-    private const val ERROR = "##[error]"
-    private const val WARNING = "##[warning]"
+    fun steps(steps: List<Step>, nowMs: Long): List<TraceItem> =
+        ciRunSteps(steps.map { it.toDc() }, nowMs).map { TraceItem(it.title, it.status.toStepStatus(), it.description) }
 
     /** The log as shown: the runner's markers become plain lines; error lines
      *  are highlighted (1-based, displayed lines). */
-    fun logView(text: String): LogView {
-        val lines = text.split('\n').toMutableList()
-        if (lines.isNotEmpty() && lines.last().isEmpty()) lines.removeAt(lines.size - 1)
-        val out = ArrayList<String>(lines.size)
-        val highlight = ArrayList<Int>()
-        for (line in lines) {
-            when {
-                line.startsWith(END_GROUP) -> Unit
-                line.startsWith(GROUP) -> out += "▸ ${line.substring(GROUP.length)}"
-                line.startsWith(ERROR) -> {
-                    out += "Error: ${line.substring(ERROR.length)}"
-                    highlight += out.size
-                }
-                line.startsWith(WARNING) -> out += "Warning: ${line.substring(WARNING.length)}"
-                else -> out += line
-            }
-        }
-        return LogView(out.joinToString("\n"), highlight)
-    }
+    fun logView(text: String): LogView = ciRunLogView(text).let { LogView(it.code, it.highlight.map(Long::toInt)) }
 
     /** Which buttons the run shows (#EXP-2172: a GitHub run re-runs and
      *  cancels only once its installation accepted Actions: write; it always
      *  offers Open on GitHub). */
     fun actions(
         state: String,
-        @Suppress("UNUSED_PARAMETER") error: String?,
+        error: String?,
         provider: String? = null,
         externalAccess: String? = null,
         externalUrl: String? = null,
     ): Actions {
-        val github = provider == "github"
-        val writable = !github || externalAccess == "write"
-        val primary = when {
-            !writable -> null
-            state == "pending" -> "cancel"
-            state == "failure" -> "rerunFailed"
-            else -> "rerunAll"
-        }
-        val menu = buildList {
-            if (writable && primary != "rerunAll") add("rerunAll")
-            if (github && !externalUrl.isNullOrEmpty()) add("openExternal")
-        }
-        return Actions(primary, fix = state == "failure", menu = menu)
+        val run = DcCiRun(
+            id = "", number = 0, name = "", state = state, error = error, sha = "", startedAt = null, completedAt = null,
+            refName = null, provider = provider, externalUrl = externalUrl, externalAccess = externalAccess, title = null, createdAt = null,
+        )
+        return actionsOf(run)
     }
 
-    fun actions(run: Run): Actions = actions(run.state, run.error, run.provider, run.externalAccess, run.externalUrl)
+    fun actions(run: Run): Actions = actionsOf(run.toDc())
+
+    private fun actionsOf(run: DcCiRun): Actions {
+        val actions = ciRunActions(run)
+        val primary = when (actions.primary) {
+            DcCiPrimary.RERUN_FAILED -> "rerunFailed"
+            DcCiPrimary.RERUN_ALL -> "rerunAll"
+            DcCiPrimary.CANCEL -> "cancel"
+            null -> null
+        }
+        return Actions(primary, fix = actions.fix, menu = actions.menu)
+    }
 
     /** The first message of Fix with an agent (the composer's text). */
-    fun fixPrompt(run: Run, repository: String, job: String?, log: String?): String {
-        val ref = run.ref ?: Copy.NONE
-        fun fill(text: String) = text
-            .replace("{number}", run.number.toString())
-            .replace("{name}", run.name)
-            .replace("{repository}", repository)
-            .replace("{ref}", ref)
-            .replace("{sha}", run.sha.take(7))
-            .replace("{runId}", run.id)
-            .replace("{job}", job.orEmpty())
-        val lines = mutableListOf(fill(Copy.FIX_HEAD))
-        if (!job.isNullOrEmpty()) lines += fill(Copy.FIX_JOB)
-        lines += fill(Copy.FIX_READ)
-        val code = if (log.isNullOrEmpty()) "" else logView(log).code
-        if (code.isNotEmpty()) {
-            lines += listOf("", Copy.FIX_TAIL, "```text") + code.split('\n').takeLast(FIX_LOG_LINES) + "```"
-        }
-        return lines.joinToString("\n")
-    }
+    fun fixPrompt(run: Run, repository: String, job: String?, log: String?): String =
+        ciRunFixPrompt(run.toDc(), repository, job?.takeIf { it.isNotEmpty() }, log)
 
     /** `/t/<team>/ci/<runId>` (query + hash ignored) → (team, runId); null = another path. */
-    fun parsePath(path: String): Pair<String, String>? {
-        val bare = path.substringBefore('#').substringBefore('?')
-        val parts = bare.split('/').filter { it.isNotEmpty() }
-        return if (parts.size == 4 && parts[0] == "t" && parts[2] == "ci") parts[1] to parts[3] else null
-    }
+    fun parsePath(path: String): Pair<String, String>? = ciRunLink(path)?.let { it.teamSlug to it.runId }
 
     /** The `job` query parameter of a run link, null when absent. */
-    fun jobParam(path: String): String? {
-        val query = path.substringBefore('#').substringAfter('?', "")
-        return query.split('&').firstOrNull { it.startsWith("job=") }?.substringAfter("job=")?.takeIf { it.isNotEmpty() }
-    }
-
-    private val lenient = Json { ignoreUnknownKeys = true }
-
-    private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
-
-    private fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.let {
-        it.longOrNull ?: it.contentOrNull?.toDoubleOrNull()?.toLong()
-    }
+    fun jobParam(path: String): String? = ciRunLink(path)?.jobId
 
     /** The synced `ci_jobs.steps` jsonb text; anything unreadable = none. */
     fun parseSteps(json: String?): List<Step> {
         if (json.isNullOrBlank()) return emptyList()
-        val array = runCatching { lenient.parseToJsonElement(json) as? JsonArray }.getOrNull() ?: return emptyList()
-        return array.mapNotNull { element ->
-            val o = element as? JsonObject ?: return@mapNotNull null
-            Step(
-                name = o.str("name") ?: return@mapNotNull null,
-                status = o.str("status") ?: DomainContract.prCheckStatusQueued,
-                conclusion = o.str("conclusion"),
-                startedAt = o.long("startedAt"),
-                completedAt = o.long("completedAt"),
-            )
+        return try {
+            ciRunStepsOf(json).map { it.toStep() }
+        } catch (_: DcException) {
+            emptyList()
         }
     }
 
@@ -493,52 +435,42 @@ object CiRun {
 
 /**
  * #EXP-1617 / #EXP-1804 (fixtures/runner-settings.json): the CI runner
- * section of a device's settings. Mirrors the bottom half of `ci-run.ts`.
+ * section of a device's settings, over the domain core's `runner_*`.
  */
 object RunnerSettings {
 
     /** runner-settings.json `copy`. */
     object Copy {
-        const val SECTION = "CI runner"
-        const val ENABLED_LABEL = "Run CI jobs"
-        const val ENABLED_DESCRIPTION = "Runs your team's pipelines on this device."
-        const val LABELS_LABEL = "Labels"
-        const val LABELS_PLACEHOLDER = "gpu, big"
-        const val LABELS_INVALID = "Use lowercase letters, digits, dots, dashes or underscores."
-        const val SLOTS = "Parallel jobs"
-        const val TIMEOUT = "Job timeout"
-        const val MEMORY = "Memory per job"
-        const val PAUSE = "Pause for games and full-screen apps"
-        const val RECENT = "Recent jobs"
-        const val NO_JOBS = "No jobs yet."
-        const val RUN_SUBTITLE = "Run #{number} · {repo}"
-        val NOTICE: Map<Notice, NoticeCopy> = mapOf(
-            Notice.Unsupported to NoticeCopy(
-                "info",
-                "Not on this computer yet",
-                "A job could read this app's data on macOS and Windows. Run CI on Linux or a server.",
-            ),
-            Notice.Phone to NoticeCopy(
-                "info",
-                "Set up here, runs on the device",
-                "A phone never runs CI jobs: this sets up the device's runner.",
-            ),
-            Notice.Update to NoticeCopy("warning", "Update this device", "Its app is too old to run CI jobs."),
-        )
+        val SECTION = runnerCopy("section")
+        val ENABLED_LABEL = runnerCopy("enabled.label")
+        val ENABLED_DESCRIPTION = runnerCopy("enabled.description")
+        val LABELS_LABEL = runnerCopy("labels.label")
+        val LABELS_PLACEHOLDER = runnerCopy("labels.placeholder")
+        val LABELS_INVALID = runnerCopy("labels.invalid")
+        val SLOTS = runnerCopy("slots")
+        val TIMEOUT = runnerCopy("timeout")
+        val MEMORY = runnerCopy("memory")
+        val PAUSE = runnerCopy("pause")
+        val RECENT = runnerCopy("recent")
+        val NO_JOBS = runnerCopy("noJobs")
+        val RUN_SUBTITLE = runnerCopy("runSubtitle")
+        val NOTICE: Map<Notice, NoticeCopy> = Notice.entries.associateWith {
+            NoticeCopy(runnerCopy("notice.${it.wire}.type"), runnerCopy("notice.${it.wire}.title"), runnerCopy("notice.${it.wire}.message"))
+        }
     }
 
     data class NoticeCopy(val type: String, val title: String, val message: String)
 
     /** runner-settings.json `testIds`. */
     object TestIds {
-        const val SECTION = "runner-settings"
-        const val SWITCH = "runner-enabled"
-        const val LABELS = "runner-labels"
-        const val SLOTS = "runner-slots"
-        const val TIMEOUT = "runner-timeout"
-        const val RECENT = "runner-recent"
-        const val MEMORY = "runner-memory"
-        const val PAUSE = "runner-pause"
+        val SECTION = runnerTestId("section")
+        val SWITCH = runnerTestId("switch")
+        val LABELS = runnerTestId("labels")
+        val SLOTS = runnerTestId("slots")
+        val TIMEOUT = runnerTestId("timeout")
+        val RECENT = runnerTestId("recent")
+        val MEMORY = runnerTestId("memory")
+        val PAUSE = runnerTestId("pause")
     }
 
     /** `devices.runner`; [DEFAULTS] fills a null one. */
@@ -552,61 +484,54 @@ object RunnerSettings {
         val pauseWhenBusy: Boolean = true,
     )
 
-    val DEFAULTS = Settings(enabled = false, labels = emptyList(), slots = 1, timeoutMin = 60, memoryMaxMb = 8192, pauseWhenBusy = true)
-    const val MAX_LABELS = 16
-    const val MIN_SLOTS = 1
-    const val MAX_SLOTS = 16
+    private fun DcRunnerSettings.toSettings() = Settings(
+        enabled = enabled,
+        labels = labels,
+        slots = slots.toInt(),
+        timeoutMin = timeoutMin.toInt(),
+        memoryMaxMb = memoryMaxMb.toInt(),
+        pauseWhenBusy = pauseWhenBusy,
+    )
+
+    val DEFAULTS: Settings = runnerSettings(null).toSettings()
+
+    private val limits = runnerLimits()
+    val MAX_LABELS: Int = limits.labels.toInt()
+    val MIN_SLOTS: Int = limits.minSlots.toInt()
+    val MAX_SLOTS: Int = limits.maxSlots.toInt()
+
+    /** runner-settings.json `limits.recent` (no export: the core applies it in `recentJobs`). */
     const val MAX_RECENT = 5
 
     /** runner-settings.json `timeoutOptions` (value, label). */
-    val TIMEOUT_OPTIONS: List<Pair<String, String>> = listOf(
-        "15" to "15 min",
-        "30" to "30 min",
-        "60" to "1 h",
-        "120" to "2 h",
-        "240" to "4 h",
-        "360" to "6 h",
-    )
+    val TIMEOUT_OPTIONS: List<Pair<String, String>> = runnerTimeoutOptions().map { it.value to it.label }
 
     /** runner-settings.json `memoryOptions` (value, label). */
-    val MEMORY_OPTIONS: List<Pair<String, String>> = listOf(
-        "2048" to "2 GB",
-        "4096" to "4 GB",
-        "8192" to "8 GB",
-        "16384" to "16 GB",
-        "32768" to "32 GB",
-        "65536" to "64 GB",
-    )
+    val MEMORY_OPTIONS: List<Pair<String, String>> = runnerMemoryOptions().map { it.value to it.label }
 
     enum class Notice(val wire: String) { Unsupported("unsupported"), Phone("phone"), Update("update") }
 
-    private val LABEL = Regex("^[a-z0-9][a-z0-9._-]{0,31}$")
-
-    /** A typed label as stored, null = refused. */
-    fun normalizeLabel(input: String): String? {
-        val label = input.trim().lowercase()
-        return label.takeIf { LABEL.matches(it) }
+    private fun DcRunnerNotice.toNotice(): Notice = when (this) {
+        DcRunnerNotice.UNSUPPORTED -> Notice.Unsupported
+        DcRunnerNotice.PHONE -> Notice.Phone
+        DcRunnerNotice.UPDATE -> Notice.Update
     }
 
-    private val PHONES = setOf("ios", "android", "web-mobile")
+    /** A typed label as stored, null = refused. */
+    fun normalizeLabel(input: String): String? = runnerNormalizeLabel(input)
 
     /** #EXP-2193: the desktop app on macOS or Windows gets no runner yet (a
      *  job could read the app's data there); a server daemon keeps it. */
-    fun unsupported(kind: String?, platform: String?): Boolean =
-        kind == "desktop" && platform in setOf("macos", "darwin", "windows")
+    fun unsupported(kind: String?, platform: String?): Boolean = runnerUnsupported(kind, platform)
 
     /** The section's notice: an unsupported desktop, phones never run jobs,
      *  an old app cannot. */
-    fun notice(client: String, caps: List<String>, kind: String?, platform: String?): Notice? = when {
-        unsupported(kind, platform) -> Notice.Unsupported
-        client in PHONES -> Notice.Phone
-        "ci-runner" !in caps -> Notice.Update
-        else -> null
-    }
+    fun notice(client: String, caps: List<String>, kind: String?, platform: String?): Notice? =
+        runnerNotice(client, caps, kind, platform)?.toNotice()
 
     /** #EXP-2175 runner-settings.json `onboarding.label`: the device-setup
      *  block's switch. */
-    const val ONBOARDING_LABEL = "Run CI on this computer"
+    val ONBOARDING_LABEL: String = runnerOnboardingLabel()
 
     /** One device the onboarding switches read (`RunnerOnboardingDevice`). */
     data class OnboardingDevice(
@@ -628,28 +553,20 @@ object RunnerSettings {
         val disabled: Boolean,
     )
 
-    /** #EXP-2175 (`runnerOnboardingRows`, replays `onboarding.cases`): one row
-     *  per desktop or server device; the notice is `unsupported` or `update`
-     *  (never `phone`); disabled = a notice while off. */
-    fun onboardingRows(devices: List<OnboardingDevice>): List<OnboardingRow> = devices
-        .filter { it.kind == "desktop" || it.kind == "server" }
-        .map { device ->
-            val notice = when {
-                unsupported(device.kind, device.platform) -> Notice.Unsupported
-                "ci-runner" in device.caps.orEmpty() -> null
-                else -> Notice.Update
-            }
-            val checked = device.runnerEnabled == true
-            OnboardingRow(device.id, device.label, notice, checked, disabled = notice != null && !checked)
-        }
+    /** #EXP-2175 (`runnerOnboardingRows`): one row per desktop or server
+     *  device; the notice is `unsupported` or `update` (never `phone`);
+     *  disabled = a notice while off. */
+    fun onboardingRows(devices: List<OnboardingDevice>): List<OnboardingRow> = runnerOnboardingRows(
+        devices.map { d ->
+            DcRunnerDevice(
+                id = d.id, label = d.label, kind = d.kind, platform = d.platform, caps = d.caps.orEmpty(),
+                runnerJson = d.runnerEnabled?.let { """{"enabled":$it}""" },
+            )
+        },
+    ).map { OnboardingRow(it.deviceId, it.title, it.notice?.toNotice(), it.checked, it.disabled) }
 
     /** The OS label a runner always has. */
-    fun osLabel(platform: String?): String? = when (platform) {
-        "linux" -> "linux"
-        "macos", "darwin" -> "mac"
-        "windows" -> "windows"
-        else -> null
-    }
+    fun osLabel(platform: String?): String? = runnerOsLabel(platform)
 
     /** A job this runner ran (`ci_jobs` + its run's number + repo). */
     data class RunnerJob(
@@ -667,38 +584,26 @@ object RunnerSettings {
     )
 
     /** The runner's newest jobs. */
-    fun recentJobs(deviceId: String, jobs: List<RunnerJob>, nowMs: Long): List<CiRun.JobRow> = jobs
-        .filter { it.runnerDeviceId == deviceId }
-        .sortedByDescending { it.startedAt?.takeIf(String::isNotBlank)?.let(WireTimestamps::parseEpochMs) ?: Long.MIN_VALUE }
-        .take(MAX_RECENT)
-        .map { job ->
-            val check = PrChecks.Check(job.check, job.status, job.conclusion, job.startedAt, job.completedAt)
-            val (glyph, tone) = PrChecks.checkGlyph(check)
-            CiRun.JobRow(
-                id = job.id,
-                title = job.check,
-                subtitle = Copy.RUN_SUBTITLE.replace("{number}", job.runNumber.toString()).replace("{repo}", job.repo),
-                glyph = glyph,
-                tone = tone,
-                duration = PrChecks.checkDuration(check, nowMs),
+    fun recentJobs(deviceId: String, jobs: List<RunnerJob>, nowMs: Long): List<CiRun.JobRow> = runnerRecentJobs(
+        deviceId,
+        jobs.map {
+            DcRunnerJob(
+                id = it.id, runnerDeviceId = it.runnerDeviceId, check = it.check, runNumber = it.runNumber.toLong(), repo = it.repo,
+                status = it.status, conclusion = it.conclusion, startedAt = it.startedAt, completedAt = it.completedAt,
             )
-        }
+        },
+        nowMs,
+    ).map { CiRun.jobRowOf(it) }
 
-    private val lenient = Json { ignoreUnknownKeys = true }
-
-    /** The synced `devices.runner` jsonb text; null = never set up. */
+    /** The synced `devices.runner` jsonb text; null = never set up (or not
+     *  an object). */
     fun parse(json: String?): Settings? {
-        if (json.isNullOrBlank()) return null
-        val o = runCatching { lenient.parseToJsonElement(json) as? JsonObject }.getOrNull() ?: return null
-        val labels = (o["labels"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
-        return Settings(
-            enabled = (o["enabled"] as? JsonPrimitive)?.booleanOrNull ?: DEFAULTS.enabled,
-            labels = labels,
-            slots = (o["slots"] as? JsonPrimitive)?.intOrNull ?: DEFAULTS.slots,
-            timeoutMin = (o["timeoutMin"] as? JsonPrimitive)?.intOrNull ?: DEFAULTS.timeoutMin,
-            memoryMaxMb = (o["memoryMaxMb"] as? JsonPrimitive)?.intOrNull ?: DEFAULTS.memoryMaxMb,
-            pauseWhenBusy = (o["pauseWhenBusy"] as? JsonPrimitive)?.booleanOrNull ?: DEFAULTS.pauseWhenBusy,
-        )
+        if (json.isNullOrBlank() || !json.trimStart().startsWith("{")) return null
+        return try {
+            runnerSettings(json).toSettings()
+        } catch (_: DcException) {
+            null
+        }
     }
 
     /** runner-settings.json `specimen`: mint's enabled runner, owner viewing,
