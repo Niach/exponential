@@ -196,6 +196,9 @@ pub struct SessionWatch {
     pub label: String,
     #[serde(default)]
     pub at: Option<String>,
+    /// #EXP-2443: when the watch was set (ISO; absent on rows synced before).
+    #[serde(default)]
+    pub created_at: Option<String>,
 }
 
 /// #EXP-1943: the fields of `sessions.voice_call` the UI reads (TS
