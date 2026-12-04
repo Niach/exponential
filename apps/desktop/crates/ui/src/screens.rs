@@ -1152,6 +1152,14 @@ pub(crate) fn take_dev_session_account_menu() -> bool {
         && !TAKEN.swap(true, Ordering::SeqCst)
 }
 
+/// #EXP-2370 — DEV-ONLY: `EXP_DEV_USAGE_SHEET=open` starts a session
+/// composer's usage sheet (the context ring's popover) open, so the weekly
+/// limit section is in frame. Read once.
+pub(crate) fn dev_usage_sheet_open() -> bool {
+    static OPEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OPEN.get_or_init(|| std::env::var("EXP_DEV_USAGE_SHEET").ok().as_deref() == Some("open"))
+}
+
 /// EXP-1259 — `EXP_DEV_SCROLL_TO=script-card` parks a session's transcript
 /// on its first code-mode Script card instead of the tail, so the
 /// `script-card` capture has it in frame; EXP-1324 `work-card` parks it on

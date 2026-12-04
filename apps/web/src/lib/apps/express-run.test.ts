@@ -128,3 +128,119 @@ describe(`runExpressAction`, () => {
     expect(h.log).toEqual([`commit`, `failed`])
   })
 })
+
+// #VAPP-328: the converted standup's `post` reads this month's updates (a
+// named month query) and each row's author (the host-filled `authorId`), and
+// takes the host's inputs (`_today`, `me`): one update per member and day.
+describe(`standup's post (inputs + authorId)`, async () => {
+  const standupEnvelope = (await import(`../../../../../samples/apps/v7/standup/package.json`)).default
+  const standup = expressApp(standupEnvelope)!
+  const ME = `user-me`
+  const mine = { id: `7d2b8f3e-1a4c-4e6b-8f9a-0c1d2e3f4a5b`, kind: `update`, data: { date: `2026-12-02`, yesterday: `a`, today: `b` }, authorId: ME, createdBy: ME }
+  const theirs = { ...mine, id: `8d2b8f3e-1a4c-4e6b-8f9a-0c1d2e3f4a5b`, authorId: `user-other`, createdBy: `user-other` }
+  const press = { yesterday: `Shipped`, today: `Ship more` }
+  const run = (rows: ExpressRunDeps[`rows`]) => {
+    const h = harness(rows)
+    h.deps.inputs = () => ({ today: `2026-12-02`, me: ME })
+    return h
+  }
+
+  test(`another member's update today: posted`, async () => {
+    const h = run([theirs])
+    expect(await runExpressAction(standup, APP, `post`, press, h.deps)).toMatchObject({ ok: true })
+    expect(h.commits[0]!.writes).toEqual([expect.objectContaining({ op: `upsert`, kind: `Update`, data: expect.objectContaining({ date: `2026-12-02`, today: `Ship more` }) })])
+    // The author is the records service's: never written back.
+    expect(JSON.stringify(h.commits[0]!.writes)).not.toContain(`authorId`)
+  })
+
+  test(`my own update today: refused with the package's message`, async () => {
+    const h = run([theirs, mine])
+    expect(await runExpressAction(standup, APP, `post`, press, h.deps)).toEqual({ error: `You already posted for this day: edit that update` })
+    expect(h.commits).toEqual([])
+  })
+})
+
+// #VAPP-337: the host maps a Text only where it names a stored row, and the
+// screens get the stored forms. A member id that is a uuid (some Better Auth
+// ids are) stays text; a Table's `select` (stored uuids in a List<Text>)
+// finds its row; a Dec reaches the screen as a number.
+describe(`ids and screen forms (VAPP-337)`, () => {
+  const MEMBER = `7c9e6679-7425-40de-944b-e07fc1f90ae7`
+  const SHIFT = `3a1f2e4d-5c6b-4a79-8e1d-2c3b4a5f6e7d`
+  const shifts = expressApp({
+    format: `exponential-app`,
+    version: 7,
+    kind: `app`,
+    id: `shift-check`,
+    hash: `blake3:${`0`.repeat(64)}`,
+    body: {
+      records: { Shift: { fields: { userId: { type: `Text` }, hours: { type: `Dec` } } } },
+      ports: { ui: { kind: `ui`, ops: [`setSurface`], scope: {} } },
+      actions: {
+        log: {
+          params: [
+            { name: `userId`, type: `Text` },
+            { name: `hours`, type: `Dec` },
+          ],
+          uses: [`ui`],
+          steps: [
+            { op: `let`, name: `mine`, query: { kind: `Shift`, where: `self.userId == userId`, limit: 10 } },
+            { op: `require`, expr: `size(mine) == 0`, else: `"Already logged"` },
+            { op: `insert`, kind: `Shift`, fields: { userId: `userId`, hours: `hours` } },
+            { op: `port`, port: `ui`, call: `setSurface`, args: { path: `"/last"`, value: `hours` } },
+          ],
+        },
+        pick: {
+          params: [{ name: `ids`, type: `List<Text>` }],
+          uses: [`ui`],
+          steps: [
+            { op: `let`, name: `hit`, query: { kind: `Shift`, where: `self.id == ids[0]`, limit: 1 } },
+            { op: `require`, expr: `size(hit) == 1`, else: `"No such shift"` },
+            { op: `port`, port: `ui`, call: `setSurface`, args: { path: `"/picked"`, value: `{"hours": hit[0].hours, "shift": hit[0], "id": ids[0]}` } },
+          ],
+        },
+      },
+    },
+  })!
+  const stored = [{ id: SHIFT, kind: `shift`, data: { userId: MEMBER, hours: 2.5 } }]
+
+  test(`a member's uuid in a Text param stays text: stored as is, and it finds the member's rows`, async () => {
+    const fresh = harness([])
+    expect(await runExpressAction(shifts, APP, `log`, { userId: MEMBER, hours: 7.25 }, fresh.deps)).toMatchObject({ ok: true })
+    expect(fresh.commits[0]!.writes).toEqual([expect.objectContaining({ op: `upsert`, kind: `Shift`, data: { userId: MEMBER, hours: 7.25 } })])
+    // The screen gets the Dec as a number, as format 6 set it.
+    expect(fresh.effects).toEqual([{ op: `setSurface`, args: { path: `/last`, value: 7.25 } }])
+    const again = harness(stored)
+    expect(await runExpressAction(shifts, APP, `log`, { userId: MEMBER, hours: 1 }, again.deps)).toEqual({ error: `Already logged` })
+  })
+
+  test(`a Table's select (stored uuids in a List<Text>) finds its row; the screen gets the stored uuid back (Ref or Text)`, async () => {
+    const h = harness(stored)
+    expect(await runExpressAction(shifts, APP, `pick`, { ids: [SHIFT] }, h.deps)).toMatchObject({ ok: true })
+    expect(h.effects).toEqual([{ op: `setSurface`, args: { path: `/picked`, value: { hours: 2.5, shift: SHIFT, id: SHIFT } } }])
+  })
+
+  test(`a port other than ui: portUnavailable on the web; a check's stub runs it and records the effect after the commit`, async () => {
+    const mail = expressApp({
+      format: `exponential-app`,
+      version: 7,
+      kind: `app`,
+      id: `kv-check`,
+      hash: `blake3:${`1`.repeat(64)}`,
+      body: {
+        records: { Shift: { fields: { userId: { type: `Text` }, hours: { type: `Dec` } } } },
+        ports: { out: { kind: `test.mail`, ops: [`send`], scope: { account: `Versand` } } },
+        actions: { send: { params: [{ name: `ids`, type: `List<Text>` }], uses: [`out`], steps: [{ op: `port`, port: `out`, call: `send`, args: { to: `"a@example.org"`, subject: `ids[0]` } }] } },
+      },
+    })!
+    const portKinds = { "test.mail": (await import(`@exp/eengine/fixtures/express-check.json`)).default.portKinds[`test.mail`] }
+    const web = harness(stored)
+    expect(`error` in (await runExpressAction(mail, APP, `send`, { ids: [SHIFT] }, web.deps))).toBe(true)
+    const check = harness(stored)
+    const sent: unknown[] = []
+    check.deps.portKinds = portKinds
+    check.deps.effect = (e) => sent.push(e)
+    expect(await runExpressAction(mail, APP, `send`, { ids: [SHIFT] }, check.deps)).toMatchObject({ ok: true })
+    expect(sent).toEqual([{ port: `out`, op: `send`, args: expect.objectContaining({ to: `a@example.org` }) }])
+  })
+})

@@ -1,5 +1,5 @@
 {
-  "$comment": "The dogfood of #EXP-1617 (#EXP-1812): the cheap legs of the Actions `gate` only. `web unit` (4 vitest shards) is dropped: on mint, a loaded shared desktop (load 66 on 32 cores, the runner at SCHED_IDLE, 1 slot, 10G cap) each shard took 17-30 min and died on vitest worker timeouts, vs ~4 min on Actions. Heavy legs need a dedicated runner device; Actions keeps running them.",
+  "$comment": "#EXP-2377: the gate's Linux legs that need neither sudo, Docker, services nor KVM, mirroring test.yml's jobs and their `changes` filters (paths), as informational `ecode` checks beside Actions until they agree; then the merge train reads them. Dropped (#EXP-1812): `web unit` (4 vitest shards took 17-30 min on a loaded mint vs ~4 on Actions). Still Actions-only: Postgres legs (web-build, migrations, embeddings), sudo legs (desktop-sandbox, ede-scope), the KVM emulator, Rust/Android legs (next), Mac and Windows.",
   "version": 1,
   "name": "ecode",
   "on": {
@@ -38,6 +38,15 @@
         "linux"
       ],
       "timeoutMin": 30,
+      "paths": [
+        "packages/domain-contract/**",
+        "packages/etalk/**",
+        "packages/steer-ticket/**",
+        "apps/steer-relay/**",
+        "package.json",
+        "bun.lock",
+        ".exponential/ci.json"
+      ],
       "steps": [
         {
           "name": "Install",
@@ -47,6 +56,16 @@
           "name": "Contract tests",
           "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test ./src",
           "workingDirectory": "packages/domain-contract"
+        },
+        {
+          "name": "Voice contract",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test ./src",
+          "workingDirectory": "packages/etalk"
+        },
+        {
+          "name": "Steer relay",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test",
+          "workingDirectory": "apps/steer-relay"
         }
       ]
     },
@@ -56,6 +75,13 @@
         "linux"
       ],
       "timeoutMin": 30,
+      "paths": [
+        "scripts/merge-train/**",
+        "packages/domain-contract/src/merge-train*",
+        "packages/domain-contract/src/merge-train/**",
+        "packages/domain-contract/fixtures/merge-train*",
+        ".exponential/**"
+      ],
       "steps": [
         {
           "name": "Install",
@@ -73,10 +99,19 @@
         "linux"
       ],
       "timeoutMin": 10,
+      "paths": [
+        "scripts/release/**",
+        ".github/hetzner/**",
+        ".exponential/ci.json"
+      ],
       "steps": [
         {
           "name": "Tag keeping",
           "run": "bash scripts/release/test-tagkeep.sh"
+        },
+        {
+          "name": "GlitchTip retention",
+          "run": "python3 .github/hetzner/test_glitchtip_maintenance.py"
         }
       ]
     },
@@ -95,6 +130,153 @@
           "name": "Rewrite gaps",
           "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test eval/gaps.test.ts",
           "workingDirectory": "packages/exponential-ui"
+        }
+      ],
+      "paths": [
+        "packages/view-catalog/**",
+        "packages/exponential-ui/**",
+        ".exponential/ci.json"
+      ]
+    },
+    "shots": {
+      "name": "ecode shots",
+      "runsOn": [
+        "linux"
+      ],
+      "timeoutMin": 30,
+      "paths": [
+        "packages/view-catalog/**",
+        "packages/shots/**",
+        "shots/**",
+        "package.json",
+        ".exponential/ci.json"
+      ],
+      "steps": [
+        {
+          "name": "Install",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun install --frozen-lockfile"
+        },
+        {
+          "name": "Shots tests",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun run test:shots"
+        },
+        {
+          "name": "Shots store check",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun run shots:check"
+        }
+      ]
+    },
+    "uicore-ts": {
+      "name": "ecode uicore-ts",
+      "runsOn": [
+        "linux"
+      ],
+      "timeoutMin": 30,
+      "paths": [
+        "packages/uicore/**",
+        "apps/desktop/crates/uicore-*/**",
+        "apps/desktop/crates/ede-shell/**",
+        "apps/desktop/crates/ede-protocol/**",
+        ".exponential/ci.json"
+      ],
+      "steps": [
+        {
+          "name": "Install",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun install --frozen-lockfile"
+        },
+        {
+          "name": "uicore tests + typecheck",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test ./src && bunx tsc -p tsconfig.json --noEmit",
+          "workingDirectory": "packages/uicore"
+        }
+      ]
+    },
+    "gpui-revs": {
+      "name": "ecode gpui-revs",
+      "runsOn": [
+        "linux"
+      ],
+      "timeoutMin": 10,
+      "paths": [
+        "apps/desktop/**",
+        "packages/exponential-ui*/**",
+        "packages/design-tokens/**",
+        "packages/icons/**",
+        ".exponential/ci.json"
+      ],
+      "steps": [
+        {
+          "name": "gpui revs",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun packages/exponential-ui/release/check-gpui-revs.ts"
+        }
+      ]
+    },
+    "engine-ts": {
+      "name": "ecode engine-ts",
+      "runsOn": [
+        "linux"
+      ],
+      "timeoutMin": 30,
+      "paths": [
+        "packages/eengine/**",
+        "packages/emcp/**",
+        "packages/domain-contract/**",
+        "packages/exponential-ui/**",
+        "packages/exponential-ui-react/**",
+        "packages/icons/**",
+        "apps/desktop/crates/eengine-core/**",
+        "apps/desktop/crates/eengine-express/**",
+        "apps/desktop/crates/eengine-express-wasm/**",
+        "apps/desktop/Cargo.lock",
+        "scripts/build-eengine-express-wasm.sh",
+        "apps/runner/**",
+        "package.json",
+        "bun.lock",
+        ".exponential/ci.json"
+      ],
+      "steps": [
+        {
+          "name": "Install",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun install --frozen-lockfile"
+        },
+        {
+          "name": "Engine TS",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test ./src",
+          "workingDirectory": "packages/eengine"
+        },
+        {
+          "name": "Web runner",
+          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test ./src && bunx tsc --noEmit && bunx vite build",
+          "workingDirectory": "apps/runner/web"
+        }
+      ]
+    },
+    "actionlint": {
+      "name": "ecode actionlint",
+      "runsOn": [
+        "linux"
+      ],
+      "timeoutMin": 10,
+      "paths": [
+        ".github/**",
+        ".exponential/ci.json"
+      ],
+      "steps": [
+        {
+          "name": "Release trust boundary",
+          "run": "bash .github/scripts/release-trust.sh"
+        },
+        {
+          "name": "pick-runner dry run",
+          "run": "bash .github/scripts/pick-runner.test.sh"
+        },
+        {
+          "name": "actionlint",
+          "env": {
+            "VERSION": "1.7.12",
+            "SHA256": "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+          },
+          "run": "set -euo pipefail\nd=\"$(mktemp -d)\"\ncurl -fsSL --retry 2 -o \"$d/a.tgz\" \"https://github.com/rhysd/actionlint/releases/download/v${VERSION}/actionlint_${VERSION}_linux_amd64.tar.gz\"\necho \"${SHA256}  $d/a.tgz\" | sha256sum -c -\ntar xzf \"$d/a.tgz\" -C \"$d\" actionlint\n\"$d/actionlint\" -color -shellcheck= -pyflakes="
         }
       ]
     }

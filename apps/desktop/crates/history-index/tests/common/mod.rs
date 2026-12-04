@@ -90,6 +90,21 @@ pub fn planted() -> Vec<Planted> {
         p("curl -u", concat!("curl -sS -u deploy:", "Cu7lDashUP", "ass9 https://h/y"), "Cu7lDashUPass9"),
         p("||= default", concat!("process.env.BETTER_AUTH_SECRET ||= '", "d3vDefault", "SecretValue'"), "d3vDefaultSecretValue"),
         p("??= default", concat!("API_TOKEN ??= \"", "n0llishDefault", "Token1\""), "n0llishDefaultToken1"),
+        // The real-store rescan's unsure hits (#EXP-2340 follow-up).
+        p("stripe 19 chars", concat!("rk_", "live_", "Sh0rtStr1pe"), "Sh0rtStr1pe"),
+        p("stripe 8 chars", concat!("sk_", "test_", "Ab3dE5gH"), "Ab3dE5gH"),
+        p("cf access id header", concat!("CF-Access-Client-Id: ", "3f2a9c1e7b5d4a6f", "8e0c2b4d6f8a1c3e.access"), "3f2a9c1e7b5d4a6f8e0c"),
+        p(
+            "cf access secret header",
+            concat!("cf-access-client-secret: ", "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a", "3f2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c"),
+            "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a",
+        ),
+        p(
+            "cf access curl -H",
+            concat!("curl -H \"CF-Access-Client-Id: ", "7a1c3e5f7b9d1f3a", "5c7e9a1b3d5f7c9e.access\" https://h/api"),
+            "7a1c3e5f7b9d1f3a5c7e",
+        ),
+        p("cf access notes line", concat!("NOTES.md:12:CF_ACCESS_CLIENT_ID=", "1b3d5f7a9c1e3a5c", "7e9b1d3f5a7c9e1b.access"), "1b3d5f7a9c1e3a5c7e9b"),
         p("|| default", concat!("const s = process.env.SIGNING_SECRET || `", "f4llbackSigning", "Key`"), "f4llbackSigningKey"),
     ]
 }

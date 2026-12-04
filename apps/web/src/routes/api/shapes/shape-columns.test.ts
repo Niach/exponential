@@ -23,6 +23,7 @@ import {
   ciRuns,
   ciJobs,
   repositories,
+  cloudDevices,
   pullRequestIssues,
   pullRequests,
   sessionIssues,
@@ -46,6 +47,7 @@ import { PULL_REQUEST_CHECK_COLUMNS } from "./pull-request-checks"
 import { CI_RUN_COLUMNS } from "./ci-runs"
 import { CI_JOB_COLUMNS } from "./ci-jobs"
 import { REPOSITORY_COLUMNS } from "./repositories"
+import { CLOUD_DEVICE_COLUMNS } from "./cloud-devices"
 import { AGENT_COLUMNS } from "./agents"
 import { EVENT_COLUMNS } from "./events"
 import { PROMPT_COLUMNS } from "./prompts"
@@ -86,6 +88,8 @@ const lists = {
   ci_jobs: [CI_JOB_COLUMNS, ciJobs],
   // #EXP-2171
   repositories: [REPOSITORY_COLUMNS, repositories],
+  // #EXP-2363
+  cloud_devices: [CLOUD_DEVICE_COLUMNS, cloudDevices],
   // EXP-1323
   session_reads: [SESSION_READ_COLUMNS, sessionReads],
   // NEW-2
@@ -126,6 +130,16 @@ describe(`repositories allowlist`, () => {
     }
     expect(REPOSITORY_COLUMNS).toContain(`slug`)
     expect(REPOSITORY_COLUMNS).toContain(`sync`)
+  })
+})
+
+describe(`cloud_devices allowlist`, () => {
+  it(`keeps the host, the flags and the share mirror server-only (#EXP-2363)`, () => {
+    for (const column of [`host_id`, `flags`, `vm_state`, `shared_team_ids`, `deleted_at`, `auth_session_id`, `disk_key_ciphertext`, `meter_seconds`, `meter_egress_bytes`, `host_period_start`, `restore_pending`, `last_backup_at`, `backup_deferred`]) {
+      expect(CLOUD_DEVICE_COLUMNS).not.toContain(column)
+    }
+    expect(CLOUD_DEVICE_COLUMNS).toContain(`state`)
+    expect(CLOUD_DEVICE_COLUMNS).toContain(`user_id`)
   })
 })
 

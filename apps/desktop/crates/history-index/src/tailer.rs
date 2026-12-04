@@ -11,7 +11,9 @@ use serde_json::Value;
 use crate::mask::Masker;
 use crate::project::Agent;
 use crate::retention::{cap_bytes, plan_drops, RawFile};
+use crate::stats::Stats;
 use crate::store::HistoryIndex;
+use crate::throttle::{decide, unit_patterns, Gate, Governor, Probes, Reason, SystemProbes};
 
 /// Bytes one pass projects at most (a backfill continues on the next pass).
 pub const PASS_BUDGET_BYTES: u64 = 64 * 1024 * 1024;
@@ -121,6 +123,8 @@ pub struct Tailer {
     /// Files fully projected up to a partial last line (a crashed writer
     /// never finishes it): they count as indexed for the cap.
     settled: HashSet<String>,
+    /// Counters since the last [`crate::stats::flush`] (counts only).
+    pub stats: Stats,
 }
 
 impl Tailer {
@@ -135,6 +139,7 @@ impl Tailer {
             masker: Masker::default(),
             budget: PASS_BUDGET_BYTES,
             settled: HashSet::new(),
+            stats: Stats::default(),
         }
     }
 
@@ -169,14 +174,19 @@ impl Tailer {
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
                 Err(err) => {
                     pass.errors += 1;
+                    self.stats.error(format!("ingest.{:?}", err.kind()));
                     log::warn!("history index: {}: {err}", path.display());
                 }
             }
         }
         let map = native_sessions(&self.data_dir);
         if let Err(err) = self.index.resolve_sessions(&|native| map.get(native).cloned()) {
+            self.stats.error("resolve");
             log::warn!("history index: resolving sessions: {err}");
         }
+        self.stats.rows += pass.rows;
+        self.stats.bytes += pass.bytes;
+        self.stats.add_masked(self.masker.take_counts());
         pass
     }
 
@@ -219,7 +229,10 @@ impl Tailer {
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                     let _ = self.index.mark_dropped(&path, now);
                 }
-                Err(err) => log::warn!("history index: dropping raw {path}: {err}"),
+                Err(err) => {
+                    self.stats.error(format!("cap.{:?}", err.kind()));
+                    log::warn!("history index: dropping raw {path}: {err}");
+                }
             }
         }
         if !deleted.is_empty() {
@@ -229,15 +242,87 @@ impl Tailer {
     }
 }
 
-/// Run the tailer on a background thread (lowest CPU priority on Linux)
-/// IF the feature is on (`settings.json` `historyIndex: true`); off, the
-/// default, starts nothing: no thread, no index file, no profile edits, no
-/// raw-file deletion (`Ok(None)`), and undoes what an earlier "on" left
-/// ([`crate::pin::disable`]). The thread re-reads the switch before every
-/// pass; once it is off it closes the index, undoes the pins, deletes the
-/// index and stops. Both hosts call this at start; two
-/// on one data dir share the work through the index's transactions.
+/// What one [`Runner::tick`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tick {
+    /// No pass (nor cap, nor pin): check again after `throttle::RECHECK_MS`.
+    Paused(Reason),
+    Ran(Pass),
+}
+
+/// The loop body both hosts run, with the probes injected: the resource
+/// cap, one pass, the hourly cap + pin, and the counters.
+pub struct Runner {
+    pub tailer: Tailer,
+    pub governor: Governor,
+    last_cap: Option<std::time::Instant>,
+    /// The CPU µs below one ms not yet counted.
+    cpu_carry_us: u64,
+}
+
+impl Runner {
+    pub fn new(tailer: Tailer) -> Self {
+        Self { tailer, governor: Governor::default(), last_cap: None, cpu_carry_us: 0 }
+    }
+
+    pub fn tick(&mut self, probes: &dyn Probes, now: i64) -> Tick {
+        let data_dir = self.tailer.data_dir.clone();
+        let patterns = unit_patterns(&crate::retention::settings_root(&data_dir));
+        let gate = decide(probes.mem_available(), &probes.units(), &patterns);
+        let (gate, changed) = self.governor.step(now, gate, &mut self.tailer.stats.pauses);
+        if changed {
+            match gate {
+                Gate::Pause(reason) => log::info!("history index: paused ({})", reason.as_str()),
+                Gate::Run => log::info!("history index: resumed"),
+            }
+        }
+        if let Gate::Pause(reason) = gate {
+            return Tick::Paused(reason);
+        }
+        let (wall, cpu) = (std::time::Instant::now(), crate::throttle::thread_cpu_us());
+        let pass = self.tailer.pass();
+        if !pass.pending && self.last_cap.is_none_or(|at| at.elapsed() >= CAP_EVERY) {
+            crate::pin::pin_profiles(&data_dir);
+            self.tailer.enforce_cap(now);
+            self.last_cap = Some(std::time::Instant::now());
+        }
+        let cpu_us = crate::throttle::thread_cpu_us().saturating_sub(cpu) + self.cpu_carry_us;
+        self.cpu_carry_us = cpu_us % 1000;
+        self.tailer.stats.pass(wall.elapsed().as_millis() as u64, cpu_us / 1000);
+        self.tailer
+            .stats
+            .sample_size(crate::stats::utc_date(now), crate::stats::index_bytes(&index_path(&data_dir)));
+        Tick::Ran(pass)
+    }
+
+    /// Merge the counters into `history/stats.json`.
+    pub fn flush(&mut self, now: i64) {
+        if let Err(err) = crate::stats::flush(&self.tailer.data_dir, &mut self.tailer.stats, now) {
+            log::warn!("history index: writing stats: {err}");
+        }
+    }
+}
+
+/// Run the tailer on a background thread (lowest CPU and IO priority on
+/// Linux) IF the feature is on (`settings.json` `historyIndex: true`); off,
+/// the default, starts nothing: no thread, no index file, no profile edits,
+/// no raw-file deletion (`Ok(None)`), and undoes what an earlier "on" left
+/// ([`crate::pin::disable`]). The thread re-reads the switch every second;
+/// once it is off it closes the index, undoes the pins, deletes the index
+/// (and the counters with it) and stops. Before every pass it checks the
+/// resource cap ([`crate::throttle`]): short of memory or a game running,
+/// it skips the pass and checks again a minute later. Both hosts call this
+/// at start; two on one data dir share the work through the index's
+/// transactions.
 pub fn spawn(data_dir: PathBuf) -> std::io::Result<Option<std::thread::JoinHandle<()>>> {
+    spawn_with(data_dir, Box::new(SystemProbes::current()))
+}
+
+/// [`spawn`] with the resource-cap probes given (tests).
+pub fn spawn_with(
+    data_dir: PathBuf,
+    probes: Box<dyn Probes + Send>,
+) -> std::io::Result<Option<std::thread::JoinHandle<()>>> {
     if !crate::retention::enabled_in(&data_dir) {
         // Turned off while no host ran: undo what is left (pins, index).
         if let Err(err) = crate::pin::disable(&data_dir) {
@@ -248,32 +333,36 @@ pub fn spawn(data_dir: PathBuf) -> std::io::Result<Option<std::thread::JoinHandl
     // #EXP-2341: the `history` op reads this index (`history::shared_index`).
     crate::history::note_index(index_path(&data_dir));
     std::thread::Builder::new().name("history-index".into()).spawn(move || {
-        lower_priority();
-        let mut tailer = match Tailer::open(&data_dir) {
-            Ok(tailer) => tailer,
+        let (nice, io) = crate::throttle::lower_current_thread();
+        if cfg!(target_os = "linux") && !(nice && io) {
+            log::warn!("history index: lowering priority: nice {nice}, idle io {io}");
+        }
+        let mut runner = match Tailer::open(&data_dir) {
+            Ok(tailer) => Runner::new(tailer),
             Err(err) => {
                 log::warn!("history index: cannot open {}: {err}", index_path(&data_dir).display());
+                let mut stats = Stats::default();
+                stats.error("open");
+                let _ = crate::stats::flush(&data_dir, &mut stats, now_ms());
                 return;
             }
         };
-        let mut last_cap: Option<std::time::Instant> = None;
         loop {
             if !crate::retention::enabled_in(&data_dir) {
                 // Close the index first, then undo the pins and delete it.
-                drop(tailer);
+                drop(runner);
                 if let Err(err) = crate::pin::disable(&data_dir) {
                     log::warn!("history index: turning off: {err}");
                 }
                 return;
             }
-            let pass = tailer.pass();
-            if !pass.pending && last_cap.map_or(true, |at| at.elapsed() >= CAP_EVERY) {
-                crate::pin::pin_profiles(&data_dir);
-                tailer.enforce_cap(now_ms());
-                last_cap = Some(std::time::Instant::now());
-            }
+            let wait = match runner.tick(probes.as_ref(), now_ms()) {
+                Tick::Paused(_) => Duration::from_millis(crate::throttle::RECHECK_MS),
+                Tick::Ran(pass) if pass.pending => BACKLOG,
+                Tick::Ran(_) => IDLE,
+            };
+            runner.flush(now_ms());
             // Wait in one-second steps so switching off is seen at once.
-            let wait = if pass.pending { BACKLOG } else { IDLE };
             let until = std::time::Instant::now() + wait;
             while std::time::Instant::now() < until && crate::retention::enabled_in(&data_dir) {
                 std::thread::sleep(SWITCH_POLL.min(until.saturating_duration_since(std::time::Instant::now())));
@@ -281,15 +370,3 @@ pub fn spawn(data_dir: PathBuf) -> std::io::Result<Option<std::thread::JoinHandl
         }
     }).map(Some)
 }
-
-#[cfg(target_os = "linux")]
-fn lower_priority() {
-    // Linux nice values are per thread: this one only.
-    unsafe {
-        let tid = libc::syscall(libc::SYS_gettid) as libc::id_t;
-        libc::setpriority(libc::PRIO_PROCESS, tid, 19);
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn lower_priority() {}

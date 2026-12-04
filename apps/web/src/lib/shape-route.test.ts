@@ -36,6 +36,7 @@ import { Route as ciRunsRoute } from "@/routes/api/shapes/ci-runs"
 import { Route as mergeTrainsRoute } from "@/routes/api/shapes/merge-trains"
 import { Route as mergeTrainEventsRoute } from "@/routes/api/shapes/merge-train-events"
 import { Route as repositoriesRoute } from "@/routes/api/shapes/repositories"
+import { Route as cloudDevicesRoute } from "@/routes/api/shapes/cloud-devices"
 import { Route as ciJobsRoute } from "@/routes/api/shapes/ci-jobs"
 
 const {
@@ -1013,6 +1014,34 @@ describe(`team-stable trash-aware child shapes (REV2-5)`, () => {
     })
     expect(anon.status).toBe(401)
   })
+
+  // #EXP-2363: the cloud-devices shape — the owner's row + the share mirror,
+  // deleted rows out by the static clause; the server's columns behind it.
+  it(`cloud-devices: owner or shared, never deleted; host + flags server-only`, async () => {
+    const originUrl = new URL(`https://electric.example/v1/shape`)
+    resolveSession.mockResolvedValue({ user: { id: `user-1` } })
+    prepareElectricUrl.mockReturnValue(originUrl)
+    membership.getUserTeamIds.mockResolvedValue([`w-2`, `w-1`])
+
+    await shapeHandler(cloudDevicesRoute)({
+      request: new Request(`https://example.com/api/shapes/cloud-devices`, {
+        headers: { authorization: `Bearer t` },
+      }),
+    })
+
+    expect(originUrl.searchParams.get(`where`)).toBe(
+      `("state" <> 'deleted') AND (("user_id" = 'user-1') OR ("shared_team_ids" && '{w-1,w-2}'::uuid[]))`
+    )
+    const columns = originUrl.searchParams.get(`columns`)?.split(`,`) ?? []
+    expect(columns).toContain(`state`)
+    for (const hidden of [`host_id`, `flags`, `vm_state`, `shared_team_ids`]) expect(columns).not.toContain(hidden)
+
+    resolveSession.mockResolvedValue(null)
+    const anon = await shapeHandler(cloudDevicesRoute)({
+      request: new Request(`https://example.com/api/shapes/cloud-devices`),
+    })
+    expect(anon.status).toBe(401)
+  })
 })
 
 describe(`every shape proxy pins a columns allowlist (REV-49)`, () => {
@@ -1058,6 +1087,7 @@ describe(`every shape proxy pins a columns allowlist (REV-49)`, () => {
     [`pull-request-checks`, pullRequestChecksRoute],
     [`pull-requests`, pullRequestsRoute],
     [`repositories`, repositoriesRoute],
+    [`cloud-devices`, cloudDevicesRoute],
     [`messages`, messagesRoute],
     [`session-issues`, sessionIssuesRoute],
     [`sessions`, sessionsRoute],

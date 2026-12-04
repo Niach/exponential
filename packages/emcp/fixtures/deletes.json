@@ -12,7 +12,8 @@
     "prompts": { "delete": "id" },
     "skills": { "delete": "id" },
     "mcp_servers": { "delete": "id" },
-    "apps": { "delete": "slug", "records_delete": "id" }
+    "apps": { "delete": "slug", "records_delete": "id" },
+    "devices": { "cloud_delete": "id", "cloud_reset": "id" }
   },
   "maxIdLength": 200,
   "forbiddenChars": [" ", "\t", "\n", ",", ";", "*", "[", "]"],

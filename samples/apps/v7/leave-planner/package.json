@@ -93,7 +93,7 @@
           },
           {
             "name": "end",
-            "type": "Text?"
+            "type": "Date?"
           },
           {
             "name": "note",
@@ -111,7 +111,7 @@
           },
           {
             "op": "require",
-            "expr": "!(end != null) || end == '' || end >= text(start)",
+            "expr": "!(end != null) || end == null || end >= start",
             "else": "\"The last day is on or after the first\""
           },
           {
@@ -121,7 +121,7 @@
               "who": "who",
               "type": "type",
               "start": "start",
-              "end": "(end != null) && end != '' ? end : start",
+              "end": "(end != null) && end != null ? end : start",
               "note": "(note != null) ? note : ''",
               "status": "Requested"
             }
@@ -850,10 +850,10 @@
       }
     ]
   },
-  "hash": "blake3:a006ca9a5fa152788f92dedbd96e45fdedd96117fddb58a8ace893053687ffcc",
+  "hash": "blake3:6a2e90fd18d13ed59dde070f834cef36c4c909f335655ed0bc826e5b05498490",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "T6FzVEUW8XrtiGOjr-cQeO0Q8JYj2fL5upH3PZi9EKRgTrqiQ_JpdXsGu0P6O1pr1Z1D374pSU4J_VcfVZZIBA"
+    "sig": "Y29UqGJ1nj1feChXMzSyVg1Nrk4jgK4V2WP07E2DhfdtdRCelVcGzqMjsBvqYUnh_US0zTdMPCIhGLMt-K5DDQ"
   }
 }

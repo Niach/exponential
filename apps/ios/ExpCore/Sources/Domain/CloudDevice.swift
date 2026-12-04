@@ -1,0 +1,354 @@
+import Foundation
+
+// #EXP-2362 (packages/domain-contract/fixtures/cloud-device.json, THE spec;
+// TS reference packages/domain-contract/src/cloud-device.ts): cloud devices.
+// The pure rules of the lifecycle (system events, actions and their
+// refusals), the limits and the accounting, and what the device page draws,
+// replayed by CloudDeviceFixtureTests; every constant and string is the
+// fixture's.
+
+public enum CloudDevice {
+    public struct Tier: Equatable, Sendable {
+        public let label: String
+        public let vcpu: Int
+        public let vcpuBurst: Int
+        public let ramGb: Int
+        public let diskGb: Int64
+        public let activeHours: Int64
+        public let sessions: Int
+        public let egressMbit: Int
+        public let egressMonthGb: Int64
+    }
+
+    public static let states = ["creating", "running", "suspended", "resetting", "failed", "deleted"]
+    public static let tiers: [String: Tier] = [
+        "s": Tier(label: "S", vcpu: 1, vcpuBurst: 2, ramGb: 2, diskGb: 10, activeHours: 60, sessions: 1, egressMbit: 50, egressMonthGb: 100),
+        "m": Tier(label: "M", vcpu: 2, vcpuBurst: 4, ramGb: 4, diskGb: 25, activeHours: 200, sessions: 3, egressMbit: 100, egressMonthGb: 300),
+    ]
+    public static let throttleMbit = 1
+    public static let idleSuspendMinutes = 10
+    public static let installTokenMinutes = 15
+    public static let hostLostMinutes = 3
+    private static let hour: Int64 = 3600
+    private static let gb: Int64 = 1_000_000_000
+
+    public static let transitions: [String: [String: String]] = [
+        "creating": ["booted": "running", "failed": "failed"],
+        "running": ["idle": "suspended", "hoursUsedUp": "suspended", "hostLost": "suspended", "crashed": "failed"],
+        "suspended": [:],
+        "resetting": ["booted": "running", "failed": "failed"],
+        "failed": [:],
+        "deleted": [:],
+    ]
+    public static let actions: [String: [String]] = [
+        "wake": ["creating", "running", "suspended", "resetting"],
+        "suspend": ["running"],
+        "restart": ["running", "suspended", "failed"],
+        "reset": ["running", "suspended", "failed"],
+        "delete": ["creating", "running", "suspended", "resetting", "failed"],
+    ]
+    public static let actionTargets = ["suspend": "suspended", "restart": "running", "reset": "resetting", "delete": "deleted"]
+    public static let bootsFrom: [String: [String]] = [
+        "wake": ["suspended"],
+        "restart": ["suspended", "failed"],
+        "reset": ["running", "suspended", "failed"],
+    ]
+
+    public struct Refusal: Equatable, Sendable {
+        public let code: String
+        public let copy: String
+    }
+
+    public static let refusals: [String: Refusal] = [
+        "noEntitlement": Refusal(code: "FORBIDDEN", copy: "Cloud devices need a plan"),
+        "alreadyExists": Refusal(code: "CONFLICT", copy: "You already have a cloud device"),
+        "hoursUsedUp": Refusal(code: "PRECONDITION_FAILED", copy: "Active hours used up · resets {date}"),
+        "capacity": Refusal(code: "SERVICE_UNAVAILABLE", copy: "No room for your device right now. Try again in a few minutes."),
+        "wrongOwner": Refusal(code: "FORBIDDEN", copy: "Only the device's owner can do that"),
+        "notFound": Refusal(code: "NOT_FOUND", copy: "Cloud device not found"),
+        "invalidState": Refusal(code: "PRECONDITION_FAILED", copy: "Not possible while the device is {state}"),
+    ]
+    public static let wakeTriggers = ["sessionSend"]
+    /// `createSteps` (key, label).
+    public static let createSteps: [(key: String, label: String)] = [
+        ("reserving", "Reserving"), ("booting", "Booting"), ("signingIn", "Signing in"), ("repository", "Repository"),
+    ]
+    /// `menu` (key, label, destructive).
+    public static let menu: [(key: String, label: String, destructive: Bool)] = [
+        ("suspend", "Suspend", false), ("restart", "Restart", false), ("reset", "Reset to clean image", true), ("delete", "Delete", true),
+    ]
+
+    public struct Badge: Equatable, Sendable {
+        public let label: String
+        public let tone: String
+    }
+
+    public static let badges: [String: Badge] = [
+        "creating": Badge(label: "Creating", tone: "info"),
+        "queued": Badge(label: "Queued", tone: "info"),
+        "running": Badge(label: "Running", tone: "success"),
+        "suspended": Badge(label: "Suspended", tone: "neutral"),
+        "resetting": Badge(label: "Resetting", tone: "info"),
+        "failed": Badge(label: "Failed", tone: "danger"),
+    ]
+    public static let kindIcons = ["desktop": "monitor", "server": "server", "cloud": "cloud"]
+
+    /// Fixture `copy`.
+    public enum Copy {
+        public static let title = "Cloud device"
+        public static let usage = "Usage"
+        public static let activeHours = "Active hours"
+        public static let disk = "Disk"
+        public static let sessions = "Sessions"
+        public static let hoursValue = "{used} of {limit} h"
+        public static let diskValue = "{used} of {limit} GB"
+        public static let sessionsValue = "{used} of {limit}"
+        public static let hoursUsedUp = "Active hours used up · resets {date}"
+        public static let upgrade = "Upgrade to M"
+        public static let ownAccount = "Use own account"
+        public static let queued = "Queued"
+        public static let resetTitle = "Reset to clean image?"
+        public static let resetBody = "The disk is replaced with a new one. Nothing on it is kept; hosted repositories clone again."
+        public static let resetConfirm = "Reset"
+        public static let deleteTitle = "Delete cloud device?"
+        public static let deleteBody = "The device, its disk and its backups are deleted."
+        public static let deleteConfirm = "Delete"
+    }
+
+    private static func tier(_ key: String) -> Tier { tiers[key] ?? tiers["s"]! }
+
+    private static func parse(_ iso: String) -> Date {
+        ISO8601DateFormatter().date(from: iso) ?? Date(timeIntervalSince1970: 0)
+    }
+
+    private static var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }
+
+    /// A system event's next state (nil = ignored).
+    public static func transition(state: String, event: String) -> String? { transitions[state]?[event] }
+
+    public struct ActionInput: Sendable {
+        public let action: String
+        public let caller: String
+        public let state: String?
+        public let entitled: Bool
+        public let hoursLeft: Bool
+        public let capacity: Bool
+        public let periodEnd: String
+
+        public init(action: String, caller: String, state: String?, entitled: Bool, hoursLeft: Bool, capacity: Bool, periodEnd: String) {
+            self.action = action
+            self.caller = caller
+            self.state = state
+            self.entitled = entitled
+            self.hoursLeft = hoursLeft
+            self.capacity = capacity
+            self.periodEnd = periodEnd
+        }
+    }
+
+    public enum ActionResult: Equatable, Sendable {
+        case ok(state: String, queued: Bool)
+        case refused(refusal: String, code: String, message: String)
+    }
+
+    private static func refuse(_ refusal: String, _ input: ActionInput) -> ActionResult {
+        let spec = refusals[refusal]!
+        let message = spec.copy
+            .replacingOccurrences(of: "{date}", with: resetsLabel(input.periodEnd))
+            .replacingOccurrences(of: "{state}", with: input.state ?? "")
+        return .refused(refusal: refusal, code: spec.code, message: message)
+    }
+
+    /// What an action does to a member's cloud device: its next state or THE refusal.
+    public static func cloudAction(_ input: ActionInput) -> ActionResult {
+        let action = input.action
+        if action == "create" {
+            if !input.entitled { return refuse("noEntitlement", input) }
+            if let state = input.state, state != "deleted" { return refuse("alreadyExists", input) }
+            if !input.hoursLeft { return refuse("hoursUsedUp", input) }
+            return .ok(state: "creating", queued: !input.capacity)
+        }
+        guard let state = input.state, state != "deleted" else { return refuse("notFound", input) }
+        if action != "wake" && input.caller != "owner" { return refuse("wrongOwner", input) }
+        if !(actions[action]?.contains(state) ?? false) { return refuse("invalidState", input) }
+        if ["wake", "restart", "reset"].contains(action) {
+            if !input.entitled { return refuse("noEntitlement", input) }
+            if !input.hoursLeft { return refuse("hoursUsedUp", input) }
+            if !input.capacity && (bootsFrom[action]?.contains(state) ?? false) { return refuse("capacity", input) }
+        }
+        let next = action == "wake" ? (state == "suspended" ? "running" : state) : actionTargets[action]!
+        return .ok(state: next, queued: false)
+    }
+
+    /// Whether a trigger wakes a suspended device (only a session send).
+    public static func wakes(_ trigger: String) -> Bool { wakeTriggers.contains(trigger) }
+
+    public static func hoursUsedUp(tier key: String, activeSeconds: Int64) -> Bool {
+        activeSeconds >= tier(key).activeHours * hour
+    }
+
+    /// Why a running device suspends now (nil = it keeps running).
+    public static func suspendDue(
+        state: String, tier key: String, busySessions: Int, lastActiveAt: String, now: String, activeSeconds: Int64
+    ) -> String? {
+        if state != "running" || busySessions > 0 { return nil }
+        if hoursUsedUp(tier: key, activeSeconds: activeSeconds) { return "hoursUsedUp" }
+        let idle = parse(now).timeIntervalSince(parse(lastActiveAt))
+        return idle >= Double(idleSuspendMinutes * 60) ? "idle" : nil
+    }
+
+    /// A session start: `start` now or `queue` in the device queue.
+    public static func sessionStart(tier key: String, busySessions: Int) -> String {
+        busySessions < tier(key).sessions ? "start" : "queue"
+    }
+
+    public struct Span: Sendable {
+        public let state: String
+        public let from: String
+        public let to: String?
+
+        public init(state: String, from: String, to: String?) {
+            self.state = state
+            self.from = from
+            self.to = to
+        }
+    }
+
+    private static func millis(_ iso: String) -> Int64 { Int64((parse(iso).timeIntervalSince1970 * 1000).rounded()) }
+
+    /// Whole seconds in `running` within [periodStart, now].
+    public static func activeSeconds(spans: [Span], periodStart: String, now: String) -> Int64 {
+        let start = millis(periodStart)
+        let end = millis(now)
+        var ms: Int64 = 0
+        for span in spans where span.state == "running" {
+            let from = max(millis(span.from), start)
+            let to = min(span.to.map(millis) ?? end, end)
+            if to > from { ms += to - from }
+        }
+        return ms / 1000
+    }
+
+    /// The period's end: one calendar month later in UTC, the day clamped.
+    public static func periodEnd(_ periodStart: String) -> String {
+        let start = parse(periodStart)
+        let end = utc.date(byAdding: .month, value: 1, to: start) ?? start
+        return ISO8601DateFormatter().string(from: end)
+    }
+
+    private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+    /// `{date}` of the reset: `MMM d`, English, UTC.
+    public static func resetsLabel(_ date: String) -> String {
+        let parts = utc.dateComponents([.month, .day], from: parse(date))
+        return "\(months[(parts.month ?? 1) - 1]) \(parts.day ?? 1)"
+    }
+
+    /// The VM's egress limit now (Mbit/s).
+    public static func egressMbit(tier key: String, bytes: Int64) -> Int {
+        let t = tier(key)
+        return bytes >= t.egressMonthGb * gb ? throttleMbit : t.egressMbit
+    }
+
+    /// Tenths, floored: one decimal below 10, whole from 10.
+    private static func amount(_ tenths: Int64) -> String {
+        tenths < 100 && tenths % 10 != 0 ? "\(tenths / 10).\(tenths % 10)" : "\(tenths / 10)"
+    }
+
+    public struct UsageRow: Equatable, Sendable {
+        public let key: String
+        public let label: String
+        public let value: String
+        public let fraction: Double
+        public let tone: String
+    }
+
+    private static func row(_ key: String, _ label: String, _ value: String, used: Double, limit: Double) -> UsageRow {
+        let fraction = (min(1, used / limit) * 100).rounded() / 100
+        let tone = fraction >= 1 ? "danger" : fraction >= 0.8 ? "warning" : "neutral"
+        return UsageRow(key: key, label: label, value: value, fraction: fraction, tone: tone)
+    }
+
+    private static func fill(_ template: String, _ used: String, _ limit: CustomStringConvertible) -> String {
+        template.replacingOccurrences(of: "{used}", with: used).replacingOccurrences(of: "{limit}", with: limit.description)
+    }
+
+    /// The device page's Usage rows: Active hours, Disk, Sessions.
+    public static func usageRows(tier key: String, activeSeconds: Int64, diskBytes: Int64, busySessions: Int) -> [UsageRow] {
+        let t = tier(key)
+        return [
+            row("activeHours", Copy.activeHours, fill(Copy.hoursValue, amount(activeSeconds / 360), t.activeHours),
+                used: Double(activeSeconds), limit: Double(t.activeHours * hour)),
+            row("disk", Copy.disk, fill(Copy.diskValue, amount(diskBytes / 100_000_000), t.diskGb),
+                used: Double(diskBytes), limit: Double(t.diskGb * gb)),
+            row("sessions", Copy.sessions, fill(Copy.sessionsValue, "\(busySessions)", t.sessions),
+                used: Double(busySessions), limit: Double(t.sessions)),
+        ]
+    }
+
+    public struct AlertAction: Equatable, Sendable {
+        public let key: String
+        public let label: String
+    }
+
+    public struct LimitAlert: Equatable, Sendable {
+        public let title: String
+        public let actions: [AlertAction]
+    }
+
+    /// The inline Alert once the period's hours are used up (nil = none).
+    public static func limitAlert(tier key: String, activeSeconds: Int64, periodEnd: String) -> LimitAlert? {
+        guard hoursUsedUp(tier: key, activeSeconds: activeSeconds) else { return nil }
+        let own = AlertAction(key: "ownAccount", label: Copy.ownAccount)
+        let actions = key == "s" ? [AlertAction(key: "upgrade", label: Copy.upgrade), own] : [own]
+        return LimitAlert(title: Copy.hoursUsedUp.replacingOccurrences(of: "{date}", with: resetsLabel(periodEnd)), actions: actions)
+    }
+
+    /// The header's state badge (nil = none).
+    public static func stateBadge(state: String, queued: Bool) -> Badge? {
+        if state == "deleted" { return nil }
+        return badges[state == "creating" && queued ? "queued" : state]
+    }
+
+    public struct ProgressStep: Equatable, Sendable {
+        public let key: String
+        public let label: String
+        public let status: String
+        public let detail: String?
+    }
+
+    public struct CreateProgress: Equatable, Sendable {
+        public let value: Double
+        public let steps: [ProgressStep]
+    }
+
+    /// The create (and reset) card's steps.
+    public static func createProgress(state: String, step: String?, queued: Bool) -> CreateProgress {
+        let at = state == "running" ? createSteps.count : (createSteps.firstIndex { $0.key == step } ?? 0)
+        let steps = createSteps.enumerated().map { i, s in
+            let status = i < at ? "done" : i > at ? "pending" : state == "failed" ? "error" : "running"
+            return ProgressStep(key: s.key, label: s.label, status: status, detail: i == at && s.key == "reserving" && queued ? Copy.queued : nil)
+        }
+        return CreateProgress(value: Double(at) / Double(createSteps.count), steps: steps)
+    }
+
+    public struct MenuItem: Equatable, Sendable {
+        public let key: String
+        public let label: String
+        public let destructive: Bool
+        public let enabled: Bool
+    }
+
+    /// The gear menu, each item enabled where its action is allowed.
+    public static func menuItems(state: String) -> [MenuItem] {
+        if state == "deleted" { return [] }
+        return menu.map { MenuItem(key: $0.key, label: $0.label, destructive: $0.destructive, enabled: actions[$0.key]?.contains(state) ?? false) }
+    }
+
+    /// A device's default icon by kind (no icon picked).
+    public static func kindIcon(_ kind: String) -> String { kindIcons[kind] ?? kindIcons["desktop"]! }
+}

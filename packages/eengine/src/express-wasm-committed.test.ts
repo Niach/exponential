@@ -26,3 +26,18 @@ test(`the committed wasm stays inside 500 KB gzipped`, () => {
 })
 
 replayExpress(() => engine)
+
+// #VAPP-337: express-host.json `screenCases`: `screenForms: true` = each
+// outbox entry carries `screenArgs` (Dec a number, Ref the stored uuid).
+test(`screenForms: the outbox carries the screens' forms`, async () => {
+  const host = (await import(`../fixtures/express-host.json`, { with: { type: `json` } })).default as any
+  for (const c of host.screenCases) {
+    const invocation = { action: c.action, args: c.args, origin: `gesture` as const, now: `2026-12-03T09:00:00.000Z`, rand: `0`.repeat(64), device: `d` }
+    for (const screenForms of [true, false]) {
+      const got = engine.run({ package: `p`, body: host.body, state: c.state, invocation, screenForms }, () => ({ error: `portUnavailable` }))
+      if (got.outcome !== `committed`) throw new Error(`${c.id}: ${JSON.stringify(got)}`)
+      const want = c.expect.map((e: Record<string, unknown>) => (screenForms ? e : { port: e.port, op: e.op, args: e.args }))
+      expect(got.outbox.map(({ key: _key, ...e }) => e), c.id).toEqual(want)
+    }
+  }
+})

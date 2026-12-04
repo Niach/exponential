@@ -147,6 +147,8 @@ const READ_ONLY_EXTRA = new Set([
   `exponential_repositories_run_log`,
   // #EXP-2341: session history is a read.
   `exponential_sessions_history`,
+  // #EXP-2363: your cloud device's status is a read.
+  `exponential_devices_cloud`,
 ])
 function isRead(name: string): boolean {
   return /_(get|list)$/.test(name) || READ_ONLY_EXTRA.has(name)

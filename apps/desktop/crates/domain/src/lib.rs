@@ -158,6 +158,8 @@ pub mod chat_document;
 pub mod client_version;
 // EXP-1121: the Start coding readiness checklist, fixture-locked ×4.
 pub mod coding_readiness;
+// #EXP-2362: cloud devices (cloud-device.json), fixture-locked ×4.
+pub mod cloud_device;
 /// S-3: the New-chat composer's agent picker row (composer-home.json `agentRow`).
 pub mod composer_agent_row;
 // #FEED-219: every composer's synced draft, fixture-locked ×4.
@@ -295,3 +297,5 @@ pub mod transcript_grouping;
 
 pub use enums::{IssuePriority, IssueStatus};
 pub use rows::member_fallback_label;
+/// #EXP-2370: the weekly limit of the Exponential AI account (weekly-usage.json).
+pub mod weekly_usage;

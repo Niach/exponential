@@ -1685,7 +1685,8 @@ private fun RunFaceContent(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(bottom = bottomInset),
+                // #EXP-2376: the band never grows under the header band.
+                .padding(top = topInset, bottom = bottomInset),
         ) {
         // THE session composer (shared with the chat + the agent channel);
         // the face hands it its banners and the strips around the menus.
@@ -1748,18 +1749,24 @@ internal fun SessionUsageSheet(
     // source, so the sheet stays reachable while EITHER has something.
     val contextUsage = sessionUsage
     val switchOptions = accountSwitch.options
-    LaunchedEffect(sheetUsage, contextUsage, switchOptions) {
-        if (sheetUsage == null && contextUsage == null && switchOptions.isEmpty()) {
+    // #EXP-2370: the Exponential AI account's week (the composer polls it).
+    val weekly = rememberWeeklyUsage(viewModel)
+    LaunchedEffect(sheetUsage, contextUsage, switchOptions, weekly) {
+        if (sheetUsage == null && contextUsage == null && switchOptions.isEmpty() && weekly == null) {
             onDismiss()
         }
     }
     // EXP-909: one on-demand refresh of the run's login when the overlay
     // opens — the machine answers by re-reporting, which arrives through sync.
     // Once per open; the VM refuses it when there is nothing to ask.
+    // #EXP-2370: the weekly figures are re-read on the same open.
     LaunchedEffect(open) {
-        if (open) viewModel.refreshRunUsage()
+        if (open) {
+            viewModel.refreshRunUsage()
+            viewModel.refreshWeeklyUsage()
+        }
     }
-    if (open && (sheetUsage != null || contextUsage != null || switchOptions.isNotEmpty())) {
+    if (open && (sheetUsage != null || contextUsage != null || switchOptions.isNotEmpty() || weekly != null)) {
         // EXP-909: THE overlay, identical ×4 — the run's account as the
         // header, its windows, the Context line, then only the OTHER accounts.
         val nowMs = rememberUsageClock()
@@ -1778,6 +1785,14 @@ internal fun SessionUsageSheet(
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // ── #EXP-2370 (weekly-usage.json): the Exponential AI
+                // account's week FIRST, above the context window.
+                if (weekly != null) {
+                    WeeklyUsageSection(weekly)
+                    if (contextUsage != null || headerCaption != null || sheetUsage != null || otherAccounts.isNotEmpty()) {
+                        GroupDivider()
+                    }
+                }
                 // ── EXP-1051: where this run's context window actually GOES.
                 // FIRST, above the machine's plan limits: the window is the
                 // thing the person can act on (compact, start fresh), and the
@@ -6283,7 +6298,12 @@ internal fun SessionComposer(
     )
     // The context ring ×4 (web `percent !== null`): only once the run has
     // reported its context numbers — never an empty circle.
-    val contextPercent = AgentUsagePresentation.contextPercent(sessionUsage)
+    // #EXP-2370 (weekly-usage.json): the Exponential AI account's week — THE
+    // poller for this session (once a minute while on screen). The ring also
+    // opens the sheet when only the week has something to say (web
+    // `percent ?? weekly.percent`).
+    val weekly = rememberWeeklyUsage(viewModel, poll = true)
+    val contextPercent = AgentUsagePresentation.contextPercent(sessionUsage) ?: weekly?.percent
     val hasUsage = contextPercent != null
     val hostLaunchDefaults by viewModel.hostLaunchDefaults.collectAsStateWithLifecycle()
 
@@ -6581,8 +6601,11 @@ internal fun SessionComposer(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        // #EXP-2376: the composer is measured first; the cards above take
+        // what is left (a tall decision card's body scrolls inside it).
         Column(
             modifier = Modifier
+                .weight(1f, fill = false)
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp),
         ) {
@@ -6637,8 +6660,18 @@ internal fun SessionComposer(
             }
             beforeComposer()
             // N-12: THE Dock's cards, 6dp over the composer.
-            Box(Modifier.fillMaxWidth().padding(bottom = 6.dp).testTag(Dock.TestIds.DOCK)) {
+            Box(Modifier.weight(1f, fill = false).fillMaxWidth().padding(bottom = 6.dp).testTag(Dock.TestIds.DOCK)) {
                 if (dock != null) dock(sessionDock) else SessionDockCards(sessionDock)
+            }
+            // #EXP-2370: the week used up on the Exponential AI account = THE
+            // inline Alert at the composer's top edge (never in the
+            // transcript); `ownAccount` = the Usage sheet's account switch.
+            weekly?.alert?.let { alert ->
+                WeeklyLimitAlert(
+                    alert = alert,
+                    onOwnAccount = onOpenUsage,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
             }
             // EXP-1211: the quick replies sit directly above the card, and
             // hide whenever the composer does (the ask dock). Web's `/` menu
@@ -6779,6 +6812,9 @@ internal fun SessionComposer(
                 // Stop that interrupts the agent.
                 working = agentWorking,
                 onInterrupt = viewModel::interrupt,
+                // #EXP-2370: walled on the Exponential AI account = no Send
+                // (Stop still stops a running turn).
+                sendDisabled = weekly?.sendDisabled == true,
                 expanded = expanded,
                 onExpandedChange = onExpandedChange,
                 attach = attach,
@@ -6896,6 +6932,8 @@ internal fun SteerComposer(
      *  is a Stop that interrupts it. */
     working: Boolean,
     onInterrupt: () -> Unit,
+    /** #EXP-2370 (weekly-usage.json `sendDisabled`): Send off, Stop kept. */
+    sendDisabled: Boolean = false,
     /** EXP-790: expanded (the card with its field) or folded to the bar. */
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
@@ -6969,6 +7007,7 @@ internal fun SteerComposer(
             live = live,
             working = working,
             onInterrupt = onInterrupt,
+            sendDisabled = sendDisabled,
             attach = attach,
             menu = menu,
             onRemoveImage = onRemoveImage,
@@ -7083,6 +7122,7 @@ private fun ExpandedSteerComposer(
     live: Boolean,
     working: Boolean,
     onInterrupt: () -> Unit,
+    sendDisabled: Boolean,
     attach: com.exponential.app.ui.agent.ComposerAttachPicker,
     menu: SessionComposerMenu,
     onRemoveImage: (Int) -> Unit,
@@ -7097,7 +7137,7 @@ private fun ExpandedSteerComposer(
      *  one — keyed per menu, so two menus never clear each other's guard. */
     onMenuOpenChange: (id: String, open: Boolean) -> Unit = { _, _ -> },
 ) {
-    val canSend = (value.text.isNotBlank() || pendingImages.isNotEmpty()) && !sending && live
+    val canSend = (value.text.isNotBlank() || pendingImages.isNotEmpty()) && !sending && live && !sendDisabled
     // EXP-790: nothing to send and the agent mid-turn — the glyph is a Stop.
     val stop = working && live && value.text.isBlank() && pendingImages.isEmpty()
     // EXP-698: the value carries its SELECTION, because picking an image drops

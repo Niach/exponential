@@ -67,7 +67,7 @@ fn every_fixture_section_is_replayed() {
     let f = fixture();
     let mut keys: Vec<&String> = f.as_object().unwrap().keys().collect();
     keys.sort();
-    assert_eq!(keys, ["$comment", "app", "argsCases", "body", "changeCases", "decCases", "stateCases", "storedKindCases", "viewCases"]);
+    assert_eq!(keys, ["$comment", "app", "argsCases", "body", "changeCases", "decCases", "screenCases", "stateCases", "storedKindCases", "viewCases"]);
 }
 
 #[test]
@@ -96,8 +96,53 @@ fn kind_names_and_dates() {
 fn args_cases() {
     let f = fixture();
     for c in cases(&f, "argsCases") {
-        let req = json!({ "body": f["body"], "action": c["action"], "args": c["args"] });
+        let req = json!({ "body": f["body"], "action": c["action"], "args": c["args"], "inputs": c.get("inputs").cloned().unwrap_or(Json::Null), "rows": c.get("rows").cloned().unwrap_or(Json::Null) });
         let got: Json = serde_json::from_str(&host::args_json(&req.to_string()).unwrap()).unwrap();
         assert_eq!(got, c["expect"], "{}", c["id"]);
+    }
+}
+
+/// #VAPP-337: `screenForms: true` = each outbox entry carries `screenArgs`
+/// (Dec a JSON number, Ref the stored uuid); without it the answer is as before.
+#[test]
+fn screen_cases() {
+    struct NoPorts;
+    impl eengine_express::PortHost for NoPorts {
+        fn call(&mut self, _package: &str, _port: &str, _op: &str, _args: &Json) -> Result<Json, String> {
+            Err("unavailable".into())
+        }
+    }
+    let f = fixture();
+    for c in cases(&f, "screenCases") {
+        let id = c["id"].as_str().unwrap();
+        let invocation = json!({ "action": c["action"], "args": c["args"], "origin": "gesture", "now": "2026-12-03T09:00:00.000Z", "rand": "0".repeat(64), "device": "d" });
+        for screen in [true, false] {
+            let req = json!({ "package": "p", "body": f["body"], "state": c["state"], "invocation": invocation, "screenForms": screen });
+            let got: Json = serde_json::from_str(&eengine_express::run(&req.to_string(), &mut NoPorts).unwrap()).unwrap();
+            assert_eq!(got["outcome"], "committed", "{id}: {got}");
+            let outbox: Vec<Json> = got["outbox"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| {
+                    let mut e = e.clone();
+                    e.as_object_mut().unwrap().remove("key");
+                    e
+                })
+                .collect();
+            let want: Vec<Json> = c["expect"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| {
+                    let mut e = e.clone();
+                    if !screen {
+                        e.as_object_mut().unwrap().remove("screenArgs");
+                    }
+                    e
+                })
+                .collect();
+            assert_eq!(outbox, want, "{id} (screenForms {screen})");
+        }
     }
 }

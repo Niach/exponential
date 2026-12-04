@@ -315,6 +315,7 @@ mod title_bar;
 mod undock;
 mod usage_bar;
 mod usage_sheet;
+mod weekly_usage;
 mod work_header;
 mod agent_account_actions;
 mod undocked_terminal;

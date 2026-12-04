@@ -44,9 +44,10 @@ bun scripts/express-flag-day.ts --apply --publish-held <app id|slug>,...  # publ
 - **Statuses:**
   - `migrate`: written, or would be.
   - `current`: already migrated.
-  - `held`: converted, but its actions lose something. It gets a draft only and stays unpublished on format 7 hosts; old clients keep running it. Its editor reworks it.
-  - `skip`: no version.
+  - `held`: converted, but its actions lose something, the engine refuses it, or (#VAPP-328) the web renderer would show "This app needs an update" for it (the same package check, `express-migrate/renderer-check.ts`). It gets a draft only and stays unpublished on format 7 hosts; old clients keep running it. Its editor reworks it.
+  - `skip`: no version, or (#VAPP-328) a trashed app whose package predates format 6 (no `formatVersion`), noted as such.
   - `failed`: nothing is written for that app.
+- **Over the package cap (#VAPP-328):** the cap (`packageMaxBytes`, 131,072 B) is a write rule, and the migration is no one's write. So an app whose conversion grows past it is still `migrate`d and published whole; its line shows `overCap: <bytes>`, and no client checks the cap at load. Its next save by a person or an agent is refused with the cap's message until it is trimmed. Prod `arbeitsstunden` is one (134,539 B).
 - **Each line shows:** published `vP→vN`, head `vH→vM`, the hashes, the converter issues and warnings, the kind mapping (`entry→Entry`), record counts per kind (unchanged), and the format 6 versions kept as superseded.
 - **Diff review:** compare the staging and prod dry runs app by app. Expected on prod (the #VAPP-315 round 3 dry run: 16 apps, 9 with versions, 36 versions): about 7 `migrate`, 1 `held` (app 4: three `set`s read `data.touched.rows` / `data.draft.lut`), and the rest `skip`. Stop on more than ~10 % deviation in any total, or on any `failed`.
 - **Hand fixes:**
@@ -106,21 +107,25 @@ bun scripts/express-browser-check.ts run --base-url https://next.exponential.at 
 - **What it does:**
   - Each package is imported the way the flag day leaves a migrated app: v1 is its format 6 package, which the server converts and `apps.package` keeps for old clients. If the envelope under check is a different one, it's published as v2 over it.
     - The format 6 package comes from the export's `package`/`draft_package`, or from a format 6 app file with the same id (`samples/apps/*.app.json` pairs with `samples/apps/v7`).
-  - As the member, it presses the app's main create action and then its main edit action on the row that create made. It runs each through both runners with the same inputs and the same clock:
+  - As the member, it presses the app's main create action, then its main edit action on the row that create made, then its first port action (#VAPP-337, `portAction`: a `pick`, an `open_edit`, a device or network call) on that row, with an id param holding the row's stored id as a Table's select passes it. It runs each through both runners with the same inputs and the same clock:
     - format 6: eUI's `runAction` on `apps.package`;
     - format 7: the web host's `runExpressAction` on `apps.express`.
-    - Each runner commits ONE `apps.records.batch`. No `call` step runs, and a format 7 port other than `ui` is `portUnavailable`, so nothing reaches mail or the network.
+    - Each runner commits ONE `apps.records.batch`. No `call` step runs. A format 7 port other than `ui` is a stub (`express-stub-ports.ts`): its registered kind (express-check.json built-ins, ports.json `builtins` and capability snapshot), a read answered with a placeholder of its result type, effects recorded and never sent. A port action that needs a real answer (a kind with no stub, a format 6 call waiting for its result) is a note, not a finding. Nothing reaches mail or the network.
   - The rows are read back (`apps.records.list`, computed fields included) and compared field by field: kind, id shape, author, and per field absent vs null vs "", JSON type and value.
+  - The screen writes are compared too (`screenDiff`: format 6 `set` vs format 7 `ui.setSurface`): path, value and JSON type, so a Dec reaching the screen as text or an engine id where format 6 wrote the stored uuid fails.
 - **Inputs** (`express-parity.ts` `parityArgs`):
-  - The create leaves every optional Text or Date "" and every optional number null, as an empty form does.
+  - The create leaves every optional Text "" and every optional number null, as an empty form does. An optional Date holds the run's day, as a date field defaults to it. When the create has an optional Date, a separate phase, `create (empty dates)`, presses it again with those dates "" (the host's `today` is the next day, so a one-per-day rule doesn't see the first create).
   - A choice takes its first value. That's an enum, or a Text the format 6 package lists as an `enum`.
   - The edit fills every param with other values.
+  - They are realistic where a host could slip (#VAPP-337): a person param (`userId`, `member`, `who`…) and every plain Text of the edit hold a uuid-shaped value (`PARITY_UUID`), decimals have cents (7.25, 0.1), dates sit at month ends. The host's inputs (`now`, `today`, `me`) stay unset: the host fills them.
 - **Exit 1** on any difference, including one path committing while the other refuses.
 - **Command:**
   ```bash
   bun scripts/express-browser-check.ts run --base-url https://next.exponential.at --bearer "$TOKEN" --submit --member-bearer "$MEMBER_TOKEN" \
     --report /tmp/browser-check.json --shots /tmp/browser-check-shots /tmp/prod-apps ../../samples/apps/v7 ../../samples/apps
   ```
+- **Known differences** (`express-parity.ts` `KNOWN_DIFFERENCES`, matched by app, action, phase and field): shown in the report as `known difference (<reason>)` notes, never a failure. Every other difference still exits 1.
+  - standup `post`, `create (empty dates)`, `date`: format 6 refuses an empty optional date; format 7 applies the app's own `_today` fallback.
 - **Not failures, listed as notes:**
   - an app with no format 6 package: no old client runs it;
   - a format 6 package that doesn't import: a held app;
@@ -148,6 +153,10 @@ For every app this does the following:
 - removes the self-hosted marker.
 
 `apps.package`, `draft_package` and every record were never touched. Format 7 versions written by editors after the flag day are lost from the live DB, but they stay in the report and the backup. Then **redeploy the previous image** (prod pin before the flag day). The additive columns stay; the old code ignores them.
+
+**After a rollback A (#VAPP-328):**
+- Apps CREATED after the flag day have only format 7 versions, so the rollback drops them from the live DB. They restore from the report, which keeps every dropped package.
+- An app EDITED since the flag day can show "This app needs an update" on the old image. Its format 6 source was validated by the newer code, and the old image's checks read it differently: on staging, crm and crm-2 failed on the wording of their tests. So run the browser check (`scripts/express-browser-check.ts`) after any rollback, and restore any such app's previous format 6 version.
 
 **B. Re-serve format 6 without a redeploy:** not possible. The new code refuses format 6. A is the path.
 

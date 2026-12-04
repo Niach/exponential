@@ -308,6 +308,15 @@ fn stored_fields(k: &Json) -> Vec<(&str, &str)> {
         .unwrap_or_default()
 }
 
+/// #VAPP-328: the HOST-FILLED field (express-host.json): a kind's `authorId:
+/// Text?` is the row's author (`authorId`, else `createdBy`); never written
+/// back, never in the view's schema.
+pub const AUTHOR_FIELD: &str = "authorId";
+
+fn is_author_field(name: &str, ty: &str) -> bool {
+    name == AUTHOR_FIELD && ty == "Text?"
+}
+
 fn is_singleton(k: &Json) -> bool {
     k.get("singleton").and_then(Json::as_bool).unwrap_or(false)
 }
@@ -322,6 +331,9 @@ fn record_kind6(k: &Json) -> Json {
             let Some(ty) = f.get("type").and_then(Json::as_str) else { continue };
             if let Some(Json::String(c)) = f.get("computed") {
                 computed.insert(name.clone(), Json::String(c.clone()));
+                continue;
+            }
+            if is_author_field(name, ty) {
                 continue;
             }
             let mut field = schema_field(ty);
@@ -573,6 +585,8 @@ struct Row<'a> {
     id: &'a str,
     kind: &'a str,
     data: Option<&'a Map<String, Json>>,
+    /// The row's author: `authorId`, else `createdBy` (#VAPP-328).
+    author: Option<&'a str>,
 }
 
 fn rows_of(rows: &Json) -> Result<Vec<Row<'_>>, Bad> {
@@ -585,7 +599,8 @@ fn rows_of(rows: &Json) -> Result<Vec<Row<'_>>, Bad> {
         .map(|r| {
             let id = r.get("id").and_then(Json::as_str).ok_or("`rows[].id`: a string")?;
             let kind = r.get("kind").and_then(Json::as_str).ok_or("`rows[].kind`: a string")?;
-            Ok(Row { id, kind, data: r.get("data").and_then(Json::as_object) })
+            let author = r.get("authorId").and_then(Json::as_str).or_else(|| r.get("createdBy").and_then(Json::as_str));
+            Ok(Row { id, kind, data: r.get("data").and_then(Json::as_object), author })
         })
         .collect::<Result<_, &str>>()
         .map_err(ToOwned::to_owned)
@@ -617,7 +632,8 @@ fn state_of(body: &Json, rows: &[Row<'_>]) -> BTreeMap<String, Vec<Json>> {
         let mut rec = Map::new();
         rec.insert("id".into(), Json::String(id));
         for (name, ty) in stored_fields(k) {
-            rec.insert(name.to_owned(), to_engine(ty, row.data.and_then(|d| d.get(name))));
+            let v = if is_author_field(name, ty) { row.author.map_or(Json::Null, |a| Json::String(a.to_owned())) } else { to_engine(ty, row.data.and_then(|d| d.get(name))) };
+            rec.insert(name.to_owned(), v);
         }
         list.push(Json::Object(rec));
     }
@@ -625,6 +641,35 @@ fn state_of(body: &Json, rows: &[Row<'_>]) -> BTreeMap<String, Vec<Json>> {
         sort_by_id(list);
     }
     state
+}
+
+/// The engine ids (32 hex) of the stored rows [`state`] keeps as records
+/// with their own id: declared kinds, not singletons.
+fn stored_ids(body: &Json, rows: &[Row<'_>]) -> BTreeSet<String> {
+    let empty = Map::new();
+    let kinds = kinds_of(body).unwrap_or(&empty);
+    rows.iter()
+        .filter(|r| is_uuid(r.id) && kinds.get(&kind_name7(r.kind)).is_some_and(|k| !is_singleton(k)))
+        .map(|r| ref_of(r.id))
+        .collect()
+}
+
+/// A run's typed value → the screens' (format 6) JSON form (#VAPP-337): a
+/// Dec → a JSON number (as [`changes`] writes it), a Ref → the stored uuid,
+/// a Text naming a record of the run (`ids`: the engine ids, 32 hex) → its
+/// stored uuid (a screen compares it with the uuids its sources show; any
+/// other Text stays), lists and maps per item, everything else its engine
+/// JSON form.
+pub fn screen_value(v: &eengine_core::value::Value, ids: &BTreeSet<String>) -> Json {
+    use eengine_core::value::Value;
+    match v {
+        Value::Dec(d) => js_parse_number(&d.to_text()),
+        Value::Ref(_, id) => Json::String(uuid_of(id)),
+        Value::Text(t) if is_hex32(t) && ids.contains(t) => Json::String(uuid_of(t)),
+        Value::List(l) => Json::Array(l.iter().map(|x| screen_value(x, ids)).collect()),
+        Value::Record(r) => Json::Object(r.iter().map(|(k, x)| (k.clone(), screen_value(x, ids))).collect()),
+        other => eengine_core::value::to_json(other),
+    }
 }
 
 /// Stored rows → the engine state of `body` (`{body, rows}` → `{Kind: [records]}`).
@@ -689,7 +734,7 @@ pub fn changes(request: &Json) -> Result<Json, Bad> {
     let no_rows = Vec::new();
     for kind in all_kinds {
         let Some(k) = kinds.get(kind) else { continue };
-        let fields = stored_fields(k);
+        let fields: Vec<(&str, &str)> = stored_fields(k).into_iter().filter(|(n, t)| !is_author_field(n, t)).collect();
         let before: BTreeMap<String, &Json> = pre.get(kind).unwrap_or(&no_rows).iter().map(|r| (id_key(r), r)).collect();
         let after: BTreeMap<String, &Json> =
             post.get(kind).and_then(Json::as_array).unwrap_or(&no_rows).iter().map(|r| (id_key(r), r)).collect();
@@ -730,14 +775,16 @@ pub fn changes(request: &Json) -> Result<Json, Bad> {
     Ok(json!({ "changes": out }))
 }
 
-/// An action's arguments in the engine's JSON forms (`{body, action, args}` →
-/// the args): each declared param converted like [`state`] converts a field
-/// (a Dec as a JSON number → Dec text, a Ref uuid → hex, a DateTime → ms Z,
-/// per List item); undeclared args unchanged, an unknown action = the args
-/// unchanged (the engine refuses it); a Text param holding a uuid → its
-/// 32 hex (a converted `id == (param)` query compares engine ids); an
-/// optional param holding "" → null (format 6's VAPP-206 rule). A screen's controls hold numbers and
-/// stored ids; the engine reads a Dec only as text.
+/// An action's arguments in the engine's JSON forms (`{body, action, args,
+/// rows?}` → the args): each declared param converted like [`state`]
+/// converts a field (a Dec as a JSON number → Dec text, a Ref uuid → hex
+/// always, a DateTime → ms Z, per List item); undeclared args unchanged, an
+/// unknown action = the args unchanged (the engine refuses it); #VAPP-337: a
+/// Text param (or a `List<Text>` item) holding a uuid → its 32 hex ONLY when
+/// it names a stored row of `rows` (a converted `id == (param)` query
+/// compares engine ids), any other uuid (a member id) stays text; an
+/// optional param holding "" → null (format 6's VAPP-206 rule). A screen's
+/// controls hold numbers and stored ids; the engine reads a Dec only as text.
 pub fn args(request: &Json) -> Result<Json, Bad> {
     let action = request.get("action").and_then(Json::as_str).ok_or("`action`: a string")?;
     let mut args = match request.get("args") {
@@ -746,20 +793,42 @@ pub fn args(request: &Json) -> Result<Json, Bad> {
         _ => return Err("`args`: an object".to_owned()),
     };
     let params = request.get("body").and_then(|b| b.get("actions")).and_then(|a| a.get(action)).and_then(|a| a.get("params")).and_then(Json::as_array);
+    let ids = stored_ids(request.get("body").unwrap_or(&Json::Null), &rows_of(request.get("rows").unwrap_or(&Json::Null))?);
+    // A stored row's id (any spelling of its uuid) → the engine's id; anything else unchanged.
+    let row_ref = |v: &Json| match v {
+        Json::String(s) if is_uuid(s) && ids.contains(&ref_of(s)) => Json::String(ref_of(s)),
+        _ => v.clone(),
+    };
     for p in params.into_iter().flatten() {
         let (Some(name), Some(ty)) = (p.get("name").and_then(Json::as_str), p.get("type").and_then(Json::as_str)) else { continue };
         if let Some(v) = args.get(name) {
-            // A Text param holding a stored record id (a format 6 screen
-            // passes the row's uuid): the engine's ids are 32 hex, so a
-            // converted `id == (param)` query matches.
+            // A Text param holding a stored record's id (a format 6 screen
+            // passes the row's uuid; a Table's select a list of them): the
+            // engine's ids are 32 hex, so `id == (param)` matches. Any other
+            // uuid (a member id) is text.
             // An optional param left "" (an unpicked Select, an emptied
             // Input) is no value, as format 6 passed it (VAPP-206).
             let converted = match v {
                 Json::String(s) if s.is_empty() && ty.ends_with('?') => Json::Null,
-                Json::String(s) if bare(ty) == "Text" && is_uuid(s) => Json::String(ref_of(s)),
+                _ if bare(ty) == "Text" => row_ref(v),
+                Json::Array(items) if bare(ty) == "List<Text>" => Json::Array(items.iter().map(row_ref).collect()),
                 _ => to_engine(ty, Some(v)),
             };
             args.insert(name.to_owned(), converted);
+        }
+    }
+    // #VAPP-328: the action INPUTS (`inputs: {now, today, me}`): the param
+    // `_<input>`, else `<input>`, declared with exactly the input's type and
+    // absent from the args gets the host's value.
+    if let Some(inputs) = request.get("inputs").and_then(Json::as_object) {
+        for (input, ty) in [("now", "DateTime"), ("today", "Date"), ("me", "Text")] {
+            let Some(v) = inputs.get(input).filter(|v| v.is_string()) else { continue };
+            let declared = |n: &str| params.into_iter().flatten().any(|p| p.get("name").and_then(Json::as_str) == Some(n) && p.get("type").and_then(Json::as_str) == Some(ty));
+            let under = format!("_{input}");
+            let name = if declared(&under) { under } else if declared(input) { input.to_owned() } else { continue };
+            if !args.contains_key(&name) {
+                args.insert(name, to_engine(ty, Some(v)));
+            }
         }
     }
     Ok(Json::Object(args))

@@ -253,6 +253,8 @@ fun Modifier.imageLongPress(enabled: Boolean, onLongPress: () -> Unit): Modifier
 /** The active instance's origin (THE `imageSource` origin); empty signed out. */
 @Composable
 fun rememberInstanceOrigin(): String {
+    // A preview or a JVM render (#EXP-2376's band test) has no Hilt graph.
+    if (androidx.compose.ui.platform.LocalInspectionMode.current) return ""
     val context = LocalContext.current
     val auth = remember(context) { tallImageEntryPoint(context).authRepository() }
     val origin by auth.instanceUrl.collectAsState()

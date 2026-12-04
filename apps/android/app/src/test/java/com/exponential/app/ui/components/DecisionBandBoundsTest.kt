@@ -1,0 +1,155 @@
+package com.exponential.app.ui.components
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.dp
+import com.exponential.app.domain.PlanCard
+import com.exponential.app.domain.SessionTree
+import com.exponential.app.ui.theme.ExponentialTheme
+import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
+
+/**
+ * #EXP-2376: a big paged plan (11 pages of long GFM with a table, 10 large
+ * pictures) in THE band must leave the header and THE composer usable: the
+ * card's BODY gives way (decision-card.json: header and footer pinned, the
+ * body scrolls), never the composer, also with the keyboard up. The band
+ * here mirrors the session view's: the header band on top, the bottom band
+ * (Dock + composer) aligned to the bottom over the keyboard's inset.
+ * `EXP_ANDROID_SHOTS=<dir>` also writes `decision-band-*.png`.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-420dpi")
+class DecisionBandBoundsTest {
+    private val header = 64
+    private val composer = 64
+
+    private fun bigPlan(): SessionTree.SessionChatRow.Plan {
+        val table = (1..14).joinToString("\n") { "| Screen $it | Result total for the year $it | 1${it}0 € | ok |" }
+        val text = List(6) {
+            "The calculator keeps the inputs on the left and the live result on the right; every change recomputes at once and the summary card stays pinned while the form scrolls."
+        }.joinToString("\n\n") + "\n\n| Screen | What | Value | State |\n|---|---|---|---|\n" + table
+        val pages = (1..11).map { n ->
+            JsonObject(buildMap {
+                put("title", JsonPrimitive("Page $n: the calculator's screen $n"))
+                put("text", JsonPrimitive(text))
+                if (n <= 10) put("pictures", JsonArray(listOf(JsonPrimitive("sheet-$n"))))
+                if (n == 3 || n == 9) {
+                    put("question", JsonObject(mapOf(
+                        "id" to JsonPrimitive("q$n"),
+                        "prompt" to JsonPrimitive("Which layout for screen $n?"),
+                        "options" to JsonArray(listOf(JsonPrimitive("Two columns"), JsonPrimitive("One column"))),
+                    )))
+                }
+            })
+        }
+        val card = JsonObject(mapOf(
+            "kind" to JsonPrimitive("plan"),
+            "plan" to JsonPrimitive("erechner: final UI draft"),
+            "pages" to JsonArray(pages),
+            "pictures" to JsonArray((1..10).map { n ->
+                JsonObject(mapOf(
+                    "label" to JsonPrimitive("sheet-$n"),
+                    "attachmentId" to JsonPrimitive("00000000-0000-4000-8000-0000000000%02d".format(n)),
+                    "width" to JsonPrimitive(3600),
+                    "height" to JsonPrimitive(2400),
+                ))
+            }),
+        ))
+        return SessionTree.SessionChatRow.Plan(id = "big-plan", sessionId = "s", plan = "erechner: final UI draft", decision = null)
+            .also { it.pages = PlanCard.paintedPages(card) }
+    }
+
+    private fun render(name: String, keyboard: Int): Map<String, Rect> {
+        val bounds = HashMap<String, Rect>()
+        fun Modifier.track(key: String) = onGloballyPositioned { bounds[key] = it.boundsInRoot() }
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java)
+        controller.get().setTheme(android.R.style.Theme_DeviceDefault_NoActionBar)
+        val activity = controller.setup().get()
+        val ask = DecisionAsk(bigPlan())
+        val actions = DecisionActions(onAnswer = { _, _, s -> s(false) }, onDecidePlan = { _, _, s -> s(false) }, onDismiss = { _, s -> s(false) }, onOpenFull = { _, _ -> })
+        activity.setContent {
+            ExponentialTheme {
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground, androidx.compose.ui.platform.LocalInspectionMode provides true) {
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                        Box(Modifier.fillMaxWidth().height(header.dp).background(Color(0xFF333333)).track("header")) { Text("Header") }
+                        // The session view's bottom band (AgentSessionScreen + SessionComposer).
+                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(top = header.dp, bottom = keyboard.dp)) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Column(Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = 12.dp)) {
+                                    Box(Modifier.weight(1f, fill = false).fillMaxWidth().padding(bottom = 6.dp).track("dock")) {
+                                        DecisionDock(asks = listOf(ask), sources = emptyList(), actions = actions) { _, _, _ -> }
+                                    }
+                                }
+                                Box(Modifier.fillMaxWidth().height(composer.dp).background(Color(0xFF555555)).track("composer")) { Text("Composer") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val root = activity.window.decorView
+        val metrics = activity.resources.displayMetrics
+        repeat(20) {
+            ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS)
+            root.measure(View.MeasureSpec.makeMeasureSpec(metrics.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(metrics.heightPixels, View.MeasureSpec.EXACTLY))
+            root.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
+        }
+        System.getenv("EXP_ANDROID_SHOTS")?.takeIf { it.isNotBlank() }?.let { dir ->
+            val bitmap = Bitmap.createBitmap(metrics.widthPixels, metrics.heightPixels, Bitmap.Config.ARGB_8888)
+            root.draw(Canvas(bitmap))
+            File(dir).mkdirs()
+            File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        val density = metrics.density
+        println("EXP-2376 $name px=${metrics.heightPixels} density=$density bounds=$bounds")
+        return bounds.mapValues { (_, r) -> Rect(r.left / density, r.top / density, r.right / density, r.bottom / density) }
+    }
+
+    private fun assertUsable(name: String, keyboard: Int) {
+        val b = render(name, keyboard)
+        val composerRect = b["composer"]
+        assertTrue("$name: the composer is drawn ($composerRect)", composerRect != null && composerRect.height >= composer - 1)
+        assertTrue("$name: the composer sits over the keyboard ($composerRect)", composerRect!!.bottom <= 915 - keyboard + 1)
+        val dock = b["dock"]
+        assertTrue("$name: the card stays under the header ($dock)", dock != null && dock.top >= header - 1)
+    }
+
+    @Test
+    fun `a big paged plan leaves the composer usable`() = assertUsable("decision-band-closed", keyboard = 0)
+
+    @Test
+    fun `a big paged plan leaves the composer usable over the keyboard`() = assertUsable("decision-band-keyboard", keyboard = 330)
+}

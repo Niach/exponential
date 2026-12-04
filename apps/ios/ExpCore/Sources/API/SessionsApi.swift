@@ -331,6 +331,14 @@ public final class SessionsApi: Sendable {
         return result.mcpServerIds
     }
 
+    /// #EXP-2370 (weekly-usage.json): the Exponential AI account's weekly
+    /// figures for this session's composer; nil = nothing to draw.
+    public func weeklyUsage(accountId: String, sessionId: String) async throws -> WeeklyUsageFeed? {
+        try await trpc.query(
+            accountId: accountId, path: "billing.weeklyUsage", input: SessionIdInput(sessionId: sessionId)
+        )
+    }
+
     public func unlinkIssue(accountId: String, sessionId: String, issueId: String) async throws {
         try await trpc.mutationVoid(
             accountId: accountId,

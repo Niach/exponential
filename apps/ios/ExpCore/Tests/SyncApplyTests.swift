@@ -758,6 +758,47 @@ final class SyncApplyTests: XCTestCase {
         XCTAssertEqual(renamed?.isPrivate, true)
     }
 
+    // #EXP-2363: a cloud_devices row off the wire — `queued` as Postgres
+    // text, the bigint counters as text, nullable picks as JSON null; a
+    // partial (suspended, more usage) keeps the rest of the row.
+    func testCloudDeviceInsertDecodesAndPersists() async throws {
+        let json = """
+            {"id":"c1","user_id":"u1","device_row_id":null,"tier":"m","state":"creating","queued":"t",
+             "step":"placing","image_version":null,"period_start":"2026-12-01T00:00:00Z",
+             "active_seconds":"3600","egress_bytes":"5368709120","disk_bytes":"21474836480",
+             "last_active_at":null,"created_at":"2026-12-03T09:00:00Z","updated_at":"2026-12-03T09:00:00Z"}
+            """
+        let device = try JSONDecoder().decode(CloudDeviceEntity.self, from: Data(json.utf8))
+        XCTAssertTrue(device.queued)
+        XCTAssertNil(device.deviceRowId)
+        XCTAssertEqual(device.tier, "m")
+        XCTAssertEqual(device.activeSeconds, 3600)
+        XCTAssertEqual(device.egressBytes, 5_368_709_120)
+        XCTAssertEqual(device.diskBytes, 21_474_836_480)
+        try await applyBatch(
+            messages: [.insert(key: #""public"."cloud_devices"/"c1""#, value: device)],
+            name: "cloud-devices", table: "cloud_devices", pool: pool
+        )
+        let stored = try await pool.read { try CloudDeviceEntity.fetchOne($0, key: "c1") }
+        XCTAssertEqual(stored, device)
+        let partial = ShapeMessage<CloudDeviceEntity>.partialUpdate(
+            key: #""public"."cloud_devices"/"c1""#,
+            columns: columns([
+                "id": "c1", "state": "suspended", "queued": "f", "device_row_id": "d1",
+                "active_seconds": "7200", "last_active_at": "2026-12-03T10:00:00Z",
+            ])
+        )
+        try await applyBatch(messages: [partial], name: "cloud-devices", table: "cloud_devices", pool: pool)
+        let suspended = try await pool.read { try CloudDeviceEntity.fetchOne($0, key: "c1") }
+        XCTAssertEqual(suspended?.state, "suspended")
+        XCTAssertEqual(suspended?.queued, false)
+        XCTAssertEqual(suspended?.deviceRowId, "d1")
+        XCTAssertEqual(suspended?.activeSeconds, 7200)
+        XCTAssertEqual(suspended?.diskBytes, 21_474_836_480)
+        XCTAssertEqual(suspended?.tier, "m")
+        XCTAssertEqual(suspended?.lastActiveAt, "2026-12-03T10:00:00Z")
+    }
+
     // EXP-878: an issue_drafts row off the wire — `label_ids` is a Postgres
     // uuid[] text literal (`{a,b}`), the nullable picks arrive as JSON null,
     // and the stored [String] reads back through GRDB's JSON encoding.
