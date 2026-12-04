@@ -5,7 +5,7 @@
   "type": "module",
   "main": "./src/index.ts",
   "scripts": {
-    "generate": "bun run ./scripts/generate.ts && bun run ./scripts/rows-swift.ts",
+    "generate": "bun run ./scripts/generate.ts && bun run ./scripts/rows-rust.ts && bun run ./scripts/rows-swift.ts",
     "test": "bun test ./src"
   },
   "dependencies": {
@@ -63,6 +63,7 @@
     "./message-session": "./src/message-session.ts",
     "./guide-viewer": "./src/guide-viewer.ts",
     "./member-space": "./src/member-space.ts",
+    "./send-device": "./src/send-device.ts",
     "./agent-settings": "./src/agent-settings.ts",
     "./schedule-picker": "./src/schedule-picker.ts",
     "./chats": "./src/chats.ts",

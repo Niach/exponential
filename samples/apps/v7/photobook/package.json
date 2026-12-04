@@ -193,7 +193,8 @@
           },
           {
             "name": "photos",
-            "type": "List<Text>"
+            "type": "List<Text>",
+            "max": 1000
           }
         ],
         "uses": [
@@ -967,10 +968,10 @@
       }
     ]
   },
-  "hash": "blake3:477c8baac68a5d940b3e1b1e1f7b77e3befb550671f8dc26405b9830b3d07927",
+  "hash": "blake3:0a93478486fafc621eea13e3871ac9bc2ed9a154d2daf1c79121db6f7f01bf34",
   "signature": {
     "alg": "ed25519",
     "key": "gnJbl7QgSXJ3pH1V_YRf3PulSYjFm2mSfsEJHPVOdEs",
-    "sig": "IUCg0-Fq9eFEaupj7O_RjeBD0IB2PeG5-m0Pn6NYPOo6Cnpxlg9uWIfzHgOoortdlr6zucAdTxEHBAJho2mwDg"
+    "sig": "Pu8QQ0Kt1_hjfzLYmvAuZ6e3WX-TQpb0c3V_Iq5Zl-ZhoLg7bsMtPaBtB4potIc1im0ugzesIR8QItvwY7rhAA"
   }
 }

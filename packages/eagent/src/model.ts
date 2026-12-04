@@ -91,6 +91,8 @@ export interface Watch {
   at: number | null
   /** What the person reads ("CI #1130", "EXP-12", "14:30"): the host's, the core never derives it. */
   label: string
+  /** #EXP-2384: `pr_checks` only, what it last fired for (`<headSha>:<state>`, else the host's text); absent = never. */
+  fired?: string
 }
 
 export type QuestionCard = { kind: `question`; question: string; options?: string[]; multi?: boolean; custom?: boolean }
