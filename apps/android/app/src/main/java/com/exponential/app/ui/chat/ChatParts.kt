@@ -931,11 +931,19 @@ fun ChatAskCard(row: SessionTree.SessionChatRow, onAnswer: ChatAnswer, onDecideP
     }
     // #EXP-1561 (waiting-cards.json): a DISMISSED card = ONE quiet line.
     if (row is SessionTree.SessionChatRow.Plan && row.decision == AskDock.DECISION_DISMISSED) {
-        DismissedCardLine(plan = true, title = AskDock.askDockTitle(row.plan))
+        DismissedCardLine(
+            plan = true,
+            title = AskDock.askDockTitle(row.plan),
+            line = com.exponential.app.domain.WaitingCards.dismissedLine(row.withdrawn == true, row.withdrawnReason),
+        )
         return
     }
     if (row is SessionTree.SessionChatRow.Question && row.dismissed == true) {
-        DismissedCardLine(plan = false, title = AskDock.askDockTitle(row.question))
+        DismissedCardLine(
+            plan = false,
+            title = AskDock.askDockTitle(row.question),
+            line = com.exponential.app.domain.WaitingCards.dismissedLine(row.withdrawn == true, row.withdrawnReason),
+        )
         return
     }
     if (row is SessionTree.SessionChatRow.Plan) {

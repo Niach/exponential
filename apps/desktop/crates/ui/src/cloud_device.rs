@@ -1,0 +1,463 @@
+//! #EXP-2369 (`fixtures/cloud-device.json`, its last paragraph "THE CREATE
+//! CARD"): the cloud device on the desktop. The pure rules are
+//! [`domain::cloud_device`] (replayed over the fixture); this file draws
+//! them with the components the app already has:
+//!
+//! - [`CloudCard`]: the FIRST card of the device-setup block (the Add device
+//!   dialog, onboarding's devices step), the same chrome as the desktop and
+//!   server cards: `create` = the tier rows + `copy.create`, `progress` = a
+//!   Progress bar over the four steps with the readiness marks.
+//! - the device page of a `cloud` device: [`header_badges`] (tier + state),
+//!   [`gear_button`] (the `menu` items, Reset/Delete behind the destructive
+//!   confirm, then Device settings), [`limit_alert`] and [`usage_section`].
+//!
+//! Every piece reads ONE [`CloudDeviceView`] through [`CloudDeviceSource`],
+//! THE seam: until the cloud_devices shape lands (#EXP-2363) it has no data
+//! live (the card and the page's cloud sections stay hidden) and every action
+//! through it fails with the failed-action toast; the `cloud-device`
+//! specimen feeds it the fixture's `specimen` views.
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    div, px, AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window,
+};
+use gpui_component::{
+    button::{Button, ButtonVariants as _},
+    h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _,
+};
+
+pub(crate) use domain::cloud_device::{CloudDeviceView, CreateCard, CLOUD_DEVICE};
+use domain::cloud_device::{self as model, ProgressStep, UsageRow};
+use domain::rows::DeviceRow;
+
+use crate::controls::{PointerMenuButtonExt as _, WebControl as _};
+use crate::icons::registry;
+
+/// A Usage row's meter width (wide: value + meter trailing on the row).
+const METER_W: f32 = 160.;
+/// The meter's track (the usage bars' own).
+const METER_H: f32 = 6.;
+
+// ---------------------------------------------------------------------------
+// THE seam
+// ---------------------------------------------------------------------------
+
+/// What an action through the seam asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum CloudAct {
+    Create(String),
+    Menu(String),
+    Upgrade,
+    OwnAccount,
+}
+
+impl CloudAct {
+    /// The failed-action toast's `{verb}` / `{thing}`.
+    fn words(&self) -> (String, String) {
+        let c = &CLOUD_DEVICE.copy;
+        let device = c.title.to_lowercase();
+        match self {
+            CloudAct::Create(_) => ("create".into(), device),
+            CloudAct::Menu(key) => (key.clone(), device),
+            CloudAct::Upgrade => ("upgrade".into(), device),
+            CloudAct::OwnAccount => {
+                let label = c.own_account.to_lowercase();
+                let (verb, thing) = label.split_once(' ').unwrap_or((label.as_str(), ""));
+                (verb.to_string(), thing.to_string())
+            }
+        }
+    }
+}
+
+/// THE one typed source of the cloud device view (#EXP-2369). Live it has
+/// no data until the cloud_devices shape (#EXP-2363).
+pub(crate) struct CloudDeviceSource;
+
+impl CloudDeviceSource {
+    /// Whether the live block offers cloud devices at all (the create card's
+    /// `enabled`): false until #EXP-2363.
+    pub(crate) fn enabled(_cx: &App) -> bool {
+        false
+    }
+
+    /// The person's own cloud device, `None` = none (or no data yet).
+    pub(crate) fn mine(_cx: &App) -> Option<CloudDeviceView> {
+        None
+    }
+
+    /// The view of a synced `cloud` device row, `None` = no data yet.
+    pub(crate) fn view(row: &DeviceRow, _cx: &App) -> Option<CloudDeviceView> {
+        if row.kind.as_deref() != Some("cloud") {
+            return None;
+        }
+        None
+    }
+
+    /// Runs `act`: no router yet, so it fails with the failed-action toast.
+    pub(crate) fn act(act: CloudAct, cx: &mut App) {
+        let (verb, thing) = act.words();
+        crate::action_error::failed_action(&verb, &thing, None, cx);
+    }
+}
+
+/// Whether the live device-setup block draws the cloud card.
+pub(crate) fn live_card_shows(cx: &App) -> bool {
+    if !CloudDeviceSource::enabled(cx) {
+        return false;
+    }
+    let mine = CloudDeviceSource::mine(cx);
+    model::create_card(mine.as_ref().map(|v| v.state.as_str()), mine.as_ref().and_then(|v| v.step.as_deref())) != CreateCard::None
+}
+
+// ---------------------------------------------------------------------------
+// The create card
+// ---------------------------------------------------------------------------
+
+/// The device-setup block's cloud card.
+pub(crate) struct CloudCard {
+    id: SharedString,
+    /// The picked tier (`None` = `defaultTier`).
+    selected: Option<String>,
+    /// `Some` = a specimen's fixed view (`Some(None)` = no device); `None` =
+    /// the seam's `mine()`.
+    specimen: Option<Option<CloudDeviceView>>,
+}
+
+impl CloudCard {
+    pub(crate) fn live(id: &str) -> Self {
+        Self { id: id.to_string().into(), selected: None, specimen: None }
+    }
+
+    pub(crate) fn specimen(id: &str, view: Option<CloudDeviceView>) -> Self {
+        Self { id: id.to_string().into(), selected: None, specimen: Some(view) }
+    }
+
+    fn view(&self, cx: &App) -> Option<CloudDeviceView> {
+        match &self.specimen {
+            Some(view) => view.clone(),
+            None => CloudDeviceSource::mine(cx),
+        }
+    }
+
+    fn render_create(&self, cx: &mut gpui::Context<Self>) -> Div {
+        let theme = cx.theme();
+        let (muted, foreground) = (theme.muted_foreground, theme.foreground);
+        let rows = model::tier_rows(self.selected.as_deref());
+        let pick = rows.iter().find(|row| row.selected).map(|row| row.key.clone()).unwrap_or_else(|| CLOUD_DEVICE.default_tier.clone());
+        let list = v_flex().gap_2().children(rows.into_iter().enumerate().map(|(ix, row)| {
+            let key = row.key.clone();
+            let label = SharedString::from(format!("{} {}", row.label, row.spec));
+            h_flex()
+                .id(SharedString::from(format!("{}-tier-{ix}", self.id)))
+                .role(gpui::Role::ListItem)
+                .aria_label(label)
+                .w_full()
+                .min_w_0()
+                .items_center()
+                .gap_3()
+                .px_3()
+                .py_2()
+                .rounded(px(theme::tokens::radius::MD))
+                .border_1()
+                .border_color(if row.selected { foreground.opacity(0.7) } else { theme::tokens::glass::STROKE_CARD.to_hsla() })
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.selected = Some(key.clone());
+                    cx.notify();
+                }))
+                .child(div().flex_shrink_0().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).text_color(foreground).child(SharedString::from(row.label)))
+                .child(div().flex_1().min_w_0().truncate().text_sm().text_color(muted).child(SharedString::from(row.spec)))
+                .when(row.selected, |this| this.child(Icon::new(registry::UI_CHECK).size_4().flex_shrink_0().text_color(foreground)))
+        }));
+        crate::device_setup::card_shell()
+            .child(crate::device_setup::card_header(registry::UI_CLOUD, CLOUD_DEVICE.copy.title.clone()))
+            .child(list)
+            .child(
+                h_flex().child(
+                    Button::new(SharedString::from(format!("{}-create", self.id)))
+                        .primary()
+                        .web_sm()
+                        .label(CLOUD_DEVICE.copy.create.clone())
+                        .on_click(move |_, _, cx| CloudDeviceSource::act(CloudAct::Create(pick.clone()), cx)),
+                ),
+            )
+    }
+
+    fn render_progress(&self, view: &CloudDeviceView, cx: &App) -> Div {
+        let progress = view.create_progress();
+        crate::device_setup::card_shell()
+            .child(crate::device_setup::card_header(registry::UI_CLOUD, CLOUD_DEVICE.copy.title.clone()))
+            .child(
+                gpui_component::progress::Progress::new(SharedString::from(format!("{}-progress", self.id)))
+                    .value((progress.value * 100.) as f32)
+                    .accessibility_label(CLOUD_DEVICE.copy.title.clone()),
+            )
+            .child(v_flex().gap_2().children(progress.steps.iter().map(|step| step_row(step, cx))))
+    }
+}
+
+/// One step: its readiness mark, the label, the muted detail trailing.
+fn step_row(step: &ProgressStep, cx: &App) -> Div {
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    h_flex()
+        .w_full()
+        .min_w_0()
+        .items_center()
+        .gap_2()
+        .text_sm()
+        .child(div().flex_shrink_0().size_4().flex().items_center().justify_center().child(step_mark(&step.status, cx)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_color(if step.status == "pending" { muted } else { theme.foreground })
+                .child(SharedString::from(step.label.clone())),
+        )
+        .children(step.detail.clone().map(|detail| div().flex_shrink_0().text_color(muted).child(SharedString::from(detail))))
+}
+
+/// The device-readiness marks: done = check, running = spinner, pending =
+/// the dashed circle, error = the error mark.
+fn step_mark(status: &str, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    match status {
+        "done" => Icon::new(registry::UI_CHECK).size_4().text_color(theme::tokens::GREEN.to_hsla()).into_any_element(),
+        "running" => crate::feedback::Spinner::new().icon(registry::UI_LOADING).xsmall().into_any_element(),
+        "error" => Icon::new(registry::UI_CLOSE).size_4().text_color(theme.danger).into_any_element(),
+        _ => Icon::new(registry::STATUS_BACKLOG).size_4().text_color(theme.muted_foreground.opacity(0.7)).into_any_element(),
+    }
+}
+
+impl Render for CloudCard {
+    fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+        let _span = tracing::trace_span!("render", view = "CloudCard").entered();
+        if self.specimen.is_none() && !CloudDeviceSource::enabled(cx) {
+            return div();
+        }
+        let view = self.view(cx);
+        let card = model::create_card(view.as_ref().map(|v| v.state.as_str()), view.as_ref().and_then(|v| v.step.as_deref()));
+        match (card, view) {
+            (CreateCard::Create, _) => self.render_create(cx),
+            (CreateCard::Progress, Some(view)) => self.render_progress(&view, cx),
+            _ => div(),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The device page
+// ---------------------------------------------------------------------------
+
+fn tone_color(tone: &str, cx: &App) -> gpui::Hsla {
+    let theme = cx.theme();
+    match tone {
+        "success" => theme::tokens::GREEN.to_hsla(),
+        "danger" => theme.danger,
+        "warning" => theme::tokens::YELLOW.to_hsla(),
+        "info" => theme::tokens::BLUE.to_hsla(),
+        _ => theme.muted_foreground,
+    }
+}
+
+/// The header's badges after the title: the tier (`tiers[tier].label`),
+/// then the state (`stateBadge`, its tone as the dot).
+pub(crate) fn header_badges(view: &CloudDeviceView, cx: &App) -> Vec<AnyElement> {
+    let mut out = vec![crate::device_sandbox::tag_frame(cx).font_weight(gpui::FontWeight::SEMIBOLD).child(view.tier_label()).into_any_element()];
+    if let Some(badge) = view.state_badge() {
+        out.push(
+            crate::device_sandbox::tag_frame(cx)
+                .child(crate::surface::live_dot(tone_color(&badge.tone, cx), false))
+                .child(SharedString::from(badge.label))
+                .into_any_element(),
+        );
+    }
+    out
+}
+
+fn menu_icon(key: &str) -> crate::icons::ExpIcon {
+    match key {
+        "suspend" => registry::RUN_PAUSE,
+        "restart" => registry::UI_REFRESH,
+        "reset" => registry::RUN_RESUME,
+        _ => registry::UI_DELETE,
+    }
+}
+
+/// Reset and Delete confirm with the destructive confirm first.
+fn confirm(key: &str, window: &mut Window, cx: &mut App) {
+    let c = &CLOUD_DEVICE.copy;
+    let (title, body, ok) = if key == "reset" {
+        (&c.reset_title, &c.reset_body, &c.reset_confirm)
+    } else {
+        (&c.delete_title, &c.delete_body, &c.delete_confirm)
+    };
+    let key = key.to_string();
+    let spec = crate::native_dialog::AlertSpec::new(ok.clone(), body.clone(), ok.clone())
+        .question(title.clone())
+        .ok_variant(gpui_component::button::ButtonVariant::Danger)
+        .on_ok(move |_, cx| {
+            CloudDeviceSource::act(CloudAct::Menu(key.clone()), cx);
+            true
+        });
+    crate::native_dialog::open_alert(window, cx, spec);
+}
+
+/// What a menu row does.
+pub(crate) fn run_menu_item(key: &str, destructive: bool, window: &mut Window, cx: &mut App) {
+    if destructive {
+        confirm(key, window, cx);
+    } else {
+        CloudDeviceSource::act(CloudAct::Menu(key.to_string()), cx);
+    }
+}
+
+/// The gear (owner only): `menuItems(state)` in order (disabled ones
+/// disabled, Reset/Delete destructive), then a separator and the device's
+/// settings (`settings` = the row id it opens; `None` = no entry).
+pub(crate) fn gear_button(id: &str, view: &CloudDeviceView, settings: Option<String>, cx: &App) -> crate::controls::PointerMenu<Button> {
+    let items = view.menu_items();
+    let settings_label = domain::sidebar_tree::sidebar_tree_copy().device_settings.clone();
+    crate::controls::header_button(SharedString::from(id.to_string()), registry::NAV_SETTINGS, settings_label.clone(), cx).pointer_menu(
+        move |menu, _window, cx| {
+            let mut menu = menu;
+            for item in items.iter() {
+                let key = item.key.clone();
+                let destructive = item.destructive;
+                let row = if destructive && item.enabled {
+                    crate::controls::danger_menu_item(item.label.clone(), Icon::new(menu_icon(&item.key)), cx)
+                } else {
+                    crate::controls::pointer_label_item(item.label.clone(), !item.enabled).icon(Icon::new(menu_icon(&item.key)))
+                };
+                menu = menu.item(row.disabled(!item.enabled).on_click(move |_: &gpui::ClickEvent, window, cx| run_menu_item(&key, destructive, window, cx)));
+            }
+            if let Some(row_id) = settings.clone() {
+                menu = menu.separator().item(crate::controls::pointer_label_item(settings_label.clone(), false).icon(Icon::new(registry::NAV_SETTINGS)).on_click(
+                    move |_: &gpui::ClickEvent, window, cx| {
+                        crate::navigation::navigate(window, cx, crate::navigation::Screen::DeviceSettings { device_id: row_id.clone() });
+                    },
+                ));
+            }
+            menu
+        },
+    )
+}
+
+/// The menu's rows drawn statically (the specimen's open menu).
+pub(crate) fn menu_rows(view: &CloudDeviceView, cx: &App) -> Div {
+    let theme = cx.theme();
+    let (muted, danger) = (theme.muted_foreground, theme.danger);
+    let row = |icon: crate::icons::ExpIcon, label: String, color: gpui::Hsla| {
+        h_flex()
+            .h(px(crate::controls::MENU_ROW_H))
+            .px_2()
+            .gap_2()
+            .items_center()
+            .text_sm()
+            .text_color(color)
+            .child(Icon::new(icon).size_4().text_color(color))
+            .child(SharedString::from(label))
+    };
+    let mut rows: Vec<Div> = view
+        .menu_items()
+        .into_iter()
+        .map(|item| {
+            let color = if !item.enabled {
+                muted.opacity(0.6)
+            } else if item.destructive {
+                danger
+            } else {
+                theme.popover_foreground
+            };
+            row(menu_icon(&item.key), item.label, color)
+        })
+        .collect();
+    rows.push(div().my_1().h(px(1.)).bg(theme.border));
+    rows.push(row(registry::NAV_SETTINGS, domain::sidebar_tree::sidebar_tree_copy().device_settings.clone(), theme.popover_foreground));
+    v_flex()
+        .w(px(220.))
+        .p_1()
+        .rounded(px(theme::tokens::radius::MD))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.popover)
+        .children(rows)
+}
+
+/// The inline Alert above Usage once the period's hours are used up: its
+/// title, then its actions as buttons. `None` = hours left.
+pub(crate) fn limit_alert(id: &str, view: &CloudDeviceView, cx: &App) -> Option<Div> {
+    let alert = view.limit_alert()?;
+    let buttons = h_flex().flex_shrink_0().gap_2().children(alert.actions.into_iter().enumerate().map(|(ix, action)| {
+        let act = if action.key == "upgrade" { CloudAct::Upgrade } else { CloudAct::OwnAccount };
+        let button = Button::new(SharedString::from(format!("{id}-alert-{}", action.key))).web_sm().label(action.label);
+        (if ix == 0 { button.primary() } else { button.outline() }).on_click(move |_, _, cx| CloudDeviceSource::act(act.clone(), cx))
+    }));
+    Some(
+        crate::controls::alert(crate::controls::AlertVariant::Default, Some(Icon::new(registry::UI_WARNING).text_color(theme::tokens::YELLOW.to_hsla())), cx)
+            .items_center()
+            .child(div().flex_1().min_w_0().child(crate::controls::alert_title(alert.title)))
+            .child(buttons),
+    )
+}
+
+fn usage_row(row: &UsageRow, cx: &App) -> Div {
+    let theme = cx.theme();
+    let severity = match row.tone.as_str() {
+        "danger" => crate::usage_bar::Severity::Danger,
+        "warning" => crate::usage_bar::Severity::Warning,
+        _ => crate::usage_bar::Severity::Normal,
+    };
+    let percent = (row.fraction * 100.).round().clamp(0., 100.) as u8;
+    h_flex()
+        .w_full()
+        .min_w_0()
+        .items_center()
+        .gap_3()
+        .px_4()
+        .py_3()
+        .child(div().flex_1().min_w_0().truncate().text_sm().text_color(theme.foreground).child(SharedString::from(row.label.clone())))
+        .child(div().flex_shrink_0().text_sm().text_color(theme.muted_foreground).child(SharedString::from(row.value.clone())))
+        .child(div().flex_shrink_0().w(px(METER_W)).child(crate::usage_bar::meter(percent, severity, METER_H, cx)))
+}
+
+/// The `copy.usage` section: the page's section header over the three
+/// `usageRows` (label leading; value + Meter trailing).
+pub(crate) fn usage_section(view: &CloudDeviceView, cx: &App) -> Div {
+    let rows: Vec<Div> = view.usage_rows().iter().map(|row| usage_row(row, cx)).collect();
+    v_flex()
+        .w_full()
+        .min_w_0()
+        .child(crate::surface::glass_section_header(CLOUD_DEVICE.copy.usage.clone(), None, cx))
+        .child(crate::surface::glass_group_rows(rows))
+}
+
+/// The page's cloud block under the header: the limit Alert (when the hours
+/// are used up), then Usage.
+pub(crate) fn page_sections(id: &str, view: &CloudDeviceView, cx: &App) -> Div {
+    v_flex().w_full().min_w_0().gap_6().children(limit_alert(id, view, cx)).child(usage_section(view, cx))
+}
+
+/// The cloud device's header glyph (`kindIcon`) when no icon was picked.
+pub(crate) fn kind_glyph() -> crate::icons::ExpIcon {
+    registry::icon_by_name(model::kind_icon("cloud")).unwrap_or(registry::UI_CLOUD)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn act_words_read_the_fixture() {
+        assert_eq!(CloudAct::Menu("reset".into()).words(), ("reset".into(), "cloud device".into()));
+        assert_eq!(CloudAct::OwnAccount.words(), ("use".into(), "own account".into()));
+        assert_eq!(CloudAct::Create("s".into()).words().0, "create");
+    }
+
+    #[test]
+    fn the_kind_glyph_is_the_cloud() {
+        assert!(matches!(kind_glyph(), crate::icons::ExpIcon::Cloud));
+    }
+}

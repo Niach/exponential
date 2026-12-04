@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from "react"
 import fixture from "@exp/domain-contract/fixtures/session-chat.json"
 import { PLAN_CARD_COPY, PLAN_CARD_GEOMETRY } from "@exp/domain-contract/plan-card"
 import { buildSessionChat } from "@exp/domain-contract/session-tree"
+import { WITHDRAW } from "@exp/domain-contract/waiting-cards"
 import { ChatConversation } from "./session-chat-view"
 
 // EXP-1280: THE rich plan / question card specimen (fixtures/plan-card.json
@@ -97,7 +98,10 @@ export function PlanCardSpecimen() {
   const row = (id: string) => rows.filter((r) => r.id === id)
   const dismissed = useMemo(() => {
     const found = fixture.cases.find((c) => c.name.startsWith(DISMISSED_CASE))
-    return found ? buildSessionChat(found.input as never).rows : []
+    const built = found ? buildSessionChat(found.input as never).rows : []
+    // #FEED-344 (waiting-cards.json WITHDRAW): the same plan, withdrawn.
+    const plan = built.find((r) => r.type === `plan`)
+    return plan ? [...built, { ...plan, id: `n6`, withdrawn: true as const, withdrawnReason: WITHDRAW.specimenReason }] : built
   }, [])
   return (
     <div data-testid="plan-card-specimen" className="flex max-w-2xl flex-col gap-6 text-sm">

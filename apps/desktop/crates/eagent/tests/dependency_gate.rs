@@ -1,8 +1,9 @@
 //! EXP-1426: eagent stays server-free. Every Exponential app crate and
 //! every UI toolkit is refused as a dependency, so the coupling the extraction
 //! removed cannot come back through a convenience import. The one path
-//! dependency allowed is eCore (VAPP-264), the serde-only types every module
-//! may link, as for emcp.
+//! dependencies allowed are eCore (VAPP-264), the serde-only types every
+//! module may link, as for emcp, and exp-http (#EXP-2317), the workspace's one
+//! reqwest client builder (a leaf over reqwest + rustls, no app coupling).
 
 const FORBIDDEN: &[&str] = &[
     "api", "steer", "domain", "coding", "engine", "terminal", "ui", "app", "cli", "sync",
@@ -10,8 +11,8 @@ const FORBIDDEN: &[&str] = &[
     "gpui-component", "gpui_platform", "observability", "sentry",
 ];
 
-/// The path dependencies eagent may take: eCore only.
-const PATH_ALLOWED: &[&str] = &["ecore"];
+/// The path dependencies eagent may take: eCore and exp-http.
+const PATH_ALLOWED: &[&str] = &["ecore", "exp-http"];
 
 #[test]
 fn depends_on_no_app_crate_and_no_ui_toolkit() {
