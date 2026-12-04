@@ -22,6 +22,10 @@ struct PlanPageBody: View {
     /// The answer in flight (its controls wait).
     var busy = false
     let onSubmit: (ChatCardAnswer) -> Void
+    /// #EXP-2382: the page has no composer: a tap on an answer row (answer
+    /// mode already entered) returns to the chat, where the card is the
+    /// band's front and the composer answers the field.
+    var onAnswerInChat: (() -> Void)?
 
     @Environment(AppDependencies.self) private var deps
     @Environment(\.accountId) private var accountId
@@ -56,7 +60,7 @@ struct PlanPageBody: View {
                             model: model, step: model.steps[step], draft: draft,
                             editable: canAnswer && !decided && !busy, markdownContext: markdownContext,
                             large: true, closedAnswers: decided ? (card.answers ?? [:]) : nil,
-                            attachments: answering ? attachments : nil,
+                            onAnswer: onAnswerInChat,
                             onJump: { go($0, count: count) }
                         )
                         // A picture opens THE plan lightbox.

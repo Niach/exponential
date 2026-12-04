@@ -100,6 +100,12 @@ public enum DecisionCard {
         public static let openFull = "Open full plan"
         /// #EXP-2324 ATTACH: the answer field's paperclip.
         public static let attach = "Attach file or image"
+        /// #EXP-2382 ANSWER MODE: the composer's answering chip ({label}),
+        /// its X, the field's placeholder, the squeezed card's picked line.
+        public static let answering = "Answering: {label}"
+        public static let leaveAnswer = "Stop answering"
+        public static let answerPlaceholder = "Type your answer"
+        public static let picked = "Picked: {labels}"
         public static let pages = ["page", "pages"]
         public static let questions = ["question", "questions"]
 
@@ -138,6 +144,9 @@ public enum DecisionCard {
         public static let maxBodyFraction: Double = 0.5
         /// The open headline's scroll cap (#EXP-2326).
         public static let maxTitleHeight: Double = 160
+        /// #EXP-2382: under this much body the answering card shows its
+        /// header + the picked line only.
+        public static let answerMinBody: Double = 96
     }
 
     public enum TestIds {
@@ -159,6 +168,9 @@ public enum DecisionCard {
         /// #EXP-2324 ATTACH: the paperclip, the card's strip.
         public static let attach = "decision-card-attach"
         public static let attachments = "decision-card-attachments"
+        /// #EXP-2382: the card's answer tap row, the composer's answering chip.
+        public static let answerField = "decision-card-answer-field"
+        public static let answering = "decision-card-answering"
     }
 
     // MARK: - Pages
