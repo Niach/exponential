@@ -4,6 +4,7 @@ import { CI_PAGE_COPY, type CiRunContext } from "@exp/domain-contract/ci-page"
 import {
   CI_RUN_COPY,
   CI_RUN_LOG_MAX_LINES,
+  CI_RUN_JOB_FILTER_ABOVE,
   CI_RUN_TEST_IDS,
   RUNNER_DEFAULTS,
   RUNNER_LIMITS,
@@ -328,7 +329,10 @@ export function ciRunTree(
     props: { label: CI_RUN_COPY.filterJobs, name: `jobFilter`, type: `search`, placeholder: CI_RUN_COPY.filterJobs, variant: `box`, size: `sm`, value: { "@path": CI_RUN_JOB_FILTER_PATH } },
     on: { change: { event: { name: CI_RUN_EVENTS.filter } } },
   }
-  const shown = rows.filter((row) => ciJobMatches(row.title, options.filter))
+  // Only a list that can overflow gets the field (a filter over a few jobs
+  // is noise); a hidden field filters nothing.
+  const filterable = rows.length > CI_RUN_JOB_FILTER_ABOVE
+  const shown = filterable ? rows.filter((row) => ciJobMatches(row.title, options.filter)) : rows
   const section: NestedNode = {
     id: `ci-run-jobs-section`,
     component: `Section`,
@@ -350,7 +354,7 @@ export function ciRunTree(
   // Nothing matches: a muted line instead of the rows.
   const list: NestedNode = shown.length > 0 ? section : { id: `ci-run-jobs-none`, component: `Text`, props: { text: CI_RUN_COPY.noJobMatches, variant: `muted` } }
   if (phone) {
-    children.push({ id: `ci-run-jobs-list`, component: `Stack`, props: { direction: `vertical`, gap: `sm`, align: `stretch` }, children: [jobsHead, filter, list] })
+    children.push({ id: `ci-run-jobs-list`, component: `Stack`, props: { direction: `vertical`, gap: `sm`, align: `stretch` }, children: [jobsHead, ...(filterable ? [filter] : []), list] })
   } else {
     children.push({
       id: `ci-run-jobs`,
@@ -361,7 +365,7 @@ export function ciRunTree(
           id: `ci-run-jobs-list`,
           component: `Box`,
           style: { flexDirection: `column`, gap: `$spacing.sm` },
-          children: [jobsHead, filter, { id: `ci-run-jobs-scroll`, component: `ScrollArea`, props: { maxHeight: CI_RUN_JOBS_MAX_HEIGHT }, children: [list] }],
+          children: [jobsHead, ...(filterable ? [filter] : []), { id: `ci-run-jobs-scroll`, component: `ScrollArea`, props: { maxHeight: CI_RUN_JOBS_MAX_HEIGHT }, children: [list] }],
         },
         ...(selected
           ? [{ id: `ci-run-detail`, component: `Box`, style: { minWidth: 0, flexDirection: `column` }, children: [jobCard(model, selected, log, now, phone)] } satisfies NestedNode]

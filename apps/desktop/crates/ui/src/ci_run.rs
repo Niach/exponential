@@ -423,10 +423,13 @@ pub(crate) fn page_tree(input: &PageInput) -> Value {
         return page(children);
     }
     let rows = model::ci_job_rows(input.jobs, input.now_ms);
+    // #EXP-2439: only a list that can overflow gets the filter field (a
+    // filter over a few jobs is noise); a hidden field filters nothing.
+    let filterable = rows.len() > model::job_filter_above();
     let pairs: Vec<(&str, Option<&str>)> = input.jobs.iter().map(|job| (job.status.as_str(), job.conclusion.as_deref())).collect();
     let job_rows: Vec<Value> = rows
         .iter()
-        .filter(|row| job_matches(&row.title, input.filter))
+        .filter(|row| !filterable || job_matches(&row.title, input.filter))
         .map(|row| {
             let row_id = format!("{}.{}", id("jobRow"), row.id);
             let mut props = json!({"title": row.title, "selected": selected.as_deref() == Some(row.id.as_str()), "pressable": true});
@@ -474,10 +477,10 @@ pub(crate) fn page_tree(input: &PageInput) -> Value {
         json!({"id": "ci-run-jobs-section", "component": "Section", "children": job_rows})
     };
     if input.phone {
-        children.push(json!({"id": "ci-run-jobs-list", "component": "Stack", "props": {"direction": "vertical", "gap": "sm", "align": "stretch"}, "children": [jobs_head, filter, section]}));
+        children.push(json!({"id": "ci-run-jobs-list", "component": "Stack", "props": {"direction": "vertical", "gap": "sm", "align": "stretch"}, "children": if filterable { vec![jobs_head, filter, section] } else { vec![jobs_head, section] }}));
     } else {
         let scroll = json!({"id": "ci-run-jobs-scroll", "component": "ScrollArea", "props": {"maxHeight": JOBS_MAX_HEIGHT}, "children": [section]});
-        let mut grid = vec![json!({"id": "ci-run-jobs-list", "component": "Box", "style": {"flexDirection": "column", "gap": "$spacing.sm"}, "children": [jobs_head, filter, scroll]})];
+        let mut grid = vec![json!({"id": "ci-run-jobs-list", "component": "Box", "style": {"flexDirection": "column", "gap": "$spacing.sm"}, "children": if filterable { vec![jobs_head, filter, scroll] } else { vec![jobs_head, scroll] }})];
         if let Some(job) = selected.as_deref().and_then(job_of) {
             grid.push(json!({"id": "ci-run-detail", "component": "Box", "style": {"minWidth": 0, "flexDirection": "column"}, "children": [job_card(input, job, input.log)]}));
         }

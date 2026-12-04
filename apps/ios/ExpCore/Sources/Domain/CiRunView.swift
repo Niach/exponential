@@ -363,7 +363,9 @@ public enum CiRunView {
             "placeholder": .string(CiRun.Copy.filterJobs), "variant": .string("box"), "size": .string("sm"),
             "value": .object(["@path": .string(jobFilterPath)]),
         ], extra: on("change", Events.filter))
-        let shown = rows.filter { jobMatches($0.title, filter: filter) }
+        // Only a list that can overflow gets the field; hidden, it filters nothing.
+        let filterable = rows.count > CiRun.jobFilterAbove
+        let shown = filterable ? rows.filter { jobMatches($0.title, filter: filter) } : rows
         let section = shown.isEmpty
             ? node("ci-run-jobs-none", "Text", props: ["text": .string(CiRun.Copy.noJobMatches), "variant": .string("muted")])
             : node(
@@ -389,11 +391,11 @@ public enum CiRunView {
         if phone {
             children.append(node("ci-run-jobs-list", "Stack", props: [
                 "direction": .string("vertical"), "gap": .string("sm"), "align": .string("stretch"),
-            ], children: [jobsHead, filterField, section]))
+            ], children: filterable ? [jobsHead, filterField, section] : [jobsHead, section]))
         } else {
             let scroll = node("ci-run-jobs-scroll", "ScrollArea", props: ["maxHeight": .number(Double(jobsMaxHeight))], children: [section])
             var grid: [CardJSON] = [
-                node("ci-run-jobs-list", "Box", children: [jobsHead, filterField, scroll], extra: ["style": .object([
+                node("ci-run-jobs-list", "Box", children: filterable ? [jobsHead, filterField, scroll] : [jobsHead, scroll], extra: ["style": .object([
                     "flexDirection": .string("column"), "gap": .string("$spacing.sm"),
                 ])]),
             ]

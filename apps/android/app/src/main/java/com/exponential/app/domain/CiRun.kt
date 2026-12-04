@@ -99,6 +99,9 @@ object CiRun {
 
     /** ci-run.json `logMaxLines`. */
     const val LOG_MAX_LINES_WIDE = 32
+
+    /** #EXP-2439 ci-run.json `jobFilterAbove`: the jobs filter shows above this many jobs. */
+    const val JOB_FILTER_ABOVE = 8
     const val LOG_MAX_LINES_PHONE = 20
 
     enum class RunStatus(val wire: String) {
