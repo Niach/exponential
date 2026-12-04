@@ -370,7 +370,11 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
       const before = restores()
       await tick(t)
       expect(await host.next(`restoreBackup`)).toMatchObject({ vmId: id, diskKey: key })
-      await until(async () => (await deviceRow(id)).restoreFailures === c.failures)
+      // The failure is written in steps: wait for the last one.
+      await until(async () => {
+        const r = await deviceRow(id)
+        return r.restoreFailures === c.failures && (c.expected.verdict === `retry` ? r.retryAt?.getTime() === t.getTime() + c.expected.afterMinutes! * MIN : r.state === `failed`)
+      })
       const row = await deviceRow(id)
       expect(row).toMatchObject({ hostId: null, vmState: null })
       if (c.expected.verdict === `retry`) {
