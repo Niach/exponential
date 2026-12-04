@@ -119,7 +119,7 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
   it(`places, boots, meters, suspends, wakes, backs up, survives a lost host, deletes`, async () => {
     const version = await image()
     const owner = await user()
-    await db.insert(cloudEntitlements).values({ userId: owner, tier: `s`, source: `comp` })
+    await db.insert(cloudEntitlements).values({ userId: owner, tier: `s`, source: `comp`, startsAt: new Date(Date.now() - 60_000) })
     const scope = { userIds: [owner] }
 
     // A hub of the test's own over a real socket; nothing else kicks it.
@@ -195,7 +195,7 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     await one.next(`suspend`)
     await until(async () => (await deviceRow(device.id)).vmState === `suspended`)
     expect((await deviceRow(device.id)).state).toBe(`suspended`)
-    expect((await eventsOf(device.id)).at(-1)).toMatchObject({ kind: `system`, name: `idle`, fromState: `running`, toState: `suspended` })
+    expect((await eventsOf(device.id)).filter((e) => e.name === `idle`).at(-1)).toMatchObject({ kind: `system`, name: `idle`, fromState: `running`, toState: `suspended` })
 
     // ── a session send wakes it; the VM resumes with its key ─────────
     clock = t
@@ -235,7 +235,7 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     await tick(night)
     expect(await one.next(`backup`)).toMatchObject({ vmId: device.id, diskKey: createCmd.diskKey })
     await until(async () => (await deviceRow(device.id)).lastBackupAt !== null)
-    expect((await eventsOf(device.id)).at(-1)).toMatchObject({ kind: `host`, name: `backup`, detail: expect.objectContaining({ keep: 7 }) })
+    expect((await eventsOf(device.id)).filter((e) => e.name === `backup`).at(-1)).toMatchObject({ kind: `host`, name: `backup`, detail: expect.objectContaining({ keep: 7 }) })
 
     // ── the host is lost: suspended, the next wake restores elsewhere ─
     t = new Date(night.getTime() + 5 * MIN)
@@ -246,7 +246,7 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     await reconcileCloud(t, db, hub, scope)
     row = await deviceRow(device.id)
     expect(row).toMatchObject({ state: `suspended`, hostId: null, restorePending: true })
-    expect((await eventsOf(device.id)).at(-1)).toMatchObject({ kind: `system`, name: `hostLost`, toState: `suspended` })
+    expect((await eventsOf(device.id)).filter((e) => e.name === `hostLost`).at(-1)).toMatchObject({ kind: `system`, name: `hostLost`, toState: `suspended` })
 
     const two = new FakeHost(`test-${id8()}`)
     two.clock = () => clock.getTime()
@@ -284,7 +284,7 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
   it(`a create with no connected host waits Queued`, async () => {
     await image()
     const owner = await user()
-    await db.insert(cloudEntitlements).values({ userId: owner, tier: `m`, source: `comp` })
+    await db.insert(cloudEntitlements).values({ userId: owner, tier: `m`, source: `comp`, startsAt: new Date(Date.now() - 60_000) })
     const hub = new CloudHostHub(sqlHubStore(), { log: () => {}, signer: TEST_SIGNER, tickMs: 0 })
     const { device } = await db.transaction((tx) => runCloudAction(sqlCloudStore(tx), { action: `create`, callerId: owner }))
     await reconcileCloud(new Date(), db, hub, { userIds: [owner] })
@@ -296,7 +296,7 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
   it(`sessions.send to a suspended cloud device wakes it; with the hours used up it is refused`, async () => {
     await image()
     const owner = await user()
-    await db.insert(cloudEntitlements).values({ userId: owner, tier: `s`, source: `comp` })
+    await db.insert(cloudEntitlements).values({ userId: owner, tier: `s`, source: `comp`, startsAt: new Date(Date.now() - 60_000) })
     const [team] = await db.insert(teams).values({ name: `Cloud`, slug: `cs-${id8()}` }).returning({ id: teams.id })
     made.teams.push(team!.id)
     await db.insert(teamMembers).values({ teamId: team!.id, userId: owner, role: `owner` })
@@ -334,7 +334,7 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
   it(`a restore that keeps failing backs off 10 min, 30 min, 2 h, then the device fails`, async () => {
     const version = await image()
     const owner = await user()
-    await db.insert(cloudEntitlements).values({ userId: owner, tier: `s`, source: `comp` })
+    await db.insert(cloudEntitlements).values({ userId: owner, tier: `s`, source: `comp`, startsAt: new Date(Date.now() - 60_000) })
     const scope = { userIds: [owner] }
     let clock = new Date()
     const hub = new CloudHostHub(sqlHubStore(), { log: () => {}, now: () => clock, signer: TEST_SIGNER, tickMs: 0 })
@@ -408,7 +408,7 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
   it(`two web processes: a command queued by one reaches a host on the other (NOTIFY, then the tick)`, async () => {
     await image()
     const owner = await user()
-    await db.insert(cloudEntitlements).values({ userId: owner, tier: `s`, source: `comp` })
+    await db.insert(cloudEntitlements).values({ userId: owner, tier: `s`, source: `comp`, startsAt: new Date(Date.now() - 60_000) })
     const scope = { userIds: [owner] }
 
     // Process A: no host of its own. Process B: the host's socket, the
@@ -468,7 +468,7 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
   it(`two processes' passes at once queue one command, not two`, async () => {
     await image()
     const owner = await user()
-    await db.insert(cloudEntitlements).values({ userId: owner, tier: `s`, source: `comp` })
+    await db.insert(cloudEntitlements).values({ userId: owner, tier: `s`, source: `comp`, startsAt: new Date(Date.now() - 60_000) })
     const scope = { userIds: [owner] }
     // A host connected to a third process (nobody claims here).
     const [host] = await db
