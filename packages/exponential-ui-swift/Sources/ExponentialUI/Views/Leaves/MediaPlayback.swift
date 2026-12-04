@@ -1,30 +1,6 @@
 import AVFoundation
 import Observation
-
-/// FEED-346 (fixtures/audio-session.json): AudioPlayer plays ONE AT A TIME
-/// PER APP, like a phone's media session. Every audio playback joins one
-/// session (any surface, a Markdown audio); starting one pauses the one
-/// playing, which keeps its position. A pause, end or stop of another
-/// player changes nothing.
-@MainActor
-final class AudioSession<Player: AnyObject> {
-    private weak var current: Player?
-
-    /// The player playing, nil = none.
-    var playing: Player? { current }
-
-    /// `player` starts: returns the one to pause (nil = none).
-    func play(_ player: Player) -> Player? {
-        let other = current.flatMap { $0 === player ? nil : $0 }
-        current = player
-        return other
-    }
-
-    /// `player` paused, ended or left the screen.
-    func stop(_ player: Player) {
-        if current === player { current = nil }
-    }
-}
+import ExponentialUIPrimitives
 
 /// One Video / AudioPlayer's player (VAPP-103): its `src` plays ONLY through
 /// the surface's policed media request (`SurfaceModel.mediaRequest`: the
@@ -66,17 +42,18 @@ final class MediaPlayback {
         self.kind = kind
     }
 
-    /// FEED-346: the app's ONE audio session (Video is not in it).
-    static let audioSession = AudioSession<MediaPlayback>()
+    /// FEED-346: an audio playback's place in the app's ONE audio session
+    /// (`AudioSessionPlayer.app`, shared with the host's own players; Video
+    /// is not in it): another player starting pauses this one.
+    @ObservationIgnored private(set) lazy var sessionPlayer = AudioSessionPlayer { [weak self] in self?.pause() }
 
     /// An audio playback starts: the one playing pauses.
     private func claim() {
-        guard kind == .audio else { return }
-        Self.audioSession.play(self)?.pause()
+        if kind == .audio { sessionPlayer.start() }
     }
 
     private func release() {
-        if kind == .audio { Self.audioSession.stop(self) }
+        if kind == .audio { sessionPlayer.stop() }
     }
 
     /// Start playing `request` (muted for `autoplay`); a later request
