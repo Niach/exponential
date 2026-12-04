@@ -1,5 +1,5 @@
 {
- "$comment": "#EXP-1804 THE CI RUN PAGE AND RUNNER SECTION AS genUI TREES, the same on every platform (ci-run.json and runner-settings.json say what; this pins HOW, node for node). `ciRun`: inputs of the run page builder (`model` {run, jobs with runnerLabel and steps}, `selected` job id, `log` = the selected job's log as read so far (null = not read), `now`, `phone`, `busy` = the button in flight: rerun | rerunAll | cancel | null, `jobOpen` = a phone drilled into the selected job; #EXP-2172 (the approved redesign): the model also carries the run's title, createdAt, ref, provider, externalUrl, externalAccess, the repository's full name, the PR {number, base} and the author's name) → `tree` (A2UI nested nodes: id, component, props, children, slots, on). `runner`: the runner section (`client`, `caps`, `kind` = the device's desktop | server, `platform`, `settings`, `owner`, `refused` = the last labels entry was refused, `recent` true = the rows of runner-settings.json recentJobs[0]) → `tree`. `after`: a control event of the section (`event` id, `payload`) on `current` settings → the `settings` to write (null = nothing to write) and `refused`. The reference is apps/web/src/lib/ci-run-view.ts (its test replays this file); desktop, iOS and Android build the same trees. Regenerate after a deliberate change with `bun apps/web/scripts/bless-ci-run-view.ts` and review the diff. #EXP-2214: the model may carry `context` (ci-page.json `ciRunContext`): its kind Badge leads the chip strip, a merge queue run's title falls back to its batch title, and its What happened Section (`ci-run-outcome`) sits under the bar; ci-open-pr {pr} opens a PR, Open log fires ci-select-job {job}. #EXP-2439: `filter` (default empty) = the jobs filter field's text: the rows are those whose title holds it (trimmed, any case), a muted `ci-run-jobs-none` (copy.noJobMatches) when none; the list is a head Stack (`ci-run-jobs-title` + the counts as a wrapping `ci-run-jobs-caption`), the search Input `ci-run-jobs-filter` (only above ci-run.json `jobFilterAbove` jobs; hidden, it filters nothing; variant box, its text kept in renderer data `/jobFilter`; `change` fires ci-filter-jobs, payload value = the text, the host rebuilds with it), and the title-less Section; wide, the list sits in the ScrollArea `ci-run-jobs-scroll` (maxHeight 560).",
+ "$comment": "#EXP-1804 THE CI RUN PAGE AND RUNNER SECTION AS genUI TREES, the same on every platform (ci-run.json and runner-settings.json say what; this pins HOW, node for node). `ciRun`: inputs of the run page builder (`model` {run, jobs with runnerLabel and steps}, `selected` job id, `log` = the selected job's log as read so far (null = not read), `now`, `phone`, `busy` = the button in flight: rerun | rerunAll | cancel | null, `jobOpen` = a phone drilled into the selected job; #EXP-2172 (the approved redesign): the model also carries the run's title, createdAt, ref, provider, externalUrl, externalAccess, the repository's full name, the PR {number, base} and the author's name) → `tree` (A2UI nested nodes: id, component, props, children, slots, on). `runner`: the runner section (`client`, `caps`, `kind` = the device's desktop | server, `platform`, `settings`, `owner`, `refused` = the last labels entry was refused, `recent` true = the rows of runner-settings.json recentJobs[0]) → `tree`. `after`: a control event of the section (`event` id, `payload`) on `current` settings → the `settings` to write (null = nothing to write) and `refused`. The reference is apps/web/src/lib/ci-run-view.ts (its test replays this file); desktop, iOS and Android build the same trees. Regenerate after a deliberate change with `bun apps/web/scripts/bless-ci-run-view.ts` and review the diff. #EXP-2214: the model may carry `context` (ci-page.json `ciRunContext`): its kind Badge leads the chip strip, a merge queue run's title falls back to its batch title, and its What happened Section (`ci-run-outcome`) sits under the bar; ci-open-pr {pr} opens a PR, Open log fires ci-select-job {job}. #EXP-2439: `filter` (default empty) = the jobs filter field's text: the rows are those whose title holds it (trimmed, any case), a muted `ci-run-jobs-none` (copy.noJobMatches) when none; the list is a head Stack (`ci-run-jobs-title` + the counts as a wrapping `ci-run-jobs-caption`), the search Input `ci-run-jobs-filter` (only above ci-run.json `jobFilterAbove` jobs; hidden, it filters nothing; variant box, its text kept in renderer data `/jobFilter`; `change` fires ci-filter-jobs, payload value = the text, the host rebuilds with it), and the title-less Section; wide, the list sits in the ScrollArea `ci-run-jobs-scroll` (maxHeight 560). #EXP-2439: the selected job is no Card: `ci-run-job-card.<id>` is a Stack (gap md) of its head (`.head`: a `title` Text `.title` = the check name over a `muted` Text `.summary` = jobSummary) and the steps Trace (or the log), so the log's CodeBlock is the one box.",
  "ciRun": [
   {
    "name": "specimen phone",
@@ -928,12 +928,40 @@
         "children": [
          {
           "id": "ci-run-job-card.j2",
-          "component": "Card",
+          "component": "Stack",
           "props": {
-           "title": "test (linux)",
-           "description": "Failed after 8m 25s on mint"
+           "direction": "vertical",
+           "gap": "md",
+           "align": "stretch"
           },
           "children": [
+           {
+            "id": "ci-run-job-card.j2.head",
+            "component": "Stack",
+            "props": {
+             "direction": "vertical",
+             "gap": "xs",
+             "align": "stretch"
+            },
+            "children": [
+             {
+              "id": "ci-run-job-card.j2.title",
+              "component": "Text",
+              "props": {
+               "text": "test (linux)",
+               "variant": "title"
+              }
+             },
+             {
+              "id": "ci-run-job-card.j2.summary",
+              "component": "Text",
+              "props": {
+               "text": "Failed after 8m 25s on mint",
+               "variant": "muted"
+              }
+             }
+            ]
+           },
            {
             "id": "ci-run-steps.j2",
             "component": "Trace",
@@ -2057,12 +2085,40 @@
         "children": [
          {
           "id": "ci-run-job-card.j2",
-          "component": "Card",
+          "component": "Stack",
           "props": {
-           "title": "test (linux)",
-           "description": "Failed after 8m 25s"
+           "direction": "vertical",
+           "gap": "md",
+           "align": "stretch"
           },
           "children": [
+           {
+            "id": "ci-run-job-card.j2.head",
+            "component": "Stack",
+            "props": {
+             "direction": "vertical",
+             "gap": "xs",
+             "align": "stretch"
+            },
+            "children": [
+             {
+              "id": "ci-run-job-card.j2.title",
+              "component": "Text",
+              "props": {
+               "text": "test (linux)",
+               "variant": "title"
+              }
+             },
+             {
+              "id": "ci-run-job-card.j2.summary",
+              "component": "Text",
+              "props": {
+               "text": "Failed after 8m 25s",
+               "variant": "muted"
+              }
+             }
+            ]
+           },
            {
             "id": "ci-run-steps.j2",
             "component": "Trace",
@@ -2669,12 +2725,40 @@
     "children": [
      {
       "id": "ci-run-job-card.j2",
-      "component": "Card",
+      "component": "Stack",
       "props": {
-       "title": "test (linux)",
-       "description": "Failed after 8m 25s on mint"
+       "direction": "vertical",
+       "gap": "md",
+       "align": "stretch"
       },
       "children": [
+       {
+        "id": "ci-run-job-card.j2.head",
+        "component": "Stack",
+        "props": {
+         "direction": "vertical",
+         "gap": "xs",
+         "align": "stretch"
+        },
+        "children": [
+         {
+          "id": "ci-run-job-card.j2.title",
+          "component": "Text",
+          "props": {
+           "text": "test (linux)",
+           "variant": "title"
+          }
+         },
+         {
+          "id": "ci-run-job-card.j2.summary",
+          "component": "Text",
+          "props": {
+           "text": "Failed after 8m 25s on mint",
+           "variant": "muted"
+          }
+         }
+        ]
+       },
        {
         "id": "ci-run-steps.j2",
         "component": "Trace",
@@ -3236,12 +3320,40 @@
         "children": [
          {
           "id": "ci-run-job-card.j87-b",
-          "component": "Card",
+          "component": "Stack",
           "props": {
-           "title": "test (linux)",
-           "description": "Failed after 7m 50s on mint"
+           "direction": "vertical",
+           "gap": "md",
+           "align": "stretch"
           },
           "children": [
+           {
+            "id": "ci-run-job-card.j87-b.head",
+            "component": "Stack",
+            "props": {
+             "direction": "vertical",
+             "gap": "xs",
+             "align": "stretch"
+            },
+            "children": [
+             {
+              "id": "ci-run-job-card.j87-b.title",
+              "component": "Text",
+              "props": {
+               "text": "test (linux)",
+               "variant": "title"
+              }
+             },
+             {
+              "id": "ci-run-job-card.j87-b.summary",
+              "component": "Text",
+              "props": {
+               "text": "Failed after 7m 50s on mint",
+               "variant": "muted"
+              }
+             }
+            ]
+           },
            {
             "id": "ci-run-log.j87-b",
             "component": "CodeBlock",
@@ -4196,12 +4308,40 @@
         "children": [
          {
           "id": "ci-run-job-card.j2",
-          "component": "Card",
+          "component": "Stack",
           "props": {
-           "title": "test (linux)",
-           "description": "Failed after 8m 25s on mint"
+           "direction": "vertical",
+           "gap": "md",
+           "align": "stretch"
           },
           "children": [
+           {
+            "id": "ci-run-job-card.j2.head",
+            "component": "Stack",
+            "props": {
+             "direction": "vertical",
+             "gap": "xs",
+             "align": "stretch"
+            },
+            "children": [
+             {
+              "id": "ci-run-job-card.j2.title",
+              "component": "Text",
+              "props": {
+               "text": "test (linux)",
+               "variant": "title"
+              }
+             },
+             {
+              "id": "ci-run-job-card.j2.summary",
+              "component": "Text",
+              "props": {
+               "text": "Failed after 8m 25s on mint",
+               "variant": "muted"
+              }
+             }
+            ]
+           },
            {
             "id": "ci-run-steps.j2",
             "component": "Trace",
@@ -4805,12 +4945,40 @@
         "children": [
          {
           "id": "ci-run-job-card.j2",
-          "component": "Card",
+          "component": "Stack",
           "props": {
-           "title": "test (linux)",
-           "description": "Failed after 8m 25s on mint"
+           "direction": "vertical",
+           "gap": "md",
+           "align": "stretch"
           },
           "children": [
+           {
+            "id": "ci-run-job-card.j2.head",
+            "component": "Stack",
+            "props": {
+             "direction": "vertical",
+             "gap": "xs",
+             "align": "stretch"
+            },
+            "children": [
+             {
+              "id": "ci-run-job-card.j2.title",
+              "component": "Text",
+              "props": {
+               "text": "test (linux)",
+               "variant": "title"
+              }
+             },
+             {
+              "id": "ci-run-job-card.j2.summary",
+              "component": "Text",
+              "props": {
+               "text": "Failed after 8m 25s on mint",
+               "variant": "muted"
+              }
+             }
+            ]
+           },
            {
             "id": "ci-run-steps.j2",
             "component": "Trace",

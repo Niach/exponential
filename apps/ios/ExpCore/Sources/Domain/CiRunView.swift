@@ -172,7 +172,7 @@ public enum CiRunView {
     /// the log (or the log alone when the job reported no steps).
     private static func jobCard(_ model: Model, _ jobId: String, _ log: String?, _ now: Date, _ phone: Bool) -> CardJSON {
         let ids = CiRun.TestIds.self
-        guard let job = model.jobs.first(where: { $0.id == jobId }) else { return node("\(ids.jobCard).\(jobId)", "Card") }
+        guard let job = model.jobs.first(where: { $0.id == jobId }) else { return node("\(ids.jobCard).\(jobId)", "Stack") }
         let steps = CiRun.steps(job.steps, now: now)
         let view = CiRun.logView(log ?? "")
         let running = job.status != "completed"
@@ -204,11 +204,18 @@ public enum CiRunView {
                     return node("\(ids.steps).\(job.id).\(i)", "TraceItem", props: props, children: i == openAt ? [logNode] : nil)
                 }
             )]
-        return node(
-            "\(ids.jobCard).\(job.id)", "Card",
-            props: ["title": .string(job.check), "description": .string(CiRun.jobSummary(job, now: now))],
-            children: children
-        )
+        // #EXP-2439: no card around the job: its head over the steps, so the
+        // log (a CodeBlock, the one box) never sits in a second box.
+        let card = "\(ids.jobCard).\(job.id)"
+        let head = node("\(card).head", "Stack", props: [
+            "direction": .string("vertical"), "gap": .string("xs"), "align": .string("stretch"),
+        ], children: [
+            node("\(card).title", "Text", props: ["text": .string(job.check), "variant": .string("title")]),
+            node("\(card).summary", "Text", props: ["text": .string(CiRun.jobSummary(job, now: now)), "variant": .string("muted")]),
+        ])
+        return node(card, "Stack", props: [
+            "direction": .string("vertical"), "gap": .string("md"), "align": .string("stretch"),
+        ], children: [head] + children)
     }
 
     /// The run page (ci-run.json LAYOUT). `log` = the SELECTED job's log text

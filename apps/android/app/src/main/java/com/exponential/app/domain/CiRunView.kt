@@ -161,11 +161,17 @@ object CiRunView {
                 ),
             )
         }
-        return node(
-            "${ids.JOB_CARD}.${job.id}", "Card",
-            { put("title", job.check); put("description", CiRun.jobSummary(job, nowMs)) },
-            children,
+        // #EXP-2439: no card around the job: its head over the steps, so the
+        // log (a CodeBlock, the one box) never sits in a second box.
+        val card = "${ids.JOB_CARD}.${job.id}"
+        val head = stack(
+            "$card.head", "vertical", "xs", "stretch",
+            listOf(
+                node("$card.title", "Text", { put("text", job.check); put("variant", "title") }),
+                node("$card.summary", "Text", { put("text", CiRun.jobSummary(job, nowMs)); put("variant", "muted") }),
+            ),
         )
+        return stack(card, "vertical", "md", "stretch", listOf(head) + children)
     }
 
     /** The run's title: its own, else (#EXP-2214) a merge queue run's batch, else the pipeline's name. */
