@@ -2279,6 +2279,9 @@ struct AgentSessionView: View {
                     canAnswer: canAnswerCards,
                     answeringId: toolAnsweringId,
                     markdownContext: markdownContext,
+                    // #EXP-2404: THE composer below answers it; the card
+                    // comes to the band's front (the main transcript's band).
+                    onAnswerField: { agentTab = nil },
                     onSubmit: submitToolAnswer
                 )
                 .waitingHighlight(highlightId == id)
