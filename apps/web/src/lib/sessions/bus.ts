@@ -63,11 +63,6 @@ import { endSessionTasks, touchSessionTasks, type TaskFailure } from "@/lib/sess
 // line. `busListenerTargets` names those listeners so the device knows
 // whom to seal for.
 
-export type BusSession = Pick<
-  Session,
-  `id` | `parentId` | `rootId` | `teamId` | `shared` | `userId` | `status`
->
-
 interface Listener {
   id: string
   /** S-3: a team agent's conversation (its root's agent). */

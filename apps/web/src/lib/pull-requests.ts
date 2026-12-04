@@ -868,8 +868,3 @@ async function syncPullRequestBodiesNow(rootId: string): Promise<void> {
     console.warn(`[pull-requests] body sync of chat ${rootId} failed`, err)
   }
 }
-
-/** Test seam: chats with a body sync in flight. */
-export function pendingPullRequestBodySyncs(): number {
-  return bodySyncChains.size
-}

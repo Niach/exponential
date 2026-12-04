@@ -21,14 +21,6 @@ import {
 // `web/<v>` header must never pass the native 426 gate as a native.
 export type UserClientPlatform = ClientPlatform | `web`
 
-export const USER_CLIENT_PLATFORMS: UserClientPlatform[] = [
-  `web`,
-  `ios`,
-  `android`,
-  `desktop`,
-  `cli`,
-]
-
 // Header present → its platform. No header AND no token credential → the
 // cookie session, i.e. the web app. A token WITHOUT the header (`expu_` api
 // keys driving MCP agents, pre-header native builds) is not a client platform

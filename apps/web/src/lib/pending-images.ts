@@ -66,10 +66,6 @@ export interface StagedAttachments {
   added: number
 }
 
-export function pendingImageCount(images: readonly PendingAttachment[]) {
-  return images.filter((entry) => entry.kind === `image`).length
-}
-
 /** Stages `files` onto `images`, inserting a positional marker for each
  *  IMAGE that fits into `text` at `caret` (composer-attachments.json
  *  `stage`: image #1 is the strip's first image). */

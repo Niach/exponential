@@ -10,14 +10,6 @@ export interface IssueAssignee {
 
 export const UNASSIGNED: IssueAssignee = { assigneeId: null, assigneeAgentId: null }
 
-/** A row's assignee pair (a draft or an issue), absent columns as null. */
-export function issueAssignee(row: {
-  assigneeId?: string | null
-  assigneeAgentId?: string | null
-}): IssueAssignee {
-  return { assigneeId: row.assigneeId ?? null, assigneeAgentId: row.assigneeAgentId ?? null }
-}
-
 /** The two-column write: an agent wins and clears the person. */
 export function assigneeWrite(next: IssueAssignee): IssueAssignee {
   return next.assigneeAgentId

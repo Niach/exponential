@@ -69,7 +69,6 @@ export function phonePathFor(pathname: string): string | null {
 /** The team-less pages' paths. */
 export const homePath = () => `/home`
 export const devicePath = (deviceId: string) => `/devices/${encodeURIComponent(deviceId)}`
-export const deviceSettingsPath = (deviceId: string) => `${devicePath(deviceId)}/settings`
 export const personalSettingsPath = (page: PersonalSettingsPage = `account`) => `/settings/${page}`
 export const newPagePath = (teamSlug: string, kind: NewPageKind) => `/t/${encodeURIComponent(teamSlug)}/new/${kind}`
 

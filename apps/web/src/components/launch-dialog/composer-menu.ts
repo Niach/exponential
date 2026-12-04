@@ -90,11 +90,6 @@ export function computerUseSendKey(
   return on ? undefined : false
 }
 
-/** SLOP-28: the Implement issue submenu = the search list at
- *  ONE row height, at most this many rows visible before it scrolls. */
-export const COMPOSER_SUBMENU_ROW_HEIGHT = fixture.submenuRowHeight
-export const COMPOSER_SUBMENU_MAX_ROWS = fixture.submenuMaxRows
-
 export function composerMenuRowTestId(id: ComposerMenuRowId): string {
   return fixture.testIds.row.replace(`{id}`, id)
 }

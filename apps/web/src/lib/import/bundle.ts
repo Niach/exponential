@@ -31,7 +31,6 @@ export const importJobStatusValues = [
   `cancelled`,
 ] as const
 export type ImportJobStatus = (typeof importJobStatusValues)[number]
-export const importJobStatusSchema = z.enum(importJobStatusValues)
 
 export const IMPORT_TERMINAL_STATUSES: ReadonlySet<ImportJobStatus> = new Set([
   `completed`,
@@ -226,12 +225,7 @@ export const importBundleSchema = z
   })
 
 export type ImportBundle = z.infer<typeof importBundleSchema>
-export type BundleBoard = z.infer<typeof bundleBoardSchema>
-export type BundleStatus = z.infer<typeof bundleStatusSchema>
-export type BundleLabel = z.infer<typeof bundleLabelSchema>
-export type BundleUser = z.infer<typeof bundleUserSchema>
 export type BundleIssue = z.infer<typeof bundleIssueSchema>
-export type BundleComment = z.infer<typeof bundleCommentSchema>
 export type BundleEvent = z.infer<typeof bundleEventSchema>
 export type BundleAsset = z.infer<typeof bundleAssetSchema>
 

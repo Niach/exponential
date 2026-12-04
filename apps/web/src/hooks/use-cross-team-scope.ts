@@ -1,8 +1,4 @@
-import { useMemo } from "react"
-import { useIsMobile } from "@exp/ui"
 import type { Team } from "@/db/schema"
-import { useSession } from "@/hooks/use-session"
-import { useTeamMemberships } from "@/hooks/use-team-data"
 
 // EXP-1186: on a PHONE only the Issues tab is team-scoped (it has the board
 // picker). Reviews, the Agent page's Running + Recent runs, Actions and the
@@ -46,21 +42,4 @@ export function crossTeamScope(
         : []
   const teamIds = teams.map((team) => team.id).sort()
   return { teams, teamIds, grouped: phone && teams.length > 1 }
-}
-
-export function useCrossTeamScope(
-  activeTeam: Team | null | undefined
-): CrossTeamScope {
-  const phone = useIsMobile()
-  const { data: session } = useSession()
-  const { myTeams } = useTeamMemberships(phone ? session?.user?.id : undefined)
-  const signature = myTeams
-    .map((team) => `${team.id}:${team.name}:${team.slug}:${team.mergeMode}`)
-    .join(`|`)
-  return useMemo(
-    () => crossTeamScope(activeTeam, myTeams as Team[], phone),
-    // `myTeams` is a fresh array per render — key on its content.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeTeam, signature, phone]
-  )
 }

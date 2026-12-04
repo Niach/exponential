@@ -527,26 +527,6 @@ export async function fireDueTimeWatches(now: Date = new Date()): Promise<number
   return fired
 }
 
-/** `sessions get` (MCP): what a session waits on, ids first (`unwatch` takes them). */
-export async function watchesOf(
-  tx: Pick<Tx, `select`>,
-  sessionId: string
-): Promise<Array<{ id: string; kind: SessionWatchKind; subjectId: string | null; status: string | null; at: string | null; label: string }>> {
-  const rows = await tx
-    .select()
-    .from(sessionWatches)
-    .where(eq(sessionWatches.sessionId, sessionId))
-    .orderBy(asc(sessionWatches.createdAt), asc(sessionWatches.id))
-  return rows.map((row) => ({
-    id: row.id,
-    kind: row.kind,
-    subjectId: row.subjectId,
-    status: row.status,
-    at: row.at?.toISOString() ?? null,
-    label: row.label,
-  }))
-}
-
 /** The session ids `sessionId` watches (its `session` watches), oldest first. */
 export async function watchedSessionIds(sessionId: string, exec: Pick<Tx, `select`> = db): Promise<string[]> {
   const rows = await exec
