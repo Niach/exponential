@@ -62,8 +62,10 @@ public enum Dock {
         /// The queued messages' texts, oldest first.
         case queued([String])
         /// #NEW-49: what the session waits on (`sessions.watching`), each a
-        /// row of the sheet with its cancel glyph.
-        case watches([Watch])
+        /// row of the sheet with its cancel glyph. #EXP-2443: `strip` =
+        /// waits.json `Waits.view(...).strip` (the live caption, title,
+        /// meta); nil = the legacy label list.
+        case watches([Watch], strip: Waits.Strip? = nil)
         /// EXP-1323's suggested-tasks row while any item is open
         /// (`suggestionSources`): `label` = the header's count, `caption` =
         /// its started part, `title` = the first open item's, `open` = how
@@ -221,12 +223,12 @@ public enum Dock {
                     caption: caption.isEmpty ? nil : caption, meta: first.description, title: first.label,
                     expandable: true, action: nil
                 ), 0))
-            case let .watches(watches):
+            case let .watches(watches, strip):
                 guard !watches.isEmpty else { continue }
                 rows.append((Row(
                     id: "watches", kind: .watches, tint: .muted, icon: Icons.watches, label: Copy.watches,
-                    caption: nil, meta: watches.count > 1 ? String(watches.count) : nil,
-                    title: watches.map(\.label).joined(separator: ", "), expandable: true, action: nil
+                    caption: strip?.caption, meta: strip.map(\.meta) ?? (watches.count > 1 ? String(watches.count) : nil),
+                    title: strip?.title ?? watches.map(\.label).joined(separator: ", "), expandable: true, action: nil
                 ), 0))
             case let .suggestions(id, label, caption, title, _):
                 rows.append((Row(
