@@ -1315,6 +1315,8 @@ mod tests {
             surface: None,
             surface_data: None,
             dismissed: None,
+            withdrawn: None,
+            withdrawn_reason: None,
             elicitation: None,
         };
         assert_eq!(answer_send(&question, card::QUESTION_KEY), AnswerSend::Answer);
