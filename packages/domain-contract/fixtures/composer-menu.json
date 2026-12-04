@@ -295,28 +295,6 @@
       },
       "log": "Computer use is on: session {session} started this one with it.",
       "cases": [
-    {
-      "name": "#EXP-2382: the answer composer offers only Photo or file, whatever holds",
-      "surface": "answer",
-      "conditions": {
-        "temporary": true,
-        "device": true,
-        "account": true,
-        "model": true,
-        "repositories": true,
-        "mcp": true,
-        "mcpPick": true,
-        "skills": true,
-        "computerUse": true,
-        "computerUsePick": true,
-        "prompts": true,
-        "assistant": true,
-        "teams": true
-      },
-      "expected": [
-        "add-file"
-      ]
-    },
         {
           "name": "the owner's Assistant or own session, their device, switch on",
           "caller": true,
@@ -451,6 +429,28 @@
     ]
   },
   "cases": [
+    {
+      "name": "#EXP-2382: the answer composer offers only Photo or file, whatever holds",
+      "surface": "answer",
+      "conditions": {
+        "temporary": true,
+        "device": true,
+        "account": true,
+        "model": true,
+        "repositories": true,
+        "mcp": true,
+        "mcpPick": true,
+        "skills": true,
+        "computerUse": true,
+        "computerUsePick": true,
+        "prompts": true,
+        "assistant": true,
+        "teams": true
+      },
+      "expected": [
+        "add-file"
+      ]
+    },
     {
       "name": "#FEED-204: an app editor's composer reads its device",
       "surface": "session",

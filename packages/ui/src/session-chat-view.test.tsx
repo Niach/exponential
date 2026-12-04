@@ -15,6 +15,7 @@ import {
   chatTreeRows,
 } from "./session-chat-view"
 import { TooltipProvider } from "./tooltip"
+import { TestAnswerComposer } from "./answer-composer.testing"
 
 // EXP-1293: the chat screen's parts render the contract's rows as given.
 const CARD = {
@@ -383,7 +384,10 @@ describe(`ChatConversation`, () => {
   it(`Request changes sends the notes as the feedback`, () => {
     const { onDecide, sheet } = renderSheet(ROWS, `p1`)
     toReview(sheet)
-    fireEvent.change(within(sheet).getByTestId(`decision-card-notes`), { target: { value: `Smaller steps` } })
+    // #EXP-2382: the notes are typed in THE composer (answer mode).
+    render(<TestAnswerComposer />)
+    fireEvent.click(within(sheet).getByTestId(`decision-card-notes`))
+    fireEvent.change(screen.getByLabelText(`answer`), { target: { value: `Smaller steps` } })
     fireEvent.click(rejectButton(sheet))
     expect(onDecide).toHaveBeenCalledWith(`p1`, { decision: `rejected`, feedback: `Smaller steps` })
   })
@@ -727,7 +731,8 @@ describe(`ChatConversation EXP-1280 rich cards`, () => {
     expect(layout.querySelector(`img`)?.getAttribute(`src`)).toBe(`/files/att-2`)
     const platforms = toQuestion(sheet, `platforms`)
     expect(within(platforms).getAllByTestId(`decision-card-option`)).toHaveLength(2)
-    expect(within(platforms).getAllByRole(`textbox`)).toHaveLength(1)
+    // #EXP-2382: the free text is ONE tap row (THE composer types it).
+    expect(within(platforms).getAllByTestId(`decision-card-answer-field`)).toHaveLength(1)
   })
 
   it(`approving waits on every question, requesting changes never does`, () => {
