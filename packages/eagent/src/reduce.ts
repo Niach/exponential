@@ -435,14 +435,21 @@ function fires(watch: Watch, kind: string, subjectId: string, status: string | n
 }
 
 /** #NEW-49: a watch fired: ONE pending line into its live watcher (user-authored, the host's text), its host nudged
- *  once per event; every watch it fired is gone. */
-function fireWatches(ctx: Ctx, match: (watch: Watch) => boolean, text: (fired: Watch, row: HubSession) => string) {
+ *  once per event; every watch it fired is gone. #EXP-2384: `settled` = CI settling (`<headSha>:<state>`): a
+ *  `pr_checks` watch stays, remembers it, and an equal fire skips it. */
+function fireWatches(
+  ctx: Ctx,
+  match: (watch: Watch) => boolean,
+  text: (fired: Watch, row: HubSession) => string,
+  settled: string | null = null
+) {
   const nudged = new Set<string>()
   for (const row of Object.values(ctx.state.sessions).sort((a, b) => (a.id < b.id ? -1 : 1))) {
     if (!isLive(row)) continue
-    const fired = row.watches.filter(match)
+    const fired = row.watches.filter((watch) => match(watch) && (settled === null || watch.fired !== settled))
     if (fired.length === 0) continue
-    row.watches = row.watches.filter((watch) => !fired.includes(watch))
+    if (settled !== null) for (const watch of fired) watch.fired = settled
+    else row.watches = row.watches.filter((watch) => !fired.includes(watch))
     post(ctx, row.id, {
       authorKind: `user`,
       authorSessionId: null,
@@ -1357,7 +1364,10 @@ export function reduce(state: HubState, event: HubEvent): Outcome {
         const kind = data.kind as string
         const subjectId = data.subjectId as string
         const status = (data.status as string | undefined) ?? null
-        fireWatches(ctx, (watch) => fires(watch, kind, subjectId, status), () => data.text as string)
+        // #EXP-2384: CI settling keeps its watches, once per head and state (the text when no head is named).
+        const headSha = data.headSha as string | undefined
+        const settled = kind !== `pr_checks` ? null : headSha ? `${headSha}:${data.state as string}` : (data.text as string)
+        fireWatches(ctx, (watch) => fires(watch, kind, subjectId, status), () => data.text as string, settled)
         result = {}
         break
       }

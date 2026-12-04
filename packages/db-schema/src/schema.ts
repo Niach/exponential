@@ -2847,6 +2847,10 @@ export const sessionWatches = pgTable(
     status: varchar({ length: 32 }),
     at: timestamp({ withTimezone: true }),
     label: varchar({ length: 64 }).notNull(),
+    // #EXP-2384: a `pr_checks` watch stays while its PR is live; what it last
+    // fired for (`<headSha>:<state>`), so a second settling write for the
+    // same head wakes nobody twice. Null = never fired.
+    fired: varchar({ length: 160 }),
     createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

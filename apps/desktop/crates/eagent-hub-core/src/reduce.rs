@@ -516,6 +516,7 @@ fn watch_events(ctx: &mut Ctx, watcher_id: &str, watches: &[Watch]) -> Step<()> 
             status: if watch.kind == WatchKind::IssueStatus { watch.status.clone() } else { None },
             at: if watch.kind == WatchKind::At { watch.at } else { None },
             label: watch.label.clone(),
+            fired: None,
         };
         if ctx.row(watcher_id).watches.iter().chain(&added).any(|held| same_watch(held, &normal)) {
             continue;
@@ -547,7 +548,9 @@ fn fires(watch: &Watch, kind: &str, subject_id: &str, status: Option<&str>) -> b
 /// #NEW-49: a watch fired: ONE pending line into its live watcher (user-authored, the host's text), its host nudged
 /// once per event; every watch it fired is gone.
 /// `text_` also hears whether the watcher's host is offline (#FEED-320: the line waits for it).
-fn fire_watches(ctx: &mut Ctx, matches: impl Fn(&Watch) -> bool, text_: impl Fn(&Watch, bool) -> String) {
+/// #EXP-2384: `settled` = CI settling (`<headSha>:<state>`): a `pr_checks` watch stays, remembers it, and an equal
+/// fire skips it.
+fn fire_watches(ctx: &mut Ctx, matches: impl Fn(&Watch) -> bool, text_: impl Fn(&Watch, bool) -> String, settled: Option<&str>) {
     let mut nudged = HashSet::new();
     // `sessions` is a BTreeMap: its keys already come by id.
     let ids: Vec<String> = ctx.state.sessions.keys().cloned().collect();
@@ -558,8 +561,16 @@ fn fire_watches(ctx: &mut Ctx, matches: impl Fn(&Watch) -> bool, text_: impl Fn(
         if !is_live(row) {
             continue;
         }
-        let Some(first) = row.watches.iter().find(|w| matches(w)).cloned() else { continue };
-        row.watches.retain(|w| !matches(w));
+        let hit = |w: &Watch| matches(w) && (settled.is_none() || w.fired.as_deref() != settled);
+        let Some(first) = row.watches.iter().find(|w| hit(w)).cloned() else { continue };
+        match settled {
+            Some(key) => {
+                for w in row.watches.iter_mut().filter(|w| hit(w)) {
+                    w.fired = Some(key.to_string());
+                }
+            }
+            None => row.watches.retain(|w| !matches(w)),
+        }
         let device_id = row.device_id.clone();
         post(
             ctx,
@@ -1839,7 +1850,7 @@ fn tick(ctx: &mut Ctx) -> Step<StepResult> {
     fire_watches(ctx, |watch| watch.kind == WatchKind::At && watch.at.is_some_and(|at| at <= now), |fired, offline| {
         // #FEED-320: due while its host is offline = it waits for the device, so the line says when it was due.
         copy::watch_at_text(&fired.label, offline)
-    });
+    }, None);
     Ok(StepResult::default())
 }
 
@@ -2070,7 +2081,12 @@ fn step(ctx: &mut Ctx, event: &HubEvent, data: &Value) -> Step<StepResult> {
             let subject_id = data_str(data, "subjectId").unwrap_or_default();
             let status = data_str(data, "status");
             let body = data_str(data, "text").unwrap_or_default().to_string();
-            fire_watches(ctx, |watch| fires(watch, kind, subject_id, status), |_, _| body.clone());
+            // #EXP-2384: CI settling keeps its watches, once per head and state (the text when no head is named).
+            let settled = (kind == "pr_checks").then(|| match data_str(data, "headSha").filter(|sha| !sha.is_empty()) {
+                Some(sha) => format!("{sha}:{}", data_str(data, "state").unwrap_or_default()),
+                None => body.clone(),
+            });
+            fire_watches(ctx, |watch| fires(watch, kind, subject_id, status), |_, _| body.clone(), settled.as_deref());
             Ok(StepResult::default())
         }
         "session.end" => {
