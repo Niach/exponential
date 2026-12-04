@@ -91,6 +91,7 @@ impl EnetConfig {
             blob_dir: self.blob_dir.clone().map(Into::into),
             allowed_peers: self.allowed_peers.iter().map(|p| peer_id(p)).collect::<Result<_, _>>()?,
             allow_all: self.allow_all,
+            relay_only: false,
         })
     }
 }

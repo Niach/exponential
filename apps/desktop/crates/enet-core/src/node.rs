@@ -167,6 +167,16 @@ impl Node {
     /// Binds the endpoint and starts serving. Needs a tokio runtime on
     /// native hosts (the browser runs on the JS event loop).
     pub async fn start(config: NetConfig, identity: Identity) -> Result<Node> {
+        Self::start_with(config, identity, |router| router).await
+    }
+
+    /// #EXP-2373 spike: [`Node::start`] plus extra protocols on the same
+    /// router (e.g. `exp/enet/mcp/1`). The [`Access`] hook guards them too.
+    pub async fn start_with(
+        config: NetConfig,
+        identity: Identity,
+        extra: impl FnOnce(iroh::protocol::RouterBuilder) -> iroh::protocol::RouterBuilder,
+    ) -> Result<Node> {
         let relay_mode = config.relay_mode()?;
         let relays: Vec<iroh::RelayUrl> = match &relay_mode {
             RelayMode::Custom(map) => map.urls(),
@@ -195,6 +205,10 @@ impl Node {
         if let Some(addr) = config.bind_addr {
             builder = builder.bind_addr(addr).map_err(|e| NetError::Bind(e.to_string()))?;
         }
+        #[cfg(not(wasm_browser))]
+        if config.relay_only {
+            builder = builder.clear_ip_transports();
+        }
         let endpoint = builder.bind().await.map_err(|e| NetError::Bind(e.to_string()))?;
         let store = blobs::open_store(&config).await?;
         let gossip = Gossip::builder().max_message_size(GOSSIP_MAX_MESSAGE).alpn(GOSSIP_ALPN).spawn(endpoint.clone());
@@ -214,7 +228,7 @@ impl Node {
             events: tx,
         });
         let weak = Arc::downgrade(&shared);
-        let builder = Router::builder(endpoint);
+        let builder = extra(Router::builder(endpoint));
         // #FEED-295: files between one person's own installs.
         #[cfg(all(feature = "xfer", not(wasm_browser)))]
         let builder = builder.accept(crate::xfer::XFER_ALPN, crate::xfer::XferProtocol { shared: weak.clone() });

@@ -1,0 +1,23 @@
+[package]
+name = "hands-spike"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "#EXP-2373 phase 0 spike, THROWAWAY: hands = an MCP server over the eNet ALPN exp/enet/mcp/1 (one QUIC bidi stream per JSON-RPC request); a stdio bridge for the head's claude; a latency bench. Not wired into any app."
+
+[features]
+default = []
+# Computer Use through epilot (macOS / X11), screenshots re-encoded as WebP.
+computer = ["dep:epilot", "dep:emcp", "dep:webp", "dep:image"]
+
+[dependencies]
+enet-core = { path = "../enet-core" }
+iroh = { version = "1.4", default-features = false, features = ["tls-ring"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "process", "io-std", "io-util", "fs"] }
+serde_json = { workspace = true }
+data-encoding = "2"
+epilot = { path = "../epilot", optional = true }
+emcp = { path = "../emcp", optional = true }
+webp = { version = "0.3", default-features = false, optional = true }
+image = { workspace = true, features = ["png"], optional = true }

@@ -38,6 +38,9 @@ pub struct NetConfig {
     pub allowed_peers: Vec<EndpointId>,
     /// Accept every peer (pairing windows, public nodes). Default false.
     pub allow_all: bool,
+    /// #EXP-2373 spike: no IP transports at all, every packet through the
+    /// relay (measures the relayed path; native only).
+    pub relay_only: bool,
 }
 
 impl NetConfig {
