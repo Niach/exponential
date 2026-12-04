@@ -161,7 +161,7 @@ class DecisionModel(val row: SessionTree.SessionChatRow) {
     val pages = decisionPages(row)
     val steps = DecisionCard.steps(kind, pages)
     val title: String = if (plan != null) {
-        DecisionCard.planTitle(pages, plan.plan).ifEmpty { AskDock.Copy.PLAN_READY }
+        DecisionCard.planCardTitle(plan.title, pages, plan.plan).ifEmpty { AskDock.Copy.PLAN_READY }
     } else {
         // #EXP-2326: a question's title = its WHOLE prompt (the headline).
         pages.firstOrNull()?.question?.prompt.orEmpty().trim()
@@ -1092,8 +1092,12 @@ internal fun DecisionFooterRow(
                 null -> Unit
             }
         }
-        DecisionDots(steps, at, onStep)
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        // #EXP-2333: a phone's Review row needs the room (no dots; the
+        // counter says where), so the primary keeps its own width and the
+        // secondary never wraps.
+        val dots = DecisionCard.footerDots(model.kind, at, steps, phone = true)
+        if (dots) DecisionDots(steps, at, onStep)
+        Row(if (dots) Modifier.weight(1f) else Modifier, horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             when {
                 locked -> AnsweringLine()
                 footer.primary == DecisionCard.Primary.Next -> CardButton(

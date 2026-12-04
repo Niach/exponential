@@ -994,7 +994,11 @@ fun rememberAppHost(
         }
         // #VAPP-324: a marked view's press runs the engine over the app's
         // synced rows; a commit's writes land through `records_batch` (the
-        // outbox above), then its sets, toasts and navigation.
+        // outbox above), then its sets, toasts and navigation. #VAPP-340: the
+        // `exponential` port = the typed actions above, gated as a press of
+        // one is (the app's grants, else the consent card): a `read` during
+        // the run, an effect gated before the commit and run after it, before
+        // the ui effects ([AppExpress.run] lands the writes itself).
         val expressAction: (suspend (ExpressActionRequest) -> Result<ExpressActionPlan>)? = if (express == null) null else { request ->
             val projected: AppExpress.Projected = express
             val app = appId
@@ -1004,11 +1008,36 @@ fun rememberAppHost(
                 val rows = recordsOf(app).first().map { AppExpress.row(it.id, it.kind, it.data) }
                 val args = kotlinx.serialization.json.Json.parseToJsonElement(JsonValue.Obj(request.args).json) as? kotlinx.serialization.json.JsonObject
                 val inputs = AppExpress.RunInputs(System.currentTimeMillis(), AppExpress.randHex(), EXPRESS_DEVICE)
-                withContext(Dispatchers.Default) {
-                    AppExpress.plan(app, projected, rows, request.action, args ?: kotlinx.serialization.json.JsonObject(emptyMap()), inputs)
-                }.map { p ->
+                fun info(name: String, args: Map<String, JsonValue>) = FunctionCallInfo(request.surfaceId, "", name, args)
+                fun argsOf(c: AppExpress.HostCall): Map<String, JsonValue> = JsonValue.parse(c.args.toString()).obj ?: emptyMap()
+                val runDeps = AppExpress.RunDeps(
+                    gate = { c ->
+                        val callArgs = argsOf(c)
+                        val refused = "${c.function} was not allowed"
+                        when {
+                            AppActions.parseActionName(c.function) == null -> refused
+                            AppActions.grantAllows(AppActions.grantedList(hostingApp.first()?.grantedTools), c.function, callArgs) -> null
+                            consent.ask(info(c.function, callArgs)) -> null
+                            else -> refused
+                        }
+                    },
+                    call = { c ->
+                        val fn = actions[c.function] ?: error("${c.function} was not allowed")
+                        val callArgs = argsOf(c)
+                        (fn(callArgs, info(c.function, callArgs)) as? JsonValue)?.let { kotlinx.serialization.json.Json.parseToJsonElement(it.json) }
+                    },
+                    commit = { writes ->
+                        val batch = mapOf("writes" to JsonValue.Arr(writes.map { JsonValue.parse(it.toString()) }))
+                        recordsBatch(batch, info("records_batch", batch))
+                    },
+                )
+                AppExpress.run(
+                    app, projected, rows, request.action, args ?: kotlinx.serialization.json.JsonObject(emptyMap()), inputs, runDeps,
+                    engineContext = Dispatchers.Default,
+                ).map { p ->
                     ExpressActionPlan(
-                        writes = p.writes.map { JsonValue.parse(it.toString()) },
+                        // Landed already ([AppExpress.run]): only the ui effects remain.
+                        writes = emptyList(),
                         sets = p.sets.map { (path, value) -> path to JsonValue.parse(value.toString()) },
                         after = {
                             for ((message, tone) in p.toasts) {
