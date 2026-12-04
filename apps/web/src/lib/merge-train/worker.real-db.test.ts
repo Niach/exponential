@@ -708,6 +708,10 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     await pass(w.repoId)
     expect(await prRow(child)).toMatchObject({ mergeState: `merged`, base: `exp/550` })
     expect(fake.branch.get(`exp/550`)).not.toBe(`live0`)
+    // #EXP-2385: no live PR takes exp/550 to main: its line says the change is not on main.
+    expect((await lines(w.children[551]!)).map((l) => l.body)).toEqual([
+      `Merged #551 into exp/550. No open pull request takes exp/550 to main, so this change is not on main yet: open one, or retarget your next PR to main.`,
+    ])
   })
 
   it(`#FEED-252: a PR opened BEFORE its base's PR landed is still stranded`, async () => {
