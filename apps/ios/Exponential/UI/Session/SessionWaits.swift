@@ -106,10 +106,13 @@ final class SessionWaitsModel {
         }
         let issues = try issueIds.compactMap { id -> Waits.Issue? in
             guard let issue = issuesById[id] else { return nil }
+            let teamId = try BoardEntity.fetchOne(db, key: issue.boardId)?.teamId
             let status = try issue.statusId.flatMap { try IssueStatusEntity.fetchOne(db, key: $0) }
-                ?? IssueStatusEntity
-                    .filter(Column("team_id") == issue.teamId && Column("builtin_key") == issue.status)
-                    .fetchOne(db)
+                ?? teamId.flatMap { team in
+                    try IssueStatusEntity
+                        .filter(Column("team_id") == team && Column("builtin_key") == issue.status)
+                        .fetchOne(db)
+                }
             return Waits.Issue(
                 id: id, identifier: issue.identifier ?? "", title: issue.title,
                 status: status?.name ?? issue.status.replacingOccurrences(of: "_", with: " ").capitalized,
