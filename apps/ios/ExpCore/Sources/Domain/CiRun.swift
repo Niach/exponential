@@ -78,6 +78,8 @@ public enum CiRun {
     }
 
     public static let liveTailMs = 2000
+    /// #EXP-2439 ci-run.json `jobFilterAbove`: the jobs filter shows above this many jobs.
+    public static let jobFilterAbove = 8
     public static let logMaxLinesWide = 32
     public static let logMaxLinesPhone = 20
     /// Fix with an agent quotes this many last log lines.

@@ -54,6 +54,11 @@ pub fn live_tail_ms() -> u64 {
     CI_RUN["liveTailMs"].as_u64().unwrap_or(2000)
 }
 
+/// #EXP-2439 `jobFilterAbove`: the jobs filter shows above this many jobs.
+pub fn job_filter_above() -> usize {
+    CI_RUN["jobFilterAbove"].as_u64().unwrap_or(8) as usize
+}
+
 /// `logMaxLines.wide` (the desktop is wide).
 pub fn log_max_lines() -> u64 {
     CI_RUN["logMaxLines"]["wide"].as_u64().unwrap_or(32)

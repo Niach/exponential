@@ -337,7 +337,9 @@ object CiRunView {
             put("size", "sm")
             putJsonObject("value") { put("@path", JOB_FILTER_PATH) }
         }) { on("change", Events.FILTER) }
-        val shown = rows.filter { jobMatches(it.title, filter) }
+        // Only a list that can overflow gets the field; hidden, it filters nothing.
+        val filterable = rows.size > CiRun.JOB_FILTER_ABOVE
+        val shown = if (filterable) rows.filter { jobMatches(it.title, filter) } else rows
         val section = if (shown.isEmpty()) {
             node("ci-run-jobs-none", "Text", { put("text", CiRun.Copy.NO_JOB_MATCHES); put("variant", "muted") })
         } else node(
@@ -362,11 +364,11 @@ object CiRunView {
             },
         )
         if (phone) {
-            children += stack("ci-run-jobs-list", "vertical", "sm", "stretch", listOf(jobsHead, filterField, section))
+            children += stack("ci-run-jobs-list", "vertical", "sm", "stretch", if (filterable) listOf(jobsHead, filterField, section) else listOf(jobsHead, section))
         } else {
             val scroll = node("ci-run-jobs-scroll", "ScrollArea", { put("maxHeight", JOBS_MAX_HEIGHT) }, listOf(section))
             val grid = mutableListOf<JsonElement>(
-                node("ci-run-jobs-list", "Box", children = listOf(jobsHead, filterField, scroll)) {
+                node("ci-run-jobs-list", "Box", children = if (filterable) listOf(jobsHead, filterField, scroll) else listOf(jobsHead, scroll)) {
                     putJsonObject("style") { put("flexDirection", "column"); put("gap", "\$spacing.sm") }
                 },
             )

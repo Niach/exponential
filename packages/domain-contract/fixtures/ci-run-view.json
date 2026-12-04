@@ -1,5 +1,5 @@
 {
- "$comment": "#EXP-1804 THE CI RUN PAGE AND RUNNER SECTION AS genUI TREES, the same on every platform (ci-run.json and runner-settings.json say what; this pins HOW, node for node). `ciRun`: inputs of the run page builder (`model` {run, jobs with runnerLabel and steps}, `selected` job id, `log` = the selected job's log as read so far (null = not read), `now`, `phone`, `busy` = the button in flight: rerun | rerunAll | cancel | null, `jobOpen` = a phone drilled into the selected job; #EXP-2172 (the approved redesign): the model also carries the run's title, createdAt, ref, provider, externalUrl, externalAccess, the repository's full name, the PR {number, base} and the author's name) → `tree` (A2UI nested nodes: id, component, props, children, slots, on). `runner`: the runner section (`client`, `caps`, `kind` = the device's desktop | server, `platform`, `settings`, `owner`, `refused` = the last labels entry was refused, `recent` true = the rows of runner-settings.json recentJobs[0]) → `tree`. `after`: a control event of the section (`event` id, `payload`) on `current` settings → the `settings` to write (null = nothing to write) and `refused`. The reference is apps/web/src/lib/ci-run-view.ts (its test replays this file); desktop, iOS and Android build the same trees. Regenerate after a deliberate change with `bun apps/web/scripts/bless-ci-run-view.ts` and review the diff. #EXP-2214: the model may carry `context` (ci-page.json `ciRunContext`): its kind Badge leads the chip strip, a merge queue run's title falls back to its batch title, and its What happened Section (`ci-run-outcome`) sits under the bar; ci-open-pr {pr} opens a PR, Open log fires ci-select-job {job}. #EXP-2439: `filter` (default empty) = the jobs filter field's text: the rows are those whose title holds it (trimmed, any case), a muted `ci-run-jobs-none` (copy.noJobMatches) when none; the list is a head Stack (`ci-run-jobs-title` + the counts as a wrapping `ci-run-jobs-caption`), the search Input `ci-run-jobs-filter` (variant box, its text kept in renderer data `/jobFilter`; `change` fires ci-filter-jobs, payload value = the text, the host rebuilds with it), and the title-less Section; wide, the list sits in the ScrollArea `ci-run-jobs-scroll` (maxHeight 560).",
+ "$comment": "#EXP-1804 THE CI RUN PAGE AND RUNNER SECTION AS genUI TREES, the same on every platform (ci-run.json and runner-settings.json say what; this pins HOW, node for node). `ciRun`: inputs of the run page builder (`model` {run, jobs with runnerLabel and steps}, `selected` job id, `log` = the selected job's log as read so far (null = not read), `now`, `phone`, `busy` = the button in flight: rerun | rerunAll | cancel | null, `jobOpen` = a phone drilled into the selected job; #EXP-2172 (the approved redesign): the model also carries the run's title, createdAt, ref, provider, externalUrl, externalAccess, the repository's full name, the PR {number, base} and the author's name) → `tree` (A2UI nested nodes: id, component, props, children, slots, on). `runner`: the runner section (`client`, `caps`, `kind` = the device's desktop | server, `platform`, `settings`, `owner`, `refused` = the last labels entry was refused, `recent` true = the rows of runner-settings.json recentJobs[0]) → `tree`. `after`: a control event of the section (`event` id, `payload`) on `current` settings → the `settings` to write (null = nothing to write) and `refused`. The reference is apps/web/src/lib/ci-run-view.ts (its test replays this file); desktop, iOS and Android build the same trees. Regenerate after a deliberate change with `bun apps/web/scripts/bless-ci-run-view.ts` and review the diff. #EXP-2214: the model may carry `context` (ci-page.json `ciRunContext`): its kind Badge leads the chip strip, a merge queue run's title falls back to its batch title, and its What happened Section (`ci-run-outcome`) sits under the bar; ci-open-pr {pr} opens a PR, Open log fires ci-select-job {job}. #EXP-2439: `filter` (default empty) = the jobs filter field's text: the rows are those whose title holds it (trimmed, any case), a muted `ci-run-jobs-none` (copy.noJobMatches) when none; the list is a head Stack (`ci-run-jobs-title` + the counts as a wrapping `ci-run-jobs-caption`), the search Input `ci-run-jobs-filter` (only above ci-run.json `jobFilterAbove` jobs; hidden, it filters nothing; variant box, its text kept in renderer data `/jobFilter`; `change` fires ci-filter-jobs, payload value = the text, the host rebuilds with it), and the title-less Section; wide, the list sits in the ScrollArea `ci-run-jobs-scroll` (maxHeight 560).",
  "ciRun": [
   {
    "name": "specimen phone",
@@ -331,28 +331,6 @@
           }
          }
         ]
-       },
-       {
-        "id": "ci-run-jobs-filter",
-        "component": "Input",
-        "props": {
-         "label": "Filter jobs",
-         "name": "jobFilter",
-         "type": "search",
-         "placeholder": "Filter jobs",
-         "variant": "box",
-         "size": "sm",
-         "value": {
-          "@path": "/jobFilter"
-         }
-        },
-        "on": {
-         "change": {
-          "event": {
-           "name": "ci-filter-jobs"
-          }
-         }
-        }
        },
        {
         "id": "ci-run-jobs-section",
@@ -829,28 +807,6 @@
             }
            }
           ]
-         },
-         {
-          "id": "ci-run-jobs-filter",
-          "component": "Input",
-          "props": {
-           "label": "Filter jobs",
-           "name": "jobFilter",
-           "type": "search",
-           "placeholder": "Filter jobs",
-           "variant": "box",
-           "size": "sm",
-           "value": {
-            "@path": "/jobFilter"
-           }
-          },
-          "on": {
-           "change": {
-            "event": {
-             "name": "ci-filter-jobs"
-            }
-           }
-          }
          },
          {
           "id": "ci-run-jobs-scroll",
@@ -1343,28 +1299,6 @@
           }
          }
         ]
-       },
-       {
-        "id": "ci-run-jobs-filter",
-        "component": "Input",
-        "props": {
-         "label": "Filter jobs",
-         "name": "jobFilter",
-         "type": "search",
-         "placeholder": "Filter jobs",
-         "variant": "box",
-         "size": "sm",
-         "value": {
-          "@path": "/jobFilter"
-         }
-        },
-        "on": {
-         "change": {
-          "event": {
-           "name": "ci-filter-jobs"
-          }
-         }
-        }
        },
        {
         "id": "ci-run-jobs-section",
@@ -2004,28 +1938,6 @@
           ]
          },
          {
-          "id": "ci-run-jobs-filter",
-          "component": "Input",
-          "props": {
-           "label": "Filter jobs",
-           "name": "jobFilter",
-           "type": "search",
-           "placeholder": "Filter jobs",
-           "variant": "box",
-           "size": "sm",
-           "value": {
-            "@path": "/jobFilter"
-           }
-          },
-          "on": {
-           "change": {
-            "event": {
-             "name": "ci-filter-jobs"
-            }
-           }
-          }
-         },
-         {
           "id": "ci-run-jobs-scroll",
           "component": "ScrollArea",
           "props": {
@@ -2539,28 +2451,6 @@
           }
          }
         ]
-       },
-       {
-        "id": "ci-run-jobs-filter",
-        "component": "Input",
-        "props": {
-         "label": "Filter jobs",
-         "name": "jobFilter",
-         "type": "search",
-         "placeholder": "Filter jobs",
-         "variant": "box",
-         "size": "sm",
-         "value": {
-          "@path": "/jobFilter"
-         }
-        },
-        "on": {
-         "change": {
-          "event": {
-           "name": "ci-filter-jobs"
-          }
-         }
-        }
        },
        {
         "id": "ci-run-jobs-section",
@@ -3258,28 +3148,6 @@
           ]
          },
          {
-          "id": "ci-run-jobs-filter",
-          "component": "Input",
-          "props": {
-           "label": "Filter jobs",
-           "name": "jobFilter",
-           "type": "search",
-           "placeholder": "Filter jobs",
-           "variant": "box",
-           "size": "sm",
-           "value": {
-            "@path": "/jobFilter"
-           }
-          },
-          "on": {
-           "change": {
-            "event": {
-             "name": "ci-filter-jobs"
-            }
-           }
-          }
-         },
-         {
           "id": "ci-run-jobs-scroll",
           "component": "ScrollArea",
           "props": {
@@ -3759,28 +3627,6 @@
         ]
        },
        {
-        "id": "ci-run-jobs-filter",
-        "component": "Input",
-        "props": {
-         "label": "Filter jobs",
-         "name": "jobFilter",
-         "type": "search",
-         "placeholder": "Filter jobs",
-         "variant": "box",
-         "size": "sm",
-         "value": {
-          "@path": "/jobFilter"
-         }
-        },
-        "on": {
-         "change": {
-          "event": {
-           "name": "ci-filter-jobs"
-          }
-         }
-        }
-       },
-       {
         "id": "ci-run-jobs-section",
         "component": "Section",
         "children": [
@@ -4231,28 +4077,6 @@
           ]
          },
          {
-          "id": "ci-run-jobs-filter",
-          "component": "Input",
-          "props": {
-           "label": "Filter jobs",
-           "name": "jobFilter",
-           "type": "search",
-           "placeholder": "Filter jobs",
-           "variant": "box",
-           "size": "sm",
-           "value": {
-            "@path": "/jobFilter"
-           }
-          },
-          "on": {
-           "change": {
-            "event": {
-             "name": "ci-filter-jobs"
-            }
-           }
-          }
-         },
-         {
           "id": "ci-run-jobs-scroll",
           "component": "ScrollArea",
           "props": {
@@ -4450,7 +4274,7 @@
    }
   },
   {
-   "name": "#EXP-2439 the jobs filter keeps the matching rows (trimmed, any case)",
+   "name": "#EXP-2439 (10 jobs, above jobFilterAbove) the jobs filter keeps the matching rows (trimmed, any case)",
    "model": {
     "run": {
      "id": "r12",
@@ -4538,6 +4362,90 @@
       "runnerLabel": null,
       "startedAt": null,
       "completedAt": "2026-11-13T10:12:40.000Z",
+      "steps": []
+     },
+     {
+      "id": "x0",
+      "check": "typecheck",
+      "position": 0,
+      "status": "completed",
+      "conclusion": "success",
+      "reason": null,
+      "runnerLabel": "mint",
+      "startedAt": "2026-11-13T10:00:00.000Z",
+      "completedAt": "2026-11-13T10:04:10.000Z",
+      "steps": []
+     },
+     {
+      "id": "x1",
+      "check": "web (shard 1)",
+      "position": 0,
+      "status": "completed",
+      "conclusion": "success",
+      "reason": null,
+      "runnerLabel": "mint",
+      "startedAt": "2026-11-13T10:00:00.000Z",
+      "completedAt": "2026-11-13T10:04:10.000Z",
+      "steps": []
+     },
+     {
+      "id": "x2",
+      "check": "web (shard 2)",
+      "position": 0,
+      "status": "completed",
+      "conclusion": "success",
+      "reason": null,
+      "runnerLabel": "mint",
+      "startedAt": "2026-11-13T10:00:00.000Z",
+      "completedAt": "2026-11-13T10:04:10.000Z",
+      "steps": []
+     },
+     {
+      "id": "x3",
+      "check": "migrations",
+      "position": 0,
+      "status": "completed",
+      "conclusion": "success",
+      "reason": null,
+      "runnerLabel": "mint",
+      "startedAt": "2026-11-13T10:00:00.000Z",
+      "completedAt": "2026-11-13T10:04:10.000Z",
+      "steps": []
+     },
+     {
+      "id": "x4",
+      "check": "desktop",
+      "position": 0,
+      "status": "completed",
+      "conclusion": "success",
+      "reason": null,
+      "runnerLabel": "mint",
+      "startedAt": "2026-11-13T10:00:00.000Z",
+      "completedAt": "2026-11-13T10:04:10.000Z",
+      "steps": []
+     },
+     {
+      "id": "x5",
+      "check": "android",
+      "position": 0,
+      "status": "completed",
+      "conclusion": "success",
+      "reason": null,
+      "runnerLabel": "mint",
+      "startedAt": "2026-11-13T10:00:00.000Z",
+      "completedAt": "2026-11-13T10:04:10.000Z",
+      "steps": []
+     },
+     {
+      "id": "x6",
+      "check": "eui",
+      "position": 0,
+      "status": "completed",
+      "conclusion": "success",
+      "reason": null,
+      "runnerLabel": "mint",
+      "startedAt": "2026-11-13T10:00:00.000Z",
+      "completedAt": "2026-11-13T10:04:10.000Z",
       "steps": []
      }
     ]
@@ -4811,7 +4719,7 @@
             "id": "ci-run-jobs-caption",
             "component": "Text",
             "props": {
-             "text": "1 failed · 1 passed · 1 skipped",
+             "text": "1 failed · 8 passed · 1 skipped",
              "variant": "caption"
             }
            }
@@ -4986,7 +4894,7 @@
    "filter": "  LINUX "
   },
   {
-   "name": "#EXP-2439 a filter nothing matches, phone",
+   "name": "#EXP-2439 (10 jobs, above jobFilterAbove) a filter nothing matches, phone",
    "model": {
     "run": {
      "id": "r12",
@@ -5074,6 +4982,90 @@
       "runnerLabel": null,
       "startedAt": null,
       "completedAt": "2026-11-13T10:12:40.000Z",
+      "steps": []
+     },
+     {
+      "id": "x0",
+      "check": "typecheck",
+      "position": 0,
+      "status": "completed",
+      "conclusion": "success",
+      "reason": null,
+      "runnerLabel": "mint",
+      "startedAt": "2026-11-13T10:00:00.000Z",
+      "completedAt": "2026-11-13T10:04:10.000Z",
+      "steps": []
+     },
+     {
+      "id": "x1",
+      "check": "web (shard 1)",
+      "position": 0,
+      "status": "completed",
+      "conclusion": "success",
+      "reason": null,
+      "runnerLabel": "mint",
+      "startedAt": "2026-11-13T10:00:00.000Z",
+      "completedAt": "2026-11-13T10:04:10.000Z",
+      "steps": []
+     },
+     {
+      "id": "x2",
+      "check": "web (shard 2)",
+      "position": 0,
+      "status": "completed",
+      "conclusion": "success",
+      "reason": null,
+      "runnerLabel": "mint",
+      "startedAt": "2026-11-13T10:00:00.000Z",
+      "completedAt": "2026-11-13T10:04:10.000Z",
+      "steps": []
+     },
+     {
+      "id": "x3",
+      "check": "migrations",
+      "position": 0,
+      "status": "completed",
+      "conclusion": "success",
+      "reason": null,
+      "runnerLabel": "mint",
+      "startedAt": "2026-11-13T10:00:00.000Z",
+      "completedAt": "2026-11-13T10:04:10.000Z",
+      "steps": []
+     },
+     {
+      "id": "x4",
+      "check": "desktop",
+      "position": 0,
+      "status": "completed",
+      "conclusion": "success",
+      "reason": null,
+      "runnerLabel": "mint",
+      "startedAt": "2026-11-13T10:00:00.000Z",
+      "completedAt": "2026-11-13T10:04:10.000Z",
+      "steps": []
+     },
+     {
+      "id": "x5",
+      "check": "android",
+      "position": 0,
+      "status": "completed",
+      "conclusion": "success",
+      "reason": null,
+      "runnerLabel": "mint",
+      "startedAt": "2026-11-13T10:00:00.000Z",
+      "completedAt": "2026-11-13T10:04:10.000Z",
+      "steps": []
+     },
+     {
+      "id": "x6",
+      "check": "eui",
+      "position": 0,
+      "status": "completed",
+      "conclusion": "success",
+      "reason": null,
+      "runnerLabel": "mint",
+      "startedAt": "2026-11-13T10:00:00.000Z",
+      "completedAt": "2026-11-13T10:04:10.000Z",
       "steps": []
      }
     ]
@@ -5310,7 +5302,7 @@
           "id": "ci-run-jobs-caption",
           "component": "Text",
           "props": {
-           "text": "1 failed · 1 passed · 1 skipped",
+           "text": "1 failed · 8 passed · 1 skipped",
            "variant": "caption"
           }
          }
