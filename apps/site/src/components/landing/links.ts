@@ -1,4 +1,4 @@
-/* Every external URL of the landing area (from apps/marketing/src/lib/links.ts).
+/* Every external URL of the landing area (ported from the retired apps/marketing).
    An origin the browser FETCHES (script, XHR, embed) must also be in the
    CSP of serve.base.json; href targets need nothing. */
 const APP = `https://app.exponential.at`
