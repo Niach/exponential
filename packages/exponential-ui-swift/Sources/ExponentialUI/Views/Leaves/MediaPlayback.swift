@@ -1,6 +1,31 @@
 import AVFoundation
 import Observation
 
+/// FEED-346 (fixtures/audio-session.json): AudioPlayer plays ONE AT A TIME
+/// PER APP, like a phone's media session. Every audio playback joins one
+/// session (any surface, a Markdown audio); starting one pauses the one
+/// playing, which keeps its position. A pause, end or stop of another
+/// player changes nothing.
+@MainActor
+final class AudioSession<Player: AnyObject> {
+    private weak var current: Player?
+
+    /// The player playing, nil = none.
+    var playing: Player? { current }
+
+    /// `player` starts: returns the one to pause (nil = none).
+    func play(_ player: Player) -> Player? {
+        let other = current.flatMap { $0 === player ? nil : $0 }
+        current = player
+        return other
+    }
+
+    /// `player` paused, ended or left the screen.
+    func stop(_ player: Player) {
+        if current === player { current = nil }
+    }
+}
+
 /// One Video / AudioPlayer's player (VAPP-103): its `src` plays ONLY through
 /// the surface's policed media request (`SurfaceModel.mediaRequest`: the
 /// host's resolveUrl, then the media policy); a denied src never reaches a
@@ -41,12 +66,26 @@ final class MediaPlayback {
         self.kind = kind
     }
 
+    /// FEED-346: the app's ONE audio session (Video is not in it).
+    static let audioSession = AudioSession<MediaPlayback>()
+
+    /// An audio playback starts: the one playing pauses.
+    private func claim() {
+        guard kind == .audio else { return }
+        Self.audioSession.play(self)?.pause()
+    }
+
+    private func release() {
+        if kind == .audio { Self.audioSession.stop(self) }
+    }
+
     /// Start playing `request` (muted for `autoplay`); a later request
     /// replaces the player. nil (a denied src) stops and loads nothing.
     /// `options` = the media policy a redirect passes.
     /// `startSeconds` (#FEED-324 `startMs`) = where the first play starts.
     func play(_ request: URLRequest?, muted: Bool = false, options: MediaOptions? = nil, startSeconds: Double = 0) async {
         guard let request else { return stop() }
+        claim()
         let key = MediaLoader.key(request)
         if key == openedKey, !failed {
             if let player {
@@ -60,6 +99,7 @@ final class MediaPlayback {
             }
         }
         stop()
+        claim()
         openedKey = key
         loading = true
         generation += 1
@@ -94,6 +134,7 @@ final class MediaPlayback {
             Task { @MainActor in
                 self?.failed = true
                 self?.playing = false
+                self?.release()
             }
         }
         playersBuilt += 1
@@ -105,6 +146,7 @@ final class MediaPlayback {
             MainActor.assumeIsolated {
                 self?.playing = false
                 self?.player?.seek(to: .zero)
+                self?.release()
             }
         }
         self.player = player
@@ -112,9 +154,19 @@ final class MediaPlayback {
         playing = true
     }
 
+    /// A pause while the source still opens drops the open (a later press
+    /// opens it again): it never starts behind the player that paused it.
     func pause() {
+        if opening != nil, player == nil {
+            opening?.task.cancel()
+            opening = nil
+            generation += 1
+            openedKey = nil
+            loading = false
+        }
         player?.pause()
         playing = false
+        release()
     }
 
     /// Seek to `fraction` (0...1) of the known length.
@@ -128,6 +180,7 @@ final class MediaPlayback {
     /// Drop the player and any open in flight (the leaf left the screen or
     /// its src changed); a fetched file no other player uses is deleted.
     func stop() {
+        release()
         opening?.task.cancel()
         opening = nil
         generation += 1

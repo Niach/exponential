@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- AudioPlayer plays one at a time per app (#FEED-346): an audio `MediaPlayback` joins `MediaPlayback.audioSession`, so starting one pauses the one playing. A pause while a source is still opening drops that open. Video is not in the session.
 - `HostOptions.runAction` (#VAPP-324): a host runs a press `actions_<name>` itself (a format 7 app's engine, for a view marked `express: {actions}`); a nil outcome falls back to the surface's package action.
 - Code without ligatures (#EXP-2227): every monospaced face (`TextFonts.font`, shared by the measurer and the label) turns off `liga`, `clig`, `dlig` and `calt`, so JetBrains Mono's `!==` stays three glyphs, like the web's `font-variant-ligatures: none` and desktop.
 - One-line ellipsis (#EXP-2227, #EXP-2173): a `lines: 1` Text cut on iOS cuts like CSS `text-overflow: ellipsis` and Compose (`TextLabel.tailCut`: the longest start of whole graphemes that fits with the `…`, a trailing space kept), not TextKit's tail cut, which dropped the space and cut elsewhere: a CI row's `7m 6s` read `7m…` on iOS and `7m …` on web and Android.
