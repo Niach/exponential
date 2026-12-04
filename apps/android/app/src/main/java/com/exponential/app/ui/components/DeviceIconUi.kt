@@ -37,9 +37,10 @@ fun deviceIconName(icon: String?, isServer: Boolean): String =
     deviceIconPick(icon)
         ?: if (isServer) DEVICE_ICON_SERVER_DEFAULT else DEVICE_ICON_DESKTOP_DEFAULT
 
-fun deviceIconName(device: SteerDevice): String =
+/** [cloud] = a cloud_devices row names this device ([isCloudDevice]), never `kind`. */
+fun deviceIconName(device: SteerDevice, cloud: Boolean): String =
     // #EXP-2362 `kindCases`: a cloud device's default is `cloud` (never pickable).
-    if (device.kind == "cloud") deviceIconPick(device.icon) ?: CloudDevice.kindIcon(device.kind)
+    if (cloud) deviceIconPick(device.icon) ?: CloudDevice.kindIcon("cloud")
     else deviceIconName(device.icon, device.isServer)
 
 /** The glyph [deviceIconName] names — the concept glyph on the default path. */
@@ -47,8 +48,8 @@ fun deviceIcon(icon: String?, isServer: Boolean): ImageVector =
     deviceIconPick(icon)?.let { ExpIcons.byName(it) }
         ?: if (isServer) ExpIcons.uiServer else ExpIcons.uiDevice
 
-fun deviceIcon(device: SteerDevice): ImageVector =
-    if (device.kind == "cloud") deviceIconPick(device.icon)?.let { ExpIcons.byName(it) } ?: ExpIcons.uiCloud
+fun deviceIcon(device: SteerDevice, cloud: Boolean): ImageVector =
+    if (cloud) deviceIconPick(device.icon)?.let { ExpIcons.byName(it) } ?: ExpIcons.uiCloud
     else deviceIcon(device.icon, device.isServer)
 
 /**

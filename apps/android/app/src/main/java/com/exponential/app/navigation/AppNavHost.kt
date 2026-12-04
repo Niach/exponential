@@ -461,6 +461,9 @@ fun AppNavHost() {
     val activeAccount = state.accounts.firstOrNull { it.id == state.activeAccountId }
     val needsOnboarding = activeAccount?.needsOnboarding == true
 
+    val cloudDevices = applicationCloudDeviceSource()
+    LaunchedEffect(cloudDevices) { cloudDevices.run() }
+
     AppBackground {
         // Every screen floats on AppBackground (a Box, not a Material Surface), so
         // without this provider bare `Text`/`Icon` would inherit LocalContentColor's
@@ -471,6 +474,8 @@ fun AppNavHost() {
             LocalToaster provides toaster,
             // FEED-79: sheets and alerts mount their own host off it.
             LocalOverlayToaster provides toaster,
+            // #EXP-2369: the cloud device seam (synced rows + `cloud.*`).
+            com.exponential.app.ui.components.LocalCloudDeviceSource provides cloudDevices,
         ) {
         // VAPP-235: a later outbox replay's refusal, toasted wherever the member is.
         com.exponential.app.ui.apps.AppOutboxRefusals()
@@ -1901,6 +1906,18 @@ private fun OfflineBanner(
 private fun applicationDeepLinkBus(): DeepLinkBus {
     val app = LocalContext.current.applicationContext as ExponentialApp
     return EntryPointAccessors.fromApplication(app, DeepLinkEntryPoint::class.java).deepLinkBus()
+}
+
+@Composable
+private fun applicationCloudDeviceSource(): com.exponential.app.ui.components.LiveCloudDeviceSource {
+    val app = LocalContext.current.applicationContext as ExponentialApp
+    return remember(app) { EntryPointAccessors.fromApplication(app, CloudDeviceEntryPoint::class.java).cloudDevices() }
+}
+
+@dagger.hilt.EntryPoint
+@dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
+private interface CloudDeviceEntryPoint {
+    fun cloudDevices(): com.exponential.app.ui.components.LiveCloudDeviceSource
 }
 
 @Composable

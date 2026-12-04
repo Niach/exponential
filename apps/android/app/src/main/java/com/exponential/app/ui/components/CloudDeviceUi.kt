@@ -28,6 +28,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import at.exponential.ui.primitives.MeterTrack
+import com.exponential.app.data.api.SteerDevice
+import com.exponential.app.data.api.TrpcException
+import com.exponential.app.data.api.isOfflineError
+import com.exponential.app.data.api.trpcErrorMessage
 import com.exponential.app.domain.CloudDevice
 import com.exponential.app.ui.ci.CiSurface
 import com.exponential.app.ui.icons.ExpIcons
@@ -45,31 +49,40 @@ import kotlinx.serialization.json.putJsonObject
 // every one reading ONE typed seam ([CloudDeviceSource]): the create card (the
 // FIRST card of the device-setup block), the header badges, the hours-used-up
 // Alert, the Usage rows and the gear menu's rows with their destructive
-// confirms. Live the seam has no data until the cloud_devices shape
-// (#EXP-2363): the card and the cloud sections stay hidden and every action
-// fails with the failed-action toast. The specimen (`sg_cloud-device`) feeds
-// it the fixture's `specimen` views.
+// confirms. Live = [LiveCloudDeviceSource]: the synced `cloud_devices` rows
+// (a device IS a cloud device when a row names its devices row), the plan from
+// `cloud.status` and the `cloud.*` mutations; a refusal toasts the fixture's
+// copy. The specimen (`sg_cloud-device`) feeds it the fixture's `specimen` views.
 
 /** THE seam: the person's own cloud device, a device's cloud view, and the actions. */
 interface CloudDeviceSource {
-    /** false = no cloud data on this build (live until #EXP-2363): the card stays hidden. */
+    /** false = no plan and no cloud device: the create card stays hidden. */
     val enabled: Boolean
+
+    /** The plan's tier: the create card's tier, preselected and not pickable (null = pickable). */
+    val entitlementTier: String? get() = null
 
     /** The person's own cloud device (null = none, or a deleted one). */
     fun mine(): CloudDevice.View?
 
-    /** A `cloud` device's view (null = none known). */
-    fun view(deviceId: String): CloudDevice.View?
+    /** The cloud view of the devices row [deviceRowId] (null = not a cloud device). */
+    fun view(deviceRowId: String): CloudDevice.View?
+
+    /** THE cloud test: a cloud_devices row names this devices row (never `devices.kind`). */
+    fun isCloud(deviceRowId: String?): Boolean = deviceRowId != null && view(deviceRowId) != null
+
+    /** Re-reads the plan (`cloud.status`); the device-setup block and Agents call it on show. */
+    suspend fun refresh() {}
 
     /** create(tier), suspend, restart, reset, delete, upgrade, ownAccount. */
     suspend fun act(action: String, tier: String? = null): Result<Unit>
 }
 
-/** Live: no data until the cloud_devices shape and router (#EXP-2363). */
-object LiveCloudDeviceSource : CloudDeviceSource {
+/** No cloud data (previews, tests): no card, every action fails. */
+object NoCloudDeviceSource : CloudDeviceSource {
     override val enabled = false
     override fun mine(): CloudDevice.View? = null
-    override fun view(deviceId: String): CloudDevice.View? = null
+    override fun view(deviceRowId: String): CloudDevice.View? = null
     override suspend fun act(action: String, tier: String?): Result<Unit> =
         Result.failure(UnsupportedOperationException(CloudDevice.Copy.TITLE))
 }
@@ -81,11 +94,16 @@ class SpecimenCloudDeviceSource(
 ) : CloudDeviceSource {
     override val enabled = true
     override fun mine(): CloudDevice.View? = own
-    override fun view(deviceId: String): CloudDevice.View? = views[deviceId]
-    override suspend fun act(action: String, tier: String?): Result<Unit> = LiveCloudDeviceSource.act(action, tier)
+    override fun view(deviceRowId: String): CloudDevice.View? = views[deviceRowId]
+    override suspend fun act(action: String, tier: String?): Result<Unit> = NoCloudDeviceSource.act(action, tier)
 }
 
-val LocalCloudDeviceSource = staticCompositionLocalOf<CloudDeviceSource> { LiveCloudDeviceSource }
+/** The app root provides [LiveCloudDeviceSource]; its reads are snapshot state. */
+val LocalCloudDeviceSource = staticCompositionLocalOf<CloudDeviceSource> { NoCloudDeviceSource }
+
+/** Whether [device] is a cloud device: its devices row has a cloud_devices row. */
+@Composable
+fun isCloudDevice(device: SteerDevice): Boolean = LocalCloudDeviceSource.current.isCloud(device.rowId)
 
 /** The failed-action toast of an action through the seam. */
 @Composable
@@ -95,10 +113,11 @@ fun rememberCloudAction(): (action: String, tier: String?) -> Unit {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     return { action, tier ->
         scope.launch {
-            // `Couldn't <verb> cloud device` (the fixture has no failure copy
-            // of its own; the toast's words are FeedbackStates').
-            source.act(action, tier).onFailure {
-                toaster.failedAction(CLOUD_VERBS[action] ?: action, CloudDevice.Copy.TITLE.lowercase())
+            // `Couldn't <verb> cloud device` (the toast's words are
+            // FeedbackStates'), a refusal's fixture copy as its description.
+            source.act(action, tier).onFailure { error ->
+                val message = if (error is TrpcException || isOfflineError(error)) trpcErrorMessage(error, "") else null
+                toaster.failedAction(CLOUD_VERBS[action] ?: action, CloudDevice.Copy.TITLE.lowercase(), message)
             }
         }
     }
@@ -128,14 +147,17 @@ private fun meterColor(tone: String): Color = when (tone) {
 /**
  * The device-setup block's FIRST card for [view] (`createCard`): `create` =
  * the tier rows + `copy.create`, `progress` = the Progress bar over the four
- * steps, `none` = nothing. [tierPick] seeds the picked tier (null = default).
+ * steps, `none` = nothing. [tierPick] seeds the picked tier (null = default);
+ * a plan's tier ([CloudDeviceSource.entitlementTier]) is fixed: preselected, not pickable.
  */
 @Composable
 fun CloudCreateCard(view: CloudDevice.View?, modifier: Modifier = Modifier, tierPick: String? = null) {
     val card = CloudDevice.createCard(view?.state, view?.step)
     if (card == "none") return
     val act = rememberCloudAction()
-    var picked by remember { mutableStateOf(tierPick) }
+    val planTier = LocalCloudDeviceSource.current.entitlementTier
+    var pickedState by remember { mutableStateOf(tierPick) }
+    val picked = planTier ?: pickedState
     Column(
         modifier = modifier.fillMaxWidth().glassCard().padding(12.dp).testTag("cloud-device-card"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -143,7 +165,9 @@ fun CloudCreateCard(view: CloudDevice.View?, modifier: Modifier = Modifier, tier
         CardHeader(icon = ExpIcons.uiCloud, title = CloudDevice.Copy.TITLE)
         if (card == "create") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CloudDevice.tierRows(picked).forEach { row -> TierRow(row) { picked = row.key } }
+                CloudDevice.tierRows(picked).forEach { row ->
+                    TierRow(row, onClick = if (planTier == null) ({ pickedState = row.key }) else null)
+                }
             }
             Row {
                 GlassPill(
@@ -171,14 +195,14 @@ fun CloudCreateCard(view: CloudDevice.View?, modifier: Modifier = Modifier, tier
 
 /** One tier: bold label, the muted spec, the picked one bordered + ticked. */
 @Composable
-private fun TierRow(row: CloudDevice.TierRow, onClick: () -> Unit) {
+private fun TierRow(row: CloudDevice.TierRow, onClick: (() -> Unit)?) {
     val shape = RoundedCornerShape(GlassTokens.RowRadius)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .glassRow(active = row.selected)
             .then(if (row.selected) Modifier.border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary), shape) else Modifier)
-            .clickable(onClick = onClick)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("cloud-tier-${row.key}"),
         verticalAlignment = Alignment.CenterVertically,

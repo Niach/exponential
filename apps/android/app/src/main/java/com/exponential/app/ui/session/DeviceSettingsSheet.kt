@@ -376,12 +376,10 @@ fun DeviceSettingsSheet(
                 Spacer(Modifier.height(8.dp))
 
                 // ── Cloud device (#EXP-2369, cloud-device.json) ──────────
-                // Badges, the hours Alert and Usage, read through the seam
-                // (live: no data until #EXP-2363, so nothing here).
-                if (device.kind == "cloud") {
-                    LocalCloudDeviceSource.current.view(device.deviceId)?.let { cloud ->
-                        CloudDeviceSections(cloud, device.version, Modifier.padding(bottom = 8.dp))
-                    }
+                // Badges, the hours Alert and Usage: a device with a
+                // cloud_devices row (its devices row id) is a cloud device.
+                device.rowId?.let { LocalCloudDeviceSource.current.view(it) }?.let { cloud ->
+                    CloudDeviceSections(cloud, device.version, Modifier.padding(bottom = 8.dp))
                 }
 
                 // ── Default machine (EXP-622) ───────────────────────────
