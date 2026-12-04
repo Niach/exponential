@@ -1056,6 +1056,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_eengine_ffi_checksum_func_express_host_changes(
     ): Int
+    external fun uniffi_eengine_ffi_checksum_func_express_host_functions(
+    ): Int
     external fun uniffi_eengine_ffi_checksum_func_express_host_outbox(
     ): Int
     external fun uniffi_eengine_ffi_checksum_func_express_host_port_call(
@@ -1439,6 +1441,8 @@ internal object UniffiLib {
     external fun uniffi_eengine_ffi_fn_func_express_host_args(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_func_express_host_changes(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_eengine_ffi_fn_func_express_host_functions(`bodyJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_func_express_host_outbox(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -9600,6 +9604,24 @@ public object FfiConverterSequenceTypeCapability: FfiConverterRustBuffer<List<Ca
     
         
         FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * #VAPP-340: the format 6 functions a format 7 view lets its screens call
+         * (`body` JSON → JSON list: `records_*` + `exponential_<op>` per declared
+         * `exponential` op; express-host.json `functionCases`): a host sets them as
+         * the view's `functions`.
+         */
+    @Throws(EngineException::class) fun `expressHostFunctions`(`bodyJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(EngineException) { _status ->
+    UniffiLib.uniffi_eengine_ffi_fn_func_express_host_functions(
+    
+        
+        FfiConverterString.lower(`bodyJson`),_status)
 }
     )
     }
