@@ -125,6 +125,7 @@ import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
 import { fireAndForgetSessionMessageNotify } from "@/lib/integrations/notifications"
 import { copyChatIntoCall } from "@/lib/sessions/call-chat"
 import { pickOfTeam } from "@/lib/agents/team-picks"
+import { impliedRootTeam } from "@/lib/sessions/root-team"
 import { findDesignSystemEditorSession, loadDesignSystem } from "@/lib/design-systems"
 import { DESIGN_SYSTEM_PAGES_COPY, editorTitle as designSystemEditorTitle } from "@exp/domain-contract/design-system-pages"
 
@@ -217,6 +218,13 @@ async function sendTargetTeam(input: SessionsSendInput, caller: Session | null):
   }
   if (input.parentId) return sessionTeam(input.parentId)
   return input.teamId ?? caller?.teamId ?? null
+}
+
+/** #FEED-341: a new root's `teamId` filled from what it names. */
+async function withImpliedRootTeam(userId: string, input: SessionsSendInput): Promise<SessionsSendInput> {
+  if (input.teamId || input.sessionId || input.agentId || input.appId || input.designSystemId || input.parentId) return input
+  const teamId = await impliedRootTeam(userId, input)
+  return teamId ? { ...input, teamId } : input
 }
 
 /** #EXP-1383: a caller speaking for a session sends into, and starts
@@ -1091,7 +1099,10 @@ async function sendSessionAs(
   }
   const starter = effectiveStarter(args.userId, caller)
   const uploaderIds = [...new Set([args.userId, starter])]
-  const { input } = args
+  // #FEED-341 (tree.json): a new root naming no team takes the one its
+  // repository, issues and prompt name (several = refused), before the
+  // caller's default and before the tree-team check reads it.
+  const input = await withImpliedRootTeam(starter, args.input)
   // #FEED-342: in the vocabulary of the agent the picks name (a start
   // decides it in full, `startCli`).
   if (!input.sessionId && !input.agentId) {

@@ -38,6 +38,7 @@ import { githubAppInstallUrl } from "@/lib/integrations/github-app"
 import { askInput, escapeAsRpcError, redeemInput, type InputRequiredResult } from "./mrtr"
 import { isTeamFullyGranted, type McpAccess } from "./scope"
 import type { EmcpToolContext } from "./request-context"
+import { namedRootTeams } from "@/lib/sessions/root-team"
 
 type ToolResult = { content: unknown[]; isError?: boolean; structuredContent?: unknown }
 
@@ -75,6 +76,18 @@ export async function deviceChoices(userId: string, teamId: string | undefined):
   const visible = await visibleDeviceRows(db, userId, teamId)
   const list = composeDeviceList(visible.rows, visible.ownerNames, new Date(), userId, teamId)
   return list.filter((device) => device.online !== false).map((device) => ({ id: device.deviceId, name: device.deviceLabel }))
+}
+
+/** #FEED-341: the teams the call's own arguments name (`teamPick.implied`). */
+async function impliedTeams(userId: string, args: Record<string, unknown>): Promise<string[]> {
+  const named = (key: string) => (fixture.teamPick.implied.includes(key) ? args[key] : undefined)
+  const str = (value: unknown) => (typeof value === `string` && value ? value : undefined)
+  const issueIds = named(`issueIds`)
+  return namedRootTeams(userId, {
+    repositoryId: str(named(`repositoryId`)),
+    issueIds: Array.isArray(issueIds) ? issueIds.filter((id): id is string => typeof id === `string`) : undefined,
+    promptId: str(named(`promptId`)),
+  })
 }
 
 function rawResponse(ctx: EmcpToolContext, key: string): unknown {
@@ -138,7 +151,7 @@ export async function elicitBeforeCall(
       pick === `team`
         ? await teamChoices(spec.userId, spec.access)
         : await deviceChoices(spec.userId, typeof args.teamId === `string` ? args.teamId : undefined)
-    const verdict = pickRequest(pick, choices, modes)
+    const verdict = pickRequest(pick, choices, modes, pick === `team` ? await impliedTeams(spec.userId, args) : [])
     if (verdict.kind === `use`) {
       args[property] = verdict.id
       if (pick === `team`) data.teamId = verdict.id

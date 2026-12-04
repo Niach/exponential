@@ -66,7 +66,7 @@ describe(`picks`, () => {
     test(`needed: ${entry.name}`, () => expect(pickNeeded(entry.pick as PickKind, entry.tool, entry.args)).toBe(entry.expected))
   }
   for (const entry of fixture.pickCases) {
-    test(`request: ${entry.name}`, () => expect(pickRequest(entry.pick as PickKind, entry.choices, entry.modes)).toEqual(entry.expected as never))
+    test(`request: ${entry.name}`, () => expect(pickRequest(entry.pick as PickKind, entry.choices, entry.modes, (entry as { implied?: string[] }).implied)).toEqual(entry.expected as never))
   }
   for (const entry of fixture.pickOutcomeCases) {
     test(`outcome: ${entry.name}`, () => expect(pickOutcome(entry.property, entry.offered, entry.response)).toEqual(entry.expected as never))
@@ -88,7 +88,7 @@ describe(`no secrets in form mode`, () => {
   test(`every schema this server builds passes`, () => {
     expect(secretFields(CONFIRM_SCHEMA)).toEqual([])
     for (const entry of fixture.pickCases) {
-      const verdict = pickRequest(entry.pick as PickKind, entry.choices, entry.modes)
+      const verdict = pickRequest(entry.pick as PickKind, entry.choices, entry.modes, (entry as { implied?: string[] }).implied)
       if (verdict.kind === `ask` && verdict.request.params.mode === `form`) expect(secretFields(verdict.request.params.requestedSchema)).toEqual([])
     }
   })

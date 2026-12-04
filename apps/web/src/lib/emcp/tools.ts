@@ -190,6 +190,7 @@ import { reconcileDeviceUsage } from "@/lib/usage-reconcile"
 // EXP-1291: the session tree's core (lib/sessions/**) and the PR model
 // (lib/pull-requests.ts). These tools only add grants and resolve the caller.
 import { sendSession } from "@/lib/sessions/send"
+import { impliedRootTeam } from "@/lib/sessions/root-team"
 import { createEventTask, createSessionTask, createTransferTask, plannedTaskWatch, type TaskCallSpec } from "@/lib/emcp/tasks"
 import type { EmcpToolContext } from "@/lib/emcp/request-context"
 import { downloadMetaFor } from "@/lib/emcp/files"
@@ -2737,6 +2738,23 @@ export function registerExponentialTools(
           }
           return ok({ ok: true, id: rest.sessionId, stopped: true })
         }
+        const issueIds = issueRefs
+          ? await Promise.all(
+              issueRefs.map(async (ref) => {
+                const id = await resolveIssueId(ref, user.id, access)
+                if (!access.full) {
+                  const ctxIssue = await getIssueTeamContext(id)
+                  assertBoardGranted(access, ctxIssue.boardId, ctxIssue.teamId)
+                }
+                return id
+              })
+            )
+          : undefined
+        // #FEED-341: a new root naming no team takes the one its repository,
+        // issues and prompt name (several = refused), before the grant check.
+        if (!rest.teamId && !rest.sessionId && !rest.agentId && !rest.appId && !rest.parentId) {
+          rest.teamId = await impliedRootTeam(user.id, { repositoryId: rest.repositoryId, issueIds, promptId: rest.promptId })
+        }
         // A confined grant: the target session's team, else the named team,
         // else the caller's (the default the core applies).
         if (!access.full) {
@@ -2751,18 +2769,6 @@ export function registerExponentialTools(
           if (!teamId) throw new Error(`Pass teamId: this connection is confined to chosen teams.`)
           if (!(rest.sessionId && (await ownAssistantSession(teamId)))) assertTeamFullyGranted(access, teamId)
         }
-        const issueIds = issueRefs
-          ? await Promise.all(
-              issueRefs.map(async (ref) => {
-                const id = await resolveIssueId(ref, user.id, access)
-                if (!access.full) {
-                  const ctxIssue = await getIssueTeamContext(id)
-                  assertBoardGranted(access, ctxIssue.boardId, ctxIssue.teamId)
-                }
-                return id
-              })
-            )
-          : undefined
         const input = sessionsSendInputSchema.parse({
           ...rest,
           ...(issueIds ? { issueIds } : {}),
