@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server"
-import { and, eq } from "drizzle-orm"
+import { eq } from "drizzle-orm"
 import {
   DEVICE_SANDBOX_COPY,
   isSandboxed,
@@ -7,7 +7,7 @@ import {
   sandboxDoctorState,
 } from "@exp/domain-contract/device-sandbox"
 import { db } from "@/db/connection"
-import { devices, sessions } from "@/db/schema"
+import { sessions } from "@/db/schema"
 
 // #EXP-2231 (fixtures/device-sandbox.json STARTS + COMPUTER USE): every
 // session start (a root, a child, a move, a continuation) decides here
@@ -51,17 +51,6 @@ export function startSandboxed(device: { ownerId: string; sandbox?: HostSandbox 
     throw new TRPCError({ code: `PRECONDITION_FAILED`, message: sandboxUnavailableMessage(sandbox.label) })
   }
   return true
-}
-
-/** The host row's facts read by its (machine, account): for starts that do
- *  not come through `resolveSessionDevice`. */
-export async function loadHostSandbox(exec: Exec, deviceId: string, ownerId: string): Promise<HostSandbox | null> {
-  const [row] = await exec
-    .select({ sandbox: devices.sandbox, platform: devices.platform, doctor: devices.doctor, label: devices.label })
-    .from(devices)
-    .where(and(eq(devices.deviceId, deviceId), eq(devices.userId, ownerId)))
-    .limit(1)
-  return row ? hostSandbox(row) : null
 }
 
 /** The person a session's tree works for: its root's `user_id`. */

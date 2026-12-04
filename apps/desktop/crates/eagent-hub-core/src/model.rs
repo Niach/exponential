@@ -185,6 +185,9 @@ pub struct Watch {
     /// What the person reads ("CI #1130", "EXP-12", "14:30"): the host's, the core never derives it.
     #[serde(default)]
     pub label: String,
+    /// #EXP-2384: `pr_checks` only, what it last fired for (`<headSha>:<state>`, else the host's text); None = never.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fired: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

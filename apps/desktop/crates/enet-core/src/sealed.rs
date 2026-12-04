@@ -75,8 +75,8 @@ pub fn clear_pictures(pictures: Option<&Value>) -> Option<Value> {
 
 /// A sealed card's pictures uploaded AFTER it was sealed (the server filed
 /// them on the clear `pictures` entry of their label): each sealed picture
-/// without an `attachmentId` takes its label's clear id and, on a plan,
-/// every `](upload:<label>)` embed points at the attachment. A sealed id is
+/// without an `attachmentId` takes its label's clear id and every
+/// `](upload:<label>)` embed of its texts points at the attachment. A sealed id is
 /// never replaced.
 pub fn resolve_clear_pictures(card: &mut Map<String, Value>, clear: Option<&Value>) {
     let mut uploaded: Vec<(&str, &str)> = Vec::new();
@@ -105,13 +105,28 @@ pub fn resolve_clear_pictures(card: &mut Map<String, Value>, clear: Option<&Valu
             }
         }
     }
-    if card.get("kind").and_then(Value::as_str) != Some("plan") {
-        return;
-    }
-    if let Some(Value::String(plan)) = card.get_mut("plan") {
-        for (label, id) in resolved {
-            *plan = plan.replace(&format!("](upload:{label})"), &format!("](/api/attachments/{id})"));
+    // #EXP-2374: EVERY text that may embed `upload:<label>` (plan-card.ts
+    // `resolveUpload`): a plan's `plan` AND each page's `text`, any other
+    // card's `text`. Only `plan` resolved before, so a sealed paged plan kept
+    // its page pictures pending forever.
+    let embed = |text: &mut String| {
+        for (label, id) in &resolved {
+            *text = text.replace(&format!("](upload:{label})"), &format!("](/api/attachments/{id})"));
         }
+    };
+    if card.get("kind").and_then(Value::as_str) == Some("plan") {
+        if let Some(Value::String(plan)) = card.get_mut("plan") {
+            embed(plan);
+        }
+        if let Some(pages) = card.get_mut("pages").and_then(Value::as_array_mut) {
+            for page in pages.iter_mut().filter_map(Value::as_object_mut) {
+                if let Some(Value::String(text)) = page.get_mut("text") {
+                    embed(text);
+                }
+            }
+        }
+    } else if let Some(Value::String(text)) = card.get_mut("text") {
+        embed(text);
     }
 }
 

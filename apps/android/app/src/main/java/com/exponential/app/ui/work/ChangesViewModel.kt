@@ -147,22 +147,4 @@ class ChangesViewModel @AssistedInject constructor(
 
     /** The refusal toast's Retry: the SAME merge again. */
     fun retryMerge() = mergePr(stack = lastMergeStack)
-
-    /** Close the PR WITHOUT merging. */
-    fun closePr() {
-        if (_closing.value || _merging.value) return
-        viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
-            _closing.value = true
-            _actionError.value = null
-            _actionErrorFrom.value = null
-            runCatching { pullRequestsApi.close(accountId, pullRequestId) }
-                .onFailure { t ->
-                    if (t is CancellationException) throw t
-                    _actionError.value = MergeFailure.from(t, "The pull request could not be closed").message
-                    _actionErrorFrom.value = PrAction.Close
-                }
-            _closing.value = false
-        }
-    }
 }

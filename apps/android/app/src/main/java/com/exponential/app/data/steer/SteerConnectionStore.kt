@@ -249,14 +249,6 @@ class SteerConnectionStore @Inject constructor(
     fun peek(codingSessionId: String): SteerConnection? =
         synchronized(lock) { connections[codingSessionId] }
 
-    /// Drop the connections of sessions that are over and that no screen is
-    /// showing. A finished session someone is still LOOKING at keeps its feed:
-    /// closing it out from under the screen would blank the transcript the
-    /// user opened it to read.
-    fun closeEnded() {
-        synchronized(lock) { reapLocked() }
-    }
-
     /**
      * App visibility, driven by ExponentialApp's ProcessLifecycleOwner
      * observer alongside the shape loops. Backgrounding parks every socket

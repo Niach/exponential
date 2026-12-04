@@ -83,6 +83,13 @@ pub struct CloudDeviceCopy {
     pub tier_spec: String,
 }
 
+/// `restoreRetry`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreRetrySpec {
+    pub backoff_minutes: Vec<u32>,
+}
+
 /// The fixture's constants the clients read.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,6 +100,7 @@ pub struct CloudDeviceSpec {
     pub idle_suspend_minutes: i64,
     pub install_token_minutes: u32,
     pub host_lost_minutes: u32,
+    pub restore_retry: RestoreRetrySpec,
     pub transitions: BTreeMap<String, BTreeMap<String, String>>,
     pub actions: BTreeMap<String, Vec<String>>,
     pub action_targets: BTreeMap<String, String>,
@@ -184,6 +192,27 @@ fn parse(iso: &str) -> DateTime<Utc> {
 /// A system event's next state (`None` = ignored).
 pub fn transition(state: &str, event: &str) -> Option<String> {
     CLOUD_DEVICE.transitions.get(state)?.get(event).cloned()
+}
+
+/// After the `failures`-th failed restore of a host-lost device: retry after
+/// the backoff, or (past the list) the device fails.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "verdict", rename_all = "camelCase")]
+pub enum RestoreVerdict {
+    Retry {
+        #[serde(rename = "afterMinutes")]
+        after_minutes: u32,
+    },
+    Failed,
+}
+
+/// `failures` below 1 counts as the first.
+pub fn restore_retry(failures: u32) -> RestoreVerdict {
+    let backoff = &CLOUD_DEVICE.restore_retry.backoff_minutes;
+    match backoff.get(failures.max(1) as usize - 1) {
+        Some(&after_minutes) => RestoreVerdict::Retry { after_minutes },
+        None => RestoreVerdict::Failed,
+    }
 }
 
 /// `cloudAction`'s input.
@@ -595,6 +624,14 @@ mod tests {
     fn transition_cases() {
         for c in cases("transitionCases") {
             assert_eq!(transition(s(&c["state"]), s(&c["event"])).as_deref(), c["expected"].as_str(), "{}", name(&c));
+        }
+    }
+
+    #[test]
+    fn restore_cases() {
+        for c in cases("restoreCases") {
+            let want: RestoreVerdict = serde_json::from_value(c["expected"].clone()).unwrap();
+            assert_eq!(restore_retry(c["failures"].as_u64().unwrap() as u32), want, "{}", name(&c));
         }
     }
 

@@ -78,14 +78,6 @@ public final class DatabaseManager: @unchecked Sendable {
         lock.withLock { Array(pools.keys) }
     }
 
-    /// Close every open pool. Intended for app teardown / sign-out-all.
-    public func closeAll() {
-        lock.lock()
-        defer { lock.unlock() }
-        pools.removeAll()
-        shared.removeAll()
-    }
-
     /// Delete the underlying SQLite files for the given account.
     public static func deleteFiles(forAccountId accountId: String) {
         let fm = FileManager.default
@@ -3667,6 +3659,13 @@ public final class DatabaseManager: @unchecked Sendable {
             try createDesignSystemTables(db)
         }
 
+        // v124 (#EXP-2363, cloud-device.json): the synced `cloud_devices`
+        // table (the cloud-devices shape; a brand-new table, no cursor yet):
+        // the member's cloud device and the shared ones.
+        migrator.registerMigration("v124_cloud_devices") { db in
+            try createCloudDevicesTable(db)
+        }
+
         return migrator
     }
 
@@ -3748,6 +3747,28 @@ public final class DatabaseManager: @unchecked Sendable {
             t.column("sha", .text)
             t.column("by_user_id", .text)
             t.column("created_at", .text).notNull().defaults(to: "")
+        }
+    }
+
+    /// #EXP-2363: the `cloud_devices` table, mirroring the shape allowlist
+    /// (`/api/shapes/cloud-devices`); bigint counters as INTEGER.
+    static func createCloudDevicesTable(_ db: Database) throws {
+        try db.create(table: "cloud_devices", ifNotExists: true) { t in
+            t.primaryKey("id", .text)
+            t.column("user_id", .text).notNull().indexed()
+            t.column("device_row_id", .text)
+            t.column("tier", .text).notNull().defaults(to: "s")
+            t.column("state", .text).notNull().defaults(to: "creating")
+            t.column("queued", .boolean).notNull().defaults(to: false)
+            t.column("step", .text)
+            t.column("image_version", .text)
+            t.column("period_start", .text).notNull().defaults(to: "")
+            t.column("active_seconds", .integer).notNull().defaults(to: 0)
+            t.column("egress_bytes", .integer).notNull().defaults(to: 0)
+            t.column("disk_bytes", .integer).notNull().defaults(to: 0)
+            t.column("last_active_at", .text)
+            t.column("created_at", .text).notNull().defaults(to: "")
+            t.column("updated_at", .text).notNull().defaults(to: "")
         }
     }
 
@@ -4190,6 +4211,8 @@ public final class DatabaseManager: @unchecked Sendable {
             try db.execute(sql: "DELETE FROM merge_trains")
             // #EXP-2171: the team's repositories.
             try db.execute(sql: "DELETE FROM repositories")
+            // #EXP-2363: the cloud devices.
+            try db.execute(sql: "DELETE FROM cloud_devices")
             // EXP-1291: the session tree's children before the sessions they
             // hang off, all before the issues they reference.
             try db.execute(sql: "DELETE FROM session_reads")

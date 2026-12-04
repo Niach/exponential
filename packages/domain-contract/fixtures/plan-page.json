@@ -24,7 +24,8 @@
     },
     "needsYou": "Needs you",
     "rowPrefix": "Plan: ",
-    "picturePending": "Picture upload pending"
+    "picturePending": "Picture upload pending",
+    "pictureFailed": "Picture failed to load"
   },
   "layout": {
     "outlineWidth": 240,

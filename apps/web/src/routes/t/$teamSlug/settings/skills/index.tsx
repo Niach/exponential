@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { useSkills } from "@/hooks/use-skills"
-import { SkillsListBand, SKILLS_TITLE } from "@/components/team/skills-section"
+import { SkillsListBand } from "@/components/team/skills-section"
+import { SKILLS_TITLE } from "@/lib/skills-labels"
 import {
   SettingsSectionGuard,
   useSettingsPage,

@@ -4,6 +4,7 @@ import {
   buildWhereClause,
 } from "@/lib/team-membership"
 import { createShapeRouteHandler } from "@/lib/shape-route"
+import { TEAM_INVITE_COLUMNS } from "@/lib/shape-columns"
 
 // Pending-invite rows, team-scoped, member-visible (they power the
 // "Pending" list in team settings on all four clients).
@@ -23,24 +24,7 @@ export const Route = createFileRoute(`/api/shapes/team-invites`)({
     handlers: {
       GET: createShapeRouteHandler({
         table: `team_invites`,
-        columns: [
-          `id`,
-          `team_id`,
-          `invited_by_id`,
-          `role`,
-          `email`,
-          // EXP-630: the placeholder member the invite created — member
-          // lists badge that row "invited, not joined" while unaccepted.
-          `placeholder_user_id`,
-          `accepted_at`,
-          // EXP-1076: NULL = a roster row nobody was ever invited (the Linear
-          // import) — member lists read "Not invited" and offer a first send,
-          // never "Invite expired".
-          `sent_at`,
-          `expires_at`,
-          `created_at`,
-          `updated_at`,
-        ],
+        columns: TEAM_INVITE_COLUMNS,
         requireAuth: true,
         getWhere: async (userId) => {
           if (!userId) return null

@@ -500,6 +500,9 @@ const CASES: Record<string, Case> = {
   [`sessions.list teamId`]: r(`sessions.list`, (w) => ({ op: `list`, teamId: w.b.teamId })),
   [`sessions.list B agent`]: r(`sessions.list`, (w) => ({ op: `list`, agentId: w.b.agentId })),
   [`sessions.list unfiltered`]: r(`sessions.list`, () => ({ op: `list` })),
+  // #EXP-2341: a device's reach naming B's session keeps nothing; B's rows never match.
+  [`sessions.history search`]: r(`sessions.history`, (w) => ({ op: `history`, mode: `search`, query: MARK, reach: [w.b.sessionId] })),
+  [`sessions.history read`]: r(`sessions.history`, (w) => ({ op: `history`, mode: `read`, ref: `t1`, reach: [w.b.sessionId] })),
   [`sessions.link B issue to own`]: wr(`sessions.link`, (w) => ({ op: `link`, issueIds: [w.b.identifier] })),
   [`sessions.link to B session`]: wr(`sessions.link`, (w) => ({ op: `link`, issueIds: [w.issueA.identifier], sessionId: w.b.sessionId })),
   [`sessions.unlink`]: wr(`sessions.unlink`, (w) => ({ op: `unlink`, issueId: w.b.issueId, sessionId: w.b.sessionId })),
@@ -530,6 +533,14 @@ const CASES: Record<string, Case> = {
   [`devices.share`]: wr(`devices.share`, (w) => ({ op: `share`, deviceId: w.b.deviceId, teamId: w.b.teamId })),
   [`devices.unshare`]: wr(`devices.unshare`, (w) => ({ op: `unshare`, deviceId: w.b.deviceId, teamId: w.b.teamId })),
   [`devices.runner`]: wr(`devices.runner`, (w) => ({ op: `runner`, deviceId: w.b.deviceId, enabled: true })),
+  // #EXP-2363: a person's cloud device is full-access only: a team's agent
+  // neither reads nor changes it (a fresh id: never B's either).
+  [`devices.cloud`]: r(`devices.cloud`, () => ({ op: `cloud` })),
+  [`devices.cloud_create`]: wr(`devices.cloud_create`, () => ({ op: `cloud_create` })),
+  [`devices.cloud_suspend`]: wr(`devices.cloud_suspend`, () => ({ op: `cloud_suspend`, id: crypto.randomUUID() })),
+  [`devices.cloud_restart`]: wr(`devices.cloud_restart`, () => ({ op: `cloud_restart`, id: crypto.randomUUID() })),
+  [`devices.cloud_reset`]: wr(`devices.cloud_reset`, () => ({ op: `cloud_reset`, id: crypto.randomUUID() })),
+  [`devices.cloud_delete`]: wr(`devices.cloud_delete`, () => ({ op: `cloud_delete`, id: crypto.randomUUID() })),
   // #FEED-295: b's box is U's own machine, but shared only with team B.
   [`transfers.send push to B`]: wr(`transfers.send`, (w) => ({ op: `send`, fromDeviceId: w.personal, toDeviceId: w.b.deviceId, srcPath: `~/a`, destPath: `~/b` })),
   [`transfers.send pull from B`]: wr(`transfers.send`, (w) => ({ op: `send`, fromDeviceId: w.b.deviceId, toDeviceId: w.personal, srcPath: `~/a`, destPath: `~/b` })),

@@ -3,8 +3,11 @@ import { assertAssistantHasDevice, assertStaysOnSpace, assertTreeHasDevice } fro
 import { AsyncLocalStorage } from "node:async_hooks"
 import { isPersistent, linksIssues } from "@exp/domain-contract/session-kind"
 import { isBlankText } from "@exp/domain-contract/transcript-grouping"
+import { wakeCloudDeviceAfterSend, wakeCloudDeviceForSend } from "@/lib/cloud/wake"
 import { TRPCError } from "@trpc/server"
-import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm"
+import { UUID_RE } from "@exp/db-schema/domain"
+import { sendDeviceId } from "@exp/domain-contract/send-device"
 import { chatRepository } from "@/lib/coding-readiness"
 import {
   SESSION_TREE_MAX_DEPTH,
@@ -50,7 +53,7 @@ import { uniqueViolationConstraint } from "@/lib/trpc/db-errors"
 import { startDiskWarning } from "@/lib/device-disk"
 import { issueOverlapWarning } from "@/lib/sessions/issue-overlap"
 import { assertTeamMember, getMemberTeamIds, getPersonalTeamId, getTeamMember, getUserTeamIds } from "@/lib/auth/membership"
-import { rules as eagentRules } from "@exp/eagent/copy"
+import { continuationRedirectText, continuedByText, rules as eagentRules, type EndActor } from "@exp/eagent/copy"
 import { maySpaceRun } from "@exp/domain-contract/member-space"
 import { isSpaceDeviceId } from "@/lib/spaces/grant"
 import { ownAssistantTeam, treeReach, treeRootKind, treeTeams } from "@/lib/sessions/tree-teams"
@@ -87,7 +90,7 @@ import {
   retakeHeldIssues,
   takeOverIssues,
 } from "@/lib/sessions/issues"
-import { relayKillSessionsBestEffort } from "@/lib/sessions/lifecycle"
+import { personActor, relayKillSessionsBestEffort } from "@/lib/sessions/lifecycle"
 import {
   postMovedMessage,
   postPersonMessage,
@@ -124,6 +127,7 @@ import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
 import { fireAndForgetSessionMessageNotify } from "@/lib/integrations/notifications"
 import { copyChatIntoCall } from "@/lib/sessions/call-chat"
 import { pickOfTeam } from "@/lib/agents/team-picks"
+import { impliedRootTeam } from "@/lib/sessions/root-team"
 import { findDesignSystemEditorSession, loadDesignSystem } from "@/lib/design-systems"
 import { DESIGN_SYSTEM_PAGES_COPY, editorTitle as designSystemEditorTitle } from "@exp/domain-contract/design-system-pages"
 
@@ -218,6 +222,13 @@ async function sendTargetTeam(input: SessionsSendInput, caller: Session | null):
   return input.teamId ?? caller?.teamId ?? null
 }
 
+/** #FEED-341: a new root's `teamId` filled from what it names. */
+async function withImpliedRootTeam(userId: string, input: SessionsSendInput): Promise<SessionsSendInput> {
+  if (input.teamId || input.sessionId || input.agentId || input.appId || input.designSystemId || input.parentId) return input
+  const teamId = await impliedRootTeam(userId, input)
+  return teamId ? { ...input, teamId } : input
+}
+
 /** #EXP-1383: a caller speaking for a session sends into, and starts
  *  sessions in, its tree's teams only (FORBIDDEN else). #EXP-1720: a team
  *  agent's tree = its team; the Assistant's = its scope. #EXP-2027: every
@@ -249,6 +260,20 @@ async function childTeam(input: SessionsSendInput, parent: Session): Promise<str
     throw new TRPCError({ code: `FORBIDDEN`, message: TEAM_OUT_OF_SCOPE_MESSAGE })
   }
   return input.teamId
+}
+
+/** #VAPP-341 (send-device.json): an app's device picker may hand out the
+ *  devices ROW id (`exp:devices` `id`); every device rule reads the steer
+ *  device id, so a row id the caller may name becomes its device id first. */
+async function withDeviceIdOfRow(input: SessionsSendInput, callers: readonly string[]): Promise<SessionsSendInput> {
+  const given = input.deviceId
+  if (!given) return input
+  const rows = await db
+    .select({ id: devices.id, deviceId: devices.deviceId, userId: devices.userId, sharedTeamIds: devices.sharedTeamIds })
+    .from(devices)
+    .where(UUID_RE.test(given) ? or(eq(devices.deviceId, given), eq(devices.id, given)) : eq(devices.deviceId, given))
+  const deviceId = sendDeviceId(given, rows, callers)
+  return deviceId === given ? input : { ...input, deviceId }
 }
 
 export const DEVICE_NOT_SHARED_MESSAGE = `This device is not yours and not shared with the team`
@@ -1090,7 +1115,10 @@ async function sendSessionAs(
   }
   const starter = effectiveStarter(args.userId, caller)
   const uploaderIds = [...new Set([args.userId, starter])]
-  const { input } = args
+  // #FEED-341 (tree.json): a new root naming no team takes the one its
+  // repository, issues and prompt name (several = refused), before the
+  // caller's default and before the tree-team check reads it.
+  const input = await withImpliedRootTeam(starter, await withDeviceIdOfRow(args.input, uploaderIds))
   // #FEED-342: in the vocabulary of the agent the picks name (a start
   // decides it in full, `startCli`).
   if (!input.sessionId && !input.agentId) {
@@ -1106,6 +1134,10 @@ async function sendSessionAs(
   }
   let extras = args.meeting ? withMeetingExpiry(args.extras ?? {}) : (args.extras ?? {})
   if (clientMessageId) extras = withClientMessageId(extras, clientMessageId)
+  // #EXP-2366 (cloud-device.json WAKE): a send to a suspended cloud device
+  // wakes it, or is refused with the spec's refusal before anything posts.
+  const cloudTarget = await sendTargetDevice(input)
+  const cloudWake = await wakeCloudDeviceForSend(starter, cloudTarget)
   let outcome: SendOutcome
   try {
     if (input.sessionId) {
@@ -1153,7 +1185,10 @@ async function sendSessionAs(
     : null
   // #FEED-319: a message into a live session whose host is offline waits; the sender hears it now.
   const offline = outcome.messageId && outcome.sessionId ? await hostOfflineWarning(outcome.sessionId) : null
-  const warning = [outcome.warning, disk, overlap, offline].filter(Boolean).join(` `)
+  // #EXP-2366: a device only known now (an agent's, a root's default) wakes too.
+  const cloud =
+    cloudWake === `none` && outcome.sessionId ? await wakeSessionDeviceAfterSend(starter, outcome.sessionId, cloudTarget) : null
+  const warning = [outcome.warning, disk, overlap, offline, cloud].filter(Boolean).join(` `)
   return {
     sessionId: outcome.sessionId,
     messageId: outcome.messageId,
@@ -1162,6 +1197,30 @@ async function sendSessionAs(
     ...(warning ? { warning } : {}),
     deliverTo: await deliverTo(outcome.sessionId),
   }
+}
+
+const SEND_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+async function sessionDeviceId(id: string | null | undefined): Promise<string | null> {
+  if (!id || !SEND_UUID.test(id)) return null
+  const [row] = await db.select({ deviceId: sessions.deviceId }).from(sessions).where(eq(sessions.id, id)).limit(1)
+  return row?.deviceId ?? null
+}
+
+/** #EXP-2366: the device a send runs on, when it is known before it posts
+ *  (a named device, the session messaged, a child's parent). */
+async function sendTargetDevice(input: SessionsSendInput): Promise<string | null> {
+  if (input.deviceId) return input.deviceId
+  if (input.agentId || input.appId || input.designSystemId) return null
+  if (input.sessionId) return sessionDeviceId(input.sessionId)
+  if (input.parentId) return sessionDeviceId(input.parentId)
+  return null
+}
+
+async function wakeSessionDeviceAfterSend(starter: string, sessionId: string, known: string | null): Promise<string | null> {
+  const deviceId = await sessionDeviceId(sessionId)
+  if (!deviceId || deviceId === known) return null
+  return wakeCloudDeviceAfterSend(starter, deviceId)
 }
 
 /** #FEED-319 (eagent watchdog.json OFFLINE INPUT, server only): a live
@@ -1517,6 +1576,12 @@ async function messageSession(
     return { ...out, warning: out.warning ? `${redirect} ${out.warning}` : redirect }
   }
   await assertCanSteer(userId, target)
+  // #EXP-2437 (eagent tree.json CONTINUATION): an ended child whose lineage
+  // has a live session takes nothing itself: the send goes to the newest live
+  // continuation exactly as a send to a running session, never a second
+  // revival (two live sessions would share one branch and worktree).
+  const next = target.status === `ended` && target.parentId !== null ? await liveContinuationOf(db, target.id) : null
+  if (next) return redirectToContinuation(userId, uploaderIds, sent, caller, extras, viaMcp, target.id, next)
   if (sent.teamId && sent.teamId !== target.teamId) {
     throw new TRPCError({ code: `BAD_REQUEST`, message: `The session is in another team` })
   }
@@ -1729,6 +1794,12 @@ async function messageSession(
     })
   }
 
+  // #EXP-2437: a calling session whose input still holds this child's END
+  // REPORT unread has not seen it end (a stop and a text racing its end):
+  // refused, never a revival.
+  if (caller && (await holdsUnreadReport(caller.id, target.id))) {
+    throw new TRPCError({ code: `CONFLICT`, message: eagentRules.copy.endedReportUnread })
+  }
   // An ended CHILD continues: a new session on its device (or the named
   // one), same pickers and branch, its first message = this one.
   const deviceId = input.deviceId ?? target.deviceId
@@ -1737,8 +1808,13 @@ async function messageSession(
     await assertSessionAccount(target, input.account, cli)
   }
   const space = await spaceStart(target.rootId, deviceId)
-  return db.transaction(async (tx) => {
+  const continued = await db.transaction(async (tx) => {
     const txid = await generateTxId(tx)
+    // #EXP-2437: under the root's lock (every start of the tree takes it): a
+    // concurrent send that continued it first wins, this one follows it.
+    await tx.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, target.rootId)).for(`update`)
+    const raced = await liveContinuationOf(tx, target.id)
+    if (raced) return { raced, txid: null }
     const device = await resolveSessionDeviceInTx(tx, userId, target.teamId, deviceId, space)
     const result = await continueSession(tx, {
       ended: target,
@@ -1766,6 +1842,51 @@ async function messageSession(
     await applyWakeOn(tx, caller, input)
     return { ...result, txid }
   })
+  if (continued.txid === null) {
+    return redirectToContinuation(userId, uploaderIds, sent, caller, extras, viaMcp, target.id, continued.raced)
+  }
+  return continued
+}
+
+/** #EXP-2437: the newest LIVE session of an ended one's lineage
+ *  (`continued_from_id`, followed down), else null. */
+async function liveContinuationOf(executor: Pick<Tx, `execute`>, endedId: string): Promise<string | null> {
+  const result = await executor.execute(sql`
+    WITH RECURSIVE line AS (
+      SELECT id, status, created_at FROM sessions WHERE continued_from_id = ${endedId}
+      UNION
+      SELECT s.id, s.status, s.created_at FROM sessions s JOIN line l ON s.continued_from_id = l.id
+    )
+    SELECT id FROM line WHERE status <> 'ended' ORDER BY created_at DESC, id DESC LIMIT 1
+  `)
+  return (result.rows[0] as { id: string } | undefined)?.id ?? null
+}
+
+/** #EXP-2437: the send, as sent to `continuationId`, warned. */
+async function redirectToContinuation(
+  userId: string,
+  uploaderIds: string[],
+  sent: SessionsSendInput,
+  caller: Session | null,
+  extras: SendExtras,
+  viaMcp: boolean,
+  endedId: string,
+  continuationId: string
+): Promise<SendOutcome> {
+  const out = await messageSession(userId, uploaderIds, { ...sent, sessionId: continuationId }, caller, extras, viaMcp)
+  const redirect = continuationRedirectText(endedId, continuationId)
+  return { ...out, warning: out.warning ? `${redirect} ${out.warning}` : redirect }
+}
+
+/** #EXP-2437: `readerId`'s input still holds `endedId`'s end report, undelivered. */
+async function holdsUnreadReport(readerId: string, endedId: string): Promise<boolean> {
+  const result = await db.execute(sql`
+    SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id
+    WHERE c.session_id = ${readerId} AND m.author_session_id = ${endedId}
+      AND m.consumed_at IS NULL AND m.card->>'kind' = 'report'
+    LIMIT 1
+  `)
+  return result.rows.length > 0
 }
 
 /**
@@ -2122,6 +2243,12 @@ async function continueSession(
   }
   const messageId = await postSendMessage(tx, child, input, userId, args.uploaderIds, args.from)
   await postSystemCard(tx, parentId, { kind: `session`, sessionId: child.id })
+  // #EXP-2437: anyone but the parent continuing its ended child (never a
+  // move): the parent hears it once, not waking (its turns and report do).
+  if (!args.adopt && caller?.id !== parentId) {
+    const actor: EndActor = caller ? { kind: `session`, id: caller.id, title: caller.title } : await personActor(userId)
+    await postMovedMessage(tx, parentId, continuedByText(ended, child, actor))
+  }
   await args.extras.within?.(tx, { sessionId: child.id, messageId, rootId: root.id })
   return {
     sessionId: child.id,

@@ -50,7 +50,7 @@ function DeviceHeading({
    *  online line: a cloud device is Suspended, never Offline). */
   badges?: React.ReactNode
 }) {
-  const DeviceIcon = getDeviceIcon({ icon: device.icon, kind: device.kind })
+  const DeviceIcon = getDeviceIcon({ icon: device.icon, kind: device.cloud ? `cloud` : device.kind })
   const latest = (device.kind === `server` ? latestVersions?.cli : latestVersions?.desktop) ?? null
   const outdated = deviceIsMine(device) && deviceUpdateAvailable(device.version, latest)
   return (
@@ -96,7 +96,7 @@ export function DeviceDetailPage({ deviceId, userId }: { deviceId: string; userI
   if (!device) return <DeviceMissing ready={page.ready} />
   // #EXP-2369: a cloud device's view through THE seam (none live until
   // #EXP-2363: the page stays the plain device page).
-  const cloud = device.kind === `cloud` ? cloudSource.view(device.rowId ?? device.deviceId) : null
+  const cloud = device.cloud ? cloudSource.view(device.rowId ?? device.deviceId) : null
   const openSettings = () => void navigate({ to: `/devices/$deviceId/settings`, params: { deviceId } })
   return (
     <div className={PAGE_FRAME} data-testid="device-page">

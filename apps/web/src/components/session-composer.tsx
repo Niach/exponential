@@ -19,8 +19,12 @@ import {
   Prompt,
   Spinner,
   toast,
+  conceptIcon,
+  leaveAnswer,
+  useAnswerBinding,
   type ValueChoice,
 } from "@exp/ui"
+import { DECISION_CARD_COPY, DECISION_CARD_TEST_IDS } from "@exp/domain-contract/decision-card"
 import type { User } from "@/db/schema"
 import {
   MentionTextarea,
@@ -53,6 +57,8 @@ import { useTeamMemberships, useTeamsUsers } from "@/hooks/use-team-data"
 import { useSessionChatTeams, type ChatTeams } from "@/hooks/use-chat-teams"
 import { ChatTeamsScope } from "@/components/chat/chat-teams-scope"
 import { useSessionAccountSwitch } from "@/components/session-account-switch"
+import { WeeklyLimitAlert, WeeklyUsageBlock } from "@/components/weekly-usage-block"
+import { useWeeklyUsage } from "@/hooks/use-weekly-usage"
 import {
   computerUseOffered,
   computerUseSendKey,
@@ -383,16 +389,28 @@ export interface EditorHeldRunner {
  *  them outside the composer card, e.g. over the phones' capsule). */
 export function SessionComposerReplies({ sessionId }: { sessionId: string }) {
   const quick = useComposerReplies(sessionId)
-  if (!quick.replies) return null
+  // #EXP-2370: the weekly-limit Alert rides over the phones' capsule too.
+  const weekly = useWeeklyUsage(sessionId)
+  const { row } = useSessionRow(sessionId)
+  if (!quick.replies && !weekly?.alert) return null
   return (
-    <ComposerReplies
-      replies={quick.replies}
-      pending={quick.pending}
-      onSend={(messageId, itemId) => quick.send(messageId, itemId)}
-      onDismiss={quick.dismiss}
-    />
+    <div className="flex flex-col gap-1.5">
+      {weekly?.alert && <WeeklyLimitAlert view={weekly} session={row} />}
+      {quick.replies && (
+        <ComposerReplies
+          replies={quick.replies}
+          pending={quick.pending}
+          onSend={(messageId, itemId) => quick.send(messageId, itemId)}
+          onDismiss={quick.dismiss}
+        />
+      )}
+    </div>
   )
 }
+
+const AnsweringIcon = conceptIcon(`ui-edit`)
+const LeaveAnswerIcon = conceptIcon(`ui-close`)
+const NO_USERS: User[] = []
 
 export function SessionComposer({
   teamId,
@@ -487,6 +505,10 @@ export function SessionComposer({
 
   const { store, row, config, usage, contextLayout, fallback } = useComposerSession(sessionId)
   const accountSwitch = useSessionAccountSwitch(row)
+  // #EXP-2370 (weekly-usage.json): the Exponential AI account's week; the
+  // overlay opening refetches it.
+  const weekly = useWeeklyUsage(sessionId, usageOpen)
+  const weeklyWalled = weekly?.sendDisabled === true
   // EXP-1211: the agent's quick replies, above the card.
   const quick = useComposerReplies(sessionId ?? ``)
   // EXP-1342: a Stop (here or the header's) hands the unread messages' text
@@ -614,7 +636,7 @@ export function SessionComposer({
   const empty = text.trim().length === 0 && files.length === 0
 
   const send = async (confirmed = false) => {
-    if (sending || empty || disabled) return
+    if (sending || empty || disabled || weeklyWalled) return
     // A slash command is the WHOLE message: no attachments around it, and a
     // context-discarding one asks first (the device runs what it receives).
     const command = parseSteerCommand(text, commands)
@@ -737,21 +759,47 @@ export function SessionComposer({
   const showStop = canStop && busy && empty && !sending
   const confirmCopy = steerCommandConfirmCopy(confirming?.name ?? ``)
 
+  // #EXP-2382 (decision-card.json ANSWER MODE): while a waiting card's
+  // answer field is typed here, the field, the "+" (surface `answer`), the
+  // strip and the send are the card's; the chat's draft and files wait aside.
+  const answering = useAnswerBinding()
+  const answerKey = answering ? `${answering.rowId}:${answering.field.kind}:${answering.field.kind === `custom` ? answering.field.questionId : ``}` : null
+  // Entering answer mode TAKES the focus (setCaret only restores it), the
+  // caret behind the field's draft.
+  const fieldBoxRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!answerKey) return
+    requestAnimationFrame(() => {
+      const field = fieldBoxRef.current?.querySelector(`textarea`)
+      if (!field) return
+      field.focus()
+      field.setSelectionRange(field.value.length, field.value.length)
+    })
+  }, [answerKey])
+  const answerFiles = (picked: File[]) => {
+    if (!answering?.attach) return
+    const at = answering.attach(picked, fieldRef.current?.caret())
+    if (at !== null) fieldRef.current?.setCaret(at)
+  }
+
   return (
     <ChatTeamsScope chatTeams={chatTeams}>
     <ComposerFrame
       data-testid={testId}
       className={cn(`w-full`, className)}
       replies={
-        !hideReplies &&
-        quick.replies && (
-          <ComposerReplies
-            replies={quick.replies}
-            pending={quick.pending}
-            onSend={(messageId, itemId) => quick.send(messageId, itemId)}
-            onDismiss={quick.dismiss}
-          />
-        )
+        <>
+          {/* The phones' capsule host draws it with the replies. */}
+          {!hideReplies && weekly?.alert && <WeeklyLimitAlert view={weekly} session={row} />}
+          {!hideReplies && quick.replies && (
+            <ComposerReplies
+              replies={quick.replies}
+              pending={quick.pending}
+              onSend={(messageId, itemId) => quick.send(messageId, itemId)}
+              onDismiss={quick.dismiss}
+            />
+          )}
+        </>
       }
     >
       {/* N-14: the one-row card is a ROW host: inside a dialog or a sheet an
@@ -764,13 +812,40 @@ export function SessionComposer({
         // card: `+` left, the context ring + send right, growing upward.
         flat
         strip={
-          files.length > 0 ? (
+          answering ? (
+            <div className="flex flex-col gap-2 px-3 pt-3" data-testid={DECISION_CARD_TEST_IDS.answering}>
+              <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+                <AnsweringIcon aria-hidden="true" className="size-3.5 shrink-0" />
+                <span className="min-w-0 flex-1 truncate">{DECISION_CARD_COPY.answering.replace(`{label}`, () => answering.label)}</span>
+                <button
+                  type="button"
+                  aria-label={DECISION_CARD_COPY.leaveAnswer}
+                  onClick={() => leaveAnswer()}
+                  className="flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-muted"
+                >
+                  <LeaveAnswerIcon aria-hidden="true" className="size-3.5" />
+                </button>
+              </div>
+              {answering.strip}
+            </div>
+          ) : files.length > 0 ? (
             <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
               <ComposerAttachmentTiles attachments={files} onRemove={pending.remove} />
             </div>
           ) : undefined
         }
         tools={
+          answering ? (
+            <>
+              <ComposerOptionsMenu
+                surface="answer"
+                agent={agent}
+                onAttach={(choice) => toolsRef.current?.attach(choice)}
+                disabled={!answering.attach}
+              />
+              <ComposerInlineTools ref={toolsRef} onFiles={answerFiles} />
+            </>
+          ) : (
           <>
             <ComposerOptionsMenu
               surface={surface}
@@ -826,13 +901,20 @@ export function SessionComposer({
             {teamsPick && <TeamScopePill pick={teamsPick} disabled={sending || (row !== null && ended && appId === undefined)} />}
             <ComposerInlineTools ref={toolsRef} onFiles={addFiles} />
           </>
+          )
         }
         submit={
+          answering ? (
+            <ComposerSubmit aria-label={DECISION_CARD_COPY.answer} disabled={answering.sendDisabled} onClick={() => answering.send()} />
+          ) : (
           <>
-            {percent !== null && (
+            {(percent !== null || weekly !== null) && (
               <MobilePopover open={usageOpen} onOpenChange={setUsageOpen}>
                 <MobilePopoverTrigger asChild>
-                  <ContextRing percent={percent} tone={severity(percent)} />
+                  <ContextRing
+                    percent={percent ?? weekly?.percent ?? 0}
+                    tone={severity(percent ?? weekly?.percent ?? 0)}
+                  />
                 </MobilePopoverTrigger>
                 <MobilePopoverContent
                   align="end"
@@ -842,6 +924,12 @@ export function SessionComposer({
                   mobileTitle="Usage"
                   data-testid="session-usage-popover"
                 >
+                  {weekly && (
+                    <WeeklyUsageBlock
+                      view={weekly}
+                      className={percent !== null ? `border-b border-glass-stroke` : undefined}
+                    />
+                  )}
                   <ContextWindowBlock
                     sessionUsage={usage}
                     contextLayout={contextLayout}
@@ -853,24 +941,35 @@ export function SessionComposer({
             <ComposerSubmit
               stop={showStop}
               aria-label={showStop ? `Stop` : `Send`}
-              disabled={!showStop && (empty || sending || disabled)}
+              disabled={!showStop && (empty || sending || disabled || weeklyWalled)}
               onClick={showStop ? stop : () => void send()}
             >
               {sending ? <Spinner size={16} label="Sending" /> : undefined}
             </ComposerSubmit>
           </>
+          )
         }
         // #EXP-2253: the card is the drop target (drop state while files hover).
-        onFiles={addFiles}
+        onFiles={answering ? answerFiles : addFiles}
       >
-        <div className="relative">
+        <div className="relative" ref={fieldBoxRef}>
           <MentionTextarea
             ref={fieldRef}
-            value={text}
-            onValueChange={(next) => setText(next)}
-            users={users as User[]}
+            value={answering ? answering.text : text}
+            onValueChange={(next) => (answering ? answering.setText(next) : setText(next))}
+            users={answering ? NO_USERS : (users as User[])}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return
+              if (answering) {
+                if (event.key === `Escape`) {
+                  event.preventDefault()
+                  leaveAnswer()
+                } else if (event.key === `Enter` && !event.shiftKey) {
+                  event.preventDefault()
+                  if (!answering.sendDisabled) answering.send()
+                }
+                return
+              }
               // The `/` menu gets first refusal: Enter/Tab accept a command
               // and never send the half-typed draft.
               if (menu.handleKeyDown(event)) return
@@ -881,14 +980,14 @@ export function SessionComposer({
             onPaste={(event) => {
               if (event.clipboardData.files.length === 0) return
               event.preventDefault()
-              addFiles(Array.from(event.clipboardData.files))
+              ;(answering ? answerFiles : addFiles)(Array.from(event.clipboardData.files))
             }}
-            placeholder={placeholder}
+            placeholder={answering ? DECISION_CARD_COPY.answerPlaceholder : placeholder}
             autoFocus={autoFocus}
             className="max-h-60 min-h-0 resize-none border-0 bg-transparent px-1.5 py-2.5 shadow-none focus-visible:ring-0"
             maxLength={SESSIONS_SEND_TEXT_MAX}
           />
-          {menu.open && (
+          {!answering && menu.open && (
             <SlashCommandMenu
               candidates={menu.candidates}
               active={menu.active}

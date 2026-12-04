@@ -46,6 +46,8 @@ final class CloudDeviceFixtureTests: XCTestCase {
         XCTAssertEqual(CloudDevice.idleSuspendMinutes, try int(f, "idleSuspendMinutes"))
         XCTAssertEqual(CloudDevice.installTokenMinutes, try int(f, "installTokenMinutes"))
         XCTAssertEqual(CloudDevice.hostLostMinutes, try int(f, "hostLostMinutes"))
+        let restoreRetry = try XCTUnwrap(f["restoreRetry"] as? Object)
+        XCTAssertEqual(CloudDevice.restoreBackoffMinutes, restoreRetry["backoffMinutes"] as? [Int])
         XCTAssertEqual(CloudDevice.transitions, f["transitions"] as? [String: [String: String]])
         XCTAssertEqual(CloudDevice.actions, f["actions"] as? [String: [String]])
         XCTAssertEqual(CloudDevice.actionTargets, f["actionTargets"] as? [String: String])
@@ -89,6 +91,14 @@ final class CloudDeviceFixtureTests: XCTestCase {
     func testTransitionCases() throws {
         for c in try cases("transitionCases") {
             XCTAssertEqual(CloudDevice.transition(state: try str(c, "state"), event: try str(c, "event")), opt(c, "expected"), name(c))
+        }
+    }
+
+    func testRestoreCases() throws {
+        for c in try cases("restoreCases") {
+            let e = try XCTUnwrap(c["expected"] as? Object)
+            let want = CloudDevice.RestoreVerdict(verdict: try str(e, "verdict"), afterMinutes: (e["afterMinutes"] as? NSNumber)?.intValue)
+            XCTAssertEqual(CloudDevice.restoreRetry(failures: try int(c, "failures")), want, name(c))
         }
     }
 

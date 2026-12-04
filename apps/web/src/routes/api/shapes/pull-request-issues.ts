@@ -5,19 +5,11 @@ import {
   getUserTeamIds,
 } from "@/lib/team-membership"
 import { createShapeRouteHandler } from "@/lib/shape-route"
+import { PULL_REQUEST_ISSUE_COLUMNS } from "@/lib/shape-columns"
 
 // EXP-1291 — which issues a PR closes. Team-scoped with the issue's static
 // trash/archive predicates; the board mirrors stay server-only. EXP-1706:
 // `closes` is server-only too; a reference row (closes = false) never syncs.
-export const PULL_REQUEST_ISSUE_COLUMNS = [
-  `id`,
-  `pull_request_id`,
-  `issue_id`,
-  `team_id`,
-  `created_at`,
-  `updated_at`,
-]
-
 export const Route = createFileRoute(`/api/shapes/pull-request-issues`)({
   server: {
     handlers: {

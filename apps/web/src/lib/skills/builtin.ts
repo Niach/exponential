@@ -2,7 +2,6 @@ import { and, eq, inArray, notInArray, sql } from "drizzle-orm"
 import { BUILTIN_SKILLS } from "@exp/domain-contract/skills"
 import {
   BUILTIN_SKILL_SOURCES,
-  BUILTIN_SKILLS_VERSION,
   type BuiltinSkillFile,
 } from "@exponential_app/eui/skills"
 import { skills, teams } from "@/db/schema"
@@ -37,8 +36,6 @@ const BY_NAME = new Map<string, BuiltinSkill>(
     { name: source.name, description: source.description, body: stripFrontmatter(source.skillMd), files: source.files },
   ])
 )
-
-export const BUILTIN_VERSION = BUILTIN_SKILLS_VERSION
 
 /** Every built-in, in the fixture's name order. */
 export const BUILTINS: BuiltinSkill[] = BUILTIN_SKILLS.names.map((name) => {

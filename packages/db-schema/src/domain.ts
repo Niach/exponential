@@ -278,6 +278,13 @@ export const deviceIconValues = [
 // headless daemon, and the daemon inside a cloud device's VM.
 export const deviceKindValues = [`desktop`, `server`, `cloud`] as const
 
+// #EXP-2363: where a cloud_entitlements row comes from (an admin grant, a
+// trial, a Creem subscription) and the cloud device tiers (cloud-device.json
+// `tiers`).
+export const cloudEntitlementSourceValues = [`comp`, `trial`, `creem`] as const
+export type CloudEntitlementSource = (typeof cloudEntitlementSourceValues)[number]
+export const cloudTierValues = [`s`, `m`] as const
+
 // How long a soft-deleted (trashed) board is retained before the purge sweep
 // hard-deletes it (with all its issues) and reclaims its attachment storage.
 // The single source every client mirrors for the restore-window countdown; the
@@ -1285,16 +1292,6 @@ export const planCardQuestionSchema = z.object({
 })
 export type PlanCardQuestion = z.infer<typeof planCardQuestionSchema>
 
-/** #EXP-2294 (plan-card.json `pages`): one page of a paged plan as stored
- *  (every field spelled out; `pictures` = labels in the card's `pictures`). */
-export const planPageSchema = z.object({
-  title: z.string().nullable(),
-  text: z.string().nullable(),
-  pictures: z.array(pictureLabelSchema).max(PLAN_CARD_PICTURES_MAX),
-  question: planCardQuestionSchema.nullable(),
-})
-export type PlanPage = z.infer<typeof planPageSchema>
-
 /** An Exponential UI core surface the agent authored (validated against
  *  the catalog server-side; `root` = a NestedNode). */
 export const cardSurfaceSchema = z.object({
@@ -1304,6 +1301,18 @@ export const cardSurfaceSchema = z.object({
   data: z.record(z.string(), z.unknown()).nullish(),
 })
 export type CardSurface = z.infer<typeof cardSurfaceSchema>
+
+/** #EXP-2294 (plan-card.json `pages`): one page of a paged plan as stored
+ *  (every field spelled out; `pictures` = labels in the card's `pictures`). */
+export const planPageSchema = z.object({
+  title: z.string().nullable(),
+  text: z.string().nullable(),
+  pictures: z.array(pictureLabelSchema).max(PLAN_CARD_PICTURES_MAX),
+  /** #EXP-2374: the page's own genUI view, only when set. */
+  surface: cardSurfaceSchema.optional(),
+  question: planCardQuestionSchema.nullable(),
+})
+export type PlanPage = z.infer<typeof planPageSchema>
 
 /** The answers of a plan card: question id → the picked labels (or the
  *  free text) in pick order. */

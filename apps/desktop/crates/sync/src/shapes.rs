@@ -1,4 +1,4 @@
-//! The 43 synced shapes (masterplan-v3 §5.9) — the registry the `SyncManager`
+//! The 44 synced shapes (masterplan-v3 §5.9) — the registry the `SyncManager`
 //! iterates and the store builds its schema from. gpui-free.
 //!
 //! Each [`ShapeSpec`] carries the SQLite table name, the kebab-case proxy URL
@@ -20,6 +20,13 @@
 //! so a synced owner-role token would let any member escalate to owner);
 //! owners get the token once, from the create mutation. `users` is the
 //! opposite: co-member-scoped but full rows including `email`.
+
+/// #EXP-2417: the store's column lists, generated from the rows manifest
+/// (`packages/domain-contract/fixtures/rows.json`) + `rows-rust.json`'s
+/// `store.drop`/`store.add` (`bun run --filter @exp/domain-contract generate`).
+pub mod columns {
+    include!("shapes.generated.rs");
+}
 
 /// Primary-key kind of a synced table (§5.9). `issue_labels` is the ONLY
 /// composite-PK, id-less table.
@@ -88,13 +95,13 @@ impl ShapeSpec {
     }
 }
 
-/// The 43 shapes, in §5.9 order (#EXP-1656 appended `skills`; #FEED-219
+/// The 44 shapes, in §5.9 order (#EXP-1656 appended `skills`; #FEED-219
 /// added `composer_drafts` after `issue_drafts`; #EXP-1804 appended
-/// `ci_runs` + `ci_jobs`; #EXP-1832 appended `sidebar_layout`; #EXP-2171 appended `repositories`; #EXP-2214 appended `merge_trains` + `merge_train_events`; #EXP-2329 appended `design_systems` + `design_system_versions` + `design_system_defaults`). Column sets mirror `packages/db-schema`
+/// `ci_runs` + `ci_jobs`; #EXP-1832 appended `sidebar_layout`; #EXP-2171 appended `repositories`; #EXP-2214 appended `merge_trains` + `merge_train_events`; #EXP-2329 appended `design_systems` + `design_system_versions` + `design_system_defaults`; #EXP-2363 appended `cloud_devices`). Column sets mirror `packages/db-schema`
 /// (minus the §5.4 exclusions: no `email` on `issue_subscribers`, web-only
 /// billing fields dropped from `users`, no `body` on `actions`, no scoping
 /// mirrors on `device_worktrees`).
-pub const SHAPES: [ShapeSpec; 43] = [
+pub const SHAPES: [ShapeSpec; 44] = [
     ShapeSpec {
         name: "teams",
         path: "/api/shapes/teams",
@@ -107,69 +114,19 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // builtin default, automation=false = "do nothing") heal via
         // heal_missing_columns, which ALTERs them onto existing store tables
         // and stamps a refetch so old rows get real values, not NULLs.
-        columns: &[
-            "id",
-            "name",
-            "slug",
-            "icon_url",
-            "pr_opened_status_id",
-            "pr_opened_automation",
-            "pr_merged_status_id",
-            "pr_merged_automation",
-            // EXP-711: the merge-ends-sessions toggle.
-            "end_sessions_on_merge",
-            // EXP-1105: yolo mode (hides Files/Source Control).
-            "yolo_mode",
-            // #EXP-1709: the merge train's mode (auto | approval).
-            "merge_mode",
-            // EXP-630: the estimate scale (Settings → Issues).
-            "estimation_type",
-            // VAPP-201: the team time zone (app hosts read dates in it).
-            "time_zone",
-            // #EXP-1735: the team's lead Assistant (Settings → Agents row).
-            "lead_assistant_id",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::TEAMS,
         pk: PkKind::Id,
     },
     ShapeSpec {
         name: "boards",
         path: "/api/shapes/boards",
-        columns: &[
-            "id",
-            "team_id",
-            "name",
-            "slug",
-            "prefix",
-            "color",
-            // Nullable repo + icon. `heal_missing_columns` ALTERs these onto
-            // existing tables on the next open (all TEXT). The dropped
-            // public-board columns (`is_public`/`public_show_*`) and the
-            // dropped `is_protected` (EXP-364: protected boards are gone —
-            // nothing stamped the flag, so the column left the server) linger
-            // as orphaned local TEXT columns on pre-drop installs; the
-            // allowlist drops the keys on upsert.
-            //
-            // `archived_at` is absent ON PURPOSE (EXP-500): board archiving
-            // came back, but it is enforced entirely server-side — the shape's
-            // where clause excludes archived boards, and the archive fan-out
-            // pulls their issues out of the issue-child shapes too, so an
-            // archived board simply stops arriving here. That is the whole
-            // point: the FIRST archiving attempt synced this column and asked
-            // all four clients to filter on it, leaked, and was deleted
-            // (REV2-103). Do not re-add it — the archived-boards list in
-            // settings reads `boards.listArchived` over tRPC instead.
-            "icon",
-            "repository_id",
-            // EXP-712: the board's own branch pin (nullable) — the base every
-            // coding session on this board cuts from. `heal_missing_columns`
-            // ALTERs it onto an existing local table.
-            "default_branch",
-            "sort_order",
-            "created_at",
-            "updated_at",
-        ],
+        // `archived_at` is absent ON PURPOSE (EXP-500): board archiving is
+        // enforced entirely server-side (the where clause excludes archived
+        // boards, the archive fan-out pulls their issues out of the issue-child
+        // shapes). The first archiving attempt synced this column, leaked, and
+        // was deleted (REV2-103). Do not re-add it; the settings list reads
+        // `boards.listArchived` over tRPC.
+        columns: columns::BOARDS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -178,66 +135,19 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // §5.4 verbatim — no `archived_at` (REV2-103 deleted archiving; the
         // column lingers as an orphaned local TEXT column on pre-drop
         // installs).
-        columns: &[
-            "id",
-            "board_id",
-            "number",
-            "identifier",
-            "title",
-            "description",
-            // EXP-314: `status` stays the dual-written enum ANCHOR;
-            // `status_id` is the precise per-team `issue_statuses` row.
-            // `heal_missing_columns` ALTERs it onto existing store tables and
-            // the shape-identity rotation's refetch backfills real values.
-            "status",
-            "status_id",
-            "priority",
-            "assignee_id",
-            "creator_id",
-            "source",
-            "due_date",
-            "sort_order",
-            "completed_at",
-            "duplicate_of_id",
-            // EXP-630: story points (always a point number; the team's
-            // `estimation_type` decides how it reads). `heal_missing_columns`
-            // ALTERs it onto existing store tables.
-            "estimate",
-            // EXP-1231: the draft this issue was created from — an open draft
-            // page on another client replaces itself with the issue.
-            // `heal_missing_columns` ALTERs it onto existing store tables.
-            "draft_id",
-            // #EXP-1383: an agent assignee (exclusive with `assignee_id`) and
-            // the agent whose session filed it. `heal_missing_columns` ALTERs
-            // them onto existing store tables.
-            "assignee_agent_id",
-            "creator_agent_id",
-            // #VAPP-229: the app that created it ("via <app>", via-app.json).
-            // `heal_missing_columns` ALTERs it onto existing store tables.
-            "via_app_id",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::ISSUES,
         pk: PkKind::Id,
     },
     ShapeSpec {
         name: "labels",
         path: "/api/shapes/labels",
-        columns: &[
-            "id",
-            "team_id",
-            "name",
-            "color",
-            "sort_order",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::LABELS,
         pk: PkKind::Id,
     },
     ShapeSpec {
         name: "issue_labels",
         path: "/api/shapes/issue-labels",
-        columns: &["issue_id", "label_id", "team_id", "created_at"],
+        columns: columns::ISSUE_LABELS,
         pk: PkKind::IssueLabelPair,
     },
     ShapeSpec {
@@ -247,27 +157,13 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // (email_verified, is_admin, billing/onboarding fields) is web- or
         // server-only and NEVER syncs; isAdmin comes from the session
         // (api::accounts), never this shape.
-        columns: &[
-            "id",
-            "name",
-            "email",
-            "image",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::USERS,
         pk: PkKind::Id,
     },
     ShapeSpec {
         name: "team_members",
         path: "/api/shapes/team-members",
-        columns: &[
-            "id",
-            "team_id",
-            "user_id",
-            "role",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::TEAM_MEMBERS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -277,126 +173,31 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // bearer secret from sync (see the module header). Pre-fix installs
         // keep an orphaned local `token` column (heal_missing_columns is
         // additive-only) — harmless; the allowlist drops the key on upsert.
-        columns: &[
-            "id",
-            "team_id",
-            "invited_by_id",
-            "role",
-            "email",
-            // EXP-630: the placeholder member the invite created — the
-            // Members list badges that roster row "invited, not joined" while
-            // the invite is unaccepted. `heal_missing_columns` ALTERs it onto
-            // existing store tables and refetches the (tiny) table.
-            "placeholder_user_id",
-            "accepted_at",
-            // EXP-1076: NULL = a roster row nobody was ever invited (the
-            // Linear import) — the Members list reads "Not invited" and
-            // offers a first send, never "Invite expired".
-            "sent_at",
-            "expires_at",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::TEAM_INVITES,
         pk: PkKind::Id,
     },
     ShapeSpec {
         name: "comments",
         path: "/api/shapes/comments",
-        columns: &[
-            "id",
-            "issue_id",
-            "team_id",
-            // SLOP-4: NULL on a widget reporter's own comment (source
-            // `reporter`).
-            "author_id",
-            "parent_id",
-            "source",
-            // SLOP-4: `team` | `reporter` — a member comment emailed to the
-            // reporter. `heal_missing_columns` ALTERs it onto existing store
-            // tables and stamps a refetch (like EXP-741's `source`).
-            "audience",
-            // #EXP-1383: the agent whose session wrote it.
-            "author_agent_id",
-            // #VAPP-186: the app whose MCP tool wrote it ("via <app>").
-            // `heal_missing_columns` ALTERs it onto existing store tables.
-            "via_app_id",
-            "body",
-            "edited_at",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::COMMENTS,
         pk: PkKind::Id,
     },
     ShapeSpec {
         name: "attachments",
         path: "/api/shapes/attachments",
-        columns: &[
-            "id",
-            "team_id",
-            "issue_id",
-            "board_id",
-            "comment_id",
-            "uploader_id",
-            "filename",
-            "content_type",
-            "size_bytes",
-            "storage_key",
-            "url",
-            "width",
-            "height",
-            "duration_ms",
-            "poster_storage_key",
-            "as_file",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::ATTACHMENTS,
         pk: PkKind::Id,
     },
     ShapeSpec {
         name: "notifications",
         path: "/api/shapes/notifications",
-        columns: &[
-            "id",
-            "user_id",
-            "issue_id",
-            // Nullable — set on issue-less `agent_message` / `session_blocked`
-            // rows so the inbox row can name the team; NULL on issue-anchored
-            // rows (SLOP-4: `reporter_reply` is issue-scoped, the helpdesk's
-            // issue-less `support_reply` rows are gone). `heal_missing_columns`
-            // ALTERs it onto existing store tables and stamps a refetch so
-            // old rows get real values, not NULLs.
-            "team_id",
-            // EXP-980: nullable — set on issue-less `session_blocked` rows
-            // (the run that hit a rate limit) so the inbox row can open it.
-            "session_id",
-            // #EXP-1534: nullable — set on team-less `agent_signed_out` rows
-            // (the devices row that lost a login) so the row opens its settings.
-            "device_id",
-            "type",
-            "title",
-            "body",
-            "read_at",
-            "pushed_at",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::NOTIFICATIONS,
         pk: PkKind::Id,
     },
     ShapeSpec {
         name: "issue_events",
         path: "/api/shapes/issue-events",
-        columns: &[
-            "id",
-            "issue_id",
-            "team_id",
-            "actor_user_id",
-            // #EXP-1383: the agent whose session acted.
-            "actor_agent_id",
-            "type",
-            "payload",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::ISSUE_EVENTS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -404,16 +205,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         path: "/api/shapes/issue-subscribers",
         // MUST NOT declare an `email` column (§5.4 — widget-reporter PII is
         // excluded from sync server-side; no local column may exist to leak).
-        columns: &[
-            "id",
-            "issue_id",
-            "user_id",
-            "team_id",
-            "source",
-            "unsubscribed",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::ISSUE_SUBSCRIBERS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -427,78 +219,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // `move_to_device_id`, `action_*`, the agent mirrors, …) are never
         // read: a pre-NEW-8 local table keeps them as orphaned TEXT columns
         // (heal_missing_columns is additive-only), nothing hydrates them.
-        columns: &[
-            "id",
-            "team_id",
-            "parent_id",
-            "root_id",
-            "depth",
-            // NEW-2: the agent definition a conversation session runs (the
-            // kind derives from it).
-            "agent_id",
-            // VAPP-110: the app whose editor session this root is.
-            "app_id",
-            "user_id",
-            "device_id",
-            "cli",
-            "account",
-            "model",
-            "effort",
-            "plan_mode",
-            "computer_use",
-            // Read by nothing (#EXP-2306); kept until #EXP-2307.
-            "ultracode",
-            // EXP-1583: the launch's subagent model.
-            "subagent_model",
-            "repository_id",
-            "branch",
-            "status",
-            "busy",
-            "needs_input",
-            "blocked",
-            "started_at",
-            "last_turn_at",
-            "ended_at",
-            // #EXP-1383: the brief stamp (the instructions hint) and the
-            // agent whose session started this root.
-            "agent_instructions_at",
-            "started_by_agent_id",
-            "shared",
-            "title",
-            // EXP-1458: the tree key (root rows) and the sealed title.
-            "seal_public_key",
-            "seal_epoch",
-            // #FEED-177: a private turn's rotation flag.
-            "seal_rotate_epoch",
-            "sealed_title",
-            // #EDE-97: an outside MCP client's root stays in clear for life
-            // (roots only). `heal_missing_columns` ALTERs it onto existing
-            // store tables.
-            "clear_tree",
-            "guide",
-            // #EXP-1720: the Assistant conversation root's Teams pick (null =
-            // every team). `heal_missing_columns` ALTERs it on.
-            "scope_team_ids",
-            // #VAPP-229: the app that started it ("via <app>", via-app.json;
-            // NOT `app_id`, an editor session's app). `heal_missing_columns`
-            // ALTERs it onto existing store tables.
-            "via_app_id",
-            // #EXP-1730: the lists' digest (mirrored from the session's
-            // conversation server-side; `conversations` is never read).
-            "digest",
-            // #NEW-49: what it waits on ("Waiting on …"; jsonb, null = nothing),
-            // the projection of the server-only `session_watches`.
-            // `heal_missing_columns` ALTERs it onto existing store tables.
-            "watching",
-            // #EXP-1943: a call session's call (the call card + call view;
-            // jsonb, null = not a call). `heal_missing_columns` ALTERs it on.
-            "voice_call",
-            // #EXP-2231 (device-sandbox.json): runs in its device's sandbox
-            // (decided at start). `heal_missing_columns` ALTERs it on.
-            "sandboxed",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::SESSIONS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -507,18 +228,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // EXP-1294: root session ↔ issue links. Board-scoped like every
         // issue child; the board mirrors / `shared` / `owner_id` scoping
         // columns stay server-side.
-        columns: &[
-            "id",
-            "session_id",
-            "issue_id",
-            "team_id",
-            "source",
-            "added_by",
-            "added_by_session_id",
-            "sort_order",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::SESSION_ISSUES,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -530,31 +240,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // (`shared`, `owner_id`) stay server-side. #EXP-1730: a row lives
         // in its session (`session_id`, `domain::message_session::
         // message_session`); `conversation_id` is synced, never read.
-        columns: &[
-            "id",
-            "conversation_id",
-            // #EXP-1730: the row's session (THE key every reader uses).
-            "session_id",
-            "root_id",
-            "team_id",
-            "author_kind",
-            "author_id",
-            // EXP-1323: the session that posted it (a child's report or question).
-            "author_session_id",
-            "body",
-            "card",
-            // FEED-180: the clear attachments of a (possibly sealed) message.
-            "attachment_ids",
-            // #EXP-1584: the forwarded issues' section the agent reads.
-            "issue_brief",
-            "answered_at",
-            "consumed_at",
-            // #FEED-237: the device received the pending row (one check;
-            // `domain::message_delivery`).
-            "delivered_at",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::MESSAGES,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -568,7 +254,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // their `digest`); the table stays for a Local desktop's store, whose
         // fixture-locked `sessions.send` (local-parity.json) still writes it.
         // The CLI daemon and eDE no longer subscribe.
-        columns: &["id", "team_id", "kind", "session_id", "title", "digest", "created_at", "updated_at"],
+        columns: columns::CONVERSATIONS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -576,35 +262,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         path: "/api/shapes/pull-requests",
         // EXP-1294: ALL pull request state (it left `issues`).
         // `base_pull_request_id` = the explicit stack edge.
-        columns: &[
-            "id",
-            "team_id",
-            "root_session_id",
-            "session_id",
-            "repository_id",
-            "number",
-            "url",
-            "title",
-            "head",
-            "base",
-            "base_pull_request_id",
-            "state",
-            "merged_at",
-            // #EXP-1610: the aggregate CI state (contract prChecksState).
-            "checks_state",
-            // #EXP-1709 (merge-train.json STATE): the train's state of the
-            // PR; server-only: `merge_ready_at`, `merge_approved_at`.
-            "merge_state",
-            "merge_wait",
-            "merge_attempts",
-            "merge_hold",
-            "merge_queued_since",
-            "merge_now",
-            "merge_position",
-            "merge_train_id",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::PULL_REQUESTS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -612,14 +270,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         path: "/api/shapes/pull-request-issues",
         // EXP-1294: PR ↔ issue links (a PR closing several issues carries
         // several rows). Board mirrors stay server-side.
-        columns: &[
-            "id",
-            "pull_request_id",
-            "issue_id",
-            "team_id",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::PULL_REQUEST_ISSUES,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -628,21 +279,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // #EXP-1610: one CI check (by name) at a PR's head commit, team-
         // scoped like `pull_requests`. Byte-matches the proxy's allowlist
         // (`queued_flagged_at`, the watchdog's flag, stays server-side).
-        columns: &[
-            "id",
-            "team_id",
-            "pull_request_id",
-            "head_sha",
-            "name",
-            "status",
-            "conclusion",
-            "required",
-            "started_at",
-            "completed_at",
-            "details_url",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::PULL_REQUEST_CHECKS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -653,17 +290,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // `builtin_key` marks the 7 locked rows; `color` is only RENDERED for
         // custom rows (builtins render their theme token — see
         // `domain::statuses`).
-        columns: &[
-            "id",
-            "team_id",
-            "category",
-            "name",
-            "color",
-            "sort_order",
-            "builtin_key",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::ISSUE_STATUSES,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -675,70 +302,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // resolution key on it (a sharing owner is always a co-member, so
         // the users shape covers the lookup). Byte-matches the proxy's
         // allowlist (apps/web routes/api/shapes/devices.ts).
-        columns: &[
-            "id",
-            "user_id",
-            "device_id",
-            "label",
-            "kind",
-            "platform",
-            // EXP-924: the owner-picked glyph (NULL = the kind default).
-            "icon",
-            "version",
-            "agents",
-            "caps",
-            "unauthed_agents",
-            // EXP-749: the ACP-ready subset of `agents` (NULL = assume all).
-            "acp_agents",
-            "launch_defaults",
-            "launch_defaults_updated_at",
-            // EXP-484: the read-only per-agent status the machine reports —
-            // who is signed in, and how much of each rate-limit window is
-            // spent. `agent_usage_at` is the server's write stamp and must
-            // never become a sync-nudge trigger (it moves every few minutes;
-            // the desktop's device watch keys on `launch_defaults_updated_at`
-            // alone).
-            "agent_accounts",
-            "agent_usage",
-            "agent_usage_at",
-            // EXP-1196: the device-built readiness report (NULL = an older
-            // build). It was missing from this list (the proxy always served
-            // it), so `DeviceRow.doctor` hydrated None and the chat screen and
-            // device settings drew no readiness block for shared machines.
-            // `heal_missing_columns` ALTERs it onto existing store tables and
-            // stamps a refetch so old rows get real values, not NULLs.
-            "doctor",
-            // #EXP-2248 (device-models.json): the device's local models
-            // report (NULL = never reported); healed onto old stores.
-            "models",
-            "active_sessions",
-            "last_seen_at",
-            // FEED-33: `uuid[]`, every team the machine is shared with
-            // (`{}` = private); replaced the single `shared_team_id`.
-            "shared_team_ids",
-            // #EXP-2161 (member-space.json): the opt-in per team; a space
-            // row's host and team (set = a space: never listed as a device).
-            // `heal_missing_columns` ALTERs them onto existing store tables.
-            "assistant_team_ids",
-            "space_host_id",
-            "space_team_id",
-            // EXP-622: the owner's default machine. It was missing from this
-            // list (the proxy always served it), so `DeviceRow.is_default`
-            // hydrated None on the desktop and every picker fell back to
-            // "no default" — fixed with the EXP-484 columns.
-            "is_default",
-            "update_requested_at",
-            // #EXP-1617: the CI runner settings ({enabled, labels, slots,
-            // timeoutMin}, NULL = not a runner); healed onto old stores.
-            "runner",
-            // #EXP-2231 (device-sandbox.json): the sandbox switch and the
-            // owner's host allowlist (`sandbox_decided_at` stays server-only);
-            // `heal_missing_columns` ALTERs them onto existing store tables.
-            "sandbox",
-            "sandbox_hosts",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::DEVICES,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -748,19 +312,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // device-settings worktree list). The trigger-maintained scoping
         // mirrors (`user_id`/`shared_team_ids`) are proxy-excluded and MUST
         // NOT be modeled locally (the issue_subscribers email stance).
-        columns: &[
-            "id",
-            "device_row_id",
-            "repo_full_name",
-            "branch",
-            "issue_identifier",
-            "agents",
-            "dirty",
-            "busy",
-            "reported_at",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::DEVICE_WORKTREES,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -771,17 +323,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // the proxy's allowlist (apps/web routes/api/shapes/
         // issue-relations.ts) — the board-hide mirrors are scoping columns
         // and stay server-side, like every other child shape.
-        columns: &[
-            "id",
-            "issue_id",
-            "related_issue_id",
-            "type",
-            "source",
-            "team_id",
-            "board_id",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::ISSUE_RELATIONS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -794,25 +336,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // `label_ids` is a Postgres `uuid[]` on the wire (the
         // `devices.shared_team_ids` form). Byte-matches the proxy's
         // allowlist (apps/web routes/api/shapes/issue-drafts.ts).
-        columns: &[
-            "id",
-            "user_id",
-            "team_id",
-            "board_id",
-            "title",
-            "description",
-            "status_id",
-            "priority",
-            "assignee_id",
-            // #EXP-1383: an agent assignee (exclusive with `assignee_id`).
-            "assignee_agent_id",
-            "label_ids",
-            "due_date",
-            // EXP-1294: the session root a draft files into.
-            "session_id",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::ISSUE_DRAFTS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -824,7 +348,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // proxy's allowlist (apps/web routes/api/shapes/composer-drafts.ts).
         // A server that predates it 404s: the thread parks quietly
         // ([`ShapeSpec::may_be_absent`]).
-        columns: &["id", "user_id", "team_id", "key", "text", "created_at", "updated_at"],
+        columns: columns::COMPOSER_DRAFTS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -837,16 +361,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // #EXP-1388: `archived_at` = the viewer's per-chat archive.
         // Still in the shape for old clients (#FEED-191); a later migration
         // removes it.
-        columns: &[
-            "id",
-            "user_id",
-            "session_id",
-            "read_at",
-            "archived_at",
-            "story_seen_at",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::SESSION_READS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -855,40 +370,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // NEW-2: the team's agent DEFINITIONS. Byte-matches the proxy's
         // allowlist (apps/web routes/api/shapes/agents.ts): `instructions`
         // and `trigger_state` stay server-only (tRPC `agents.get`).
-        columns: &[
-            "id",
-            "team_id",
-            "name",
-            "icon",
-            "color",
-            "triggers",
-            "device_id",
-            "cli",
-            "account",
-            "model",
-            // #EXP-1730: the runner defaults as one object (the ONLY one read:
-            // `domain::rows::AgentDefRow`); the four columns above stay for
-            // the proxy byte-match until phase B drops them.
-            "defaults",
-            // #EXP-1656: the skills every run of the agent starts with.
-            "skill_ids",
-            // #EXP-1793: the MCP servers every run of the agent starts with.
-            "mcp_server_ids",
-            // #EXP-1847: the agent's own voice (language, clip, transcript,
-            // wake phrase).
-            "voice",
-            "owner_id",
-            "sort_order",
-            // S-3: assistant | agent (an Assistant lists for its owner only).
-            "role",
-            // #EXP-1383: when the instructions text last changed.
-            "instructions_updated_at",
-            // #EXP-1990: a team agent's group chat root (agent-settings.json
-            // `groupChat`; null = none yet, or the server switch is off).
-            "group_chat_id",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::AGENTS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -896,16 +378,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         path: "/api/shapes/events",
         // NEW-2: the team's event stream (agent event triggers listen on
         // `name`; the server fires them). Byte-matches the proxy.
-        columns: &[
-            "id",
-            "team_id",
-            "name",
-            "payload",
-            "emitted_by",
-            "session_id",
-            "user_id",
-            "created_at",
-        ],
+        columns: columns::EVENTS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -913,7 +386,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         path: "/api/shapes/prompts",
         // NEW-2: saved prompts (the composer's `/` menu). MUST NOT declare a
         // `body` column: the body stays server-only (tRPC `prompts.get`).
-        columns: &["id", "team_id", "name", "icon", "sort_order", "created_at", "updated_at"],
+        columns: columns::PROMPTS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -921,31 +394,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         path: "/api/shapes/apps",
         // VAPP-110: the team's apps. Byte-matches the proxy; the HEAD
         // version's `package` rides along (the editor's live preview).
-        columns: &[
-            "id",
-            "team_id",
-            "slug",
-            "name",
-            "icon",
-            "color",
-            "description",
-            "package",
-            "head_version",
-            "published_version",
-            "draft_package",
-            "created_by",
-            "granted_tools",
-            // #EXP-1730: the app's agent (NULL = standalone).
-            "agent_id",
-            // #VAPP-324: the format 7 envelopes (published, head while
-            // ahead) and the published one's content address.
-            "express",
-            "express_draft",
-            "express_hash",
-            "deleted_at",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::APPS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -953,7 +402,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         path: "/api/shapes/app-versions",
         // VAPP-110: an app's versions. MUST NOT declare `package`: an old
         // version's package loads on demand (tRPC `apps.get {version}`).
-        columns: &["id", "app_id", "team_id", "number", "note", "session_id", "created_by", "created_at", "migration_state", "migration_total", "migration_done", "migration_error"],
+        columns: columns::APP_VERSIONS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -966,7 +415,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // `via_app_id` (the app whose tool created it), VAPP-241: `share_name`
         // (the public link that created it); both healed onto existing stores
         // by `heal_missing_columns`.
-        columns: &["id", "app_id", "team_id", "kind", "data", "created_by", "author_id", "updated_by", "via_app_id", "share_name", "created_at", "updated_at"],
+        columns: columns::APP_RECORDS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -977,7 +426,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // `body` column: the SKILL.md body stays server-only (tRPC
         // `skills.get`; the running device gets it from
         // `skills.resolveForLaunch`).
-        columns: &["id", "team_id", "name", "description", "enabled_by_default", "builtin", "created_by_id", "created_at", "updated_at"],
+        columns: columns::SKILLS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -985,33 +434,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         path: "/api/shapes/ci-runs",
         // #EXP-1617 / #EXP-1804: our own CI's runs (the run page), member-
         // only by `team_id`. Byte-matches the proxy's CI_RUN_COLUMNS.
-        columns: &[
-            "id",
-            "team_id",
-            "repository_id",
-            "number",
-            "name",
-            "sha",
-            "ref",
-            "trigger",
-            "pull_request_id",
-            "state",
-            "error",
-            "rerun_of",
-            "created_by_user_id",
-            "started_at",
-            "completed_at",
-            "provider",
-            "external_id",
-            "external_url",
-            "external_attempt",
-            "external_access",
-            "title",
-            // #EXP-2214: the merge queue run it tests.
-            "merge_train_id",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::CI_RUNS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -1021,33 +444,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // CI_JOB_COLUMNS: `spec`, the job token's hash, the dispatch/beat
         // stamps and the log chunk index stay server-side; the log itself
         // is read on demand (`ci.log`).
-        columns: &[
-            "id",
-            "team_id",
-            "run_id",
-            "key",
-            "check",
-            "position",
-            "runs_on",
-            "needs",
-            "matrix",
-            "timeout_min",
-            "status",
-            "conclusion",
-            "reason",
-            "runner_device_id",
-            "steps",
-            "log_key",
-            "log_bytes",
-            "queued_at",
-            "started_at",
-            "completed_at",
-            "provider",
-            "external_id",
-            "external_url",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::CI_JOBS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -1060,19 +457,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // Byte-matches the proxy's SIDEBAR_LAYOUT_COLUMNS (apps/web
         // routes/api/shapes/sidebar-layout.ts); an older server 404s it
         // ([`ShapeSpec::may_be_absent`]).
-        columns: &[
-            "id",
-            "user_id",
-            "team_id",
-            "section",
-            "kind",
-            "target_id",
-            "parent_id",
-            "name",
-            "sort_order",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::SIDEBAR_LAYOUT,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -1084,23 +469,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // REPOSITORY_COLUMNS (apps/web routes/api/shapes/repositories.ts:
         // `provider_config`, `remote_url`, `ci_config` stay behind it); an
         // older server 404s it ([`ShapeSpec::may_be_absent`]).
-        columns: &[
-            "id",
-            "team_id",
-            "provider",
-            "full_name",
-            "slug",
-            "description",
-            "sync",
-            "default_branch",
-            "default_branch_override",
-            "private",
-            "inaccessible_at",
-            "shared_by_user_id",
-            "sort_order",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::REPOSITORIES,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -1110,23 +479,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // member-only by `team_id`. Byte-matches the proxy's
         // MERGE_TRAIN_COLUMNS (`heads`, `run_ref`, `conflicts`, `error` stay
         // behind it); an older server 404s it ([`ShapeSpec::may_be_absent`]).
-        columns: &[
-            "id",
-            "team_id",
-            "repository_id",
-            "base",
-            "base_sha",
-            "units",
-            "state",
-            "attempt",
-            "bisect_of",
-            "pending",
-            "untested",
-            "tested_sha",
-            "finished_at",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::MERGE_TRAINS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -1134,24 +487,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         path: "/api/shapes/merge-train-events",
         // #EXP-2214: the merge queue's history (Landed, Sent back),
         // member-only by `team_id`. Byte-matches MERGE_TRAIN_EVENT_COLUMNS.
-        columns: &[
-            "id",
-            "team_id",
-            "repository_id",
-            "pull_request_id",
-            "merge_train_id",
-            "kind",
-            "base",
-            "attempt",
-            "reason",
-            "checks",
-            "ci_job_id",
-            "job_url",
-            "files",
-            "sha",
-            "by_user_id",
-            "created_at",
-        ],
+        columns: columns::MERGE_TRAIN_EVENTS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -1162,19 +498,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // editor's live preview follows every edit); published documents
         // stay behind `design_system_versions` (tRPC `designSystems.get`).
         // Byte-matches DESIGN_SYSTEM_COLUMNS; an older server 404s it.
-        columns: &[
-            "id",
-            "team_id",
-            "name",
-            "description",
-            "draft",
-            "revision",
-            "published_version",
-            "created_by_id",
-            "updated_by_id",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::DESIGN_SYSTEMS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -1183,7 +507,7 @@ pub const SHAPES: [ShapeSpec; 43] = [
         // #EXP-2328: a design system's published versions (immutable).
         // MUST NOT declare `document` (tRPC `designSystems.get` reads it).
         // Byte-matches DESIGN_SYSTEM_VERSION_COLUMNS.
-        columns: &["id", "design_system_id", "team_id", "number", "note", "published_by_id", "created_at"],
+        columns: columns::DESIGN_SYSTEM_VERSIONS,
         pk: PkKind::Id,
     },
     ShapeSpec {
@@ -1191,17 +515,19 @@ pub const SHAPES: [ShapeSpec; 43] = [
         path: "/api/shapes/design-system-defaults",
         // #EXP-2328: the team default (`repository_id` null) and each
         // repository override. Byte-matches DESIGN_SYSTEM_DEFAULT_COLUMNS.
-        columns: &[
-            "id",
-            "team_id",
-            "repository_id",
-            "state",
-            "design_system_id",
-            "version_id",
-            "set_by_id",
-            "created_at",
-            "updated_at",
-        ],
+        columns: columns::DESIGN_SYSTEM_DEFAULTS,
+        pk: PkKind::Id,
+    },
+    ShapeSpec {
+        name: "cloud_devices",
+        path: "/api/shapes/cloud-devices",
+        // #EXP-2363 (cloud-device.json): the member's cloud device and the
+        // ones shared with their teams (a deleted one drops out). Byte-matches
+        // CLOUD_DEVICE_COLUMNS: `host_id`, `flags`, `vm_state` and the
+        // `shared_team_ids` scoping mirror stay behind the proxy and MUST NOT
+        // be modeled locally (the device_worktrees stance); an older server
+        // 404s it ([`ShapeSpec::may_be_absent`]).
+        columns: columns::CLOUD_DEVICES,
         pk: PkKind::Id,
     },
 ];
@@ -1218,6 +544,7 @@ pub const MAY_BE_ABSENT: &[&str] = &[
     "design_systems",
     "design_system_versions",
     "design_system_defaults",
+    "cloud_devices",
 ];
 
 /// Look a shape up by its table name.
@@ -1230,8 +557,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn registry_has_43_shapes_with_kebab_paths() {
-        assert_eq!(SHAPES.len(), 43);
+    fn registry_has_44_shapes_with_kebab_paths() {
+        assert_eq!(SHAPES.len(), 44);
         for spec in &SHAPES {
             assert!(spec.path.starts_with("/api/shapes/"), "{}", spec.name);
             assert!(!spec.path.contains('_'), "paths are kebab-case: {}", spec.path);
@@ -1257,10 +584,11 @@ mod tests {
     /// `runner`, and an older server's 404 parks them.
     #[test]
     fn ci_shapes_match_the_proxies() {
-        let read = |file: &str| {
-            std::fs::read_to_string(format!("{}/../../../web/src/routes/api/shapes/{file}", env!("CARGO_MANIFEST_DIR")))
-                .expect("the proxy")
-        };
+        // #EXP-2409: the proxies import their lists from the one registry.
+        let registry =
+            std::fs::read_to_string(format!("{}/../../../web/src/lib/shape-columns.ts", env!("CARGO_MANIFEST_DIR")))
+                .expect("the shape column registry");
+        let read = |_proxy: &str| registry.clone();
         let allowlist = |source: &str, constant: &str| -> Vec<String> {
             let start = source.find(&format!("export const {constant} = [")).expect("the constant");
             let body = &source[start..];
@@ -1286,6 +614,8 @@ mod tests {
             ("design_systems", "design-systems.ts", "DESIGN_SYSTEM_COLUMNS"),
             ("design_system_versions", "design-system-versions.ts", "DESIGN_SYSTEM_VERSION_COLUMNS"),
             ("design_system_defaults", "design-system-defaults.ts", "DESIGN_SYSTEM_DEFAULT_COLUMNS"),
+            // #EXP-2363: the cloud devices.
+            ("cloud_devices", "cloud-devices.ts", "CLOUD_DEVICE_COLUMNS"),
         ] {
             let spec = shape_by_name(name).unwrap();
             assert_eq!(spec.pk, PkKind::Id);
@@ -1520,6 +850,19 @@ mod tests {
         assert!(!spec.columns.contains(&"shared_team_ids"));
         assert!(spec.columns.contains(&"issue_identifier"));
         assert!(spec.columns.contains(&"busy"));
+    }
+
+    #[test]
+    fn cloud_devices_never_model_the_server_only_columns() {
+        // #EXP-2363: which host, the abuse/operator flags, the host's VM
+        // report and the scoping mirror stay behind the proxy.
+        let spec = shape_by_name("cloud_devices").unwrap();
+        for hidden in ["host_id", "flags", "vm_state", "shared_team_ids"] {
+            assert!(!spec.columns.contains(&hidden), "{hidden}");
+        }
+        assert!(spec.columns.contains(&"device_row_id"));
+        assert!(spec.columns.contains(&"queued"));
+        assert!(spec.may_be_absent());
     }
 
     #[test]

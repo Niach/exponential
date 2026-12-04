@@ -996,7 +996,7 @@ impl TeamSetupView {
         let status = |id: &str| own.iter().find(|d| d.device_id == id).map(device_status).unwrap_or_default();
         let devices: Vec<Value> = rows
             .iter()
-            .map(|r| json!({"status": status(&r.device_id), "checked": r.checked, "hasBadge": r.badge.is_some(), "badge": r.badge.map(SandboxBadge::label).unwrap_or_default(), "badgeVariant": if r.badge.is_some_and(SandboxBadge::warning) { "destructive" } else { "secondary" }}))
+            .map(|r| json!({"status": status(&r.device_id), "checked": r.checked, "shield": r.badge.is_some_and(|b| !b.warning()), "warning": r.badge.is_some_and(SandboxBadge::warning), "badge": r.badge.map(SandboxBadge::label).unwrap_or_default()}))
             .collect();
         let people: Vec<Value> = self
             .people
@@ -1278,11 +1278,24 @@ pub(crate) fn body_tree(shape: &Shape) -> Value {
                     .iter()
                     .enumerate()
                     .map(|(i, (device_id, label))| {
-                        json!({"id": format!("device_{i}"), "component": "Row", "props": {"title": label, "subtitle": path(&format!("devices/{i}/status")), "icon": "server"},
-                            "slots": {"trailing": {"id": format!("device_{i}_trailing"), "component": "Stack", "props": {"direction": "horizontal", "gap": "sm", "align": "center"}, "children": [
-                                {"id": format!("device_{i}_badge"), "component": "Badge", "visible": path(&format!("devices/{i}/hasBadge")), "props": {"text": path(&format!("devices/{i}/badge")), "variant": path(&format!("devices/{i}/badgeVariant"))}},
-                                {"id": format!("device_{i}_switch"), "component": "Switch", "props": {"label": "", "name": format!("device_{i}"), "checked": path(&format!("devices/{i}/checked"))}, "on": {"change": event_with("device", device_id)}}
-                            ]}}})
+                        // #EXP-2349: THE Row's look (glyph, title over the muted
+                        // status, the switch trailing) with the sandbox badge
+                        // right AFTER the name on its line: the catalog Badge,
+                        // `outline`, its icon the shield or `ui-warning`,
+                        // never shrinking: the name truncates first.
+                        json!({"id": format!("device_{i}"), "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": "$spacing.sm", "minHeight": "$control.row", "paddingHorizontal": "$spacing.md"}, "children": [
+                            {"id": format!("device_{i}_icon"), "component": "Icon", "props": {"name": "server", "size": "sm"}},
+                            {"id": format!("device_{i}_body"), "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": "$spacing.xxs", "flexGrow": 1, "minWidth": 0, "paddingVertical": "$spacing.xs"}, "children": [
+                                {"id": format!("device_{i}_line"), "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": "$spacing.sm", "minWidth": 0}, "children": [
+                                    {"id": format!("device_{i}_title"), "component": "Text", "props": {"text": label, "variant": "body", "lines": 1}, "style": {"flexShrink": 1, "minWidth": 0}},
+                                    // Badge's `icon` takes no binding: one node per glyph.
+                                    {"id": format!("device_{i}_badge"), "component": "Badge", "visible": path(&format!("devices/{i}/shield")), "props": {"text": path(&format!("devices/{i}/badge")), "variant": "outline", "icon": "shield-check"}, "style": {"flexShrink": 0}},
+                                    {"id": format!("device_{i}_badge_warning"), "component": "Badge", "visible": path(&format!("devices/{i}/warning")), "props": {"text": path(&format!("devices/{i}/badge")), "variant": "outline", "icon": "ui-warning"}, "style": {"flexShrink": 0}}
+                                ]},
+                                {"id": format!("device_{i}_status"), "component": "Text", "props": {"text": path(&format!("devices/{i}/status")), "variant": "muted", "lines": 1}}
+                            ]},
+                            {"id": format!("device_{i}_switch"), "component": "Switch", "props": {"label": "", "name": format!("device_{i}"), "checked": path(&format!("devices/{i}/checked"))}, "on": {"change": event_with("device", device_id)}}
+                        ]})
                     })
                     .collect();
                 // New team: the rows alone under the card's title.

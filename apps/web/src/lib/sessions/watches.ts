@@ -2,13 +2,14 @@ import { currentSpace } from "@/lib/spaces/context"
 import { spaceReachCondition } from "@/lib/spaces/grant"
 import { and, asc, eq, inArray, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm"
 import { TRPCError } from "@trpc/server"
-import { checksWakeText } from "@exp/domain-contract/pr-checks"
+import { checksWakeState, checksWakeText, isFailingCheck } from "@exp/domain-contract/pr-checks"
 import { parseSessionWatchSpec, UUID_RE, type SessionWatchSpec } from "@exp/db-schema/domain"
 import { contract } from "@exp/domain-contract"
 import { db } from "@/db/connection"
 import {
   devices,
   issues,
+  pullRequestChecks,
   pullRequests,
   repositories,
   sessionIssues,
@@ -33,7 +34,9 @@ import { endSessionTasks, fireTaskWatches, handOverTaskWatches } from "@/lib/ses
 // A `session` watch hears every transition of that session until it ends
 // (the bus, `busListeners`); an EVENT watch (a PR's CI or close, an issue's
 // move, a time) fires ONCE: one pending, user-authored line into its live
-// watcher (card event `watch_fired`), then the row is gone. A gone subject
+// watcher (card event `watch_fired`), then the row is gone; #EXP-2384: a
+// `pr_checks` watch stays while its PR is live and fires once per settled
+// head and state (`fired`), until the PR merges or closes. A gone subject
 // fires its watches too. Nothing lives on the device: a watch survives an
 // app restart and no agent polls. `sessions.watching` is the synced
 // projection every client reads ("Waiting on …"), rewritten with every
@@ -271,6 +274,7 @@ async function resolvePr(tx: Pick<Tx, `select`>, watcher: Pick<Session, `reposit
     number: pullRequests.number,
     state: pullRequests.state,
     checksState: pullRequests.checksState,
+    headSha: pullRequests.headSha,
     repositoryId: pullRequests.repositoryId,
   }
   const inTeams = inArray(pullRequests.teamId, teams)
@@ -312,6 +316,26 @@ async function resolveIssue(tx: Pick<Tx, `select`>, teams: string[], ref: string
 interface Immediate {
   watch: ResolvedWatch
   text: string
+  /** #EXP-2384: CI already settled at the PR's head: the watch stays, `fired` = this key. */
+  settled?: string
+}
+
+/** #EXP-2384 / #FEED-343: the CI line a new `pr_checks` watch hears at once, read from the check rows AT the PR's
+ *  head: none while that head has not settled (rows of an older head never stand for it: a push whose runs did not
+ *  report yet waits for them), the failing names like the CI line's (never a bare `failure ()`). */
+async function settledAtHead(
+  tx: Pick<Tx, `select`>,
+  pr: { id: string; number: number; headSha: string | null }
+): Promise<{ text: string; settled: string } | null> {
+  const rows = await tx.select().from(pullRequestChecks).where(eq(pullRequestChecks.pullRequestId, pr.id))
+  const head = pr.headSha ?? rows[0]?.headSha ?? null
+  if (!head || rows.length === 0 || rows.some((row) => row.headSha !== head)) return null
+  const wake = checksWakeState(rows, rows.filter((row) => row.required).map((row) => row.name))
+  if (!wake) return null
+  const failing = wake.gated
+    .filter((row) => isFailingCheck(row) && row.conclusion !== `cancelled`)
+    .map((row) => ({ name: row.name, detailsUrl: row.detailsUrl }))
+  return { text: checksWakeText(pr.number, wake.state, failing), settled: `${head}:${wake.state}` }
 }
 
 /** The EVENT watches of parsed `wakeOn` entries resolved against the watcher's tree teams (the session ids stay
@@ -350,7 +374,8 @@ export async function resolveWatchSpecs(
       if (!(LIVE_PR_STATES as readonly string[]).includes(pr.state)) {
         immediate.push({ watch, text: pr.state === `merged` ? WATCH_COPY.prMerged(pr.number) : WATCH_COPY.prClosed(pr.number) })
       } else if (kind === `pr_checks` && (pr.checksState === `success` || pr.checksState === `failure`)) {
-        immediate.push({ watch, text: checksWakeText(pr.number, pr.checksState, []) })
+        const now = await settledAtHead(tx, pr)
+        if (now) immediate.push({ watch, text: now.text, settled: now.settled })
       }
     } else if (spec.kind === `issue`) {
       const issue = await resolveIssue(tx, teams, spec.ref)
@@ -400,6 +425,7 @@ export async function watch(tx: Tx, watcher: Session, entries: readonly string[]
       subjectId: fired.watch.subjectId!,
       text: fired.text,
       only: watcher.id,
+      ...(fired.settled ? { settled: fired.settled } : {}),
     })
   }
 }
@@ -433,11 +459,15 @@ function firedKinds(kind: FireKind): SessionWatchKind[] {
 /** eagent `watch.fire`: per live watcher (by id) ONE pending line with
  *  `text` (card event `watch_fired`, watchId = the first watch it fired),
  *  every watch it fired gone. `status` = an issue's new status (its anchor
- *  and its name both match a watch's target). Returns the woken sessions. */
+ *  and its name both match a watch's target). #EXP-2384: `settled` = CI
+ *  settling at a head (`<headSha>:<state>`): its `pr_checks` watches STAY,
+ *  remember it, and a watch that already fired for it is skipped. Returns
+ *  the woken sessions. */
 export async function fireWatches(
   tx: Tx,
-  args: { kind: FireKind; subjectId: string; text: string; status?: readonly string[]; only?: string }
+  args: { kind: FireKind; subjectId: string; text: string; status?: readonly string[]; only?: string; settled?: string }
 ): Promise<string[]> {
+  const settled = args.kind === `pr_checks` ? (args.settled ?? args.text) : null
   const statuses = (args.status ?? []).map((status) => status.toLowerCase())
   const rows = await tx
     .select({ watch: sessionWatches, session: sessions })
@@ -451,7 +481,8 @@ export async function fireWatches(
         args.only ? eq(sessionWatches.sessionId, args.only) : undefined,
         args.kind === `issue_status`
           ? or(isNull(sessionWatches.status), statuses.length > 0 ? inArray(sessionWatches.status, statuses) : sql`false`)
-          : undefined
+          : undefined,
+        settled !== null ? or(isNull(sessionWatches.fired), ne(sessionWatches.fired, settled)) : undefined
       )
     )
     .orderBy(asc(sessionWatches.sessionId), asc(sessionWatches.createdAt), asc(sessionWatches.id))
@@ -459,14 +490,16 @@ export async function fireWatches(
   if (!args.only) {
     await fireTaskWatches(tx, { kinds: firedKinds(args.kind), subjectId: args.subjectId, text: args.text, statuses: args.kind === `issue_status` ? statuses : undefined })
   }
-  return postFired(tx, rows, () => args.text)
+  return postFired(tx, rows, () => args.text, settled)
 }
 
 async function postFired(
   tx: Tx,
   rows: Array<{ watch: typeof sessionWatches.$inferSelect; session: Session; offline?: boolean }>,
   /** `offline` = the watcher's host is offline now (#FEED-320). */
-  text: (first: typeof sessionWatches.$inferSelect, offline: boolean) => string
+  text: (first: typeof sessionWatches.$inferSelect, offline: boolean) => string,
+  /** #EXP-2384: the watches stay, stamped `fired` = this (null = they are gone). */
+  settled: string | null = null
 ): Promise<string[]> {
   const bySession = new Map<string, { session: Session; offline: boolean; watches: Array<typeof sessionWatches.$inferSelect> }>()
   for (const row of rows) {
@@ -476,7 +509,9 @@ async function postFired(
   }
   const woken: string[] = []
   for (const [id, { session, offline, watches }] of [...bySession].sort(([a], [b]) => (a < b ? -1 : 1))) {
-    await tx.delete(sessionWatches).where(inArray(sessionWatches.id, watches.map((entry) => entry.id)))
+    const ids = watches.map((entry) => entry.id)
+    if (settled !== null) await tx.update(sessionWatches).set({ fired: settled }).where(inArray(sessionWatches.id, ids))
+    else await tx.delete(sessionWatches).where(inArray(sessionWatches.id, ids))
     // Pending input: the session wakes and reads the line (the device delivers it like the CI line).
     await insertMessage(tx, session, {
       authorKind: `user`,
@@ -525,26 +560,6 @@ export async function fireDueTimeWatches(now: Date = new Date()): Promise<number
     }
   }
   return fired
-}
-
-/** `sessions get` (MCP): what a session waits on, ids first (`unwatch` takes them). */
-export async function watchesOf(
-  tx: Pick<Tx, `select`>,
-  sessionId: string
-): Promise<Array<{ id: string; kind: SessionWatchKind; subjectId: string | null; status: string | null; at: string | null; label: string }>> {
-  const rows = await tx
-    .select()
-    .from(sessionWatches)
-    .where(eq(sessionWatches.sessionId, sessionId))
-    .orderBy(asc(sessionWatches.createdAt), asc(sessionWatches.id))
-  return rows.map((row) => ({
-    id: row.id,
-    kind: row.kind,
-    subjectId: row.subjectId,
-    status: row.status,
-    at: row.at?.toISOString() ?? null,
-    label: row.label,
-  }))
 }
 
 /** The session ids `sessionId` watches (its `session` watches), oldest first. */

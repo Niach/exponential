@@ -712,7 +712,7 @@ One language at two levels, on the Q2 core:
 ### 5.2 Templates and components
 
 - An app may use only catalog components (91 ✅, `core.catalog.json`) plus Exponential's extension (IssueRow, SessionRow, StatusGlyph…, ✅).
-- **No new component enters an app** unless it is first in the styleguide and, if it is low-level, in genUI. That is the team rule; app authors (agents) can't invent widgets.
+- **No new component enters an app** unless it is first in the genUI catalogue (low-level ones in genUI itself). That is the team rule; app authors (agents) can't invent widgets.
 
 | Need | Status |
 |---|---|

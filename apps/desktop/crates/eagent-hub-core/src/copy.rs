@@ -35,6 +35,8 @@ pub struct Watchdog {
     pub resume_minutes: i64,
     pub offline_minutes: i64,
     pub stuck_minutes: i64,
+    /// #EXP-2383: an unattended session idle with nothing left to wake it this long is told.
+    pub dangling_minutes: i64,
     pub background_stuck_minutes: i64,
     pub online_window_seconds: i64,
 }
@@ -154,6 +156,16 @@ pub fn unresumed_text() -> String {
 
 pub fn offline_text() -> String {
     fill(text(&["offline"]), &[("minutes", &rules().watchdog.offline_minutes.to_string())])
+}
+
+/// #EXP-2383: an unattended session idle with nothing left to wake it: the line on itself.
+pub fn dangling_text() -> String {
+    fill(text(&["dangling"]), &[("minutes", &rules().watchdog.dangling_minutes.to_string())])
+}
+
+/// #EXP-2383: the same session still dangling after the turn that line caused: its listeners' line.
+pub fn dangling_listeners_text() -> String {
+    fill(text(&["danglingListeners"]), &[("minutes", &rules().watchdog.dangling_minutes.to_string())])
 }
 
 pub fn pr_opened_text(number: &str, url: &str) -> String {
@@ -337,4 +349,17 @@ pub fn end_spared_text(working: bool, cause: &EndCause) -> String {
     let actor = end_actor_label(cause.actor.as_ref());
     let key = if working { "endSpared" } else { "endSparedParent" };
     fill(text(&[key]), &[("top", &top), ("actor", &actor), ("why", &end_why(cause))])
+}
+
+/// #EXP-2437 (tree.json CONTINUATION): the line on the parent when someone other than the parent continues its ended
+/// child as a new sibling (the hub's rows carry no titles).
+pub fn continued_by_text(ended_id: &str, fresh_id: &str, actor: &EndActor) -> String {
+    fill(
+        text(&["continuedBy"]),
+        &[
+            ("ended", &end_session_label(ended_id, None)),
+            ("actor", &end_actor_label(Some(actor))),
+            ("fresh", &end_session_label(fresh_id, None)),
+        ],
+    )
 }

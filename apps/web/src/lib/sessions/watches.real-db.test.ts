@@ -2,7 +2,7 @@
 import { afterAll, describe, expect, it, vi } from "vitest"
 import { and, asc, eq, isNull, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { boards, devices, issues, messages, pullRequests, repositories, sessions, sessionWatches, teamMembers, teams } from "@/db/schema"
+import { boards, devices, issues, messages, pullRequestChecks, pullRequests, repositories, sessions, sessionWatches, teamMembers, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
 
 // #NEW-49 (packages/eagent fixtures/wakeups.json WATCH EVENTS + watchdog.json
@@ -102,7 +102,7 @@ async function world() {
 }
 
 describe.skipIf(!ready.ok)(`#NEW-49 event watches`, () => {
-  it(`a PR's CI settling wakes its watcher ONCE with the CI line; the watch and its watching entry go`, async () => {
+  it(`#EXP-2384: a PR's CI settling wakes its watcher once per head and state; the watch STAYS for the next head`, async () => {
     const w = await world()
     const prId = await w.pr(1130)
     await w.watchFrom(w.coordinator, [`pr:1130`])
@@ -114,10 +114,35 @@ describe.skipIf(!ready.ok)(`#NEW-49 event watches`, () => {
     expect(lines).toHaveLength(1)
     expect(lines[0]).toMatchObject({ body: `CI on #1130: success.`, authorKind: `user`, consumedAt: null })
     expect(lines[0]!.card).toMatchObject({ kind: `event`, event: `watch_fired`, sessionId: w.coordinator })
-    expect(await w.watching(w.coordinator)).toBeNull()
-    // Fired once: the next settle of the same PR wakes nobody here.
-    await postChecksWake({ pullRequestId: prId, headSha: `def`, state: `failure` })
+    // Still waiting on it: the next push's CI reaches it without a re-arm.
+    expect(await w.watching(w.coordinator)).toEqual([expect.objectContaining({ kind: `pr_checks`, label: `CI #1130` })])
+    // A second settling write for the same head and state wakes nobody twice.
+    await postChecksWake({ pullRequestId: prId, headSha: `abc`, state: `success` })
     expect(await w.fired(w.coordinator)).toHaveLength(1)
+    // The next head's red (#3906: the child's fix was followed by a red nobody heard) fires again.
+    await postChecksWake({ pullRequestId: prId, headSha: `def`, state: `failure` })
+    expect((await w.fired(w.coordinator)).map((line) => line.body)).toEqual([`CI on #1130: success.`, `CI on #1130: failure.`])
+    // Its merge fires it one last time and it is gone.
+    await applyPullRequestMerged({ pullRequestId: prId })
+    expect((await w.fired(w.coordinator)).at(-1)!.body).toBe(`#1130 was merged.`)
+    expect(await w.watching(w.coordinator)).toBeNull()
+  })
+
+  it(`#FEED-343: a watch on a PR whose red rows belong to an older head waits for the head; a settled head fires at once with its names`, async () => {
+    const w = await world()
+    const prId = await w.pr(1190)
+    await db.update(pullRequests).set({ headSha: `new`, checksState: `failure` }).where(eq(pullRequests.id, prId))
+    await db.insert(pullRequestChecks).values({ teamId: w.teamId, pullRequestId: prId, name: `gate`, headSha: `old`, status: `completed`, conclusion: `failure` })
+    await w.watchFrom(w.coordinator, [`pr:1190`])
+    expect(await w.fired(w.coordinator)).toHaveLength(0)
+    await db.update(pullRequestChecks).set({ headSha: `new` }).where(eq(pullRequestChecks.pullRequestId, prId))
+    const other = (await sendSession({ userId: w.owner, input: { teamId: w.teamId, deviceId: w.deviceId, text: `Other.` } })).sessionId
+    await w.watchFrom(other, [`pr:1190`])
+    expect((await w.fired(other)).map((line) => line.body)).toEqual([`CI on #1190: failure (gate).`])
+    expect(await w.watching(other)).toEqual([expect.objectContaining({ kind: `pr_checks`, label: `CI #1190` })])
+    // The same head's settle later is no news to it.
+    await postChecksWake({ pullRequestId: prId, headSha: `new`, state: `failure` })
+    expect(await w.fired(other)).toHaveLength(1)
   })
 
   it(`a merge fires the CI and close watches on it as ONE line; a PR already closed fires at the watch`, async () => {

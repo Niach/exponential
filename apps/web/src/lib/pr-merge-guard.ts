@@ -13,7 +13,6 @@
 // Once the parent MERGED, the merge paths await the EXP-324 heal and refuse
 // while GitHub still reports the merged branch as the base
 // (`basedOnMergedPr` + `awaitRebaseOffMergedBranch`).
-import { squashTitle } from "@exp/domain-contract/issue-lifecycle"
 import { TRPCError } from "@trpc/server"
 import { and, asc, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm"
 import {
@@ -48,17 +47,6 @@ export function stackedOnMessage(parent: string): string {
 export function openStackMessage(landing: ReadonlyArray<{ name: string }>): string {
   const below = landing.length > 1 ? landing.slice(0, -1) : landing
   return `This pull request is part of an open stack. Use Merge stack to land it with the pull requests below it: ${below.map((member) => member.name).join(`, `)}.`
-}
-
-/** The squash commit's title: `IDENT: title (#N)` for an issue's PR; a
- *  title that already carries an ident prefix keeps it, once (EXP-1706,
- *  issue-lifecycle.json `squashTitle`). */
-export function squashCommitTitle(
-  identifier: string | null,
-  title: string,
-  prNumber: number
-): string {
-  return squashTitle(identifier, title, prNumber)
 }
 
 /** The branches a team DEVELOPS a repository on: GitHub's default as stored

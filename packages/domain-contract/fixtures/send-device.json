@@ -1,0 +1,64 @@
+{
+  "$comment": "#VAPP-341: THE id a `sessions.send` `deviceId` names. A machine has two ids: its devices ROW id (`devices.id`, a uuid, one per signed-in account: an app's `exp:devices` row `id`, a Table's selected row key) and its DEVICE id (`devices.device_id`, the steer id every start, move and host check reads: the row's `deviceId` / `value`). An app's device picker that hands out the row id made `exponential.sessions.send` answer `This device is not yours and not shared with the team` for the right machine, on format 6 and format 7, on every host (every host's call runs as the viewer through the ONE server `sessions.send`). So the server resolves the given id FIRST, before any device rule reads it (`sendDeviceId(given, rows, callers)`, server-only: hosts never resolve, they pass what the screen gave): empty = unchanged; a row whose `deviceId` is the given id = unchanged (a device id always wins, even when it is uuid-shaped); else a row whose `id` is the given id AND that is the caller's own (`userId` in `callers`: the caller and the session's starter) or shared with a team (`sharedTeamIds` not empty) = that row's `deviceId`; else unchanged (the device rules refuse it as before, `This device is not yours…`). Resolving grants nothing: the start then checks the resolved device id with the usual rules (own, shared with THIS team, member space). `rows` = the devices rows whose `device_id` or `id` is the given id.",
+  "cases": [
+    {
+      "name": "no device: unchanged",
+      "given": null,
+      "callers": ["u1"],
+      "rows": [],
+      "expected": null
+    },
+    {
+      "name": "a device id passes unchanged",
+      "given": "steer-mac",
+      "callers": ["u1"],
+      "rows": [{ "id": "0d6a2b52-6c39-4c39-9d64-0f2b0f4d7a11", "deviceId": "steer-mac", "userId": "u1", "sharedTeamIds": [] }],
+      "expected": "steer-mac"
+    },
+    {
+      "name": "the caller's own row id resolves to its device id",
+      "given": "0d6a2b52-6c39-4c39-9d64-0f2b0f4d7a11",
+      "callers": ["u1"],
+      "rows": [{ "id": "0d6a2b52-6c39-4c39-9d64-0f2b0f4d7a11", "deviceId": "steer-mac", "userId": "u1", "sharedTeamIds": [] }],
+      "expected": "steer-mac"
+    },
+    {
+      "name": "the starter's row id resolves too",
+      "given": "0d6a2b52-6c39-4c39-9d64-0f2b0f4d7a11",
+      "callers": ["agent-user", "u1"],
+      "rows": [{ "id": "0d6a2b52-6c39-4c39-9d64-0f2b0f4d7a11", "deviceId": "steer-mac", "userId": "u1", "sharedTeamIds": [] }],
+      "expected": "steer-mac"
+    },
+    {
+      "name": "a teammate's shared row id resolves (the team check follows)",
+      "given": "5f1e9c3a-2b7d-4e8f-9a01-3c4d5e6f7a8b",
+      "callers": ["u1"],
+      "rows": [{ "id": "5f1e9c3a-2b7d-4e8f-9a01-3c4d5e6f7a8b", "deviceId": "steer-server", "userId": "u2", "sharedTeamIds": ["t1"] }],
+      "expected": "steer-server"
+    },
+    {
+      "name": "a teammate's private row id stays unresolved",
+      "given": "5f1e9c3a-2b7d-4e8f-9a01-3c4d5e6f7a8b",
+      "callers": ["u1"],
+      "rows": [{ "id": "5f1e9c3a-2b7d-4e8f-9a01-3c4d5e6f7a8b", "deviceId": "steer-server", "userId": "u2", "sharedTeamIds": [] }],
+      "expected": "5f1e9c3a-2b7d-4e8f-9a01-3c4d5e6f7a8b"
+    },
+    {
+      "name": "a device id equal to another row's id wins",
+      "given": "5f1e9c3a-2b7d-4e8f-9a01-3c4d5e6f7a8b",
+      "callers": ["u1"],
+      "rows": [
+        { "id": "5f1e9c3a-2b7d-4e8f-9a01-3c4d5e6f7a8b", "deviceId": "steer-other", "userId": "u1", "sharedTeamIds": [] },
+        { "id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", "deviceId": "5f1e9c3a-2b7d-4e8f-9a01-3c4d5e6f7a8b", "userId": "u1", "sharedTeamIds": [] }
+      ],
+      "expected": "5f1e9c3a-2b7d-4e8f-9a01-3c4d5e6f7a8b"
+    },
+    {
+      "name": "an unknown id stays unchanged",
+      "given": "nope",
+      "callers": ["u1"],
+      "rows": [],
+      "expected": "nope"
+    }
+  ]
+}

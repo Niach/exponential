@@ -22,8 +22,3 @@ export function trainEdgeFor(scope: EdgeScope): void {
     .finally(() => pending.delete(edge))
   pending.add(edge)
 }
-
-/** Tests: resolves once every fired edge has finished. */
-export async function drainTrainEdges(): Promise<void> {
-  while (pending.size > 0) await Promise.all([...pending])
-}

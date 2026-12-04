@@ -29,12 +29,14 @@ public enum CloudDevice {
     public static let idleSuspendMinutes = 10
     public static let installTokenMinutes = 15
     public static let hostLostMinutes = 3
+    /// `restoreRetry.backoffMinutes`.
+    public static let restoreBackoffMinutes = [10, 30, 120]
     private static let hour: Int64 = 3600
     private static let gb: Int64 = 1_000_000_000
 
     public static let transitions: [String: [String: String]] = [
         "creating": ["booted": "running", "failed": "failed"],
-        "running": ["idle": "suspended", "hoursUsedUp": "suspended", "hostLost": "suspended", "crashed": "failed"],
+        "running": ["idle": "suspended", "hoursUsedUp": "suspended", "hostLost": "suspended", "crashed": "failed", "restoreFailed": "failed"],
         "suspended": [:],
         "resetting": ["booted": "running", "failed": "failed"],
         "failed": [:],
@@ -135,6 +137,20 @@ public enum CloudDevice {
 
     /// A system event's next state (nil = ignored).
     public static func transition(state: String, event: String) -> String? { transitions[state]?[event] }
+
+    /// After the `failures`-th failed restore of a host-lost device: retry
+    /// after `afterMinutes`, or (nil) the device fails.
+    public struct RestoreVerdict: Equatable, Sendable {
+        public let verdict: String
+        public let afterMinutes: Int?
+    }
+
+    /// `failures` below 1 counts as the first.
+    public static func restoreRetry(failures: Int) -> RestoreVerdict {
+        let index = max(failures, 1) - 1
+        guard index < restoreBackoffMinutes.count else { return RestoreVerdict(verdict: "failed", afterMinutes: nil) }
+        return RestoreVerdict(verdict: "retry", afterMinutes: restoreBackoffMinutes[index])
+    }
 
     public struct ActionInput: Sendable {
         public let action: String

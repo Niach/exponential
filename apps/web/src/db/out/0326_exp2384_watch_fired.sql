@@ -1,0 +1,1 @@
+ALTER TABLE "session_watches" ADD COLUMN "fired" varchar(160);

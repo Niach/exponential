@@ -43,6 +43,7 @@ export { DEBOUNCE_MS, HostOwnedController, parseLocaleNumber, switchTravel } fro
 export type { HostOwnedControllerOptions, HostOwnedSend } from "./inputs"
 export { MEDIA_CACHE_IDLE_MAX, acquireMedia, releaseMedia, mediaCacheKey, mediaCacheStats, clearMediaCache, openMediaSource, streamEntry, fetchStream, fetchLimited } from "./media"
 export type { MediaKind, MediaCacheEntry, MediaSourcePlan } from "./media"
+export { audioSession, audioStarted, audioStopped } from "./audio-session"
 export { MAX_LINK_NESTING, MAX_LINK_DEST, MAX_BLOCK_NESTING, LIST_ITEM, linkAt, wholeImage, parseInline, parseList, parseMarkdown, resetMarkdownStreamMemo, MARKDOWN_LAZY_BLOCKS, linkMarkdownText, markdownCodeLines, hostMarkdown, glueChips, glueWidth, markdownImageBox, markdownImageCap, markdownImageStyle, markdownImageSizeOf, loadedImageSize, rememberImageSize, MARKDOWN_UNSIZED_ASPECT, validChip, CHIP_KINDS, ATTACHMENT_KINDS, MARKDOWN_IMAGE_MAX_HEIGHT } from "./markdown"
 export { markdownPartAttrs, markdownChipOverlay, markdownProfileHost } from "./markdown-parts"
 export type { MarkdownDensity, MarkdownVariant } from "./markdown-parts"

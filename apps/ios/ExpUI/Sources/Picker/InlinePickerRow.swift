@@ -110,10 +110,3 @@ public struct InlinePickerRow<Content: View>: View {
         }
     }
 }
-
-extension View {
-    /// Makes this view a ROW host (`InlinePickerRow`).
-    public func inlinePickerRow() -> some View {
-        InlinePickerRow { self }
-    }
-}

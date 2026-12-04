@@ -36,12 +36,14 @@ object CloudDevice {
     const val IDLE_SUSPEND_MINUTES = 10L
     const val INSTALL_TOKEN_MINUTES = 15
     const val HOST_LOST_MINUTES = 3
+    /** `restoreRetry.backoffMinutes`. */
+    val RESTORE_BACKOFF_MINUTES = listOf(10, 30, 120)
     private const val HOUR = 3600L
     private const val GB = 1_000_000_000L
 
     val TRANSITIONS: Map<String, Map<String, String>> = mapOf(
         "creating" to mapOf("booted" to "running", "failed" to "failed"),
-        "running" to mapOf("idle" to "suspended", "hoursUsedUp" to "suspended", "hostLost" to "suspended", "crashed" to "failed"),
+        "running" to mapOf("idle" to "suspended", "hoursUsedUp" to "suspended", "hostLost" to "suspended", "crashed" to "failed", "restoreFailed" to "failed"),
         "suspended" to emptyMap(),
         "resetting" to mapOf("booted" to "running", "failed" to "failed"),
         "failed" to emptyMap(),
@@ -134,6 +136,15 @@ object CloudDevice {
 
     /** A system event's next state (null = ignored). */
     fun transition(state: String, event: String): String? = TRANSITIONS[state]?.get(event)
+
+    /** After the `failures`-th failed restore of a host-lost device: retry after `afterMinutes`, or (null) the device fails. */
+    data class RestoreVerdict(val verdict: String, val afterMinutes: Int?)
+
+    /** `failures` below 1 counts as the first. */
+    fun restoreRetry(failures: Int): RestoreVerdict {
+        val after = RESTORE_BACKOFF_MINUTES.getOrNull(maxOf(failures, 1) - 1)
+        return if (after == null) RestoreVerdict("failed", null) else RestoreVerdict("retry", after)
+    }
 
     data class ActionInput(
         val action: String,

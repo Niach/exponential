@@ -15,6 +15,7 @@ pub mod capability;
 pub mod consent;
 pub mod contract;
 pub mod express;
+pub mod express_ports;
 #[cfg(feature = "hub")]
 pub mod hub;
 pub mod instance;

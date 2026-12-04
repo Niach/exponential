@@ -1,0 +1,1088 @@
+//! One box's VMs: create, suspend (full snapshot), resume (UFFD or file
+//! restore + the vsock "resumed" ping; a broken snapshot cold-boots from the
+//! overlay), reset (a new disk), delete, the balloon, the egress throttle and
+//! metering. Every machine effect goes through [`Platform`].
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use anyhow::{anyhow, bail, Context, Result};
+use serde::{Deserialize, Serialize};
+
+use crate::abuse::{self, AuditEvent, Step, WatchState};
+use crate::config::{rel, Encryption, HostConfig, Launch, Network, Restore};
+use crate::fc_api::Fc;
+use crate::guest_contract::{self, MmdsDocument, VsockMessage, CONTRACT_VERSION, RESUME_ACK_TIMEOUT_MS, RESUME_VSOCK_PORT};
+use crate::jail;
+use crate::network::{self, Slot, TAP};
+use crate::platform::{Cmd, Platform};
+use crate::secret::Secret;
+use crate::storage;
+use crate::tier::{Tier, THROTTLED_MBIT};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VmState {
+    Creating,
+    Running,
+    Suspended,
+    Resetting,
+    Failed,
+}
+
+/// Counters for one billing period; the server owns the period and asks
+/// for a new one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Meter {
+    /// Wall time in `running` this period (finished stretches).
+    pub running_ms: u64,
+    /// Start of the current running stretch.
+    pub running_since_ms: Option<u64>,
+    /// Bytes the guest sent out this period.
+    pub egress_bytes: u64,
+    /// The netns counter at the last read (it restarts with the netns).
+    pub egress_counter_last: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VmRecord {
+    pub id: String,
+    pub tier: Tier,
+    pub image_version: String,
+    pub slot: u32,
+    pub state: VmState,
+    /// The VMM's pid (ours; killed by pid only).
+    pub pid: Option<u32>,
+    /// The MMDS document WITHOUT the install token (never persisted).
+    pub mmds: MmdsDocument,
+    pub meter: Meter,
+    pub throttled: bool,
+    pub snapshot_at_ms: Option<u64>,
+    /// Resumes that fell back to a cold boot (broken snapshot, new image).
+    pub cold_boots: u32,
+    /// The server says a session of this device is busy (a running turn or
+    /// background tasks): the miner watchdog leaves it alone.
+    #[serde(default)]
+    pub session_busy: bool,
+    /// The miner watchdog's state ([`abuse`]).
+    #[serde(default)]
+    pub watch: WatchState,
+    /// The last finished backup (#EXP-2368).
+    #[serde(default)]
+    pub backup_at_ms: Option<u64>,
+}
+
+/// What the scheduler sends for a create.
+#[derive(Debug, Clone)]
+pub struct CreateVm {
+    pub id: String,
+    pub tier: Tier,
+    pub image_version: String,
+    pub device_name: String,
+    pub install_token: String,
+    /// The per-device LUKS key (None only with `encryption: plain`).
+    pub key: Option<Secret>,
+}
+
+/// What a meter read reports upstream.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeterReport {
+    pub vm_id: String,
+    pub state: VmState,
+    pub running_seconds: u64,
+    pub egress_bytes: u64,
+    /// The VMM's CPU time (the jail's cgroup, else /proc/<pid>/stat).
+    pub cpu_usec: Option<u64>,
+    pub throttled: bool,
+}
+
+pub struct Host {
+    pub cfg: HostConfig,
+    pub(crate) p: Arc<dyn Platform>,
+    vms: Mutex<BTreeMap<String, Arc<Mutex<VmRecord>>>>,
+    /// Audit events not yet sent to the server (also in `audit.jsonl`).
+    outbox: Mutex<Vec<AuditEvent>>,
+    /// Per-VM operations that may outlast the record lock (backup, restore,
+    /// reset, delete): one at a time per VM, taken BEFORE the record lock.
+    gates: (Mutex<std::collections::BTreeSet<String>>, std::sync::Condvar),
+    /// One restic upload or download at a time on this box.
+    pub(crate) upload: Mutex<()>,
+}
+
+/// Held while a gated operation runs on one VM.
+pub(crate) struct Gate<'a> {
+    host: &'a Host,
+    id: String,
+}
+
+impl Drop for Gate<'_> {
+    fn drop(&mut self) {
+        self.host.gates.0.lock().unwrap().remove(&self.id);
+        self.host.gates.1.notify_all();
+    }
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+impl Host {
+    /// Load the records of a previous run (a VMM that outlived us keeps running).
+    pub fn open(cfg: HostConfig, p: Arc<dyn Platform>) -> Result<Self> {
+        cfg.validate()?;
+        let mut vms = BTreeMap::new();
+        let dir = cfg.data_dir.join("vms");
+        if dir.exists() {
+            for e in std::fs::read_dir(&dir)? {
+                let path = e?.path().join("record.json");
+                if let Ok(text) = std::fs::read_to_string(&path) {
+                    let rec: VmRecord = serde_json::from_str(&text).with_context(|| format!("{}", path.display()))?;
+                    vms.insert(rec.id.clone(), Arc::new(Mutex::new(rec)));
+                }
+            }
+        }
+        Ok(Self { cfg, p, vms: Mutex::new(vms), outbox: Mutex::new(vec![]), gates: Default::default(), upload: Mutex::new(()) })
+    }
+
+    /// Once per boot of the box: forwarding, the resolver address, the host
+    /// ruleset, the resolver's mining-pool denylist.
+    pub fn setup_host(&self) -> Result<()> {
+        std::fs::create_dir_all(&self.cfg.data_dir)?;
+        std::fs::write(self.cfg.data_dir.join("unbound-denylist.conf"), crate::resolver::unbound_denylist())?;
+        if let Network::Netns { uplink, resolver_ip, .. } = &self.cfg.network {
+            let path = self.cfg.data_dir.join("host.nft");
+            std::fs::write(&path, network::host_ruleset(uplink, resolver_ip))?;
+            for cmd in network::host_setup(&self.cfg.network, &path.to_string_lossy()) {
+                // The dummy link survives a daemon restart: "exists" is fine.
+                if let Err(e) = self.p.exec(&cmd) {
+                    if !(cmd.args.first().map(String::as_str) == Some("link") && e.to_string().contains("exists")) {
+                        return Err(e);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn ids(&self) -> Vec<String> {
+        self.vms.lock().unwrap().keys().cloned().collect()
+    }
+
+    pub fn get(&self, id: &str) -> Option<VmRecord> {
+        self.vms.lock().unwrap().get(id).map(|r| r.lock().unwrap().clone())
+    }
+
+    pub(crate) fn vm_gate(&self, id: &str) -> Gate<'_> {
+        let mut held = self.gates.0.lock().unwrap();
+        while held.contains(id) {
+            held = self.gates.1.wait(held).unwrap();
+        }
+        held.insert(id.to_string());
+        Gate { host: self, id: id.to_string() }
+    }
+
+    pub(crate) fn vm(&self, id: &str) -> Result<Arc<Mutex<VmRecord>>> {
+        self.vms.lock().unwrap().get(id).cloned().ok_or_else(|| anyhow!("unknown vm {id}"))
+    }
+
+    pub(crate) fn run(&self, cmds: Vec<Cmd>) -> Result<()> {
+        for c in cmds {
+            self.p.exec(&c)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn save(&self, rec: &VmRecord) -> Result<()> {
+        let layout = self.cfg.layout(&rec.id);
+        std::fs::create_dir_all(&layout.vm_dir)?;
+        let tmp = layout.vm_dir.join("record.json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(rec)?)?;
+        std::fs::rename(&tmp, layout.record())?;
+        Ok(())
+    }
+
+    fn free_slot(&self) -> Result<u32> {
+        let used: Vec<u32> = self.vms.lock().unwrap().values().map(|r| r.lock().unwrap().slot).collect();
+        (0..self.cfg.max_vms).find(|s| !used.contains(s)).ok_or_else(|| anyhow!("no free VM slot on this host"))
+    }
+
+    fn netns_rules_path(&self, id: &str) -> PathBuf {
+        self.cfg.layout(id).vm_dir.join("netns.nft")
+    }
+
+    pub fn create(&self, req: CreateVm) -> Result<VmRecord> {
+        let key = req.key;
+        self.place(&req.id, req.tier, &req.image_version, &req.device_name, Some(&req.install_token), |rec| {
+            self.new_disk(rec, key.as_ref())
+        })
+    }
+
+    /// A new VM on this box: the record, its disk (`disk`: a new one, or a
+    /// restored backup, left open), the network, a cold boot.
+    pub(crate) fn place(
+        &self,
+        id: &str,
+        tier: Tier,
+        image_version: &str,
+        device_name: &str,
+        install_token: Option<&str>,
+        disk: impl FnOnce(&VmRecord) -> Result<()>,
+    ) -> Result<VmRecord> {
+        if !valid_id(id) {
+            bail!("bad vm id {id:?}");
+        }
+        if self.vms.lock().unwrap().contains_key(id) {
+            bail!("vm {id} exists");
+        }
+        if !self.cfg.image_dir(image_version).join("rootfs.ext4").exists() {
+            bail!("image {image_version} is not on this host");
+        }
+        let slot = self.free_slot()?;
+        let mut rec = VmRecord {
+            id: id.to_string(),
+            tier,
+            image_version: image_version.to_string(),
+            slot,
+            state: VmState::Creating,
+            pid: None,
+            mmds: MmdsDocument {
+                v: CONTRACT_VERSION,
+                install_token: None,
+                server_url: self.cfg.guest_server_url.clone(),
+                device_name: device_name.to_string(),
+                cloud_device_id: id.to_string(),
+                tier,
+                image_version: image_version.to_string(),
+                nameserver: self.cfg.network.resolver_ip().to_string(),
+            },
+            meter: Meter::default(),
+            throttled: false,
+            snapshot_at_ms: None,
+            cold_boots: 0,
+            session_busy: false,
+            watch: WatchState::default(),
+            backup_at_ms: None,
+        };
+        let cell = Arc::new(Mutex::new(rec.clone()));
+        self.vms.lock().unwrap().insert(id.to_string(), cell.clone());
+        std::fs::create_dir_all(self.cfg.layout(id).vm_dir)?;
+        self.save(&rec)?;
+        let result = (|| -> Result<()> {
+            disk(&rec)?;
+            self.setup_network(&rec)?;
+            self.cold_boot(&mut rec, install_token)
+        })();
+        if let Err(e) = result {
+            rec.state = VmState::Failed;
+            let _ = self.save(&rec);
+            *cell.lock().unwrap() = rec;
+            return Err(e);
+        }
+        rec.state = VmState::Running;
+        self.start_meter(&mut rec);
+        self.save(&rec)?;
+        *cell.lock().unwrap() = rec.clone();
+        Ok(rec)
+    }
+
+    fn new_disk(&self, rec: &VmRecord, key: Option<&Secret>) -> Result<()> {
+        let layout = self.cfg.layout(&rec.id);
+        std::fs::create_dir_all(&layout.vm_dir)?;
+        let file = layout.overlay_file();
+        // Sparse: the size is the quota, blocks are allocated on write.
+        std::fs::File::create(&file)?.set_len(rec.tier.limits().disk_gib * 1024 * 1024 * 1024)?;
+        self.run(storage::create(self.cfg.encryption, &rec.id, &file, key)?)
+    }
+
+    fn setup_network(&self, rec: &VmRecord) -> Result<()> {
+        let rules = self.netns_rules_path(&rec.id);
+        std::fs::write(&rules, network::vm_ruleset(self.cfg.network.resolver_ip(), self.cfg.network.host_addresses()))?;
+        if let Network::Netns { .. } = self.cfg.network {
+            let (uid, gid) = jail::vm_ids(&self.cfg, Slot(rec.slot));
+            self.run(network::vm_setup(Slot(rec.slot), uid, gid, &rules.to_string_lossy()))?;
+        }
+        Ok(())
+    }
+
+    /// Start the VMM process in a freshly staged root; returns its pid.
+    fn start_vmm(&self, rec: &VmRecord, with_snapshot: bool) -> Result<u32> {
+        let layout = self.cfg.layout(&rec.id);
+        let dev = storage::overlay_device(self.cfg.encryption, &rec.id, &layout.overlay_file());
+        let numbers = match self.cfg.encryption {
+            Encryption::Luks => Some(self.p.block_dev(Path::new(&dev))?),
+            Encryption::Plain => None,
+        };
+        let img = self.cfg.image_dir(&rec.image_version);
+        let cmds = jail::stage(&self.cfg, &layout, Slot(rec.slot), &img, &dev, numbers, with_snapshot)?;
+        self.run(cmds)?;
+        let rules = self.netns_rules_path(&rec.id);
+        let spawn = jail::spawn(&self.cfg, &layout, Slot(rec.slot), &rec.id, &rec.tier.limits(), Some(&rules));
+        let pid = self.p.spawn(&spawn)?;
+        self.p.wait_api(&layout.host(rel::API_SOCK), Duration::from_secs(10))?;
+        if let Launch::Jailer { .. } = self.cfg.launch {
+            // --new-pid-ns: the jailer forked; the VMM wrote its host pid here.
+            let text = self.p.read_to_string(&layout.host("firecracker.pid"))?;
+            return text.trim().parse().context("firecracker.pid");
+        }
+        Ok(pid)
+    }
+
+    fn cold_boot(&self, rec: &mut VmRecord, install_token: Option<&str>) -> Result<()> {
+        let pid = self.start_vmm(rec, false)?;
+        rec.pid = Some(pid);
+        let layout = self.cfg.layout(&rec.id);
+        let sock = layout.host(rel::API_SOCK);
+        let fc = Fc { platform: &*self.p, sock: &sock };
+        let limits = rec.tier.limits();
+        let init = self.cfg.guest_init.clone().unwrap_or_else(|| guest_contract::OVERLAY_INIT.into());
+        fc.machine_config(&limits)?;
+        fc.boot_source(&layout.vmm(rel::KERNEL), &guest_contract::boot_args(&init))?;
+        fc.drive("rootfs", &layout.vmm(rel::ROOTFS), true, true)?;
+        fc.drive("overlay", &layout.vmm(rel::OVERLAY), false, false)?;
+        fc.network(TAP, if rec.throttled { THROTTLED_MBIT } else { limits.egress_mbit })?;
+        fc.vsock(&layout.vmm(rel::VSOCK))?;
+        fc.balloon()?;
+        fc.mmds_config()?;
+        let mut doc = rec.mmds.clone();
+        doc.install_token = install_token.map(str::to_string);
+        fc.mmds_put(doc.tree())?;
+        fc.start()?;
+        Ok(())
+    }
+
+    /// Idle: deflate the balloon (the guest wakes with all its RAM), pause,
+    /// write a full snapshot, end the VMM, close the disk.
+    pub fn suspend(&self, id: &str) -> Result<VmRecord> {
+        let cell = self.vm(id)?;
+        let mut rec = cell.lock().unwrap();
+        if rec.state != VmState::Running {
+            bail!("vm {id} is {:?}, not running", rec.state);
+        }
+        let layout = self.cfg.layout(id);
+        let sock = layout.host(rel::API_SOCK);
+        let fc = Fc { platform: &*self.p, sock: &sock };
+        self.read_egress(&mut rec);
+        fc.set_balloon(0)?;
+        fc.pause()?;
+        fc.snapshot_create(&layout.vmm(rel::SNAP_STATE), &layout.vmm(rel::SNAP_MEM))?;
+        if let Some(pid) = rec.pid.take() {
+            self.p.kill(pid)?;
+        }
+        std::fs::create_dir_all(layout.snapshot_dir())?;
+        for (from, to) in [(rel::SNAP_STATE, layout.snapshot_state()), (rel::SNAP_MEM, layout.snapshot_mem())] {
+            let src = layout.host(from);
+            if src.exists() {
+                std::fs::rename(&src, &to)?;
+            }
+        }
+        self.run(storage::close(self.cfg.encryption, id))?;
+        self.stop_meter(&mut rec);
+        // The VMM and its cgroup (a throttle with them) are gone.
+        rec.watch = WatchState::default();
+        rec.state = VmState::Suspended;
+        rec.snapshot_at_ms = Some(self.p.now_unix_ms());
+        self.save(&rec)?;
+        Ok(rec.clone())
+    }
+
+    /// Wake: open the disk, restore the snapshot (lazily over UFFD when
+    /// configured), ping the guest over vsock. A VM on an older image, or one
+    /// whose snapshot fails to load, cold-boots on its overlay instead.
+    pub fn resume(&self, id: &str, key: Option<Secret>, image_version: &str) -> Result<VmRecord> {
+        let cell = self.vm(id)?;
+        let mut rec = cell.lock().unwrap();
+        if rec.state != VmState::Suspended {
+            bail!("vm {id} is {:?}, not suspended", rec.state);
+        }
+        let layout = self.cfg.layout(id);
+        self.run(storage::open(self.cfg.encryption, id, &layout.overlay_file(), key.as_ref())?)?;
+        let fresh_image = rec.image_version != image_version;
+        let has_snapshot = layout.snapshot_state().exists() && layout.snapshot_mem().exists();
+        let restored = if fresh_image || !has_snapshot {
+            false
+        } else {
+            match self.restore(&mut rec) {
+                Ok(()) => true,
+                Err(e) => {
+                    log::warn!("vm {id}: snapshot restore failed, cold boot: {e:#}");
+                    if let Some(pid) = rec.pid.take() {
+                        let _ = self.p.kill(pid);
+                    }
+                    false
+                }
+            }
+        };
+        if !restored {
+            rec.image_version = image_version.to_string();
+            rec.mmds.image_version = image_version.to_string();
+            rec.cold_boots += 1;
+            let _ = std::fs::remove_dir_all(layout.snapshot_dir());
+            rec.snapshot_at_ms = None;
+            self.cold_boot(&mut rec, None)?;
+        }
+        rec.state = VmState::Running;
+        self.start_meter(&mut rec);
+        self.save(&rec)?;
+        Ok(rec.clone())
+    }
+
+    fn restore(&self, rec: &mut VmRecord) -> Result<()> {
+        let layout = self.cfg.layout(&rec.id);
+        let pid = self.start_vmm(rec, true)?;
+        rec.pid = Some(pid);
+        let sock = layout.host(rel::API_SOCK);
+        let fc = Fc { platform: &*self.p, sock: &sock };
+        match self.cfg.restore {
+            Restore::Uffd => {
+                self.p.serve_uffd(&layout.uffd_socket(), &layout.snapshot_mem())?;
+                fc.snapshot_load(&layout.vmm(rel::SNAP_STATE), ("Uffd", layout.vmm(rel::UFFD_SOCK).as_str()))?;
+            }
+            Restore::File => fc.snapshot_load(&layout.vmm(rel::SNAP_STATE), ("File", layout.vmm(rel::SNAP_MEM).as_str()))?,
+        }
+        // Firecracker keeps MMDS's config in a snapshot but not its data
+        // store (the KVM test found an empty /exponential after a restore):
+        // put the document back before the guest hears "resumed". The
+        // install token is not: one-time, 15 minutes, burnt or expired.
+        fc.mmds_put(rec.mmds.tree())?;
+        // Unlink the restored files from the VMM's root: the next snapshot
+        // must create new files, never truncate the one still backing guest
+        // memory (the live mapping keeps its inode).
+        for r in [rel::SNAP_STATE, rel::SNAP_MEM] {
+            let _ = std::fs::remove_file(layout.host(r));
+        }
+        if rec.throttled {
+            fc.set_egress_mbit(THROTTLED_MBIT)?;
+        }
+        let ping = VsockMessage::Resumed { v: CONTRACT_VERSION, host_unix_ms: self.p.now_unix_ms() };
+        match self.p.vsock_exchange(&layout.host(rel::VSOCK), RESUME_VSOCK_PORT, &ping, Duration::from_millis(RESUME_ACK_TIMEOUT_MS)) {
+            Ok(VsockMessage::Ack { .. }) => {}
+            Ok(other) => log::warn!("vm {}: unexpected resume reply {other:?}", rec.id),
+            Err(e) => log::warn!("vm {}: no resume ack: {e:#}", rec.id),
+        }
+        Ok(())
+    }
+
+    /// Reset to a clean image: a new disk (new key), nothing kept.
+    /// The device's backups go too: they hold the old disk, under the old key.
+    pub fn reset(&self, id: &str, key: Option<Secret>, image_version: &str, install_token: &str) -> Result<VmRecord> {
+        let _gate = self.vm_gate(id);
+        let cell = self.vm(id)?;
+        let mut rec = cell.lock().unwrap();
+        rec.state = VmState::Resetting;
+        self.save(&rec)?;
+        self.stop_vm(&mut rec)?;
+        self.wipe_backups(id)?;
+        rec.backup_at_ms = None;
+        let layout = self.cfg.layout(id);
+        let _ = std::fs::remove_dir_all(layout.snapshot_dir());
+        let _ = std::fs::remove_file(layout.overlay_file());
+        rec.snapshot_at_ms = None;
+        rec.image_version = image_version.to_string();
+        rec.mmds.image_version = image_version.to_string();
+        self.new_disk(&rec, key.as_ref())?;
+        self.cold_boot(&mut rec, Some(install_token))?;
+        rec.state = VmState::Running;
+        self.start_meter(&mut rec);
+        self.save(&rec)?;
+        Ok(rec.clone())
+    }
+
+    fn stop_vm(&self, rec: &mut VmRecord) -> Result<()> {
+        if let Some(pid) = rec.pid.take() {
+            self.p.kill(pid)?;
+        }
+        if rec.state != VmState::Suspended {
+            // Closing an unopened mapping fails; a suspended VM's is closed.
+            for c in storage::close(self.cfg.encryption, &rec.id) {
+                let _ = self.p.exec(&c);
+            }
+        }
+        self.stop_meter(rec);
+        Ok(())
+    }
+
+    /// The VM, its disk and its backups (the fixture's delete). Idempotent,
+    /// and any host with backups configured deletes a device whose host was
+    /// lost (only its backups are left).
+    pub fn delete(&self, id: &str) -> Result<()> {
+        if !valid_id(id) {
+            bail!("bad vm id {id:?}");
+        }
+        let _gate = self.vm_gate(id);
+        if self.vm(id).is_ok() {
+            self.remove_local(id)?;
+        } else if self.cfg.backup.is_none() {
+            bail!("unknown vm {id}");
+        }
+        self.wipe_backups(id)
+    }
+
+    /// The VM off this box (process, mapping, netns, files); its backups stay.
+    /// The caller holds the VM's gate.
+    pub(crate) fn remove_local(&self, id: &str) -> Result<()> {
+        let cell = self.vm(id)?;
+        {
+            let mut rec = cell.lock().unwrap();
+            self.stop_vm(&mut rec)?;
+            if let Network::Netns { .. } = self.cfg.network {
+                for c in network::vm_teardown(Slot(rec.slot)) {
+                    let _ = self.p.exec(&c);
+                }
+            }
+            let layout = self.cfg.layout(id);
+            let _ = std::fs::remove_dir_all(&layout.root);
+            std::fs::remove_dir_all(&layout.vm_dir).ok();
+        }
+        self.vms.lock().unwrap().remove(id);
+        Ok(())
+    }
+
+    /// The guest registered: burn the install token in MMDS.
+    pub fn clear_install_token(&self, id: &str) -> Result<()> {
+        let cell = self.vm(id)?;
+        let rec = cell.lock().unwrap();
+        if rec.state == VmState::Running {
+            let sock = self.cfg.layout(id).host(rel::API_SOCK);
+            Fc { platform: &*self.p, sock: &sock }.mmds_patch(MmdsDocument::clear_install_token_patch())?;
+        }
+        Ok(())
+    }
+
+    pub fn set_balloon(&self, id: &str, amount_mib: u32) -> Result<()> {
+        let cell = self.vm(id)?;
+        let rec = cell.lock().unwrap();
+        if amount_mib >= rec.tier.limits().mem_mib {
+            bail!("balloon {amount_mib} MiB ≥ guest RAM");
+        }
+        let sock = self.cfg.layout(id).host(rel::API_SOCK);
+        Fc { platform: &*self.p, sock: &sock }.set_balloon(amount_mib)
+    }
+
+    /// Read the meters; past the monthly egress cap the VM drops to
+    /// [`THROTTLED_MBIT`] (never cut off).
+    pub fn meter(&self, id: &str) -> Result<MeterReport> {
+        let cell = self.vm(id)?;
+        let mut rec = cell.lock().unwrap();
+        if rec.state == VmState::Running {
+            self.read_egress(&mut rec);
+        }
+        let cap = rec.tier.limits().egress_month_bytes;
+        if !rec.throttled && rec.meter.egress_bytes >= cap {
+            if rec.state == VmState::Running {
+                let sock = self.cfg.layout(id).host(rel::API_SOCK);
+                Fc { platform: &*self.p, sock: &sock }.set_egress_mbit(THROTTLED_MBIT)?;
+            }
+            rec.throttled = true;
+            self.audit(vec![AuditEvent {
+                vm_id: id.to_string(),
+                at_ms: self.p.now_unix_ms(),
+                kind: "egress".into(),
+                action: "throttled".into(),
+                detail: format!("{} of {cap} bytes this period, {THROTTLED_MBIT} Mbit/s", rec.meter.egress_bytes),
+            }]);
+        }
+        let now = self.p.now_unix_ms();
+        let running_ms = rec.meter.running_ms + rec.meter.running_since_ms.map(|s| now.saturating_sub(s)).unwrap_or(0);
+        let cpu_usec = if rec.state == VmState::Running { self.cpu_usec(&rec) } else { None };
+        self.save(&rec)?;
+        Ok(MeterReport {
+            vm_id: id.to_string(),
+            state: rec.state,
+            running_seconds: running_ms / 1000,
+            egress_bytes: rec.meter.egress_bytes,
+            cpu_usec,
+            throttled: rec.throttled,
+        })
+    }
+
+    /// A new period: counters to zero, full speed again.
+    pub fn new_period(&self, id: &str) -> Result<()> {
+        let cell = self.vm(id)?;
+        let mut rec = cell.lock().unwrap();
+        if rec.state == VmState::Running {
+            self.read_egress(&mut rec);
+        }
+        let now = self.p.now_unix_ms();
+        rec.meter.running_ms = 0;
+        rec.meter.egress_bytes = 0;
+        if rec.meter.running_since_ms.is_some() {
+            rec.meter.running_since_ms = Some(now);
+        }
+        if rec.throttled && rec.state == VmState::Running {
+            let sock = self.cfg.layout(id).host(rel::API_SOCK);
+            Fc { platform: &*self.p, sock: &sock }.set_egress_mbit(rec.tier.limits().egress_mbit)?;
+        }
+        rec.throttled = false;
+        self.save(&rec)
+    }
+
+    /// The server's view of the device's sessions (the watchdog's exemption).
+    pub fn set_session_busy(&self, id: &str, busy: bool) -> Result<()> {
+        let cell = self.vm(id)?;
+        let mut rec = cell.lock().unwrap();
+        rec.session_busy = busy;
+        self.save(&rec)
+    }
+
+    /// The VMM's CPU time: the jail's cgroup, else the process's own.
+    fn cpu_usec(&self, rec: &VmRecord) -> Option<u64> {
+        if let Some(dir) = jail::cgroup_dir(&self.cfg, &rec.id) {
+            return self.p.read_to_string(&dir.join("cpu.stat")).ok().and_then(|s| parse_cpu_usage_usec(&s));
+        }
+        let stat = self.p.read_to_string(Path::new(&format!("/proc/{}/stat", rec.pid?))).ok()?;
+        // SAFETY: sysconf has no preconditions.
+        let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as u64;
+        abuse::parse_proc_stat_usec(&stat, ticks)
+    }
+
+    fn write_cpu_max(&self, id: &str, value: &str) -> String {
+        match jail::cgroup_dir(&self.cfg, id) {
+            Some(dir) => match self.p.write_file(&dir.join("cpu.max"), value) {
+                Ok(()) => format!("cpu.max {value}"),
+                Err(e) => {
+                    log::warn!("vm {id}: cpu.max: {e:#}");
+                    format!("cpu.max {value} failed: {e:#}")
+                }
+            },
+            None => "no cgroup (direct launch)".into(),
+        }
+    }
+
+    /// One miner-watchdog sample of one VM; acts on the result (throttle,
+    /// lift, suspend) and audits it. Returns the step taken.
+    pub fn watch(&self, id: &str) -> Result<Step> {
+        let cell = self.vm(id)?;
+        let (step, event) = {
+            let mut rec = cell.lock().unwrap();
+            if rec.state != VmState::Running {
+                return Ok(Step::Nothing);
+            }
+            let Some(cpu) = self.cpu_usec(&rec) else { return Ok(Step::Nothing) };
+            let now = self.p.now_unix_ms();
+            let (vcpus, busy) = (rec.tier.limits().vcpus, rec.session_busy);
+            let (step, load) = rec.watch.step(&self.cfg.watchdog, now, cpu, vcpus, busy);
+            let load = load.map(|l| format!("load {l}‰")).unwrap_or_default();
+            let action = match step {
+                Step::Nothing => None,
+                Step::Flag => Some(("flagged", format!("{load}, no busy session"))),
+                Step::Throttle => Some(("throttled", format!("{load}, {}", self.write_cpu_max(id, &self.cfg.watchdog.throttled_cpu_max())))),
+                Step::Suspend => Some(("suspended", format!("{load} while throttled"))),
+                Step::Clear { unthrottle } => {
+                    let lifted = if unthrottle { format!(", {}", self.write_cpu_max(id, &rec.tier.limits().cpu_max())) } else { String::new() };
+                    Some(("cleared", format!("{load}{}{lifted}", if busy { ", a session is busy" } else { "" })))
+                }
+            };
+            self.save(&rec)?;
+            let event = action.map(|(action, detail)| AuditEvent { vm_id: id.to_string(), at_ms: now, kind: "miner".into(), action: action.into(), detail });
+            (step, event)
+        };
+        if let Some(e) = event {
+            log::warn!("vm {id}: miner watchdog {}: {}", e.action, e.detail);
+            self.audit(vec![e]);
+        }
+        if step == Step::Suspend {
+            self.suspend(id)?;
+        }
+        Ok(step)
+    }
+
+    /// The host's own tick (every `watchdog.sampleSecs`, with or without the
+    /// server): egress meters (the monthly throttle) and the miner watchdog.
+    pub fn watch_all(&self) {
+        for id in self.ids() {
+            if let Err(e) = self.meter(&id) {
+                log::warn!("vm {id}: meter: {e:#}");
+            }
+            if let Err(e) = self.watch(&id) {
+                log::warn!("vm {id}: watchdog: {e:#}");
+            }
+        }
+    }
+
+    fn audit(&self, events: Vec<AuditEvent>) {
+        if let Err(e) = abuse::append(&self.audit_log(), &events) {
+            log::warn!("audit.jsonl: {e:#}");
+        }
+        self.outbox.lock().unwrap().extend(events);
+    }
+
+    /// `<dataDir>/audit.jsonl`.
+    pub fn audit_log(&self) -> PathBuf {
+        self.cfg.data_dir.join("audit.jsonl")
+    }
+
+    /// Audit events for the server (drains the outbox).
+    pub fn take_audit(&self) -> Vec<AuditEvent> {
+        std::mem::take(&mut *self.outbox.lock().unwrap())
+    }
+
+    /// Put back events a failed send did not deliver.
+    pub fn requeue_audit(&self, events: Vec<AuditEvent>) {
+        let mut out = self.outbox.lock().unwrap();
+        let later = std::mem::take(&mut *out);
+        out.extend(events);
+        out.extend(later);
+    }
+
+    fn start_meter(&self, rec: &mut VmRecord) {
+        rec.meter.running_since_ms = Some(self.p.now_unix_ms());
+    }
+
+    fn stop_meter(&self, rec: &mut VmRecord) {
+        if let Some(since) = rec.meter.running_since_ms.take() {
+            rec.meter.running_ms += self.p.now_unix_ms().saturating_sub(since);
+        }
+    }
+
+    fn read_egress(&self, rec: &mut VmRecord) {
+        if !matches!(self.cfg.network, Network::Netns { .. }) {
+            return;
+        }
+        let Ok(out) = self.p.exec(&network::egress_counter_cmd(Slot(rec.slot))) else { return };
+        let Some(now) = network::parse_counter_bytes(&out) else { return };
+        // A recreated netns (host reboot) restarts the counter at zero.
+        let delta = if now >= rec.meter.egress_counter_last { now - rec.meter.egress_counter_last } else { now };
+        rec.meter.egress_bytes += delta;
+        rec.meter.egress_counter_last = now;
+    }
+}
+
+pub fn parse_cpu_usage_usec(cpu_stat: &str) -> Option<u64> {
+    cpu_stat.lines().find_map(|l| l.strip_prefix("usage_usec ")?.trim().parse().ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::test_config;
+    use crate::testing::FakePlatform;
+
+    fn host(jailed: bool) -> (tempfile::TempDir, Arc<FakePlatform>, Host) {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = test_config(dir.path(), jailed);
+        for v in ["v1", "v2"] {
+            let img = cfg.image_dir(v);
+            std::fs::create_dir_all(&img).unwrap();
+            std::fs::write(img.join("vmlinux"), b"k").unwrap();
+            std::fs::write(img.join("rootfs.ext4"), b"r").unwrap();
+        }
+        let p = Arc::new(FakePlatform::default());
+        let h = Host::open(cfg, p.clone()).unwrap();
+        (dir, p, h)
+    }
+
+    fn req(id: &str) -> CreateVm {
+        CreateVm {
+            id: id.into(),
+            tier: Tier::S,
+            image_version: "v1".into(),
+            device_name: "Cloud S".into(),
+            install_token: "expi_once".into(),
+            key: Some(Secret::new(b"device-key".to_vec())),
+        }
+    }
+
+    #[test]
+    fn create_builds_disk_network_and_boots_with_the_token_in_mmds() {
+        let (_d, p, h) = host(true);
+        let rec = h.create(req("vm1")).unwrap();
+        assert_eq!(rec.state, VmState::Running);
+        assert_eq!(rec.pid, Some(4242), "the jailed VMM's pid comes from firecracker.pid");
+        assert_eq!(rec.mmds.install_token, None, "the token is never persisted");
+        let log = p.log();
+        let pos = |needle: &str| log.iter().position(|l| l.contains(needle)).unwrap_or_else(|| panic!("{needle} in {log:#?}"));
+        // Disk, then network, then the jail, then the VMM, then its API.
+        assert!(pos("cryptsetup luksFormat") < pos("ip netns add expvm0"));
+        assert!(pos("ip netns add expvm0") < pos("mknod -m 0600"));
+        assert!(pos("mknod -m 0600") < pos("spawn /usr/local/bin/jailer"));
+        assert!(pos("spawn /usr/local/bin/jailer") < pos("PUT /machine-config"));
+        assert!(pos("PUT /mmds ") < pos("PUT /actions"));
+        let mmds = log.iter().find(|l| l.starts_with("PUT /mmds ")).unwrap();
+        assert!(mmds.contains("\"install_token\":\"expi_once\""), "{mmds}");
+        assert!(mmds.contains("\"nameserver\":\"10.199.0.1\""));
+        let drives: Vec<_> = log.iter().filter(|l| l.starts_with("PUT /drives/")).collect();
+        assert!(drives[0].contains("\"is_read_only\":true") && drives[0].contains("\"is_root_device\":true"));
+        assert!(drives[1].contains("\"path_on_host\":\"/overlay\"") && drives[1].contains("\"is_read_only\":false"));
+        assert!(log.iter().all(|l| !l.contains("device-key")), "the key never reaches a log line");
+        // The overlay is sparse at the tier's quota.
+        let meta = std::fs::metadata(h.cfg.layout("vm1").overlay_file()).unwrap();
+        assert_eq!(meta.len(), 10 * 1024 * 1024 * 1024);
+    }
+
+    #[test]
+    fn create_refuses_a_duplicate_an_unknown_image_and_a_full_box() {
+        let (_d, _p, mut h) = host(true);
+        h.create(req("vm1")).unwrap();
+        assert!(h.create(req("vm1")).is_err());
+        let mut r = req("vm2");
+        r.image_version = "nope".into();
+        assert!(h.create(r).is_err());
+        assert!(h.create(req("../etc")).is_err());
+        h.cfg.max_vms = 1;
+        assert!(h.create(req("vm3")).unwrap_err().to_string().contains("no free VM slot"));
+    }
+
+    #[test]
+    fn suspend_snapshots_kills_the_pid_and_closes_the_disk() {
+        let (_d, p, h) = host(true);
+        h.create(req("vm1")).unwrap();
+        p.clear();
+        p.advance(90_000);
+        let rec = h.suspend("vm1").unwrap();
+        assert_eq!(rec.state, VmState::Suspended);
+        assert_eq!(rec.pid, None);
+        assert_eq!(rec.meter.running_ms, 90_000);
+        let log = p.log();
+        let order = ["PATCH /balloon {\"amount_mib\":0}", "PATCH /vm {\"state\":\"Paused\"}", "PUT /snapshot/create", "kill 4242", "cryptsetup close exp-vm1"];
+        let idx: Vec<usize> = order.iter().map(|n| log.iter().position(|l| l.starts_with(n)).unwrap_or_else(|| panic!("{n}: {log:#?}"))).collect();
+        assert!(idx.windows(2).all(|w| w[0] < w[1]), "{log:#?}");
+        assert!(log.iter().any(|l| l.contains("\"snapshot_type\":\"Full\"") && l.contains("\"mem_file_path\":\"/snapshot/vm.mem\"")));
+        assert!(h.cfg.layout("vm1").snapshot_mem().exists(), "the snapshot moved out of the jail");
+        assert!(h.suspend("vm1").is_err(), "not running");
+    }
+
+    #[test]
+    fn resume_restores_over_uffd_and_pings_the_guest() {
+        let (_d, p, h) = host(true);
+        h.create(req("vm1")).unwrap();
+        h.suspend("vm1").unwrap();
+        p.clear();
+        let rec = h.resume("vm1", Some(Secret::new(b"device-key".to_vec())), "v1").unwrap();
+        assert_eq!(rec.state, VmState::Running);
+        assert_eq!(rec.cold_boots, 0);
+        let log = p.log();
+        let pos = |needle: &str| log.iter().position(|l| l.contains(needle)).unwrap_or_else(|| panic!("{needle} in {log:#?}"));
+        assert!(pos("cryptsetup open") < pos("spawn /usr/local/bin/jailer"));
+        assert!(pos("serve_uffd") < pos("PUT /snapshot/load"));
+        let load = &log[pos("PUT /snapshot/load")];
+        assert!(load.contains("\"backend_type\":\"Uffd\"") && load.contains("\"backend_path\":\"/uffd.sock\"") && load.contains("\"resume_vm\":true"));
+        assert!(pos("PUT /snapshot/load") < pos("PUT /mmds ") && pos("PUT /mmds ") < pos("vsock 5264"), "MMDS data is not in a snapshot");
+        assert!(log[pos("PUT /mmds ")].contains("\"install_token\":null"));
+        assert!(log[pos("vsock 5264")].contains("{\"type\":\"resumed\",\"v\":1,\"host_unix_ms\":"));
+        assert!(!log.iter().any(|l| l.contains("PUT /actions")), "a restore never cold-boots");
+    }
+
+    #[test]
+    fn a_broken_snapshot_or_a_new_image_cold_boots_on_the_overlay() {
+        let (_d, p, h) = host(true);
+        h.create(req("vm1")).unwrap();
+        h.suspend("vm1").unwrap();
+        p.fail_api("/snapshot/load");
+        p.clear();
+        let rec = h.resume("vm1", Some(Secret::new(b"k".to_vec())), "v1").unwrap();
+        assert_eq!((rec.state, rec.cold_boots), (VmState::Running, 1));
+        let log = p.log();
+        assert!(log.iter().any(|l| l == "kill 4242"), "the failed VMM is ended: {log:#?}");
+        assert!(log.iter().any(|l| l.starts_with("PUT /actions")));
+        assert!(!log.iter().any(|l| l.contains("cryptsetup luksFormat")), "the overlay is kept");
+        assert!(log.iter().find(|l| l.starts_with("PUT /mmds ")).unwrap().contains("\"install_token\":null"));
+
+        p.ok_api();
+        h.suspend("vm1").unwrap();
+        p.clear();
+        let rec = h.resume("vm1", Some(Secret::new(b"k".to_vec())), "v2").unwrap();
+        assert_eq!((rec.image_version.as_str(), rec.cold_boots), ("v2", 2));
+        assert!(!p.log().iter().any(|l| l.contains("/snapshot/load")), "an old image's snapshot is never loaded");
+    }
+
+    #[test]
+    fn reset_makes_a_new_disk_with_a_new_token() {
+        let (_d, p, h) = host(true);
+        h.create(req("vm1")).unwrap();
+        p.clear();
+        let rec = h.reset("vm1", Some(Secret::new(b"new-key".to_vec())), "v2", "expi_again").unwrap();
+        assert_eq!((rec.state, rec.image_version.as_str()), (VmState::Running, "v2"));
+        let log = p.log();
+        let pos = |needle: &str| log.iter().position(|l| l.contains(needle)).unwrap();
+        assert!(pos("kill 4242") < pos("cryptsetup close") && pos("cryptsetup close") < pos("cryptsetup luksFormat"));
+        assert!(log.iter().any(|l| l.contains("\"install_token\":\"expi_again\"")));
+    }
+
+    #[test]
+    fn delete_removes_everything() {
+        let (_d, p, h) = host(true);
+        h.create(req("vm1")).unwrap();
+        h.delete("vm1").unwrap();
+        assert!(p.log().iter().any(|l| l == "ip netns del expvm0"));
+        assert!(!h.cfg.layout("vm1").vm_dir.exists());
+        assert!(h.get("vm1").is_none());
+        h.create(req("vm2")).unwrap();
+        assert_eq!(h.get("vm2").unwrap().slot, 0, "the slot is free again");
+    }
+
+    #[test]
+    fn egress_cap_throttles_and_a_new_period_lifts_it() {
+        let (_d, p, h) = host(true);
+        h.create(req("vm1")).unwrap();
+        p.set_egress(40_000_000_000);
+        let m = h.meter("vm1").unwrap();
+        assert_eq!((m.egress_bytes, m.throttled), (40_000_000_000, false));
+        // The netns restarted (its counter began again at zero), then more traffic.
+        p.set_egress(30_000_000_000);
+        let m = h.meter("vm1").unwrap();
+        assert_eq!((m.egress_bytes, m.throttled), (70_000_000_000, false));
+        p.set_egress(60_000_000_000);
+        let m = h.meter("vm1").unwrap();
+        assert_eq!((m.egress_bytes, m.throttled), (100_000_000_000, true));
+        assert!(p.log().iter().any(|l| l.starts_with("PATCH /network-interfaces/eth0") && l.contains("\"size\":125000")));
+        p.clear();
+        h.new_period("vm1").unwrap();
+        let m = h.meter("vm1").unwrap();
+        assert_eq!((m.egress_bytes, m.throttled), (0, false));
+        assert!(p.log().iter().any(|l| l.starts_with("PATCH /network-interfaces/eth0") && l.contains("\"size\":6250000")));
+    }
+
+    #[test]
+    fn running_seconds_count_only_running_time() {
+        let (_d, p, h) = host(true);
+        h.create(req("vm1")).unwrap();
+        p.advance(30_000);
+        h.suspend("vm1").unwrap();
+        p.advance(3_600_000);
+        assert_eq!(h.meter("vm1").unwrap().running_seconds, 30);
+        h.resume("vm1", Some(Secret::new(b"k".to_vec())), "v1").unwrap();
+        p.advance(15_000);
+        let m = h.meter("vm1").unwrap();
+        assert_eq!(m.running_seconds, 45);
+        assert_eq!(m.cpu_usec, Some(123456), "cgroup cpu.stat of the jail");
+    }
+
+    #[test]
+    fn records_survive_a_daemon_restart() {
+        let (_d, p, h) = host(true);
+        h.create(req("vm1")).unwrap();
+        h.suspend("vm1").unwrap();
+        let cfg = h.cfg.clone();
+        drop(h);
+        let h = Host::open(cfg, p).unwrap();
+        assert_eq!(h.get("vm1").unwrap().state, VmState::Suspended);
+    }
+
+    #[test]
+    fn balloon_and_token_burn() {
+        let (_d, p, h) = host(true);
+        h.create(req("vm1")).unwrap();
+        h.set_balloon("vm1", 512).unwrap();
+        assert!(h.set_balloon("vm1", 2048).is_err());
+        h.clear_install_token("vm1").unwrap();
+        let log = p.log();
+        assert!(log.contains(&"PATCH /balloon {\"amount_mib\":512}".to_string()));
+        assert!(log.contains(&"PATCH /mmds {\"exponential\":{\"install_token\":null}}".to_string()));
+    }
+
+    #[test]
+    fn direct_plain_hosts_skip_luks_and_netns() {
+        let (_d, p, h) = host(false);
+        let mut r = req("vm1");
+        r.key = None;
+        h.create(r).unwrap();
+        let log = p.log();
+        assert!(!log.iter().any(|l| l.contains("cryptsetup") || l.contains("ip netns")));
+        assert!(log.iter().any(|l| l.starts_with("mkfs.ext4")));
+        assert!(log.iter().any(|l| l.starts_with("spawn /usr/local/bin/firecracker --api-sock")));
+    }
+
+    #[test]
+    fn host_setup_loads_the_host_ruleset() {
+        let (_d, p, h) = host(true);
+        p.fail_exec("ip link add expdns0", "RTNETLINK answers: File exists");
+        h.setup_host().unwrap();
+        assert!(p.log().iter().any(|l| l.starts_with("nft -f") && l.ends_with("host.nft")));
+    }
+
+    fn fast_watchdog() -> abuse::WatchdogConfig {
+        abuse::WatchdogConfig { sample_secs: 60, busy_permille: 500, flag_after_secs: 120, throttle_after_secs: 120, suspend_after_secs: 120, throttle_permille: 100 }
+    }
+
+    /// One minute of a pegged vCPU per sample; the steps that did something.
+    fn mine(h: &Host, p: &FakePlatform, cpu: &mut u64, minutes: u32) -> Vec<Step> {
+        let mut out = vec![];
+        for _ in 0..minutes {
+            p.advance(60_000);
+            *cpu += 60_000_000;
+            p.set_cpu_usec(*cpu);
+            let step = h.watch("vm1").unwrap();
+            if step != Step::Nothing {
+                out.push(step);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_miner_watchdog_flags_throttles_suspends_and_audits() {
+        let (_d, p, mut h) = host(true);
+        h.cfg.watchdog = fast_watchdog();
+        h.create(req("vm1")).unwrap();
+        let mut cpu = 1;
+        p.set_cpu_usec(cpu);
+        assert_eq!(h.watch("vm1").unwrap(), Step::Nothing, "the baseline");
+        p.clear();
+        assert_eq!(mine(&h, &p, &mut cpu, 6), vec![Step::Flag, Step::Throttle, Step::Suspend]);
+        let log = p.log();
+        let cpu_max = log.iter().position(|l| l.ends_with("/sys/fs/cgroup/exponential-cloud/vm1/cpu.max 10000 100000")).expect("throttled cpu.max");
+        let snap = log.iter().position(|l| l.starts_with("PUT /snapshot/create")).expect("suspended");
+        assert!(cpu_max < snap);
+        let rec = h.get("vm1").unwrap();
+        assert_eq!((rec.state, rec.watch.stage), (VmState::Suspended, abuse::Stage::Clear));
+        let events = h.take_audit();
+        let actions: Vec<_> = events.iter().map(|e| (e.kind.as_str(), e.action.as_str())).collect();
+        assert_eq!(actions, vec![("miner", "flagged"), ("miner", "throttled"), ("miner", "suspended")]);
+        assert!(events[1].detail.contains("cpu.max 10000 100000"), "{:?}", events[1]);
+        assert!(h.take_audit().is_empty(), "drained");
+        assert_eq!(std::fs::read_to_string(h.audit_log()).unwrap().lines().count(), 3, "kept on the box");
+        assert_eq!(h.watch("vm1").unwrap(), Step::Nothing, "a suspended VM is not watched");
+    }
+
+    #[test]
+    fn a_busy_session_exempts_the_vm_and_lifts_a_throttle() {
+        let (_d, p, mut h) = host(true);
+        h.cfg.watchdog = fast_watchdog();
+        h.create(req("vm1")).unwrap();
+        let mut cpu = 1;
+        p.set_cpu_usec(cpu);
+        h.watch("vm1").unwrap();
+        h.set_session_busy("vm1", true).unwrap();
+        assert_eq!(mine(&h, &p, &mut cpu, 30), vec![], "a long build in a session");
+        h.set_session_busy("vm1", false).unwrap();
+        assert_eq!(mine(&h, &p, &mut cpu, 4), vec![Step::Flag, Step::Throttle]);
+        h.set_session_busy("vm1", true).unwrap();
+        p.clear();
+        assert_eq!(mine(&h, &p, &mut cpu, 1), vec![Step::Clear { unthrottle: true }]);
+        assert!(p.log().iter().any(|l| l.ends_with("/vm1/cpu.max 200000 100000")), "the tier's cpu.max is back");
+        assert_eq!(h.take_audit().last().unwrap().action, "cleared");
+        assert!(h.get("vm1").unwrap().session_busy, "persisted");
+    }
+
+    #[test]
+    fn watch_all_applies_the_egress_cap_without_the_server() {
+        let (_d, p, h) = host(true);
+        h.create(req("vm1")).unwrap();
+        p.set_egress(100_000_000_001);
+        h.watch_all();
+        assert!(h.get("vm1").unwrap().throttled);
+        let e = h.take_audit();
+        assert_eq!((e[0].kind.as_str(), e[0].action.as_str()), ("egress", "throttled"));
+        assert!(e[0].detail.contains("of 100000000000 bytes"), "{:?}", e[0]);
+        h.watch_all();
+        assert!(h.take_audit().is_empty(), "audited once");
+    }
+
+    #[test]
+    fn setup_host_writes_the_resolver_denylist() {
+        let (_d, _p, h) = host(false);
+        h.setup_host().unwrap();
+        let conf = std::fs::read_to_string(h.cfg.data_dir.join("unbound-denylist.conf")).unwrap();
+        assert!(conf.contains("local-zone: \"supportxmr.com.\" always_nxdomain"));
+    }
+
+    #[test]
+    fn cpu_stat_parse() {
+        assert_eq!(parse_cpu_usage_usec("usage_usec 991\nuser_usec 5\n"), Some(991));
+    }
+}

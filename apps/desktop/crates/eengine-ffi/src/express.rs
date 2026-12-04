@@ -146,3 +146,37 @@ pub fn express_host_args(request_json: String) -> Result<String, EngineError> {
 pub fn express_host_stored_kind(kind: String, stored: Vec<String>) -> String {
     eengine_express::host::stored_kind(&kind, &stored)
 }
+
+/// #VAPP-340: the run request's `portKinds` (JSON): the `exponential` kind
+/// every synced format 7 host serves (packages/eengine/fixtures/exponential-port.json).
+#[uniffi::export]
+pub fn express_host_port_kinds() -> String {
+    eengine::express_ports::port_kinds().to_string()
+}
+
+/// #VAPP-340: an engine call of an `exponential` port (`{body, port, op,
+/// args}`) → `{function, args}` (the format 6 function to gate and run as
+/// the viewer, args in stored forms) or `{error}` (express-host.json `portCallCases`).
+#[uniffi::export]
+pub fn express_host_port_call(request_json: String) -> Result<String, EngineError> {
+    let request: Value = serde_json::from_str(&request_json).map_err(|e| invalid(format!("request: {e}")))?;
+    Ok(eengine::express_ports::port_call_json(&request).to_string())
+}
+
+/// #VAPP-340: a committed run's outbox (`{body, outbox}`) → `{ui, calls}` or
+/// `{error, port}` (express-host.json `outboxCases`).
+#[uniffi::export]
+pub fn express_host_outbox(request_json: String) -> Result<String, EngineError> {
+    let request: Value = serde_json::from_str(&request_json).map_err(|e| invalid(format!("request: {e}")))?;
+    Ok(eengine::express_ports::outbox_json(&request).to_string())
+}
+
+/// #VAPP-340: the format 6 functions a format 7 view lets its screens call
+/// (`body` JSON → JSON list: `records_*` + `exponential_<op>` per declared
+/// `exponential` op; express-host.json `functionCases`): a host sets them as
+/// the view's `functions`.
+#[uniffi::export]
+pub fn express_host_functions(body_json: String) -> Result<String, EngineError> {
+    let body: Value = serde_json::from_str(&body_json).map_err(|e| invalid(format!("body: {e}")))?;
+    Ok(serde_json::to_string(&eengine::express_ports::host_functions(&body)).unwrap_or_default())
+}

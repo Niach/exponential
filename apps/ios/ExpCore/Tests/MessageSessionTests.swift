@@ -24,15 +24,13 @@ final class MessageSessionTests: XCTestCase {
     private struct FixtureMessage {
         let id: String
         let sessionId: String?
-        let conversationId: String?
     }
 
     private func messages(_ testCase: [String: Any]) throws -> [FixtureMessage] {
         try XCTUnwrap(testCase["messages"] as? [[String: Any]]).map {
             FixtureMessage(
                 id: try XCTUnwrap($0["id"] as? String),
-                sessionId: $0["sessionId"] as? String,
-                conversationId: $0["conversationId"] as? String
+                sessionId: $0["sessionId"] as? String
             )
         }
     }
@@ -63,7 +61,6 @@ final class MessageSessionTests: XCTestCase {
                 for (index, row) in rows.enumerated() {
                     try MessageEntity(
                         id: row.id,
-                        conversationId: row.conversationId ?? "c-\(row.id)",
                         rootId: "s-root",
                         teamId: "t",
                         authorKind: "user",

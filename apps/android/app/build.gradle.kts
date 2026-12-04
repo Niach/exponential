@@ -133,6 +133,12 @@ val robolectricJars = tasks.register<Sync>("robolectricJars") {
     into(robolectricJarsDir)
 }
 
+// #EXP-2430: Room exports every schema version here (committed); the
+// AutoMigrations of the synced tables are generated from consecutive ones.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 android {
     namespace = "com.exponential.app"
     compileSdk = 37
@@ -142,6 +148,9 @@ android {
         // (ShapeClient error paths); return defaults instead of throwing
         // "not mocked".
         unitTests.isReturnDefaultValues = true
+        // #EXP-2382: Robolectric renders THE composer (material3's TextField
+        // reads its own string resources).
+        unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.dependsOn(robolectricJars)
             it.inputs.files(robolectricJars).withPropertyName("robolectricJars").withPathSensitivity(PathSensitivity.NAME_ONLY)
@@ -166,6 +175,8 @@ android {
             it.systemProperty("exponential.ecore.fixture", File(repoRoot, "packages/ecore/fixtures/ecore.json").absolutePath)
             // #VAPP-324: the v7 time tracker (AppExpressTest).
             it.systemProperty("exponential.apps.timeTracker7", File(repoRoot, "samples/apps/v7/time-tracker/package.json").absolutePath)
+            // #VAPP-340: the host boundary's `portEnvelope` (AppExpressPortsTest).
+            it.systemProperty("exponential.apps.expressHost", File(repoRoot, "packages/eengine/fixtures/express-host.json").absolutePath)
         }
     }
 
@@ -182,8 +193,8 @@ android {
         applicationId = "at.exponential"
         minSdk = 26
         targetSdk = 36
-        versionCode = 248
-        versionName = "0.14.165"
+        versionCode = 250
+        versionName = "0.14.167"
 
         // #LOGS-2: release CI mints one per build and uploads the R8 mapping
         // under it (build-android.yml); empty = no mapping to name.
@@ -328,7 +339,6 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.graphics)
-    implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     implementation(libs.navigation.compose)
 
@@ -347,7 +357,6 @@ dependencies {
     implementation(libs.sentry.okhttp)
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.kotlinx.json)
-    implementation(libs.ktor.client.auth)
     implementation(libs.ktor.client.logging)
     implementation(libs.ktor.client.websockets)
     implementation(libs.kotlinx.serialization.json)

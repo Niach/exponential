@@ -22,7 +22,6 @@ publish = false
 # host (IDE or `exponential` daemon) serves ONE loopback MCP endpoint whose
 # tools are ours (`src/tools.rs`); no second process, no linked driver.
 # gpui-free: the banner the IDE shows is the IDE's, off `set_presence_observer`.
-serde = { workspace = true }
 serde_json = { workspace = true }
 log = "0.4"
 uuid = { workspace = true }

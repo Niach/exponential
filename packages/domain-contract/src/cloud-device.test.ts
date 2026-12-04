@@ -14,6 +14,7 @@ import {
   menuItems,
   periodEnd,
   resetsLabel,
+  restoreRetry,
   sessionStart,
   stateBadge,
   suspendDue,
@@ -33,6 +34,8 @@ describe(`cloud-device.json`, () => {
   for (const c of CLOUD_DEVICE.suspendCases)
     it(`suspend: ${c.name}`, () =>
       expect(suspendDue({ ...c, state: c.state as CloudState, tier: c.tier as CloudTier })).toBe(c.expected as never))
+  for (const c of CLOUD_DEVICE.restoreCases)
+    it(`restore: ${c.name}`, () => expect(restoreRetry(c.failures)).toEqual(c.expected))
   for (const c of CLOUD_DEVICE.sessionCases)
     it(`session: ${c.name}`, () => expect(sessionStart(c.tier as CloudTier, c.busySessions)).toBe(c.expected as never))
   for (const c of CLOUD_DEVICE.activeCases)

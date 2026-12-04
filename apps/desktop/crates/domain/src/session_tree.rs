@@ -1508,6 +1508,7 @@ pub fn ask_card_row(message: &MessageRow) -> Option<SessionChatRow> {
             answers: plan_answers(card.get("answers")),
             feedback: card_str(card, "feedback").filter(|text| !text.is_empty()).map(str::to_string),
             surface_data: card.get("surfaceData").filter(|data| data.is_object()).cloned(),
+            title: card_str(card, "title").map(str::to_string),
         },
         _ => return None,
     })
@@ -1661,6 +1662,10 @@ pub enum SessionChatRow {
         feedback: Option<String>,
         /// The surface's data model as the person answered it.
         surface_data: Option<Value>,
+        /// #EXP-2327: the card's own title (`planCardTitle`); absent when
+        /// unset, like the reference (session-chat.json).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
     },
     Subagent { id: String, title: String, status: String },
     Picture {

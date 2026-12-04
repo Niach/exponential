@@ -1,5 +1,6 @@
 package com.exponential.app.data.db
 
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
@@ -23,6 +24,7 @@ import androidx.room.TypeConverters
         IssueEventEntity::class,
         DeviceEntity::class,
         DeviceWorktreeEntity::class,
+        CloudDeviceEntity::class,
         SidebarLayoutEntity::class,
         RepositoryEntity::class,
         IssueDraftEntity::class,
@@ -147,8 +149,22 @@ import androidx.room.TypeConverters
     //      [MIGRATION_140_141]; the new shapes start fresh.
     // v142 (#VAPP-324): apps.express, express_draft, express_hash (format 7
     //      envelopes), explicit [MIGRATION_141_142]; only the apps shape refetches.
-    version = 142,
-    exportSchema = false,
+    // v143 (#EXP-2363): the `cloud_devices` table (the 36th shape), explicit
+    //      [MIGRATION_142_143]; the new shape starts fresh.
+    // v144 (#EXP-2430, domain core P3a): the synced entities are GENERATED
+    //      from rows.json (Entities.generated.kt). No column, type or index
+    //      changed (the identity hash equals v143's); the version is the first
+    //      AutoMigration, Room's generated (empty) 143 -> 144. From here Room
+    //      exports every version to app/schemas (committed) and a synced-table
+    //      change is an AutoMigration between two exported schemas: `generate`
+    //      bumps [ROOM_SCHEMA_VERSION] (rows-kotlin.json `room`) when the
+    //      synced schema moves; add its AutoMigration below. Proof:
+    //      RoomSchemaMigrationTest (a real v143 file upgraded in place).
+    version = ROOM_SCHEMA_VERSION,
+    exportSchema = true,
+    autoMigrations = [
+        AutoMigration(from = 143, to = 144),
+    ],
 )
 @TypeConverters(StringListConverters::class)
 abstract class ExponentialDatabase : RoomDatabase() {
@@ -169,6 +185,7 @@ abstract class ExponentialDatabase : RoomDatabase() {
     abstract fun issueEventDao(): IssueEventDao
     abstract fun deviceDao(): DeviceDao
     abstract fun deviceWorktreeDao(): DeviceWorktreeDao
+    abstract fun cloudDeviceDao(): CloudDeviceDao
     abstract fun sidebarLayoutDao(): SidebarLayoutDao
     abstract fun repositoryDao(): RepositoryDao
     abstract fun issueDraftDao(): IssueDraftDao

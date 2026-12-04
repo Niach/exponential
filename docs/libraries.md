@@ -4,7 +4,7 @@ Decided 2026-10-29 for the epic #EXP-1420, renamed 2026-10-30 (#EXP-1438) and
 2026-11-05 (Danny). The product is one **Exponential SDK** with the modules
 genUI, Motion, Voice, P2P, Computer Use, MCP Proxy, Agents, Core, Apps, Engine and Code: that is
 what copy, docs and the front page say. The Agents crate is `eagent` (renamed from
-`exponential-agent-runtime` by #EXP-1505). The module was called ACP until
+`exponential-agent-runtime` by #EXP-1505; the old name is retired). The module was called ACP until
 2026-11-05; ACP now only ever means the Agent Client Protocol, written in full in copy. The **package names** keep their short
 scheme (`eui*`, `etalk*`, `epilot*`, `enet*`, `emcp`, `eagent`, `ecore`, `eengine*`, `ecode*`) on every
 registry, and so do the tags (`eui-v*`, `etalk-v*`, `epilot-v*`, `enet-v*`, `eengine-v*`, `ecode-v*`).
@@ -41,7 +41,7 @@ consumes them as dependencies.
 | **P2P** | `enet-core` (crates.io), `exponential-net-ffi`, `exponential-net-wasm` (not published yet) | `enet` (the wasm build, planned) | `enet` (planned) | `ExponentialNet` (planned) | `enet-v*` → `release-enet.yml` | exponential.at/sdk/p2p/ |
 | **Apps** | inside `eui-core` (the format and its pure logic: validation, query, CEL, policy, transitions, migrations, exposes); no `eapps` crate (decided 2026-11-05, #VAPP-259) | inside `@exponential_app/eui/host` | inside `eui-compose` | inside `ExponentialUI` | rides `eui-v*` | exponential.at/sdk/apps/ |
 | **Engine** | `eengine` (#VAPP-261: AppInstance, lifecycle, sources, dispatch, outbox, stores, local identity; the capability broker on an in-process `emcp` hub, #VAPP-262; the modules behind cargo features `sqlite` and `hub`; git dependency on the tag), `eengine-ffi` (UniFFI, #VAPP-263: `Engine` + `AppInstance`, the providers as foreign traits; not published, ships inside Swift/Kotlin) | `engine` (the contract, fixtures and pure TS twin, `packages/eengine`, #VAPP-260; the workspace package `@exp/eengine` stays private) | `engine` | `ExponentialEngine` (`Niach/exponential-engine-swift`) | `eengine-v*` → `release-eengine.yml` | exponential.at/sdk/apps/ |
-| **Agents** | `eagent` (from `coding` + `engine`, #EXP-1426; renamed from `exponential-agent-runtime` in #EXP-1505, which stays one release as a re-export shim; git dependency on the tag; `provider::AgentProvider` = one way to start a run: `AcpAgent`, `LocalModel` behind the `local-model` feature, `RemoteSession`, tools only as a hub grant, #VAPP-264) | `@exp/eagent` (the orchestration spec: fixtures + a pure TS reducer, `packages/eagent`, #EXP-1508; private for now; its Rust port `eagent-hub-core` + WASM `eagent-hub-core-wasm`, #EXP-1509, replay the same fixtures) | none | none | `eagent-v*` → `release-eagent.yml` (still accepts `agent-runtime-v*` for one release) | exponential.at/sdk/agents/ |
+| **Agents** | `eagent` (from `coding` + `engine`, #EXP-1426; renamed from `exponential-agent-runtime` in #EXP-1505, the old name, now retired; git dependency on the tag; `provider::AgentProvider` = one way to start a run: `AcpAgent`, `LocalModel` behind the `local-model` feature, `RemoteSession`, tools only as a hub grant, #VAPP-264) | `@exp/eagent` (the orchestration spec: fixtures + a pure TS reducer, `packages/eagent`, #EXP-1508; private for now; its Rust port `eagent-hub-core` + WASM `eagent-hub-core-wasm`, #EXP-1509, replay the same fixtures) | none | none | `eagent-v*` → `release-eagent.yml` | exponential.at/sdk/agents/ |
 | **MCP Proxy** | `emcp` (on rmcp, for the devices and spezl, #EXP-1492; the local hub and code mode (feature `codemode`), #EXP-1507; git dependency on the tag) | `emcp` (the contract + fixtures, `packages/emcp`, #EXP-1490; private for now) | none | none | `emcp-v*` → `release-emcp.yml` | exponential.at/sdk/mcp-proxy/ |
 | **Core** | `ecore` (types only, serde; #EXP-1504; git dependency) | `@exp/ecore` (the contract + generated TS, `packages/ecore`; private for now) | generated into the Android app (`com.exponential.app.ecore`) | generated into ExpCore (`ECore`) | none yet | exponential.at/sdk/core/ |
 | **Code** | `ecode-core` (#EXP-1613: the pure core: the forge's PR-tree model, checks, the pipeline file, runner scheduling, remotes; serde only, no I/O, no dependency on Exponential) and `ecode` (#EXP-1615: the `Remote`/`Forge`/`Ci`/`Store`/`SecretSource` traits, `LocalRepo` on gix (push, squash merge, `rebase --onto` and bundles on git argv), the providers `local` (default: a file `Store` + `LocalRepo`, replays `forge.json` on a real repo), `github` (REST, a token or the device flow, polling) and `exponential` (`repositories.credentials`) behind features; no Exponential app crate; `coding` uses its credentials; the runner follows in #EXP-1617) (git dependencies on the tag) | `@exp/ecode` (the contract, fixtures and pure TS reference, `packages/ecode`; private for now) | generated into the Android app (`com.exponential.app.ecode`) | generated into ExpCore (`ECode`) | `ecode-v*` (none cut yet) | exponential.at/sdk/code/ |
@@ -132,7 +132,7 @@ How spezl (or anyone) depends on the `publish = false` crates:
 | Voice | `etalk-v*` | `etalk`, `etalk-codec`, `etalk-engine`, `etalk-crispasr`, `etalk-wakeword`, `etalk-gpui` (+ npm `@exponential_app/etalk`, SwiftPM `ExponentialTalk`, Maven `at.exponential:etalk`) | `release-etalk.yml` |
 | Computer Use | `epilot-v*` | `epilot`, `epilot-screen` | `release-epilot.yml` |
 | MCP Proxy | `emcp-v*` | `emcp` | `release-emcp.yml` |
-| Agents | `eagent-v*` (+ `agent-runtime-v*` for one release) | `eagent`, `exponential-agent-runtime` (the shim, one release) | `release-eagent.yml` |
+| Agents | `eagent-v*` | `eagent` | `release-eagent.yml` |
 | Engine | `eengine-v*` | `eengine` (features `sqlite`, `hub`; + npm `@exponential_app/engine`, SwiftPM `ExponentialEngine`, Maven `at.exponential:engine`, all three from `eengine-ffi` and `packages/eengine`) | `release-eengine.yml` |
 | Code | `ecode-v*` | `ecode-core`, `ecode` (#EXP-1612; Rerusted #RUST-9 consumes them) | `release-ecode.yml` (with the first tag) |
 
@@ -143,17 +143,13 @@ Every new name was checked free on 2026-10-30: crates.io `eui-core`, `eui-gpui`,
 
 ## Migrating: agent-runtime → Agents (#EXP-1505)
 
-The agent runtime crate `exponential-agent-runtime` is now `eagent` (lib
-`eagent`, tags `eagent-v*`, workflow `release-eagent.yml`). For ONE release:
-
-- the old crate ships next to it as a shim, `pub use eagent::*;`, at the same
-  version and under the same tag, so `exponential-agent-runtime = { git = …,
-  tag = "eagent-v…" }` and every `exponential_agent_runtime::…` path still build;
-- the release workflow still runs on an `agent-runtime-v*` tag.
+`exponential-agent-runtime` was the old name of `eagent` (lib `eagent`, tags
+`eagent-v*`, workflow `release-eagent.yml`). It shipped as `agent-runtime-v0.1.0`,
+then as a `pub use eagent::*;` shim beside `eagent-v0.2.0`; the shim crate and the
+`agent-runtime-v*` tags are retired.
 
 To move: `eagent = { git = "https://github.com/Niach/exponential", tag = "eagent-v<version>" }`
-in place of the old dependency, then `exponential_agent_runtime::` → `eagent::`. The
-release after that removes the shim crate and the old tag pattern.
+in place of the old dependency, then `exponential_agent_runtime::` → `eagent::`.
 
 ## Rules for the extractions
 
@@ -182,8 +178,8 @@ release after that removes the shim crate and the old tag pattern.
 | Computer Use | 0.1.0 | GitHub release (git dependencies on the tag) | `epilot-v0.1.0` |
 | P2P | 0.1.0 | crates.io `enet-core` (the bindings are not published yet) | `enet-v0.1.0` |
 | genUI (old `ui` packages) | 0.1.1 | npm `@exponential_app/ui*` (deprecated), crates.io `exponential-ui`, Maven `at.exponential:ui-compose*` | `ui-v0.1.1` |
-| Agents | 0.2.0 (`exponential-agent-runtime` = its one-release re-export shim) | GitHub release (git dependency on the tag) | `eagent-v0.2.0` |
-| agent-runtime (old name of Agents) | 0.1.0 | GitHub release (git dependency on the tag) | `agent-runtime-v0.1.0` |
+| Agents | 0.2.0 (the last release with the `exponential-agent-runtime` shim, now retired) | GitHub release (git dependency on the tag) | `eagent-v0.2.0` |
+| agent-runtime (old name of Agents, retired) | 0.1.0 | GitHub release (git dependency on the tag) | `agent-runtime-v0.1.0` |
 | MCP Proxy | 0.2.0 | GitHub release (git dependency on the tag) | `emcp-v0.2.0` |
 | Core | unreleased | none (built: `ecore` + the generated TS/Swift/Kotlin) | none |
 | Code | unreleased | none (built: `ecode-core` + `@exp/ecode` + the generated Swift/Kotlin, #EXP-1613) | none |

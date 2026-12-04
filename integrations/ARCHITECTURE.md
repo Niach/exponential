@@ -2,9 +2,9 @@
 
 The research behind this document is EXP-1214 (2026-10-07). It answers which
 hosts draw Exponential's MCP Apps views, what Claude Code mods and plugins can
-do, what a pi extension can draw, and how the integrations stay ONE managed
-family. Nothing here changes product behaviour on its own; the work it names
-lives on the Integrations board (section 9).
+do, and how the integrations stay ONE managed family. Nothing here changes
+product behaviour on its own; the work it names lives on the Integrations
+board (section 8).
 
 ## 1. What every host gets
 
@@ -168,7 +168,7 @@ M365 Copilot), OAuth through a host, the real `/api/mcp` (the harness stands
 in), the 2 MiB cap, and a sandbox without `allow-same-origin` (no
 `sessionStorage`: an expired view then shows the line alone). MCPJam's
 inspector (`@mcpjam/inspector` 3.24.1) starts headless but opens on a
-sign-in page (login.mcpjam.com), so it was not used. Section 7 lists what a
+sign-in page (login.mcpjam.com), so it was not used. Section 6 lists what a
 person's accounts still have to show.
 
 ### What each host documents (2026-10-07)
@@ -186,7 +186,6 @@ it. "Compatible" means the protocol facts above match what the host documents.
 | Cursor ≥ 2.6 (2026-03-03) | Yes | Sandboxed iframe + postMessage; `structuredContent` since 3.0; team marketplaces for plugins. | Compatible; not rendered there. |
 | VS Code GitHub Copilot Chat | Yes | Official support matrix. | Compatible; not rendered there. |
 | OpenClaw (Control UI) | Yes, `mcp.apps.enabled` | Double-iframe proxy on a separate sandbox origin, resources capped at **2 MiB**, 4 requests in flight, 120 requests/min, 30 tool calls/min per view, app HTML + results live in a **10-minute in-memory view lease**. An expired transcript preview shows a recovery message; a pinned or reconstructed card is **read-only** (the host refetches the `ui://` document but grants no tool calls); entrypoint panels offer Relaunch. | The only host EXP-1183 tested (2026-10). Since NEW-24 an expired view is read-only instead of a skeleton (proven with lease-host, not in OpenClaw). Every view is under the 2 MiB cap since NEW-140 (measured, not loaded in OpenClaw). |
-| pi (coding agent) | No MCP natively | MCP arrives through extensions (`pi-mcp-extension` and friends: tools only, resources "v2"). pi's own TUI is rich: widgets, overlays, `SelectList`, `Markdown`, `Image` (Kitty/iTerm2). | A pi extension draws our data with pi-tui components (section 6). |
 | Goose, Postman, MCPJam, Microsoft 365 Copilot, Archestra, PostHog Code | Yes (matrix) | | Compatible; not rendered there. |
 
 Sources: modelcontextprotocol.io/extensions/apps and /extensions/client-matrix;
@@ -194,8 +193,7 @@ claude.com/docs/connectors/building/mcp-apps/{getting-started,design-guidelines,
 code.claude.com/docs/en/{desktop,mcp,plugins-reference,plugins/publish,plugins/cli-hints,plugins/mods/reference};
 claude.com/docs/plugins/platform-support; developers.openai.com/apps-sdk/{mcp-apps-in-chatgpt,build/auth};
 github.com/openai/plugins; cursor.com/changelog/2-6; docs.openclaw.ai/cli/mcp/apps,
-/plugins/bundles, /clawhub/publishing; github.com/earendil-works/pi
-(`docs/extensions.md`, `docs/tui.md`, `docs/packages.md`); the GitHub issues named above.
+/plugins/bundles, /clawhub/publishing; the GitHub issues named above.
 
 ## 3. The shape of the family
 
@@ -225,12 +223,12 @@ Drift gates: `packages/plugin-kit/src/generate.test.ts` (release suite) and
 `apps/web/src/lib/plugin-kit.test.ts` (every pull request) fail when an
 adapter file differs from what the sources render; `mcp-entry.test.ts` pins
 the launcher's Rust constants and the server's session header to the entry.
-pi and the Codex/ChatGPT bundle (sections 5 and 6) are not built.
+The Codex/ChatGPT bundle (section 5) is not built.
 
 Rules:
 
 - Hosts that draw HTML get `packages/mcp-apps`. Hosts that draw their own
-  elements (Claude Code mods, pi-tui) get the same view-models rendered with
+  elements (Claude Code mods) get the same view-models rendered with
   their element table. There is no second data layer anywhere.
 - The playbook has one source, `packages/plugin-kit/src/playbook/core.md`.
   Every `skills/exponential/SKILL.md` under `integrations/` is that body
@@ -245,8 +243,8 @@ Rules:
   server behaves exactly as for a native run: session-scoped tools on, views
   off.
 - Theme: the HTML views adopt the host's style variables when a host passes
-  them (Claude, ChatGPT) and fall back to Exponential's dark palette; mods, pi
-  widgets and the OpenClaw theme come from design tokens.
+  them (Claude, ChatGPT) and fall back to Exponential's dark palette; mods and
+  the OpenClaw theme come from design tokens.
 - Distribution per host is a generated artefact plus a publish step (section 5).
 
 ## 4. Claude Code: plugin + mods
@@ -333,49 +331,7 @@ our `openai/ui` entrypoint). What ChatGPT adds is distribution and auth:
 - Codex draws no MCP Apps today, so the bundle gives Codex users text tools
   and the playbook; ChatGPT users get the HTML views from the same bundle.
 
-## 6. pi: Exponential inside pi
-
-pi is never an Exponential agent (EXP-849 retired that); this is the inverse:
-an Exponential package a pi user installs (`pi install npm:@exponential/pi`,
-`package.json` `pi: { extensions, skills, themes }`).
-
-What a pi extension can draw (pi `docs/extensions.md`, `docs/tui.md`):
-
-- persistent widgets above or below the editor, `ctx.ui.setWidget(key,
-  component)`, a component being `render(width): string[]` + `handleInput` +
-  `invalidate`; it stays across turns and redraws whenever the extension
-  calls `tui.requestRender()` from a timer or an event;
-- focused overlays, `ctx.ui.custom(factory, { overlay: true, anchor, width,
-  height, closeOnEscape })`, which hold the keyboard until done;
-- `ctx.ui.setStatus(key, text)`, `ctx.ui.notify`, `select`/`confirm`/`input`;
-- pi-tui components: `SelectList`, `SettingsList`, `ScrollView`,
-  `VStack`/`HStack`, `Markdown`, `Input`, `Editor`, `Image` (Kitty and iTerm2
-  graphics), `Loader`, `MouseRegion`; theme tokens (`theme.fg('success', …)`,
-  `theme.appearance` dark/light).
-
-The Exponential package (`integrations/pi`):
-
-- `/exp issues`: issue list widget (SelectList over the shared view-models),
-  Enter opens the detail overlay (status and priority pickers, comments,
-  Start coding), pictures through `Image`.
-- run status widget + PR state in `setStatus`; `notify` on a reviewer comment.
-- the playbook injected through `before_agent_start`; MCP tools through
-  `pi-mcp-extension` (`~/.pi/agent/mcp.json`, streamable-http) or a small
-  bridge of our own.
-- `/exp start <IDENT>`: the start flow in TypeScript, mirroring
-  `coding::prepare`: `codingSessions.start` (a device-less row), `git worktree
-  add` from the board's default branch on `exp/<IDENT>`, status
-  `in_progress`, the MCP entry with the new `X-Exp-Session-Id`, and
-  `exponential_pr` op `open` at the end.
-
-Server prerequisite (its own issue): **external-harness sessions**. Today
-`coding_sessions.agent` only accepts `claude`/`codex`, `coding-session-sweep.ts`
-DELETES a device-less row after 2 h without a heartbeat, and the attended
-`sessions_end` compatibility gate reads the host device's version. A row
-started by a foreign harness needs an accepted agent id, a heartbeat from the
-extension, a sweep exemption and the `sessions_end` gate.
-
-## 7. What still needs a person's accounts
+## 6. What still needs a person's accounts
 
 Section 2 proves the views against the reference host. These need a login
 nobody but Danny has; record each outcome in section 2 with the date.
@@ -399,10 +355,10 @@ nobody but Danny has; record each outcome in section 2 with the date.
   the read-only state with the last screen, or the line alone if the sandbox
   has no `sessionStorage`.
 
-## 8. Later, not now
+## 7. Later, not now
 
 - `exponential prepare <ISSUE> --json`: expose `coding::prepare` from the CLI
-  so the pi start flow and the Claude plugin's `/exp:start` call one binary
+  so the Claude plugin's `/exp-start` calls one binary
   instead of re-implementing the launcher in TypeScript.
 - An Exponential TUI (`crates/tui`, `exponential tui`): the Rust `sync`
   (Electric → SQLite), `domain` (nesting, search, fold, rail, board, diff) and
@@ -411,14 +367,13 @@ nobody but Danny has; record each outcome in section 2 with the date.
   a terminal markdown renderer and a port of the desktop query layer. Deferred
   on 2026-10-07.
 
-## 9. The issues
+## 8. The issues
 
 Integrations board, filed from EXP-1214 on 2026-10-07.
 
 - **INT-1** `@exp/plugin-kit`: one source for every harness adapter
   - INT-3 Claude Code plugin (`integrations/claude-code`)
   - INT-4 Mod: issue pane · INT-5 Mod: PR status line · INT-6 Mod: reviewer toast
-  - INT-7 pi package `@exponential/pi`
   - INT-8 Server: external-harness sessions
   - INT-9 Codex/ChatGPT plugin bundle (`integrations/codex`)
   - INT-10 Distribution: Anthropic directory, ChatGPT/Codex directory, ClawHub, marketplaces
@@ -429,7 +384,7 @@ Integrations board, filed from EXP-1214 on 2026-10-07.
   - INT-14 CIMD on the authorization server
   - INT-15 One bundle per view
 
-## 10. MCP 2026-07-28
+## 9. MCP 2026-07-28
 
 Spike and protocol base of #NEW-144 (part of #NEW-143), 2026-11-26. Specs:
 [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28),

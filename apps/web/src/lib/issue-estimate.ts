@@ -70,23 +70,6 @@ export function estimatePickerValues(
   return [...values].sort((left, right) => left - right)
 }
 
-/**
- * Picker options: "No estimate" first, then `estimatePickerValues`. Values
- * are strings (the picker's currency); `""` = clear.
- */
-export function estimatePickerOptions(
-  current: number | null | undefined,
-  type: IssueEstimation
-): { value: string; label: string }[] {
-  return [
-    { value: ``, label: NO_ESTIMATE },
-    ...estimatePickerValues(current, type).map((value) => ({
-      value: String(value),
-      label: estimateLabel(value, type),
-    })),
-  ]
-}
-
 /** The `estimate_changed` timeline phrase, on the team's scale. */
 export function estimateEventPhrase(
   payload: Record<string, unknown> | null | undefined,

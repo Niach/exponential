@@ -297,3 +297,5 @@ pub mod transcript_grouping;
 
 pub use enums::{IssuePriority, IssueStatus};
 pub use rows::member_fallback_label;
+/// #EXP-2370: the weekly limit of the Exponential AI account (weekly-usage.json).
+pub mod weekly_usage;

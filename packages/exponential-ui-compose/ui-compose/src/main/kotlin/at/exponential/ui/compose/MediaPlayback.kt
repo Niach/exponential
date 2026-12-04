@@ -198,10 +198,14 @@ internal class PinnedDataSource(private val inner: DataSource, private val origi
  * redirects are policed ([PlaybackSource.resolve]), a `data:` src plays
  * from a [MediaFiles] file. ONE open at a time: a second press while it
  * opens waits for it, another src cancels it. Compose state: the leaves
- * recompose on it.
+ * recompose on it. An AudioPlayer's playback joins [session] (FEED-346:
+ * one at a time per app; a Video's stays out, null).
  */
 @OptIn(UnstableApi::class)
-class MediaPlayback(private val context: Context) {
+class MediaPlayback(
+    private val context: Context,
+    private val session: AudioSession<AudioSessionPlayer>? = null,
+) {
     /** The player once a policed source opened (null = not started, denied or failed). */
     var player by mutableStateOf<ExoPlayer?>(null)
         private set
@@ -244,6 +248,17 @@ class MediaPlayback(private val context: Context) {
     private var generation = 0
     private var file: File? = null
 
+    /** This playback in [session]: another player starting pauses it. */
+    private val member = AudioSessionPlayer { pause() }
+
+    private fun joinSession() {
+        session?.start(member)
+    }
+
+    private fun leaveSession() {
+        session?.stop(member)
+    }
+
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             playing = isPlaying
@@ -255,6 +270,7 @@ class MediaPlayback(private val context: Context) {
                 player?.pause()
                 player?.seekTo(0)
                 playing = false
+                leaveSession()
             }
         }
 
@@ -262,6 +278,7 @@ class MediaPlayback(private val context: Context) {
             Log.w(TAG, "playback failed for ${openedUri}: ${error.errorCodeName}", error)
             this@MediaPlayback.error = error.errorCodeName
             playing = false
+            leaveSession()
         }
     }
 
@@ -279,6 +296,7 @@ class MediaPlayback(private val context: Context) {
         if (request == null) return stop()
         val current = player
         if (request == opened && current != null && error == null) {
+            joinSession()
             current.play()
             playing = true
             return
@@ -365,11 +383,13 @@ class MediaPlayback(private val context: Context) {
         openedUri = uri
         player = exo
         playing = true
+        joinSession()
     }
 
     fun pause() {
         player?.pause()
         playing = false
+        leaveSession()
     }
 
     /** Seek to [fraction] (0..1) of the known length ([fallbackMs] = `durationMs`). */
@@ -411,6 +431,7 @@ class MediaPlayback(private val context: Context) {
         positionMs = 0
         durationMs = null
         error = null
+        leaveSession()
     }
 
     companion object {

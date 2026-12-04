@@ -61,6 +61,7 @@ import { ALL_MCP_TOOL_GATES } from "@/lib/emcp/gates"
 import { issueWireColumns } from "@/lib/issue-columns"
 import type { McpUser } from "@/lib/emcp/server"
 import { NOUN_TOOLS } from "@/lib/emcp/nouns"
+import { ISSUE_COLUMNS } from "@/lib/shape-columns"
 import { NOUN_READ_OPS } from "@exp/mcp-apps/tool-names"
 
 type ToolDef = {
@@ -145,6 +146,10 @@ const READ_ONLY_EXTRA = new Set([
   // #EXP-2172: the CI list and a job's log are reads.
   `exponential_repositories_runs`,
   `exponential_repositories_run_log`,
+  // #EXP-2341: session history is a read.
+  `exponential_sessions_history`,
+  // #EXP-2363: your cloud device's status is a read.
+  `exponential_devices_cloud`,
 ])
 function isRead(name: string): boolean {
   return /_(get|list)$/.test(name) || READ_ONLY_EXTRA.has(name)
@@ -274,19 +279,7 @@ describe(`envelope + projection drift (EXP-707 themes E/I)`, () => {
   })
 
   it(`the MCP issue projection mirrors the issues shape allowlist`, () => {
-    const source = readFileSync(
-      join(webSrc, `routes`, `api`, `shapes`, `issues.ts`),
-      `utf8`
-    )
-    const match = source.match(
-      /export const ISSUE_COLUMNS = \[([\s\S]*?)\n\]/
-    )
-    expect(match).not.toBeNull()
-    const body = match![1]
-      .split(`\n`)
-      .filter((line) => !line.trim().startsWith(`//`))
-      .join(`\n`)
-    const snakeColumns = [...body.matchAll(/`([a-z0-9_]+)`/g)].map((m) => m[1])
+    const snakeColumns = [...ISSUE_COLUMNS]
     const camelToSnake = (name: string) =>
       name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
     expect(Object.keys(issueWireColumns).map(camelToSnake)).toEqual(

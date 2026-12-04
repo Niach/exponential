@@ -70,15 +70,6 @@ export function checkDeviceKeyProof(
   }
 }
 
-/** Whether `proof` is a fresh ed25519 signature of `deviceKeyMessage` by
- *  `proof.publicKey` (lowercase hex). Never throws. */
-export function verifyDeviceKeyProof(
-  args: { userId: string; deviceId: string; proof: DeviceKeyProof },
-  now: Date = new Date()
-): boolean {
-  return checkDeviceKeyProof(args, now).ok
-}
-
 /** The log line of a rejected proof (FEED-159): a stale or future
  *  `signedAt` names the machine and how far its clock is off. */
 export function deviceKeyRejectionLog(deviceId: string, check: DeviceKeyProofCheck): string {

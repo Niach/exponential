@@ -99,6 +99,74 @@ mod tests {
         assert!(outline.iter().any(|section| section.id == PLAN_PAGE.specimen.active_section));
     }
 
+    /// #EXP-2327 pictures: a plan whose card carries its own `title` beside
+    /// sectioned pages heads its page with that title (web `decisionTitle`),
+    /// the first page's title staying the step heading. Run with
+    /// `EXP_PLAN_SHOTS=/tmp/plan cargo test -p ui -- --ignored
+    /// plan_page_title_pictures --nocapture`.
+    #[test]
+    #[ignore]
+    fn plan_page_title_pictures() {
+        use gpui::{AppContext as _, Entity, IntoElement, Render};
+
+        let dir = std::env::var("EXP_PLAN_SHOTS").expect("EXP_PLAN_SHOTS = the output folder");
+        fn titled() -> SessionChatRow {
+            let message = MessageRow {
+                id: "plan-title".to_string(),
+                conversation_id: "plan-title-conversation".to_string(),
+                session_id: SESSION_ID.to_string(),
+                author_kind: Some("agent".to_string()),
+                author_session_id: Some(SESSION_ID.to_string()),
+                card: Some(serde_json::json!({
+                    "kind": "plan",
+                    "title": "Team scope picker",
+                    "plan": "## Composer menu\n\nThe composer's + menu gains a Teams row: the chat's team, a press switches it.\n\n## Settings\n\nSettings → General names the default team for new chats.",
+                    "decision": null,
+                })),
+                ..Default::default()
+            };
+            domain::session_tree::ask_card_row(&message).expect("a plan card")
+        }
+        struct Host {
+            images: Entity<ImageCache>,
+        }
+        impl Render for Host {
+            fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                let row = titled();
+                let state = PlanPageState::default();
+                let header = crate::session_chat::item_header(&PLAN_PAGE.copy.title, None, std::rc::Rc::new(|_, _| {}), cx);
+                let page = crate::plan_page::plan_page(
+                    crate::plan_page::PlanPageProps { row: &row, text: &ChatText::default(), images: &self.images, state: &state, answer: true },
+                    window,
+                    cx,
+                );
+                v_flex()
+                    .size_full()
+                    .bg(crate::dock::card_fill())
+                    .child(header)
+                    .child(div().flex_1().min_h_0().w_full().child(page))
+            }
+        }
+        let mut cx = gpui::HeadlessAppContext::with_platform(crate::test_text_system(), std::sync::Arc::new(crate::shell_bench::Assets), gpui_platform::current_headless_renderer);
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let window = cx
+            .open_window(gpui::size(px(WIDE.0), px(WIDE.1)), |_, cx| cx.new(|cx| Host { images: cx.new(|_| ImageCache::new(None)) }))
+            .expect("a headless window");
+        for _ in 0..4 {
+            cx.update_window(window.into(), |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            })
+            .expect("a frame draws");
+            cx.run_until_parked();
+        }
+        cx.capture_screenshot(window.into()).expect("a capture").save(format!("{dir}/desktop-plan-page-title.png")).expect("saved");
+        std::mem::forget(cx);
+    }
+
     /// The entry paints twice in a window (the panel's fields are built
     /// between the frames) and settles.
     #[gpui::test]

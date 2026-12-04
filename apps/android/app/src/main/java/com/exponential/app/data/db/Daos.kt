@@ -501,10 +501,6 @@ abstract class SessionDao(private val db: RoomDatabase) {
     abstract fun rawObserveAgentsNoDigest(): Flow<List<SessionEntity>>
     fun observeAgentsNoDigest(): Flow<List<SessionEntity>> = rawObserveAgentsNoDigest().openedSessions()
 
-    @Query("SELECT $SESSION_COLUMNS_NO_DIGEST FROM sessions WHERE status != 'ended' ORDER BY created_at, id")
-    abstract fun rawObserveLiveNoDigest(): Flow<List<SessionEntity>>
-    fun observeLiveNoDigest(): Flow<List<SessionEntity>> = rawObserveLiveNoDigest().openedSessions()
-
     @Query("SELECT * FROM sessions WHERE parent_id IS NULL AND agent_id IS NOT NULL ORDER BY created_at, id")
     abstract fun rawObserveAgents(): Flow<List<SessionEntity>>
     fun observeAgents(): Flow<List<SessionEntity>> = rawObserveAgents().openedSessions()
@@ -682,10 +678,6 @@ abstract class MessageDao {
     abstract fun rawObserveNewestOwn(sessionId: String, authorId: String, limit: Int): Flow<List<MessageEntity>>
     fun observeNewestOwn(sessionId: String, authorId: String, limit: Int): Flow<List<MessageEntity>> =
         rawObserveNewestOwn(sessionId, authorId, limit).openedMessages()
-
-    // #FEED-237: the rows the given outbox entries were stored as.
-    @Query("SELECT id FROM messages WHERE id IN (:ids)")
-    abstract suspend fun existingIds(ids: List<String>): List<String>
 
     // Android 0.14.134 (steer-enet.json SENT INPUTS): a session's NEWEST
     // [limit] card-less person inputs the device consumed, oldest first:
@@ -1231,9 +1223,6 @@ interface TeamInviteDao {
     @Query("SELECT * FROM team_invites WHERE team_id = :teamId AND accepted_at IS NULL")
     fun observeByTeam(teamId: String): Flow<List<TeamInviteEntity>>
 
-    @Query("SELECT * FROM team_invites WHERE token = :token LIMIT 1")
-    fun observeByToken(token: String): Flow<TeamInviteEntity?>
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: TeamInviteEntity)
 
@@ -1248,9 +1237,6 @@ interface TeamInviteDao {
 interface NotificationDao {
     @Query("SELECT * FROM notifications WHERE user_id = :userId ORDER BY created_at DESC")
     fun observeByUser(userId: String): Flow<List<NotificationEntity>>
-
-    @Query("SELECT COUNT(*) FROM notifications WHERE user_id = :userId AND read_at IS NULL")
-    fun observeUnreadCount(userId: String): Flow<Int>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: NotificationEntity)
@@ -1439,9 +1425,6 @@ interface DesignSystemDao {
 
 @Dao
 interface DesignSystemVersionDao {
-    @Query("SELECT * FROM design_system_versions WHERE design_system_id = :designSystemId ORDER BY number DESC")
-    fun observeBySystem(designSystemId: String): Flow<List<DesignSystemVersionEntity>>
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: DesignSystemVersionEntity)
 
@@ -1464,5 +1447,21 @@ interface DesignSystemDefaultDao {
     suspend fun deleteById(id: String)
 
     @Query("DELETE FROM design_system_defaults")
+    suspend fun clear()
+}
+
+/** #EXP-2363: the synced `cloud_devices` shape (the member's cloud device). */
+@Dao
+interface CloudDeviceDao {
+    @Query("SELECT * FROM cloud_devices ORDER BY created_at, id")
+    fun observeAll(): Flow<List<CloudDeviceEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: CloudDeviceEntity)
+
+    @Query("DELETE FROM cloud_devices WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM cloud_devices")
     suspend fun clear()
 }

@@ -679,7 +679,7 @@
           "description": "compact = play + clock, for a Row's trailing slot."
         }
       },
-      "description": "Audio with a play control.",
+      "description": "Audio with a play control; one plays at a time per app.",
       "example": {
         "src": "https://example.com/track.mp3",
         "title": "Episode 12"

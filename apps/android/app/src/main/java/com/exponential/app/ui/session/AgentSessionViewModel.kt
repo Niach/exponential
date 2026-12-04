@@ -177,6 +177,8 @@ class AgentSessionViewModel @AssistedInject constructor(
     private val mcpServersApi: com.exponential.app.data.api.McpServersApi,
     private val issueImagesApi: IssueImagesApi,
     private val promptsApi: com.exponential.app.data.api.PromptsApi,
+    // #EXP-2370: the Exponential AI account's weekly figures (weekly-usage.json).
+    private val billingApi: com.exponential.app.data.api.BillingApi,
     private val store: SteerConnectionStore,
     stats: SyncStats,
     // #FEED-219: the composer's synced draft.
@@ -1743,6 +1745,33 @@ class AgentSessionViewModel @AssistedInject constructor(
         }
     }
 
+    /**
+     * #EXP-2370 (weekly-usage.json): `billing.weeklyUsage {sessionId}` — the
+     * Exponential AI account's weekly figures for this session's composer.
+     * Fetched when the Usage sheet opens and once a minute while the session
+     * is on screen ([rememberWeeklyUsage]); an error or null = nothing draws.
+     */
+    private val _weeklyUsageFeed = MutableStateFlow<com.exponential.app.domain.WeeklyUsage.Feed?>(null)
+    val weeklyUsageFeed: StateFlow<com.exponential.app.domain.WeeklyUsage.Feed?> = _weeklyUsageFeed
+    private var weeklyUsageJob: kotlinx.coroutines.Job? = null
+
+    fun refreshWeeklyUsage() {
+        if (weeklyUsageJob?.isActive == true) return
+        weeklyUsageJob = viewModelScope.launch {
+            val accountId = auth.activeAccountId.value
+            _weeklyUsageFeed.value = if (accountId == null) {
+                null
+            } else {
+                try {
+                    billingApi.weeklyUsage(accountId, codingSessionId)
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    null
+                }
+            }
+        }
+    }
+
     /** EXP-849: the profile a switch is in flight to (its row spins). */
     private val _switchingAccount = MutableStateFlow<String?>(null)
     val switchingAccount: StateFlow<String?> = _switchingAccount
@@ -1845,19 +1874,6 @@ class AgentSessionViewModel @AssistedInject constructor(
         }
     }
 
-    /** EXP-1291: revoke one of the viewer's held messages (`sessions.unqueue`). */
-    fun unqueueMessage(messageId: String) {
-        viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
-            try {
-                sessionsApi.unqueue(accountId, messageId)
-            } catch (t: Throwable) {
-                if (t is CancellationException) throw t
-                _sendError.value = trpcErrorMessage(t, "")
-            }
-        }
-    }
-
     fun addPendingImage(uri: Uri, bytes: ByteArray, filename: String, mime: String) =
         connection.addPendingImage(uri, bytes, filename, mime)
 
@@ -1935,11 +1951,6 @@ class AgentSessionViewModel @AssistedInject constructor(
         stopHandingBackQueue(connection) { delivered = sessionsApi.stop(accountId, codingSessionId).delivered }
         // chats.json `copy.stopTurn.notDelivered`: the relay reached no device.
         if (!delivered) _killError.value = Chats.Copy.STOP_TURN_NOT_DELIVERED
-    }
-
-    /** End the session for good (`sessions.end`; a root ends its tree). */
-    fun endSession() = sessionCall("Couldn't end the session") { accountId ->
-        sessionsApi.end(accountId, codingSessionId)
     }
 
     /**

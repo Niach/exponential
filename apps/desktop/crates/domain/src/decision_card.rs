@@ -44,6 +44,20 @@ pub struct DecisionCopy {
     pub counts: DecisionCounts,
     /// #EXP-2324 ATTACH: the answer fields' attach button.
     pub attach: String,
+    /// #EXP-2382 ANSWER MODE: the composer's answering chip
+    /// ('Answering: {label}'), its X, the field's placeholder.
+    pub answering: String,
+    pub leave_answer: String,
+    pub answer_placeholder: String,
+    /// #EXP-2382: the picked options' line of a squeezed card ('{labels}').
+    pub picked: String,
+}
+
+impl DecisionCopy {
+    /// `copy.answering` over the chip's label.
+    pub fn answering_line(&self, label: &str) -> String {
+        self.answering.replace("{label}", label)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -78,6 +92,9 @@ pub struct DecisionLayout {
     pub max_body_fraction: f32,
     /// #EXP-2326: the open headline's scroll cap (px).
     pub max_title_height: f32,
+    /// #EXP-2382: under this much body (px) an answering card squeezes to
+    /// its header + the picked line (phones).
+    pub answer_min_body: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -101,6 +118,9 @@ pub struct DecisionTestIds {
     /// #EXP-2324 ATTACH: the attach button, the card's strip.
     pub attach: String,
     pub attachments: String,
+    /// #EXP-2382: an answer field's tap row, the composer's answering chip.
+    pub answer_field: String,
+    pub answering: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -140,6 +160,9 @@ pub struct DecisionPage {
     /// Picture labels.
     #[serde(default)]
     pub pictures: Vec<String>,
+    /// #EXP-2374: the page's own genUI view (raw `{version, root, data?}`).
+    #[serde(default)]
+    pub surface: Option<serde_json::Value>,
     #[serde(default)]
     pub question: Option<DecisionPageQuestion>,
 }
@@ -316,6 +339,26 @@ pub fn plan_title(pages: &[DecisionPage], plan: &str) -> String {
     }
 }
 
+/// #EXP-2327: a plan card's title (the card and the plan page heading,
+/// `cardTitleCases`): the card's own title, else the plan's first plain
+/// line, else [`plan_title`].
+pub fn plan_card_title(title: Option<&str>, pages: &[DecisionPage], plan: &str) -> String {
+    if let Some(title) = title.map(str::trim).filter(|title| !title.is_empty()) {
+        return title.to_string();
+    }
+    let line = crate::ask_dock::ask_dock_title(plan);
+    if !line.is_empty() {
+        return line;
+    }
+    plan_title(pages, plan)
+}
+
+/// #EXP-2333: the page dots (`dotsCases`): more than one step, and on a
+/// phone never beside a secondary (the counter says where).
+pub fn footer_dots(kind: DecisionKind, step: i64, steps: usize, phone: bool) -> bool {
+    steps > 1 && !(phone && decision_footer(kind, step, steps).secondary.is_some())
+}
+
 /// #EXP-2326 THE HEADLINE of a card (decision-card.json `headlineCases`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -351,6 +394,7 @@ impl From<&crate::plan_card::PlanPage> for DecisionPage {
             title: page.title.clone(),
             text: page.text.clone(),
             pictures: page.pictures.clone(),
+            surface: page.surface.clone(),
             question: page.question.as_ref().map(|question| DecisionPageQuestion { id: question.id.clone(), prompt: question.prompt.clone() }),
         }
     }
@@ -449,6 +493,13 @@ mod tests {
         assert_eq!(spec.layout.option_row_padding, [6., 10.]);
         assert_eq!(spec.layout.max_title_height, 160.);
         assert_eq!(spec.test_ids.card, "decision-card");
+        // #EXP-2382 ANSWER MODE.
+        assert_eq!(spec.copy.answering_line("Which colour?"), "Answering: Which colour?");
+        assert_eq!(spec.copy.leave_answer, "Stop answering");
+        assert_eq!(spec.copy.answer_placeholder, "Type your answer");
+        assert_eq!(spec.layout.answer_min_body, 96.);
+        assert_eq!(spec.test_ids.answer_field, "decision-card-answer-field");
+        assert_eq!(spec.test_ids.answering, "decision-card-answering");
     }
 
     #[test]
@@ -496,6 +547,27 @@ mod tests {
         for case in fixture()["titleCases"].as_array().unwrap() {
             let actual = plan_title(&pages(&case["pages"]), case["plan"].as_str().unwrap());
             assert_eq!(actual, case["expected"].as_str().unwrap(), "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn card_title_matches_the_fixture() {
+        for case in fixture()["cardTitleCases"].as_array().unwrap() {
+            let actual = plan_card_title(case["title"].as_str(), &pages(&case["pages"]), case["plan"].as_str().unwrap());
+            assert_eq!(actual, case["expected"].as_str().unwrap(), "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn dots_match_the_fixture() {
+        for case in fixture()["dotsCases"].as_array().unwrap() {
+            let actual = footer_dots(
+                kind(&case["kind"]),
+                case["step"].as_i64().unwrap(),
+                case["steps"].as_u64().unwrap() as usize,
+                case["phone"].as_bool().unwrap(),
+            );
+            assert_eq!(actual, case["expected"].as_bool().unwrap(), "{}", case["name"]);
         }
     }
 

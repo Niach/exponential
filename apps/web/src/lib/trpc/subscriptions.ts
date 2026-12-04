@@ -1,7 +1,6 @@
 import { z } from "zod"
-import { and, eq, sql } from "drizzle-orm"
+import { sql } from "drizzle-orm"
 import { router, authedProcedure, generateTxId } from "@/lib/trpc"
-import { issueSubscribers } from "@/db/schema"
 import {
   assertTeamMember,
   getIssueTeamContext,
@@ -41,22 +40,4 @@ export const subscriptionsRouter = router({
   unsubscribe: authedProcedure
     .input(z.object({ issueId: z.string().uuid() }))
     .mutation(({ ctx, input }) => setSubscription(ctx, input.issueId, true)),
-
-  // Whether the caller is actively subscribed to an issue (clients also read the
-  // synced issue_subscribers shape, but this is handy for one-off checks).
-  isSubscribed: authedProcedure
-    .input(z.object({ issueId: z.string().uuid() }))
-    .query(async ({ ctx, input }) => {
-      const [row] = await ctx.db
-        .select({ unsubscribed: issueSubscribers.unsubscribed })
-        .from(issueSubscribers)
-        .where(
-          and(
-            eq(issueSubscribers.issueId, input.issueId),
-            eq(issueSubscribers.userId, ctx.session.user.id)
-          )
-        )
-        .limit(1)
-      return { subscribed: row ? !row.unsubscribed : false }
-    }),
 })
