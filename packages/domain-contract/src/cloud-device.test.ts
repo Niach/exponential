@@ -1,3 +1,4 @@
+import cloudDeviceFixture from "../fixtures/cloud-device.json" with { type: "json" }
 import { describe, expect, it } from "bun:test"
 import {
   activeSeconds,
@@ -24,37 +25,37 @@ import {
 } from "./cloud-device"
 
 describe(`cloud-device.json`, () => {
-  for (const c of CLOUD_DEVICE.transitionCases)
+  for (const c of cloudDeviceFixture.transitionCases)
     it(`transition: ${c.name}`, () => expect(transition(c.state as CloudState, c.event as CloudEvent)).toBe(c.expected as never))
-  for (const c of CLOUD_DEVICE.actionCases)
+  for (const c of cloudDeviceFixture.actionCases)
     it(`action: ${c.name}`, () => expect(cloudAction(c as CloudActionInput)).toEqual(c.expected as never))
-  for (const c of CLOUD_DEVICE.wakeCases) it(`wake: ${c.name}`, () => expect(wakes(c.trigger)).toBe(c.expected))
-  for (const c of CLOUD_DEVICE.suspendCases)
+  for (const c of cloudDeviceFixture.wakeCases) it(`wake: ${c.name}`, () => expect(wakes(c.trigger)).toBe(c.expected))
+  for (const c of cloudDeviceFixture.suspendCases)
     it(`suspend: ${c.name}`, () =>
       expect(suspendDue({ ...c, state: c.state as CloudState, tier: c.tier as CloudTier })).toBe(c.expected as never))
-  for (const c of CLOUD_DEVICE.restoreCases)
+  for (const c of cloudDeviceFixture.restoreCases)
     it(`restore: ${c.name}`, () => expect(restoreRetry(c.failures)).toEqual(c.expected))
-  for (const c of CLOUD_DEVICE.sessionCases)
+  for (const c of cloudDeviceFixture.sessionCases)
     it(`session: ${c.name}`, () => expect(sessionStart(c.tier as CloudTier, c.busySessions)).toBe(c.expected as never))
-  for (const c of CLOUD_DEVICE.activeCases)
+  for (const c of cloudDeviceFixture.activeCases)
     it(`active: ${c.name}`, () => expect(activeSeconds(c.spans, c.periodStart, c.now)).toBe(c.expected))
-  for (const c of CLOUD_DEVICE.periodCases) it(`period: ${c.name}`, () => expect(periodEnd(c.periodStart)).toBe(c.expected))
-  for (const c of CLOUD_DEVICE.labelCases) it(`label: ${c.name}`, () => expect(resetsLabel(c.date)).toBe(c.expected))
-  for (const c of CLOUD_DEVICE.egressCases)
+  for (const c of cloudDeviceFixture.periodCases) it(`period: ${c.name}`, () => expect(periodEnd(c.periodStart)).toBe(c.expected))
+  for (const c of cloudDeviceFixture.labelCases) it(`label: ${c.name}`, () => expect(resetsLabel(c.date)).toBe(c.expected))
+  for (const c of cloudDeviceFixture.egressCases)
     it(`egress: ${c.name}`, () => expect(egressMbit(c.tier as CloudTier, c.bytes)).toBe(c.expected))
-  for (const c of CLOUD_DEVICE.usageCases)
+  for (const c of cloudDeviceFixture.usageCases)
     it(`usage: ${c.name}`, () => expect(usageRows({ ...c, tier: c.tier as CloudTier })).toEqual(c.expected as never))
-  for (const c of CLOUD_DEVICE.alertCases)
+  for (const c of cloudDeviceFixture.alertCases)
     it(`alert: ${c.name}`, () => expect(limitAlert({ ...c, tier: c.tier as CloudTier })).toEqual(c.expected as never))
-  for (const c of CLOUD_DEVICE.badgeCases)
+  for (const c of cloudDeviceFixture.badgeCases)
     it(`badge: ${c.name}`, () => expect(stateBadge(c.state as CloudState, c.queued)).toEqual(c.expected as never))
-  for (const c of CLOUD_DEVICE.progressCases)
+  for (const c of cloudDeviceFixture.progressCases)
     it(`progress: ${c.name}`, () => expect(createProgress({ ...c, state: c.state as CloudState })).toEqual(c.expected as never))
-  for (const c of CLOUD_DEVICE.menuCases)
+  for (const c of cloudDeviceFixture.menuCases)
     it(`menu: ${c.name}`, () => expect(menuItems(c.state as CloudState)).toEqual(c.expected as never))
-  for (const c of CLOUD_DEVICE.kindCases) it(`kind: ${c.name}`, () => expect(kindIcon(c.kind)).toBe(c.expected))
+  for (const c of cloudDeviceFixture.kindCases) it(`kind: ${c.name}`, () => expect(kindIcon(c.kind)).toBe(c.expected))
   it(`every refusal is reached`, () => {
-    const seen = new Set(CLOUD_DEVICE.actionCases.map((c) => (c.expected as { refusal?: string }).refusal).filter(Boolean))
+    const seen = new Set(cloudDeviceFixture.actionCases.map((c) => (c.expected as { refusal?: string }).refusal).filter(Boolean))
     expect([...seen].sort()).toEqual(Object.keys(CLOUD_DEVICE.refusals).sort())
   })
   it(`every state has a transition row and a badge or none`, () => {
