@@ -123,6 +123,13 @@ export async function convertStored(pkg: unknown, triggers: unknown): Promise<{ 
   return { envelope, hash, issues: converted.issues, warnings: [...converted.warnings, ...overCap] }
 }
 
+/** The note of every version this migration writes. */
+export const migrationNote = (from: number) => `Format 7 (converted from v${from})`
+
+/** A format 7 row this migration wrote: its note, and no author or session (#VAPP-339). */
+export const isMigrationVersion = (v: { note: string | null; createdBy: string | null; sessionId: string | null }) =>
+  v.createdBy === null && v.sessionId === null && /^Format 7 \(converted from v\d+\)$/.test(v.note ?? ``)
+
 const matches = (app: { id: string; slug: string }, list: readonly string[] | undefined) => !!list?.some((x) => x === app.id || x === app.slug)
 
 async function migrateApp(client: MigrationDb, appId: string, options: Express7Options): Promise<{ report: AppReport; written: number }> {
@@ -151,6 +158,21 @@ async function migrateApp(client: MigrationDb, appId: string, options: Express7O
       .from(appVersions)
       .where(and(eq(appVersions.appId, appId), eq(appVersions.format, 6)))
     base.supersededVersions = versions6.length
+    // #VAPP-339: a published (or head) version that is a format 7 write this
+    // script did not make (a person's or an agent's, e.g. a held app's
+    // rework) is newer than anything `apps.package` holds: converting the
+    // frozen format 6 package again would replace it (a held one would even
+    // unpublish it). Such an app is left as it is.
+    const own7 = await tx
+      .select({ number: appVersions.number, note: appVersions.note, createdBy: appVersions.createdBy, sessionId: appVersions.sessionId })
+      .from(appVersions)
+      .where(and(eq(appVersions.appId, appId), eq(appVersions.format, 7)))
+    const editorVersion = own7.find((v) => (v.number === app.publishedVersion || v.number === app.headVersion) && !isMigrationVersion(v))
+    if (editorVersion)
+      return {
+        report: { ...base, status: `current`, reason: `v${editorVersion.number} (the ${editorVersion.number === app.publishedVersion ? `published` : `head`} version) is a format 7 write, not this migration's: left as it is` },
+        written: 0,
+      }
     const headAhead = app.headVersion > app.publishedVersion && app.draftPackage !== null
     const publishedPkg = app.publishedVersion > 0 ? app.package : null
     const headPkg = headAhead ? app.draftPackage : null
@@ -212,14 +234,13 @@ async function migrateApp(client: MigrationDb, appId: string, options: Express7O
 
     await tx.execute(sql`SELECT set_config('exponential.preserve_timestamps', 'on', true)`)
     let written = 0
-    const note = (v: ConvertedVersion) => `Format 7 (converted from v${v.from})`
     for (const [v, env, source] of [
       [published, wantExpress, publishedPkg],
       [headVersion, wantDraft, head ? headPkg : publishedPkg],
     ] as const) {
       if (!v || !env || v.reused || (v === headVersion && published && v.hash === published.hash)) continue
       // `package6` = its source: a later publish of it keeps `apps.package` on it.
-      await tx.insert(appVersions).values({ appId, teamId: app.teamId, number: v.number, package: env, format: 7, packageHash: v.hash, package6: source as Record<string, unknown> | null, note: note(v), createdBy: null, sessionId: null })
+      await tx.insert(appVersions).values({ appId, teamId: app.teamId, number: v.number, package: env, format: 7, packageHash: v.hash, package6: source as Record<string, unknown> | null, note: migrationNote(v.from), createdBy: null, sessionId: null })
       written++
     }
     await tx
