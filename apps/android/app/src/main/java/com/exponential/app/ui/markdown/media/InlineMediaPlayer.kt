@@ -52,6 +52,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import at.exponential.ui.compose.AudioSession
+import at.exponential.ui.compose.AudioSessionPlayer
+import at.exponential.ui.compose.start
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -140,23 +143,38 @@ fun AudioBlockView(
     var durationMs by remember(url) { mutableStateOf(info?.durationMs) }
     val player: ExoPlayer? = if (started) rememberAttachmentPlayer(url, autoPlay = true) else null
 
+    // FEED-346: this player joins the app's one audio session with every
+    // eUI AudioPlayer: starting it pauses the one playing, and another
+    // starting pauses it (it keeps its position).
     DisposableEffect(player) {
         if (player == null) return@DisposableEffect onDispose { }
+        val member = AudioSessionPlayer { player.pause() }
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
                 positionMs = player.currentPosition
+                if (playing) AudioSession.app.start(member)
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady) AudioSession.app.stop(member)
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     player.duration.takeIf { it > 0 }?.let { durationMs = it }
                 }
-                if (playbackState == Player.STATE_ENDED) positionMs = player.duration.coerceAtLeast(0)
+                if (playbackState == Player.STATE_ENDED) {
+                    positionMs = player.duration.coerceAtLeast(0)
+                    AudioSession.app.stop(member)
+                }
             }
         }
         player.addListener(listener)
-        onDispose { player.removeListener(listener) }
+        onDispose {
+            player.removeListener(listener)
+            AudioSession.app.stop(member)
+        }
     }
     LaunchedEffect(player, isPlaying) {
         while (isActive && player != null && isPlaying) {
