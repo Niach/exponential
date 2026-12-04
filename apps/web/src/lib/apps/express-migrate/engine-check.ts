@@ -54,17 +54,52 @@ export const WEB_PORT_KINDS: Json = {
   ...HOST_PORT_KINDS,
 }
 
-/** #VAPP-340: the declared ports whose kind no synced format 7 host serves
- *  (`portUnserved at /ports/<name>/kind`, name order). */
-export function unservedPorts(body: Json): string[] {
+/** #VAPP-340: how a synced format 7 host serves a declared port.
+ *  - `served`: its kind is one every host serves (express-host.json
+ *    `servedKinds`: `ui`, `exponential`);
+ *  - `screenUpstream`: an `mcp` port scoped to a team MCP server
+ *    (`{server}`: the converter's form of a format 6 `upstreams` entry) that
+ *    no action uses: only the screens read it, through their `upstream:`
+ *    bindings, which the host serves outside the engine;
+ *  - `unserved`: anything else: an action using it rolls back
+ *    (`portKindUnknown`) on every host, so the app is held. */
+export type PortClass = `served` | `screenUpstream` | `unserved`
+
+export interface PortLine {
+  name: string
+  kind: string
+  class: PortClass
+}
+
+/** Every declared port of `body` (name order) with its class. */
+export function portLines(body: Json): PortLine[] {
   const declared = isObject(body.ports) ? body.ports : {}
+  const actions = isObject(body.actions) ? Object.values(body.actions) : []
+  const used = (name: string) => actions.some((a) => isObject(a) && Array.isArray(a.uses) && a.uses.includes(name))
   return Object.keys(declared)
     .sort()
-    .filter((name) => {
+    .map((name) => {
       const p = declared[name]
-      return !(isObject(p) && typeof p.kind === `string` && HOST_SERVED_KINDS.includes(p.kind))
+      const kind = isObject(p) && typeof p.kind === `string` ? p.kind : `?`
+      const scope = isObject(p) && isObject(p.scope) ? p.scope : {}
+      const cls: PortClass = HOST_SERVED_KINDS.includes(kind) ? `served` : kind === `mcp` && typeof scope.server === `string` && !used(name) ? `screenUpstream` : `unserved`
+      return { name, kind, class: cls }
     })
-    .map((name) => `portUnserved at /ports/${name}/kind`)
+}
+
+/** The report's status line of the ports (`name: kind served`, …,
+ *  `UNSERVED` in capitals), null when none is declared. */
+export function portsLine(lines: readonly PortLine[]): string | null {
+  if (lines.length === 0) return null
+  return lines.map((l) => `${l.name}: ${l.kind} ${l.class === `served` ? `served` : l.class === `screenUpstream` ? `screen upstream` : `UNSERVED`}`).join(`, `)
+}
+
+/** #VAPP-340: the declared ports no synced format 7 host serves
+ *  (`portUnserved at /ports/<name>/kind (<kind>)`, name order). */
+export function unservedPorts(body: Json): string[] {
+  return portLines(body)
+    .filter((l) => l.class === `unserved`)
+    .map((l) => `portUnserved at /ports/${l.name}/kind (${l.kind})`)
 }
 
 /** What keeps a converted envelope from running: checker findings
@@ -73,9 +108,12 @@ export async function engineFindings(envelope: Json): Promise<string[]> {
   const view = hostView(envelope)
   if (!(`ok` in view)) return [`view: ${view.refused}`]
   const e = await serverEngine()
-  const body = view.engineBody
-  const unserved = unservedPorts(body)
+  const unserved = unservedPorts(view.engineBody)
   if (unserved.length > 0) return unserved
+  // A screen-only upstream is the host's, not the engine's: checked without it.
+  const screenOnly = new Set(portLines(view.engineBody).filter((l) => l.class === `screenUpstream`).map((l) => l.name))
+  const ports = isObject(view.engineBody.ports) ? view.engineBody.ports : {}
+  const body = screenOnly.size ? { ...view.engineBody, ports: Object.fromEntries(Object.entries(ports).filter(([n]) => !screenOnly.has(n))) } : view.engineBody
   const verdict = e.check({ body, portKinds: WEB_PORT_KINDS })
   if (`errors` in verdict) return verdict.errors.map((d) => `${d.code} at ${d.path}`)
   if (`refused` in verdict) return verdict.refused.map((d) => `${d.code} at ${d.path}`)

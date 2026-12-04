@@ -101,6 +101,7 @@ async function exportApps(args: string[]): Promise<number> {
     await client.query(`ROLLBACK`)
     mkdirSync(out, { recursive: true })
     let n = 0
+    const unserved: string[] = []
     for (const { a: r, triggers } of rows as { a: Record<string, any>; triggers: unknown }[]) {
       if (only && !only.includes(r.id) && !only.includes(r.slug)) continue
       const file: ExportedApp = {
@@ -114,12 +115,37 @@ async function exportApps(args: string[]): Promise<number> {
       }
       writeFileSync(join(out, `${r.slug}-${String(r.id).slice(0, 8)}.json`), `${JSON.stringify(file, null, 2)}\n`)
       n++
+      // #VAPP-340: the port-kind gate: each app's ports as a format 7 host serves them.
+      const line = await portGateLine(file)
+      if (line) {
+        console.log(`ports ${r.slug}: ${line}`)
+        if (line.includes(`UNSERVED`)) unserved.push(r.slug)
+      }
     }
     console.log(`exported ${n} app(s) to ${out} (packages only, no records)`)
+    console.log(`port kinds: ${unserved.length ? `${unserved.length} app(s) declare a port no format 7 host serves: ${unserved.join(`, `)}` : `every port is served`}`)
     return 0
   } finally {
     await client.end()
   }
+}
+
+/** #VAPP-340: an exported app's ports status line (its stored format 7
+ *  head, else the format 6 head converted as the flag day converts it):
+ *  `name: kind served | screen upstream | UNSERVED`, null = no ports. */
+async function portGateLine(file: ExportedApp): Promise<string | null> {
+  const { portLines, portsLine } = await import(`@/lib/apps/express-migrate/engine-check`)
+  let envelope = (file.expressDraft ?? file.express) as Record<string, unknown> | null
+  if (!envelope) {
+    const pkg = file.draftPackage ?? file.package
+    if (!pkg) return null
+    const { convertStored } = await import(`@/lib/apps/express-migrate`)
+    const c = await convertStored(pkg, file.triggers)
+    if (`error` in c) return `not converted (${c.error})`
+    envelope = c.envelope
+  }
+  const body = envelope.body && typeof envelope.body === `object` ? (envelope.body as Record<string, unknown>) : {}
+  return portsLine(portLines(body))
 }
 
 // ─── loading packages ──────────────────────────────────────────────────────
