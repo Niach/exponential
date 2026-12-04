@@ -180,7 +180,7 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     await one.next(`suspend`)
     await until(async () => (await deviceRow(device.id)).vmState === `suspended`)
     expect((await deviceRow(device.id)).state).toBe(`suspended`)
-    expect((await eventsOf(device.id)).findLast((e) => e.name === `idle`)).toMatchObject({ kind: `system`, name: `idle`, fromState: `running`, toState: `suspended` })
+    expect((await eventsOf(device.id)).filter((e) => e.name === `idle`).at(-1)).toMatchObject({ kind: `system`, name: `idle`, fromState: `running`, toState: `suspended` })
 
     // ── a session send wakes it; the VM resumes with its key ─────────
     clock = t
@@ -220,7 +220,7 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     await tick(night)
     expect(await one.next(`backup`)).toMatchObject({ vmId: device.id, diskKey: createCmd.diskKey })
     await until(async () => (await deviceRow(device.id)).lastBackupAt !== null)
-    expect((await eventsOf(device.id)).findLast((e) => e.name === `backup`)).toMatchObject({ kind: `host`, name: `backup`, detail: expect.objectContaining({ keep: 7 }) })
+    expect((await eventsOf(device.id)).filter((e) => e.name === `backup`).at(-1)).toMatchObject({ kind: `host`, name: `backup`, detail: expect.objectContaining({ keep: 7 }) })
 
     // ── the host is lost: suspended, the next wake restores elsewhere ─
     t = new Date(night.getTime() + 5 * MIN)
@@ -231,7 +231,7 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     await reconcileCloud(t, db, hub, scope)
     row = await deviceRow(device.id)
     expect(row).toMatchObject({ state: `suspended`, hostId: null, restorePending: true })
-    expect((await eventsOf(device.id)).findLast((e) => e.name === `hostLost`)).toMatchObject({ kind: `system`, name: `hostLost`, toState: `suspended` })
+    expect((await eventsOf(device.id)).filter((e) => e.name === `hostLost`).at(-1)).toMatchObject({ kind: `system`, name: `hostLost`, toState: `suspended` })
 
     const two = new FakeHost(`test-${id8()}`)
     two.clock = () => clock.getTime()
