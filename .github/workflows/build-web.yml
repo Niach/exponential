@@ -151,6 +151,8 @@ jobs:
           platforms: ${{ matrix.platform }}
           load: true
           tags: exponential-web:smoke
+          # #ERR-43: the commit is the GlitchTip release (`<version>+<sha>`).
+          build-args: GIT_SHA=${{ github.sha }}
           cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache-${{ env.PLATFORM_PAIR }}
 
       - uses: ./.github/actions/setup-bun
@@ -209,6 +211,7 @@ jobs:
           file: ./Dockerfile
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: GIT_SHA=${{ github.sha }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           # CI review P1 (d): the layer cache lives on ghcr as the tag
           # `buildcache-<platform>` of this package, not in the 10 GB Actions
