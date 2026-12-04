@@ -17,7 +17,12 @@ public enum DeviceIconDisplay {
     /// drawing something arbitrary: the picker's set is the whole vocabulary.
     public static func iconName(icon: String?, kind: String?) -> String {
         if let icon, AppIcons.devicePickable.contains(icon) { return icon }
-        return kind == "server" ? AppIcons.uiServer : AppIcons.uiDevice
+        // #EXP-2362 (`kindIcons`): a cloud device wears `cloud`, never pickable.
+        switch kind {
+        case "server": return AppIcons.uiServer
+        case "cloud": return AppIcons.uiCloud
+        default: return AppIcons.uiDevice
+        }
     }
 
     /// The glyph for a machine as the pickers and lists hold it.
