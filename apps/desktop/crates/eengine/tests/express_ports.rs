@@ -37,3 +37,20 @@ fn served_kinds() {
     served.sort();
     assert_eq!(json!(served), fixture()["servedKinds"]);
 }
+
+#[test]
+fn function_cases() {
+    let f = fixture();
+    for c in f["functionCases"].as_array().unwrap() {
+        assert_eq!(json!(express_ports::host_functions(&c["body"])), c["expect"], "{}", c["id"]);
+    }
+}
+
+#[test]
+fn screen_call_cases() {
+    let f = fixture();
+    for c in f["screenCallCases"].as_array().unwrap() {
+        let got: Vec<Value> = express_ports::screen_calls(&c["body"]).into_iter().map(|(name, served)| json!({ "name": name, "served": served })).collect();
+        assert_eq!(json!(got), c["expect"], "{}", c["id"]);
+    }
+}

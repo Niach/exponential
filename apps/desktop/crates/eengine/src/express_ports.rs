@@ -174,6 +174,70 @@ impl Replay {
     }
 }
 
+/// The name prefixes of host calls a template's `functionCall` can make
+/// (eui-core `HOST_FUNCTION_PREFIXES`).
+pub const HOST_CALL_PREFIXES: [&str; 15] =
+    ["actions_", "harness_", "exponential_", "tools_", "upstream_", "camera_", "clipboard_", "files_", "http_", "location_", "notifications_", "photos_", "print_", "share_", "app_"];
+const SCREEN_BUILTINS: [&str; 2] = ["app_navigate", "app_toast"];
+
+/// The format 6 functions a format 7 view lets its screens call
+/// (express-host.json `functionCases`): `records_*`, then
+/// `exponential_<noun>_<op>` for every op declared on a port of kind
+/// `exponential` (deduplicated, sorted). A host adds them to the view's
+/// `functions`; a press runs as format 6 ran it (grants, else consent).
+pub fn host_functions(body: &Value) -> Vec<String> {
+    let mut fns: Vec<String> = Vec::new();
+    for p in body.get("ports").and_then(Value::as_object).into_iter().flat_map(|m| m.values()) {
+        if p["kind"] != "exponential" {
+            continue;
+        }
+        for op in p["ops"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            let f = exponential_function(op);
+            if !fns.contains(&f) {
+                fns.push(f);
+            }
+        }
+    }
+    fns.sort();
+    let mut out = vec!["records_*".to_string()];
+    out.extend(fns);
+    out
+}
+
+/// Every host call a template's action makes (`functionCall` `@call`, a
+/// records write or a host prefix), sorted, each with whether a format 7
+/// view serves it (express-host.json `screenCallCases`).
+pub fn screen_calls(body: &Value) -> Vec<(String, bool)> {
+    fn walk(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+            Value::Object(m) => {
+                if let Some(name) = m.get("functionCall").and_then(|f| f.get("@call")).and_then(Value::as_str) {
+                    if (name.starts_with("records_") || HOST_CALL_PREFIXES.iter().any(|p| name.starts_with(p))) && !out.iter().any(|n| n == name) {
+                        out.push(name.to_string());
+                    }
+                }
+                m.values().for_each(|x| walk(x, out));
+            }
+            _ => {}
+        }
+    }
+    let mut names = Vec::new();
+    walk(&body["templates"], &mut names);
+    names.sort();
+    let fns = host_functions(body);
+    names
+        .into_iter()
+        .map(|name| {
+            let served = name.strip_prefix("actions_").is_some_and(|a| body["actions"].get(a).is_some())
+                || name.starts_with("records_")
+                || SCREEN_BUILTINS.contains(&name.as_str())
+                || fns.contains(&name);
+            (name, served)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
