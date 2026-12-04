@@ -14,8 +14,10 @@ import SwiftUI
 //   CloudDeviceCreateCard — the FIRST card of the device-setup block: the
 //                           tier rows + Create, or the four create steps.
 //   CloudDeviceBadges     — a cloud card's status line: icon, tier, state.
-//   CloudDeviceUsage      — the limit Alert (+ its buttons) and the Usage
-//                           section's Meter rows, a genUI surface.
+//   CloudDeviceUsage      — the limit Alert (+ its buttons: Upgrade opens
+//                           the pricing page, Use own account the device's
+//                           add-account sign-in) and the Usage section's
+//                           Meter rows, a genUI surface.
 //   DeviceCardMenu        — the card's `⋯` lists `menuItems(state)` first;
 //                           Reset and Delete confirm (`cloudDeviceConfirm`).
 
@@ -25,17 +27,15 @@ import SwiftUI
 struct CloudDeviceSource: Sendable {
     enum Action: Equatable, Sendable {
         case create(tier: String)
-        case suspend, restart, reset, delete, upgrade, ownAccount
+        case suspend, restart, reset, delete
 
-        /// A menu or alert key (`menu[].key`, `limitAlert().actions[].key`).
+        /// A menu key (`menu[].key`).
         init?(key: String) {
             switch key {
             case "suspend": self = .suspend
             case "restart": self = .restart
             case "reset": self = .reset
             case "delete": self = .delete
-            case "upgrade": self = .upgrade
-            case "ownAccount": self = .ownAccount
             default: return nil
             }
         }
@@ -49,8 +49,6 @@ struct CloudDeviceSource: Sendable {
             case .restart: return FeedbackStates.Errors.title(verb: "restart", thing: "the \(thing)")
             case .reset: return FeedbackStates.Errors.title(verb: "reset", thing: "the \(thing)")
             case .delete: return FeedbackStates.Errors.title(verb: "delete", thing: "the \(thing)")
-            case .upgrade: return FeedbackStates.Errors.title(verb: "upgrade", thing: "the \(thing)")
-            case .ownAccount: return FeedbackStates.Errors.title(verb: "switch", thing: "to your own account")
             }
         }
 
@@ -153,8 +151,6 @@ final class CloudDeviceStore {
                 switch action {
                 case .create:
                     try await api.create(accountId: accountId)
-                case .upgrade, .ownAccount:
-                    throw CloudDeviceSource.Unavailable()
                 default:
                     guard let call = action.api, let id = snapshot.mine?.id else { throw CloudDeviceSource.Unavailable() }
                     try await api.run(call, id: id, accountId: accountId)
@@ -365,17 +361,25 @@ struct CloudDeviceBadges: View {
 /// `usageRows` row): THE genUI components.
 struct CloudDeviceUsage: View {
     let view: CloudDevice.View
-
-    @Environment(\.cloudDeviceSource) private var source
-    @Environment(\.toaster) private var toaster
+    /// `ownAccount` = THIS device's add-account sign-in (the Accounts row's
+    /// `+`): the person signs their own subscription into it. Specimens: inert.
+    var onOwnAccount: () -> Void = {}
 
     static let alertEvent = "cloud-device-alert"
 
     var body: some View {
         CiSurface(surfaceId: "cloud-device-usage", tree: Self.tree(view)) { name, context, _ in
-            guard name == Self.alertEvent, case let .string(key)? = context?["action"],
-                  let action = CloudDeviceSource.Action(key: key) else { return }
-            source.run(action, toaster: toaster)
+            guard name == Self.alertEvent, case let .string(key)? = context?["action"] else { return }
+            // The weekly bar's decision (#3931): `upgrade` opens the pricing
+            // page, `ownAccount` the device's sign-in; neither is a toast.
+            switch key {
+            case "upgrade":
+                if let url = URL(string: WeeklyUsage.upgradeUrl) { UIApplication.shared.open(url) }
+            case "ownAccount":
+                onOwnAccount()
+            default:
+                break
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("cloud-device-usage")
