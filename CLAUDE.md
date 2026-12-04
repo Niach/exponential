@@ -52,7 +52,7 @@ Lane locks (`scripts/lanes/lock.sh`): work only after your own `take_lock`; free
 
 Tool tests (MCP e2e, `--bearer`) run on staging or a local stack, never prod.
 
-Never lint/format. Schema change = edit `packages/db-schema/src/schema.ts`, `bun run migrate:generate && bun run migrate`; custom triggers in `apps/web/src/db/out/custom/0001_triggers.sql` apply at boot (`applyCustomSql`; not `bun dev`: apply by hand). Enum change = `contract.json` + regenerate ×4. Icon change = `packages/icons/icons.json` + regenerate; `pickable`/`devicePickable` are APPEND-ONLY. New low-level component = genUI catalog + `packages/exponential-ui/fixtures/specimens.json` (no styleguide). Every user-facing release PREPENDS a `ChangelogEntry` to `lib/changelog.ts` (mirror `crates/ui/src/changelog.rs`).
+Never lint/format. Schema change = edit `packages/db-schema/src/schema.ts`, `bun run migrate:generate && bun run migrate`; custom triggers in `apps/web/src/db/out/custom/0001_triggers.sql` apply at boot (`applyCustomSql`; not `bun dev`: apply by hand). Enum change = `contract.json` + regenerate ×4. Icon change = `packages/icons/icons.json` + regenerate; `pickable`/`devicePickable` are APPEND-ONLY. New low-level component = genUI catalog + `exponential-ui/fixtures/specimens.json` (no styleguide). Each user-facing release PREPENDS a `ChangelogEntry` to `lib/changelog.ts`, REPLACES `LATEST` (`crates/ui/src/changelog.rs`).
 
 ## Deploys
 
