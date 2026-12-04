@@ -14,7 +14,25 @@
 //! [`LIVE_READ_TIMEOUT`](crate::client::LIVE_READ_TIMEOUT) (90s) after wake.
 //! A watchdog that notices the jump restarts the pipeline immediately instead.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
+
+/// #EXP-2365: an explicit "you just woke" from outside the process (a cloud
+/// guest's resume ping arrives as SIGUSR1). Async-signal-safe: one atomic
+/// store; every watchdog thread takes it at its next 1s tick.
+static WAKE_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+/// Ask every wake watchdog to treat the next tick as a wake (restart sync,
+/// drop pooled connections). Safe to call from a signal handler.
+pub fn request_wake() {
+    WAKE_REQUESTED.store(true, Ordering::SeqCst);
+}
+
+/// Take a pending [`request_wake`] (one taker wins; the CLI daemon runs one
+/// manager, so one watchdog).
+pub fn take_wake_request() -> bool {
+    WAKE_REQUESTED.swap(false, Ordering::SeqCst)
+}
 
 /// How much wall time must pass with the monotonic clock standing still
 /// before we call it a suspend. Comfortably above any scheduling hiccup or
@@ -59,6 +77,13 @@ mod tests {
 
     fn base() -> (SystemTime, Instant) {
         (SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000), Instant::now())
+    }
+
+    #[test]
+    fn a_requested_wake_is_taken_once() {
+        request_wake();
+        assert!(take_wake_request());
+        assert!(!take_wake_request());
     }
 
     #[test]

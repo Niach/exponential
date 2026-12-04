@@ -1,0 +1,16 @@
+# #EXP-2365: every boot, before the daemon: MMDS route + config, resolver,
+# the cloud marker, and (first boot only) the install-token login.
+[Unit]
+Description=Exponential cloud device: read MMDS, sign in on first boot
+After=systemd-networkd.service network.target local-fs.target
+Wants=network.target
+Before=exponential-daemon.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/exponential-cloud-guest boot
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,26 @@
+# #EXP-2365: the cloud device guest's root helper, `exponential-cloud-guest`,
+# baked into the guest image (apps/cloud-image). `boot` reads the host's
+# MMDS and signs the CLI in with the one-time install token on first boot;
+# `agent` answers the host's vsock "resumed" ping after a snapshot restore
+# (steps the clock, pokes the daemon). The host side is the host daemon
+# (#EXP-2364); the wire contract is GUEST_CONTRACT.md there and contract.rs
+# here. No HTTP or async stack: MMDS is plain HTTP/1.1 on a link-local
+# address, vsock is a raw AF_VSOCK socket.
+[package]
+name = "cloud-guest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "exponential-cloud-guest"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
