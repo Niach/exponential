@@ -3,10 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   SupportConversationView,
   retryAfterSeconds,
-} from "@/routes/support/$token"
-
-// Lives under a `-` prefix so the route generator ignores it (src/routes/**
-// is scanned for routes; `-` is the documented escape hatch).
+} from "@/components/support/support-conversation"
 
 const conversation = {
   subject: `Login is broken`,
