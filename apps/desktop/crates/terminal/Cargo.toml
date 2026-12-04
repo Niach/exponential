@@ -17,8 +17,6 @@ rio-vt = { workspace = true }
 # The graphics value types (`GraphicData`, `ColorType`, texture keys) live in
 # rio's separate leaf crate; rio-vt does not re-export them.
 rio-graphics = { workspace = true }
-# MIT — we own the PTY master (openpty/spawn/reader/writer/resize).
-portable-pty = { workspace = true }
 flume = { workspace = true }
 anyhow = { workspace = true }
 log = "0.4"
