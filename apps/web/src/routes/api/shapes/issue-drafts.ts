@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { sqlStringLiteral } from "@/lib/team-membership"
 import { createShapeRouteHandler } from "@/lib/shape-route"
+import { ISSUE_DRAFT_COLUMNS } from "@/lib/shape-columns"
 
 // EXP-878: the caller's issue drafts — what the create-issue dialog keeps
 // when it is closed with content in it, on every client. Streams only the
@@ -15,28 +16,9 @@ import { createShapeRouteHandler } from "@/lib/shape-route"
 // restores; the purge cascade removes it. Every column is synced — the
 // draft's attachments are server-only rows (`attachments.draft_id`, excluded
 // from the attachments shape) fetched via `issueDrafts.listAttachments`.
-/** The synced columns (EXP-1291: `session_id` = the chat a "New issue in
- *  this chat" draft files into). Checked against the schema by
- *  `shape-columns.test.ts`. */
-export const ISSUE_DRAFT_COLUMNS = [
-  `id`,
-  `user_id`,
-  `team_id`,
-  `board_id`,
-  `title`,
-  `description`,
-  `status_id`,
-  `priority`,
-  `assignee_id`,
-  // #EXP-1383: an agent assignee (exclusive with assignee_id).
-  `assignee_agent_id`,
-  `label_ids`,
-  `due_date`,
-  `session_id`,
-  `created_at`,
-  `updated_at`,
-] as const
-
+// The synced columns: ISSUE_DRAFT_COLUMNS (lib/shape-columns.ts; EXP-1291:
+// `session_id` = the chat a "New issue in this chat" draft files into),
+// checked against the schema by `shape-columns.test.ts`.
 export const Route = createFileRoute(`/api/shapes/issue-drafts`)({
   server: {
     handlers: {

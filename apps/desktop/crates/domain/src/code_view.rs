@@ -15,7 +15,7 @@ use std::sync::LazyLock;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-const CODE_VIEW_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/code-view.json");
+runtime_fixture! { const CODE_VIEW_JSON = "code-view.json"; }
 
 /// code-view.json as parsed once.
 pub static CODE_VIEW: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(CODE_VIEW_JSON).expect("code-view.json parses"));
@@ -1242,8 +1242,12 @@ pub fn code_commits_tree(input: &CodeCommitsInput) -> Value {
 mod tests {
     use super::*;
 
+    /// The FULL file (its cases): `CODE_VIEW` may be the slim copy (#EXP-2444).
     fn fixture() -> &'static Value {
-        &CODE_VIEW
+        static FULL: LazyLock<Value> = LazyLock::new(|| {
+            serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/code-view.json")).expect("code-view.json parses")
+        });
+        &FULL
     }
 
     fn normalized(value: &Value) -> Value {

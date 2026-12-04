@@ -801,3 +801,39 @@ fn drop_team_drops_the_left_teams_rows_and_keeps_the_rest() {
     // Leaving it again drops nothing.
     assert!(store.drop_team("t1").unwrap().is_empty());
 }
+
+/// #EXP-2445: `read_page` walks a table in key order, `page_key` of a page's
+/// last row starting the next: every row once, single and composite keys.
+#[test]
+fn read_page_walks_every_row_once_in_key_order() {
+    let db = TempDb::new();
+    let store = db.open();
+    let ids = ["i5", "i1", "i4", "i2", "i3"];
+    let msgs: Vec<ShapeMessage> = ids.iter().map(|id| insert(id, json!({"id": id, "board_id": "b1", "title": id}))).collect();
+    store.apply_batch(issues(), &msgs, Some(&state("h-1", "0_0", true))).unwrap();
+    let pairs = [("a", "2"), ("b", "1"), ("a", "1")];
+    let labels = shape_by_name("issue_labels").unwrap();
+    let msgs: Vec<ShapeMessage> = pairs
+        .iter()
+        .map(|(i, l)| ShapeMessage::Insert { key: RowKey::Pair((*i).into(), (*l).into()), value: json!({"issue_id": i, "label_id": l}).as_object().unwrap().clone() })
+        .collect();
+    store.apply_batch(labels, &msgs, Some(&state("h-2", "0_0", true))).unwrap();
+
+    let walk = |spec: &ShapeSpec| {
+        let mut keys = Vec::new();
+        let mut after: Option<RowKey> = None;
+        loop {
+            let page = store.read_page(spec, after.as_ref(), 2).unwrap();
+            assert!(page.len() <= 2);
+            keys.extend(page.iter().map(|row| ShapeStore::page_key(spec, row).unwrap()));
+            if page.len() < 2 {
+                return keys;
+            }
+            after = page.last().and_then(|row| ShapeStore::page_key(spec, row));
+        }
+    };
+    let single: Vec<RowKey> = ["i1", "i2", "i3", "i4", "i5"].iter().map(|id| RowKey::Single((*id).into())).collect();
+    assert_eq!(walk(issues()), single);
+    let pair = |i: &str, l: &str| RowKey::Pair(i.into(), l.into());
+    assert_eq!(walk(labels), vec![pair("a", "1"), pair("a", "2"), pair("b", "1")]);
+}

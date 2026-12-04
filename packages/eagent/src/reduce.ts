@@ -10,6 +10,10 @@ import {
   askHiddenText,
   askText,
   blockedText,
+  continuationRedirectText,
+  continuedByText,
+  danglingListenersText,
+  danglingText,
   endLine,
   endSparedText,
   eventText,
@@ -30,6 +34,7 @@ import {
   watchAtText,
   type EndActor,
   type EndCause,
+  DANGLING_WINDOW,
 } from "./copy"
 import { sparedOnEnd } from "./spare"
 import type {
@@ -435,14 +440,21 @@ function fires(watch: Watch, kind: string, subjectId: string, status: string | n
 }
 
 /** #NEW-49: a watch fired: ONE pending line into its live watcher (user-authored, the host's text), its host nudged
- *  once per event; every watch it fired is gone. */
-function fireWatches(ctx: Ctx, match: (watch: Watch) => boolean, text: (fired: Watch, row: HubSession) => string) {
+ *  once per event; every watch it fired is gone. #EXP-2384: `settled` = CI settling (`<headSha>:<state>`): a
+ *  `pr_checks` watch stays, remembers it, and an equal fire skips it. */
+function fireWatches(
+  ctx: Ctx,
+  match: (watch: Watch) => boolean,
+  text: (fired: Watch, row: HubSession) => string,
+  settled: string | null = null
+) {
   const nudged = new Set<string>()
   for (const row of Object.values(ctx.state.sessions).sort((a, b) => (a.id < b.id ? -1 : 1))) {
     if (!isLive(row)) continue
-    const fired = row.watches.filter(match)
+    const fired = row.watches.filter((watch) => match(watch) && (settled === null || watch.fired !== settled))
     if (fired.length === 0) continue
-    row.watches = row.watches.filter((watch) => !fired.includes(watch))
+    if (settled !== null) for (const watch of fired) watch.fired = settled
+    else row.watches = row.watches.filter((watch) => !fired.includes(watch))
     post(ctx, row.id, {
       authorKind: `user`,
       authorSessionId: null,
@@ -544,6 +556,8 @@ interface SendData {
   attachmentIds?: string[]
   /** The id a fresh root session or a continuation takes. */
   freshId?: string
+  /** #EXP-2437: the sending person's name (the server reads it from the user row). */
+  userName?: string
   /** #EXP-1720: the team a new session starts in (one of the caller's / parent's tree teams). */
   teamId?: string
   /** #EXP-1720/#EXP-2027: a Teams pick: the root's new scope (a message to the Assistant's conversation or a plain
@@ -665,6 +679,14 @@ function sendMessage(ctx: Ctx, data: SendData, caller: HubSession | null): StepR
     const redirect = fill(copy.subagentRedirect, { id: target.id, parentId: target.parentId })
     return { ...out, warning: out.warning ? `${redirect} ${out.warning}` : redirect }
   }
+  // #EXP-2437: an ended child whose continuation is live takes nothing itself: the send goes to that continuation
+  // exactly as a send to a running session (never a second revival), with a warning.
+  const next = isLive(target) || target.parentId === null ? null : liveContinuation(ctx.state, target)
+  if (next) {
+    const out = sendMessage(ctx, { ...data, sessionId: next.id }, caller)
+    const redirect = continuationRedirectText(target.id, next.id)
+    return { ...out, warning: out.warning ? `${redirect} ${out.warning}` : redirect }
+  }
   // #EXP-1720/#EXP-2027: a Teams pick becomes the root's scope (the Assistant's conversation or a plain chat).
   if (data.scopeTeamIds) applyTeamsPick(ctx, target, data.scopeTeamIds, caller)
   if (caller) {
@@ -692,7 +714,10 @@ function sendMessage(ctx: Ctx, data: SendData, caller: HubSession | null): StepR
     const messageId = postSend(ctx, target, text, data.sealed === true, caller)
     return { sessionId: target.id, messageId }
   }
-  // An ended CHILD continues as its sibling: same parent and depth.
+  // #EXP-2437: a sender whose input still holds this child's unread end report has not seen it end (a stop and a text
+  // racing its end): refused, never a revival.
+  if (caller && hasUnreadReport(ctx.state, caller.id, target.id)) refuse(`conflict`, copy.endedReportUnread)
+  // An ended CHILD continues as its sibling: same parent and depth (the caps apply, whoever sends it).
   assertTreeRoom(ctx.state, target.rootId, target.depth || 1)
   const root = session(ctx.state, target.rootId)
   const child = insertSession(ctx, {
@@ -708,7 +733,44 @@ function sendMessage(ctx: Ctx, data: SendData, caller: HubSession | null): StepR
   })
   const messageId = postSend(ctx, child, text, data.sealed === true, caller)
   systemCard(ctx, target.parentId, { kind: `session`, sessionId: child.id })
+  // #EXP-2437: anyone but the parent continuing its child: the parent hears it once (not waking).
+  if (caller?.id !== target.parentId) {
+    const actor: EndActor = caller ? { kind: `session`, id: caller.id } : { kind: `person`, name: data.userName ?? `` }
+    post(ctx, target.parentId, {
+      authorKind: `system`,
+      authorSessionId: null,
+      body: continuedByText(target, child, actor),
+      card: null,
+      sealed: false,
+      waking: false,
+    })
+  }
   return { sessionId: child.id, messageId }
+}
+
+/** #EXP-2437: the newest live session of an ended one's lineage (`continuedFromId`, followed down), else null. */
+function liveContinuation(state: HubState, ended: HubSession): HubSession | null {
+  const line = new Set([ended.id])
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const row of Object.values(state.sessions)) {
+      if (row.continuedFromId && line.has(row.continuedFromId) && !line.has(row.id)) {
+        line.add(row.id)
+        grew = true
+      }
+    }
+  }
+  const live = Object.values(state.sessions).filter((row) => row.id !== ended.id && line.has(row.id) && isLive(row))
+  live.sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1))
+  return live[0] ?? null
+}
+
+/** #EXP-2437: `reader`'s input still holds `ended`'s end report, undelivered. */
+function hasUnreadReport(state: HubState, readerId: string, endedId: string): boolean {
+  return state.messages.some(
+    (m) => m.sessionId === readerId && m.authorSessionId === endedId && m.pending && m.card?.kind === `report`
+  )
 }
 
 /** The session and its live descendants (a root = its whole tree), deepest first, oldest first. */
@@ -1199,7 +1261,62 @@ function tick(ctx: Ctx): StepResult {
     // #FEED-320: due while its host is offline = it waits for the device, so the line says when it was due.
     (fired, row) => watchAtText(fired.label, !online(ctx, row.deviceId) && !spokeLately(ctx, row))
   )
+  dangling(ctx, watched)
   return {}
+}
+
+/** #EXP-2383: the session's own dangling line (a server wake on itself: `watch_fired` without a watch). */
+const isDanglingLine = (row: HubSession, m: HubMessage) =>
+  m.sessionId === row.id && m.card?.kind === `event` && m.card.event === `watch_fired` && !m.card.watchId && m.body === danglingText()
+
+/** #EXP-2383 Dangling: an UNATTENDED session (a child, a root an agent started or a live session watches; never an
+ *  agent's conversation or a subagent) between turns with nothing left to wake it (no pending input, no open card of
+ *  its own, no live sub-session, no watch, its host up) whose last turn closed more than danglingMinutes ago hears it
+ *  ONCE on itself (a waking wake line). Only new input after that line re-arms it; if the turn it caused leaves it
+ *  dangling another danglingMinutes, its listeners hear it once (never on itself again). */
+function dangling(ctx: Ctx, watched: readonly HubSession[]) {
+  const now = ctx.now
+  const cutoff = now - rules.watchdog.danglingMinutes * MIN
+  // A stretch older than DANGLING_WINDOW × danglingMinutes is left alone: a deploy never wakes every forgotten session.
+  const oldest = now - DANGLING_WINDOW * rules.watchdog.danglingMinutes * MIN
+  const nudged = new Set<string>()
+  for (const row of watched) {
+    if (!isWorking(row) || row.busy || row.blocked || row.needsInput || row.startedAt === null || row.agentId !== null) continue
+    if (row.lastTurnAt === null || !(row.lastTurnAt < cutoff) || row.lastTurnAt < oldest) continue
+    if (row.wakeOn.length > 0 || row.watches.length > 0) continue
+    if (!online(ctx, row.deviceId) && !spokeLately(ctx, row)) continue
+    const listeners = busListeners(ctx.state, row)
+    if (row.parentId === null && row.startedByAgentId === null && listeners.length === 0) continue
+    if (liveSubtree(ctx.state, row).some((kid) => kid.id !== row.id)) continue
+    const mine = ctx.state.messages.filter((m) => m.sessionId === row.id)
+    if (mine.some((m) => m.pending && isPendingInput(m)) || openCards(ctx.state, row.id)) continue
+    const line = mine.filter((m) => isDanglingLine(row, m)).pop()
+    if (!line || mine.some((m) => m.at > line.at && isPendingInput(m) && !isDanglingLine(row, m))) {
+      post(ctx, row.id, {
+        authorKind: `user`,
+        authorSessionId: null,
+        body: danglingText(),
+        card: { kind: `event`, event: `watch_fired`, sessionId: row.id },
+        sealed: false,
+        waking: true,
+      })
+      if (!nudged.has(row.deviceId)) {
+        nudged.add(row.deviceId)
+        ctx.effects.push({ kind: `nudge`, deviceId: row.deviceId })
+      }
+      continue
+    }
+    if (!(row.lastTurnAt > line.at)) continue
+    const said = ctx.state.messages.some(
+      (m) =>
+        m.at > line.at &&
+        m.authorSessionId === row.id &&
+        m.card?.kind === `event` &&
+        m.card.event === `session_interrupted` &&
+        m.body === danglingListenersText()
+    )
+    if (!said) busLine(ctx, row, `session_interrupted`, danglingListenersText(), { waking: true, selfFallback: false })
+  }
 }
 
 // ── wake-ups: schedules and events ───────────────────────────────────────────
@@ -1357,7 +1474,10 @@ export function reduce(state: HubState, event: HubEvent): Outcome {
         const kind = data.kind as string
         const subjectId = data.subjectId as string
         const status = (data.status as string | undefined) ?? null
-        fireWatches(ctx, (watch) => fires(watch, kind, subjectId, status), () => data.text as string)
+        // #EXP-2384: CI settling keeps its watches, once per head and state (the text when no head is named).
+        const headSha = data.headSha as string | undefined
+        const settled = kind !== `pr_checks` ? null : headSha ? `${headSha}:${data.state as string}` : (data.text as string)
+        fireWatches(ctx, (watch) => fires(watch, kind, subjectId, status), () => data.text as string, settled)
         result = {}
         break
       }

@@ -1,6 +1,12 @@
-//! Typed row structs for the 25 synced shapes (masterplan-v3 §5.1/§5.5) —
-//! hand-written mirrors of `packages/db-schema`, one per Electric shape,
-//! hydrated from the sync store's snake_case JSON objects.
+//! Typed row structs for the synced shapes (masterplan-v3 §5.1/§5.5), one
+//! per Electric shape, hydrated from the sync store's snake_case JSON objects.
+//!
+//! #EXP-2417: the structs are GENERATED (`rows.generated.rs`, `include!`d
+//! below) from the rows manifest `packages/domain-contract/fixtures/rows.json`
+//! + the Rust overrides `packages/domain-contract/rows-rust.json` (type
+//! defaults, presets, per-column overrides); this file keeps the hand-written
+//! impls, hydration helpers and the non-row types. Regenerate with
+//! `bun run --filter @exp/domain-contract generate`.
 //!
 //! Hydration rules (§5.5):
 //! * Values arrive as heterogeneous JSON scalars (SQLite TEXT re-wrapped, but
@@ -14,8 +20,8 @@
 //!   never at apply (§5.5).
 //! * Timestamps/dates stay ISO strings; parse at the UI edge if needed.
 //!
-//! Column sets intentionally mirror `sync::shapes::SHAPES` (the §5.4
-//! known-column allowlists): no `email` on [`IssueSubscriber`] (PII stays
+//! Column sets come from the same manifest as `sync::shapes::SHAPES` (the
+//! §5.4 known-column allowlists): no `email` on [`IssueSubscriber`] (PII stays
 //! server-side).
 //!
 //! EXP-1294: the session tree is [`SessionRow`] (+
@@ -29,68 +35,13 @@ use crate::enums::{IssuePriority, IssueStatus};
 pub use crate::sealed::SealState;
 use crate::hydrate::{
     tolerant_bool_or_false, tolerant_i64, tolerant_id_list, tolerant_opt_bool, tolerant_opt_f64,
-    tolerant_opt_i64, tolerant_opt_id_list, tolerant_opt_json,
+    tolerant_opt_i64, tolerant_opt_id_list, tolerant_opt_json, tolerant_opt_raw_json,
 };
+pub use crate::hydrate::RawJson;
 
-/// `teams` shape row. Teams are always private — the shape carries
-/// no `is_public`/`public_write_policy`.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct Team {
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub slug: Option<String>,
-    #[serde(default)]
-    pub icon_url: Option<String>,
-    /// EXP-319 PR-open automation target: `Some(id)` pins an
-    /// `issue_statuses` row; `None` = the builtin In Review default.
-    #[serde(default)]
-    pub pr_opened_status_id: Option<String>,
-    /// `Some(false)` = "do nothing" on PR open. `None` (pre-column rows) =
-    /// enabled, matching the server DEFAULT true.
-    #[serde(default, deserialize_with = "tolerant_opt_bool")]
-    pub pr_opened_automation: Option<bool>,
-    /// EXP-319 PR-merge automation target: `Some(id)` pins an
-    /// `issue_statuses` row; `None` = the builtin Done default.
-    #[serde(default)]
-    pub pr_merged_status_id: Option<String>,
-    /// `Some(false)` = "do nothing" on PR merge. `None` = enabled.
-    #[serde(default, deserialize_with = "tolerant_opt_bool")]
-    pub pr_merged_automation: Option<bool>,
-    /// EXP-711: does a merged PR end the live coding sessions on its
-    /// issues? `Some(false)` keeps them running. `None` (pre-column rows) =
-    /// enabled, matching the server DEFAULT true.
-    #[serde(default, deserialize_with = "tolerant_opt_bool")]
-    pub end_sessions_on_merge: Option<bool>,
-    /// EXP-1105 yolo mode: `Some(true)` hides Files and Source
-    /// Control for every member (failures still surface) and auto-merges
-    /// every PR an agent opens. `None` (pre-column rows) = off, matching the
-    /// server DEFAULT false.
-    #[serde(default, deserialize_with = "tolerant_opt_bool")]
-    pub yolo_mode: Option<bool>,
-    /// #EXP-1709 (merge-train.json MODE, contract `teamMergeMode`): `auto`
-    /// (the default, also for a pre-column `None`) | `approval`.
-    #[serde(default)]
-    pub merge_mode: Option<String>,
-    /// EXP-630: the estimate scale (contract `issueEstimation`): `none` (or
-    /// a pre-column `None`) = estimates off; the others pick the ladder and
-    /// how a value reads (t-shirt = XS…XL over the fibonacci points).
-    #[serde(default)]
-    pub estimation_type: Option<String>,
-    /// VAPP-201 (team-zone.json): the team time zone app hosts read dates
-    /// in (an IANA name); `None` = each device's own zone.
-    #[serde(default)]
-    pub time_zone: Option<String>,
-    /// #EXP-1735 (agent-settings.json `lead`): the team's lead Assistant
-    /// (another member's agent row); the Lead Assistant row re-reads
-    /// `agents.lead` when it changes. `None` = no lead.
-    #[serde(default)]
-    pub lead_assistant_id: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
+// #EXP-2417: the row structs, generated from rows.json + rows-rust.json
+// (`bun run --filter @exp/domain-contract generate`).
+include!("rows.generated.rs");
 
 impl Team {
     /// The estimate scale, `"none"` for pre-column rows and unknown values
@@ -151,42 +102,6 @@ impl Team {
     }
 }
 
-/// `boards` shape row.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct Board {
-    pub id: String,
-    pub team_id: String,
-    pub name: String,
-    #[serde(default)]
-    pub slug: Option<String>,
-    #[serde(default)]
-    pub prefix: Option<String>,
-    #[serde(default)]
-    pub color: Option<String>,
-    /// Curated icon name (`crate::contract::BOARD_ICON_VALUES`) chosen at
-    /// create time. `None` on pre-icon boards — consumers fall back to an
-    /// attribute-derived glyph.
-    #[serde(default)]
-    pub icon: Option<String>,
-    /// `boards.repository_id` (v4 §3.1, nullable) — the one repository this
-    /// board clones/branches against, or `None` for a repo-less board.
-    /// Coding affordances gate purely on this presence.
-    #[serde(default)]
-    pub repository_id: Option<String>,
-    /// `boards.default_branch` (EXP-712, nullable) — the branch THIS board's
-    /// coding sessions branch from and whose PRs they target. `None` = follow
-    /// the repo's own default (team pin, else GitHub), so two boards on one
-    /// repository can develop on different branches.
-    #[serde(default)]
-    pub default_branch: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_f64")]
-    pub sort_order: Option<f64>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
 impl Board {
     /// Optimistic local row from a mutation response (EXP-470) — see
     /// [`Team::seeded`]. Callers set the optional fields they know.
@@ -212,201 +127,8 @@ impl Board {
     }
 }
 
-/// `issues` shape row (§5.5's exemplar struct plus the full column set).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct Issue {
-    pub id: String,
-    pub board_id: String,
-    #[serde(deserialize_with = "tolerant_i64")]
-    pub number: i64,
-    pub identifier: String,
-    pub title: String,
-    #[serde(default)]
-    pub description: Option<String>,
-    /// The enum ANCHOR (EXP-314): still dual-written by the server for every
-    /// status change, so enum-only writers/readers stay correct. `status_id`
-    /// below is the precise per-team row.
-    pub status: IssueStatus,
-    /// EXP-314 `issues.status_id` — the `issue_statuses` row this issue sits
-    /// in. `None` on rows synced before the column existed (and on writes
-    /// that only set the enum); [`crate::statuses::resolve_status`] falls
-    /// back to the anchor's builtin row.
-    #[serde(default)]
-    pub status_id: Option<String>,
-    #[serde(default = "default_priority")]
-    pub priority: IssuePriority,
-    #[serde(default)]
-    pub assignee_id: Option<String>,
-    /// #EXP-1383 `issues.assignee_agent_id`: a team AGENT assignee,
-    /// mutually exclusive with `assignee_id` (`agent-settings.json`
-    /// `assignee`).
-    #[serde(default)]
-    pub assignee_agent_id: Option<String>,
-    #[serde(default)]
-    pub creator_id: Option<String>,
-    /// #EXP-1383 `issues.creator_agent_id`: the agent whose session filed
-    /// it (`creator_id` keeps its member).
-    #[serde(default)]
-    pub creator_agent_id: Option<String>,
-    /// `issues.source` wire value (`user`/`widget`) — tolerant raw string
-    /// (`crate::contract::ISSUE_SOURCE_VALUES`); `None` on pre-column rows.
-    #[serde(default)]
-    pub source: Option<String>,
-    /// `date` column — `"2026-05-20"`; parse at the UI edge if needed (§5.5).
-    #[serde(default)]
-    pub due_date: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_f64")]
-    pub sort_order: Option<f64>,
-    #[serde(default)]
-    pub completed_at: Option<String>,
-    #[serde(default)]
-    pub duplicate_of_id: Option<String>,
-    /// EXP-630 `issues.estimate` — story points, always a point NUMBER;
-    /// the team's `estimation_type` decides how it reads
-    /// ([`crate::issue_estimate`]). `None` = unset (and on rows synced
-    /// before the column existed; `heal_missing_columns` ALTERs it in).
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub estimate: Option<i64>,
-    /// EXP-1231 `issues.draft_id` — the issue draft this issue was created
-    /// from (stamped by `issues.create({draftId})`): an open draft page that
-    /// sees it replaces itself with this issue. `None` otherwise (and on rows
-    /// synced before the column existed; `heal_missing_columns` ALTERs it in).
-    #[serde(default)]
-    pub draft_id: Option<String>,
-    /// #VAPP-229 `issues.via_app_id`: the app whose tool created it — the
-    /// creation row reads `via <app>` while that app syncs
-    /// ([`crate::via_app`]).
-    #[serde(default)]
-    pub via_app_id: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
 fn default_priority() -> IssuePriority {
     IssuePriority::None
-}
-
-/// `labels` shape row.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct Label {
-    pub id: String,
-    pub team_id: String,
-    pub name: String,
-    #[serde(default)]
-    pub color: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_f64")]
-    pub sort_order: Option<f64>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// `issue_labels` shape row — the ONLY composite-PK, id-less table.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct IssueLabel {
-    pub issue_id: String,
-    pub label_id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-}
-
-/// `issue_relations` shape row (EXP-736) — one directed edge of the relation
-/// graph. Direction is canonical: `blocks` = this issue blocks the related
-/// one, `parent` = this issue is the parent, `duplicate` = this issue is the
-/// duplicate and the related one canonical, `related` = symmetric (the server
-/// normalizes `issue_id < related_issue_id`). `kind` is `Option` like every
-/// other tolerant enum column: an unknown/absent type must degrade to a
-/// hidden row, never wedge hydration.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct IssueRelation {
-    pub id: String,
-    pub issue_id: String,
-    pub related_issue_id: String,
-    #[serde(default, rename = "type")]
-    pub kind: Option<String>,
-    #[serde(default)]
-    pub source: Option<String>,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub board_id: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// `sidebar_layout` shape row (#EXP-1832, sidebar-folders.json): one node
-/// of the member's own sidebar (static per-user shape, `user_id = me`, like
-/// `issue_drafts`). `section` = board | agent | app, `kind` = folder | item; an item
-/// places `target_id` (inside `parent_id`, a folder), a folder carries
-/// `name`. Every non-PK field is `Option` like `Notification`;
-/// [`crate::sidebar_folders::sidebar_entries`] reads one team's section.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct SidebarLayoutRow {
-    pub id: String,
-    #[serde(default)]
-    pub user_id: Option<String>,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub section: Option<String>,
-    #[serde(default)]
-    pub kind: Option<String>,
-    #[serde(default)]
-    pub target_id: Option<String>,
-    #[serde(default)]
-    pub parent_id: Option<String>,
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_f64")]
-    pub sort_order: Option<f64>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// `repositories` shape row (#EXP-2171, the 34th web shape): one of the
-/// team's (unarchived) repositories, an item kind of the sidebar's team
-/// list (sidebar-tree.json `teamItems`). `provider` = github | ecode,
-/// `slug` = the repo page's route key (repo-page.json), `sync` = jsonb
-/// `{mode, url?, lastSyncedAt?, lastError?}`. Every non-key field tolerant.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct RepositoryRow {
-    pub id: String,
-    pub team_id: String,
-    #[serde(default)]
-    pub provider: Option<String>,
-    #[serde(default)]
-    pub full_name: String,
-    #[serde(default)]
-    pub slug: Option<String>,
-    #[serde(default)]
-    pub description: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub sync: Option<serde_json::Value>,
-    #[serde(default)]
-    pub default_branch: Option<String>,
-    #[serde(default)]
-    pub default_branch_override: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_bool")]
-    pub private: Option<bool>,
-    #[serde(default)]
-    pub inaccessible_at: Option<String>,
-    #[serde(default)]
-    pub shared_by_user_id: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_f64")]
-    pub sort_order: Option<f64>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
 }
 
 impl RepositoryRow {
@@ -421,94 +143,6 @@ impl RepositoryRow {
     }
 }
 
-/// `composer_drafts` shape row (#FEED-219, composer-draft.json) — one
-/// composer's synced draft, from a STATIC per-user shape (`user_id = me`).
-/// `key` = `<kind>:<id>` ([`crate::composer_draft::parse_key`]); a row whose
-/// key does not parse is ignored by every reader.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct ComposerDraftRow {
-    pub id: String,
-    #[serde(default)]
-    pub user_id: Option<String>,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub key: Option<String>,
-    #[serde(default)]
-    pub text: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// `issue_drafts` shape row (EXP-878) — one unfiled create-issue dialog,
-/// from a STATIC per-user shape (`user_id = me`), neither team- nor
-/// trash-scoped. A row renders only once its `board_id` resolves in the
-/// boards collection, so a draft on a trashed board is
-/// simply hidden rather than an error.
-///
-/// Every non-PK field is `Option` like `Notification`: a partial row degrades to a
-/// blank field, never a dropped draft. `label_ids` arrives as a Postgres
-/// `uuid[]` cell (`{a,b}`, a JSON array, or a single id) — the same tolerant
-/// list parse `DeviceRow::shared_team_ids` takes.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct IssueDraftRow {
-    pub id: String,
-    #[serde(default)]
-    pub user_id: Option<String>,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub board_id: Option<String>,
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub description: Option<String>,
-    /// EXP-314: the precise `issue_statuses` row; `None` = the team's
-    /// Backlog builtin (what a fresh composer starts on).
-    #[serde(default)]
-    pub status_id: Option<String>,
-    #[serde(default)]
-    pub priority: Option<IssuePriority>,
-    #[serde(default)]
-    pub assignee_id: Option<String>,
-    /// #EXP-1383: an agent assignee (exclusive with `assignee_id`).
-    #[serde(default)]
-    pub assignee_agent_id: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_id_list")]
-    pub label_ids: Vec<String>,
-    /// `YYYY-MM-DD` — date only, like `issues.due_date`.
-    #[serde(default)]
-    pub due_date: Option<String>,
-    /// EXP-1294: the session root a "New issue" opened from a chat files
-    /// into (`issues.create({draftId})` links it there). Stored on the draft,
-    /// so a draft reopened from Drafts still files into that root.
-    #[serde(default)]
-    pub session_id: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// `users` shape row (co-member-scoped; the server pins the 6-column
-/// contract list — admin/verification/billing fields never sync).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct User {
-    pub id: String,
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub email: Option<String>,
-    #[serde(default)]
-    pub image: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
 /// Display fallback for a user id whose [`User`] row didn't sync: a referenced
 /// id can resolve to no local row (the user's row hasn't synced yet, or the
 /// account was deleted). Rather than leak the raw id (or a misleading
@@ -519,103 +153,6 @@ pub fn member_fallback_label(user_id: &str) -> String {
     let start = chars.len().saturating_sub(4);
     let tail: String = chars[start..].iter().collect();
     format!("Member {}", tail.to_uppercase())
-}
-
-/// `team_members` shape row.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct TeamMember {
-    pub id: String,
-    pub team_id: String,
-    pub user_id: String,
-    #[serde(default)]
-    pub role: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// `team_invites` shape row (requireAuth shape, §5.9). The server's
-/// columns allowlist excludes the bearer `token` from the shape (REV-4/14) —
-/// the invite link is built once from the create mutation's response, never
-/// from synced rows.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct TeamInvite {
-    pub id: String,
-    pub team_id: String,
-    #[serde(default)]
-    pub invited_by_id: Option<String>,
-    #[serde(default)]
-    pub role: Option<String>,
-    /// Optional invitee email (EXP-188 invite-by-email; null on link-only
-    /// invites).
-    #[serde(default)]
-    pub email: Option<String>,
-    /// EXP-630: the PLACEHOLDER member this invite created — the person is on
-    /// the roster (assignable, attributable) before they ever sign in. `None`
-    /// on link invites and on invites to an existing account;
-    /// [`crate::placeholder_status`] turns an unaccepted one into the member
-    /// row's "Invited" / "Invite expired" badge.
-    #[serde(default)]
-    pub placeholder_user_id: Option<String>,
-    #[serde(default)]
-    pub accepted_at: Option<String>,
-    /// EXP-1076: when the invite LINK was issued. `None` = a roster row nobody
-    /// was ever invited (the Linear import seats its placeholders without a
-    /// mail); the badge reads "Not invited" and the menu offers a FIRST send.
-    /// Such rows are also stamped `expires_at = created_at`, so expiry alone
-    /// would misread them as lapsed.
-    #[serde(default)]
-    pub sent_at: Option<String>,
-    #[serde(default)]
-    pub expires_at: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// `comments` shape row.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct Comment {
-    pub id: String,
-    pub issue_id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub author_id: Option<String>,
-    /// #EXP-1383: the agent whose session wrote it (`author_id` = its
-    /// member): the card names the agent and drops `via MCP`.
-    #[serde(default)]
-    pub author_agent_id: Option<String>,
-    /// #VAPP-186: the app whose MCP tool wrote it — the caption reads
-    /// `via <app>` while that app syncs, else `via MCP`.
-    #[serde(default)]
-    pub via_app_id: Option<String>,
-    /// EXP-741: the top-level comment this one replies to (one level deep);
-    /// `None` = a top-level card.
-    #[serde(default)]
-    pub parent_id: Option<String>,
-    /// EXP-741: `user` | `mcp` — an agent posted it over MCP ("via MCP").
-    /// SLOP-4: `reporter` — a widget reporter wrote it from the reporter
-    /// page (`author_id` NULL; the card names the submission's reporter).
-    #[serde(default)]
-    pub source: Option<String>,
-    /// SLOP-4: `team` | `reporter` (contract `commentAudience`) — whether
-    /// the comment left the team (emailed to the widget reporter, shown on
-    /// the reporter page). Missing/NULL (pre-column store rows) reads as
-    /// `team`, the server default.
-    #[serde(default = "default_comment_audience", deserialize_with = "comment_audience")]
-    pub audience: String,
-    /// GFM markdown (the cross-client interchange contract).
-    #[serde(default)]
-    pub body: Option<String>,
-    #[serde(default)]
-    pub edited_at: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
 }
 
 fn default_comment_audience() -> String {
@@ -647,157 +184,6 @@ impl Comment {
     }
 }
 
-/// `attachments` shape row.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct Attachment {
-    pub id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub issue_id: Option<String>,
-    #[serde(default)]
-    pub board_id: Option<String>,
-    #[serde(default)]
-    pub comment_id: Option<String>,
-    #[serde(default)]
-    pub uploader_id: Option<String>,
-    #[serde(default)]
-    pub filename: Option<String>,
-    #[serde(default)]
-    pub content_type: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub size_bytes: Option<i64>,
-    #[serde(default)]
-    pub storage_key: Option<String>,
-    #[serde(default)]
-    pub url: Option<String>,
-    /// Probed dimensions so clients can pre-size and avoid layout shift.
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub width: Option<i64>,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub height: Option<i64>,
-    /// EXP-824: probed media duration (video/audio rows only).
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub duration_ms: Option<i64>,
-    /// EXP-824: non-null when a poster frame exists (`/api/attachments/{id}?poster=1`).
-    #[serde(default)]
-    pub poster_storage_key: Option<String>,
-    /// EXP-1247: uploaded through a FILE button (paperclip / Attach file):
-    /// never inlined, listed under Files even when it is an image. `None` (a
-    /// NULL or partial row) = false.
-    #[serde(default, deserialize_with = "tolerant_opt_bool")]
-    pub as_file: Option<bool>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// `notifications` shape row (requireAuth shape; `user_id = me`, §5.9).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct Notification {
-    pub id: String,
-    pub user_id: String,
-    #[serde(default)]
-    pub issue_id: Option<String>,
-    /// Set on issue-less `agent_message` (EXP-801) and `session_blocked`
-    /// (EXP-980) rows so the inbox row can name the team; NULL on
-    /// issue-anchored rows (their team resolves via the issue) and on
-    /// pre-column rows. SLOP-4: the helpdesk's `support_reply` rows are gone
-    /// — `reporter_reply` is issue-scoped like `issue_comment`.
-    #[serde(default)]
-    pub team_id: Option<String>,
-    /// EXP-980: set on issue-less `session_blocked` rows (the run that hit a
-    /// rate limit) so the inbox row can open it; NULL everywhere else, and on
-    /// a row whose run has since been pruned.
-    #[serde(default)]
-    pub session_id: Option<String>,
-    /// #EXP-1534: set on team-less `agent_signed_out` rows (the devices row
-    /// that lost a login) so the inbox row opens its settings; NULL
-    /// everywhere else, and once the device is removed.
-    #[serde(default)]
-    pub device_id: Option<String>,
-    /// `notification_type` wire value — typed enum lands with the Phase-3
-    /// inbox (§4.7); Phase 2 carries the raw string.
-    #[serde(default, rename = "type")]
-    pub kind: Option<String>,
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub body: Option<String>,
-    #[serde(default)]
-    pub read_at: Option<String>,
-    #[serde(default)]
-    pub pushed_at: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// `issue_events` shape row.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct IssueEvent {
-    pub id: String,
-    pub issue_id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub actor_user_id: Option<String>,
-    /// #EXP-1383: the agent whose session acted (`actor_user_id` = its
-    /// member).
-    #[serde(default)]
-    pub actor_agent_id: Option<String>,
-    #[serde(default, rename = "type")]
-    pub kind: Option<String>,
-    /// jsonb payload. The store pins TEXT storage (§5.5), so hydrate must
-    /// re-parse the stringified object back into structured JSON — without
-    /// this the timeline reads `payload.to` off a string and renders
-    /// "changed status to ‹blank›" (EXP-33).
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub payload: Option<serde_json::Value>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// `issue_subscribers` shape row — deliberately NO `email` field (§5.4/§5.9:
-/// widget-reporter PII is excluded from sync; no local field may exist to
-/// leak it).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct IssueSubscriber {
-    pub id: String,
-    pub issue_id: String,
-    #[serde(default)]
-    pub user_id: Option<String>,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub source: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_bool")]
-    pub unsubscribed: Option<bool>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// EXP-1294 `sessions` shape row — ONE table = the session TREE.
-/// Roots (`parent_id` NULL, `root_id = id`, depth 0) are chats or an
-/// agent's conversation (`agent_id` set; its name/icon/color live on the
-/// `agents` definition); children are chat sessions under a root. The runner columns
-/// (`device_id`, `cli`, `account`, `model`, …) say where and how it runs;
-/// `status` = contract `sessionStatus` (`queued`/`running`/`idle`/`ended`),
-/// with `busy`/`needs_input`/`blocked` device-written beside it. Chat
-/// facets (`title`, `guide`) live on roots. NEW-8: the legacy columns
-/// (`kind`, `dispatch`, `caption`, `aside`, `action_*`, `name`, `icon`, …)
-/// are never decoded: present today, absent after the drop, ignored both
-/// ways (serde is non-strict). Server-only (never synced): `host_user_id`, `mcp_server_ids`,
-/// `instructions` (`sessions.getAgent`).
-///
-/// Only `id` is required; the bools the UI branches on read `false` when
-/// absent or unparsable, jsonb arrives tolerant (a TEXT cell re-parses).
 /// #NEW-49: one entry of `sessions.watching` (eagent wakeups.json WATCH
 /// EVENTS; TS `SessionWatching`). `kind` = session | pr_checks | pr_closed |
 /// issue_status | at, kept verbatim (an unknown kind still names itself).
@@ -811,6 +197,9 @@ pub struct SessionWatch {
     pub label: String,
     #[serde(default)]
     pub at: Option<String>,
+    /// #EXP-2443: when the watch was set (ISO; absent on rows synced before).
+    #[serde(default)]
+    pub created_at: Option<String>,
 }
 
 /// #EXP-1943: the fields of `sessions.voice_call` the UI reads (TS
@@ -826,149 +215,6 @@ pub struct VoiceCall {
     /// The ended segments' total (a resume adds one).
     #[serde(default)]
     pub duration_ms: f64,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-pub struct SessionRow {
-    pub id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    /// `None` on a root.
-    #[serde(default)]
-    pub parent_id: Option<String>,
-    /// The tree's root (`= id` on a root). `None` only on a partial row:
-    /// read through [`SessionRow::root_id_or_self`].
-    #[serde(default)]
-    pub root_id: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub depth: Option<i64>,
-    /// NEW-2: the agent DEFINITION (`agents` row) this conversation session
-    /// runs; `None` = a chat.
-    #[serde(default)]
-    pub agent_id: Option<String>,
-    /// VAPP-110: the APP whose editor session this root is (`apps` row; one
-    /// root per app and member).
-    #[serde(default)]
-    pub app_id: Option<String>,
-    /// The person who STARTED it (not necessarily the host's owner).
-    #[serde(default)]
-    pub user_id: Option<String>,
-    /// The device that hosts it (steer device id).
-    #[serde(default)]
-    pub device_id: Option<String>,
-    #[serde(default)]
-    pub cli: Option<String>,
-    #[serde(default)]
-    pub account: Option<String>,
-    #[serde(default)]
-    pub model: Option<String>,
-    #[serde(default)]
-    pub effort: Option<String>,
-    /// EXP-1583: claude only, the launch's subagent model; `None` = the
-    /// session's own model (#EXP-1734: no device-level subagent default).
-    #[serde(default)]
-    pub subagent_model: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_bool_or_false")]
-    pub plan_mode: bool,
-    #[serde(default, deserialize_with = "tolerant_bool_or_false")]
-    pub computer_use: bool,
-    #[serde(default)]
-    pub repository_id: Option<String>,
-    #[serde(default)]
-    pub branch: Option<String>,
-    /// Contract `sessionStatus`: `queued` | `running` | `idle` | `ended`.
-    #[serde(default)]
-    pub status: Option<String>,
-    /// The agent is executing a turn RIGHT NOW (the spinner's one input).
-    #[serde(default, deserialize_with = "tolerant_bool_or_false")]
-    pub busy: bool,
-    /// EXP-1374: busy only because background tasks (shell, workflow,
-    /// subagent) still run after the turn (absent = false).
-    #[serde(default, deserialize_with = "tolerant_bool_or_false")]
-    pub background: bool,
-    /// Parked on a question/plan for a person.
-    #[serde(default, deserialize_with = "tolerant_bool_or_false")]
-    pub needs_input: bool,
-    /// EXP-804 jsonb usage wall `{kind, agent, window, resetsAt, since}`;
-    /// `None` = not blocked.
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub blocked: Option<serde_json::Value>,
-    #[serde(default)]
-    pub started_at: Option<String>,
-    #[serde(default)]
-    pub last_turn_at: Option<String>,
-    #[serde(default)]
-    pub ended_at: Option<String>,
-    /// #EXP-1383: when the device last fetched this session's brief
-    /// (`sessions.brief`); the agent chat's instructions hint compares it
-    /// with `agents.instructions_updated_at`.
-    #[serde(default)]
-    pub agent_instructions_at: Option<String>,
-    /// #EXP-1383: the agent whose session started this root (an agent tree).
-    #[serde(default)]
-    pub started_by_agent_id: Option<String>,
-    /// `false` = private (a lock glyph): only its starter sees it.
-    #[serde(default, deserialize_with = "tolerant_bool_or_false")]
-    pub shared: bool,
-    #[serde(default)]
-    pub title: Option<String>,
-    /// EXP-1458: the root's tree public key (base64url, 32 bytes) and its
-    /// current epoch; both `None` until the tree is keyed (root rows only).
-    #[serde(default)]
-    pub seal_public_key: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub seal_epoch: Option<i64>,
-    /// #FEED-177: the epoch a rotation must supersede (the tree turned
-    /// private and teammates lost their wraps); the starter's or the
-    /// executing device's key holder rotates it (`steer::seal_keys`).
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub seal_rotate_epoch: Option<i64>,
-    /// EXP-1458: the title sealed to the tree (body envelope); `title` then
-    /// stays a neutral fallback. Open it through `coding::sealing`.
-    #[serde(default)]
-    pub sealed_title: Option<String>,
-    /// #EDE-97 (sealed-content.json `clearTree`): an outside MCP client
-    /// started this ROOT; the tree stays in clear for life (nobody keys it,
-    /// every writer sends plaintext). Roots only; absent = false.
-    #[serde(default, deserialize_with = "tolerant_bool_or_false")]
-    pub clear_tree: bool,
-    /// THE Guide (`GuideEntry[]`, the old results entries = the PR body);
-    /// read through [`crate::session_results`].
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub guide: Option<serde_json::Value>,
-    /// #EXP-1715 / #EXP-1720: the Assistant conversation root's Teams pick
-    /// (composer-menu.json `teamsPick`); `None` = every team (null, absent,
-    /// empty or unparsable alike).
-    #[serde(default, deserialize_with = "tolerant_opt_id_list")]
-    pub scope_team_ids: Option<Vec<String>>,
-    /// #NEW-49: what it waits on (`sessions.watching`, the server's
-    /// projection of `session_watches`): null, absent or garbage = nothing;
-    /// unparsable entries drop, unknown kinds stay. Read through
-    /// [`crate::session_tree::session_waiting`].
-    #[serde(default, deserialize_with = "crate::hydrate::tolerant_watching")]
-    pub watching: Vec<SessionWatch>,
-    /// #EXP-1943: a call session's call (`sessions.voice_call`, etalk
-    /// voice-call.json `callSession`); null, absent or garbage = not a call.
-    /// Read through [`crate::session_tree::call_card`].
-    #[serde(default, deserialize_with = "crate::hydrate::tolerant_voice_call")]
-    pub voice_call: Option<VoiceCall>,
-    /// #VAPP-229: the app whose tool started it (NOT [`Self::app_id`], an
-    /// editor session's app) — the session view reads `via <app>`.
-    #[serde(default)]
-    pub via_app_id: Option<String>,
-    /// #EXP-1730: the lists' digest of this session's messages (jsonb, the
-    /// domain-contract `conversationDigest`; [`crate::chats::digest_messages`]
-    /// reads it back). `None` on a server older than #EXP-1730.
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub digest: Option<serde_json::Value>,
-    /// #EXP-2231 (device-sandbox.json): runs in its device's sandbox,
-    /// decided at its start (absent = false).
-    #[serde(default, deserialize_with = "tolerant_bool_or_false")]
-    pub sandboxed: bool,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
 }
 
 impl SessionRow {
@@ -1055,148 +301,6 @@ impl SessionRow {
     }
 }
 
-/// EXP-1294 `session_issues` shape row — a ROOT session ↔ issue link
-/// (contract `sessionIssueSource` `user` | `agent`, the latter naming the
-/// session whose agent linked it). Board-scoped like every issue child (the
-/// board mirrors stay server-side).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct SessionIssueRow {
-    pub id: String,
-    pub session_id: String,
-    pub issue_id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub source: Option<String>,
-    #[serde(default)]
-    pub added_by: Option<String>,
-    #[serde(default)]
-    pub added_by_session_id: Option<String>,
-    /// Ascending = the chat's issue-chip order.
-    #[serde(default, deserialize_with = "tolerant_opt_f64")]
-    pub sort_order: Option<f64>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// EXP-1294 `messages` shape row — one entry of a session's conversation.
-/// `author_kind` = contract `messageAuthorKind` (`user` | `agent` |
-/// `system`); `card` = jsonb `{kind, …}` (contract `messageCardKind`; an
-/// unknown kind renders nothing). A person's message with `consumed_at`
-/// NULL is QUEUED (the device has not picked it up yet).
-///
-/// #EXP-1730 (one-tree model): a message lives in a SESSION, its own
-/// `session_id` column (trigger-kept beside the legacy `conversation_id`
-/// until phase B drops it); the `conversations` shape is never read.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-pub struct MessageRow {
-    pub id: String,
-    /// NEW-8: the legacy conversation the row lives in. Never read to find
-    /// the session (#EXP-1730); empty when absent (phase B drops it).
-    #[serde(default, deserialize_with = "null_as_empty")]
-    pub conversation_id: String,
-    /// #EXP-1730: the session the row lives in (`messages.session_id`).
-    /// Empty = a dm/channel row, or a server older than #EXP-1730: such a
-    /// row belongs to no session's chat.
-    #[serde(default, deserialize_with = "null_as_empty")]
-    pub session_id: String,
-    #[serde(default)]
-    pub root_id: Option<String>,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub author_kind: Option<String>,
-    #[serde(default)]
-    pub author_id: Option<String>,
-    #[serde(default)]
-    pub body: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub card: Option<serde_json::Value>,
-    /// FEED-180: the message's attachments, in clear even when the body is
-    /// sealed (a plaintext body also carries their lines; a sealed one
-    /// cannot, so the device adds them to what the agent reads).
-    #[serde(default, deserialize_with = "tolerant_id_list")]
-    pub attachment_ids: Vec<String>,
-    /// #EXP-1584: the Issues section of the issues this message forwarded
-    /// into a session already under way (fixtures/session-brief.json
-    /// `issueBriefCases`), clear even when the body is sealed: the pickup
-    /// appends it to what the agent reads. Never drawn.
-    #[serde(default)]
-    pub issue_brief: Option<String>,
-    #[serde(default)]
-    pub answered_at: Option<String>,
-    #[serde(default)]
-    pub consumed_at: Option<String>,
-    /// #FEED-237: the device's pickup received the pending row (one check,
-    /// `crate::message_delivery`); None = not yet, or a server without the
-    /// column.
-    #[serde(default)]
-    pub delivered_at: Option<String>,
-    /// EXP-1323: the session that posted it (a child asking its parent,
-    /// a report, a suggestions card); `None` = a person or the root itself.
-    #[serde(default)]
-    pub author_session_id: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-    /// EXP-1459: the sealed body/card's state after `sync::sealed` opened
-    /// it (`None` = plaintext row). Not `Opened` = body empty, card = its
-    /// clear part: render the locked row.
-    #[serde(skip_deserializing)]
-    pub seal: Option<SealState>,
-}
-
-/// NEW-8 `conversations` shape row: the chat primitive a message lives in.
-/// `kind` = `session` (one per session, `session_id` set) | `dm` |
-/// `channel` (`session_id` NULL).
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-pub struct ConversationRow {
-    pub id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub kind: Option<String>,
-    #[serde(default)]
-    pub session_id: Option<String>,
-    #[serde(default)]
-    pub title: Option<String>,
-    /// #EXP-1380: the list's digest of the messages (trigger-written jsonb;
-    /// [`crate::chats::digest_messages`] reads it back).
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub digest: Option<serde_json::Value>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// EXP-1323 `session_reads` shape row (per user, static): the viewer read
-/// `session_id` up to `read_at` (`sessions.markRead`). Drives the bold
-/// unread titles + the Chats nav dot.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-pub struct SessionReadRow {
-    pub id: String,
-    #[serde(default)]
-    pub user_id: Option<String>,
-    pub session_id: String,
-    #[serde(default)]
-    pub read_at: Option<String>,
-    /// #EXP-1388: the viewer archived the chat (per viewer, on the root).
-    #[serde(default)]
-    pub archived_at: Option<String>,
-    /// Still in the shape for old clients (#FEED-191), read by nothing here; a
-    /// later migration removes it.
-    #[serde(default)]
-    pub story_seen_at: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
 /// A text column where SQL NULL / absent / not a string reads as `""`.
 fn null_as_empty<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     let value = <Option<serde_json::Value> as Deserialize>::deserialize(deserializer)?;
@@ -1232,72 +336,6 @@ impl MessageRow {
     }
 }
 
-/// EXP-1294 `pull_requests` shape row — ALL PR state left `issues`. One row
-/// per GitHub PR (`repository_id` + `number`); `root_session_id` = the
-/// chat it belongs to, `session_id` = the session that opened it.
-/// `base_pull_request_id` = the explicit STACK edge (the PR this one is
-/// based on, [`crate::pr_stack`]); `state` = contract `prState`.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct PullRequestRow {
-    pub id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub root_session_id: Option<String>,
-    #[serde(default)]
-    pub session_id: Option<String>,
-    #[serde(default)]
-    pub repository_id: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub number: Option<i64>,
-    #[serde(default)]
-    pub url: Option<String>,
-    #[serde(default)]
-    pub title: Option<String>,
-    /// The head branch.
-    #[serde(default)]
-    pub head: Option<String>,
-    /// The branch it targets.
-    #[serde(default)]
-    pub base: Option<String>,
-    #[serde(default)]
-    pub base_pull_request_id: Option<String>,
-    #[serde(default)]
-    pub state: Option<String>,
-    #[serde(default)]
-    pub merged_at: Option<String>,
-    /// #EXP-1610: the aggregate CI state (contract `prChecksState`; absent
-    /// = `none`).
-    #[serde(default)]
-    pub checks_state: Option<String>,
-    /// #EXP-1709 (merge-train.json STATE): the train's state of the PR
-    /// (contract `prMergeState`; read through
-    /// [`crate::merge_train::pr_merge_state`]), what it still waits for
-    /// (`merge_wait`), the bounces, the hold reason (person | bounces |
-    /// timeout), the 24 h clock, Merge now, the queue place and the testing
-    /// run (`Testing with N`).
-    #[serde(default)]
-    pub merge_state: Option<String>,
-    #[serde(default)]
-    pub merge_wait: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub merge_attempts: Option<i64>,
-    #[serde(default)]
-    pub merge_hold: Option<String>,
-    #[serde(default)]
-    pub merge_queued_since: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_bool")]
-    pub merge_now: Option<bool>,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub merge_position: Option<i64>,
-    #[serde(default)]
-    pub merge_train_id: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
 impl PullRequestRow {
     pub fn is_open(&self) -> bool {
         self.state.as_deref() == Some(crate::contract::PR_STATE_OPEN)
@@ -1310,54 +348,6 @@ impl PullRequestRow {
     pub fn is_closed(&self) -> bool {
         self.state.as_deref() == Some(crate::contract::PR_STATE_CLOSED)
     }
-}
-
-/// #EXP-1610 `pull_request_checks` shape row: one CI check (by NAME) at the
-/// PR's head commit. `status` = contract `prCheckStatus`, `conclusion` =
-/// contract `prCheckConclusion` (null while running); both stay RAW wire
-/// strings so a newer server's value never drops the row.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct PullRequestCheckRow {
-    pub id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub pull_request_id: String,
-    #[serde(default)]
-    pub head_sha: Option<String>,
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub status: String,
-    #[serde(default)]
-    pub conclusion: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_bool_or_false")]
-    pub required: bool,
-    #[serde(default)]
-    pub started_at: Option<String>,
-    #[serde(default)]
-    pub completed_at: Option<String>,
-    #[serde(default)]
-    pub details_url: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// EXP-1294 `pull_request_issues` shape row — a PR ↔ issue link (a PR that
-/// closes several issues carries several rows).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct PullRequestIssueRow {
-    pub id: String,
-    pub pull_request_id: String,
-    pub issue_id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
 }
 
 /// NEW-2: `agents` shape row: a team agent DEFINITION (never a session).
@@ -1415,49 +405,6 @@ pub struct AgentDefRow {
     pub group_chat_id: Option<String>,
     pub created_at: Option<String>,
     pub updated_at: Option<String>,
-}
-
-/// The `agents` row as it arrives (the store's TEXT cells or the wire):
-/// [`AgentDefRow`] with the runner defaults still in their `defaults`
-/// object. The legacy `device_id`/`cli`/`account`/`model` columns are not
-/// fields, so they are ignored.
-#[derive(Deserialize)]
-struct AgentDefWire {
-    id: String,
-    #[serde(default)]
-    team_id: Option<String>,
-    #[serde(default)]
-    name: Option<String>,
-    #[serde(default)]
-    icon: Option<String>,
-    #[serde(default)]
-    color: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    triggers: Option<serde_json::Value>,
-    /// #EXP-1730: `{deviceId, cli, account, model}` (null, absent or
-    /// garbage = no defaults).
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    defaults: Option<serde_json::Value>,
-    #[serde(default, deserialize_with = "tolerant_id_list")]
-    skill_ids: Vec<String>,
-    #[serde(default, deserialize_with = "tolerant_id_list")]
-    mcp_server_ids: Vec<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    voice: Option<serde_json::Value>,
-    #[serde(default)]
-    owner_id: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_f64")]
-    sort_order: Option<f64>,
-    #[serde(default = "default_agent_role", deserialize_with = "tolerant_agent_role")]
-    role: String,
-    #[serde(default)]
-    instructions_updated_at: Option<String>,
-    #[serde(default)]
-    group_chat_id: Option<String>,
-    #[serde(default)]
-    created_at: Option<String>,
-    #[serde(default)]
-    updated_at: Option<String>,
 }
 
 impl From<AgentDefWire> for AgentDefRow {
@@ -1524,102 +471,6 @@ impl AgentDefRow {
     }
 }
 
-/// NEW-2: `events` shape row: one entry of the team's event stream.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct EventRow {
-    pub id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    /// Free-text event name (`issue.created`, or anything `events_emit`
-    /// posts).
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub payload: Option<serde_json::Value>,
-    /// Contract `events.emitterValues`: `session` | `user` | `server`.
-    #[serde(default)]
-    pub emitted_by: Option<String>,
-    #[serde(default)]
-    pub session_id: Option<String>,
-    #[serde(default)]
-    pub user_id: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-}
-
-/// NEW-2: `prompts` shape row: a saved prompt, body-less (the body stays
-/// server-only, tRPC `prompts.get`).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct PromptRow {
-    pub id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub icon: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_f64")]
-    pub sort_order: Option<f64>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// #EXP-1656: `skills` shape row: a team skill (Claude's SKILL.md), body-less
-/// (the body stays server-only, tRPC `skills.get`). Spec:
-/// `packages/domain-contract/fixtures/skills.json`.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct SkillRow {
-    pub id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub description: String,
-    #[serde(default, deserialize_with = "tolerant_bool_or_false")]
-    pub enabled_by_default: bool,
-    /// #VAPP-213: a built-in (read-only, the Built-in pill).
-    #[serde(default, deserialize_with = "tolerant_bool_or_false")]
-    pub builtin: bool,
-    #[serde(default)]
-    pub created_by_id: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// #EXP-2328/2329: `design_systems` shape row: a team DESIGN SYSTEM
-/// (design-systems.json). `draft` = THE one editable draft document (null =
-/// none); `revision` = the optimistic counter; `published_version` = the
-/// newest published number (0 = never published).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct DesignSystemRow {
-    pub id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default, deserialize_with = "null_as_empty")]
-    pub name: String,
-    #[serde(default, deserialize_with = "null_as_empty")]
-    pub description: String,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub draft: Option<serde_json::Value>,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub revision: Option<i64>,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub published_version: Option<i64>,
-    #[serde(default)]
-    pub created_by_id: Option<String>,
-    #[serde(default)]
-    pub updated_by_id: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
 impl DesignSystemRow {
     /// The draft, when there is one (a JSON null, or anything but an
     /// object, reads as none).
@@ -1636,515 +487,11 @@ impl DesignSystemRow {
     }
 }
 
-/// #EXP-2328: `design_system_versions` shape row: one published version,
-/// document-less (tRPC `designSystems.get {id, version}` reads it).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct DesignSystemVersionRow {
-    pub id: String,
-    #[serde(default)]
-    pub design_system_id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub number: Option<i64>,
-    #[serde(default)]
-    pub note: Option<String>,
-    #[serde(default)]
-    pub published_by_id: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-}
-
-/// #EXP-2328: `design_system_defaults` shape row: the team default
-/// (`repository_id` null) or one repository's override (`state` inherit |
-/// pinned | none).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct DesignSystemDefaultRow {
-    pub id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub repository_id: Option<String>,
-    #[serde(default)]
-    pub state: Option<String>,
-    #[serde(default)]
-    pub design_system_id: Option<String>,
-    #[serde(default)]
-    pub version_id: Option<String>,
-    #[serde(default)]
-    pub set_by_id: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// VAPP-110: `apps` shape row: a team's declarative Exponential UI app. The
-/// HEAD version's `package` rides along (the editor's live preview repaints
-/// from it); `deleted_at` is the trash mirror (clients hide trashed rows).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct AppRow {
-    pub id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub slug: String,
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub icon: Option<String>,
-    #[serde(default)]
-    pub color: Option<String>,
-    #[serde(default)]
-    pub description: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub package: Option<serde_json::Value>,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub head_version: Option<i64>,
-    /// eApps V1 (#VAPP-210): the published version (0 = never published);
-    /// `package` is ITS package, `draft_package` the head's while ahead.
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub published_version: Option<i64>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub draft_package: Option<serde_json::Value>,
-    #[serde(default)]
-    pub created_by: Option<String>,
-    /// VAPP-120: the exact `exponential.*` function names this app may run as
-    /// the viewer without the consent card (jsonb `string[]`; null, absent or
-    /// garbage reads as EMPTY, never a dropped row).
-    #[serde(default, deserialize_with = "tolerant_id_list")]
-    pub granted_tools: Vec<String>,
-    /// #EXP-1730: the app's agent (`agents` row); `None` = a standalone app
-    /// (or a server older than #EXP-1730).
-    #[serde(default)]
-    pub agent_id: Option<String>,
-    /// #VAPP-324: the PUBLISHED format 7 envelope (App Express), the head's
-    /// while it is ahead, and the published one's `blake3:` address. A
-    /// format 7 host reads ONLY these (`package`/`draft_package` = the
-    /// frozen format 6 package for older clients).
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub express: Option<serde_json::Value>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub express_draft: Option<serde_json::Value>,
-    #[serde(default)]
-    pub express_hash: Option<String>,
-    #[serde(default)]
-    pub deleted_at: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// VAPP-110: `app_versions` shape row: one published version, package-less
-/// (an old version's package loads on demand, tRPC `apps.get {version}`).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct AppVersionRow {
-    pub id: String,
-    #[serde(default)]
-    pub app_id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub number: Option<i64>,
-    #[serde(default)]
-    pub note: Option<String>,
-    #[serde(default)]
-    pub session_id: Option<String>,
-    #[serde(default)]
-    pub created_by: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    /// eApps R8 (#VAPP-233): the record sweep a publish of it started
-    /// (`running` | `done` | `failed` | `superseded`; apps.json `migrationCases`).
-    #[serde(default)]
-    pub migration_state: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub migration_total: Option<i64>,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub migration_done: Option<i64>,
-    #[serde(default)]
-    pub migration_error: Option<String>,
-}
-
-/// VAPP-122: `app_records` shape row: one record of an app's own data. The
-/// trash columns stay server-side (a trashed record leaves the shape);
-/// `data` is the record's JSON object (a stringified cell re-parses, null or
-/// garbage reads as `null`, never a dropped row).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct AppRecordRow {
-    pub id: String,
-    #[serde(default)]
-    pub app_id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub kind: String,
-    #[serde(default, deserialize_with = "tolerant_json")]
-    pub data: serde_json::Value,
-    #[serde(default)]
-    pub created_by: Option<String>,
-    /// VAPP-187: whose record it is (`None` on a legacy row = `created_by`).
-    #[serde(default)]
-    pub author_id: Option<String>,
-    /// VAPP-187: the last writer.
-    #[serde(default)]
-    pub updated_by: Option<String>,
-    /// #VAPP-229: the app whose tool created it (set on create only) — the
-    /// Data tab's By cell reads `… · via <app>`.
-    #[serde(default)]
-    pub via_app_id: Option<String>,
-    /// VAPP-241: the public link that created it (app-share.json): the By
-    /// cell reads Guest. `None` on every other record.
-    #[serde(default)]
-    pub share_name: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
 fn tolerant_json<'de, D>(deserializer: D) -> Result<serde_json::Value, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
     Ok(tolerant_opt_json(deserializer)?.unwrap_or(serde_json::Value::Null))
-}
-
-/// `issue_statuses` shape row (EXP-314) — the 16th shape: one team's status
-/// vocabulary. `category` stays a RAW wire string (typed at use through
-/// [`crate::statuses::IssueStatusCategory::from_wire`]) so a newer server's
-/// category can never fail hydration and drop the row (§5.5).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct IssueStatusRow {
-    pub id: String,
-    pub team_id: String,
-    /// Wire value of `contract::ISSUE_STATUS_CATEGORY_VALUES`.
-    pub category: String,
-    pub name: String,
-    /// `#rrggbb`. Rendered only for CUSTOM rows — builtin rows render their
-    /// theme token (see the `statuses` module header).
-    #[serde(default)]
-    pub color: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_f64")]
-    pub sort_order: Option<f64>,
-    /// `Some(wire)` on the 7 locked builtins, `None` on custom rows.
-    #[serde(default)]
-    pub builtin_key: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// #EXP-1617 `ci_runs` shape row: one run of our own CI (the run page,
-/// `domain::ci_run`). `state` = pending | success | failure, RAW.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct CiRunRow {
-    pub id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub repository_id: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub number: Option<i64>,
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub sha: String,
-    #[serde(default)]
-    pub r#ref: Option<String>,
-    #[serde(default)]
-    pub trigger: Option<String>,
-    #[serde(default)]
-    pub pull_request_id: Option<String>,
-    #[serde(default)]
-    pub state: String,
-    /// The pipeline file did not plan (the run page's Alert).
-    #[serde(default)]
-    pub error: Option<String>,
-    #[serde(default)]
-    pub rerun_of: Option<String>,
-    #[serde(default)]
-    pub created_by_user_id: Option<String>,
-    #[serde(default)]
-    pub started_at: Option<String>,
-    #[serde(default)]
-    pub completed_at: Option<String>,
-    /// #EXP-2172: `exponential` (ours) | `github` (a GitHub Actions run).
-    #[serde(default)]
-    pub provider: Option<String>,
-    /// #EXP-2172 redesign: what the run is about (the commit / PR line).
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub external_id: Option<String>,
-    /// The run on GitHub (Open on GitHub).
-    #[serde(default)]
-    pub external_url: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub external_attempt: Option<i64>,
-    /// `read` | `write`: whether the installation accepted Actions: write.
-    #[serde(default)]
-    pub external_access: Option<String>,
-    /// #EXP-2214: the merge queue run it tests (`merge_trains.id`).
-    #[serde(default)]
-    pub merge_train_id: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// #EXP-2214 `merge_trains` shape row (ci-page.json MERGE QUEUE TAB): one
-/// merge queue run: what is tested on which base commit. `units` = jsonb
-/// PR ids per unit, `pending` = the bisect halves still to test. `heads`,
-/// `run_ref`, `conflicts` and `error` stay server-only.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct MergeTrainRow {
-    pub id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub repository_id: String,
-    #[serde(default)]
-    pub base: String,
-    #[serde(default)]
-    pub base_sha: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub units: Option<serde_json::Value>,
-    #[serde(default)]
-    pub state: String,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub attempt: Option<i64>,
-    #[serde(default)]
-    pub bisect_of: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub pending: Option<serde_json::Value>,
-    #[serde(default, deserialize_with = "tolerant_opt_bool")]
-    pub untested: Option<bool>,
-    #[serde(default)]
-    pub tested_sha: Option<String>,
-    #[serde(default)]
-    pub finished_at: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// #EXP-2214 `merge_train_events` shape row: the merge queue's history
-/// (Landed, Sent back): `kind` = landed | failing | conflict | held |
-/// requeued | merge_now | resumed; `checks` / `files` = jsonb string lists.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct MergeTrainEventRow {
-    pub id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub repository_id: String,
-    #[serde(default)]
-    pub pull_request_id: String,
-    #[serde(default)]
-    pub merge_train_id: Option<String>,
-    #[serde(default)]
-    pub kind: String,
-    #[serde(default)]
-    pub base: String,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub attempt: Option<i64>,
-    #[serde(default)]
-    pub reason: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub checks: Option<serde_json::Value>,
-    #[serde(default)]
-    pub ci_job_id: Option<String>,
-    #[serde(default)]
-    pub job_url: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub files: Option<serde_json::Value>,
-    #[serde(default)]
-    pub sha: Option<String>,
-    #[serde(default)]
-    pub by_user_id: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-}
-
-/// #EXP-1617 `ci_jobs` shape row: one planned check of a run. `status` /
-/// `conclusion` = the pr-checks wire strings, RAW; `steps` = jsonb
-/// `[{name, status, conclusion, startedAt, completedAt}]`. The log is never
-/// synced (tRPC `ci.log`).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct CiJobRow {
-    pub id: String,
-    #[serde(default)]
-    pub team_id: Option<String>,
-    #[serde(default)]
-    pub run_id: String,
-    #[serde(default)]
-    pub key: Option<String>,
-    #[serde(default)]
-    pub check: String,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub position: Option<i64>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub runs_on: Option<serde_json::Value>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub needs: Option<serde_json::Value>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub matrix: Option<serde_json::Value>,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub timeout_min: Option<i64>,
-    #[serde(default)]
-    pub status: String,
-    #[serde(default)]
-    pub conclusion: Option<String>,
-    #[serde(default)]
-    pub reason: Option<String>,
-    #[serde(default)]
-    pub runner_device_id: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub steps: Option<serde_json::Value>,
-    #[serde(default)]
-    pub log_key: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub log_bytes: Option<i64>,
-    #[serde(default)]
-    pub queued_at: Option<String>,
-    #[serde(default)]
-    pub started_at: Option<String>,
-    #[serde(default)]
-    pub completed_at: Option<String>,
-    /// #EXP-2172: `exponential` | `github`.
-    #[serde(default)]
-    pub provider: Option<String>,
-    #[serde(default)]
-    pub external_id: Option<String>,
-    #[serde(default)]
-    pub external_url: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-}
-
-/// `devices` shape row (EXP-481) — the per-user machine registry, own rows
-/// plus team-shared server rows. SERVER-AUTHORITATIVE: `launch_defaults` is
-/// the canonical copy this machine's settings.json converges to; online-ness
-/// derives from `last_seen_at` freshness against
-/// `contract::DEVICE_ONLINE_WINDOW_MS` — never relay presence.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct DeviceRow {
-    pub id: String,
-    #[serde(default)]
-    pub user_id: Option<String>,
-    /// The steer device id (the remote-start target), NOT this row's PK.
-    #[serde(default)]
-    pub device_id: Option<String>,
-    #[serde(default)]
-    pub label: Option<String>,
-    /// `desktop` | `server` — unknown renders as desktop.
-    #[serde(default)]
-    pub kind: Option<String>,
-    /// EXP-924: the owner-picked device glyph (`contract::DEVICE_ICON_VALUES`).
-    /// NULL = the kind default, and so does a name outside the device set —
-    /// the resolver is `ui::icons::device_icon`, never a raw read of this.
-    #[serde(default)]
-    pub icon: Option<String>,
-    #[serde(default)]
-    pub platform: Option<String>,
-    #[serde(default)]
-    pub version: Option<String>,
-    /// jsonb string[] — TEXT-stored (§5.5), re-parsed at hydrate.
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub agents: Option<serde_json::Value>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub caps: Option<serde_json::Value>,
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub unauthed_agents: Option<serde_json::Value>,
-    /// EXP-749 jsonb string[] — the subset of `agents` that speaks ACP on
-    /// that machine. Every build at the current floor writes it on register
-    /// AND on every heartbeat, so a NULL column belongs to a row nothing
-    /// online wrote: it reads as EMPTY (nothing there speaks ACP), never as
-    /// "assume everything". Still tolerantly decoded — a row that omits the
-    /// column must parse, not sink the whole device list.
-    /// Never a filter, only a label ([`Self::agent_cannot_run_session`]).
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub acp_agents: Option<serde_json::Value>,
-    /// jsonb `{defaultAgent?, agents?: {..}}` — camelCase inner keys.
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub launch_defaults: Option<serde_json::Value>,
-    #[serde(default)]
-    pub launch_defaults_updated_at: Option<String>,
-    /// EXP-484 jsonb `{<agent>: {signedIn, email?, plan?, checkedAt}}` — who
-    /// is signed in to each agent CLI on that machine. READ-ONLY here: the
-    /// device writes it on register/heartbeat, no client ever edits it.
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub agent_accounts: Option<serde_json::Value>,
-    /// EXP-484 jsonb `{<agent>: {fetchedAt, stale, windows: [..]}}` — the
-    /// rate-limit windows, same rules.
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub agent_usage: Option<serde_json::Value>,
-    /// When the server last accepted an `agent_usage` write. Deliberately
-    /// NOT a sync nudge trigger anywhere: it moves every few minutes.
-    #[serde(default)]
-    pub agent_usage_at: Option<String>,
-    /// EXP-1196 jsonb `{checkedAt, items: [..]}` — the device readiness
-    /// block that machine built (`coding::device_doctor::DeviceDoctor`).
-    /// READ-ONLY; NULL (an older build) renders no block. Kept raw here:
-    /// the ui parses it leniently.
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub doctor: Option<serde_json::Value>,
-    /// #EXP-2248 jsonb (device-models.json): the device's local models
-    /// report (NULL = never reported = no Models block). Read by
-    /// `domain::device_models`.
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub models: Option<serde_json::Value>,
-    #[serde(default, deserialize_with = "tolerant_opt_i64")]
-    pub active_sessions: Option<i64>,
-    #[serde(default)]
-    pub last_seen_at: Option<String>,
-    /// FEED-33 `uuid[]`: every team this (server) machine is shared with,
-    /// sorted + deduped server-side, EMPTY when private. Arrives as the
-    /// Postgres array literal in a JSON string (`"{a,b}"`).
-    #[serde(default, deserialize_with = "tolerant_id_list")]
-    pub shared_team_ids: Vec<String>,
-    /// #EXP-2161 (member-space.json) `uuid[]`: the shared teams whose members
-    /// may run their Assistant here (always a subset of `shared_team_ids`).
-    #[serde(default, deserialize_with = "tolerant_id_list")]
-    pub assistant_team_ids: Vec<String>,
-    /// #EXP-2161: set = this row is a member SPACE (the host's `devices` row
-    /// id): never listed as a device (`member_space::is_listed`).
-    #[serde(default)]
-    pub space_host_id: Option<String>,
-    /// #EXP-2161: the team a space was picked through.
-    #[serde(default)]
-    pub space_team_id: Option<String>,
-    /// EXP-622: the ROW OWNER's default machine — the one every device picker
-    /// prefills. Honour it only when `user_id` is the signed-in user: a
-    /// teammate's shared server carries THEIR preference, not ours.
-    #[serde(default, deserialize_with = "tolerant_opt_bool")]
-    pub is_default: Option<bool>,
-    #[serde(default)]
-    pub update_requested_at: Option<String>,
-    /// #EXP-1617 jsonb `{enabled, labels, slots, timeoutMin}` = the CI
-    /// runner settings the owner picked (NULL = never set up; the section
-    /// fills `runner-settings.json` `defaults`). Parsed by `domain::ci_run`.
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub runner: Option<serde_json::Value>,
-    /// #EXP-2231 (device-sandbox.json): teammates' sessions here run in the
-    /// sandbox (absent = off). Read through [`crate::device_sandbox`].
-    #[serde(default, deserialize_with = "tolerant_bool_or_false")]
-    pub sandbox: bool,
-    /// #EXP-2231 `text[]`: the owner's allowed LAN `host:port` entries
-    /// (absent = none).
-    #[serde(default, deserialize_with = "tolerant_id_list")]
-    pub sandbox_hosts: Vec<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
 }
 
 impl DeviceRow {
@@ -2256,38 +603,6 @@ impl DeviceRow {
             .get(agent)
             .filter(|entry| entry.is_object())
     }
-}
-
-/// `device_worktrees` shape row (EXP-481) — one reported session worktree.
-/// The scoping mirrors (`user_id`/`shared_team_ids`) are proxy-excluded and
-/// deliberately NOT modeled (issue_subscribers-email stance).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct DeviceWorktreeRow {
-    pub id: String,
-    /// FK to the DEVICES row's `id` (uuid) — not the steer device-id string.
-    #[serde(default)]
-    pub device_row_id: Option<String>,
-    #[serde(default)]
-    pub repo_full_name: Option<String>,
-    #[serde(default)]
-    pub branch: Option<String>,
-    /// `exp/<ID>` linkage as the device parsed it; `None` on batch branches.
-    #[serde(default)]
-    pub issue_identifier: Option<String>,
-    /// jsonb string[] `.exp-agents` marker; `None` = any agent may resume.
-    #[serde(default, deserialize_with = "tolerant_opt_json")]
-    pub agents: Option<serde_json::Value>,
-    /// `clean` | `untracked` | `tracked` | `unknown` — raw wire string.
-    #[serde(default)]
-    pub dirty: Option<String>,
-    #[serde(default, deserialize_with = "tolerant_opt_bool")]
-    pub busy: Option<bool>,
-    #[serde(default)]
-    pub reported_at: Option<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
 }
 
 #[cfg(test)]
@@ -2564,6 +879,55 @@ mod tests {
         let unmarked: DeviceWorktreeRow =
             serde_json::from_value(json!({"id": "wt-2"})).unwrap();
         assert!(unmarked.agents.is_none());
+    }
+
+    /// #EXP-2363: a cloud device row hydrates its TEXT-stored bool and
+    /// (big)ints; a partial row (still `creating`, no device row yet) parses
+    /// with everything absent, and the server-only columns are ignored.
+    #[test]
+    fn cloud_device_row_hydrates_tolerantly() {
+        let row: CloudDeviceRow = serde_json::from_value(json!({
+            "id": "cd-1",
+            "user_id": "u-1",
+            "device_row_id": "row-1",
+            "tier": "m",
+            "state": "running",
+            "queued": "f",
+            "step": null,
+            "image_version": "2026.12.1",
+            "period_start": "2026-12-01T00:00:00Z",
+            "active_seconds": "3600",
+            "egress_bytes": "123456789012",
+            "disk_bytes": 3200000000i64,
+            "last_active_at": "2026-12-03T11:50:00Z",
+            "created_at": "2026-12-01T00:00:00Z",
+            "updated_at": "2026-12-03T11:50:00Z",
+            "host_id": "never-synced",
+        }))
+        .unwrap();
+        assert_eq!(row.tier, "m");
+        assert_eq!(row.state, "running");
+        assert!(!row.queued);
+        assert_eq!(row.step, None);
+        assert_eq!(row.active_seconds, Some(3600));
+        assert_eq!(row.egress_bytes, Some(123_456_789_012));
+        assert_eq!(row.disk_bytes, Some(3_200_000_000));
+        assert_eq!(row.device_row_id.as_deref(), Some("row-1"));
+
+        let creating: CloudDeviceRow = serde_json::from_value(json!({
+            "id": "cd-2",
+            "user_id": "u-1",
+            "tier": "s",
+            "state": "creating",
+            "queued": "t",
+            "step": "reserving",
+            "device_row_id": null,
+        }))
+        .unwrap();
+        assert!(creating.queued);
+        assert_eq!(creating.device_row_id, None);
+        assert_eq!(creating.step.as_deref(), Some("reserving"));
+        assert_eq!(creating.active_seconds, None);
     }
 
     /// NEW-2: the three new rows hydrate tolerantly (TEXT-stored jsonb and

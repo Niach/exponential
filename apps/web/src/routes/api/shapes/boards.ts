@@ -5,6 +5,7 @@ import {
   getUserTeamIds,
 } from "@/lib/team-membership"
 import { createShapeRouteHandler } from "@/lib/shape-route"
+import { BOARD_COLUMNS } from "@/lib/shape-columns"
 
 // Server-pinned column allowlist (clients cannot widen it). `deleted_at` is
 // always NULL inside the shape (the where excludes non-null) but keeping it
@@ -14,22 +15,6 @@ import { createShapeRouteHandler } from "@/lib/shape-route"
 // clause filters on (Electric evaluates `where` server-side). Syncing it and
 // asking every client to filter is exactly what the first archiving attempt
 // did before it was deleted for leaking (REV2-103).
-const BOARD_COLUMNS = [
-  `id`,
-  `team_id`,
-  `name`,
-  `slug`,
-  `prefix`,
-  `color`,
-  `icon`,
-  `repository_id`,
-  `default_branch`,
-  `sort_order`,
-  `deleted_at`,
-  `created_at`,
-  `updated_at`,
-]
-
 export const Route = createFileRoute(`/api/shapes/boards`)({
   server: {
     handlers: {

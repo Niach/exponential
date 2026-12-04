@@ -3,27 +3,39 @@ import ExpUI
 import SwiftUI
 
 /// #EXP-1561 (waiting-cards.json): a DISMISSED card = THE card frame (the
-/// kind icon in its tint) at 80 % holding ONE line: `Dismissed` (xs,
-/// medium, muted), then the card's title (xs, muted, truncated). No label
-/// row, no body, no ×.
+/// kind icon in its tint) at 80 % holding ONE line: `line.label` (xs,
+/// medium, muted; #FEED-344: `Withdrawn` for a card its session withdrew),
+/// then the card's title (xs, muted, truncated); a withdrawal's reason =
+/// one more muted line under it (2 lines at most). No label row, no body,
+/// no ×.
 struct AskDismissedCard: View {
     let kind: AskDock.Kind
     let title: String
+    var line = WaitingCards.dismissedLine(withdrawn: false, reason: nil)
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
             AppIcon(kind == .plan ? AppIcons.codingPlan : AppIcons.uiHelp, size: 14)
                 .foregroundStyle(WaitingCardTint.color(kind))
-            HStack(spacing: 6) {
-                Text(WaitingCards.Copy.dismissed)
-                    .font(.expCaption.weight(.medium))
-                    .lineLimit(1)
-                    .fixedSize()
-                if !title.isEmpty {
-                    Text(title)
-                        .font(.expCaption)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(line.label)
+                        .font(.expCaption.weight(.medium))
                         .lineLimit(1)
+                        .fixedSize()
+                    if !title.isEmpty {
+                        Text(title)
+                            .font(.expCaption)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+                if let reason = line.reason {
+                    Text(reason)
+                        .font(.expCaption)
+                        .lineLimit(2)
                         .truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .foregroundStyle(DesignTokens.Palette.mutedForeground)
@@ -179,6 +191,11 @@ struct ChatAskCard: View {
     var caption: String?
     /// #EXP-1464: trailing the label line (`Open chat`).
     var headerTrailing: AnyView?
+    /// #EXP-2404 (decision-card.json ONE ANSWER PATH): a tap on the answer
+    /// row (answer mode already entered) where THE session composer is on
+    /// screen: the host brings the card to its band's front. nil = no
+    /// composer here: the card's chat opens first.
+    var onAnswerField: (() -> Void)?
     var onSubmit: (ChatCardAnswer) -> Void = { _ in }
 
     @Environment(AppDependencies.self) private var deps
@@ -194,13 +211,19 @@ struct ChatAskCard: View {
         switch row {
         case let .question(card) where card.dismissed == true:
             // #EXP-1561 (waiting-cards.json): THE dismissed line.
-            AskDismissedCard(kind: .question, title: AskDock.title(card.question))
+            AskDismissedCard(
+                kind: .question, title: AskDock.title(card.question),
+                line: WaitingCards.dismissedLine(withdrawn: card.withdrawn == true, reason: card.withdrawnReason)
+            )
         case let .question(card) where card.elicitation != nil:
             // #NEW-146 (elicitation-card.json): a third-party MCP server asks.
             elicitationCard(card, elicitation: card.elicitation!)
                 .accessibilityIdentifier(ElicitationCard.TestIds.card)
         case let .plan(card) where card.decision == "dismissed":
-            AskDismissedCard(kind: .plan, title: AskDock.title(card.plan))
+            AskDismissedCard(
+                kind: .plan, title: AskDock.title(card.plan),
+                line: WaitingCards.dismissedLine(withdrawn: card.withdrawn == true, reason: card.withdrawnReason)
+            )
         case let .question(card):
             questionCard(card)
                 .accessibilityIdentifier("chat-question-card")
@@ -296,12 +319,34 @@ struct ChatAskCard: View {
         return card.custom || picked.allSatisfy { label in card.options.contains { $0.label == label } }
     }
 
+    /// #EXP-2404: a question's answer is the card's ONE draft (the decision
+    /// drafts, shared with the band card and its composer).
+    private func questionDraft(_ card: ChatQuestionRow) -> PlanCardDraft {
+        DecisionDrafts.shared.draft(card.id)
+    }
+
+    /// #EXP-2404: a tap on the answer row: THE session composer answers it
+    /// (the card open at the band's front); off a composer, its chat first.
+    private func answerField(_ card: ChatQuestionRow) {
+        guard let model = DecisionModel(.question(card)) else { return }
+        UIApplication.endEditing()
+        DecisionDrafts.shared.answer(model, step: 0, key: DecisionAttachments.customKey(""))
+        if let onAnswerField { onAnswerField(); return }
+        let deps = deps
+        let accountId = accountId
+        Task { pushRoute(await AppRoute.openingInbox(card.sessionId, accountId: accountId, deps: deps)) }
+    }
+
     /// A question card's form: its surface, the options (rows or tiles) +
-    /// the `custom` field, and the Answer button (small, primary, leading).
+    /// the `custom` answer row, and the Answer button (small, primary, leading).
     private func questionForm(_ card: ChatQuestionRow) -> AnyView {
+        let draft = questionDraft(card)
         let editable = canAnswer && !card.answered
         let picked = card.answered ? card.picked : draft.answer("")
         let busy = answeringId == card.id
+        let answering = DecisionDrafts.shared.answering.map {
+            $0.cardId == card.id && $0.key == DecisionAttachments.customKey("")
+        } ?? false
         return AnyView(VStack(alignment: .leading, spacing: Self.answerGap) {
             if let surface = card.surface {
                 // Closed: the person's stamped `surfaceData` over the agent's
@@ -322,9 +367,10 @@ struct ChatAskCard: View {
                     options: card.options,
                     picked: picked,
                     editable: editable && !busy,
-                    customText: Binding(get: { draft.custom[""] ?? "" }, set: { draft.custom[""] = $0 }),
+                    customText: draft.custom[""] ?? "",
+                    answering: answering,
                     onToggle: { draft.toggle("", label: $0, multi: card.multi, order: card.options.map(\.label)) },
-                    onType: { draft.type("", text: $0, multi: card.multi) }
+                    onAnswerField: { answerField(card) }
                 )
             }
             // #EXP-2324: the answer's pictures and files, read-only.
@@ -458,7 +504,7 @@ struct ChatAskCard: View {
             messageId: card.id,
             answer: PlanCard.joinAnswers(picked),
             answers: .question(picked),
-            surfaceData: card.surface == nil ? nil : draft.surface.snapshot()
+            surfaceData: card.surface == nil ? nil : questionDraft(card).surface.snapshot()
         ))
     }
 }

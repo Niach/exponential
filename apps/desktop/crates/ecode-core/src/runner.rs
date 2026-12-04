@@ -95,7 +95,10 @@ fn complete(
 /// time (runner cleared, queued afresh); a second loss fails it `runner_lost`.
 /// `true` = re-queued.
 fn requeue_or_fail(state: &mut RunnerState, index: usize, at: i64, events: &mut Vec<Value>, reason: &str) -> bool {
-    if state.jobs[index].requeued {
+    // #EXP-2377: a runner that hands a job back on purpose (its app quits, an
+    // update) always queues it again; only a LOST runner spends the once.
+    let released = reason == "released";
+    if state.jobs[index].requeued && !released {
         complete(state, index, CheckConclusion::Failure, at, events, Some("runner_lost"));
         return false;
     }
@@ -110,7 +113,9 @@ fn requeue_or_fail(state: &mut RunnerState, index: usize, at: i64, events: &mut 
     job.runner = None;
     job.started_at = None;
     job.queued_at = at;
-    job.requeued = true;
+    if !released {
+        job.requeued = true;
+    }
     events.push(json!({ "kind": "job_requeued", "job": job_id, "reason": reason }));
     true
 }

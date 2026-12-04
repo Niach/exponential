@@ -312,14 +312,18 @@ struct CiRunPage: View {
     var onOpenExternal: () -> Void = {}
     /// #EXP-2214: a What happened row opens its pull request.
     var onOpenPr: (String) -> Void = { _ in }
+    /// #EXP-2439: the jobs filter field's text.
+    @State private var filter = ""
 
     var body: some View {
         let tree = CiRunView.ciRunTree(
-            model, selected: selected, log: log, now: now, phone: phone, busy: busy, jobOpen: phone && jobOpen
+            model, selected: selected, log: log, now: now, phone: phone, busy: busy, jobOpen: phone && jobOpen, filter: filter
         )
         ScrollView {
             CiSurface(surfaceId: "ci-run-\(model.run.id)\(jobOpen ? "-job" : "")", tree: tree) { name, context, payload in
                 switch name {
+                case CiRunView.Events.filter:
+                    if case let .string(text)? = payload?["value"] { filter = text } else { filter = "" }
                 case CiRunView.Events.select:
                     guard case let .string(job)? = context?["job"] else { return }
                     // Phones drill in on every press; wide, a new pick only.

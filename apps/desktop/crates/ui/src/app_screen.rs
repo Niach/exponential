@@ -870,6 +870,7 @@ impl AppScreenView {
             migrate_from: migrate_from.clone().filter(|_| pkg.get("migrations").is_some_and(|m| m.as_array().is_some_and(|l| !l.is_empty()))).map(|from| (from, serde_json::json!({ "migrations": pkg["migrations"].clone() }))),
             express: pkg.get("express").is_some(),
         });
+        let exponential = crate::exponential_ui_host::express_exponential(scope.clone());
         let ide = IdeHost::with_packages(ide_mode(cx), std::slice::from_ref(&pkg), Some(&theme), scope, cx);
         // VAPP-218: `app_navigate` replaces the request; deferred, since
         // the new screen re-opens the surface that is running the call.
@@ -891,7 +892,7 @@ impl AppScreenView {
                     cx.defer(move |cx| view.update(cx, |this, cx| this.request_screen(screen, params, cx)));
                 }
             });
-            let hook = crate::app_express::hook(app.id.clone(), envelope, Some(navigate));
+            let hook = crate::app_express::hook(app.id.clone(), envelope, Some(navigate), exponential);
             ide.host.update(cx, |host, _| host.set_express_action(Some(hook)));
         }
         let surface_id = open_surface(&ide.host, &pkg, resolved.as_ref(), self.picked_template.as_deref(), None, cx);

@@ -642,7 +642,10 @@ mod tests {
                     }
                     continue;
                 }
-                if !name.ends_with(".rs") || allowed.contains(&path) {
+                // A test module moved out to its own file (`<name>/tests.rs`,
+                // `*_tests.rs`, behind `#[cfg(test)] mod …;`) is tests' git too.
+                let test_file = name == "tests.rs" || name.ends_with("_tests.rs");
+                if !name.ends_with(".rs") || test_file || allowed.contains(&path) {
                     continue;
                 }
                 let text = std::fs::read_to_string(&path).unwrap_or_default();

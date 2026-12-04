@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { andClauses, sqlStringLiteral } from "@/lib/team-membership"
 import { createShapeRouteHandler } from "@/lib/shape-route"
+import { NOTIFICATION_COLUMNS } from "@/lib/shape-columns"
 
 // Per-user inbox feed. Streams only the requesting user's notification rows;
 // never anonymous. The where clause is server-computed from the bearer token
@@ -35,21 +36,7 @@ export const Route = createFileRoute(`/api/shapes/notifications`)({
       GET: createShapeRouteHandler({
         table: `notifications`,
         requireAuth: true,
-        columns: [
-          `id`,
-          `user_id`,
-          `issue_id`,
-          `team_id`,
-          `session_id`,
-          `device_id`,
-          `type`,
-          `title`,
-          `body`,
-          `read_at`,
-          `pushed_at`,
-          `created_at`,
-          `updated_at`,
-        ],
+        columns: NOTIFICATION_COLUMNS,
         getWhere: async (userId) => {
           if (!userId) return null
           return andClauses(

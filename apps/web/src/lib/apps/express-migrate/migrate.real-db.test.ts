@@ -193,6 +193,34 @@ describe.skipIf(!ready.ok)(`express-migrate on a real database`, () => {
     })
   })
 
+  // #VAPP-339: prod `arbeitsstunden`: held, then reworked by hand and published as a format 7 envelope.
+  it(`leaves alone an app whose published version is a format 7 write it did not make (a re-run never unpublishes it)`, async () => {
+    await inRollback(async (tx) => {
+      const s = await seed(tx)
+      const slug = `held-${id8()}`
+      const held = await s.app(slug, HELD)
+      expect((await runExpress7Migration(tx as Client, { apply: true, teamId: s.teamId })).apps[0]).toMatchObject({ status: `held` })
+      // The editor publishes a reworked format 7 envelope (no format 6 source): apps.package stays on HELD.
+      const { loadApp } = await import(`@/lib/apps/records-service`)
+      const rework = (await versionWrite(TIME_TRACKER)).envelope
+      const { number } = await writeVersionInTx(tx as never, await loadApp(tx as never, { id: held }), rework, { note: `Rework`, sessionId: null, createdBy: s.userId, byOwner: true })
+      await publishVersionInTx(tx as never, { id: held }, { number, byOwner: true, userId: s.userId })
+      const before = await appRow(tx, held)
+      expect(before.package).toEqual(HELD)
+      expect(before.express_hash).toBe(rework.hash)
+      const rows = await versions(tx, held)
+
+      for (const only of [undefined, [slug]]) {
+        const again = await runExpress7Migration(tx as Client, { apply: true, teamId: s.teamId, only })
+        expect(again.apps[0]).toMatchObject({ status: `current`, reason: expect.stringMatching(new RegExp(`v${number} \\(the published version\\) is a format 7 write`)) })
+        expect(again.totals).toMatchObject({ current: 1, held: 0, versionsWritten: 0 })
+      }
+      const after = await appRow(tx, held)
+      expect([after.express_hash, after.express, after.express_draft, after.published_version]).toEqual([before.express_hash, before.express, before.express_draft, number])
+      expect(await versions(tx, held)).toEqual(rows)
+    })
+  })
+
   it(`publishHeld publishes a held app`, async () => {
     await inRollback(async (tx) => {
       const s = await seed(tx)

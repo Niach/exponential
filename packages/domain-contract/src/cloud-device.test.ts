@@ -14,12 +14,15 @@ import {
   menuItems,
   periodEnd,
   resetsLabel,
+  restoreRetry,
   sessionStart,
   stateBadge,
   suspendDue,
   transition,
   usageRows,
   wakes,
+  tierRows,
+  createCard,
 } from "./cloud-device"
 
 describe(`cloud-device.json`, () => {
@@ -31,6 +34,8 @@ describe(`cloud-device.json`, () => {
   for (const c of CLOUD_DEVICE.suspendCases)
     it(`suspend: ${c.name}`, () =>
       expect(suspendDue({ ...c, state: c.state as CloudState, tier: c.tier as CloudTier })).toBe(c.expected as never))
+  for (const c of CLOUD_DEVICE.restoreCases)
+    it(`restore: ${c.name}`, () => expect(restoreRetry(c.failures)).toEqual(c.expected))
   for (const c of CLOUD_DEVICE.sessionCases)
     it(`session: ${c.name}`, () => expect(sessionStart(c.tier as CloudTier, c.busySessions)).toBe(c.expected as never))
   for (const c of CLOUD_DEVICE.activeCases)
@@ -50,6 +55,10 @@ describe(`cloud-device.json`, () => {
   for (const c of CLOUD_DEVICE.menuCases)
     it(`menu: ${c.name}`, () => expect(menuItems(c.state as CloudState)).toEqual(c.expected as never))
   for (const c of CLOUD_DEVICE.kindCases) it(`kind: ${c.name}`, () => expect(kindIcon(c.kind)).toBe(c.expected))
+  for (const c of CLOUD_DEVICE.tierRowCases)
+    it(`tier rows: ${c.name}`, () => expect(tierRows(c.selected as CloudTier | null)).toEqual(c.expected as never))
+  for (const c of CLOUD_DEVICE.cardCases)
+    it(`card: ${c.name}`, () => expect(createCard(c.state as CloudState | null, c.step)).toBe(c.expected as never))
   it(`every refusal is reached`, () => {
     const seen = new Set(CLOUD_DEVICE.actionCases.map((c) => (c.expected as { refusal?: string }).refusal).filter(Boolean))
     expect([...seen].sort()).toEqual(Object.keys(CLOUD_DEVICE.refusals).sort())

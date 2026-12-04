@@ -23,7 +23,8 @@ run-name: release-suite${{ inputs.only && format(' (only {0})', inputs.only) || 
 # SwiftPM replay (ios-core.yml; informational on PRs), and every
 # Exponential UI renderer + conformance + bench (exponential-ui.yml),
 # eTalk's phone facade (etalk-ffi: bindings drift + Swift/Kotlin suites),
-# and ePilot's live agent space on a ready desktop (epilot-space-live).
+# ePilot's live agent space on a ready desktop (epilot-space-live), and the
+# cloud devices' host daemon on KVM: lifecycle + escape suite (cloud-host-kvm).
 
 on:
   push:
@@ -329,6 +330,53 @@ jobs:
         run: |
           sudo journalctl -u exponential-space-guard.service -u polkit.service --no-pager -n 200 || true
 
+  # #EXP-2367: the cloud devices' host daemon on real KVM. GitHub's Linux
+  # runners expose /dev/kvm (the udev rule makes it usable, as for the
+  # Android emulator); Ubuntu 24.04's AppArmor userns restriction goes off so
+  # the unprivileged rig (user + net namespace, real tap, real nft ruleset)
+  # runs as on mint. Two tests: the lifecycle (boot, MMDS, snapshot, resume
+  # ping, image update) and the escape suite (a hostile guest: host,
+  # neighbour, metadata, LAN, SMTP, foreign DNS, MAC/IP spoofing, balloon
+  # grab, fork bomb, disk fill, a miner the watchdog suspends).
+  cloud-host-kvm:
+    needs: dedupe
+    if: needs.dedupe.outputs.run == 'true' && (!inputs.only || inputs.only == 'cloud-host-kvm')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/apt-mirror
+      - name: KVM, user namespaces, nft, squashfs-tools
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          # The trigger returns before the rule applies: settle, then fall
+          # back to a chmod so only a host without /dev/kvm fails here.
+          sudo udevadm settle --timeout=30 || true
+          ls -l /dev/kvm
+          test -w /dev/kvm || sudo chmod 0666 /dev/kvm
+          test -w /dev/kvm
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo apt-get install -y nftables squashfs-tools
+          unshare -Urn sh -c 'ip tuntap add dev t0 mode tap && nft list ruleset'
+      - name: Firecracker v1.18 + the test image (pinned)
+        run: sh apps/desktop/crates/cloud-host/tests/kvm/fetch-artifacts.sh "$RUNNER_TEMP/fc"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop
+          shared-key: cloud-host-kvm
+      - uses: ./.github/actions/cargo-fetch
+      - name: KVM tests (lifecycle + escape suite)
+        working-directory: apps/desktop
+        env:
+          EXP_CLOUD_HOST_KVM: '1'
+        run: |
+          mkdir -p "$RUNNER_TEMP/kvm-runs"
+          EXP_FC_BIN="$RUNNER_TEMP/fc/firecracker" EXP_FC_IMAGE_DIR="$RUNNER_TEMP/fc/image" EXP_CLOUD_HOST_TEST_DIR="$RUNNER_TEMP/kvm-runs" \
+            cargo test --locked -p cloud-host --features kvm-tests --test kvm -- --nocapture --test-threads=1
+
   # #NEW-134: Postgres 17 + pgvector, the real model.
   embeddings:
     needs: dedupe
@@ -623,9 +671,10 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@${{ env.WASM_BINDGEN_VERSION }}
-      - run: scripts/build-eengine-express-wasm.sh
+      # The script hashes the sources with bun (SOURCE_HASH, #3851).
       - uses: ./.github/actions/setup-bun
       - uses: ./.github/actions/bun-install
+      - run: scripts/build-eengine-express-wasm.sh
       - name: Replay + size budget
         working-directory: packages/eengine
         run: bun run test:wasm
@@ -851,6 +900,10 @@ jobs:
       - name: Build the chat store facade for the JVM unit tests
         working-directory: apps/desktop
         run: cargo build -p chat-store-ffi --release
+      # #EXP-2444: the domain core's facade (DomainFfiSmokeTest).
+      - name: Build the domain core facade for the JVM unit tests
+        working-directory: apps/desktop
+        run: cargo build -p domain-ffi --release
       - name: Build the eui facade for the JVM unit tests
         working-directory: apps/desktop
         run: cargo build -p exponential-ui-ffi --release

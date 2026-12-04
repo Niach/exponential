@@ -3,7 +3,7 @@ name = "cloud-host"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
-description = "exponential-cloud-host (#EXP-2364): the per-box daemon of Exponential's cloud devices. Drives Firecracker under the jailer (netns, tap, nftables, LUKS overlays, snapshot/resume over UFFD, balloon, metering) and dials out to apps/web."
+description = "exponential-cloud-host (#EXP-2364): the per-box daemon of Exponential's cloud devices. Drives Firecracker under the jailer (netns, tap, nftables, LUKS overlays, snapshot/resume over UFFD, balloon, metering, restic backups) and dials out to apps/web."
 publish = false
 
 # A server daemon: never a dependency of an app crate (tests/dependency_gate.rs).
@@ -19,7 +19,7 @@ libc = { workspace = true }
 log = "0.4"
 # The host key (ed25519): the same ring the api crate signs the CLI's device key with.
 ring = "0.17"
-# The outbound WebSocket to apps/web (protocol stub until package 5).
+# The outbound WebSocket to apps/web (protocol 2: signed frames both ways).
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
 tokio-tungstenite = { workspace = true }
 futures-util = { workspace = true }

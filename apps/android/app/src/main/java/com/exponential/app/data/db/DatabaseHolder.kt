@@ -37,11 +37,13 @@ class DatabaseHolder @Inject constructor(
                 ExponentialDatabase::class.java,
                 "exponential-$accountId-v2.db",
             )
-                // 104 → 105 (EXP-1459), 105 → 106 (#VAPP-186) and 106 → 107 (#EXP-1534) migrate in place (rows and every
-                // shape's offset survive). Any OLDER schema wipes and lets
-                // Electric resync: every table but electric_offsets is a synced
-                // shape, so nothing local is lost.
-                .addMigrations(MIGRATION_104_105, MIGRATION_105_106, MIGRATION_106_107, MIGRATION_107_108, MIGRATION_108_109, MIGRATION_109_110, MIGRATION_110_111, MIGRATION_111_112, MIGRATION_112_113, MIGRATION_113_114, MIGRATION_114_115, MIGRATION_115_116, MIGRATION_116_117, MIGRATION_117_118, MIGRATION_118_119, MIGRATION_119_120, MIGRATION_120_121, MIGRATION_121_122, MIGRATION_122_123, MIGRATION_123_124, MIGRATION_124_125, MIGRATION_125_126, MIGRATION_126_127, MIGRATION_127_128, MIGRATION_128_129, MIGRATION_129_130, MIGRATION_130_131, MIGRATION_131_132, MIGRATION_132_133, MIGRATION_133_134, MIGRATION_134_135, MIGRATION_135_136, MIGRATION_136_137, MIGRATION_137_138, MIGRATION_138_139, MIGRATION_139_140, MIGRATION_140_141, MIGRATION_141_142)
+                // v104 → v143 migrate in place through the hand-written
+                // [EXPLICIT_MIGRATIONS], v143 on through the @Database's
+                // AutoMigrations (#EXP-2430); rows and every shape's offset
+                // survive. Any OLDER schema wipes and lets Electric resync:
+                // every table but electric_offsets is a synced shape, so
+                // nothing local is lost.
+                .addMigrations(*EXPLICIT_MIGRATIONS)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
             instances[accountId] = db

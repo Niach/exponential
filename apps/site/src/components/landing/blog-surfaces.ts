@@ -1,4 +1,4 @@
-/* The blog posts' two A2UI surfaces (from apps/marketing/src/blog/surfaces.ts),
+/* The blog posts' two A2UI surfaces (ported from the retired apps/marketing),
    painted at build time by genUI (EuiSurface without a client directive). */
 import type { NestedNode as Nested } from "@exponential_app/eui"
 

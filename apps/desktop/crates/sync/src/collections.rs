@@ -3,7 +3,7 @@
 //!
 //! Design (§5.8, mirrored from §3.5's threading model):
 //!
-//! * **One `gpui::Entity<Collection<T>>` per shape** (43 entities), all held
+//! * **One `gpui::Entity<Collection<T>>` per shape** (44 entities), all held
 //!   by the global [`Store`]. Separate entities give fine-grained
 //!   `cx.notify()` — an issue update wakes only the issue-list views, not the
 //!   label chips.
@@ -44,7 +44,7 @@ use crate::shapes::{shape_by_name, ShapeSpec};
 use crate::store::{ShapeStore, StoreError};
 
 use domain::rows::{
-    AgentDefRow, Attachment, Board, Comment, ComposerDraftRow, DeviceRow, DeviceWorktreeRow, Issue, IssueDraftRow,
+    AgentDefRow, Attachment, Board, CloudDeviceRow, Comment, ComposerDraftRow, DeviceRow, DeviceWorktreeRow, Issue, IssueDraftRow,
     IssueEvent, IssueLabel, IssueRelation, IssueStatusRow, IssueSubscriber, Label, MessageRow, ConversationRow,
     Notification, PullRequestCheckRow, RepositoryRow, MergeTrainRow, MergeTrainEventRow, SidebarLayoutRow, PullRequestIssueRow, PullRequestRow, SessionIssueRow, SessionReadRow,
     EventRow, PromptRow, SkillRow, DesignSystemRow, DesignSystemVersionRow, DesignSystemDefaultRow, CiRunRow, CiJobRow, AppRow, AppVersionRow, AppRecordRow, SessionRow, Team, TeamInvite, TeamMember, User,
@@ -155,7 +155,7 @@ pub fn derive_active_health(
 // Per-shape reactive collections
 // ---------------------------------------------------------------------------
 
-/// A typed row hydratable from the store's snake_case JSON objects. The 43
+/// A typed row hydratable from the store's snake_case JSON objects. The 44
 /// impls below bind each `domain::rows` struct to its [`ShapeSpec`].
 pub trait ShapeRow: serde::de::DeserializeOwned + Send + 'static {
     fn spec() -> &'static ShapeSpec;
@@ -227,6 +227,7 @@ id_shape_row!(MergeTrainEventRow, "merge_train_events");
 id_shape_row!(DesignSystemRow, "design_systems");
 id_shape_row!(DesignSystemVersionRow, "design_system_versions");
 id_shape_row!(DesignSystemDefaultRow, "design_system_defaults");
+id_shape_row!(CloudDeviceRow, "cloud_devices");
 
 /// EXP-1459: the three shapes that carry sealed content.
 macro_rules! sealed_shape_row {
@@ -503,6 +504,33 @@ impl<T: ShapeRow> Collection<T> {
         old
     }
 
+    /// #EXP-2445: one page of a refetch ([`refetch_into`]): each row over
+    /// the one it replaces (dropped at once, so the old table shrinks as the
+    /// new one lands). Confirms a seeded row the page holds, like any upsert.
+    fn write_page(&mut self, rows: Vec<(RowKey, T)>) {
+        for (key, row) in rows {
+            self.upsert(key, row);
+        }
+    }
+
+    /// #EXP-2445: the refetch's last page landed: the synced rows no page
+    /// held go (seeded rows stay, as [`Self::install`] keeps them), and it
+    /// counts as ONE wholesale write (every group moves, the change log
+    /// tells nothing before it), as the swap it replaces did.
+    fn finish_refetch(&mut self, seen: &HashSet<RowKey>) {
+        let gone: Vec<RowKey> = self.rows.keys().filter(|key| !seen.contains(*key)).cloned().collect();
+        for key in &gone {
+            if let Some(row) = self.rows.remove(key) {
+                self.unindex(key, &row);
+            }
+        }
+        self.group_revisions.clear();
+        self.group_floor = self.revision + 1;
+        self.log.clear();
+        self.log_floor = self.revision + 1;
+        self.revision += 1;
+    }
+
     fn upsert(&mut self, key: RowKey, row: T) {
         self.index(&key, &row);
         let seeded = self.seeded.remove(&key);
@@ -573,12 +601,39 @@ impl<T: ShapeRow> Hydrated<T> {
     fn read(sqlite: &ShapeStore) -> Option<Self> {
         let spec = T::spec();
         let _span = tracing::debug_span!("sync.hydrate", shape = spec.name).entered();
-        match sqlite.read_all(spec) {
-            Ok(maps) => Some(Self::build(decode_rows::<T>(maps))),
+        match read_decoded::<T>(sqlite) {
+            Ok(rows) => Some(Self::build(rows)),
             Err(err) => {
                 log::warn!("[sync {}] hydrate read failed: {err}", spec.name);
                 None
             }
+        }
+    }
+}
+
+/// #EXP-2445: rows per [`ShapeStore::read_page`] of a wholesale read.
+const PAGE_ROWS: usize = 2048;
+
+/// #EXP-2445: one page of `T`'s table decoded, and where the next starts
+/// (`None` = this was the last).
+fn read_page_rows<T: ShapeRow>(sqlite: &ShapeStore, after: Option<&RowKey>) -> Result<(Vec<(RowKey, T)>, Option<RowKey>), StoreError> {
+    let spec = T::spec();
+    let maps = sqlite.read_page(spec, after, PAGE_ROWS)?;
+    let next = if maps.len() < PAGE_ROWS { None } else { maps.last().and_then(|row| ShapeStore::page_key(spec, row)) };
+    Ok((decode_rows::<T>(maps), next))
+}
+
+/// #EXP-2445: the whole table of `T`, decoded a page at a time (the raw
+/// maps of the whole table are never held at once).
+fn read_decoded<T: ShapeRow>(sqlite: &ShapeStore) -> Result<Vec<(RowKey, T)>, StoreError> {
+    let mut out = Vec::new();
+    let mut after = None;
+    loop {
+        let (rows, next) = read_page_rows::<T>(sqlite, after.as_ref())?;
+        out.extend(rows);
+        match next {
+            Some(next) => after = Some(next),
+            None => return Ok(out),
         }
     }
 }
@@ -643,7 +698,7 @@ pub fn decode_rows<T: ShapeRow>(maps: Vec<Map<String, Value>>) -> Vec<(RowKey, T
         .collect()
 }
 
-/// The 43 collection entities (§5.8). Cloning is cheap — `Entity` handles.
+/// The 44 collection entities (§5.8). Cloning is cheap — `Entity` handles.
 #[derive(Clone)]
 pub struct Collections {
     pub teams: Entity<Collection<Team>>,
@@ -732,6 +787,10 @@ pub struct Collections {
     pub design_systems: Entity<Collection<DesignSystemRow>>,
     pub design_system_versions: Entity<Collection<DesignSystemVersionRow>>,
     pub design_system_defaults: Entity<Collection<DesignSystemDefaultRow>>,
+    /// #EXP-2363 the member's cloud device and the shared ones (the 44th
+    /// shape): the device page's tier/state/usage, joined to `devices` by
+    /// `device_row_id`.
+    pub cloud_devices: Entity<Collection<CloudDeviceRow>>,
     /// #PERF-9: the heavy shapes ([`HYDRATE_OFF_MAIN`]) whose startup
     /// hydrate is still being read off the main thread; a delta of one waits
     /// for its install ([`Self::hydrated`]). Disconnects = installed.
@@ -742,7 +801,7 @@ pub struct Collections {
 }
 
 /// Run `$body` once per shape with `$entity` bound to that shape's collection
-/// entity — the single dispatch point that keeps the 43-way fan-out in one
+/// entity — the single dispatch point that keeps the 44-way fan-out in one
 /// place.
 macro_rules! for_each_collection {
     ($collections:expr, $entity:ident => $body:expr) => {{
@@ -832,6 +891,8 @@ macro_rules! for_each_collection {
         $body;
         let $entity = &$collections.design_system_defaults;
         $body;
+        let $entity = &$collections.cloud_devices;
+        $body;
     }};
 }
 
@@ -881,6 +942,7 @@ impl Collections {
             design_systems: cx.new(|_| Collection::new()),
             design_system_versions: cx.new(|_| Collection::new()),
             design_system_defaults: cx.new(|_| Collection::new()),
+            cloud_devices: cx.new(|_| Collection::new()),
             hydrating: Arc::default(),
             generation: Arc::default(),
         }
@@ -944,58 +1006,59 @@ impl Collections {
     /// Apply one committed batch's keys to the matching typed collection
     /// (foreground; point-reads from the read-only WAL connection, §5.8).
     /// #LOGS-3: read and decode one batch of `shape` (call it OFF the main
-    /// thread); `None` = nothing to commit.
+    /// thread); `None` = nothing to commit. A full replace goes
+    /// [`Self::refetch`] instead.
     pub(crate) fn prepare(
         shape: &str,
         keys: &[RowKey],
-        full_replace: bool,
         up_to_date: bool,
         sqlite: &ShapeStore,
     ) -> Option<Prepared> {
         match shape {
-            "teams" => prepare_for(|c| &c.teams, keys, full_replace, up_to_date, sqlite),
-            "boards" => prepare_for(|c| &c.boards, keys, full_replace, up_to_date, sqlite),
-            "issues" => prepare_for(|c| &c.issues, keys, full_replace, up_to_date, sqlite),
-            "labels" => prepare_for(|c| &c.labels, keys, full_replace, up_to_date, sqlite),
-            "issue_labels" => prepare_for(|c| &c.issue_labels, keys, full_replace, up_to_date, sqlite),
-            "users" => prepare_for(|c| &c.users, keys, full_replace, up_to_date, sqlite),
-            "team_members" => prepare_for(|c| &c.team_members, keys, full_replace, up_to_date, sqlite),
-            "team_invites" => prepare_for(|c| &c.team_invites, keys, full_replace, up_to_date, sqlite),
-            "comments" => prepare_for(|c| &c.comments, keys, full_replace, up_to_date, sqlite),
-            "attachments" => prepare_for(|c| &c.attachments, keys, full_replace, up_to_date, sqlite),
-            "notifications" => prepare_for(|c| &c.notifications, keys, full_replace, up_to_date, sqlite),
-            "issue_events" => prepare_for(|c| &c.issue_events, keys, full_replace, up_to_date, sqlite),
-            "issue_subscribers" => prepare_for(|c| &c.issue_subscribers, keys, full_replace, up_to_date, sqlite),
-            "sessions" => prepare_for(|c| &c.sessions, keys, full_replace, up_to_date, sqlite),
-            "session_issues" => prepare_for(|c| &c.session_issues, keys, full_replace, up_to_date, sqlite),
-            "messages" => prepare_for(|c| &c.messages, keys, full_replace, up_to_date, sqlite),
-            "conversations" => prepare_for(|c| &c.conversations, keys, full_replace, up_to_date, sqlite),
-            "pull_requests" => prepare_for(|c| &c.pull_requests, keys, full_replace, up_to_date, sqlite),
-            "pull_request_issues" => prepare_for(|c| &c.pull_request_issues, keys, full_replace, up_to_date, sqlite),
-            "pull_request_checks" => prepare_for(|c| &c.pull_request_checks, keys, full_replace, up_to_date, sqlite),
-            "issue_statuses" => prepare_for(|c| &c.issue_statuses, keys, full_replace, up_to_date, sqlite),
-            "devices" => prepare_for(|c| &c.devices, keys, full_replace, up_to_date, sqlite),
-            "device_worktrees" => prepare_for(|c| &c.device_worktrees, keys, full_replace, up_to_date, sqlite),
-            "issue_relations" => prepare_for(|c| &c.issue_relations, keys, full_replace, up_to_date, sqlite),
-            "issue_drafts" => prepare_for(|c| &c.issue_drafts, keys, full_replace, up_to_date, sqlite),
-            "composer_drafts" => prepare_for(|c| &c.composer_drafts, keys, full_replace, up_to_date, sqlite),
-            "session_reads" => prepare_for(|c| &c.session_reads, keys, full_replace, up_to_date, sqlite),
-            "agents" => prepare_for(|c| &c.agents, keys, full_replace, up_to_date, sqlite),
-            "events" => prepare_for(|c| &c.events, keys, full_replace, up_to_date, sqlite),
-            "prompts" => prepare_for(|c| &c.prompts, keys, full_replace, up_to_date, sqlite),
-            "apps" => prepare_for(|c| &c.apps, keys, full_replace, up_to_date, sqlite),
-            "app_versions" => prepare_for(|c| &c.app_versions, keys, full_replace, up_to_date, sqlite),
-            "app_records" => prepare_for(|c| &c.app_records, keys, full_replace, up_to_date, sqlite),
-            "skills" => prepare_for(|c| &c.skills, keys, full_replace, up_to_date, sqlite),
-            "ci_runs" => prepare_for(|c| &c.ci_runs, keys, full_replace, up_to_date, sqlite),
-            "ci_jobs" => prepare_for(|c| &c.ci_jobs, keys, full_replace, up_to_date, sqlite),
-            "sidebar_layout" => prepare_for(|c| &c.sidebar_layout, keys, full_replace, up_to_date, sqlite),
-            "repositories" => prepare_for(|c| &c.repositories, keys, full_replace, up_to_date, sqlite),
-            "merge_trains" => prepare_for(|c| &c.merge_trains, keys, full_replace, up_to_date, sqlite),
-            "merge_train_events" => prepare_for(|c| &c.merge_train_events, keys, full_replace, up_to_date, sqlite),
-            "design_systems" => prepare_for(|c| &c.design_systems, keys, full_replace, up_to_date, sqlite),
-            "design_system_versions" => prepare_for(|c| &c.design_system_versions, keys, full_replace, up_to_date, sqlite),
-            "design_system_defaults" => prepare_for(|c| &c.design_system_defaults, keys, full_replace, up_to_date, sqlite),
+            "teams" => prepare_for(|c| &c.teams, keys, up_to_date, sqlite),
+            "boards" => prepare_for(|c| &c.boards, keys, up_to_date, sqlite),
+            "issues" => prepare_for(|c| &c.issues, keys, up_to_date, sqlite),
+            "labels" => prepare_for(|c| &c.labels, keys, up_to_date, sqlite),
+            "issue_labels" => prepare_for(|c| &c.issue_labels, keys, up_to_date, sqlite),
+            "users" => prepare_for(|c| &c.users, keys, up_to_date, sqlite),
+            "team_members" => prepare_for(|c| &c.team_members, keys, up_to_date, sqlite),
+            "team_invites" => prepare_for(|c| &c.team_invites, keys, up_to_date, sqlite),
+            "comments" => prepare_for(|c| &c.comments, keys, up_to_date, sqlite),
+            "attachments" => prepare_for(|c| &c.attachments, keys, up_to_date, sqlite),
+            "notifications" => prepare_for(|c| &c.notifications, keys, up_to_date, sqlite),
+            "issue_events" => prepare_for(|c| &c.issue_events, keys, up_to_date, sqlite),
+            "issue_subscribers" => prepare_for(|c| &c.issue_subscribers, keys, up_to_date, sqlite),
+            "sessions" => prepare_for(|c| &c.sessions, keys, up_to_date, sqlite),
+            "session_issues" => prepare_for(|c| &c.session_issues, keys, up_to_date, sqlite),
+            "messages" => prepare_for(|c| &c.messages, keys, up_to_date, sqlite),
+            "conversations" => prepare_for(|c| &c.conversations, keys, up_to_date, sqlite),
+            "pull_requests" => prepare_for(|c| &c.pull_requests, keys, up_to_date, sqlite),
+            "pull_request_issues" => prepare_for(|c| &c.pull_request_issues, keys, up_to_date, sqlite),
+            "pull_request_checks" => prepare_for(|c| &c.pull_request_checks, keys, up_to_date, sqlite),
+            "issue_statuses" => prepare_for(|c| &c.issue_statuses, keys, up_to_date, sqlite),
+            "devices" => prepare_for(|c| &c.devices, keys, up_to_date, sqlite),
+            "device_worktrees" => prepare_for(|c| &c.device_worktrees, keys, up_to_date, sqlite),
+            "issue_relations" => prepare_for(|c| &c.issue_relations, keys, up_to_date, sqlite),
+            "issue_drafts" => prepare_for(|c| &c.issue_drafts, keys, up_to_date, sqlite),
+            "composer_drafts" => prepare_for(|c| &c.composer_drafts, keys, up_to_date, sqlite),
+            "session_reads" => prepare_for(|c| &c.session_reads, keys, up_to_date, sqlite),
+            "agents" => prepare_for(|c| &c.agents, keys, up_to_date, sqlite),
+            "events" => prepare_for(|c| &c.events, keys, up_to_date, sqlite),
+            "prompts" => prepare_for(|c| &c.prompts, keys, up_to_date, sqlite),
+            "apps" => prepare_for(|c| &c.apps, keys, up_to_date, sqlite),
+            "app_versions" => prepare_for(|c| &c.app_versions, keys, up_to_date, sqlite),
+            "app_records" => prepare_for(|c| &c.app_records, keys, up_to_date, sqlite),
+            "skills" => prepare_for(|c| &c.skills, keys, up_to_date, sqlite),
+            "ci_runs" => prepare_for(|c| &c.ci_runs, keys, up_to_date, sqlite),
+            "ci_jobs" => prepare_for(|c| &c.ci_jobs, keys, up_to_date, sqlite),
+            "sidebar_layout" => prepare_for(|c| &c.sidebar_layout, keys, up_to_date, sqlite),
+            "repositories" => prepare_for(|c| &c.repositories, keys, up_to_date, sqlite),
+            "merge_trains" => prepare_for(|c| &c.merge_trains, keys, up_to_date, sqlite),
+            "merge_train_events" => prepare_for(|c| &c.merge_train_events, keys, up_to_date, sqlite),
+            "design_systems" => prepare_for(|c| &c.design_systems, keys, up_to_date, sqlite),
+            "design_system_versions" => prepare_for(|c| &c.design_system_versions, keys, up_to_date, sqlite),
+            "design_system_defaults" => prepare_for(|c| &c.design_system_defaults, keys, up_to_date, sqlite),
+            "cloud_devices" => prepare_for(|c| &c.cloud_devices, keys, up_to_date, sqlite),
             other => {
                 log::warn!("[sync] delta for unknown shape {other}");
                 None
@@ -1006,6 +1069,33 @@ impl Collections {
     /// Commit a [`Self::prepare`]d batch of `shape` (main thread).
     pub(crate) fn commit(&self, shape: &str, prepared: Prepared, sqlite: &Arc<ShapeStore>, cx: &mut AsyncApp) {
         prepared(self, cx);
+        self.committed(shape, sqlite, cx);
+    }
+
+    /// #EXP-2445: a §5.6c refetch of `shape` ([`refetch_into`]: page by
+    /// page, never a second copy of the table); `live` = still wanted (the
+    /// account), asked before every page lands. Stops on a sign-out or an
+    /// account switch ([`Self::clear_all`] / [`Self::hydrate_all`]).
+    pub(crate) async fn refetch(&self, shape: &str, up_to_date: bool, sqlite: &Arc<ShapeStore>, live: &dyn Fn(&mut AsyncApp) -> bool, cx: &mut AsyncApp) {
+        let generation = self.generation.load(Ordering::SeqCst);
+        let current = Arc::clone(&self.generation);
+        let live = move |cx: &mut AsyncApp| current.load(Ordering::SeqCst) == generation && live(cx);
+        let mut found = false;
+        for_each_collection!(self, entity => if !found && entity_spec(entity).name == shape {
+            found = true;
+            refetch_into(entity, sqlite, up_to_date, &live, cx).await;
+        });
+        if !found {
+            log::warn!("[sync] refetch of unknown shape {shape}");
+            return;
+        }
+        if live(cx) {
+            self.committed(shape, sqlite, cx);
+        }
+    }
+
+    /// After a batch of `shape` landed (main thread).
+    fn committed(&self, shape: &str, sqlite: &Arc<ShapeStore>, cx: &mut AsyncApp) {
         if shape == "sessions" {
             // EXP-1459: a digest opened before its session's row arrived
             // learns its root now. #PERF-1: its reads run off the main thread
@@ -1021,16 +1111,20 @@ impl Collections {
     /// executor while the main thread waits on nothing.
     pub(crate) async fn apply(&self, shape: &str, keys: Vec<RowKey>, full_replace: bool, up_to_date: bool, sqlite: &Arc<ShapeStore>, cx: &mut AsyncApp) {
         self.hydrated(shape).await;
+        if full_replace {
+            self.refetch(shape, up_to_date, sqlite, &|_| true, cx).await;
+            return;
+        }
         let read = {
             let (shape, sqlite) = (shape.to_string(), Arc::clone(sqlite));
-            cx.background_executor().spawn(async move { Self::prepare(&shape, &keys, full_replace, up_to_date, &sqlite) })
+            cx.background_executor().spawn(async move { Self::prepare(&shape, &keys, up_to_date, &sqlite) })
         };
         if let Some(prepared) = read.await {
             self.commit(shape, prepared, sqlite, cx);
         }
     }
 
-    /// Full hydrate of all 43 collections from SQLite (§5.8 "hydrate typed
+    /// Full hydrate of all 44 collections from SQLite (§5.8 "hydrate typed
     /// in-memory collections from SQLite at startup"). The light shapes run
     /// synchronously on the foreground, so the first frame paints the
     /// last-known board: every batch committed to SQLite has a matching
@@ -1131,7 +1225,7 @@ impl Collections {
         out
     }
 
-    /// Run `on_change` on `V` whenever ANY of the 43 collections notifies
+    /// Run `on_change` on `V` whenever ANY of the 44 collections notifies
     /// (EXP-1326: the IDE's cached dock area re-renders on every synced
     /// change this way, so a screen reading a collection without observing
     /// it never goes stale behind the cache).
@@ -1374,14 +1468,13 @@ fn hydrate_collection<T: ShapeRow>(
     cx: &mut App,
 ) {
     let spec = T::spec();
-    let maps = match sqlite.read_all(spec) {
-        Ok(maps) => maps,
+    let rows = match read_decoded::<T>(sqlite) {
+        Ok(rows) => rows,
         Err(err) => {
             log::warn!("[sync {}] hydrate read failed: {err}", spec.name);
             return;
         }
     };
-    let rows = decode_rows::<T>(maps);
     let phase = phase_from_store(sqlite, spec.name);
     entity.update(cx, |collection, cx| {
         collection.replace_all(rows);
@@ -1393,26 +1486,18 @@ fn hydrate_collection<T: ShapeRow>(
 /// #LOGS-3: one shape batch read back from SQLite and decoded, OFF the main
 /// thread ([`read_batch`]); [`commit_batch`] writes it into the collection
 /// on the main thread. A point read waits on the disk, and on a busy machine
-/// (agents building, swap) that wait reached seconds on the UI thread.
-enum Batch<T> {
-    /// §5.6c atomic refetch: the whole table (#PERF-9: indexed off main).
-    Replace(Hydrated<T>),
-    /// Per key: the row (an upsert) or `None` (gone: a delete).
-    Rows(Vec<(RowKey, Option<T>)>),
-}
+/// (agents building, swap) that wait reached seconds on the UI thread. Per
+/// key: the row (an upsert) or `None` (gone: a delete). A §5.6c refetch
+/// (the whole table) goes [`refetch_into`] instead.
+type Batch<T> = Vec<(RowKey, Option<T>)>;
 
 /// A batch ready for the main thread.
 pub(crate) type Prepared = Box<dyn FnOnce(&Collections, &mut AsyncApp) + Send>;
 
-fn read_batch<T: ShapeRow>(keys: &[RowKey], full_replace: bool, sqlite: &ShapeStore) -> Option<(Batch<T>, ShapeSyncPhase)> {
+fn read_batch<T: ShapeRow>(keys: &[RowKey], sqlite: &ShapeStore) -> Option<(Batch<T>, ShapeSyncPhase)> {
     let spec = T::spec();
-    let _span = tracing::debug_span!("sync.read", shape = spec.name, rows = keys.len(), full_replace).entered();
+    let _span = tracing::debug_span!("sync.read", shape = spec.name, rows = keys.len()).entered();
     let phase = phase_from_store(sqlite, spec.name);
-    if full_replace {
-        // §5.6c atomic refetch: the batch replaced the WHOLE table in one
-        // commit — re-hydrate wholesale (point reads are not enough).
-        return Hydrated::read(sqlite).map(|rows| (Batch::Replace(rows), phase));
-    }
     let mut rows = Vec::with_capacity(keys.len());
     for key in keys {
         match sqlite.read_by_key(spec, key) {
@@ -1429,45 +1514,93 @@ fn read_batch<T: ShapeRow>(keys: &[RowKey], full_replace: bool, sqlite: &ShapeSt
             Err(err) => log::warn!("[sync {}] point read failed: {err}", spec.name),
         }
     }
-    Some((Batch::Rows(rows), phase))
+    Some((rows, phase))
 }
 
 fn commit_batch<T: ShapeRow>(entity: &Entity<Collection<T>>, batch: Batch<T>, phase: ShapeSyncPhase, up_to_date: bool, cx: &mut AsyncApp) {
     // #LOGS-2: the foreground half of a shape batch (the writes + notify).
     let _span = tracing::debug_span!("sync.apply", shape = T::spec().name).entered();
-    let replaced = entity.update(cx, |collection, cx| {
-        let mut replaced = None;
-        match batch {
-            Batch::Replace(rows) => replaced = Some(collection.install(rows)),
-            Batch::Rows(rows) => {
-                for (key, row) in rows {
-                    match row {
-                        Some(row) => collection.upsert(key, row),
-                        None => collection.remove(&key),
-                    }
-                }
+    entity.update(cx, |collection, cx| {
+        for (key, row) in batch {
+            match row {
+                Some(row) => collection.upsert(key, row),
+                None => collection.remove(&key),
             }
         }
         collection.set_phase(phase);
         collection.caught_up |= up_to_date;
         cx.notify();
-        replaced
     });
-    // #PERF-9: a whole table's worth of rows is freed off the main thread.
-    if let Some(replaced) = replaced {
-        cx.background_executor().spawn(async move { drop(replaced) }).detach();
-    }
 }
 
 fn prepare_for<T: ShapeRow + Send + 'static>(
     pick: fn(&Collections) -> &Entity<Collection<T>>,
     keys: &[RowKey],
-    full_replace: bool,
     up_to_date: bool,
     sqlite: &ShapeStore,
 ) -> Option<Prepared> {
-    let (batch, phase) = read_batch::<T>(keys, full_replace, sqlite)?;
+    let (batch, phase) = read_batch::<T>(keys, sqlite)?;
     Some(Box::new(move |collections, cx| commit_batch(pick(collections), batch, phase, up_to_date, cx)))
+}
+
+/// #EXP-2445: a §5.6c refetch replaced `T`'s whole table in SQLite: re-read
+/// it a page at a time ([`PAGE_ROWS`] rows in key order, read and decoded on
+/// the background executor) and write each page over the live rows on the
+/// main thread, then drop the rows no page held, as ONE wholesale write
+/// ([`Collection::finish_refetch`]). Only a page is ever held beside the
+/// collection: the wholesale read held a second complete copy of the table
+/// (and before it the whole table's raw maps) until the swap. Readers may
+/// see old and new rows side by side until the last page; it notifies once,
+/// at the end. Stops (the collection as it is) once `live` says no (signed
+/// out, another account) or a read fails.
+async fn refetch_into<T: ShapeRow + Send + 'static>(
+    entity: &Entity<Collection<T>>,
+    sqlite: &Arc<ShapeStore>,
+    up_to_date: bool,
+    live: &dyn Fn(&mut AsyncApp) -> bool,
+    cx: &mut AsyncApp,
+) {
+    let name = T::spec().name;
+    let mut seen: HashSet<RowKey> = HashSet::new();
+    let mut after: Option<RowKey> = None;
+    loop {
+        let read = {
+            let (sqlite, after) = (Arc::clone(sqlite), after.take());
+            cx.background_executor().spawn(async move {
+                let _span = tracing::debug_span!("sync.read", shape = name, full_replace = true).entered();
+                read_page_rows::<T>(&sqlite, after.as_ref()).map(|(rows, next)| {
+                    let phase = next.is_none().then(|| phase_from_store(&sqlite, name));
+                    (rows, next, phase)
+                })
+            })
+        };
+        let (rows, next, phase) = match read.await {
+            Ok(page) => page,
+            Err(err) => {
+                log::warn!("[sync {name}] refetch read failed: {err}");
+                return;
+            }
+        };
+        if !live(cx) {
+            return;
+        }
+        let span = tracing::debug_span!("sync.apply", shape = name, full_replace = true).entered();
+        seen.extend(rows.iter().map(|(key, _)| key.clone()));
+        entity.update(cx, |collection, cx| {
+            collection.write_page(rows);
+            if let Some(phase) = phase {
+                collection.finish_refetch(&seen);
+                collection.set_phase(phase);
+                collection.caught_up |= up_to_date;
+                cx.notify();
+            }
+        });
+        drop(span);
+        match next {
+            Some(next) => after = Some(next),
+            None => return,
+        }
+    }
 }
 
 /// EXP-1459: re-reads and re-opens the rows whose sealed content stayed
@@ -1549,7 +1682,7 @@ pub struct Store {
 impl Global for Store {}
 
 impl Store {
-    /// Build the store: the shared-state entity, the 43 collection entities,
+    /// Build the store: the shared-state entity, the 44 collection entities,
     /// the [`SyncManager`], and the single foreground delta-drain task
     /// (§5.8). `on_unauthorized` is the §5.6b hook the app shell wires to
     /// `AuthStore::unauthorized_handler_fn()` — it deletes the dead token
@@ -1617,7 +1750,7 @@ impl Store {
         self.state.read(cx).session.clone()
     }
 
-    /// The 43 reactive collections.
+    /// The 44 reactive collections.
     pub fn collections(&self) -> &Collections {
         &self.collections
     }
@@ -1957,9 +2090,16 @@ impl Store {
                 drop(delta_span);
                 // #PERF-9: a heavy shape's startup hydrate lands first.
                 self.collections.hydrated(shape).await;
+                if full_replace {
+                    // #EXP-2445: page by page, the account asked before each.
+                    let state = self.state.clone();
+                    let live = move |cx: &mut AsyncApp| state.read_with(cx, |state, _| state.session.account_id() == Some(account_id.as_str()));
+                    self.collections.refetch(shape, up_to_date, &sqlite, &live, cx).await;
+                    return;
+                }
                 let read = {
                     let sqlite = Arc::clone(&sqlite);
-                    cx.background_executor().spawn(async move { Collections::prepare(shape, &keys, full_replace, up_to_date, &sqlite) })
+                    cx.background_executor().spawn(async move { Collections::prepare(shape, &keys, up_to_date, &sqlite) })
                 };
                 let Some(prepared) = read.await else { return };
                 let still_active = self.state.read_with(cx, |state, _| state.session.account_id() == Some(account_id.as_str()));
@@ -2143,7 +2283,7 @@ mod tests {
 
     #[test]
     fn every_shape_has_a_typed_row_binding() {
-        // The 43 ShapeRow impls cover the registry exactly (a 44th shape
+        // The 44 ShapeRow impls cover the registry exactly (a 45th shape
         // without a typed row would silently never reach the UI).
         let bound = [
             Team::spec().name,
@@ -2189,6 +2329,7 @@ mod tests {
             DesignSystemRow::spec().name,
             DesignSystemVersionRow::spec().name,
             DesignSystemDefaultRow::spec().name,
+            CloudDeviceRow::spec().name,
         ];
         let registry: Vec<&str> = crate::shapes::SHAPES.iter().map(|s| s.name).collect();
         assert_eq!(bound.len(), registry.len());
@@ -2236,6 +2377,39 @@ mod tests {
         let rows = decode_rows::<Issue>(maps);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].1.identifier, "EXP-1");
+    }
+
+    /// #EXP-2363: store-shaped `cloud_devices` maps (TEXT bool + bigint)
+    /// decode keyed by id, and a collection upsert replaces the row in place.
+    #[test]
+    fn cloud_device_rows_decode_and_apply() {
+        let maps = vec![obj(json!({
+            "id": "cd-1", "user_id": "u-1", "device_row_id": null,
+            "tier": "s", "state": "creating", "queued": "t", "step": "reserving",
+            "active_seconds": "0", "egress_bytes": "0", "disk_bytes": "0"
+        }))];
+        let rows = decode_rows::<CloudDeviceRow>(maps);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0, RowKey::Single("cd-1".into()));
+        assert!(rows[0].1.queued);
+
+        let mut collection: Collection<CloudDeviceRow> = Collection::new();
+        let (key, row) = rows.into_iter().next().unwrap();
+        collection.upsert(key, row);
+        let running: CloudDeviceRow = serde_json::from_value(json!({
+            "id": "cd-1", "user_id": "u-1", "device_row_id": "row-1",
+            "tier": "s", "state": "running", "queued": "f",
+            "egress_bytes": "123456789012"
+        }))
+        .unwrap();
+        collection.upsert(running.key(), running);
+        assert_eq!(collection.len(), 1);
+        let row = collection.get("cd-1").unwrap();
+        assert_eq!(row.state, "running");
+        assert!(!row.queued);
+        assert_eq!(row.device_row_id.as_deref(), Some("row-1"));
+        assert_eq!(row.egress_bytes, Some(123_456_789_012));
+        assert_eq!(CloudDeviceRow::spec().name, "cloud_devices");
     }
 
     #[test]
@@ -2329,6 +2503,39 @@ mod tests {
         collection.replace_all(vec![(old.key(), old), (confirmed.key(), confirmed)]);
         assert!(!collection.is_seeded("t-new"));
         assert_eq!(collection.len(), 2);
+    }
+
+    /// #EXP-2445: a paged refetch ends where the wholesale swap did: the
+    /// snapshot's rows, the seeded rows it does not confirm, nothing else, as
+    /// one wholesale write.
+    #[test]
+    fn a_paged_refetch_ends_like_the_wholesale_swap() {
+        let mut collection: Collection<Team> = Collection::new();
+        for row in [team("t-1", "One"), team("t-2", "Two"), team("t-gone", "Gone")] {
+            collection.upsert(row.key(), row);
+        }
+        let seeded = team("t-new", "New team");
+        collection.seed(seeded.key(), seeded);
+        let confirmed = team("t-seed", "Seeded");
+        collection.seed(confirmed.key(), confirmed);
+        let before = collection.revision();
+
+        let pages = [vec![team("t-1", "One (new)"), team("t-seed", "Seeded")], vec![team("t-2", "Two"), team("t-3", "Three")]];
+        let mut seen = HashSet::new();
+        for page in pages {
+            let rows: Vec<(RowKey, Team)> = page.into_iter().map(|row| (row.key(), row)).collect();
+            seen.extend(rows.iter().map(|(key, _)| key.clone()));
+            collection.write_page(rows);
+        }
+        collection.finish_refetch(&seen);
+
+        let mut names: Vec<&str> = collection.iter().map(|row| row.name.as_str()).collect();
+        names.sort();
+        assert_eq!(names, ["New team", "One (new)", "Seeded", "Three", "Two"]);
+        assert!(collection.is_seeded("t-new"));
+        assert!(!collection.is_seeded("t-seed"));
+        assert!(collection.revision() > before);
+        assert_eq!(collection.changed_since(before), None, "a wholesale write");
     }
 
     #[test]

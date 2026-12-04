@@ -47,7 +47,8 @@ import {
   sql,
 } from "drizzle-orm"
 import { contract } from "@exp/domain-contract"
-import { deviceIconSchema } from "@exp/db-schema/domain"
+import { deviceIconSchema, deviceKindValues } from "@exp/db-schema/domain"
+import { CLOUD_KIND_REFUSAL, cloudDeviceOfSession, linkCloudDevice, registerKind } from "@/lib/cloud/devices"
 import {
   router,
   authedProcedure,
@@ -128,9 +129,6 @@ const AGENT_LOGIN_CODE_MAX = 512
 /** EXP-1532: the refusal of a retired `agent_login` import (byte-identical
  *  to the device's `agent_login::IMPORT_REMOVED`). */
 export const AGENT_IMPORT_REMOVED = `Import was removed: sign this account in on this device instead.`
-/** EXP-1533: a long-lived login names no claude profile (byte-identical to
- *  the device's `agent_login::LONG_LIVED_NEEDS_PROFILE`). */
-export const AGENT_LONG_LIVED_NEEDS_PROFILE = `A long-lived login needs a Claude account on this machine.`
 /** EXP-1600: a long-lived login for any agent but claude (byte-identical to
  *  the device's `agent_login::LONG_LIVED_CLAUDE_ONLY`). */
 export const AGENT_LONG_LIVED_CLAUDE_ONLY = `A long-lived login is Claude only.`
@@ -964,7 +962,8 @@ export const devicesRouter = router({
       z.object({
         deviceId: deviceIdInput,
         label: z.string().min(1).max(255),
-        kind: z.enum([`desktop`, `server`]),
+        // #EXP-2363: `cloud` only from a cloud device's guest (registerKind).
+        kind: z.enum(deviceKindValues),
         platform: z.string().min(1).max(64).optional(),
         agents: agentsInput.optional(),
         caps: capsInput.optional(),
@@ -1047,6 +1046,12 @@ export const devicesRouter = router({
       if (isSpaceDeviceId(input.deviceId)) {
         throw new TRPCError({ code: `FORBIDDEN`, message: `This device id is a member space's` })
       }
+      // #EXP-2363: the kind is the server's call. A session redeemed from a
+      // cloud device's install token registers `cloud` whatever it claims;
+      // nothing else may claim `cloud`.
+      const cloudDeviceId = await cloudDeviceOfSession(ctx.db, userId, ctx.session.session?.id)
+      const kind = registerKind(input.kind, cloudDeviceId)
+      if (kind === null) throw new TRPCError({ code: `FORBIDDEN`, message: CLOUD_KIND_REFUSAL })
       // EXP-1417: Remove sticks. A removed machine's still-running build
       // re-registered it on the next heartbeat miss or re-dial; while the
       // removal stands only a fresh launch brings it back.
@@ -1081,7 +1086,7 @@ export const devicesRouter = router({
           userId: ctx.session.user.id,
           deviceId: input.deviceId,
           label: input.label,
-          kind: input.kind,
+          kind,
           platform: input.platform ?? null,
           agents: clampAgentIds(input.agents),
           caps: input.caps ?? [],
@@ -1101,7 +1106,7 @@ export const devicesRouter = router({
         .onConflictDoUpdate({
           target: [devices.userId, devices.deviceId],
           set: {
-            kind: input.kind,
+            kind,
             platform: input.platform ?? null,
             agents: clampAgentIds(input.agents),
             caps: input.caps ?? [],
@@ -1136,9 +1141,12 @@ export const devicesRouter = router({
           },
         })
         .returning({
+          id: devices.id,
           launchDefaults: devices.launchDefaults,
           launchDefaultsUpdatedAt: devices.launchDefaultsUpdatedAt,
         })
+      // #EXP-2363: the guest's row IS the cloud device's machine.
+      if (cloudDeviceId && row) await linkCloudDevice(ctx.db, cloudDeviceId, row.id)
       await notifySettled(userId, settled)
       // FEED-159: the first account to register the id is its owner for
       // pinning; Remove never clears it (deleting that ACCOUNT does: the FK
@@ -2653,10 +2661,10 @@ export const devicesRouter = router({
 })
 
 /** #FEED-186: the CLIENT_LATEST_VERSION_* the device's kind updates to
- *  (a server runs the CLI, every other machine the desktop app). */
+ *  (a server and a cloud device run the CLI, a desktop the desktop app). */
 function latestVersionOf(kind: string | null | undefined): string | null {
   const payload = versionPayload() as Record<string, { latest: string | null } | undefined>
-  return (kind === `server` ? payload.cli?.latest : payload.desktop?.latest) ?? null
+  return (kind === `server` || kind === `cloud` ? payload.cli?.latest : payload.desktop?.latest) ?? null
 }
 
 /** `have` compares below `want`; unparsable on either side = below (never refuse without evidence). */

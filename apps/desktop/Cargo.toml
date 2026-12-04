@@ -11,7 +11,7 @@ resolver = "2"
 
 [workspace.package]
 edition = "2021"
-version = "0.14.193"
+version = "0.14.195"
 # The whole repo is Apache-2.0 (EXP-352; verbatim text in the repo-root LICENSE).
 # Every crate inherits this via `license.workspace = true`, except the vendored
 # gpui-markdown-editor which pins its own explicit Apache-2.0.
@@ -213,6 +213,14 @@ inherits = "release"
 lto = true
 codegen-units = 1
 strip = true
+
+# #EXP-2444: the domain core's CI page group runs once per screen recompute,
+# never per frame: size over speed for it alone (measured on the arm64 .so).
+[profile.mobile.package.domain]
+opt-level = "s"
+
+[profile.mobile.package.domain-ffi]
+opt-level = "s"
 
 # #VAPP-266: the desktop runner's release assets (release-eengine.yml):
 # symbols stripped, thin LTO; `log`'s release_max_level_off (the runner's

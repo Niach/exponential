@@ -315,8 +315,8 @@ export function clearPictures(pictures: unknown): Array<{ label?: string; attach
 /** A sealed card's pictures uploaded AFTER it was sealed: the server filed
  *  them on the clear `pictures` entry of their label. Each sealed picture
  *  without an `attachmentId` takes its label's clear id and, on a plan,
- *  every `](upload:<label>)` embed points at the attachment (plan-card.ts
- *  `resolveUpload`). A sealed id is never replaced. */
+ *  every `](upload:<label>)` embed of its texts points at the attachment
+ *  (plan-card.ts `resolveUpload`). A sealed id is never replaced. */
 export function resolveClearPictures(card: Card, clear: unknown): Card {
   if (!Array.isArray(clear) || !Array.isArray(card.pictures)) return card
   const uploaded = new Map<string, string>()
@@ -336,8 +336,23 @@ export function resolveClearPictures(card: Card, clear: unknown): Card {
   })
   if (resolved.length === 0) return card
   const next: Card = { ...card, pictures }
-  if (card.kind === `plan` && typeof card.plan === `string`) {
-    next.plan = resolved.reduce((plan, [label, id]) => plan.split(`](upload:${label})`).join(`](/api/attachments/${id})`), card.plan)
+  // #EXP-2374: EVERY text that may embed `upload:<label>` (plan-card.ts
+  // `resolveUpload`): a plan's `plan` AND each page's `text`, a question
+  // card's `text`. Only `plan` resolved before, so a sealed paged plan kept
+  // its page pictures pending forever.
+  const embed = (text: string) =>
+    resolved.reduce((out, [label, id]) => out.split(`](upload:${label})`).join(`](/api/attachments/${id})`), text)
+  if (card.kind === `plan`) {
+    if (typeof card.plan === `string`) next.plan = embed(card.plan)
+    if (Array.isArray(card.pages)) {
+      next.pages = card.pages.map((page: unknown) =>
+        page && typeof page === `object` && !Array.isArray(page) && typeof (page as Card).text === `string`
+          ? { ...(page as Card), text: embed((page as Card).text as string) }
+          : page
+      )
+    }
+  } else if (typeof card.text === `string`) {
+    next.text = embed(card.text)
   }
   return next
 }

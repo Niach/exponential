@@ -47,6 +47,21 @@ pub fn billing_team_plan(trpc: &TrpcClient, team_id: &str) -> Result<TeamPlanOut
     trpc.query_with_input("billing.teamPlan", &Input { team_id })
 }
 
+/// #EXP-2370: `billing.weeklyUsage {sessionId}` — query: THE weekly-limit
+/// feed of the session's account (`None` = nothing to draw; the server answers
+/// null until the gateway meters, or a stub via `USAGE_WEEKLY_STUB`).
+pub fn billing_weekly_usage(
+    trpc: &TrpcClient,
+    session_id: &str,
+) -> Result<Option<domain::weekly_usage::WeeklyUsageFeed>, ApiError> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input<'a> {
+        session_id: &'a str,
+    }
+    trpc.query_with_input("billing.weeklyUsage", &Input { session_id })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

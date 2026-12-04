@@ -19,7 +19,6 @@ export const linearStateTypeValues = [
   `canceled`,
   `duplicate`,
 ] as const
-export type LinearStateType = (typeof linearStateTypeValues)[number]
 
 const idSchema = z.string().min(1)
 

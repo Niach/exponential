@@ -7,12 +7,13 @@ import {
   type SetupEntry,
   type SetupDeviceRow,
 } from "@exp/domain-contract/team-setup"
-import { sandboxDoctorState, type SandboxBadge as SandboxBadgeKind } from "@exp/domain-contract/device-sandbox"
+import { DEVICE_SANDBOX_COPY, sandboxDoctorState, type SandboxBadge as SandboxBadgeKind } from "@exp/domain-contract/device-sandbox"
 import {
   getDeviceIcon,
   GlassGroup,
   SkeletonRows,
   Switch,
+  useIsMobile,
 } from "@exp/ui"
 import type { NestedNode } from "@exponential_app/eui"
 import { CiSurface } from "@/components/ci/ci-surface"
@@ -23,7 +24,7 @@ import {
   OwnDevicesList,
   useOwnDevices,
 } from "@/components/device-setup"
-import { SandboxBadge, shareNeedsSandboxConfirm } from "@/components/devices/device-sandbox"
+import { shareNeedsSandboxConfirm } from "@/components/devices/device-sandbox"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { fillPromptTemplate } from "@/lib/prompts"
 import { deviceIsOnline, type SteerDevice } from "@/lib/steer-devices"
@@ -36,6 +37,33 @@ const SANDBOX_ALERT: NestedNode = {
   id: `team-setup-sandbox-alert`,
   component: `Alert`,
   props: { title: COPY.sandboxTitle, message: COPY.sandboxBody, type: `info` },
+}
+
+/** #EXP-2349 (team-setup.json DEVICES): the row's sandbox badge = the
+ *  catalog Badge, `outline`, no colour of its own: the shield when
+ *  sandboxed, the `ui-warning` concept for full access / unavailable; one
+ *  line, never truncating: under the device name on phones, after it (the
+ *  name truncating first) on wide layouts. */
+export function setupBadgeNode(deviceId: string, badge: SandboxBadgeKind): NestedNode {
+  // A horizontal Stack, so the Badge hugs its text (a block surface would
+  // stretch it); it never shrinks.
+  return {
+    id: `team-setup-badge-${deviceId}`,
+    component: `Stack`,
+    props: { direction: `horizontal`, gap: `none` },
+    children: [
+      {
+        id: `team-setup-badge-${deviceId}-badge`,
+        component: `Badge`,
+        props: {
+          text: DEVICE_SANDBOX_COPY.badge[badge],
+          variant: `outline`,
+          icon: badge === `sandboxed` ? `shield-check` : `ui-warning`,
+        },
+        style: { flexShrink: 0 },
+      },
+    ],
+  }
 }
 
 export type SharedDevice = { label: string; badge: SandboxBadgeKind | null }
@@ -83,6 +111,7 @@ export function DevicesStep({
   onDone: (shared: SharedDevice[]) => void
 }) {
   const devices = useOwnDevices()
+  const phone = useIsMobile()
   const [ticked, setTicked] = useState<string[] | null>(null)
   const [saving, setSaving] = useState(false)
   const origin = typeof window === `undefined` ? `https://app.exponential.at` : window.location.origin
@@ -172,12 +201,25 @@ export function DevicesStep({
                 <div key={row.deviceId} className="flex items-center gap-3 px-4 py-2.5">
                   <KindIcon className="size-4 shrink-0 text-foreground/70" />
                   <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
-                    <div className="truncate text-sm font-medium">{device.deviceLabel || device.deviceId}</div>
+                    {/* The badge never truncates. Phones: on its own line under the
+                        full name (never truncated), every row alike. Wide: after the name, which truncates first. */}
+                    <div className={phone ? `flex min-w-0 flex-col items-start gap-1` : `flex min-w-0 items-center gap-2`}>
+                      <div className={`min-w-0 text-sm font-medium ${phone ? `break-words` : `truncate`}`}>{device.deviceLabel || device.deviceId}</div>
+                      {row.badge && (
+                        // A surface is an inline-size container (no intrinsic width of
+                        // its own): lifted here so the wrapper hugs the Badge (`!`: the
+                        // surface's own unlayered sheet outranks the utilities layer).
+                        <div
+                          className="w-max shrink-0 [&_.xui-container]:w-max! [&_.xui-container]:[container-type:normal]!"
+                          data-testid="team-setup-device-badge"
+                          data-badge={row.badge}
+                        >
+                          <CiSurface surfaceId={`team-setup-badge-${row.deviceId}`} tree={setupBadgeNode(row.deviceId, row.badge)} />
+                        </div>
+                      )}
+                    </div>
                     <DeviceStatusLine online={deviceIsOnline(device)} lastSeenAt={device.lastSeenAt} />
                   </label>
-                  <SandboxBadge
-                    badge={row.badge ? { badge: row.badge, tone: row.badge === `sandboxed` ? `neutral` : `warning` } : null}
-                  />
                   <Switch
                     id={id}
                     data-testid={id}

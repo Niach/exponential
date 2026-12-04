@@ -14,8 +14,6 @@ import type { PromptAction, PromptActionRole } from "@exp/ui"
 
 export const PROMPT_FIXTURE = fixture.prompts
 
-export type PromptId = keyof typeof fixture.prompts
-
 /** One answer of a prompt: the fixture's id, label and role, plus focus. */
 export interface PromptCopyAction {
   id: string

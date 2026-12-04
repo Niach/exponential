@@ -24,6 +24,9 @@ public enum CiRun {
         public static let fixPromptJob = "Failing job: {job}."
         public static let fixPromptRead = "Read its whole log with exponential_repositories {op: \"run_log\", runId: \"{runId}\"}, find the cause, fix it on {ref} and push."
         public static let fixPromptTail = "The end of its log:"
+        /// #EXP-2439: the jobs filter field.
+        public static let filterJobs = "Filter jobs"
+        public static let noJobMatches = "No job matches"
         public static let emptyLog = "No log yet."
         public static let pipelineError = "The pipeline file did not plan"
         public static let none = "—"
@@ -75,6 +78,8 @@ public enum CiRun {
     }
 
     public static let liveTailMs = 2000
+    /// #EXP-2439 ci-run.json `jobFilterAbove`: the jobs filter shows above this many jobs.
+    public static let jobFilterAbove = 8
     public static let logMaxLinesWide = 32
     public static let logMaxLinesPhone = 20
     /// Fix with an agent quotes this many last log lines.

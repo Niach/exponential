@@ -29,6 +29,20 @@ export interface McpToolGates {
   /** That session's root is a team agent's conversation (it never ends).
    * Wording only. */
   agent: boolean
+  /** #EXP-2341 (`sessions-history.json` `surface`): the caller's device
+   * gateway reports a history index (`X-Exp-History-Index: on`), so
+   * `exponential_sessions` lists `history`. Absent = off. */
+  deviceHistory?: boolean
+}
+
+/** #EXP-2341: the header the device gateway sends while its host keeps a
+ * history index, and its one value. */
+export const DEVICE_HISTORY_HEADER = `x-exp-history-index`
+export const DEVICE_HISTORY_ON = `on`
+
+/** Does this request come through a gateway whose device keeps the index? */
+export function deviceHistoryOn(request: Request): boolean {
+  return request.headers.get(DEVICE_HISTORY_HEADER) === DEVICE_HISTORY_ON
 }
 
 /** The worst-case surface — the default `registerExponentialTools` takes, so
@@ -38,6 +52,7 @@ export const ALL_MCP_TOOL_GATES: McpToolGates = {
   inSession: true,
   unattended: true,
   agent: false,
+  deviceHistory: true,
 }
 
 const CLOSED: McpToolGates = { inSession: false, unattended: false, agent: false }

@@ -1,0 +1,277 @@
+{
+  "$comment": "Rust overrides for the generated desktop rows (#EXP-2417, domain core P2): packages/domain-contract/scripts/rows-rust.ts turns fixtures/rows.json + this file into apps/desktop/crates/domain/src/rows.generated.rs (the synced row structs) and apps/desktop/crates/sync/src/shapes.generated.rs (the store's column lists). A column without an override hydrates by its Postgres type: the primary key = `str`, boolean = `optBool`, integer/bigint = `optI64`, double precision = `optF64`, jsonb = `optJson`, arrays = `idList`, everything else (text, uuid, varchar, enums, timestamps, dates) = `optStr`. An override is a preset name or {field?, preset?, ty?, serde?} (`field` = the Rust name, a rename; `serde` = the #[serde(...)] body, null = none). Per table: `struct` (the Rust name), `doc`, `derive` (default `Debug, Clone, PartialEq, Deserialize`), `pub` (default true), `skip` (columns the struct does not read), `columns` (overrides), `extra` (fields with no synced column), `store.drop` / `store.add` (columns the desktop store does not keep / keeps beyond the manifest; the reasons live in crates/sync/tests/rows_manifest.rs).",
+  "presets": {
+    "str": {"ty": "String", "serde": null},
+    "string": {"ty": "String", "serde": "default"},
+    "nullAsEmpty": {"ty": "String", "serde": "default, deserialize_with = \"null_as_empty\""},
+    "i64": {"ty": "i64", "serde": "deserialize_with = \"tolerant_i64\""},
+    "bool": {"ty": "bool", "serde": "default, deserialize_with = \"tolerant_bool_or_false\""},
+    "json": {"ty": "serde_json::Value", "serde": "default, deserialize_with = \"tolerant_json\""},
+    "optStr": {"ty": "Option<String>", "serde": "default"},
+    "optBool": {"ty": "Option<bool>", "serde": "default, deserialize_with = \"tolerant_opt_bool\""},
+    "optI64": {"ty": "Option<i64>", "serde": "default, deserialize_with = \"tolerant_opt_i64\""},
+    "optF64": {"ty": "Option<f64>", "serde": "default, deserialize_with = \"tolerant_opt_f64\""},
+    "optJson": {"ty": "Option<serde_json::Value>", "serde": "default, deserialize_with = \"tolerant_opt_json\""},
+    "optRawJson": {"ty": "Option<RawJson>", "serde": "default, deserialize_with = \"tolerant_opt_raw_json\""},
+    "idList": {"ty": "Vec<String>", "serde": "default, deserialize_with = \"tolerant_id_list\""},
+    "optIdList": {"ty": "Option<Vec<String>>", "serde": "default, deserialize_with = \"tolerant_opt_id_list\""}
+  },
+  "tables": {
+    "teams": {
+      "struct": "Team",
+      "doc": "`teams` shape row. Teams are always private — the shape carries no `is_public`/`public_write_policy`.",
+      "columns": {"name": "str"}
+    },
+    "boards": {
+      "struct": "Board",
+      "doc": "`boards` shape row.",
+      "skip": ["deleted_at"],
+      "columns": {"team_id": "str", "name": "str"},
+      "store": {"drop": ["deleted_at"]}
+    },
+    "issues": {
+      "struct": "Issue",
+      "doc": "`issues` shape row (§5.5's exemplar struct plus the full column set).",
+      "columns": {
+        "board_id": "str",
+        "number": "i64",
+        "identifier": "str",
+        "title": "str",
+        "status": {"ty": "IssueStatus", "serde": null},
+        "priority": {"ty": "IssuePriority", "serde": "default = \"default_priority\""}
+      }
+    },
+    "labels": {
+      "struct": "Label",
+      "doc": "`labels` shape row.",
+      "columns": {"team_id": "str", "name": "str"}
+    },
+    "issue_labels": {
+      "struct": "IssueLabel",
+      "doc": "`issue_labels` shape row — the ONLY composite-PK, id-less table.",
+      "skip": ["board_id"],
+      "extra": {"created_at": "optStr"},
+      "store": {"drop": ["board_id"], "add": ["created_at"]}
+    },
+    "issue_relations": {
+      "struct": "IssueRelation",
+      "doc": "`issue_relations` shape row (EXP-736) — one directed edge of the relation graph. Direction is canonical: `blocks` = this issue blocks the related one, `parent` = this issue is the parent, `duplicate` = this issue is the duplicate and the related one canonical, `related` = symmetric (the server normalizes `issue_id < related_issue_id`). `kind` is `Option` like every other tolerant enum column: an unknown/absent type must degrade to a hidden row, never wedge hydration.",
+      "columns": {"issue_id": "str", "related_issue_id": "str", "type": {"field": "kind", "preset": "optStr"}}
+    },
+    "sidebar_layout": {
+      "struct": "SidebarLayoutRow",
+      "doc": "`sidebar_layout` shape row (#EXP-1832, sidebar-folders.json): one node of the member's own sidebar (static per-user shape, `user_id = me`, like `issue_drafts`). `section` = board | agent | app, `kind` = folder | item; an item places `target_id` (inside `parent_id`, a folder), a folder carries `name`. Every non-PK field is `Option` like `Notification`; [`crate::sidebar_folders::sidebar_entries`] reads one team's section."
+    },
+    "repositories": {
+      "struct": "RepositoryRow",
+      "doc": "`repositories` shape row (#EXP-2171, the 34th web shape): one of the team's (unarchived) repositories, an item kind of the sidebar's team list (sidebar-tree.json `teamItems`). `provider` = github | ecode, `slug` = the repo page's route key (repo-page.json), `sync` = jsonb `{mode, url?, lastSyncedAt?, lastError?}`. Every non-key field tolerant.",
+      "columns": {"team_id": "str", "full_name": "string"}
+    },
+    "composer_drafts": {
+      "struct": "ComposerDraftRow",
+      "doc": "`composer_drafts` shape row (#FEED-219, composer-draft.json) — one composer's synced draft, from a STATIC per-user shape (`user_id = me`). `key` = `<kind>:<id>` ([`crate::composer_draft::parse_key`]); a row whose key does not parse is ignored by every reader."
+    },
+    "issue_drafts": {
+      "struct": "IssueDraftRow",
+      "doc": "`issue_drafts` shape row (EXP-878) — one unfiled create-issue dialog, from a STATIC per-user shape (`user_id = me`), neither team- nor trash-scoped. A row renders only once its `board_id` resolves in the boards collection, so a draft on a trashed board is simply hidden rather than an error.\n\nEvery non-PK field is `Option` like `Notification`: a partial row degrades to a blank field, never a dropped draft. `label_ids` arrives as a Postgres `uuid[]` cell (`{a,b}`, a JSON array, or a single id) — the same tolerant list parse `DeviceRow::shared_team_ids` takes.",
+      "columns": {"priority": {"ty": "Option<IssuePriority>", "serde": "default"}}
+    },
+    "users": {
+      "struct": "User",
+      "doc": "`users` shape row (co-member-scoped; the server pins the 6-column contract list — admin/verification/billing fields never sync)."
+    },
+    "team_members": {
+      "struct": "TeamMember",
+      "doc": "`team_members` shape row.",
+      "columns": {"team_id": "str", "user_id": "str"}
+    },
+    "team_invites": {
+      "struct": "TeamInvite",
+      "doc": "`team_invites` shape row (requireAuth shape, §5.9). The server's columns allowlist excludes the bearer `token` from the shape (REV-4/14) — the invite link is built once from the create mutation's response, never from synced rows.",
+      "columns": {"team_id": "str"}
+    },
+    "comments": {
+      "struct": "Comment",
+      "doc": "`comments` shape row.",
+      "skip": ["board_id"],
+      "columns": {
+        "issue_id": "str",
+        "audience": {"ty": "String", "serde": "default = \"default_comment_audience\", deserialize_with = \"comment_audience\""}
+      },
+      "store": {"drop": ["board_id"]}
+    },
+    "attachments": {
+      "struct": "Attachment",
+      "doc": "`attachments` shape row.",
+      "skip": ["session_id"],
+      "store": {"drop": ["session_id"]}
+    },
+    "notifications": {
+      "struct": "Notification",
+      "doc": "`notifications` shape row (requireAuth shape; `user_id = me`, §5.9).",
+      "columns": {"user_id": "str", "type": {"field": "kind", "preset": "optStr"}}
+    },
+    "issue_events": {
+      "struct": "IssueEvent",
+      "doc": "`issue_events` shape row.",
+      "skip": ["board_id"],
+      "columns": {"issue_id": "str", "type": {"field": "kind", "preset": "optStr"}},
+      "store": {"drop": ["board_id"]}
+    },
+    "issue_subscribers": {
+      "struct": "IssueSubscriber",
+      "doc": "`issue_subscribers` shape row — deliberately NO `email` field (§5.4/§5.9: widget-reporter PII is excluded from sync; no local field may exist to leak it).",
+      "columns": {"issue_id": "str"}
+    },
+    "sessions": {
+      "struct": "SessionRow",
+      "doc": "EXP-1294 `sessions` shape row — ONE table = the session TREE. Roots (`parent_id` NULL, `root_id = id`, depth 0) are chats or an agent's conversation (`agent_id` set; its name/icon/color live on the `agents` definition); children are chat sessions under a root. The runner columns (`device_id`, `cli`, `account`, `model`, …) say where and how it runs; `status` = contract `sessionStatus` (`queued`/`running`/`idle`/`ended`), with `busy`/`needs_input`/`blocked` device-written beside it. Chat facets (`title`, `guide`) live on roots. NEW-8: the legacy columns (`kind`, `dispatch`, `caption`, `aside`, `action_*`, `name`, `icon`, …) are never decoded: present today, absent after the drop, ignored both ways (serde is non-strict). Server-only (never synced): `host_user_id`, `mcp_server_ids`, `instructions` (`sessions.getAgent`).\n\nOnly `id` is required; the bools the UI branches on read `false` when absent or unparsable, jsonb arrives tolerant (a TEXT cell re-parses).",
+      "derive": "Debug, Clone, Default, PartialEq, Deserialize",
+      "skip": ["ultracode", "subagent_key"],
+      "columns": {
+        "computer_use": "bool",
+        "busy": "bool",
+        "background": "bool",
+        "needs_input": "bool",
+        "shared": "bool",
+        "clear_tree": "bool",
+        "scope_team_ids": "optIdList",
+        "watching": {"ty": "Vec<SessionWatch>", "serde": "default, deserialize_with = \"crate::hydrate::tolerant_watching\""},
+        "voice_call": {"ty": "Option<VoiceCall>", "serde": "default, deserialize_with = \"crate::hydrate::tolerant_voice_call\""},
+        "sandboxed": "bool"
+      },
+      "extra": {"plan_mode": "bool"},
+      "store": {"drop": ["background", "subagent_key"], "add": ["plan_mode"]}
+    },
+    "session_issues": {
+      "struct": "SessionIssueRow",
+      "doc": "EXP-1294 `session_issues` shape row — a ROOT session ↔ issue link (contract `sessionIssueSource` `user` | `agent`, the latter naming the session whose agent linked it). Board-scoped like every issue child (the board mirrors stay server-side).",
+      "columns": {"session_id": "str", "issue_id": "str"}
+    },
+    "messages": {
+      "struct": "MessageRow",
+      "doc": "EXP-1294 `messages` shape row — one entry of a session's conversation. `author_kind` = contract `messageAuthorKind` (`user` | `agent` | `system`); `card` = jsonb `{kind, …}` (contract `messageCardKind`; an unknown kind renders nothing). A person's message with `consumed_at` NULL is QUEUED (the device has not picked it up yet).\n\n#EXP-1730 (one-tree model): a message lives in a SESSION, its own `session_id` column (trigger-kept beside the legacy `conversation_id` until phase B drops it); the `conversations` shape is never read.",
+      "derive": "Debug, Clone, Default, PartialEq, Deserialize",
+      "columns": {"conversation_id": "nullAsEmpty", "session_id": "nullAsEmpty"},
+      "extra": {"seal": {"ty": "Option<SealState>", "serde": "skip_deserializing"}}
+    },
+    "conversations": {
+      "struct": "ConversationRow",
+      "doc": "NEW-8 `conversations` shape row: the chat primitive a message lives in. `kind` = `session` (one per session, `session_id` set) | `dm` | `channel` (`session_id` NULL).",
+      "derive": "Debug, Clone, Default, PartialEq, Deserialize"
+    },
+    "session_reads": {
+      "struct": "SessionReadRow",
+      "doc": "EXP-1323 `session_reads` shape row (per user, static): the viewer read `session_id` up to `read_at` (`sessions.markRead`). Drives the bold unread titles + the Chats nav dot.",
+      "derive": "Debug, Clone, Default, PartialEq, Deserialize",
+      "columns": {"session_id": "str"}
+    },
+    "pull_requests": {
+      "struct": "PullRequestRow",
+      "doc": "EXP-1294 `pull_requests` shape row — ALL PR state left `issues`. One row per GitHub PR (`repository_id` + `number`); `root_session_id` = the chat it belongs to, `session_id` = the session that opened it. `base_pull_request_id` = the explicit STACK edge (the PR this one is based on, [`crate::pr_stack`]); `state` = contract `prState`."
+    },
+    "pull_request_checks": {
+      "struct": "PullRequestCheckRow",
+      "doc": "#EXP-1610 `pull_request_checks` shape row: one CI check (by NAME) at the PR's head commit. `status` = contract `prCheckStatus`, `conclusion` = contract `prCheckConclusion` (null while running); both stay RAW wire strings so a newer server's value never drops the row.",
+      "columns": {"pull_request_id": "string", "name": "string", "status": "string", "required": "bool"}
+    },
+    "pull_request_issues": {
+      "struct": "PullRequestIssueRow",
+      "doc": "EXP-1294 `pull_request_issues` shape row — a PR ↔ issue link (a PR that closes several issues carries several rows).",
+      "columns": {"pull_request_id": "str", "issue_id": "str"}
+    },
+    "agents": {
+      "struct": "AgentDefWire",
+      "doc": "The `agents` row as it arrives (the store's TEXT cells or the wire): [`AgentDefRow`] with the runner defaults still in their `defaults` object. The legacy `device_id`/`cli`/`account`/`model` columns are not fields, so they are ignored.",
+      "derive": "Deserialize",
+      "pub": false,
+      "skip": ["device_id", "cli", "account", "model"],
+      "columns": {
+        "skill_ids": "idList",
+        "mcp_server_ids": "idList",
+        "role": {"ty": "String", "serde": "default = \"default_agent_role\", deserialize_with = \"tolerant_agent_role\""}
+      }
+    },
+    "events": {
+      "struct": "EventRow",
+      "doc": "NEW-2: `events` shape row: one entry of the team's event stream."
+    },
+    "prompts": {
+      "struct": "PromptRow",
+      "doc": "NEW-2: `prompts` shape row: a saved prompt, body-less (the body stays server-only, tRPC `prompts.get`)."
+    },
+    "skills": {
+      "struct": "SkillRow",
+      "doc": "#EXP-1656: `skills` shape row: a team skill (Claude's SKILL.md), body-less (the body stays server-only, tRPC `skills.get`). Spec: `packages/domain-contract/fixtures/skills.json`.",
+      "columns": {"name": "string", "description": "string", "enabled_by_default": "bool", "builtin": "bool"}
+    },
+    "design_systems": {
+      "struct": "DesignSystemRow",
+      "doc": "#EXP-2328/2329: `design_systems` shape row: a team DESIGN SYSTEM (design-systems.json). `draft` = THE one editable draft document (null = none); `revision` = the optimistic counter; `published_version` = the newest published number (0 = never published).",
+      "columns": {"name": "nullAsEmpty", "description": "nullAsEmpty"}
+    },
+    "design_system_versions": {
+      "struct": "DesignSystemVersionRow",
+      "doc": "#EXP-2328: `design_system_versions` shape row: one published version, document-less (tRPC `designSystems.get {id, version}` reads it).",
+      "columns": {"design_system_id": "string"}
+    },
+    "design_system_defaults": {
+      "struct": "DesignSystemDefaultRow",
+      "doc": "#EXP-2328: `design_system_defaults` shape row: the team default (`repository_id` null) or one repository's override (`state` inherit | pinned | none)."
+    },
+    "apps": {
+      "struct": "AppRow",
+      "doc": "VAPP-110: `apps` shape row: a team's declarative Exponential UI app. The HEAD version's `package` rides along (the editor's live preview repaints from it); `deleted_at` is the trash mirror (clients hide trashed rows).",
+      "columns": {"slug": "string", "name": "string", "granted_tools": "idList"}
+    },
+    "app_versions": {
+      "struct": "AppVersionRow",
+      "doc": "VAPP-110: `app_versions` shape row: one published version, package-less (an old version's package loads on demand, tRPC `apps.get {version}`).",
+      "columns": {"app_id": "string"}
+    },
+    "app_records": {
+      "struct": "AppRecordRow",
+      "doc": "VAPP-122: `app_records` shape row: one record of an app's own data. The trash columns stay server-side (a trashed record leaves the shape); `data` is the record's JSON object (a stringified cell re-parses, null or garbage reads as `null`, never a dropped row).",
+      "columns": {"app_id": "string", "kind": "string", "data": "json"}
+    },
+    "issue_statuses": {
+      "struct": "IssueStatusRow",
+      "doc": "`issue_statuses` shape row (EXP-314) — the 16th shape: one team's status vocabulary. `category` stays a RAW wire string (typed at use through [`crate::statuses::IssueStatusCategory::from_wire`]) so a newer server's category can never fail hydration and drop the row (§5.5).",
+      "columns": {"team_id": "str", "category": "str", "name": "str"}
+    },
+    "ci_runs": {
+      "struct": "CiRunRow",
+      "doc": "#EXP-1617 `ci_runs` shape row: one run of our own CI (the run page, `domain::ci_run`). `state` = pending | success | failure, RAW.",
+      "columns": {"name": "string", "sha": "string", "state": "string"}
+    },
+    "ci_jobs": {
+      "struct": "CiJobRow",
+      "doc": "#EXP-1617 `ci_jobs` shape row: one planned check of a run. `status` / `conclusion` = the pr-checks wire strings, RAW; `steps` = jsonb `[{name, status, conclusion, startedAt, completedAt}]`. The log is never synced (tRPC `ci.log`). #EXP-2445: `steps`, `needs` and `matrix` stay compact JSON text (`RawJson`, parsed where shown: `ci_run::ci_steps_of`); as `Value` trees 41,890 jobs held 335 MB. `runs_on` (a few labels, read per row by the CI page) stays a `Value`.",
+      "columns": {"run_id": "string", "check": "string", "status": "string", "needs": "optRawJson", "matrix": "optRawJson", "steps": "optRawJson"}
+    },
+    "merge_trains": {
+      "struct": "MergeTrainRow",
+      "doc": "#EXP-2214 `merge_trains` shape row (ci-page.json MERGE QUEUE TAB): one merge queue run: what is tested on which base commit. `units` = jsonb PR ids per unit, `pending` = the bisect halves still to test. `heads`, `run_ref`, `conflicts` and `error` stay server-only.",
+      "columns": {"repository_id": "string", "base": "string", "state": "string"}
+    },
+    "merge_train_events": {
+      "struct": "MergeTrainEventRow",
+      "doc": "#EXP-2214 `merge_train_events` shape row: the merge queue's history (Landed, Sent back): `kind` = landed | failing | conflict | held | requeued | merge_now | resumed; `checks` / `files` = jsonb string lists.",
+      "columns": {"repository_id": "string", "pull_request_id": "string", "kind": "string", "base": "string"}
+    },
+    "devices": {
+      "struct": "DeviceRow",
+      "doc": "`devices` shape row (EXP-481) — the per-user machine registry, own rows plus team-shared server rows. SERVER-AUTHORITATIVE: `launch_defaults` is the canonical copy this machine's settings.json converges to; online-ness derives from `last_seen_at` freshness against `contract::DEVICE_ONLINE_WINDOW_MS` — never relay presence.",
+      "columns": {"sandbox": "bool"}
+    },
+    "device_worktrees": {
+      "struct": "DeviceWorktreeRow",
+      "doc": "`device_worktrees` shape row (EXP-481) — one reported session worktree. The scoping mirrors (`user_id`/`shared_team_ids`) are proxy-excluded and deliberately NOT modeled (issue_subscribers-email stance)."
+    },
+    "cloud_devices": {
+      "struct": "CloudDeviceRow",
+      "doc": "`cloud_devices` shape row (#EXP-2363, cloud-device.json): the member's cloud device (or a teammate's shared one). `device_row_id` = the `devices` row it registered as (null while `creating`), `tier` = s | m, `state` = creating | running | suspended | resetting | failed | deleted (raw wire strings, [`crate::cloud_device`] reads them), `queued` = no host has room yet. The server-only columns (`host_id`, `flags`, `vm_state`) and the `shared_team_ids` scoping mirror are proxy-excluded and deliberately NOT modeled (the device_worktrees stance). Every non-key field tolerant.",
+      "columns": {"user_id": "string", "tier": "string", "state": "string", "queued": "bool"}
+    }
+  }
+}

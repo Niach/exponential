@@ -792,6 +792,8 @@ mod tests {
             answered,
             dismissed,
             elicitation: None,
+            withdrawn: None,
+            withdrawn_reason: None,
         };
         let waiting = |row| matches!(rows(&[row], &HashMap::new(), |_| None, None)[0], ChatRowInput::Question { waiting: true, .. });
         assert!(waiting(q(false, None, None)));
@@ -838,6 +840,9 @@ mod tests {
             answers: None,
             feedback: None,
             surface_data: None,
+            withdrawn: None,
+            withdrawn_reason: None,
+            title: None,
         };
         let ChatRowInput::Card { title, text, target, .. } = &rows(&[plan], &HashMap::new(), |_| None, None)[0] else { panic!() };
         assert_eq!(title, &crate::plan_page::plan_row_label("# Lazy-load the editor\n\nsteps"));
@@ -891,6 +896,9 @@ mod tests {
             answers: None,
             feedback: None,
             surface_data: answered.clone(),
+            withdrawn: None,
+            withdrawn_reason: None,
+            title: None,
         };
         let question = SessionChatRow::Question {
             id: "q".into(),
@@ -906,6 +914,8 @@ mod tests {
             answered: false,
             dismissed: None,
             elicitation: None,
+            withdrawn: None,
+            withdrawn_reason: None,
         };
         let session = SessionChatRow::Report { id: "r".into(), session_id: "s".into(), text: "Report".into(), summary: String::new(), xref: crate::session_tree::SessionXref { kind: "report".into(), session_id: "s".into(), name: "Child".into(), agent_id: None } };
         let out = rows(&[plan, question, session], &HashMap::new(), |_| None, None);
@@ -930,6 +940,9 @@ mod tests {
             answers: None,
             feedback: None,
             surface_data: None,
+            withdrawn: None,
+            withdrawn_reason: None,
+            title: None,
         };
         let rows = [surface, plan];
         let reply = serde_json::json!({"text": " Ship "});

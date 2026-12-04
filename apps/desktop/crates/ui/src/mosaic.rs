@@ -65,6 +65,36 @@ pub(crate) fn mosaic(
     }
 }
 
+/// THE pending tile's face (plan-page.json): the `editor-image` glyph,
+/// muted, over `words`, filling its tile.
+pub(crate) fn placeholder(words: &str, cx: &App) -> Div {
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .px_3()
+        .bg(cx.theme().muted)
+        .text_xs()
+        .text_center()
+        .text_color(cx.theme().muted_foreground)
+        .child(
+            Icon::new(registry::EDITOR_IMAGE)
+                .size(px(domain::plan_card::PLAN_CARD.tiles.placeholder_glyph))
+                .text_color(cx.theme().muted_foreground.opacity(0.6)),
+        )
+        .child(SharedString::from(words.to_string()))
+}
+
+/// #EXP-2374: a picture whose load failed (`copy.pictureFailed: <alt>`).
+pub(crate) fn failed_words(alt: &str) -> String {
+    let alt = alt.trim();
+    format!("{}: {}", PLAN_PAGE.copy.picture_failed, if alt.is_empty() { "unnamed" } else { alt })
+}
+
 /// A flex child taking `fraction` of what the gaps leave.
 fn grow(fraction: f32) -> Div {
     let mut column = div().min_w_0().flex_basis(relative(0.));
@@ -85,9 +115,15 @@ fn mosaic_tile(
     let label = picture.map(|picture| picture.alt.clone()).unwrap_or_default();
     let src = picture.map(|picture| picture.src.clone()).unwrap_or_default();
     // #EXP-1947: a picture the source rule refuses is never fetched.
+    let mut failed = false;
     let picture = match (picture, images) {
         (Some(picture), Some(images)) if crate::image_actions::source_allowed(&picture.src, cx) => match images.update(cx, |cache, cx| cache.slot(&picture.src, cx)) {
             ImageSlot::Ready(image) => Some(img(image).size_full().object_fit(ObjectFit::Cover).into_any_element()),
+            // #EXP-2374: a load that failed = THE pending tile, failed words.
+            ImageSlot::Failed(_) | ImageSlot::Unrenderable => {
+                failed = true;
+                None
+            }
             _ => None,
         },
         _ => None,
@@ -114,32 +150,9 @@ fn mosaic_tile(
         .cursor_pointer()
         .children(picture)
         .when(src.starts_with("upload:"), |tile| {
-            tile.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap_2()
-                    .px_3()
-                    .bg(cx.theme().muted)
-                    .text_xs()
-                    .text_center()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(
-                        Icon::new(registry::EDITOR_IMAGE)
-                            .size(px(domain::plan_card::PLAN_CARD.tiles.placeholder_glyph))
-                            .text_color(cx.theme().muted_foreground.opacity(0.6)),
-                    )
-                    .child(SharedString::from(format!(
-                        "{}: {}",
-                        PLAN_PAGE.copy.picture_pending,
-                        src.trim_start_matches("upload:")
-                    ))),
-            )
+            tile.child(placeholder(&format!("{}: {}", PLAN_PAGE.copy.picture_pending, src.trim_start_matches("upload:")), cx))
         })
+        .when(failed, |tile| tile.child(placeholder(&failed_words(&label), cx)))
         .when(entry.more > 0, |tile| {
             tile.child(
                 div()

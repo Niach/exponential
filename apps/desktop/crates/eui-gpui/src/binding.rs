@@ -443,6 +443,10 @@ impl<S: 'static> HostPlugin for BindingHost<S> {
         self.inner.composer_submits_empty(component_id, cx)
     }
 
+    fn composer_send_blocked(&self, component_id: &str, cx: &App) -> bool {
+        self.inner.composer_send_blocked(component_id, cx)
+    }
+
     fn on_upload(&self, event: &UploadEvent, cx: &mut App) {
         self.inner.on_upload(event, cx)
     }

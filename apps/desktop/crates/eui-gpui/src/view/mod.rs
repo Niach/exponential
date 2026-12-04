@@ -105,6 +105,12 @@ pub struct SurfaceViewOptions {
     /// under a measure override (`fixed_measure`, `set_measure`) never
     /// snaps (golden geometry).
     pub pixel_snap: bool,
+    /// #EXP-2443: the deferred paint priority the surface's layers (Menu,
+    /// Popover, Dialog…) start from. A surface inside a host popup (the
+    /// floating Assistant widget's Dock sheet) paints its layers ABOVE that
+    /// popup; gpui sorts every deferred draw of the window by priority, so
+    /// at 0 they sank under it. Toasts keep their own band.
+    pub layer_priority: usize,
 }
 
 impl Default for SurfaceViewOptions {
@@ -124,6 +130,7 @@ impl Default for SurfaceViewOptions {
             formatter: None,
             lift_layers: false,
             pixel_snap: true,
+            layer_priority: 0,
         }
     }
 }
@@ -340,6 +347,8 @@ pub struct SurfaceView {
     lift_layers: bool,
     /// [`SurfaceViewOptions::pixel_snap`] (never under a measure override).
     pixel_snap: bool,
+    /// [`SurfaceViewOptions::layer_priority`].
+    layer_priority: usize,
     window_size: (f32, f32),
     pass_lifted: bool,
     nodes_dirty: bool,
@@ -654,6 +663,7 @@ impl SurfaceView {
             origin: gpui::Point::default(),
             lift_layers: options.lift_layers,
             pixel_snap: options.pixel_snap,
+            layer_priority: options.layer_priority,
             window_size,
             pass_lifted: false,
             nodes_dirty: true,
@@ -1962,7 +1972,7 @@ impl SurfaceView {
             self.swap_world(&mut g.world);
             let priority = match g.layer.class {
                 eui_core::layout_tree::LayerClass::Toast => 1000,
-                _ => 0,
+                _ => self.layer_priority,
             };
             root = root.child(deferred(el).with_priority(priority));
         }
@@ -1976,7 +1986,7 @@ impl SurfaceView {
             let el = self.paint_layer(k, &layer, window, cx);
             let priority = match layer.class {
                 eui_core::layout_tree::LayerClass::Toast => 1000 + k,
-                _ => k + 1,
+                _ => self.layer_priority + k + 1,
             };
             root = root.child(deferred(el).with_priority(priority));
         }

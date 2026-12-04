@@ -148,6 +148,8 @@ struct AgentSessionView: View {
     @State private var showUsageSheet = false
     /// EXP-849: the usage wall's account picker.
     @State private var showAccountSwitch = false
+    /// #EXP-2370: the weekly Alert's `Use own account` picker.
+    @State private var showWeeklyAccountSwitch = false
     /// #EXP-1703: the offline banner's Move picker is open.
     @State private var showDeviceMove = false
     /// Whether the feed is scrolled to (within slack of) its bottom —
@@ -258,8 +260,9 @@ struct AgentSessionView: View {
     @State private var suggestionRows: [SessionChatRow] = []
     /// In-flight suggestion actions (`ChatSuggestionActions.key`).
     @State private var suggestionPending: Set<String> = []
-    /// #NEW-49: the watches whose Stop waiting is in flight.
-    @State private var watchPending: Set<String> = []
+    /// #EXP-2443 (waits.json): THE "Waiting on" view's live subjects, its
+    /// search and Show more, the optimistic stops.
+    @State private var waits = SessionWaitsModel()
     /// #EXP-1715: the Teams pick (nil = every team), seeded from the root's
     /// synced `scope_team_ids` and re-seeded when another client moves it.
     @State private var teamsDraft = AgentSettings.TeamsPickDraft()
@@ -286,6 +289,7 @@ struct AgentSessionView: View {
     /// (EXP-484) or this session's own context/spend off the relay.
     private var hasUsage: Bool {
         model?.runUsage != nil || model?.sessionUsage != nil || model?.runAccount != nil
+            || model?.weeklyView != nil
     }
 
     // Three small chains instead of one long one. The whole modifier chain is
@@ -363,6 +367,10 @@ struct AgentSessionView: View {
             BodySlice {
                 bottomBand(model)
             }
+            // #EXP-2379: the band (composer first, then the card) is sized
+            // before the transcript, which takes what is left; it never
+            // grows over the header.
+            .layoutPriority(1)
             // EXP-1316: the band's measured height is where the feed's
             // scroll area ends; a pinned feed re-pins when it changes
             // (the composer expanding, a card landing, late layout).
@@ -389,20 +397,53 @@ struct AgentSessionView: View {
             renderSheet: { row, close in dockSheet(row, model: model, close: close) },
             renderAction: { row in dockAction(row, model: model) },
             renderDecision: { row, fold in decisionCard(row, model: model, fold: fold) },
-            focus: waitingFocus.flatMap { focus in
-                Date().timeIntervalSince(focus.at) < WaitingFocus.freshness
-                    ? WaitingFocusRequest(id: focus.id, at: focus.at) : nil
-            }
+            // #EXP-2382: entering answer mode (the plan page's way back too)
+            // brings that card to the band's front, open.
+            focus: answerTarget(model).map { WaitingFocusRequest(id: $0.answering.cardId, at: $0.answering.at) }
+                ?? waitingFocus.flatMap { focus in
+                    Date().timeIntervalSince(focus.at) < WaitingFocus.freshness
+                        ? WaitingFocusRequest(id: focus.id, at: focus.at) : nil
+                }
         ) {
-            // EXP-1211: the agent's quick replies, directly above the
-            // composer; gone whenever the composer is.
-            // Web's `/` menu floats over them: they yield while it is up.
-            if !bandRetired(model), composerMenu(model) != .slash {
-                SessionComposerReplies(sessionId: session.id)
-                    .environment(\.accountId, accountId)
+            if let target = answerTarget(model) {
+                // #EXP-2382 ANSWER MODE: THE composer types the card's answer;
+                // nothing else rides with it (no alert, replies, menus).
+                DecisionAnswerComposer(
+                    model: target.model,
+                    answering: target.answering,
+                    busy: toolAnsweringId == target.model.id,
+                    onSubmit: submitToolAnswer
+                )
+            } else {
+                // #EXP-2370 (weekly-usage.json ALERT): the week used up on the
+                // Exponential AI account, at the composer's top edge.
+                if !bandRetired(model), let alert = model.weeklyView?.alert {
+                    weeklyAlert(alert, model: model)
+                }
+                // EXP-1211: the agent's quick replies, directly above the
+                // composer; gone whenever the composer is.
+                // Web's `/` menu floats over them: they yield while it is up.
+                if !bandRetired(model), composerMenu(model) != .slash {
+                    SessionComposerReplies(sessionId: session.id)
+                        .environment(\.accountId, accountId)
+                }
+                bottomBar(model)
             }
-            bottomBar(model)
         }
+        .task(id: session.id) {
+            await waits.observe(deps: deps, accountId: accountId, sessionId: session.id)
+        }
+    }
+
+    /// #EXP-2382: the card field THE composer answers, while that card waits
+    /// in this band and the viewer may answer it (else the chat's composer).
+    private func answerTarget(_ model: AgentSessionModel) -> (answering: DecisionAnswering, model: DecisionModel)? {
+        guard let answering = DecisionDrafts.shared.answering, !bandRetired(model),
+              model.mayPost, !model.sessionEnded,
+              let ask = bandAsks.first(where: { $0.id == answering.cardId }),
+              let decision = DecisionModel(ask)
+        else { return nil }
+        return (answering, decision)
     }
 
     // MARK: - Header
@@ -515,6 +556,15 @@ struct AgentSessionView: View {
             .onChange(of: model?.session?.scopeTeamIds ?? session.scopeTeamIds) { _, _ in teamsDraft.reseed() }
             .onChange(of: session.id) { _, _ in teamsDraft.reseed() }
             .task(id: session.viaAppId) { await observeViaApp() }
+            // #EXP-2370 (weekly-usage.json): the weekly feed while the
+            // composer is on screen, once a minute.
+            .task(id: "\(session.id)|\(model == nil)") {
+                guard let model else { return }
+                while !Task.isCancelled {
+                    await model.refreshWeeklyUsage()
+                    try? await Task.sleep(for: .seconds(WeeklyUsage.refreshSeconds))
+                }
+            }
             // This client's own lost connection: the synced tail stands in.
             .onChange(of: model != nil && SyncDebug.shared.disconnected.contains(accountId), initial: true) { _, offline in
                 if model?.clientOffline != offline { model?.clientOffline = offline }
@@ -616,8 +666,13 @@ struct AgentSessionView: View {
                         sessionUsage: model.sessionUsage,
                         // EXP-1051: and where that window went.
                         contextLayout: model.sessionContextLayout,
+                        // #EXP-2370: the weekly limit, first.
+                        weekly: model.weeklyView,
                         // EXP-909: one refresh of the session's login per open.
-                        onOpen: { model.requestUsageRefresh() }
+                        onOpen: {
+                            model.requestUsageRefresh()
+                            Task { await model.refreshWeeklyUsage() }
+                        }
                     )
                 }
             }
@@ -2228,6 +2283,9 @@ struct AgentSessionView: View {
                     canAnswer: canAnswerCards,
                     answeringId: toolAnsweringId,
                     markdownContext: markdownContext,
+                    // #EXP-2404: THE composer below answers it; the card
+                    // comes to the band's front (the main transcript's band).
+                    onAnswerField: { agentTab = nil },
                     onSubmit: submitToolAnswer
                 )
                 .waitingHighlight(highlightId == id)
@@ -2572,7 +2630,8 @@ struct AgentSessionView: View {
             }
         }
         let models = Dictionary(asks.compactMap { DecisionModel($0) }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return Dock.rows(suggestions + SessionDock.sources(model, session: session) + sources).map { row in
+        let waitsStrip = waits.view(now: Date())?.strip
+        return Dock.rows(suggestions + SessionDock.sources(model, session: session, waits: waitsStrip) + sources).map { row in
             guard let decision = models[row.id], row.kind == .plan || row.kind == .question else { return row }
             return decision.dockRow(row, sessionName: askSessionNames[row.id])
         }
@@ -2608,7 +2667,11 @@ struct AgentSessionView: View {
             busy: toolAnsweringId == row.id,
             markdownContext: markdownContext,
             maxBodyHeight: max(160, faceHeight * CGFloat(DecisionCard.Layout.maxBodyFraction)),
-            onFold: fold,
+            // #EXP-2382: a folded card leaves answer mode.
+            onFold: {
+                DecisionDrafts.shared.leaveAnswer(row.id)
+                fold()
+            },
             onOpenFull: { openPlanPage(row.id, sessionId: sessionId ?? session.id) },
             onSubmit: submitToolAnswer
         ))
@@ -2630,42 +2693,85 @@ struct AgentSessionView: View {
             ?? SessionDock.sheet(row, model: model, close: close)
     }
 
-    /// #NEW-49 (dock.json `watches`): the watches DockCard's sheet, each
-    /// watch with its Stop waiting for a viewer who may steer the session.
+    /// #EXP-2443 (waits.json): the watches DockCard's sheet, THE waits view
+    /// as ONE genUI surface (Sections by kind, live rows, a ⋯ Menu per row).
     private func watchesSheet(_ row: Dock.Row, model: AgentSessionModel, close: @escaping () -> Void) -> AnyView? {
         guard row.kind == .watches else { return nil }
-        let current = model.session ?? session
-        let sessionId = current.id
-        var onCancel: ((String) -> Void)?
-        if model.mayPost {
-            onCancel = { id in cancelWatch(id, sessionId: sessionId) }
-        }
-        return AnyView(DockWatchesSheet(
+        let now = Date()
+        guard let view = waits.view(now: now) else { return nil }
+        let sessionId = (model.session ?? session).id
+        return AnyView(SessionWaitsSheet(
             row: row,
-            watches: SessionDock.watches(current),
-            pending: watchPending,
-            onCancel: onCancel,
+            sessionId: sessionId,
+            view: view,
+            surface: Waits.surface(view, options: waits.surfaceOptions(view, now: now)),
+            query: waits.query,
+            onEvent: { name, context, payload in waitsEvent(name, context: context, payload: payload, sessionId: sessionId) },
             onClose: close
         ))
     }
 
-    /// #NEW-49: `sessions.unwatch` for one watch; a refusal = the failed
-    /// action toast (feedback-states.json).
-    private func cancelWatch(_ id: String, sessionId: String) {
-        guard !watchPending.contains(id) else { return }
-        watchPending.insert(id)
+    /// The waits surface's events (waits.json `events`): open a row's
+    /// subject, its ⋯ menu (Open · Stop waiting), search, Show more, the bulk
+    /// stop.
+    private func waitsEvent(_ name: String, context: [String: CardJSON]?, payload: [String: CardJSON]?, sessionId: String) {
+        func value(_ key: String) -> String? {
+            for map in [payload, context] { if case let .string(v)? = map?[key] { return v } }
+            return nil
+        }
+        switch name {
+        case Waits.Events.open:
+            if let id = value("id") { openWait(id) }
+        case Waits.Events.menu:
+            guard let id = value("id") else { return }
+            switch value("value") {
+            case "open": openWait(id)
+            case "stop": stopWaits([id], sessionId: sessionId)
+            default: break
+            }
+        case Waits.Events.search:
+            waits.query = value("value") ?? ""
+        case Waits.Events.more:
+            if let kind = value("kind").flatMap(Waits.SectionKind.init(rawValue:)), !waits.expanded.contains(kind) {
+                waits.expanded.append(kind)
+            }
+        case Waits.Events.bulk:
+            if let view = waits.view(now: Date()) { stopWaits(Waits.bulkIds(view), sessionId: sessionId) }
+        default:
+            break
+        }
+    }
+
+    /// A row's subject: the session in place, the issue, the PR's page.
+    private func openWait(_ watchId: String) {
+        guard let row = waits.view(now: Date())?.sections.flatMap(\.rows).first(where: { $0.id == watchId }),
+              let target = row.target
+        else { return }
+        dockOpenId = nil
+        switch target.kind {
+        case .session:
+            Task { pushRoute(await AppRoute.openingSession(target.id, accountId: accountId, deps: deps)) }
+        case .issue:
+            pushRoute(.issue(accountId: accountId, id: target.id))
+        case .pr:
+            if let url = waits.pullRequestUrls[target.id].flatMap(URL.init(string:)) { openURL(url) }
+        }
+    }
+
+    /// `sessions.unwatch`, optimistic: the rows leave at once, a refusal
+    /// brings them back with the failed action toast (feedback-states.json).
+    private func stopWaits(_ ids: [String], sessionId: String) {
+        guard !ids.isEmpty else { return }
+        waits.stop(ids)
         let api = deps.sessionsApi
         let accountId = accountId
         Task {
             do {
-                try await api.unwatch(accountId: accountId, sessionId: sessionId, ids: [id])
+                try await api.unwatch(accountId: accountId, sessionId: sessionId, ids: ids)
             } catch {
-                toaster.error(
-                    FeedbackStates.Errors.title(verb: "stop", thing: "waiting"),
-                    description: error.userFacingMessage
-                )
+                waits.restore(ids)
+                toaster.error(Waits.Copy.stopFailed, description: error.userFacingMessage)
             }
-            watchPending.remove(id)
         }
     }
 
@@ -2889,7 +2995,6 @@ struct AgentSessionView: View {
     @ViewBuilder
     private func accountSwitchControl(_ model: AgentSessionModel) -> some View {
         let blocked = model.accountSwitchBlocked
-        let options = model.accountSwitchOptions
         let pill = GlassPill(
             SessionAccountSwitch.wallSwitchLabel,
             icon: AppIcons.uiSwap,
@@ -2906,27 +3011,60 @@ struct AgentSessionView: View {
                     .onTapGesture { toaster.error(blocked) }
             )
         } else {
-            pill.background(
-                AccountPicker(
-                    options: options.map(\.account),
-                    value: options.first(where: \.current)?.account.key,
-                    onChange: { key in
-                        guard let picked = options.first(where: { $0.account.key == key }) else { return }
-                        if let refusal = picked.blockedReason {
-                            toaster.error(refusal)
-                            return
-                        }
-                        Task { await model.switchAccount(to: picked.account) }
-                    },
-                    mark: { AgentBrandMark.image($0) },
-                    open: $showAccountSwitch,
-                    hideTrigger: true,
-                    disabledKeys: Set(options.filter { $0.blockedReason != nil }.map(\.account.key)),
-                    title: SessionAccountSwitch.wallSwitchLabel,
-                    trigger: { EmptyView() }
-                )
-            )
+            pill.background(accountPicker(model, open: $showAccountSwitch))
         }
+    }
+
+    /// THE account picker behind the switch (the usage wall's pill, the
+    /// weekly Alert's `Use own account`), triggered by `open`.
+    private func accountPicker(_ model: AgentSessionModel, open: Binding<Bool>) -> some View {
+        let options = model.accountSwitchOptions
+        return AccountPicker(
+            options: options.map(\.account),
+            value: options.first(where: \.current)?.account.key,
+            onChange: { key in
+                guard let picked = options.first(where: { $0.account.key == key }) else { return }
+                if let refusal = picked.blockedReason {
+                    toaster.error(refusal)
+                    return
+                }
+                Task { await model.switchAccount(to: picked.account) }
+            },
+            mark: { AgentBrandMark.image($0) },
+            open: open,
+            hideTrigger: true,
+            disabledKeys: Set(options.filter { $0.blockedReason != nil }.map(\.account.key)),
+            title: SessionAccountSwitch.wallSwitchLabel,
+            trigger: { EmptyView() }
+        )
+    }
+
+    // MARK: - Weekly limit (#EXP-2370)
+
+    /// THE inline Alert (weekly-usage.json): `upgrade` opens the pricing
+    /// page, `ownAccount` = THE session account switch (the usage wall's
+    /// picker).
+    private func weeklyAlert(_ alert: WeeklyAlert, model: AgentSessionModel) -> some View {
+        CiSurface(surfaceId: "weekly-limit-\(session.id)", tree: WeeklyUsage.alertTree(alert)) { name, context, _ in
+            guard name == WeeklyUsage.alertEvent, case let .string(id)? = context?["id"] else { return }
+            switch WeeklyAlertAction.Id(rawValue: id) {
+            case .upgrade:
+                if let url = URL(string: WeeklyUsage.upgradeUrl) { UIApplication.shared.open(url) }
+            case .ownAccount:
+                if let blocked = model.accountSwitchBlocked {
+                    toaster.error(blocked)
+                } else {
+                    showWeeklyAccountSwitch = true
+                }
+            case nil:
+                break
+            }
+        }
+        .background(accountPicker(model, open: $showWeeklyAccountSwitch))
+        .padding(.horizontal, DockMetrics.gutter)
+        .frame(maxWidth: DesignTokens.Transcript.maxWidth)
+        .frame(maxWidth: .infinity)
+        .accessibilityIdentifier(WeeklyUsage.TestIds.alert)
     }
 
     // MARK: - Device move (#EXP-1703)
@@ -3243,7 +3381,8 @@ struct AgentSessionView: View {
             attach: $attach,
             // EXP-1295: a message is a `messages` row, so sending never waits
             // for the socket — only for a send already in flight.
-            sendEnabled: model.canSend,
+            // #EXP-2370: the week used up on the Exponential AI account.
+            sendEnabled: model.canSend && !model.weeklySendDisabled,
             showsStop: showsStop,
             canStop: model.canStop,
             onStop: { model.stop() },
@@ -3302,6 +3441,7 @@ struct AgentSessionView: View {
     }
 
     private func sendMessage(_ model: AgentSessionModel) {
+        guard !model.weeklySendDisabled else { return }
         // A slash command is the WHOLE message: no attachments around it
         // (the toast refuses, web parity; `/btw` included), and EXP-724:
         // `/clear` discards the whole conversation — ask first, then send

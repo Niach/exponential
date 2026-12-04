@@ -23,9 +23,7 @@
 //! with the contract's own field names.
 
 use std::collections::HashMap;
-use std::sync::OnceLock;
 
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 // ── Model ───────────────────────────────────────────────────────────────────
@@ -134,34 +132,82 @@ pub struct Diff {
 
 // ── Patterns ────────────────────────────────────────────────────────────────
 
+// Plain string scanners, no `regex` (#EXP-2444: the phones link this module
+// through domain-ffi, and the regex engine alone cost them ~1.2 MB). Each one
+// matches exactly what its former pattern (quoted above it) matched, with
+// the same Unicode `\s` (`char::is_whitespace` = White_Space).
+
 /// The one marker the steer relay appends to a cut patch (EXP-786); web
 /// `splitTruncatedDiff` and the desktop's edit card spell it the
 /// same way. Anchored to the END of the text: only a TRAILING marker counts.
-/// `[0-9]` rather than `\d`, which is Unicode-wide in Rust and ASCII-only in
-/// the JS twin.
-fn truncation_marker() -> &'static Regex {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    PATTERN.get_or_init(|| {
-        Regex::new(r"(?:^|\n)\\ ([0-9]+) more lines? truncated\s*$")
-            .expect("the truncation marker is a valid regex")
-    })
+/// Was `(?:^|\n)\\ ([0-9]+) more lines? truncated\s*$`: ASCII digits
+/// (`\d` is Unicode-wide in Rust and ASCII-only in the JS twin).
+/// Returns (the byte offset the match starts at, the digits).
+fn truncation_marker(text: &str) -> Option<(usize, &str)> {
+    let trimmed = text.trim_end();
+    // The marker line holds no `\n`, so it is the trimmed text's last line;
+    // the match starts AT its `\n` (or at 0 when it is the only line).
+    let (start, line) = match trimmed.rfind('\n') {
+        Some(at) => (at, &trimmed[at + 1..]),
+        None => (0, trimmed),
+    };
+    let rest = line.strip_prefix("\\ ")?;
+    let digits = leading_digits(rest);
+    if digits.is_empty() {
+        return None;
+    }
+    let tail = &rest[digits.len()..];
+    if tail == " more line truncated" || tail == " more lines truncated" {
+        Some((start, digits))
+    } else {
+        None
+    }
 }
 
-fn hunk_header_pattern() -> &'static Regex {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    PATTERN.get_or_init(|| {
-        Regex::new(r"^@@ -([0-9]+)(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@")
-            .expect("the hunk header is a valid regex")
-    })
+/// The leading run of ASCII digits (`[0-9]*`).
+fn leading_digits(text: &str) -> &str {
+    let end = text.bytes().position(|b| !b.is_ascii_digit()).unwrap_or(text.len());
+    &text[..end]
+}
+
+/// `[0-9]+` then an optional `,[0-9]+`: (start, count, the rest).
+fn hunk_range(text: &str) -> Option<(&str, Option<&str>, &str)> {
+    let start = leading_digits(text);
+    if start.is_empty() {
+        return None;
+    }
+    let rest = &text[start.len()..];
+    if let Some(after) = rest.strip_prefix(',') {
+        let count = leading_digits(after);
+        if !count.is_empty() {
+            return Some((start, Some(count), &after[count.len()..]));
+        }
+    }
+    Some((start, None, rest))
 }
 
 /// `diff --git "a/x" "b/y"` — the fully quoted pair, which parses exactly.
-fn diff_git_quoted_pattern() -> &'static Regex {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    PATTERN.get_or_init(|| {
-        Regex::new(r#"^(?:"[^"]*"|\S+)\s+"([^"]*)"$"#)
-            .expect("the quoted diff --git pair is a valid regex")
-    })
+/// Was `^(?:"[^"]*"|\S+)\s+"([^"]*)"$`; returns group 1.
+fn diff_git_quoted_new(rest: &str) -> Option<&str> {
+    let inner = rest.strip_suffix('"')?;
+    let open = inner.rfind('"')?;
+    let quoted = &inner[open + 1..];
+    let before = &inner[..open];
+    let first = before.trim_end();
+    // `\s+`: at least one whitespace between the two.
+    if first.len() == before.len() || first.is_empty() {
+        return None;
+    }
+    let bare = !first.chars().any(char::is_whitespace);
+    let quoted_first = first.len() >= 2
+        && first.starts_with('"')
+        && first.ends_with('"')
+        && !first[1..first.len() - 1].contains('"');
+    if bare || quoted_first {
+        Some(quoted)
+    } else {
+        None
+    }
 }
 
 // Path precedence: a higher-ranked source overwrites a lower-ranked one, and
@@ -247,10 +293,8 @@ fn strip_ab(s: &str) -> &str {
 /// otherwise the last ` b/` wins (git's own ambiguity — an unquoted path with
 /// a space cannot be split reliably, which is why this is the lowest rank).
 fn diff_git_new_path(rest: &str) -> Option<&str> {
-    if let Some(caps) = diff_git_quoted_pattern().captures(rest) {
-        return Some(strip_ab(
-            caps.get(1).expect("group 1 always matches").as_str(),
-        ));
+    if let Some(quoted) = diff_git_quoted_new(rest) {
+        return Some(strip_ab(quoted));
     }
     if let Some(at) = rest.rfind(" b/") {
         return Some(&rest[at + 3..]);
@@ -271,13 +315,18 @@ struct HunkHead {
 }
 
 fn parse_hunk_header(line: &str) -> Option<HunkHead> {
-    let caps = hunk_header_pattern().captures(line)?;
+    // Was `^@@ -([0-9]+)(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@` (a prefix).
+    let (old_start, old_lines, rest) = hunk_range(line.strip_prefix("@@ -")?)?;
+    let (new_start, new_lines, rest) = hunk_range(rest.strip_prefix(" +")?)?;
+    if !rest.starts_with(" @@") {
+        return None;
+    }
     Some(HunkHead {
-        old_start: clamp_digits(caps.get(1).expect("group 1 always matches").as_str()),
+        old_start: clamp_digits(old_start),
         // A count the header omits is 1 — `@@ -1 +1 @@` is one line each side.
-        old_lines: caps.get(2).map_or(1, |m| clamp_digits(m.as_str())),
-        new_start: clamp_digits(caps.get(3).expect("group 3 always matches").as_str()),
-        new_lines: caps.get(4).map_or(1, |m| clamp_digits(m.as_str())),
+        old_lines: old_lines.map_or(1, clamp_digits),
+        new_start: clamp_digits(new_start),
+        new_lines: new_lines.map_or(1, clamp_digits),
     })
 }
 
@@ -548,12 +597,9 @@ pub fn parse_diff(text: &str) -> Diff {
     }
     let mut body = text;
     let mut truncated_lines: Option<u32> = None;
-    if let Some(caps) = truncation_marker().captures(text) {
-        let whole = caps.get(0).expect("group 0 always matches");
-        body = &text[..whole.start()];
-        truncated_lines = Some(clamp_digits(
-            caps.get(1).expect("group 1 always matches").as_str(),
-        ));
+    if let Some((start, digits)) = truncation_marker(text) {
+        body = &text[..start];
+        truncated_lines = Some(clamp_digits(digits));
     }
     let files: Vec<DiffFile> = parse_sections(body, None)
         .into_iter()
@@ -770,6 +816,86 @@ pub fn render_diff(diff: &Diff) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EXP-2444: the string scanners that replaced the three regexes agree
+    /// with those regexes (`regex` stays a desktop dependency of `domain`, so
+    /// the test can still run them) on edge cases the fixtures don't reach.
+    #[test]
+    fn scanners_match_the_former_regexes() {
+        let truncation = regex::Regex::new(r"(?:^|\n)\\ ([0-9]+) more lines? truncated\s*$").unwrap();
+        for text in [
+            "",
+            "\\ 3 more lines truncated",
+            "\\ 1 more line truncated\n",
+            "a\n\\ 12 more lines truncated \n\t\u{a0}",
+            "a\n\\ 12 more lines truncated\nb",
+            "a\r\n\\ 7 more lines truncated\r\n",
+            "a\n \\ 7 more lines truncated",
+            "a\n\\ 7 more lines truncatedx",
+            "a\n\\  7 more lines truncated",
+            "a\n\\ x more lines truncated",
+            "a\n\\ 7 more liness truncated",
+            "a\n\\ ٣ more lines truncated",
+            "\\ 2 more lines truncated\n\\ 3 more lines truncated",
+            "\n\n\\ 99999999999 more lines truncated\n\n",
+        ] {
+            let expected = truncation
+                .captures(text)
+                .map(|caps| (caps.get(0).unwrap().start(), caps.get(1).unwrap().as_str()));
+            assert_eq!(truncation_marker(text), expected, "{text:?}");
+        }
+
+        let hunk = regex::Regex::new(r"^@@ -([0-9]+)(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@").unwrap();
+        for line in [
+            "@@ -1 +1 @@",
+            "@@ -1,2 +3,4 @@ fn x()",
+            "@@ -1, +3 @@",
+            "@@ -1,2 +3, @@",
+            "@@ -1,2 +3,4@@",
+            "@@ -,2 +3 @@",
+            "@@ -1 +3",
+            "@@ -1  +3 @@",
+            " @@ -1 +3 @@",
+            "@@ -99999999999,1 +0,0 @@",
+            "@@@ -1 +1 @@@",
+            "",
+        ] {
+            let expected = hunk.captures(line).map(|caps| {
+                let n = |i: usize| caps.get(i).map(|m| m.as_str());
+                (n(1).unwrap(), n(2), n(3).unwrap(), n(4))
+            });
+            let got = (|| {
+                let (a, b, rest) = hunk_range(line.strip_prefix("@@ -")?)?;
+                let (c, d, rest) = hunk_range(rest.strip_prefix(" +")?)?;
+                rest.starts_with(" @@").then_some((a, b, c, d))
+            })();
+            assert_eq!(got, expected, "{line:?}");
+            assert_eq!(parse_hunk_header(line).is_some(), expected.is_some(), "{line:?}");
+        }
+
+        let quoted = regex::Regex::new(r#"^(?:"[^"]*"|\S+)\s+"([^"]*)"$"#).unwrap();
+        for rest in [
+            r#""a/x y" "b/x y""#,
+            r#"a/x "b/x y""#,
+            r#""a/x" "b/y""#,
+            r#""a/x"  "b/y""#,
+            "\"a/x\"\t\u{2003}\"b/y\"",
+            r#""a/x""b/y""#,
+            r#"a/x y "b/y""#,
+            r#""a/"x" "b/y""#,
+            r#"a"x "b/y""#,
+            r#" "b/y""#,
+            r#""b/y""#,
+            r#"""#,
+            r#"a/x "b/"y""#,
+            r#"a/x """#,
+            "",
+            r#"a/x b/y"#,
+        ] {
+            let expected = quoted.captures(rest).map(|caps| caps.get(1).unwrap().as_str());
+            assert_eq!(diff_git_quoted_new(rest), expected, "{rest:?}");
+        }
+    }
 
     /// The contract fixtures, byte-locked ×4 (web `diff.test.ts`, iOS
     /// `DiffTests`, Android `DiffTest`) — the SAME four test names everywhere.

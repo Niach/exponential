@@ -1237,3 +1237,6 @@ writeFileSync(settingsNavSwiftPath, settingsNavSwift)
 writeFileSync(settingsNavKotlinPath, settingsNavKotlin)
 console.log(`Wrote ${settingsNavSwiftPath}`)
 console.log(`Wrote ${settingsNavKotlinPath}`)
+
+// #EXP-2430: Android's generated Room rows (rows.json + rows-kotlin.json).
+await import("./rows-kotlin")

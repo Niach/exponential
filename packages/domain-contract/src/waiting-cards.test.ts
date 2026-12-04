@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test"
 
 import fixture from "../fixtures/waiting-cards.json" with { type: "json" }
-import { cardState, deepLinkStep, dismissedCard, expiredCards, sessionAnswerVerdict, waitingChips, waitingTarget } from "./waiting-cards"
+import { cardState, deepLinkStep, dismissedCard, dismissedLine, expiredCards, withdrawnCard, sessionAnswerVerdict, waitingChips, waitingTarget } from "./waiting-cards"
 
 describe(`cardState`, () => {
   for (const entry of fixture.stateCases) {
@@ -16,6 +16,23 @@ describe(`dismissedCard`, () => {
   for (const entry of fixture.dismissCases) {
     test(entry.name, () => {
       expect(dismissedCard(entry.card)).toEqual(entry.expected)
+    })
+  }
+})
+
+// #FEED-344: WITHDRAW.
+describe(`withdrawnCard`, () => {
+  for (const entry of fixture.withdrawCases) {
+    test(entry.name, () => {
+      expect(withdrawnCard(entry.card as { kind: string }, entry.reason)).toEqual(entry.expected)
+    })
+  }
+})
+
+describe(`dismissedLine`, () => {
+  for (const entry of fixture.dismissedLineCases) {
+    test(entry.name, () => {
+      expect(dismissedLine(entry.card)).toEqual(entry.expected)
     })
   }
 })

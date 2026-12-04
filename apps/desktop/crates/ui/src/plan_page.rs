@@ -329,14 +329,14 @@ fn stepper(message_id: &str, step: usize, steps: &[DecisionStep], cx: &App) -> A
 /// column (the step, the footer Back · dots · Next / Request changes ·
 /// Approve); narrow = no outline, the Stepper collapsed.
 pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> AnyElement {
-    let Some((message_id, plan, facts)) = crate::session_chat::plan_facts(props.row) else {
+    let Some((message_id, _plan, facts)) = crate::session_chat::plan_facts(props.row) else {
         return div().into_any_element();
     };
     let row = props.row;
     let layout = &PLAN_PAGE.layout;
     let ids = &PLAN_PAGE.test_ids;
     let copy = &PLAN_PAGE.copy;
-    let crate::decision_card::DecisionModel { kind, pages, questions } = crate::decision_card::model_of(row, cx);
+    let crate::decision_card::DecisionModel { kind, pages, questions, title: card_title } = crate::decision_card::model_of(row, cx);
     let steps = decision_steps(kind, &pages);
     let step = crate::plan_card::current_step(message_id, cx).min(steps.len().saturating_sub(1));
     let decided = facts.decision.is_some();
@@ -348,7 +348,10 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
     }
     let theme = cx.theme();
     let (foreground, muted, muted_fill, border) = (theme.foreground, theme.muted_foreground, theme.muted, theme.border);
-    let blocks_all = plan_blocks(plan);
+    // THE lightbox's set = every picture of every page, in page order
+    // (#EXP-2374: a page's own and an unshown one included).
+    let texts = pages.iter().filter_map(|page| page.text.as_deref()).collect::<Vec<_>>().join("\n\n");
+    let blocks_all = plan_blocks(&texts);
     let pictures = Rc::new(document_pictures(&blocks_all));
     let measured = props.state.width.get();
     let width = if measured > 0. { measured } else { f32::from(window.viewport_size().width) };
@@ -448,7 +451,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                 .line_height(relative(1.25))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(foreground)
-                .child(SharedString::from(crate::decision_card::card_title(row, &pages))),
+                .child(SharedString::from(card_title.clone())),
         )
         .child(line);
 
@@ -457,7 +460,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
     match steps.get(step).map(|step| step.kind) {
         Some(DecisionStepKind::Review) => {
             let answers = crate::decision_card::plan_answers(row, &questions, cx);
-            content = content.child(crate::decision_card::review_block(message_id, &pages, &answers, interactive, window, cx));
+            content = content.child(crate::decision_card::review_block(message_id, &pages, &answers, interactive, plan_session(row), window, cx));
             if let Some(decision) = facts.decision {
                 content = content.child(crate::plan_card::closed_decision(&facts, decision, cx));
                 // #EXP-2324: the decision's pictures and files, read-only.
@@ -467,7 +470,6 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
         Some(DecisionStepKind::Page) => {
             let page = &pages[step];
             // Omitted when it IS the plan's title (the header's).
-            let card_title = crate::decision_card::card_title(row, &pages);
             if let Some(title) = page.title.as_deref().filter(|title| title.trim() != card_title.trim()) {
                 content = content.child(
                     div()
@@ -489,6 +491,10 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                     content = content.child(crate::plan_card::surface_block(message_id, surface, cx));
                 }
             }
+            // #EXP-2374: the page's own view in THE card surface frame.
+            if let Some(raw) = page.surface.as_ref() {
+                content = content.children(crate::plan_card::page_surface_block(message_id, step, raw, decided, window, cx));
+            }
             if let Some(question) = crate::decision_card::page_question(&questions, page) {
                 let closed = decided.then(|| facts.answers.and_then(|answers| answers.get(&question.id).cloned()).unwrap_or_default());
                 content = content.child(crate::decision_card::question_block(
@@ -500,6 +506,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                     question.custom,
                     interactive,
                     closed.as_deref(),
+                    plan_session(row),
                     props.images,
                     window,
                     cx,
@@ -687,6 +694,8 @@ fn lone_picture(
     });
     let aspect = natural.filter(|(w, h)| *w > 0. && *h > 0.).map_or(spec.aspect, |(w, h)| w / h);
     let ready = crate::image_actions::slot_ready(&slot);
+    // #EXP-2374: a load that failed = THE pending tile, failed words.
+    let failed = matches!(slot, ImageSlot::Failed(_) | ImageSlot::Unrenderable);
     let picture = match slot {
         ImageSlot::Ready(image) => Some(img(image).size_full().object_fit(ObjectFit::Cover).into_any_element()),
         _ => None,
@@ -704,8 +713,10 @@ fn lone_picture(
         .border_1()
         .border_color(theme::tokens::glass::STROKE_ROW.to_hsla())
         .bg(cx.theme().muted)
+        .relative()
         .cursor_pointer()
         .children(picture)
+        .when(failed, |tile| tile.child(crate::mosaic::placeholder(&crate::mosaic::failed_words(alt), cx)))
         .tooltip({
             let alt = alt.to_string();
             move |window, cx| gpui_component::tooltip::Tooltip::new(alt.clone()).build(window, cx)
@@ -833,5 +844,14 @@ mod tests {
         let plan = heights(cx, false, 560.);
         assert!(reference[1][0] > reference[0][0], "the narrow column wraps more: {reference:?}");
         assert_eq!(plan, reference, "each block's box = its content's height");
+    }
+}
+
+/// #EXP-2382: the plan's session: an answer row pressed on THE plan page
+/// returns to its chat, the composer answering there.
+fn plan_session(row: &domain::session_tree::SessionChatRow) -> Option<&str> {
+    match row {
+        domain::session_tree::SessionChatRow::Plan { session_id, .. } => Some(session_id.as_str()),
+        _ => None,
     }
 }

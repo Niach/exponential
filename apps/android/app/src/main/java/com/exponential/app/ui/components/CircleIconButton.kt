@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,7 +24,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.exponential.app.ui.icons.ExpIcons
@@ -150,15 +148,3 @@ val TopBarTitleStyle: TextStyle = TextStyle(
     lineHeight = DesignTokens.Typography.LineHeight.Sm.sp,
     fontWeight = DesignTokens.Typography.Weight.Medium,
 )
-
-/** THE title for `TopAppBar.title` slots: [TopBarTitleStyle], one line. */
-@Composable
-fun TopBarTitle(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        style = TopBarTitleStyle,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier,
-    )
-}

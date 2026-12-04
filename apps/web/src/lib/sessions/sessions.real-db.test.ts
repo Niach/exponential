@@ -3041,7 +3041,7 @@ describe.skipIf(!ready.ok)(`sessions.delete (Chats)`, async () => {
 // the answer (approval leaves plan mode) and the device's consume.
 describe.skipIf(!ready.ok)(`the plan card (S-3: exponential_show plan)`, async () => {
   const { sessionsRouter } = await import(`@/lib/trpc/sessions`)
-  const { buildPlanCard, buildQuestionCard, postAskCard, publishCardPicture, assertCardPictureOpen } =
+  const { buildPlanCard, buildQuestionCard, postAskCard, proposeNextWaiting, publishCardPicture, assertCardPictureOpen } =
     await import(`@/lib/sessions/plan`)
   const { getSessionAttachmentTeamContext } = await import(`@/lib/team-membership`)
   const { PLAN_CARD_COPY } = await import(`@exp/domain-contract/plan-card`)
@@ -3078,7 +3078,7 @@ describe.skipIf(!ready.ok)(`the plan card (S-3: exponential_show plan)`, async (
     })
     expect(first.next).toBe(PLAN_CARD_COPY.proposeNext)
     const second = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. New` }) })
-    expect(second.next).toBe(PLAN_CARD_COPY.proposeNextWaiting.replace(`{n}`, `1`))
+    expect(second.next).toBe(proposeNextWaiting([first.messageId]))
     const old = await message(first.messageId)
     expect(old.card).toMatchObject({ kind: `plan`, plan: `1. Old`, decision: null })
     expect(old.answeredAt).toBeNull()
@@ -3089,6 +3089,51 @@ describe.skipIf(!ready.ok)(`the plan card (S-3: exponential_show plan)`, async (
     await caller(w.mate).answer({ messageId: first.messageId, decision: `approved`, answers: { q1: [`A`] } })
     expect((await message(first.messageId)).card).toMatchObject({ decision: `approved` })
     expect((await message(second.messageId)).answeredAt).toBeNull()
+  })
+
+  it(`FEED-344: a session withdraws its own waiting card (+ reason) and replaces an earlier one by id`, async () => {
+    const { postShowCard } = await import(`@/lib/sessions/plan`)
+    const { withdrawOwnCard } = await import(`@/lib/sessions/answer`)
+    const w = await world({ shared: true })
+    const sent = await sendSession({ userId: w.mate, input: { teamId: w.teamId, deviceId: w.deviceId, text: `plan it` } })
+    const other = await sendSession({ userId: w.mate, input: { teamId: w.teamId, deviceId: w.deviceId, text: `other` } })
+    const host = caller(w.owner)
+    await host.claim({ sessionId: sent.sessionId, deviceId: w.deviceId })
+    await host.claim({ sessionId: other.sessionId, deviceId: w.deviceId })
+    const first = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. Old` }) })
+    const second = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. Mid` }) })
+    const third = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. New` }) })
+    expect(third.next).toBe(proposeNextWaiting([first.messageId, second.messageId]))
+    // replace: <id> edits THAT earlier card, not the latest.
+    const edited = await postShowCard({
+      userId: w.mate,
+      sessionId: sent.sessionId,
+      card: buildPlanCard({ plan: `1. Old, revised` }),
+      replace: first.messageId,
+    })
+    expect(edited).toMatchObject({ messageId: first.messageId, replaced: true })
+    expect((await message(first.messageId)).card).toMatchObject({ plan: `1. Old, revised` })
+    expect((await message(third.messageId)).card).toMatchObject({ plan: `1. New` })
+    // Another session's card is not ours to withdraw or replace.
+    await expect(withdrawOwnCard(db, { sessionId: other.sessionId, messageId: second.messageId })).rejects.toThrow(/No question or plan/)
+    await expect(
+      postShowCard({ userId: w.mate, sessionId: other.sessionId, card: buildPlanCard({ plan: `x` }), replace: second.messageId })
+    ).rejects.toThrow(/No question or plan/)
+    // Withdraw: dismissed + withdrawn + reason, answered AND consumed.
+    await withdrawOwnCard(db, { sessionId: sent.sessionId, messageId: second.messageId, reason: `  Moot now. ` })
+    const withdrawn = await message(second.messageId)
+    expect(withdrawn.card).toMatchObject({ decision: `dismissed`, dismissed: true, withdrawn: true, withdrawnReason: `Moot now.` })
+    expect(withdrawn.answeredAt).not.toBeNull()
+    expect(withdrawn.consumedAt).not.toBeNull()
+    expect(await row(sent.sessionId)).toMatchObject({ needsInput: true })
+    // Twice = CONFLICT; a person can no longer answer it.
+    await expect(withdrawOwnCard(db, { sessionId: sent.sessionId, messageId: second.messageId })).rejects.toThrow(/Already/)
+    await expect(caller(w.mate).answer({ messageId: second.messageId, decision: `approved` })).rejects.toThrow()
+    // The last waiting ones withdrawn = Needs you clears.
+    await withdrawOwnCard(db, { sessionId: sent.sessionId, messageId: first.messageId })
+    await withdrawOwnCard(db, { sessionId: sent.sessionId, messageId: third.messageId })
+    expect((await message(first.messageId)).card).not.toHaveProperty(`withdrawnReason`)
+    expect(await row(sent.sessionId)).toMatchObject({ needsInput: false })
   })
 
   it(`proposes, takes its picture, is approved with answers and consumed by the device`, async () => {
@@ -3397,35 +3442,10 @@ describe.skipIf(!ready.ok)(`S-3: one text + one card per turn, edited in place`,
   })
 })
 
-describe.skipIf(!ready.ok)(`S-3: seen marks, result pictures, PR pictures`, async () => {
-  const { sessionReads } = await import(`@/db/schema`)
+describe.skipIf(!ready.ok)(`S-3: result pictures, PR pictures`, async () => {
   const { buildSurfaceCard, postShowCard, publishCardPicture } = await import(`@/lib/sessions/plan`)
   const { loadPrPictures } = await import(`@/lib/pr-pictures`)
-  const { sessionsRouter } = await import(`@/lib/trpc/sessions`)
-  const caller = (userId: string) =>
-    sessionsRouter.createCaller({
-      session: { user: { id: userId } },
-      db,
-      request: new Request(`http://x.test`),
-    } as never)
   const surface = { version: `1.0`, root: { id: `t`, component: `Text`, props: { text: `Green` } } }
-
-  it(`markStoriesSeen keeps the greatest mark on the ROOT's row and never marks the chat read`, async () => {
-    const w = await world()
-    const root = await sendSession({ userId: w.owner, input: { teamId: w.teamId, deviceId: w.deviceId, text: `root` } })
-    const child = await sendSession({ userId: w.owner, input: { parentId: root.sessionId, text: `part` } })
-    const me = caller(w.owner)
-    await me.markStoriesSeen({ sessionId: child.sessionId, at: 2_000_000_000_000 })
-    await me.markStoriesSeen({ sessionId: root.sessionId, at: 1_000_000_000_000 })
-    const [read] = await db
-      .select()
-      .from(sessionReads)
-      .where(and(eq(sessionReads.sessionId, root.sessionId), eq(sessionReads.userId, w.owner)))
-    // Capped at now, then never lowered.
-    expect(read!.storySeenAt!.getTime()).toBeLessThanOrEqual(Date.now())
-    expect(read!.storySeenAt!.getTime()).toBeGreaterThan(1_000_000_000_000)
-    expect(read!.readAt.getTime()).toBe(0)
-  })
 
   it(`a result's picture resolves on its card and is a PR picture of the opener's subtree only`, async () => {
     const w = await world()

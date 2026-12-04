@@ -2729,7 +2729,9 @@ impl ChatScreenView {
         let content_key = runner.content_key()
             ^ u64::from(options.is_some())
             ^ (u64::from(temporary) << 1)
-            ^ (agent_computer_use.map_or(0, |on| 4 | u64::from(on)) << 2);
+            ^ (agent_computer_use.map_or(0, |on| 4 | u64::from(on)) << 2)
+            // #FEED-345: the open menu's switch follows its flip (it stays open).
+            ^ (options.as_ref().and_then(|options| options.computer_use).map_or(0, |on| 4 | u64::from(on)) << 5);
         let view = cx.entity().downgrade();
         let trigger = crate::composer::composer_tool("chat-tool-plus", registry::UI_ADD, cx)
             .tooltip(PLUS_TOOLTIP)
@@ -3341,8 +3343,9 @@ impl ComposerMenuRow {
     fn surfaces(self) -> &'static [ComposerSurface] {
         use ComposerSurface::*;
         match self {
-            Self::AddFile
-            | Self::ImplementIssue
+            // #EXP-2382: the answer composer offers only Photo or file.
+            Self::AddFile => &[Launch, Session, Agent, Answer],
+            Self::ImplementIssue
             | Self::Prompts
             | Self::Separator
             | Self::Device
@@ -3380,6 +3383,9 @@ pub(crate) enum ComposerSurface {
     Launch,
     Session,
     Agent,
+    /// #EXP-2382: THE session composer typing a waiting card's answer
+    /// (decision-card.json ANSWER MODE).
+    Answer,
 }
 
 /// The fixture's `conditions`: which `when` rows hold.
@@ -3825,7 +3831,9 @@ pub(crate) fn plus_menu(
                             });
                         }
                     })
-                    .icon(row.menu_icon()),
+                    .icon(row.menu_icon())
+                    // #FEED-345: a switch row flips and the menu stays open.
+                    .keep_open(true),
                 )
             }
             (_, None) => menu,
@@ -3904,7 +3912,9 @@ pub(crate) fn plus_menu(
                             }
                         },
                     )
-                    .icon(row.menu_icon()),
+                    .icon(row.menu_icon())
+                    // #FEED-345: a switch row flips and the menu stays open.
+                    .keep_open(true),
                 )
             }
         };
@@ -4137,6 +4147,7 @@ mod tests {
             "launch" => ComposerSurface::Launch,
             "session" => ComposerSurface::Session,
             "agent" => ComposerSurface::Agent,
+            "answer" => ComposerSurface::Answer,
             other => panic!("unknown surface {other}"),
         };
         let mut every = Vec::new();

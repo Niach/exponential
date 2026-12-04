@@ -691,3 +691,68 @@ val MIGRATION_141_142: Migration = object : Migration(141, 142) {
         )
     }
 }
+
+/**
+ * v143 (#EXP-2363, cloud-device.json): the `cloud_devices` table, the 36th
+ * shape (the member's cloud device; index name = the one Room derives from
+ * the entity's `@Index`). The new shape starts fresh; nothing refetches.
+ */
+val MIGRATION_142_143: Migration = object : Migration(142, 143) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `cloud_devices` (`id` TEXT NOT NULL, `user_id` TEXT NOT NULL, " +
+                "`device_row_id` TEXT, `tier` TEXT NOT NULL, `state` TEXT NOT NULL, `queued` INTEGER NOT NULL, " +
+                "`step` TEXT, `image_version` TEXT, `period_start` TEXT NOT NULL, `active_seconds` INTEGER NOT NULL, " +
+                "`egress_bytes` INTEGER NOT NULL, `disk_bytes` INTEGER NOT NULL, `last_active_at` TEXT, " +
+                "`created_at` TEXT NOT NULL, `updated_at` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_cloud_devices_user_id` ON `cloud_devices` (`user_id`)")
+    }
+}
+
+/**
+ * The hand-written migrations (v104 → v143), in order; DatabaseHolder and
+ * RoomSchemaMigrationTest open with exactly these. From v143 on, synced-table
+ * changes are the @Database's AutoMigrations (#EXP-2430).
+ */
+val EXPLICIT_MIGRATIONS: Array<Migration> = arrayOf(
+    MIGRATION_104_105,
+    MIGRATION_105_106,
+    MIGRATION_106_107,
+    MIGRATION_107_108,
+    MIGRATION_108_109,
+    MIGRATION_109_110,
+    MIGRATION_110_111,
+    MIGRATION_111_112,
+    MIGRATION_112_113,
+    MIGRATION_113_114,
+    MIGRATION_114_115,
+    MIGRATION_115_116,
+    MIGRATION_116_117,
+    MIGRATION_117_118,
+    MIGRATION_118_119,
+    MIGRATION_119_120,
+    MIGRATION_120_121,
+    MIGRATION_121_122,
+    MIGRATION_122_123,
+    MIGRATION_123_124,
+    MIGRATION_124_125,
+    MIGRATION_125_126,
+    MIGRATION_126_127,
+    MIGRATION_127_128,
+    MIGRATION_128_129,
+    MIGRATION_129_130,
+    MIGRATION_130_131,
+    MIGRATION_131_132,
+    MIGRATION_132_133,
+    MIGRATION_133_134,
+    MIGRATION_134_135,
+    MIGRATION_135_136,
+    MIGRATION_136_137,
+    MIGRATION_137_138,
+    MIGRATION_138_139,
+    MIGRATION_139_140,
+    MIGRATION_140_141,
+    MIGRATION_141_142,
+    MIGRATION_142_143,
+)

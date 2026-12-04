@@ -1,0 +1,2560 @@
+{
+  "$comment": "#VAPP-340 (epic #VAPP-310; docs/spec/apps-flag-day.md): THE `exponential` PORT KIND every synced format 7 host serves (web, desktop, iOS, Android), in express-check.json `portKinds` shape; hosts pass `portKinds` = this object to every engine `run` and the flag-day guard checks against it. GENERATED, never hand-edited: apps/web/src/lib/apps/exponential-port.test.ts derives it from the MCP operations an app may call (packages/domain-contract/fixtures/app-actions.json `functions` + `aliases`) and fails on drift (`UPDATE_EXPONENTIAL_PORT=1` rewrites it). One op per function, named as the format 6 converter names it: `exponential_<noun>_<rest>` → `<noun>.<rest>` (`exponential_sessions_send` → `sessions.send`, `exponential_issues_update_status` → `issues.update_status`; back: the first `.` → `_`, prefixed `exponential_`). Params = the operation's input schema properties in order: string Text, integer Int, number Dec, boolean Bool, array `List<scalar>` (else `List<Any>`), anything else Any; a required property is `T` without a default, every other one `T?` defaulting to null (left out of the call: only the args the step gives travel). Class: an operation annotated readOnlyHint is `read` (result Any, a logged input answered DURING the run), every other one is an `effect` (no result; the outbox releases it after the commit). The host maps a call with express-host.json `portCallCases` (`hostPortCall`) and the outbox with `outboxCases` (`hostOutbox`), and runs it as format 6 ran `exponential_<noun>_<op>`: the app's grants (`granted_tools`) or the consent card (app-actions.json), then a tools/call as the viewer.",
+  "portKinds": {
+    "exponential": {
+      "ops": {
+        "agents.get": {
+          "class": "read",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": "Any"
+        },
+        "agents.list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "apps.catalog": {
+          "class": "read",
+          "params": [
+            {
+              "name": "sections",
+              "type": "List<Text>?",
+              "default": null
+            },
+            {
+              "name": "only",
+              "type": "List<Text>?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "apps.delete": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "slug",
+              "type": "Text"
+            },
+            {
+              "name": "teamId",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "apps.get": {
+          "class": "read",
+          "params": [
+            {
+              "name": "slug",
+              "type": "Text"
+            },
+            {
+              "name": "teamId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "version",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "apps.handoff": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "slug",
+              "type": "Text"
+            },
+            {
+              "name": "teamId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "tool",
+              "type": "Text"
+            },
+            {
+              "name": "input",
+              "type": "Any?",
+              "default": null
+            },
+            {
+              "name": "record",
+              "type": "Any?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "apps.list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "apps.records_delete": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "slug",
+              "type": "Text"
+            },
+            {
+              "name": "teamId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "apps.records_list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "slug",
+              "type": "Text"
+            },
+            {
+              "name": "teamId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "kind",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "query",
+              "type": "Any?",
+              "default": null
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "apps.records_upsert": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "slug",
+              "type": "Text"
+            },
+            {
+              "name": "teamId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "kind",
+              "type": "Text"
+            },
+            {
+              "name": "data",
+              "type": "Any"
+            },
+            {
+              "name": "id",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "author",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "apps.upsert": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "slug",
+              "type": "Text"
+            },
+            {
+              "name": "teamId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "name",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "icon",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "color",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "description",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "package",
+              "type": "Any"
+            },
+            {
+              "name": "note",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "attachments.delete": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "attachments.get": {
+          "class": "read",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": "Any"
+        },
+        "attachments.list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "issueId",
+              "type": "Text"
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "attachments.upload": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "issueId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "filename",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "contentType",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "dataBase64",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "alt",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "commentId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "attachmentId",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "boards.create": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "name",
+              "type": "Text"
+            },
+            {
+              "name": "prefix",
+              "type": "Text"
+            },
+            {
+              "name": "color",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "icon",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "repository",
+              "type": "Any?",
+              "default": null
+            },
+            {
+              "name": "defaultBranch",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "boards.delete": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "boards.get": {
+          "class": "read",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": "Any"
+        },
+        "boards.list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "boards.set_repository": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            },
+            {
+              "name": "repositoryId",
+              "type": "Text"
+            },
+            {
+              "name": "defaultBranch",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "boards.update": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            },
+            {
+              "name": "icon",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "name",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "color",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "defaultBranch",
+              "type": "Any?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "comments.create": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "issueId",
+              "type": "Text"
+            },
+            {
+              "name": "body",
+              "type": "Text"
+            },
+            {
+              "name": "attachmentIds",
+              "type": "List<Text>?",
+              "default": null
+            },
+            {
+              "name": "parentId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "audience",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "comments.delete": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "comments.list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "issueId",
+              "type": "Text"
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "comments.update": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            },
+            {
+              "name": "body",
+              "type": "Text"
+            },
+            {
+              "name": "attachmentIds",
+              "type": "List<Text>?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "devices.account_login": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "deviceId",
+              "type": "Text"
+            },
+            {
+              "name": "agent",
+              "type": "Text"
+            },
+            {
+              "name": "profileId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "longLived",
+              "type": "Bool?",
+              "default": null
+            },
+            {
+              "name": "code",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "commandId",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "devices.list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "events.emit": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "name",
+              "type": "Text"
+            },
+            {
+              "name": "payload",
+              "type": "Any?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "events.list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "name",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "issues.activity": {
+          "class": "read",
+          "params": [
+            {
+              "name": "issueId",
+              "type": "Text"
+            },
+            {
+              "name": "since",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "issues.create": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "boardId",
+              "type": "Text"
+            },
+            {
+              "name": "title",
+              "type": "Text"
+            },
+            {
+              "name": "parentId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "sessionId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "link",
+              "type": "Bool?",
+              "default": null
+            },
+            {
+              "name": "status",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "statusId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "priority",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "assigneeId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "assigneeAgentId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "description",
+              "type": "Any?",
+              "default": null
+            },
+            {
+              "name": "dueDate",
+              "type": "Any?",
+              "default": null
+            },
+            {
+              "name": "estimate",
+              "type": "Any?",
+              "default": null
+            },
+            {
+              "name": "labelIds",
+              "type": "List<Text>?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "issues.delete": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "issues.get": {
+          "class": "read",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            },
+            {
+              "name": "commentsLimit",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "issues.labels_add": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "issueId",
+              "type": "Text"
+            },
+            {
+              "name": "labelId",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "issues.labels_remove": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "issueId",
+              "type": "Text"
+            },
+            {
+              "name": "labelId",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "issues.list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "boardId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "boardIds",
+              "type": "List<Text>?",
+              "default": null
+            },
+            {
+              "name": "teamId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "status",
+              "type": "List<Text>?",
+              "default": null
+            },
+            {
+              "name": "statusId",
+              "type": "List<Text>?",
+              "default": null
+            },
+            {
+              "name": "statusCategory",
+              "type": "List<Text>?",
+              "default": null
+            },
+            {
+              "name": "excludeStatus",
+              "type": "List<Text>?",
+              "default": null
+            },
+            {
+              "name": "excludeStatusId",
+              "type": "List<Text>?",
+              "default": null
+            },
+            {
+              "name": "excludeStatusCategory",
+              "type": "List<Text>?",
+              "default": null
+            },
+            {
+              "name": "includeClosed",
+              "type": "Bool?",
+              "default": null
+            },
+            {
+              "name": "priority",
+              "type": "List<Text>?",
+              "default": null
+            },
+            {
+              "name": "assigneeId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "source",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "labelIds",
+              "type": "List<Text>?",
+              "default": null
+            },
+            {
+              "name": "labelMatch",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "unlabeled",
+              "type": "Bool?",
+              "default": null
+            },
+            {
+              "name": "hasComments",
+              "type": "Bool?",
+              "default": null
+            },
+            {
+              "name": "commentedBy",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "notCommentedBy",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "createdAfter",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "createdBefore",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "updatedAfter",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "updatedBefore",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "dueAfter",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "dueBefore",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "search",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "sort",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "issues.relations_add": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "issueId",
+              "type": "Text"
+            },
+            {
+              "name": "relatedIssueId",
+              "type": "Text"
+            },
+            {
+              "name": "type",
+              "type": "Text"
+            },
+            {
+              "name": "inverse",
+              "type": "Bool?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "issues.relations_remove": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "issueId",
+              "type": "Text"
+            },
+            {
+              "name": "relatedIssueId",
+              "type": "Text"
+            },
+            {
+              "name": "type",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "issues.show": {
+          "class": "read",
+          "params": [
+            {
+              "name": "boardId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "teamId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "assigneeId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "search",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "includeClosed",
+              "type": "Bool?",
+              "default": null
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "issues.subscribe": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "issueId",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "issues.unsubscribe": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "issueId",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "issues.update": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            },
+            {
+              "name": "title",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "status",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "statusId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "priority",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "assigneeId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "assigneeAgentId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "description",
+              "type": "Any?",
+              "default": null
+            },
+            {
+              "name": "dueDate",
+              "type": "Any?",
+              "default": null
+            },
+            {
+              "name": "estimate",
+              "type": "Any?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "issues.update_status": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            },
+            {
+              "name": "status",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "statusId",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "labels.create": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "name",
+              "type": "Text"
+            },
+            {
+              "name": "color",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "labels.delete": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "labels.get": {
+          "class": "read",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": "Any"
+        },
+        "labels.list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "labels.update": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            },
+            {
+              "name": "name",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "color",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "mcp.servers_create": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "url",
+              "type": "Text"
+            },
+            {
+              "name": "name",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "secrets",
+              "type": "Any?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "mcp.servers_delete": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "mcp.servers_list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "notifications.list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "unreadOnly",
+              "type": "Bool?",
+              "default": null
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "notifications.mark_read": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "all",
+              "type": "Bool?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "people.add": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "email",
+              "type": "Text"
+            },
+            {
+              "name": "name",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "people.invites_create": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "role",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "email",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "name",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "people.invites_list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "people.invites_revoke": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "people.list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "pr.close": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "pullRequestId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "issueId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "repositoryId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "prNumber",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "pr.files": {
+          "class": "read",
+          "params": [
+            {
+              "name": "pullRequestId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "issueId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "repositoryId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "prNumber",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "pr.merge": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "pullRequestId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "issueId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "repositoryId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "prNumber",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "stack",
+              "type": "Bool?",
+              "default": null
+            },
+            {
+              "name": "force",
+              "type": "Bool?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "pr.open": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "title",
+              "type": "Text"
+            },
+            {
+              "name": "body",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "head",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "base",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "draft",
+              "type": "Bool?",
+              "default": null
+            },
+            {
+              "name": "repositoryId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "issueIds",
+              "type": "List<Text>?",
+              "default": null
+            },
+            {
+              "name": "notRun",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "pr.retarget": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "pullRequestId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "issueId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "repositoryId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "prNumber",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "base",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "pr.unlink": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "pullRequestId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "repositoryId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "prNumber",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "issueId",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "pr.update": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "pullRequestId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "issueId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "repositoryId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "prNumber",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "title",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "body",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "draft",
+              "type": "Bool?",
+              "default": null
+            },
+            {
+              "name": "hold",
+              "type": "Bool?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "prompts.create": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "name",
+              "type": "Text"
+            },
+            {
+              "name": "body",
+              "type": "Text"
+            },
+            {
+              "name": "icon",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "prompts.delete": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "prompts.get": {
+          "class": "read",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": "Any"
+        },
+        "prompts.list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "prompts.update": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            },
+            {
+              "name": "name",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "body",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "icon",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "repositories.create": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "fullName",
+              "type": "Text"
+            },
+            {
+              "name": "provider",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "defaultBranch",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "private",
+              "type": "Bool?",
+              "default": null
+            },
+            {
+              "name": "installationId",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "sync",
+              "type": "Any?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "repositories.list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "sessions.end": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "summary",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "sealedReport",
+              "type": "Any?",
+              "default": null
+            },
+            {
+              "name": "copies",
+              "type": "List<Any>?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "sessions.get": {
+          "class": "read",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "messages",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "sessions.link": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "issueIds",
+              "type": "List<Text>"
+            },
+            {
+              "name": "sessionId",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "sessions.list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "agentId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "live",
+              "type": "Bool?",
+              "default": null
+            },
+            {
+              "name": "children",
+              "type": "Bool?",
+              "default": null
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "sessions.send": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "sessionId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "agentId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "appId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "parentId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "deviceId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "cli",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "account",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "model",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "effort",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "computerUse",
+              "type": "Bool?",
+              "default": null
+            },
+            {
+              "name": "ultracode",
+              "type": "Bool?",
+              "default": null
+            },
+            {
+              "name": "mcpServerIds",
+              "type": "List<Text>?",
+              "default": null
+            },
+            {
+              "name": "name",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "text",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "attachmentIds",
+              "type": "List<Text>?",
+              "default": null
+            },
+            {
+              "name": "forwardAttachments",
+              "type": "Bool?",
+              "default": null
+            },
+            {
+              "name": "issueIds",
+              "type": "List<Text>?",
+              "default": null
+            },
+            {
+              "name": "promptId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "repositoryId",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "answer",
+              "type": "Any?",
+              "default": null
+            },
+            {
+              "name": "wakeOn",
+              "type": "List<Text>?",
+              "default": null
+            },
+            {
+              "name": "mentionUserIds",
+              "type": "List<Text>?",
+              "default": null
+            },
+            {
+              "name": "refIssueIds",
+              "type": "List<Text>?",
+              "default": null
+            },
+            {
+              "name": "sealedName",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "seal",
+              "type": "Any?",
+              "default": null
+            },
+            {
+              "name": "stop",
+              "type": "Bool?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "sessions.unlink": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "issueId",
+              "type": "Text"
+            },
+            {
+              "name": "sessionId",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "statuses.create": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "category",
+              "type": "Text"
+            },
+            {
+              "name": "name",
+              "type": "Text"
+            },
+            {
+              "name": "color",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "statuses.delete": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            },
+            {
+              "name": "reassignToId",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "statuses.list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "statuses.update": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            },
+            {
+              "name": "name",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "color",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "team.config_agents_list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "team.config_labels_create": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "name",
+              "type": "Text"
+            },
+            {
+              "name": "color",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "team.config_labels_delete": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "team.config_labels_get": {
+          "class": "read",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": "Any"
+        },
+        "team.config_labels_list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "team.config_labels_update": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            },
+            {
+              "name": "name",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "color",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "team.config_mcp_servers_add": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "url",
+              "type": "Text"
+            },
+            {
+              "name": "name",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "secrets",
+              "type": "Any?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "team.config_mcp_servers_list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "team.config_mcp_servers_remove": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "team.config_prompts_create": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "name",
+              "type": "Text"
+            },
+            {
+              "name": "body",
+              "type": "Text"
+            },
+            {
+              "name": "icon",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "team.config_prompts_delete": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "team.config_prompts_get": {
+          "class": "read",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": "Any"
+        },
+        "team.config_prompts_list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "team.config_prompts_update": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            },
+            {
+              "name": "name",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "body",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "icon",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "team.config_repositories_add": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "fullName",
+              "type": "Text"
+            },
+            {
+              "name": "provider",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "defaultBranch",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "private",
+              "type": "Bool?",
+              "default": null
+            },
+            {
+              "name": "installationId",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "sync",
+              "type": "Any?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "team.config_repositories_list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "team.config_statuses_create": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "category",
+              "type": "Text"
+            },
+            {
+              "name": "name",
+              "type": "Text"
+            },
+            {
+              "name": "color",
+              "type": "Text"
+            }
+          ],
+          "result": null
+        },
+        "team.config_statuses_delete": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            },
+            {
+              "name": "reassignToId",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "team.config_statuses_list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "teamId",
+              "type": "Text"
+            },
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "team.config_statuses_update": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            },
+            {
+              "name": "name",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "color",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "teams.create": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "name",
+              "type": "Text"
+            },
+            {
+              "name": "iconUrl",
+              "type": "Text?",
+              "default": null
+            }
+          ],
+          "result": null
+        },
+        "teams.get": {
+          "class": "read",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            }
+          ],
+          "result": "Any"
+        },
+        "teams.list": {
+          "class": "read",
+          "params": [
+            {
+              "name": "limit",
+              "type": "Int?",
+              "default": null
+            },
+            {
+              "name": "offset",
+              "type": "Int?",
+              "default": null
+            }
+          ],
+          "result": "Any"
+        },
+        "teams.update": {
+          "class": "effect",
+          "params": [
+            {
+              "name": "id",
+              "type": "Text"
+            },
+            {
+              "name": "name",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "iconUrl",
+              "type": "Any?",
+              "default": null
+            },
+            {
+              "name": "estimationType",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "mergeMode",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "timeZone",
+              "type": "Any?",
+              "default": null
+            }
+          ],
+          "result": null
+        }
+      },
+      "scope": {}
+    }
+  }
+}

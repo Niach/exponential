@@ -397,6 +397,9 @@ mod tests {
                 answers: None,
                 feedback: None,
                 surface_data: None,
+                withdrawn: None,
+                withdrawn_reason: None,
+                title: None,
             },
             Some("question") => SessionChatRow::Question {
                 id: s("id"),
@@ -412,6 +415,8 @@ mod tests {
                 answered: row["answered"].as_bool().unwrap(),
                 dismissed: None,
                 elicitation: None,
+                withdrawn: None,
+                withdrawn_reason: None,
             },
             _ => SessionChatRow::Event { id: s("id"), event: String::new(), text: String::new(), session_id: None },
         }

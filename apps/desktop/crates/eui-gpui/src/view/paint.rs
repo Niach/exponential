@@ -816,6 +816,12 @@ impl SurfaceView {
         // (`view/scrollbar.rs`), fed the core's offset.
         let handle = self.scrollbars.borrow_mut().entry(n.id.clone()).or_default().clone();
         handle.sync(index, (s.offset_x, s.offset_y), (s.content_width, s.content_height));
+        // #EXP-2348: the bar's strip claims every press under it while it
+        // shows; a small control reaching into it (the sidebar's Teams `+`)
+        // keeps its press: the bar steps aside while the pointer is on one.
+        if !handle.dragging() && self.control_under_bar(index) {
+            return el;
+        }
         let axis = match (overflows_x, overflows_y) {
             (true, true) => ScrollbarAxis::Both,
             (true, false) => ScrollbarAxis::Horizontal,
@@ -829,6 +835,33 @@ impl SurfaceView {
                 .size_full()
                 .child(Scrollbar::new(&handle).id(SharedString::from(format!("{}.scrollbar", n.id))).axis(axis).viewport_from_layout()),
         )
+    }
+
+    /// #EXP-2348: the pointer rests on a pressable control inside scroll
+    /// container `index` that reaches into its overlay scrollbar's strip
+    /// (the container's end edge, [`Scrollbar::width`] wide) and is a
+    /// control, not a row: narrower than half the container.
+    fn control_under_bar(&self, index: u32) -> bool {
+        let Some(f) = self.frames.get(index as usize).copied() else { return false };
+        let strip = f.x + f.w - f32::from(Scrollbar::width());
+        self.interaction.iter().any(|(id, s)| {
+            if !s.hover {
+                return false;
+            }
+            let Some(i) = self.cache.index_of(id) else { return false };
+            let (Some(n), Some(c)) = (self.cache.nodes.get(i as usize), self.frames.get(i as usize)) else { return false };
+            if !n.pressable || c.x + c.w <= strip || c.w >= f.w / 2.0 {
+                return false;
+            }
+            let mut at = n.parent;
+            while let Some(p) = at {
+                if p == index {
+                    return true;
+                }
+                at = self.cache.nodes.get(p as usize).and_then(|n| n.parent);
+            }
+            false
+        })
     }
 
     /// Pointer / hover handlers of a node.
@@ -2078,7 +2111,7 @@ impl SurfaceView {
         let label = self.composer_labels(n).0;
         let fid = n.id.clone();
         // #EDE-65 lane O: a host may send an empty draft (staged files).
-        let disabled = !busy && empty && !lcx.host.composer_submits_empty(&n.id, cx);
+        let disabled = !busy && ((empty && !lcx.host.composer_submits_empty(&n.id, cx)) || lcx.host.composer_send_blocked(&n.id, cx));
         // The web dims the send button as ONE layer (the `send` part's
         // `state: disabled` opacity, 0.5 without one; the `busy` recipe's): fill and glyph fade together over the
         // composer. gpui fades each primitive on its own (the glyph would

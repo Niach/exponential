@@ -5,7 +5,7 @@
   "type": "module",
   "main": "./src/index.ts",
   "scripts": {
-    "generate": "bun run ./scripts/generate.ts",
+    "generate": "bun run ./scripts/generate.ts && bun run ./scripts/rows-rust.ts && bun run ./scripts/rows-swift.ts",
     "test": "bun test ./src"
   },
   "dependencies": {
@@ -30,6 +30,7 @@
     "./script-card": "./src/script-card.ts",
     "./home-greeting": "./src/home-greeting.ts",
     "./composer-send": "./src/composer-send.ts",
+    "./weekly-usage": "./src/weekly-usage.ts",
     "./issue-ref-menu": "./src/issue-ref-menu.ts",
     "./composer-attachments": "./src/composer-attachments.ts",
     "./message-delivery": "./src/message-delivery.ts",
@@ -59,10 +60,10 @@
     "./step-up": "./src/step-up.ts",
     "./inbox-route": "./src/inbox-route.ts",
     "./chat-row-action": "./src/chat-row-action.ts",
-    "./message-conversation": "./src/message-conversation.ts",
     "./message-session": "./src/message-session.ts",
     "./guide-viewer": "./src/guide-viewer.ts",
     "./member-space": "./src/member-space.ts",
+    "./send-device": "./src/send-device.ts",
     "./agent-settings": "./src/agent-settings.ts",
     "./schedule-picker": "./src/schedule-picker.ts",
     "./chats": "./src/chats.ts",
@@ -73,6 +74,7 @@
     "./issue-move": "./src/issue-move.ts",
     "./trace": "./src/trace.ts",
     "./task-queue": "./src/task-queue.ts",
+    "./waits": "./src/waits.ts",
     "./ask-dock": "./src/ask-dock.ts",
     "./waiting-cards": "./src/waiting-cards.ts",
     "./repo-page": "./src/repo-page.ts",

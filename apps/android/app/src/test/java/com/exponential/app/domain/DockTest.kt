@@ -76,6 +76,8 @@ class DockTest {
         // #NEW-49: what the session waits on.
         "watches" -> Dock.Source.Watches(
             json.getValue("watches").jsonArray.map { Dock.Watch(it.jsonObject.str("id")!!, it.jsonObject.str("label")!!) },
+            // #EXP-2443: the live strip.
+            strip = (json["strip"] as? JsonObject)?.let { Waits.Strip(it.str("caption")!!, it.str("title")!!, it.str("meta")) },
         )
         "suggestions" -> Dock.Source.Suggestions(
             id = json.str("id")!!,

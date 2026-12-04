@@ -14,7 +14,6 @@
     "./date": "./src/date.ts"
   },
   "dependencies": {
-    "date-fns": "^4.1.0",
     "drizzle-orm": "^0.45.4",
     "drizzle-zod": "^0.7.1",
     "zod": "^4.0.14"

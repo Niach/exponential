@@ -20,6 +20,8 @@ struct Cell {
     content: Size<Pixels>,
     /// A thumb drag's offset the core has not taken yet.
     pending: Option<Point<Pixels>>,
+    /// #EXP-2348: a thumb drag is under way.
+    dragging: bool,
 }
 
 /// One scroll container's offset as gpui-component's scrollbar reads and
@@ -45,6 +47,12 @@ impl CoreScroll {
         let p = cell.pending.take()?;
         Some((cell.index, -f32::from(p.x), -f32::from(p.y)))
     }
+
+    /// #EXP-2348: a thumb drag is under way (the bar stays, whatever the
+    /// pointer crosses).
+    pub(crate) fn dragging(&self) -> bool {
+        self.0.borrow().dragging
+    }
 }
 
 impl ScrollbarHandle for CoreScroll {
@@ -65,5 +73,13 @@ impl ScrollbarHandle for CoreScroll {
 
     fn content_size(&self) -> Size<Pixels> {
         self.0.borrow().content
+    }
+
+    fn start_drag(&self) {
+        self.0.borrow_mut().dragging = true;
+    }
+
+    fn end_drag(&self) {
+        self.0.borrow_mut().dragging = false;
     }
 }

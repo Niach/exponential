@@ -56,4 +56,17 @@ describe.skipIf(!ready.ok)(`commit_checks`, () => {
     expect(await readCommitChecks(forge, { id, fullName }, `s2`)).toEqual([{ name: `gate`, status: `completed`, conclusion: `failure` }])
     expect(reads).toBe(1)
   })
+
+  it(`a forge re-read keeps our own CI's rows the forge does not know (#EXP-2377)`, async () => {
+    const fullName = `org/cc-${crypto.randomUUID().slice(0, 6)}`
+    const id = await repo(fullName)
+    await writeCommitCheck({ repoFullName: fullName, sha: `s3`, check: { name: `ecode typecheck`, status: `in_progress`, conclusion: null } })
+    const forge = {
+      checksAt: async () => [{ name: `gate`, status: `completed` as const, conclusion: `success` }],
+    } as unknown as Forge
+    expect(await readCommitChecks(forge, { id, fullName }, `s3`)).toEqual([
+      { name: `gate`, status: `completed`, conclusion: `success` },
+      { name: `ecode typecheck`, status: `in_progress`, conclusion: null },
+    ])
+  })
 })

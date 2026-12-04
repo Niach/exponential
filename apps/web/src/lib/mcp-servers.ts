@@ -13,9 +13,6 @@ export type McpServerList = Awaited<
 export type McpServerRow = McpServerList[number]
 export type McpConnection = McpServerRow[`connection`]
 export type McpConnectionStatus = McpConnection[`status`]
-export type McpProbeResult = Awaited<
-  ReturnType<typeof trpc.mcpServers.probe.mutate>
->
 
 /** Whether the browser may navigate to a `connect` authorize URL: absolute
  * http(s) only. The server already refuses anything else; this is the last

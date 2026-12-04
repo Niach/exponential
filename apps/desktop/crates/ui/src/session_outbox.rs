@@ -46,6 +46,9 @@ pub(crate) struct SessionOutbox {
     bytes: HashMap<String, Vec<(u64, crate::composer_images::PreviewBytes)>>,
     /// Bumped on every change (the views fold it into their rows).
     revision: u64,
+    /// #EXP-2395: the ONE writer of `outbox.json` (writes never overlap and
+    /// the newest snapshot lands last); made on the first persist.
+    writer: Option<crate::snapshot_writer::SnapshotWriter<(PathBuf, BTreeMap<String, Vec<OutboxEntry>>)>>,
 }
 
 impl Global for SessionOutbox {}
@@ -124,12 +127,16 @@ impl SessionOutbox {
         self.revision += 1;
         let Some(path) = self.path.clone() else { return };
         let snapshot = self.sessions.clone();
-        // Small, best effort, off the UI thread.
-        std::thread::spawn(move || {
-            if let Err(err) = write_to(&path, &snapshot) {
-                log::warn!("[outbox] write {} failed: {err}", path.display());
-            }
-        });
+        // Small, best effort, off the UI thread, through the one writer.
+        self.writer
+            .get_or_insert_with(|| {
+                crate::snapshot_writer::SnapshotWriter::new(|(path, snapshot): &(PathBuf, BTreeMap<String, Vec<OutboxEntry>>)| {
+                    if let Err(err) = write_to(path, snapshot) {
+                        log::warn!("[outbox] write {} failed: {err}", path.display());
+                    }
+                })
+            })
+            .submit((path, snapshot));
     }
 
     fn entry_mut(&mut self, session_id: &str, client_id: &str) -> Option<&mut OutboxEntry> {

@@ -36,12 +36,14 @@ object CloudDevice {
     const val IDLE_SUSPEND_MINUTES = 10L
     const val INSTALL_TOKEN_MINUTES = 15
     const val HOST_LOST_MINUTES = 3
+    /** `restoreRetry.backoffMinutes`. */
+    val RESTORE_BACKOFF_MINUTES = listOf(10, 30, 120)
     private const val HOUR = 3600L
     private const val GB = 1_000_000_000L
 
     val TRANSITIONS: Map<String, Map<String, String>> = mapOf(
         "creating" to mapOf("booted" to "running", "failed" to "failed"),
-        "running" to mapOf("idle" to "suspended", "hoursUsedUp" to "suspended", "hostLost" to "suspended", "crashed" to "failed"),
+        "running" to mapOf("idle" to "suspended", "hoursUsedUp" to "suspended", "hostLost" to "suspended", "crashed" to "failed", "restoreFailed" to "failed"),
         "suspended" to emptyMap(),
         "resetting" to mapOf("booted" to "running", "failed" to "failed"),
         "failed" to emptyMap(),
@@ -124,12 +126,25 @@ object CloudDevice {
         const val DELETE_TITLE = "Delete cloud device?"
         const val DELETE_BODY = "The device, its disk and its backups are deleted."
         const val DELETE_CONFIRM = "Delete"
+        const val CREATE = "Create cloud device"
+        const val TIER_SPEC = "{vcpu} vCPU · {ramGb} GB · {diskGb} GB"
     }
+
+    const val DEFAULT_TIER = "s"
 
     private fun tier(key: String) = TIERS[key] ?: TIERS.getValue("s")
 
     /** A system event's next state (null = ignored). */
     fun transition(state: String, event: String): String? = TRANSITIONS[state]?.get(event)
+
+    /** After the `failures`-th failed restore of a host-lost device: retry after `afterMinutes`, or (null) the device fails. */
+    data class RestoreVerdict(val verdict: String, val afterMinutes: Int?)
+
+    /** `failures` below 1 counts as the first. */
+    fun restoreRetry(failures: Int): RestoreVerdict {
+        val after = RESTORE_BACKOFF_MINUTES.getOrNull(maxOf(failures, 1) - 1)
+        return if (after == null) RestoreVerdict("failed", null) else RestoreVerdict("retry", after)
+    }
 
     data class ActionInput(
         val action: String,
@@ -294,4 +309,45 @@ object CloudDevice {
 
     /** A device's default icon by kind (no icon picked). */
     fun kindIcon(kind: String): String = KIND_ICONS[kind] ?: KIND_ICONS.getValue("desktop")
+
+    data class TierRow(val key: String, val label: String, val spec: String, val selected: Boolean)
+
+    /** The create card's tier rows: S then M, the picked (else default) one ticked. */
+    fun tierRows(selected: String?): List<TierRow> {
+        val pick = selected ?: DEFAULT_TIER
+        return TIERS.map { (key, t) ->
+            val spec = Copy.TIER_SPEC.replace("{vcpu}", "${t.vcpu}").replace("{ramGb}", "${t.ramGb}").replace("{diskGb}", "${t.diskGb}")
+            TierRow(key, t.label, spec, key == pick)
+        }
+    }
+
+    /** Which card the device-setup block shows: `create`, `progress` or `none`. */
+    fun createCard(state: String?, step: String?): String = when {
+        state == null || state == "deleted" -> "create"
+        state == "creating" || state == "resetting" -> "progress"
+        state == "failed" && step != null -> "progress"
+        else -> "none"
+    }
+
+    /** THE seam's record (#EXP-2369): what every cloud-device surface reads. */
+    data class View(
+        val tier: String,
+        val state: String,
+        val queued: Boolean,
+        val step: String?,
+        val activeSeconds: Long,
+        val diskBytes: Long,
+        val busySessions: Int,
+        val periodEnd: String,
+    )
+
+    /** The fixture's `specimen` views (create = null: no cloud device yet). */
+    object Specimen {
+        val create: View? = null
+        val progress = View("s", "creating", false, "signingIn", 0, 0, 0, "2027-01-03T00:00:00Z")
+        val queued = View("s", "creating", true, "reserving", 0, 0, 0, "2027-01-03T00:00:00Z")
+        val page = View("s", "running", false, null, 44640, 3_100_000_000, 1, "2027-01-03T00:00:00Z")
+        val limit = View("s", "suspended", false, null, 216000, 3_100_000_000, 0, "2027-01-03T00:00:00Z")
+        val all: Map<String, View?> = linkedMapOf("create" to create, "progress" to progress, "queued" to queued, "page" to page, "limit" to limit)
+    }
 }

@@ -26,6 +26,9 @@ export const undeliveredText = () => fill(copy.undelivered, { minutes: rules.wat
 export const stuckText = (minutes: number) => fill(copy.stuck, { minutes })
 export const unresumedText = () => fill(copy.unresumed, { minutes: rules.watchdog.resumeMinutes })
 export const offlineText = () => fill(copy.offline, { minutes: rules.watchdog.offlineMinutes })
+/** #EXP-2383: an unattended session idle with nothing left to wake it: the line on itself, then to its listeners. */
+export const danglingText = () => fill(copy.dangling, { minutes: rules.watchdog.danglingMinutes })
+export const danglingListenersText = () => fill(copy.danglingListeners, { minutes: rules.watchdog.danglingMinutes })
 /** #FEED-319: input waiting on an offline host, said with the device's label. */
 export const offlineInputText = (label: string | null) => fill(copy.offlineInput, { device: label?.trim() || copy.offlineDevice })
 /** #FEED-320: a time watch's line; `late` = its host was offline when it came due. */
@@ -200,3 +203,26 @@ export function endSparedText(working: boolean, cause: EndCause): string {
     why: endWhy(cause),
   })
 }
+
+/** #EXP-2383 (watchdog.json DANGLING): only a last turn closed within this many danglingMinutes counts (a deploy never
+ *  wakes every forgotten session). */
+export const DANGLING_WINDOW = 6
+
+/** #EXP-2437 (tree.json CONTINUATION): the server line on the parent when someone other than the parent continues
+ *  its ended child as a new sibling (`fresh`), naming the sender (`endActorLabel`). Not waking: the continuation's
+ *  own turns and report reach the parent. */
+export function continuedByText(
+  ended: { id: string; title?: string | null },
+  fresh: { id: string; title?: string | null },
+  actor: EndActor | null
+): string {
+  return fill(copy.continuedBy, {
+    ended: endSessionLabel(ended.id, ended.title),
+    actor: endActorLabel(actor),
+    fresh: endSessionLabel(fresh.id, fresh.title),
+  })
+}
+
+/** #EXP-2437: the warning of a send to an ended session that went to its live continuation. */
+export const continuationRedirectText = (id: string, continuationId: string) =>
+  fill(copy.continuationRedirect, { id, continuationId })

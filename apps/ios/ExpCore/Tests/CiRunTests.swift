@@ -118,6 +118,7 @@ final class CiRunTests: XCTestCase {
         XCTAssertEqual(ours as NSDictionary, copy)
         XCTAssertEqual(fixture["fixLogLines"] as? Int, CiRun.fixLogLines)
         XCTAssertEqual(fixture["liveTailMs"] as? Int, CiRun.liveTailMs)
+        XCTAssertEqual(fixture["jobFilterAbove"] as? Int, CiRun.jobFilterAbove)
         let maxLines = try XCTUnwrap(fixture["logMaxLines"] as? [String: Int])
         XCTAssertEqual(maxLines, ["wide": CiRun.logMaxLinesWide, "phone": CiRun.logMaxLinesPhone])
         let ids = try XCTUnwrap(fixture["testIds"] as? [String: String])
@@ -512,7 +513,8 @@ final class CiRunViewTests: XCTestCase {
                 now: try ciDate(item["now"]),
                 phone: try XCTUnwrap(item["phone"] as? Bool),
                 busy: ciString(item["busy"]).flatMap(CiRunView.Busy.init(rawValue:)),
-                jobOpen: item["jobOpen"] as? Bool ?? false
+                jobOpen: item["jobOpen"] as? Bool ?? false,
+                filter: item["filter"] as? String ?? ""
             )
             let expected = try XCTUnwrap(CardJSON(any: item["tree"]))
             XCTAssertNil(diff(expected, tree), item["name"] as? String ?? "")

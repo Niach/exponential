@@ -57,6 +57,9 @@ fn plan(id: &str) -> SessionChatRow {
         answers: None,
         feedback: None,
         surface_data: None,
+        withdrawn: None,
+        withdrawn_reason: None,
+        title: None,
     }
 }
 
@@ -78,6 +81,8 @@ fn question() -> SessionChatRow {
         answered: false,
         dismissed: None,
         elicitation: None,
+        withdrawn: None,
+        withdrawn_reason: None,
     }
 }
 
@@ -149,7 +154,7 @@ mod tests {
         cx.update(|cx| {
             let model = crate::decision_card::model_of(&plan("p"), cx);
             assert_eq!(model.pages.len(), 5);
-            assert_eq!(crate::decision_card::card_title(&plan("p"), &model.pages), "Lazy-load the markdown editor");
+            assert_eq!(model.title, "Lazy-load the markdown editor");
             let mut rows = dock_rows(&[DockSource::Plan { id: "p".into(), text: PLAN_TEXT.into(), session_name: None, questions: 2, created_at: 1 }]);
             crate::decision_card::fold_row(&mut rows[0], &plan("p"), None, cx);
             assert_eq!(rows[0].meta.as_deref(), Some("5 pages · 2 questions"));
@@ -163,7 +168,7 @@ mod tests {
     fn the_question_headline_is_the_whole_prompt(cx: &mut gpui::TestAppContext) {
         cx.update(|cx| {
             let model = crate::decision_card::model_of(&question(), cx);
-            let title = crate::decision_card::card_title(&question(), &model.pages);
+            let title = model.title.clone();
             assert_eq!(title, QUESTION);
             let open = domain::decision_card::decision_headline(model.kind, &title, false);
             assert!(open.markdown && open.lines.is_none());

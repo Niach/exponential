@@ -32,6 +32,7 @@ import { agentsRouter } from "@/lib/trpc/agents"
 import { steerRouter } from "@/lib/trpc/steer"
 import { connStatsRouter } from "@/lib/trpc/conn-stats"
 import { devicesRouter } from "@/lib/trpc/devices"
+import { cloudRouter } from "@/lib/trpc/cloud"
 import { installsRouter } from "@/lib/trpc/installs"
 import { sessionKeysRouter } from "@/lib/trpc/session-keys"
 import { billingRouter } from "@/lib/trpc/billing"
@@ -78,6 +79,8 @@ export const appRouter = router({
   // EXP-1530: P2P connection analytics (ingest + the admin dashboard).
   connStats: connStatsRouter,
   devices: devicesRouter,
+  // #EXP-2363: the member's cloud device (fixtures/cloud-device.json).
+  cloud: cloudRouter,
   // #EXP-2161: members' Assistants on team devices.
   memberSpaces: memberSpacesRouter,
   // EXP-1457 / VAPP-37: the eNet install registry.

@@ -4,13 +4,12 @@ import {
   getUserTeamIds,
 } from "@/lib/team-membership"
 import { createShapeRouteHandler } from "@/lib/shape-route"
+import { ISSUE_LABEL_COLUMNS } from "@/lib/shape-columns"
 
 // Server-pinned column allowlist — excludes the `board_deleted_at` trash
 // mirror (REV2-5) and the `board_archived_at` archive mirror (EXP-500), both
 // server-only (the where clause filters on them). issue_labels
 // has no timestamps; the composite PK columns are both included.
-const ISSUE_LABEL_COLUMNS = [`issue_id`, `label_id`, `team_id`, `board_id`]
-
 export const Route = createFileRoute(`/api/shapes/issue-labels`)({
   server: {
     handlers: {

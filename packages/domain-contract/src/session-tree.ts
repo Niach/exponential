@@ -852,6 +852,10 @@ export type SessionChatRow =
       answered: boolean
       /** #EXP-1561 (waiting-cards.json): a person dismissed it; present only when true. */
       dismissed?: true
+      /** #FEED-344 (waiting-cards.json WITHDRAW): its session withdrew it
+       *  (+ the reason); present only when set. `dismissedLine` reads them. */
+      withdrawn?: true
+      withdrawnReason?: string
       /** #NEW-146 (elicitation-card.json): a third-party MCP server's
        *  elicitation; present only on such a card. */
       elicitation?: ElicitationSidecar
@@ -881,6 +885,9 @@ export type SessionChatRow =
       title?: string | null
       /** #EXP-2324: the answer's pictures and files (present only when some). */
       answerAttachments?: ChatAnswerAttachment[]
+      /** #FEED-344: withdrawn by its session (+ the reason); present only when set. */
+      withdrawn?: true
+      withdrawnReason?: string
     }
   | { type: `subagent`; id: string; title: string; status: string }
   | {
@@ -930,6 +937,7 @@ function askRow(
       surfaceData: dataRecord(card.surfaceData),
       answered: message.answeredAt !== null,
       ...(card.dismissed === true ? { dismissed: true as const } : {}),
+      ...withdrawnFields(card),
       ...elicitationField(card.elicitation),
       ...answerAttachmentsField(card.answerAttachments),
     }
@@ -948,7 +956,15 @@ function askRow(
     surfaceData: dataRecord(card.surfaceData),
     ...pagedFields(card),
     ...answerAttachmentsField(card.answerAttachments),
+    ...withdrawnFields(card),
   }
+}
+
+/** #FEED-344: a withdrawn card's flag + reason, only when set. */
+function withdrawnFields(card: Record<string, unknown>): { withdrawn?: true; withdrawnReason?: string } {
+  if (card.withdrawn !== true) return {}
+  const reason = typeof card.withdrawnReason === `string` && card.withdrawnReason !== `` ? card.withdrawnReason : null
+  return reason ? { withdrawn: true, withdrawnReason: reason } : { withdrawn: true }
 }
 
 /** #EXP-2324: one picture or file an answer carries. */
@@ -976,17 +992,32 @@ export interface ChatPlanPage {
   text: string | null
   /** The page's pictures (their labels resolved; an unresolved one = null). */
   pictures: { label: string; attachmentId: string | null }[]
+  /** #EXP-2374: the page's own genUI view (plan-card.json `pages`), else null. */
+  surface: CardSurface | null
   /** The id of the page's question (in the row's `questions`), else null. */
   questionId: string | null
 }
 
+/** #EXP-2294 + #EXP-2374: the row's pages = `planPages(card)` (its pictures
+ *  resolved) when the card has stored pages, or when a declared picture no
+ *  page showed had to join the first page (a legacy card then reads paged,
+ *  so the picture never vanishes); else absent (the legacy `plan` splits). */
 function pagedFields(card: Record<string, unknown>): { pages?: ChatPlanPage[]; title?: string | null } {
-  if (!Array.isArray(card.pages) || card.pages.length === 0) return {}
+  const paged = Array.isArray(card.pages) && card.pages.length > 0
   const pictures = Array.isArray(card.pictures) ? (card.pictures as PlanCardPicture[]) : null
-  const pages = planPages({ kind: `plan`, plan: String(card.plan ?? ``), pages: card.pages } as never).map((page) => ({
+  const read = planPages({
+    kind: `plan`,
+    plan: String(card.plan ?? ``),
+    pages: paged ? card.pages : null,
+    questions: Array.isArray(card.questions) ? card.questions : null,
+    pictures,
+  } as never)
+  if (!paged && !read.some((page) => page.pictures.length > 0)) return {}
+  const pages = read.map((page) => ({
     title: page.title,
     text: page.text,
     pictures: page.pictures.map((label) => ({ label, attachmentId: pictureFor(pictures, label) })),
+    surface: page.surface ? cardSurface(page.surface) : null,
     questionId: page.question?.id ?? null,
   }))
   return { pages, title: typeof card.title === `string` && card.title.trim() ? card.title.trim() : null }

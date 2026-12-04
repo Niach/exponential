@@ -43,6 +43,10 @@ pub const REFUSED_REFRESH: Duration = Duration::from_secs(60);
 /// How soon a failed `installs.register` is retried.
 pub const REGISTER_RETRY: Duration = Duration::from_secs(30);
 
+/// #EXP-2396: the longest an `Unknown device` refusal waits before the next
+/// `installs.register` (the backoff doubles from [`REGISTER_RETRY`] up to it).
+pub const UNKNOWN_DEVICE_RETRY_MAX: Duration = Duration::from_secs(60 * 60);
+
 /// Set (to anything) to ping every allowed peer over chat after each
 /// allowlist pass and log the acked round trip: the live check.
 pub const PING_ENV: &str = "EXP_ENET_PING";
@@ -417,6 +421,9 @@ struct Inner {
     stored: Mutex<Option<crate::enet_steer::StoredJournals>>,
     /// #EXP-2161: which roots are the member's own Assistant conversation.
     own_assistant: Mutex<Option<crate::install_trust::OwnAssistant>>,
+    /// #EXP-2396: the devices row was (re)written since the last
+    /// `Unknown device` refusal: register now, past the backoff.
+    device_fresh: AtomicBool,
 }
 
 /// One install's running eNet node. Cheap to clone; [`InstallNode::stop`]
@@ -452,6 +459,7 @@ impl InstallNode {
             team_entries: Mutex::new(HashMap::new()),
             stored: Mutex::new(None),
             own_assistant: Mutex::new(None),
+            device_fresh: AtomicBool::new(false),
         });
         // #FEED-184: a key holder is coming; sessions launched before it
         // runs still seal (they wait for it) instead of going out in clear.
@@ -474,6 +482,8 @@ impl InstallNode {
     /// of after [`REGISTER_RETRY`]. A registered install is left alone.
     pub fn device_registered(&self) {
         if self.install_id().is_none() {
+            // #EXP-2396: past an `Unknown device` backoff too.
+            self.inner.device_fresh.store(true, Ordering::SeqCst);
             self.inner.wake.notify_one();
         }
     }
@@ -642,6 +652,10 @@ enum Registered {
     Yes,
     /// Transient: retried on the next pass.
     Later,
+    /// #EXP-2396: HTTP 400 `Unknown device`: the `devices` row this install
+    /// names is gone. Permanent until the device registers again
+    /// ([`InstallNode::device_registered`]); retried on a capped backoff.
+    UnknownDevice,
     /// The registry refused this endpoint for good (revoked / another account).
     Never,
 }
@@ -671,12 +685,68 @@ async fn register(inner: &Arc<Inner>, identity: &Identity) -> Registered {
             log::warn!("enet: installs.register refused ({message}); minting a new identity");
             Registered::Never
         }
+        Some(Err(ApiError::Http { status: 400, message })) if is_unknown_device(&message) => Registered::UnknownDevice,
         Some(Err(err)) => {
             log::warn!("enet: installs.register failed (retried next pass): {err}");
             Registered::Later
         }
         None => Registered::Later,
     }
+}
+
+/// #EXP-2396: the registry's answer for an install whose `devices` row is gone.
+fn is_unknown_device(message: &str) -> bool {
+    message.to_ascii_lowercase().contains("unknown device")
+}
+
+/// #EXP-2396: the capped exponential backoff of `Unknown device` refusals.
+#[derive(Debug, Default)]
+struct UnknownDeviceBackoff {
+    /// Refusals in a row.
+    failures: u32,
+    /// When the next register is due.
+    next_at: Option<std::time::Instant>,
+}
+
+impl UnknownDeviceBackoff {
+    /// The wait after `failures` refusals in a row: [`REGISTER_RETRY`]
+    /// doubled per refusal, at most [`UNKNOWN_DEVICE_RETRY_MAX`].
+    fn delay(failures: u32) -> Duration {
+        let doublings = failures.saturating_sub(1).min(16);
+        REGISTER_RETRY.saturating_mul(1 << doublings).min(UNKNOWN_DEVICE_RETRY_MAX)
+    }
+
+    /// One more refusal at `now`: the wait until the next register.
+    fn refused(&mut self, now: std::time::Instant) -> Duration {
+        self.failures = self.failures.saturating_add(1);
+        let delay = Self::delay(self.failures);
+        self.next_at = Some(now + delay);
+        delay
+    }
+
+    /// Whether the next register is due at `now` (no refusal yet = due).
+    fn due(&self, now: std::time::Instant) -> bool {
+        self.next_at.is_none_or(|at| now >= at)
+    }
+
+    /// The time left until the next register (zero when due).
+    fn remaining(&self, now: std::time::Instant) -> Duration {
+        self.next_at.map_or(Duration::ZERO, |at| at.saturating_duration_since(now))
+    }
+
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// #EXP-2396: one log line per backoff step.
+fn note_unknown_device(backoff: &mut UnknownDeviceBackoff) {
+    let wait = backoff.refused(std::time::Instant::now());
+    log::warn!(
+        "enet: installs.register refused: Unknown device (this device's row is gone; refusal {} in a row) — retrying in {}s, or as soon as the device registers again",
+        backoff.failures,
+        wait.as_secs()
+    );
 }
 
 async fn run(inner: Arc<Inner>) {
@@ -745,10 +815,26 @@ async fn run_node(inner: &Arc<Inner>) {
     *lock(&inner.node) = Some(Arc::clone(&node));
     let relay = relay_url(&inner.spec.net);
     let ping = std::env::var_os(PING_ENV).is_some();
+    let mut unknown_device = UnknownDeviceBackoff::default();
+    if matches!(registered, Registered::UnknownDevice) {
+        note_unknown_device(&mut unknown_device);
+    }
 
     while !inner.stopped.load(Ordering::SeqCst) {
-        if matches!(registered, Registered::Later) {
+        let retry = match registered {
+            Registered::Later => true,
+            // A refreshed devices row is a fresh chance; else the backoff.
+            Registered::UnknownDevice => {
+                inner.device_fresh.swap(false, Ordering::SeqCst) || unknown_device.due(std::time::Instant::now())
+            }
+            _ => false,
+        };
+        if retry {
             registered = register(&inner, &identity).await;
+            match registered {
+                Registered::UnknownDevice => note_unknown_device(&mut unknown_device),
+                _ => unknown_device.reset(),
+            }
         }
         // Stopped meanwhile: what follows is the next node's to say.
         if inner.stopped.load(Ordering::SeqCst) {
@@ -781,6 +867,9 @@ async fn run_node(inner: &Arc<Inner>) {
         // yet): retry soon instead of in ten minutes.
         let wait = match registered {
             Registered::Later => REGISTER_RETRY,
+            Registered::UnknownDevice => {
+                unknown_device.remaining(std::time::Instant::now()).clamp(REGISTER_RETRY, ALLOWLIST_REFRESH)
+            }
             _ => ALLOWLIST_REFRESH,
         };
         tokio::select! {
@@ -1087,6 +1176,54 @@ async fn log_events(inner: Arc<Inner>, mut events: tokio::sync::mpsc::UnboundedR
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EXP-2396: `Unknown device` is the 400 the registry answers for a
+    /// gone devices row; other 400s stay transient.
+    #[test]
+    fn unknown_device_is_recognised() {
+        assert!(is_unknown_device("Unknown device"));
+        assert!(is_unknown_device("installs.register: unknown device d-1"));
+        assert!(!is_unknown_device("Invalid signature"));
+    }
+
+    /// #EXP-2396: refusals back off exponentially from REGISTER_RETRY,
+    /// capped at UNKNOWN_DEVICE_RETRY_MAX; nothing is due inside a step; a
+    /// landed register starts over.
+    #[test]
+    fn unknown_device_backs_off_capped() {
+        let now = std::time::Instant::now();
+        let mut backoff = UnknownDeviceBackoff::default();
+        assert!(backoff.due(now));
+        let waits: Vec<u64> = (0..12).map(|_| backoff.refused(now).as_secs()).collect();
+        assert_eq!(waits, vec![30, 60, 120, 240, 480, 960, 1920, 3600, 3600, 3600, 3600, 3600]);
+        assert!(!backoff.due(now + Duration::from_secs(3599)));
+        assert!(backoff.due(now + UNKNOWN_DEVICE_RETRY_MAX));
+        assert_eq!(backoff.remaining(now + Duration::from_secs(600)), Duration::from_secs(3000));
+        // Far past the cap the doubling never overflows.
+        backoff.failures = u32::MAX - 1;
+        assert_eq!(backoff.refused(now), UNKNOWN_DEVICE_RETRY_MAX);
+        backoff.reset();
+        assert!(backoff.due(now));
+        assert_eq!(backoff.refused(now), REGISTER_RETRY);
+    }
+
+    /// #EXP-2396: 58 h of refusals (the incident) make a handful of
+    /// registers, not ~5,600.
+    #[test]
+    fn a_day_of_unknown_device_registers_rarely() {
+        let start = std::time::Instant::now();
+        let mut backoff = UnknownDeviceBackoff::default();
+        let mut now = start;
+        let mut registers = 0;
+        while now < start + Duration::from_secs(58 * 3600) {
+            if backoff.due(now) {
+                registers += 1;
+                backoff.refused(now);
+            }
+            now += REGISTER_RETRY;
+        }
+        assert!(registers < 70, "{registers} registers");
+    }
 
     /// `api::installs::revoke_stored` reads the same endpoint id off the
     /// identity file this crate writes.

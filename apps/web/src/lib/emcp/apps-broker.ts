@@ -58,9 +58,6 @@ import { fillQueryTemplates } from "@exponential_app/eui/host/query"
 import { handOff } from "@/lib/apps/agent-handoff"
 import { getAppRecord, queryIssuesText, readAppRecordRows, readRefLookups, serverRecordsValue, teamMemberNames, teamToday, upsertRecord } from "@/lib/apps/records-service"
 
-/** The endpoint's path (Settings › MCP shows it). */
-export const APPS_MCP_PATH = `/api/mcp/apps`
-
 /** The short error codes a broker answer starts with (`<code>: <words>`),
  * and how the audit reads each (@exp/emcp audit.json `callStatus`). */
 export const BROKER_ERRORS: Record<string, CallOutcome> = {

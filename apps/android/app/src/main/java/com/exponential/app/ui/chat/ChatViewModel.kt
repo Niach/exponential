@@ -528,11 +528,6 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    /** results-tab.json: an inline surface's reply press goes to the session
-     *  that posted the result. */
-    fun sendTo(sessionId: String, text: String) =
-        run("send", "the message") { sender.send(SessionsSendInput.message(sessionId, text)) }
-
     /** #EXP-2067 (chat-express.json ACTIONS): a surface press into [sessionId]
      *  (the session whose transcript or result draws it): body + action card. */
     fun sendAction(sessionId: String, post: com.exponential.app.domain.ChatExpress.ActionResult.Post) =

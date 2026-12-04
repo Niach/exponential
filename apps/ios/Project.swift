@@ -136,10 +136,13 @@ let hasEnetNode = FileManager.default.fileExists(atPath: URL(fileURLWithPath: #f
     .standardizedFileURL.path)
 // #EDE-114: the chat store's binding (`chat-store-ffi`, module
 // `ExponentialChatStoreFFI`) compiles into ExpCore beside it, from the same library.
+// #EXP-2444: so does the domain core's (`domain-ffi`, module
+// `ExponentialDomainFFI`; every type `Dc…`, beside the hand ports until P4c).
 let enetNodeSources: [SourceFileGlob] = hasEnetNode
     ? [
         "../desktop/crates/exponential-net-ffi/bindings/swift/ExponentialNetFFI.swift",
         "../desktop/crates/chat-store-ffi/bindings/swift/ExponentialChatStoreFFI.swift",
+        "../desktop/crates/domain-ffi/bindings/swift/ExponentialDomainFFI.swift",
     ]
     : []
 // iroh's netwatch reads the network paths (Network, SystemConfiguration).
@@ -299,8 +302,8 @@ let shareExtensionConditions = "$(inherited) SHARE_EXTENSION" + (hasEnetPush ? "
 
 // Single source of truth for app + extension version; keep these in lockstep so
 // the extension's CFBundleVersion never drifts from the parent app.
-let appMarketingVersion = "0.14.150"
-let appBuildVersion = "355"
+let appMarketingVersion = "0.14.151"
+let appBuildVersion = "357"
 // Staging always runs one build AHEAD of prod (EXP-405): the staging apps have
 // their own store namespaces, so an equal number silently uploads and then
 // masquerades as prod's build in ASC. Derived, so one bump covers all targets.

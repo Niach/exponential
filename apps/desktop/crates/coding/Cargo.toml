@@ -31,6 +31,9 @@ epilot = { path = "../epilot" }
 # EXP-1236: the device's code-mode MCP server (scripts over the run's other
 # MCP servers), wired into every run beside the team servers.
 codemode = { path = "../codemode" }
+# #EXP-2341: the `history` op answered from the device history index
+# (`sessions-history.json`): transcripts never leave the device.
+history-index = { path = "../history-index" }
 # #NEW-148: the device's MCP hub (`team_hub.rs`): the run's team MCP servers
 # mounted behind ONE entry, the hub their MCP client (elicitation, tasks,
 # skills).
@@ -73,13 +76,11 @@ wait-timeout = "0.2"
 uuid = { workspace = true }
 serde_json = { workspace = true }
 # EXP-1252: the handoff package of a session moving to another device.
-flate2 = { workspace = true }
 tar = { workspace = true }
 # EXP-562: automation trigger fingerprints. std's DefaultHasher is explicitly
 # NOT stable across Rust releases, and a fingerprint that shifts under the
 # compiler reseeds every automation on the next build — SHA-256 pins it.
 sha2 = { workspace = true }
-anyhow = { workspace = true }
 dirs = { workspace = true }
 # §7.5 stop semantics: SIGTERM → grace → SIGKILL (run_launch.rs) —
 # portable-pty's ChildKiller only sends SIGHUP.

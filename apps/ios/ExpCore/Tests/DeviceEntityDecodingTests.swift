@@ -44,7 +44,6 @@ final class DeviceEntityDecodingTests: XCTestCase {
         )
         XCTAssertEqual(defaults.defaultAgent, "codex")
         XCTAssertEqual(defaults.agents?["claude"]?.model, "fable")
-        XCTAssertEqual(defaults.agents?["claude"]?.planMode, true)
         let agents = try JSONDecoder().decode(
             [String].self, from: Data(XCTUnwrap(device.agents).utf8)
         )

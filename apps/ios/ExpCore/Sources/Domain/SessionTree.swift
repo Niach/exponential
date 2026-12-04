@@ -87,13 +87,22 @@ public struct SessionWatching: Equatable, Sendable, Identifiable {
     public let subjectId: String?
     public let label: String
     public let at: String?
+    /// #EXP-2443 (waits.json): an issue watch's target status, nil = any move.
+    public let status: String?
+    /// #EXP-2443: when the wait was set (the waits row's meta); nil on old rows.
+    public let createdAt: String?
 
-    public init(id: String, kind: String, subjectId: String? = nil, label: String, at: String? = nil) {
+    public init(
+        id: String, kind: String, subjectId: String? = nil, label: String, at: String? = nil,
+        status: String? = nil, createdAt: String? = nil
+    ) {
         self.id = id
         self.kind = kind
         self.subjectId = subjectId
         self.label = label
         self.at = at
+        self.status = status
+        self.createdAt = createdAt
     }
 
     /// The synced jsonb TEXT, tolerantly: nil, `null`, a non-array or
@@ -113,7 +122,9 @@ public struct SessionWatching: Equatable, Sendable, Identifiable {
                 kind: (object["kind"] as? String) ?? "",
                 subjectId: object["subjectId"] as? String,
                 label: label,
-                at: object["at"] as? String
+                at: object["at"] as? String,
+                status: object["status"] as? String,
+                createdAt: object["createdAt"] as? String
             )
         }
     }
@@ -419,6 +430,10 @@ public struct TreeMessageCard: Equatable, Sendable {
     public let description: String?
     /// #EXP-1561 plan | question: a person dismissed it (`dismissed: true`).
     public let dismissed: Bool
+    /// #FEED-344 plan | question (waiting-cards.json WITHDRAW): its session
+    /// withdrew it (`withdrawn: true`) + the reason (empty = nil).
+    public let withdrawn: Bool
+    public let withdrawnReason: String?
     /// #NEW-146 question: a third-party MCP server's elicitation
     /// (elicitation-card.json); nil unless well formed.
     public let elicitation: ElicitationCard.Sidecar?
@@ -477,6 +492,8 @@ public struct TreeMessageCard: Equatable, Sendable {
         pictures: [PlanCardPicture] = [],
         description: String? = nil,
         dismissed: Bool = false,
+        withdrawn: Bool = false,
+        withdrawnReason: String? = nil,
         elicitation: ElicitationCard.Sidecar? = nil,
         mergeOutcome: String? = nil,
         actionSurfaceId: String? = nil,
@@ -496,6 +513,8 @@ public struct TreeMessageCard: Equatable, Sendable {
         self.actionBlock = actionBlock
         self.actionContext = actionContext
         self.dismissed = dismissed
+        self.withdrawn = withdrawn
+        self.withdrawnReason = withdrawnReason
         self.elicitation = elicitation
         self.mergeOutcome = mergeOutcome
         self.story = story
@@ -647,6 +666,8 @@ public struct TreeMessageCard: Equatable, Sendable {
             description: text("description"),
             // `card.dismissed === true` in the reference.
             dismissed: CardJSON.isTrue(object["dismissed"]),
+            withdrawn: CardJSON.isTrue(object["withdrawn"]),
+            withdrawnReason: text("withdrawnReason").flatMap { $0.isEmpty ? nil : $0 },
             elicitation: ElicitationCard.Sidecar.parse(object["elicitation"]),
             mergeOutcome: text("mergeOutcome"),
             actionSurfaceId: text("kind") == "action" ? text("surfaceId") : nil,
@@ -1085,7 +1106,9 @@ public enum SessionChatRow: Equatable, Sendable {
                 answered: message.answeredAt != nil,
                 dismissed: card.dismissed ? true : nil,
                 elicitation: card.elicitation,
-                answerAttachments: card.answerAttachments
+                answerAttachments: card.answerAttachments,
+                withdrawn: card.withdrawn ? true : nil,
+                withdrawnReason: card.withdrawn ? card.withdrawnReason : nil
             ))
         case "plan":
             return .plan(ChatPlanRow(
@@ -1101,7 +1124,9 @@ public enum SessionChatRow: Equatable, Sendable {
                 surfaceData: card.surfaceData,
                 title: card.pages == nil ? nil : card.title.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 },
                 pages: card.pages,
-                answerAttachments: card.answerAttachments
+                answerAttachments: card.answerAttachments,
+                withdrawn: card.withdrawn ? true : nil,
+                withdrawnReason: card.withdrawn ? card.withdrawnReason : nil
             ))
         default:
             return nil
@@ -1154,6 +1179,10 @@ public struct ChatQuestionRow: Equatable, Sendable, Identifiable {
     public let elicitation: ElicitationCard.Sidecar?
     /// #EXP-2324: the answer's pictures and files (read-only once closed).
     public let answerAttachments: [PlanCard.AnswerAttachment]
+    /// #FEED-344 (waiting-cards.json WITHDRAW): its session withdrew it
+    /// (+ the reason); nil = not withdrawn / no reason.
+    public let withdrawn: Bool?
+    public let withdrawnReason: String?
 
     public init(
         id: String,
@@ -1169,8 +1198,12 @@ public struct ChatQuestionRow: Equatable, Sendable, Identifiable {
         answered: Bool,
         dismissed: Bool? = nil,
         elicitation: ElicitationCard.Sidecar? = nil,
-        answerAttachments: [PlanCard.AnswerAttachment] = []
+        answerAttachments: [PlanCard.AnswerAttachment] = [],
+        withdrawn: Bool? = nil,
+        withdrawnReason: String? = nil
     ) {
+        self.withdrawn = withdrawn
+        self.withdrawnReason = withdrawnReason
         self.dismissed = dismissed
         self.elicitation = elicitation
         self.answerAttachments = answerAttachments
@@ -1227,6 +1260,10 @@ public struct ChatPlanRow: Equatable, Sendable, Identifiable {
     public let pages: [ChatPlanPage]?
     /// #EXP-2324: the answer's pictures and files (read-only once decided).
     public let answerAttachments: [PlanCard.AnswerAttachment]
+    /// #FEED-344 (waiting-cards.json WITHDRAW): its session withdrew it
+    /// (+ the reason); nil = not withdrawn / no reason.
+    public let withdrawn: Bool?
+    public let withdrawnReason: String?
 
     public init(
         id: String,
@@ -1241,11 +1278,15 @@ public struct ChatPlanRow: Equatable, Sendable, Identifiable {
         surfaceData: CardJSON? = nil,
         title: String? = nil,
         pages: [ChatPlanPage]? = nil,
-        answerAttachments: [PlanCard.AnswerAttachment] = []
+        answerAttachments: [PlanCard.AnswerAttachment] = [],
+        withdrawn: Bool? = nil,
+        withdrawnReason: String? = nil
     ) {
         self.id = id
         self.sessionId = sessionId
         self.plan = plan
+        self.withdrawn = withdrawn
+        self.withdrawnReason = withdrawnReason
         self.answerAttachments = answerAttachments
         self.title = title
         self.pages = pages
@@ -1275,25 +1316,39 @@ public struct ChatPlanPage: Equatable, Sendable {
     public let title: String?
     public let text: String?
     public let pictures: [Picture]
+    /// #EXP-2374: the page's own genUI view (plan-card.json `pages`), else nil.
+    public let surface: CardSurface?
     /// The id of the page's question (in the row's `questions`), else nil.
     public let questionId: String?
 
-    public init(title: String?, text: String?, pictures: [Picture] = [], questionId: String? = nil) {
+    public init(title: String?, text: String?, pictures: [Picture] = [], surface: CardSurface? = nil, questionId: String? = nil) {
         self.title = title
         self.text = text
         self.pictures = pictures
+        self.surface = surface
         self.questionId = questionId
     }
 
-    /// A plan card's stored pages (TS `pagedFields`): nil unless it has a
-    /// non-empty `pages`.
+    /// #EXP-2294 + #EXP-2374 (TS `pagedFields`): the row's pages =
+    /// `PlanCard.pages` over the card (its pictures resolved) when it has
+    /// stored pages, or when a declared picture no page showed had to join
+    /// the first page (a legacy card then reads paged, so the picture never
+    /// vanishes); else nil (the legacy `plan` splits).
     public static func paged(_ card: [String: Any], pictures: [PlanCardPicture]) -> [ChatPlanPage]? {
-        guard card["kind"] as? String == "plan", let stored = card["pages"] as? [Any], !stored.isEmpty else { return nil }
-        return PlanCard.pages(card).map { page in
+        guard card["kind"] as? String == "plan" else { return nil }
+        let paged = ((card["pages"] as? [Any])?.isEmpty == false)
+        var read: [String: Any] = ["kind": "plan", "plan": (card["plan"] as? String) ?? ""]
+        if paged { read["pages"] = card["pages"] }
+        if let questions = card["questions"] as? [Any] { read["questions"] = questions }
+        if let raw = card["pictures"] as? [Any] { read["pictures"] = raw }
+        let pages = PlanCard.pages(read)
+        if !paged && !pages.contains(where: { !$0.pictures.isEmpty }) { return nil }
+        return pages.map { page in
             ChatPlanPage(
                 title: page.title,
                 text: page.text,
                 pictures: page.pictures.map { Picture(label: $0, attachmentId: PlanCard.pictureFor(pictures, label: $0)) },
+                surface: page.surface,
                 questionId: page.question?.id
             )
         }

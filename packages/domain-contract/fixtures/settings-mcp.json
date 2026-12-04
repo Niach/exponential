@@ -361,7 +361,7 @@
         {
           "id": "team",
           "label": "Team",
-          "count": 26
+          "count": 32
         },
         {
           "id": "agents",
@@ -371,7 +371,7 @@
         {
           "id": "sessions",
           "label": "Sessions",
-          "count": 11
+          "count": 12
         },
         {
           "id": "apps",

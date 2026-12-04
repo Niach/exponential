@@ -61,9 +61,6 @@ sealed interface TriggerWhen {
         }
     }
 
-    /** Compact wire JSON string (kotlinx renders JsonObject compactly). */
-    fun toWireJsonString(): String = toWireJson().toString()
-
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
 

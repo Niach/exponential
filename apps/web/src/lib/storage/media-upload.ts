@@ -371,18 +371,3 @@ export function mediaPlayabilityHint(
   if (!webm && !nonH264) return null
   return `${uploaded.filename} may not play on every device. H.264 MP4 plays everywhere.`
 }
-
-/** The media block markdown form — a plain link on its own paragraph. */
-export function buildMediaBlockMarkdown(label: string, url: string) {
-  const escapedLabel = label.replace(/[[\]\\]/g, `\\$&`)
-  const escapedUrl = url.replace(/[()]/g, `\\$&`)
-  return `[${escapedLabel}](${escapedUrl})`
-}
-
-/** Appends media blocks (each its own paragraph) to a markdown body. */
-export function appendMediaBlocks(markdown: string, blocks: string[]) {
-  if (blocks.length === 0) return markdown
-  const body = markdown.replace(/\s+$/, ``)
-  const tail = blocks.join(`\n\n`)
-  return body.length > 0 ? `${body}\n\n${tail}` : tail
-}

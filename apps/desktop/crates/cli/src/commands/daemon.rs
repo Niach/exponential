@@ -1260,6 +1260,13 @@ fn run_daemon(args: &[String]) -> CommandResult {
                             &device_worker,
                             &mut registration,
                         );
+                        // #EXP-2396: the row is back: an install refused
+                        // `Unknown device` registers now, past its backoff.
+                        if registered_ok && !registration.removed {
+                            if let Some(enet) = &enet {
+                                enet.device_registered();
+                            }
+                        }
                     }
                     if result.update_requested && !space && pending_update.is_none() {
                         if live_now > 0 {

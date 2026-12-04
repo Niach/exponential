@@ -177,6 +177,8 @@ class AgentSessionViewModel @AssistedInject constructor(
     private val mcpServersApi: com.exponential.app.data.api.McpServersApi,
     private val issueImagesApi: IssueImagesApi,
     private val promptsApi: com.exponential.app.data.api.PromptsApi,
+    // #EXP-2370: the Exponential AI account's weekly figures (weekly-usage.json).
+    private val billingApi: com.exponential.app.data.api.BillingApi,
     private val store: SteerConnectionStore,
     stats: SyncStats,
     // #FEED-219: the composer's synced draft.
@@ -1743,6 +1745,33 @@ class AgentSessionViewModel @AssistedInject constructor(
         }
     }
 
+    /**
+     * #EXP-2370 (weekly-usage.json): `billing.weeklyUsage {sessionId}` — the
+     * Exponential AI account's weekly figures for this session's composer.
+     * Fetched when the Usage sheet opens and once a minute while the session
+     * is on screen ([rememberWeeklyUsage]); an error or null = nothing draws.
+     */
+    private val _weeklyUsageFeed = MutableStateFlow<com.exponential.app.domain.WeeklyUsage.Feed?>(null)
+    val weeklyUsageFeed: StateFlow<com.exponential.app.domain.WeeklyUsage.Feed?> = _weeklyUsageFeed
+    private var weeklyUsageJob: kotlinx.coroutines.Job? = null
+
+    fun refreshWeeklyUsage() {
+        if (weeklyUsageJob?.isActive == true) return
+        weeklyUsageJob = viewModelScope.launch {
+            val accountId = auth.activeAccountId.value
+            _weeklyUsageFeed.value = if (accountId == null) {
+                null
+            } else {
+                try {
+                    billingApi.weeklyUsage(accountId, codingSessionId)
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    null
+                }
+            }
+        }
+    }
+
     /** EXP-849: the profile a switch is in flight to (its row spins). */
     private val _switchingAccount = MutableStateFlow<String?>(null)
     val switchingAccount: StateFlow<String?> = _switchingAccount
@@ -1820,42 +1849,165 @@ class AgentSessionViewModel @AssistedInject constructor(
     @Volatile
     var appPicks: AppPicks? = null
 
-    /** #NEW-49: a refused Stop waiting: `Couldn't cancel the watch`. */
+    /** #NEW-49 / #EXP-2443: a refused Stop waiting (waits.json `copy.stopFailed`). */
     private val _watchError = MutableStateFlow<com.exponential.app.ui.components.FailedAction?>(null)
     val watchError: StateFlow<com.exponential.app.ui.components.FailedAction?> = _watchError
     fun clearWatchError() {
         _watchError.value = null
     }
 
-    /** #NEW-49 (dock.json `watches`): the sheet's Stop waiting = `sessions.unwatch
-     *  {sessionId, ids: [watchId]}`; the synced row drops it. */
-    fun unwatch(watchId: String) {
+    /** #EXP-2443: the watch ids stopped optimistically (hidden at once,
+     *  restored when the server refuses). */
+    private val _stoppedWatches = MutableStateFlow<Set<String>>(emptySet())
+    val stoppedWatches: StateFlow<Set<String>> = _stoppedWatches
+
+    /** #NEW-49 / #EXP-2443 (waits.json): Stop waiting = `sessions.unwatch
+     *  {sessionId, ids}`, optimistic: the rows leave at once, a failure
+     *  brings them back with the failed-action toast. */
+    fun unwatch(watchIds: List<String>) {
+        if (watchIds.isEmpty()) return
+        _stoppedWatches.update { it + watchIds }
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = auth.activeAccountId.value
             try {
-                sessionsApi.unwatch(accountId, codingSessionId, listOf(watchId))
+                if (accountId == null) error("Not signed in")
+                sessionsApi.unwatch(accountId, codingSessionId, watchIds)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
+                _stoppedWatches.update { it - watchIds.toSet() }
                 _watchError.value = com.exponential.app.ui.components.FailedAction(
-                    "cancel",
-                    "the watch",
+                    "stop",
+                    "waiting",
                     trpcErrorMessage(t, "").ifBlank { null },
                 )
             }
         }
     }
 
-    /** EXP-1291: revoke one of the viewer's held messages (`sessions.unqueue`). */
-    fun unqueueMessage(messageId: String) {
-        viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
-            try {
-                sessionsApi.unqueue(accountId, messageId)
-            } catch (t: Throwable) {
-                if (t is CancellationException) throw t
-                _sendError.value = trpcErrorMessage(t, "")
+    /** #EXP-2443 (waits.json INPUT): the watched subjects the app syncs,
+     *  resolved LIVE (the stored label is only the fallback); [prUrls] =
+     *  what a PR row opens. */
+    data class WaitsSubjects(
+        val sessions: List<com.exponential.app.domain.Waits.SessionSubject> = emptyList(),
+        val pullRequests: List<com.exponential.app.domain.Waits.PullRequestSubject> = emptyList(),
+        val issues: List<com.exponential.app.domain.Waits.IssueSubject> = emptyList(),
+        val prUrls: Map<String, String> = emptyMap(),
+    )
+
+    private data class WatchedIds(
+        val root: String?,
+        val teamId: String,
+        val sessions: List<String>,
+        val pullRequests: List<String>,
+        val issues: List<String>,
+    )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val waitsSubjects: StateFlow<WaitsSubjects> = session
+        .map { row ->
+            val watching = SessionTree.parseWatching(row?.watching)
+            fun ids(vararg kinds: String) = watching.filter { it.kind in kinds }.mapNotNull { it.subjectId }.distinct().sorted()
+            WatchedIds(
+                root = row?.rootId?.takeIf { it.isNotEmpty() } ?: row?.id,
+                teamId = row?.teamId.orEmpty(),
+                sessions = ids("session"),
+                pullRequests = ids("pr_checks", "pr_closed"),
+                issues = ids("issue_status"),
+            )
+        }
+        .distinctUntilChanged()
+        .flatMapLatest { w ->
+            if (w.sessions.isEmpty() && w.pullRequests.isEmpty() && w.issues.isEmpty()) {
+                flowOf(WaitsSubjects())
+            } else {
+                val sessionsFlow: Flow<List<SessionEntity>> = if (w.sessions.isEmpty()) flowOf(emptyList()) else
+                    dbFlow.scopedQuery(emptyList<SessionEntity>()) { it.sessionDao().observeByIds(w.sessions) }
+                val linksFlow: Flow<List<SessionIssueEntity>> = if (w.sessions.isEmpty()) flowOf(emptyList()) else
+                    dbFlow.scopedQuery(emptyList<SessionIssueEntity>()) { it.sessionIssueDao().observeBySessions(w.sessions) }
+                // The titles' first-prompt rung reads the chat's title rows (a watched child sits in it).
+                val messagesFlow: Flow<List<SessionTree.Message>> = if (w.sessions.isEmpty() || w.root == null) flowOf(emptyList()) else
+                    dbFlow.scopedQuery(emptyList<SessionTree.Message>()) { db -> db.keyedMessages(db.messageDao().observeFirstTitleRowsByRoot(w.root)) }
+                val prsFlow: Flow<List<com.exponential.app.data.db.PullRequestEntity>> = if (w.pullRequests.isEmpty()) flowOf(emptyList()) else
+                    dbFlow.scopedQuery(emptyList<com.exponential.app.data.db.PullRequestEntity>()) { it.pullRequestDao().observeByIds(w.pullRequests) }
+                val issuesFlow: Flow<List<IssueEntity>> = dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAll() }
+                val statusesFlow: Flow<List<com.exponential.app.data.db.IssueStatusEntity>> = if (w.issues.isEmpty() || w.teamId.isEmpty()) flowOf(emptyList()) else
+                    dbFlow.scopedQuery(emptyList<com.exponential.app.data.db.IssueStatusEntity>()) { it.issueStatusDao().observeByTeam(w.teamId) }
+                combine(
+                    combine(sessionsFlow, linksFlow, messagesFlow) { a, b, c -> Triple(a, b, c) },
+                    prsFlow,
+                    issuesFlow,
+                    statusesFlow,
+                ) { (sessions, links, messages), prs, issues, statuses ->
+                    waitsSubjectsOf(w, sessions, links, messages, prs, issues, statuses)
+                }
             }
         }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WaitsSubjects())
+
+    private fun waitsSubjectsOf(
+        w: WatchedIds,
+        sessions: List<SessionEntity>,
+        links: List<SessionIssueEntity>,
+        messages: List<SessionTree.Message>,
+        prs: List<com.exponential.app.data.db.PullRequestEntity>,
+        issues: List<IssueEntity>,
+        statuses: List<com.exponential.app.data.db.IssueStatusEntity>,
+    ): WaitsSubjects {
+        val linked = links.map { it.issueId }.toSet()
+        val issuesById = issues.filter { it.id in linked || it.id in w.issues }.associateBy { it.id }
+        val titles = SessionTree.sessionTitles(
+            sessions.map(SessionTree::session),
+            links.map(SessionTree::sessionIssue),
+            issuesById.values.filter { it.id in linked }.map { SessionTree.issue(it) },
+            messages,
+        )
+        val firstIssue = links.groupBy { it.sessionId }.mapValues { (_, rows) ->
+            rows.sortedWith(compareBy({ it.sortOrder }, { it.issueId })).firstNotNullOfOrNull { issuesById[it.issueId]?.identifier }
+        }
+        val team = com.exponential.app.domain.IssueStatusResolver.teamStatuses(statuses)
+        return WaitsSubjects(
+            sessions = sessions.map { row ->
+                val state = when {
+                    row.status == DomainContract.sessionStatusEnded -> "ended"
+                    row.needsInput -> "needs_input"
+                    row.busy -> "working"
+                    else -> "idle"
+                }
+                val since = if (state == "working" || state == "idle") (row.lastTurnAt ?: row.updatedAt.takeIf { it.isNotEmpty() }) else null
+                com.exponential.app.domain.Waits.SessionSubject(
+                    id = row.id,
+                    title = titles[row.id] ?: row.title ?: com.exponential.app.domain.Waits.Copy.SESSION,
+                    identifier = firstIssue[row.id],
+                    state = state,
+                    since = since,
+                )
+            },
+            pullRequests = prs.map { pr ->
+                com.exponential.app.domain.Waits.PullRequestSubject(
+                    id = pr.id,
+                    number = pr.number ?: 0,
+                    title = pr.title.orEmpty(),
+                    state = pr.state,
+                    checks = when (pr.checksState) {
+                        DomainContract.prChecksStateNone -> null
+                        DomainContract.prChecksStatePending -> "running"
+                        else -> pr.checksState
+                    },
+                )
+            },
+            issues = w.issues.mapNotNull { id ->
+                val issue = issuesById[id] ?: return@mapNotNull null
+                val status = com.exponential.app.domain.IssueStatusResolver.resolve(issue, team)
+                com.exponential.app.domain.Waits.IssueSubject(
+                    id = id,
+                    identifier = issue.identifier,
+                    title = issue.title,
+                    status = status.name,
+                    category = status.builtinKey?.wire ?: com.exponential.app.domain.IssueStatus.fromWire(issue.status).wire,
+                )
+            },
+            prUrls = prs.associate { it.id to it.url },
+        )
     }
 
     fun addPendingImage(uri: Uri, bytes: ByteArray, filename: String, mime: String) =
@@ -1935,11 +2087,6 @@ class AgentSessionViewModel @AssistedInject constructor(
         stopHandingBackQueue(connection) { delivered = sessionsApi.stop(accountId, codingSessionId).delivered }
         // chats.json `copy.stopTurn.notDelivered`: the relay reached no device.
         if (!delivered) _killError.value = Chats.Copy.STOP_TURN_NOT_DELIVERED
-    }
-
-    /** End the session for good (`sessions.end`; a root ends its tree). */
-    fun endSession() = sessionCall("Couldn't end the session") { accountId ->
-        sessionsApi.end(accountId, codingSessionId)
     }
 
     /**

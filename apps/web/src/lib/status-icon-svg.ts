@@ -128,14 +128,3 @@ export function proseChipIconSvg(kind: ProseChipIconKind): string {
     .join(` `)
   return `<svg xmlns="http://www.w3.org/2000/svg" ${attrs}>${PROSE_CHIP_ICON_BODIES[kind]}</svg>`
 }
-
-const PROSE_CHIP_DATA_URIS = Object.fromEntries(
-  (Object.keys(PROSE_CHIP_ICON_BODIES) as ProseChipIconKind[]).map((kind) => [
-    kind,
-    `url("data:image/svg+xml,${encodeURIComponent(proseChipIconSvg(kind))}")`,
-  ])
-) as Record<ProseChipIconKind, string>
-
-export function proseChipIconDataUri(kind: ProseChipIconKind): string {
-  return PROSE_CHIP_DATA_URIS[kind]
-}

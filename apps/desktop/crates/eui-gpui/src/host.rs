@@ -509,6 +509,13 @@ pub trait HostPlugin: 'static {
         false
     }
 
+    /// #EXP-2370: Composer `component_id`'s send is walled by the host (a
+    /// used-up weekly limit): the send disc dims and neither a press nor
+    /// Enter submits; a busy composer's stop still stops. Default: never.
+    fn composer_send_blocked(&self, _component_id: &str, _cx: &gpui::App) -> bool {
+        false
+    }
+
     /// Picked or dropped files reached a FileUpload: read and upload the
     /// bytes (the surface's `upload` event carries only name/size/type).
     fn on_upload(&self, _event: &UploadEvent, _cx: &mut gpui::App) {}

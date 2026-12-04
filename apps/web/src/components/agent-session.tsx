@@ -21,9 +21,7 @@ import { highlightCount } from "@exponential_app/eui"
 import { markdownHighlightCount } from "@exponential_app/eui/web"
 import { FindInChatContext, FindPaintContext, FindRow, type FindPaint } from "@/components/chat/find-in-chat"
 import { useTranscriptFind, type TranscriptFindRow } from "@/components/chat/use-transcript-find"
-import { DOCK_COPY, DOCK_TEST_IDS } from "@exp/domain-contract/dock"
-import { trpc } from "@/lib/trpc-client"
-import { sessionCollection } from "@/lib/collections"
+import { useWaits } from "@/components/session-waits"
 import {
   AGENT_HINT_BANNER,
   AGENT_MENU_SENDS,
@@ -217,7 +215,6 @@ import {
 } from "@/lib/agent-feed"
 import { anchorSessionCards, sessionCards } from "@exp/domain-contract/ask-dock"
 import { elicitationFeedCard } from "@exp/domain-contract/elicitation-card"
-import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { loadEarlierMessages, useSessionCard, useSessionMessagePage } from "@/hooks/use-session-tree"
 import { unqueueMessage, useAnswerMessage, useUnqueueMessage } from "@/hooks/use-answer-message"
 import {
@@ -300,7 +297,6 @@ const CodingSubagentIcon = conceptIcon(`coding-subagent`)
 const EditorImageIcon = conceptIcon(`editor-image`)
 const UiEditIcon = conceptIcon(`ui-edit`)
 const UiLoadingIcon = conceptIcon(`ui-loading`)
-const UiCloseIcon = conceptIcon(`ui-close`)
 const UiPermissionIcon = conceptIcon(`ui-permission`)
 const UiRefreshIcon = conceptIcon(`ui-refresh`)
 const UiWarningIcon = conceptIcon(`ui-warning`)
@@ -745,7 +741,7 @@ export function AgentSessionView({
   )
   const surfaceArrived = useLiveArrivals(surfaceCards.map((row) => row.id))
   const openPlan = useOpenPlan()
-  // FEED-140: a waiting tool-posted card STAYS inline (the dock holds it too).
+  // #EXP-2293: a waiting tool-posted card is the band's only (decision-card.json); it draws inline once closed.
   const renderToolCards = (ids: readonly string[], keyPrefix: string): ReactNode =>
     ids
       .map((id) => {
@@ -3475,6 +3471,7 @@ export function useSessionDock(
     () => (!sessionEnded && Array.isArray(session.watching) ? session.watching : []),
     [sessionEnded, session.watching]
   )
+  const waits = useWaits(session, watching, now.getTime())
   const limit = rateLimit ? rateLimitBanner(rateLimit, now) : null
   const agentHint = useAgentHintDock(session)
   const hintSource = agentHint.source
@@ -3548,10 +3545,12 @@ export function useSessionDock(
       })
     }
     if (hintSource) out.push(hintSource)
-    // #NEW-49 (dock.json `watches`): what the session waits on, each cancellable in the sheet.
-    if (watching.length > 0) out.push({ kind: `watches`, watches: watching.map((watch) => ({ id: watch.id, label: watch.label })) })
+    // #EXP-2443 (waits.json): what the session waits on, the strip resolved live.
+    if (waits.view) {
+      out.push({ kind: `watches`, watches: watching.map((watch) => ({ id: watch.id, label: watch.label })), strip: waits.view.strip })
+    }
     return out
-  }, [queue, queueOwner, stateBanner, hostOffline, feed.length, phase, blockedLabel, sessionEnded, session.blocked, session.busy, compacting, limit, hintSource, watching])
+  }, [queue, queueOwner, stateBanner, hostOffline, feed.length, phase, blockedLabel, sessionEnded, session.blocked, session.busy, compacting, limit, hintSource, watching, waits.view])
   const renderSheet = (row: DockRow): ReactNode => {
     if (row.kind === `tasks`) {
       return (
@@ -3566,33 +3565,8 @@ export function useSessionDock(
         </DockSheetBody>
       )
     }
-    if (row.kind === `watches`) {
-      return (
-        <DockSheetBody>
-          <div className="flex flex-col" data-testid={DOCK_TEST_IDS.watches}>
-            {watching.map((watch) => (
-              <div key={watch.id} className="flex min-h-9 items-center gap-2 border-b border-glass-stroke last:border-b-0">
-                <span className="min-w-0 flex-1 truncate text-sm text-foreground">{watch.label}</span>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={DOCK_COPY.cancelWatch}
-                  title={DOCK_COPY.cancelWatch}
-                  onClick={() => {
-                    trpc.sessions.unwatch
-                      .mutate({ sessionId: session.id, ids: [watch.id] }, SKIP_ERROR_TOAST)
-                      .then(({ txid }) => sessionCollection.utils.awaitTxId(txid, 3000).catch(() => undefined))
-                      .catch((error) => failedAction(`cancel`, `the watch`, error))
-                  }}
-                >
-                  <UiCloseIcon />
-                </Button>
-              </div>
-            ))}
-          </div>
-        </DockSheetBody>
-      )
-    }
+    // #EXP-2443: THE waits surface (waits.json), body + pinned footer.
+    if (row.kind === `watches`) return waits.renderSheet(() => undefined)
     return null
   }
   const renderAction = (row: DockRow): ReactNode => {

@@ -61,6 +61,8 @@ val cargoNdk: File? = (System.getenv("PATH").orEmpty().split(File.pathSeparator)
 val engineFfiCrate = File(repoRoot, "apps/desktop/crates/eengine-ffi")
 /** #EDE-114: the chat store's facade (S3); its host build loads in the JVM tests (`cargo build -p chat-store-ffi --release`). */
 val chatStoreFfiCrate = File(repoRoot, "apps/desktop/crates/chat-store-ffi")
+/** #EXP-2444: the domain core's facade (P4a: the CI page group); its host build loads in the JVM smoke test (`cargo build -p domain-ffi --release`). */
+val domainFfiCrate = File(repoRoot, "apps/desktop/crates/domain-ffi")
 
 // #PERF-11: the app's ONE native library. eNet (above), the Engine (#VAPP-272:
 // the apps' record outbox, `SyncedRecordStore`) and genUI's painter core ship
@@ -76,7 +78,7 @@ val mobileFfiCrate = File(repoRoot, "apps/desktop/crates/exponential-mobile-ffi"
 val buildMobileFfi = tasks.register<Exec>("buildMobileFfi") {
     description = "Builds the app's one Rust .so per ABI (apps/desktop/crates/exponential-mobile-ffi/build-android.sh)."
     val desktop = File(repoRoot, "apps/desktop")
-    val crates = listOf("exponential-mobile-ffi", "exponential-net-ffi", "enet-core", "eengine-ffi", "eengine", "exponential-ui-ffi", "eui-core", "eui-motion", "chat-store-ffi", "chat-store")
+    val crates = listOf("exponential-mobile-ffi", "exponential-net-ffi", "enet-core", "eengine-ffi", "eengine", "exponential-ui-ffi", "eui-core", "eui-motion", "chat-store-ffi", "chat-store", "domain-ffi", "domain")
     crates.forEach { inputs.dir(File(desktop, "crates/$it/src")) }
     inputs.files(crates.map { File(desktop, "crates/$it/Cargo.toml") } + File(mobileFfiCrate, "build-android.sh") + File(desktop, "Cargo.lock"))
     inputs.property("abis", System.getenv("ABIS") ?: "")
@@ -133,6 +135,12 @@ val robolectricJars = tasks.register<Sync>("robolectricJars") {
     into(robolectricJarsDir)
 }
 
+// #EXP-2430: Room exports every schema version here (committed); the
+// AutoMigrations of the synced tables are generated from consecutive ones.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 android {
     namespace = "com.exponential.app"
     compileSdk = 37
@@ -142,6 +150,9 @@ android {
         // (ShapeClient error paths); return defaults instead of throwing
         // "not mocked".
         unitTests.isReturnDefaultValues = true
+        // #EXP-2382: Robolectric renders THE composer (material3's TextField
+        // reads its own string resources).
+        unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.dependsOn(robolectricJars)
             it.inputs.files(robolectricJars).withPropertyName("robolectricJars").withPathSensitivity(PathSensitivity.NAME_ONLY)
@@ -166,6 +177,10 @@ android {
             it.systemProperty("exponential.ecore.fixture", File(repoRoot, "packages/ecore/fixtures/ecore.json").absolutePath)
             // #VAPP-324: the v7 time tracker (AppExpressTest).
             it.systemProperty("exponential.apps.timeTracker7", File(repoRoot, "samples/apps/v7/time-tracker/package.json").absolutePath)
+            // #VAPP-340: the host boundary's `portEnvelope` (AppExpressPortsTest).
+            it.systemProperty("exponential.apps.expressHost", File(repoRoot, "packages/eengine/fixtures/express-host.json").absolutePath)
+            // #EXP-2444: the domain core's export list (DomainFfiSmokeTest).
+            it.systemProperty("exponential.domain.exports", File(domainFfiCrate, "exports.json").absolutePath)
         }
     }
 
@@ -174,6 +189,7 @@ android {
             kotlin.srcDir(File(enetFfiCrate, "bindings/kotlin"))
             kotlin.srcDir(File(engineFfiCrate, "bindings/kotlin"))
             kotlin.srcDir(File(chatStoreFfiCrate, "bindings/kotlin"))
+            kotlin.srcDir(File(domainFfiCrate, "bindings/kotlin"))
             jniLibs.srcDir(File(mobileFfiCrate, "out/jniLibs"))
         }
     }
@@ -182,8 +198,8 @@ android {
         applicationId = "at.exponential"
         minSdk = 26
         targetSdk = 36
-        versionCode = 248
-        versionName = "0.14.165"
+        versionCode = 250
+        versionName = "0.14.167"
 
         // #LOGS-2: release CI mints one per build and uploads the R8 mapping
         // under it (build-android.yml); empty = no mapping to name.
@@ -328,7 +344,6 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.graphics)
-    implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     implementation(libs.navigation.compose)
 
@@ -347,7 +362,6 @@ dependencies {
     implementation(libs.sentry.okhttp)
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.kotlinx.json)
-    implementation(libs.ktor.client.auth)
     implementation(libs.ktor.client.logging)
     implementation(libs.ktor.client.websockets)
     implementation(libs.kotlinx.serialization.json)

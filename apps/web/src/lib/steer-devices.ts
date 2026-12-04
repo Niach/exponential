@@ -47,6 +47,8 @@ export interface SteerDevice {
   caps?: string[]
   /** EXP-403 registry fields. */
   kind?: `desktop` | `server`
+  /** #EXP-2369: a cloud device (`kind` says `server`: headless like one). */
+  cloud?: boolean
   /** EXP-924: the owner-picked icon; null = the kind default. */
   icon?: string | null
   /** The machine's OS as of its last register; null for old builds. */
@@ -380,7 +382,10 @@ export function steerDeviceFromRow(
     rowId: row.id,
     deviceId: row.deviceId,
     deviceLabel: row.label,
-    kind: row.kind === `server` ? `server` : `desktop`,
+    // #EXP-2362: a cloud device is headless like a server (its own badge is #EXP-2369's).
+    kind: row.kind === `desktop` ? `desktop` : `server`,
+    // #EXP-2369: the cloud device page reads its own pieces off this.
+    cloud: row.kind === `cloud`,
     icon: row.icon,
     platform: row.platform,
     // EXP-849: contract-filtered HERE, not just in the picker helpers — the

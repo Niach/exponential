@@ -588,8 +588,6 @@ internal fun supportsAccountRotation(agent: String): Boolean = agent == DEFAULT_
  */
 internal fun computerUseModelOptions(): List<String> = modelOptionsFor(DEFAULT_AGENT)
 
-internal fun computerUseModelLabel(value: String): String = modelLabel(value)
-
 internal const val COMPUTER_USE_MODEL_LABEL = "Computer use model"
 
 /**

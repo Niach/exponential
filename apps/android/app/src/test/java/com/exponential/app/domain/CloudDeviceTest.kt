@@ -49,6 +49,7 @@ class CloudDeviceTest {
         assertEquals(fixture.long("idleSuspendMinutes"), CloudDevice.IDLE_SUSPEND_MINUTES)
         assertEquals(fixture.int("installTokenMinutes"), CloudDevice.INSTALL_TOKEN_MINUTES)
         assertEquals(fixture.int("hostLostMinutes"), CloudDevice.HOST_LOST_MINUTES)
+        assertEquals(fixture["restoreRetry"]!!.jsonObject["backoffMinutes"]!!.jsonArray.map { it.jsonPrimitive.int }, CloudDevice.RESTORE_BACKOFF_MINUTES)
         fun table(key: String) = fixture[key]!!.jsonObject.mapValues { (_, v) -> v.jsonArray.map { it.jsonPrimitive.content } }
         assertEquals(table("actions"), CloudDevice.ACTIONS)
         assertEquals(table("bootsFrom"), CloudDevice.BOOTS_FROM)
@@ -79,14 +80,50 @@ class CloudDeviceTest {
             "hoursUsedUp" to c.HOURS_USED_UP, "upgrade" to c.UPGRADE, "ownAccount" to c.OWN_ACCOUNT, "queued" to c.QUEUED,
             "resetTitle" to c.RESET_TITLE, "resetBody" to c.RESET_BODY, "resetConfirm" to c.RESET_CONFIRM,
             "deleteTitle" to c.DELETE_TITLE, "deleteBody" to c.DELETE_BODY, "deleteConfirm" to c.DELETE_CONFIRM,
+            "create" to c.CREATE, "tierSpec" to c.TIER_SPEC,
         )
         assertEquals(fixture["copy"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }, mine)
         assertTrue("cloud" in DomainContract.deviceKindValues)
+        assertEquals(fixture.str("defaultTier"), CloudDevice.DEFAULT_TIER)
+        val specimen = fixture["specimen"]!!.jsonObject
+        assertEquals(specimen.keys.toList(), CloudDevice.Specimen.all.keys.toList())
+        for ((key, view) in CloudDevice.Specimen.all) {
+            val v = specimen[key]!!.takeIf { it !is JsonNull }?.jsonObject
+            val want = v?.let {
+                CloudDevice.View(it.str("tier"), it.str("state"), it.bool("queued"), it.strOrNull("step"), it.long("activeSeconds"), it.long("diskBytes"), it.int("busySessions"), it.str("periodEnd"))
+            }
+            assertEquals(key, want, view)
+        }
+    }
+
+    @Test
+    fun tierRowCases() {
+        for (c in cases("tierRowCases")) {
+            val want = c["expected"]!!.jsonArray.map {
+                val r = it.obj()
+                CloudDevice.TierRow(r.str("key"), r.str("label"), r.str("spec"), r.bool("selected"))
+            }
+            assertEquals(c.name, want, CloudDevice.tierRows(c.strOrNull("selected")))
+        }
+    }
+
+    @Test
+    fun cardCases() {
+        for (c in cases("cardCases")) assertEquals(c.name, c.str("expected"), CloudDevice.createCard(c.strOrNull("state"), c.strOrNull("step")))
     }
 
     @Test
     fun transitionCases() {
         for (c in cases("transitionCases")) assertEquals(c.name, c.strOrNull("expected"), CloudDevice.transition(c.str("state"), c.str("event")))
+    }
+
+    @Test
+    fun restoreCases() {
+        for (c in cases("restoreCases")) {
+            val e = c["expected"]!!.jsonObject
+            val after = e["afterMinutes"]!!.takeIf { it !is JsonNull }?.jsonPrimitive?.int
+            assertEquals(c.name, CloudDevice.RestoreVerdict(e.str("verdict"), after), CloudDevice.restoreRetry(c.int("failures")))
+        }
     }
 
     @Test

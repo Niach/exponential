@@ -40,7 +40,7 @@ vi.mock(`@/lib/auth/access`, () => ({
 }))
 vi.mock(`@/lib/ecode/git-store`, async (original) => ({
   ...(await original<typeof import("@/lib/ecode/git-store")>()),
-  listRefs: async () => ({ "refs/heads/main": SHA_A }),
+  listRefs: async () => ({ "refs/exp-wip/topic": SHA_B, "refs/heads/main": SHA_A }),
   livePacks: async () => [{ id: `p1`, key: `k1`, bytes: 10, seq: 1 }],
   recordPush: async (args: unknown) => {
     h.pushes.push(args)
@@ -133,8 +133,9 @@ describe(`/api/ecode/git (#EXP-1616)`, () => {
     expect((await call(`refs`, member())).status).toBe(403)
   })
 
+  // #EXP-2393: snapshots are listed too: a resume or a move fetches them back.
   it(`lists the refs with the default branch as HEAD, and the packs as presigned GETs`, async () => {
-    expect(await (await call(`refs`, member())).json()).toEqual({ head: `refs/heads/main`, refs: { "refs/heads/main": SHA_A } })
+    expect(await (await call(`refs`, member())).json()).toEqual({ head: `refs/heads/main`, refs: { "refs/exp-wip/topic": SHA_B, "refs/heads/main": SHA_A } })
     expect(await (await call(`packs`, member(), { query: `?after=0` })).json()).toEqual({
       packs: [{ id: `p1`, seq: 1, bytes: 10, url: `https://bucket.test/k1?sig=get` }],
     })
@@ -168,6 +169,35 @@ describe(`/api/ecode/git (#EXP-1616)`, () => {
     const moved = await call(`push`, member(), { body: { pack: null, updates: [{ ref: `refs/heads/main`, old: SHA_B, new: SHA_A }] } })
     expect(moved.status).toBe(409)
     expect(await moved.json()).toEqual({ ok: false, rejected: `refs/heads/main` })
+  })
+
+  it(`#EXP-2393: a member's push to refs/exp-wip/<branch> is stored and fetchable, and triggers nothing`, async () => {
+    h.indexed = []
+    h.changed = []
+    const wip = `refs/exp-wip/exp/session-1`
+    const pack = `ecode/${TEAM}/${REPO}/packs/w.pack`
+    const ok = await call(`push`, member(), { body: { pack, updates: [{ ref: wip, old: null, new: SHA_B }] } })
+    expect(ok.status).toBe(200)
+    expect(h.pushes).toMatchObject([{ repositoryId: REPO, pack: { key: pack }, updates: [{ ref: wip, old: null, new: SHA_B }] }])
+    // A forced re-snapshot is a CAS like any other; a raced one is 409.
+    expect((await call(`push`, member(), { body: { updates: [{ ref: wip, old: SHA_B, new: SHA_A }] } })).status).toBe(200)
+    // No push event (PR sync, CI, merge train), no mirror, no code index.
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(h.published).toEqual([])
+    expect(h.changed).toEqual([])
+    expect(h.indexed).toEqual([])
+    // Alongside a branch, only the branch is announced.
+    await call(`push`, member(), { body: { updates: [{ ref: `refs/heads/exp/session-1`, old: null, new: SHA_A }, { ref: wip, old: SHA_A, new: SHA_B }] } })
+    expect(h.published).toEqual([{ kind: `pushed`, branch: `exp/session-1`, sha: SHA_A }])
+    expect(h.changed).toEqual([[REPO, [`refs/heads/exp/session-1`]]])
+    // A removed member's token pushes no snapshot either.
+    h.member = false
+    expect((await call(`push`, member(), { body: { updates: [{ ref: wip, old: SHA_B, new: SHA_A }] } })).status).toBe(403)
+    // Other non-branch refs stay refused.
+    h.member = true
+    for (const ref of [`refs/notes/x`, `refs/exp-wipx/y`, `refs/pull/1/head`, `refs/exp-wip`]) {
+      expect((await call(`push`, member(), { body: { updates: [{ ref, old: null, new: SHA_A }] } })).status).toBe(400)
+    }
   })
 
   it(`refuses a foreign pack key, a bad ref, a non-branch ref and deleting the default branch`, async () => {

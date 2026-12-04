@@ -51,7 +51,6 @@ import {
 import {
   closedPicks,
   PlanCardCaption,
-  PlanCardCustomField,
   PlanCardFooter,
   PlanCardOptions,
   PlanCardQuestionBlock,
@@ -61,7 +60,17 @@ import {
   useSurfaceDataRef,
 } from "./plan-card"
 import { Dock, DockSheetBody, DockSheetFooter, useDockSheetMeta } from "./dock"
-import { AnsweredAttachments, DecisionCard, foldedDecisionRow, type DecisionRow } from "./decision-card"
+import {
+  AnswerFieldRow,
+  AnsweredAttachments,
+  DecisionCard,
+  foldedDecisionRow,
+  leaveAnswer,
+  startAnswer,
+  useAnswerTarget,
+  useDecisionDraft,
+  type DecisionRow,
+} from "./decision-card"
 import { ElicitationCard } from "./elicitation-card"
 import { Button } from "./button"
 import { cn } from "./cn"
@@ -1251,7 +1260,7 @@ function ChatQuestionCard({
   }
   // #EXP-1561 (waiting-cards.json): a dismissed card = ONE quiet line.
   if (row.dismissed) {
-    return <AskDismissedCard title={askDockTitle(row.question)} data-card-id={row.id} />
+    return <AskDismissedCard title={askDockTitle(row.question)} card={row} data-card-id={row.id} />
   }
   return (
     <AskCard
@@ -1307,8 +1316,12 @@ function useQuestionForm(
   busy: boolean,
   onAnswer: ((input: ChatQuestionAnswer) => void) | undefined
 ) {
-  const [picked, setPicked] = useState<string[]>([])
-  const [customText, setCustomText] = useState(``)
+  // #EXP-2404 (decision-card.json ONE ANSWER PATH): the card's ONE draft,
+  // shared with the band card and THE composer's answer mode.
+  const [draft, update] = useDecisionDraft(row.id)
+  const picked = draft.picks[QUESTION_KEY] ?? NO_PICKS
+  const customText = draft.custom[QUESTION_KEY] ?? ``
+  const setPicked = (next: string[]) => update((d) => ({ ...d, picks: { ...d.picks, [QUESTION_KEY]: next } }))
   const surfaceData = useSurfaceDataRef()
   const interactive = !row.answered && !busy && onAnswer !== undefined
   const shown = row.answered ? closedPicks(row.options, row.answer, row.answers) : picked
@@ -1332,7 +1345,28 @@ function useQuestionForm(
       ...(row.surface && surfaceData.current ? { surfaceData: surfaceData.current } : {}),
     })
   }
-  return { interactive, shown, labels, issue, free, send, surfaceData, pick: setPicked, customText, setCustomText }
+  return { interactive, shown, labels, issue, free, send, surfaceData, pick: setPicked, customText }
+}
+
+const QUESTION_KEY = `question`
+const NO_PICKS: string[] = []
+
+/** #EXP-2404: an inline card's free-text row = THE answer tap row; a tap
+ *  brings the card to the band's front, THE composer answering it. */
+function InlineAnswerRow({ rowId, questionId, text, label }: { rowId: string; questionId: string; text: string; label: string }) {
+  const target = useAnswerTarget()
+  const active = target !== null && target.rowId === rowId && target.field.kind === `custom` && target.field.questionId === questionId
+  return (
+    <div className="mt-1.5">
+      <AnswerFieldRow
+        text={text}
+        placeholder={PLAN_CARD_COPY.custom}
+        label={`${label}: ${PLAN_CARD_COPY.custom}`}
+        active={active}
+        onOpen={() => startAnswer(rowId, { kind: `custom`, questionId })}
+      />
+    </div>
+  )
 }
 
 const noop = () => {}
@@ -1431,7 +1465,7 @@ function QuestionOptions({
         label={row.question}
       />
       {form.interactive && row.custom && (
-        <PlanCardCustomField value={form.customText} onChange={form.setCustomText} label={row.question} />
+        <InlineAnswerRow rowId={row.id} questionId={QUESTION_KEY} text={form.customText} label={row.question} />
       )}
     </>
   )
@@ -1445,8 +1479,11 @@ function usePlanForm(
 ) {
   // FEED-140: `superseded` (a newer plan replaced it) is a decision too.
   const decided = row.decision !== null
-  const [picks, setPicks] = useState<Record<string, string[]>>({})
-  const [custom, setCustom] = useState<Record<string, string>>({})
+  // #EXP-2404: picks and free text live in the card's ONE draft.
+  const [draft, update] = useDecisionDraft(row.id)
+  const picks = draft.picks
+  const custom = draft.custom
+  const setPicks = (fn: (prev: Record<string, string[]>) => Record<string, string[]>) => update((d) => ({ ...d, picks: fn(d.picks) }))
   const [feedback, setFeedback] = useState(``)
   const surfaceData = useSurfaceDataRef()
   const interactive = !decided && !busy && onDecide !== undefined
@@ -1484,7 +1521,7 @@ function usePlanForm(
         picked={picked}
         customText={custom[question.id] ?? ``}
         onPick={interactive ? (next) => setPicks((prev) => ({ ...prev, [question.id]: next })) : undefined}
-        onCustom={(text) => setCustom((prev) => ({ ...prev, [question.id]: text }))}
+        customRow={<InlineAnswerRow rowId={row.id} questionId={question.id} text={custom[question.id] ?? ``} label={question.prompt} />}
         attachmentSrc={attachmentSrc}
         closedFree={free.length > 0 ? <AskAnsweredLine answer={joinAnswers(free)} /> : undefined}
         className={className}
@@ -1509,7 +1546,7 @@ function ChatPlanRow({
 }) {
   // #EXP-1561 (waiting-cards.json): a dismissed plan = ONE quiet line.
   if (row.decision === `dismissed`) {
-    return <AskDismissedCard plan title={askDockTitle(row.plan)} data-card-id={row.id} />
+    return <AskDismissedCard plan title={askDockTitle(row.plan)} card={row} data-card-id={row.id} />
   }
   // FEED-140: a plan the agent replaced paints closed, never its body.
   if (row.decision === `superseded`) {
@@ -1852,8 +1889,11 @@ export function ChatDock({
       return next
     })
   }, [frontRequest?.id, frontRequest?.nonce])
-  const front = frontId !== null && askIds.includes(frontId) ? frontId : (askIds.at(-1) ?? null)
-  const frontOpen = front !== null && !folded.has(front)
+  // #EXP-2382: the card the composer answers is the open front card.
+  const answerTarget = useAnswerTarget()
+  const answeringId = answerTarget && askIds.includes(answerTarget.rowId) ? answerTarget.rowId : null
+  const front = answeringId ?? (frontId !== null && askIds.includes(frontId) ? frontId : (askIds.at(-1) ?? null))
+  const frontOpen = front !== null && (front === answeringId || !folded.has(front))
   const frontRow = frontOpen ? (rows.find((row) => row.id === front) as DecisionRow | undefined) : undefined
   const asks = useMemo<DockSource[]>(
     () =>
@@ -1877,6 +1917,10 @@ export function ChatDock({
     [asks, suggested, sources, rows]
   )
   const [openId, setOpenId] = useState<string | null>(initialOpenId)
+  // #EXP-2404: an answer row in a sheet closes it; the card is the front one now.
+  useEffect(() => {
+    if (answeringId !== null) setOpenId(null)
+  }, [answeringId])
   const unfold = (id: string) => {
     setFrontId(id)
     setFolded((prev) => {
@@ -1908,7 +1952,10 @@ export function ChatDock({
             onAnswer={(input) => onAnswer(frontRow.id, input)}
             onDismiss={onDismiss ? () => onDismiss(frontRow.id) : undefined}
             onOpenFull={onOpenPlan ? () => onOpenPlan({ id: frontRow.id, sessionId: frontRow.sessionId }) : undefined}
-            onFold={() => setFolded((prev) => new Set(prev).add(frontRow.id))}
+            onFold={() => {
+              leaveAnswer(frontRow.id)
+              setFolded((prev) => new Set(prev).add(frontRow.id))
+            }}
           />
         ) : undefined
       }

@@ -134,9 +134,19 @@ pub(crate) fn dismiss_button_with(
 }
 
 /// A DISMISSED card (`testIds.dismissed`): THE card frame at 80 % holding
-/// ONE quiet muted line, `copy.dismissed` + the card's title (truncated);
-/// no body, no ×, no options (the superseded line's look).
-pub(crate) fn dismissed_card(plan: bool, text: &str, message_id: &str, cx: &App) -> AnyElement {
+/// ONE quiet muted line, `line.label` (#FEED-344: `Withdrawn` for a card
+/// its session withdrew) + the card's title (truncated); a withdrawal's
+/// reason = one more muted line under it (2 lines at most); no body, no ×,
+/// no options (the superseded line's look).
+pub(crate) fn dismissed_card(
+    plan: bool,
+    text: &str,
+    line: &domain::waiting_cards::DismissedLine,
+    message_id: &str,
+    cx: &App,
+) -> AnyElement {
+    let label = line.label.clone();
+    let reason = line.reason.clone();
     let muted = cx.theme().muted_foreground;
     let title = ask_dock_title(text);
     let line = h_flex()
@@ -153,12 +163,24 @@ pub(crate) fn dismissed_card(plan: bool, text: &str, message_id: &str, cx: &App)
             div()
                 .flex_shrink_0()
                 .font_weight(gpui::FontWeight::MEDIUM)
-                .child(SharedString::from(WAITING_CARDS.copy.dismissed.clone())),
+                .child(SharedString::from(label)),
         )
         .when_some((!title.is_empty()).then_some(title), |line, title| {
             line.child(div().min_w_0().truncate().child(SharedString::from(title)))
         });
-    let card = crate::steer_viewer::ask_card_chrome(plan, None, None, None, v_flex().w_full().min_w_0().child(line), cx)
+    let body = v_flex().w_full().min_w_0().child(line).when_some(reason, |body, reason| {
+        body.child(
+            div()
+                .mt_1()
+                .w_full()
+                .min_w_0()
+                .text_xs()
+                .text_color(muted)
+                .line_clamp(2)
+                .child(SharedString::from(reason)),
+        )
+    });
+    let card = crate::steer_viewer::ask_card_chrome(plan, None, None, None, body, cx)
         .opacity(0.8);
     ringed(card, message_id, cx)
         .id(SharedString::from(format!("{}-{message_id}", WAITING_CARDS.test_ids.dismissed)))
@@ -208,6 +230,9 @@ mod tests {
                 answers: None,
                 feedback: None,
                 surface_data: None,
+                withdrawn: None,
+                withdrawn_reason: None,
+                title: None,
             },
             SessionChatRow::Question {
                 id: "q".into(),
@@ -223,6 +248,8 @@ mod tests {
                 answered: false,
                 dismissed: None,
                 elicitation: None,
+                withdrawn: None,
+                withdrawn_reason: None,
             },
         ];
         let got: Vec<(String, String)> =

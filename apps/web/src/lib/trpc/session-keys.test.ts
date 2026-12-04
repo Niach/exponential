@@ -306,6 +306,31 @@ describe(`#PERF-6: pending resolves readers in batches`, () => {
     expect(await caller(`u1`).pending({ installId: I1D, limit: 1 })).toHaveLength(1)
     expect(selects.mock.calls.length).toBeLessThanOrEqual(3 + 7)
   })
+
+  it(`#PERF-30: the steady state over hundreds of held trees, superseded epochs included, is one pass`, async () => {
+    const readers = [I1A, I1B, I1D, I2, I3D]
+    for (let n = 0; n < 450; n++) {
+      const rowId = id(`e${n.toString(16).padStart(3, `0`)}`)
+      db.rows(`sessions`).push(session(rowId, { teamId: TEAM_A, userId: `u1`, deviceId: `mac-1`, shared: true, sealPublicKey: PUBLIC, sealEpoch: 2, digest: { big: true } }))
+      for (const epoch of [1, 2]) {
+        for (const installId of readers) {
+          // u2 joined after the rotation on every third tree: never pending for epoch 1.
+          if (epoch === 1 && installId === I2 && n % 3 === 0) continue
+          db.rows(`session_keys`).push({ id: id(`k${n}-${epoch}-${installId.slice(-2)}`), rootId: rowId, epoch, installId, wrapped: WRAP, treePublicKey: epoch === 1 ? PUBLIC : null })
+        }
+      }
+    }
+    const selects = vi.spyOn(db, `select`)
+    expect(await caller(`u1`).pending({ installId: I1D })).toEqual([])
+    // own install, held roots, roots, then ONE reader pass (7) over all 450.
+    expect(selects.mock.calls.length).toBeLessThanOrEqual(3 + 7)
+    // The roots are read by column (never the digest).
+    expect(selects.mock.calls.some(([columns]) => !!columns && `sealEpoch` in (columns as object) && !(`digest` in (columns as object)))).toBe(true)
+    // A reader missing the current epoch of ONE tree is still listed.
+    const last = id(`e${(449).toString(16).padStart(3, `0`)}`)
+    db.rows(`session_keys`).splice(db.rows(`session_keys`).findIndex((row) => row.rootId === last && row.epoch === 2 && row.installId === I2), 1)
+    expect((await caller(`u1`).pending({ installId: I1D })).map((pair) => [pair.rootId, pair.epoch, pair.targetInstallId])).toEqual([[last, 2, I2]])
+  })
 })
 
 describe(`EXP-1531: a reader missing its wrap wakes the holders`, () => {

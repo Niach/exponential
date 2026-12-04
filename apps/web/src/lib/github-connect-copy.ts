@@ -93,4 +93,3 @@ export const GH_LOOKUP_PLACEHOLDER = `owner/name`
 export const GH_LOOKUP_A11Y = `Add repository by name`
 export const GH_LOOK_UP = `Look up`
 export const GH_ADD_FORBIDDEN = `GitHub says you can’t push to this repository, or your connection expired. Reconnect GitHub and try again.`
-export const GH_UPGRADE = `Upgrade`

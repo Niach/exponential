@@ -29,12 +29,14 @@ public enum CloudDevice {
     public static let idleSuspendMinutes = 10
     public static let installTokenMinutes = 15
     public static let hostLostMinutes = 3
+    /// `restoreRetry.backoffMinutes`.
+    public static let restoreBackoffMinutes = [10, 30, 120]
     private static let hour: Int64 = 3600
     private static let gb: Int64 = 1_000_000_000
 
     public static let transitions: [String: [String: String]] = [
         "creating": ["booted": "running", "failed": "failed"],
-        "running": ["idle": "suspended", "hoursUsedUp": "suspended", "hostLost": "suspended", "crashed": "failed"],
+        "running": ["idle": "suspended", "hoursUsedUp": "suspended", "hostLost": "suspended", "crashed": "failed", "restoreFailed": "failed"],
         "suspended": [:],
         "resetting": ["booted": "running", "failed": "failed"],
         "failed": [:],
@@ -113,7 +115,13 @@ public enum CloudDevice {
         public static let deleteTitle = "Delete cloud device?"
         public static let deleteBody = "The device, its disk and its backups are deleted."
         public static let deleteConfirm = "Delete"
+        public static let create = "Create cloud device"
+        public static let tierSpec = "{vcpu} vCPU · {ramGb} GB · {diskGb} GB"
     }
+
+    public static let defaultTier = "s"
+    /// The tiers in order (S then M).
+    public static let tierKeys = ["s", "m"]
 
     private static func tier(_ key: String) -> Tier { tiers[key] ?? tiers["s"]! }
 
@@ -129,6 +137,20 @@ public enum CloudDevice {
 
     /// A system event's next state (nil = ignored).
     public static func transition(state: String, event: String) -> String? { transitions[state]?[event] }
+
+    /// After the `failures`-th failed restore of a host-lost device: retry
+    /// after `afterMinutes`, or (nil) the device fails.
+    public struct RestoreVerdict: Equatable, Sendable {
+        public let verdict: String
+        public let afterMinutes: Int?
+    }
+
+    /// `failures` below 1 counts as the first.
+    public static func restoreRetry(failures: Int) -> RestoreVerdict {
+        let index = max(failures, 1) - 1
+        guard index < restoreBackoffMinutes.count else { return RestoreVerdict(verdict: "failed", afterMinutes: nil) }
+        return RestoreVerdict(verdict: "retry", afterMinutes: restoreBackoffMinutes[index])
+    }
 
     public struct ActionInput: Sendable {
         public let action: String
@@ -351,4 +373,65 @@ public enum CloudDevice {
 
     /// A device's default icon by kind (no icon picked).
     public static func kindIcon(_ kind: String) -> String { kindIcons[kind] ?? kindIcons["desktop"]! }
+
+    public struct TierRow: Equatable, Sendable {
+        public let key: String
+        public let label: String
+        public let spec: String
+        public let selected: Bool
+    }
+
+    /// The create card's tier rows: S then M, the picked one (else `defaultTier`) selected.
+    public static func tierRows(selected: String?) -> [TierRow] {
+        let pick = selected ?? defaultTier
+        return tierKeys.map { key in
+            let t = tier(key)
+            let spec = Copy.tierSpec
+                .replacingOccurrences(of: "{vcpu}", with: "\(t.vcpu)")
+                .replacingOccurrences(of: "{ramGb}", with: "\(t.ramGb)")
+                .replacingOccurrences(of: "{diskGb}", with: "\(t.diskGb)")
+            return TierRow(key: key, label: t.label, spec: spec, selected: key == pick)
+        }
+    }
+
+    /// Which card the device-setup block shows: `create`, `progress` or `none`.
+    public static func createCard(state: String?, step: String?) -> String {
+        guard let state, state != "deleted" else { return "create" }
+        if state == "creating" || state == "resetting" { return "progress" }
+        if state == "failed" && step != nil { return "progress" }
+        return "none"
+    }
+
+    /// THE seam's record (#EXP-2369): what every cloud-device surface reads.
+    public struct View: Equatable, Sendable {
+        public let tier: String
+        public let state: String
+        public let queued: Bool
+        public let step: String?
+        public let activeSeconds: Int64
+        public let diskBytes: Int64
+        public let busySessions: Int
+        public let periodEnd: String
+
+        public init(tier: String, state: String, queued: Bool, step: String?, activeSeconds: Int64, diskBytes: Int64, busySessions: Int, periodEnd: String) {
+            self.tier = tier
+            self.state = state
+            self.queued = queued
+            self.step = step
+            self.activeSeconds = activeSeconds
+            self.diskBytes = diskBytes
+            self.busySessions = busySessions
+            self.periodEnd = periodEnd
+        }
+    }
+
+    /// Fixture `specimen`: the views the specimens draw.
+    public enum Specimen {
+        public static let create: View? = nil
+        public static let progress = View(tier: "s", state: "creating", queued: false, step: "signingIn", activeSeconds: 0, diskBytes: 0, busySessions: 0, periodEnd: "2027-01-03T00:00:00Z")
+        public static let queued = View(tier: "s", state: "creating", queued: true, step: "reserving", activeSeconds: 0, diskBytes: 0, busySessions: 0, periodEnd: "2027-01-03T00:00:00Z")
+        public static let page = View(tier: "s", state: "running", queued: false, step: nil, activeSeconds: 44640, diskBytes: 3_100_000_000, busySessions: 1, periodEnd: "2027-01-03T00:00:00Z")
+        public static let limit = View(tier: "s", state: "suspended", queued: false, step: nil, activeSeconds: 216_000, diskBytes: 3_100_000_000, busySessions: 0, periodEnd: "2027-01-03T00:00:00Z")
+        public static let all: [String: View?] = ["create": create, "progress": progress, "queued": queued, "page": page, "limit": limit]
+    }
 }

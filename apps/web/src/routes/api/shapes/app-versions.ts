@@ -3,26 +3,11 @@ import { buildWhereClause, getUserTeamIds } from "@/lib/team-membership"
 import { createShapeRouteHandler } from "@/lib/shape-route"
 import { andClauses } from "@/lib/auth/shape-where"
 import { appShapeRules, hiddenAppsClause } from "@/lib/apps/records-shape"
+import { APP_VERSION_COLUMNS } from "@/lib/shape-columns"
 
 // VAPP-110: an app's VERSIONS (the editor's Versions list). The allowlist
 // EXCLUDES `package`: an old version's package loads on demand (tRPC
 // `apps.version` / MCP `apps get {version}`); the head's rides on `apps`.
-export const APP_VERSION_COLUMNS = [
-  `id`,
-  `app_id`,
-  `team_id`,
-  `number`,
-  `note`,
-  `session_id`,
-  `created_by`,
-  `created_at`,
-  // eApps R8 (#VAPP-233): the record sweep's progress (apps.json `migrationCases`).
-  `migration_state`,
-  `migration_total`,
-  `migration_done`,
-  `migration_error`,
-]
-
 export const Route = createFileRoute(`/api/shapes/app-versions`)({
   server: {
     handlers: {

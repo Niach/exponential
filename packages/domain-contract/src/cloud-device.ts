@@ -9,7 +9,7 @@ export const CLOUD_TIERS = fixture.tiers
 
 export type CloudState = `creating` | `running` | `suspended` | `resetting` | `failed` | `deleted`
 export type CloudTier = keyof typeof fixture.tiers
-export type CloudEvent = `booted` | `failed` | `idle` | `hoursUsedUp` | `hostLost` | `crashed`
+export type CloudEvent = `booted` | `failed` | `idle` | `hoursUsedUp` | `hostLost` | `crashed` | `restoreFailed`
 export type CloudAction = `create` | `wake` | `restart` | `reset` | `suspend` | `delete`
 export type CloudRefusal = keyof typeof fixture.refusals
 export type CloudTone = `neutral` | `info` | `success` | `warning` | `danger`
@@ -66,6 +66,16 @@ export function cloudAction(input: CloudActionInput): CloudActionResult {
   const next =
     action === `wake` ? (state === `suspended` ? `running` : state) : (fixture.actionTargets[action] as CloudState)
   return { ok: true, state: next, queued: false }
+}
+
+export type RestoreVerdict = { verdict: `retry`; afterMinutes: number } | { verdict: `failed`; afterMinutes: null }
+
+/** After the `failures`-th failed restore of a host-lost device: retry
+ *  after the backoff, or (its third retry failed too) the device fails. */
+export function restoreRetry(failures: number): RestoreVerdict {
+  const backoff = fixture.restoreRetry.backoffMinutes
+  const after = failures >= 1 ? backoff[failures - 1] : backoff[0]
+  return after === undefined ? { verdict: `failed`, afterMinutes: null } : { verdict: `retry`, afterMinutes: after }
 }
 
 /** Whether a trigger wakes a suspended device (only a session send). */
@@ -222,3 +232,44 @@ export function menuItems(state: CloudState): Array<{ key: string; label: string
 /** A device's default icon by kind (no icon picked). */
 export const kindIcon = (kind: string): string =>
   (fixture.kindIcons as Record<string, string>)[kind] ?? fixture.kindIcons.desktop
+
+export type TierRow = { key: CloudTier; label: string; spec: string; selected: boolean }
+
+/** The create card's tier rows: S then M, the picked (else default) one ticked. */
+export function tierRows(selected: CloudTier | null): TierRow[] {
+  const pick = selected ?? (fixture.defaultTier as CloudTier)
+  return (Object.keys(fixture.tiers) as CloudTier[]).map((key) => {
+    const tier = fixture.tiers[key]
+    const spec = fixture.copy.tierSpec
+      .replace(`{vcpu}`, `${tier.vcpu}`)
+      .replace(`{ramGb}`, `${tier.ramGb}`)
+      .replace(`{diskGb}`, `${tier.diskGb}`)
+    return { key, label: tier.label, spec, selected: key === pick }
+  })
+}
+
+/** Which card the device-setup block shows for the person's cloud device. */
+export function createCard(state: CloudState | null, step: string | null): `create` | `progress` | `none` {
+  if (state === null || state === `deleted`) return `create`
+  if (state === `creating` || state === `resetting`) return `progress`
+  if (state === `failed` && step !== null) return `progress`
+  return `none`
+}
+
+/** THE seam's record (#EXP-2369): what every cloud-device surface reads.
+ *  Until the cloud_devices shape (#EXP-2363) it is fed by `specimen` only. */
+export type CloudDeviceView = {
+  tier: CloudTier
+  state: CloudState
+  queued: boolean
+  step: string | null
+  activeSeconds: number
+  diskBytes: number
+  busySessions: number
+  periodEnd: string
+}
+
+export const CLOUD_SPECIMEN = fixture.specimen as Record<
+  `create` | `progress` | `queued` | `page` | `limit`,
+  CloudDeviceView | null
+>
