@@ -14,27 +14,20 @@ export * from "./alert"
 export * from "./ask-card"
 // N-12: THE Dock (the floating band over the transcript: DockCards, the pile, the sheet).
 export * from "./dock"
-export * from "./ask-dock-specimen"
-export * from "./dock-card-specimen"
-// FEED-160: the web device-readiness specimen (the app's ?dev= capture).
-export * from "./device-readiness-specimen"
 // The keycap + S-3's push-to-talk binding as keycaps.
 export * from "./kbd"
-// EXP-1280: THE rich plan / question card's form parts + its specimen.
+// EXP-1280: THE rich plan / question card's form parts (its specimen: ./specimens).
 export * from "./plan-card"
 export * from "./design-system-surface"
 export * from "./decision-card"
 export * from "./decision-attach"
 export * from "./plan-page"
-export * from "./plan-page-specimen"
 export * from "./needs-you"
 export * from "./needs-you-specimen"
 export * from "./results-tab"
 export * from "./specimen-samples"
 export * from "./outline"
 export * from "./picture-group"
-export * from "./plan-card-specimen"
-export * from "./elicitation-card-specimen"
 export * from "./elicitation-card"
 export * from "./attachment-thumb"
 export * from "./auth-form-shell"
@@ -175,9 +168,6 @@ export * from "./toast"
 export * from "./tooltip"
 export * from "./trace"
 export * from "./schedule-run"
-// EXP-1324: the Trace + CodeBlock specimens (the styleguide entries + the
-// web app's dev-only `trace` / `code-block` captures).
-export * from "./trace-specimen"
 export * from "./tree-guides"
 export * from "./tree-guides-view"
 export * from "./truncate"
@@ -196,16 +186,12 @@ export * from "./voice-call-card"
 // S-3: the round call buttons, their rows and the call pill (`call-controls`).
 export * from "./call-controls"
 export * from "./call-view"
-export * from "./call-specimen"
 export * from "./wave-graph"
 export * from "./work-header"
 // EXP-1275: THE feedback states (Spinner, InlineStatus, useDelayedFlag,
 // FeedbackMark, BlockingOverlay + blockWindow); pending Button and
 // SkeletonRows live in ./button and ./skeleton.
 export * from "./feedback"
-// EXP-1259: the six kinds side by side (the styleguide entry + the web
-// app's dev-only `feedback-states` capture).
-export * from "./feedback-specimen"
 // SLOP-28 (EXP-1259 D4): THE search list (`#` typeahead, the composer
 // submenus, the issue pickers, the global search) + its caret popover.
 export * from "./search-list"
@@ -220,15 +206,10 @@ export * from "./getting-started-list"
 // Chat 58cb32df (chats.json): the surface card, transcript divider and phone chat bubble.
 export * from "./surface-card"
 export * from "./express-message"
-// Chat 58cb32df: the four chat specimens (styleguide entries + the app's ?dev= captures).
-export * from "./chat-specimens"
-// EXP-1558: the mention-pill, schedule-picker and pr-row boards (styleguide entries + the app's ?dev= captures).
-export * from "./general-specimens"
 // NEW-15: THE phone detail header and its title block (moved from apps/web).
 export * from "./mobile-detail-header"
 export * from "./header-collapse"
 export * from "./phone-header-title"
-export * from "./exponential-ui-specimen"
 export * from "./app-markdown"
 export * from "./color-mode"
 export * from "./message-status-mark"

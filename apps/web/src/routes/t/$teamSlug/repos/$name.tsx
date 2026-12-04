@@ -1,9 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router"
 import { repoTab, type RepoTab } from "@exp/domain-contract/repo-page"
-import { SkeletonRows } from "@exp/ui"
-import { RepoPage, type RepoCodeUrl } from "@/components/repo/repo-page"
-import { useTeamBySlug } from "@/hooks/use-team-data"
-import { useTeamPermissions } from "@/hooks/use-team-permissions"
+import { RepoRouteBody } from "@/components/repo/repo-route-body"
 import { pageTitle } from "@/lib/page-title"
 
 // #EXP-1616 (repo-page.json): THE repo page, opened from a Settings ›
@@ -25,18 +22,4 @@ function RepoRoute() {
   const { teamSlug, name } = Route.useParams()
   const { tab } = Route.useSearch()
   return <RepoRouteBody teamSlug={teamSlug} name={name} tab={tab ?? null} code={null} />
-}
-
-/** The repo page for a route: `?tab=`, or a code URL (#EXP-2227). */
-export function RepoRouteBody({ teamSlug, name, tab, code }: { teamSlug: string; name: string; tab: RepoTab | null; code: RepoCodeUrl | null }) {
-  const team = useTeamBySlug(teamSlug)
-  const { isOwner, isMember } = useTeamPermissions(team)
-  if (!team) {
-    return (
-      <div className="mx-auto w-full max-w-3xl px-4 py-4">
-        <SkeletonRows rowHeight={52} />
-      </div>
-    )
-  }
-  return <RepoPage teamId={team.id} teamSlug={teamSlug} name={name} tab={tab} code={code} isOwner={isOwner} isMember={isMember} />
 }

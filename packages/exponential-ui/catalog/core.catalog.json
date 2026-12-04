@@ -2882,7 +2882,7 @@
       "group": "media",
       "lite": false,
       "children": "none",
-      "description": "Audio with a play control.",
+      "description": "Audio with a play control; one plays at a time per app.",
       "props": {
         "src": {
           "type": "url",

@@ -2,7 +2,7 @@ import { createFileRoute, Navigate, redirect, useNavigate } from "@tanstack/reac
 import { isAssistant } from "@exp/domain-contract/agent-settings"
 import { useIsMobile } from "@exp/ui"
 import { AgentChannel } from "@/components/chat/agent-channel"
-import { validateChatSearch } from "@/components/chat/chat-screen"
+import { validateChatSearch } from "@/lib/session-screen-search"
 import { useAgentRow } from "@/hooks/use-agent-row"
 import { useSession } from "@/hooks/use-session"
 import { pageTitle } from "@/lib/page-title"

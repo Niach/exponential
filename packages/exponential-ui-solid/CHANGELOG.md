@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- AudioPlayer plays one at a time per app (#FEED-346): its `<audio>` joins the page's audio session, so starting it pauses the player that was playing (parity with React).
 - Icon `color`: the Icon root's inline `color` (`propColor`: a token → its variable, a hex as is) wins over the `tone` recipe; unreadable = none (parity with React).
 
 ## 0.22.0 (2026-11-29)

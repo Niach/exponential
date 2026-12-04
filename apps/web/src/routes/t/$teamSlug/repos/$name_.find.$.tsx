@@ -1,6 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router"
 import { pageTitle } from "@/lib/page-title"
-import { RepoRouteBody } from "./$name"
+import { RepoRouteBody } from "@/components/repo/repo-route-body"
 
 // #EXP-2227 (code-view.json): GitHub's `find/<ref>/<path>` under the repo
 // page; the ref is resolved against the repo's refs (names may hold `/`).
