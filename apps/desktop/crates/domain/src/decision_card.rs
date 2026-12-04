@@ -140,6 +140,9 @@ pub struct DecisionPage {
     /// Picture labels.
     #[serde(default)]
     pub pictures: Vec<String>,
+    /// #EXP-2374: the page's own genUI view (raw `{version, root, data?}`).
+    #[serde(default)]
+    pub surface: Option<serde_json::Value>,
     #[serde(default)]
     pub question: Option<DecisionPageQuestion>,
 }
@@ -351,6 +354,7 @@ impl From<&crate::plan_card::PlanPage> for DecisionPage {
             title: page.title.clone(),
             text: page.text.clone(),
             pictures: page.pictures.clone(),
+            surface: page.surface.clone(),
             question: page.question.as_ref().map(|question| DecisionPageQuestion { id: question.id.clone(), prompt: question.prompt.clone() }),
         }
     }

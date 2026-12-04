@@ -1359,6 +1359,8 @@ pub struct PageInput {
     pub title: Option<String>,
     pub text: Option<String>,
     pub pictures: Vec<String>,
+    /// #EXP-2374: the page's own genUI view (stored only when set).
+    pub surface: Option<Value>,
     pub question: Option<QuestionInput>,
 }
 
@@ -1498,22 +1500,23 @@ fn parse_options(value: Option<&Value>, path: &str, max: usize) -> Result<Vec<Op
         .collect()
 }
 
+/// A `surface` argument (strict `{version, root, data?}`), at `path`.
+fn parse_surface(value: Option<&Value>, path: &str) -> Result<Option<Value>, String> {
+    let Some(surface) = value.filter(|v| !v.is_null()) else { return Ok(None) };
+    let s = strict(surface, path, &["version", "root", "data"])?;
+    if !s.get("root").is_some_and(Value::is_object) {
+        return Err(format!("{path}.root: expected an object"));
+    }
+    if s.get("data").is_some_and(|d| !d.is_object() && !d.is_null()) {
+        return Err(format!("{path}.data: expected an object"));
+    }
+    Ok(Some(surface.clone()))
+}
+
 impl ShowInput {
     pub fn parse(args: &Value) -> Result<ShowInput, String> {
         let obj = strict(args, "arguments", &["surface", "title", "replace", "ask", "plan", "pictures", "description", "result"])?;
-        let surface = match obj.get("surface") {
-            None | Some(Value::Null) => None,
-            Some(surface) => {
-                let s = strict(surface, "surface", &["version", "root", "data"])?;
-                if !s.get("root").is_some_and(Value::is_object) {
-                    return Err("surface.root: expected an object".into());
-                }
-                if s.get("data").is_some_and(|d| !d.is_object() && !d.is_null()) {
-                    return Err("surface.data: expected an object".into());
-                }
-                Some(surface.clone())
-            }
-        };
+        let surface = parse_surface(obj.get("surface"), "surface")?;
         let title = trimmed(opt_str(obj, "title", "arguments")?, "title", SURFACE_CARD_TITLE_MAX)?;
         let ask = match obj.get("ask") {
             None | Some(Value::Null) => None,
@@ -1557,11 +1560,12 @@ impl ShowInput {
                             .enumerate()
                             .map(|(i, item)| {
                                 let at = format!("plan.pages[{i}]");
-                                let page = strict(item, &at, &["title", "text", "pictures", "question"])?;
+                                let page = strict(item, &at, &["title", "text", "pictures", "surface", "question"])?;
                                 Ok(PageInput {
                                     title: trimmed_optional(opt_str(page, "title", &at)?, &format!("{at}.title"), PLAN_CARD_PROMPT_MAX)?,
                                     text: trimmed_optional(opt_str(page, "text", &at)?, &format!("{at}.text"), MESSAGE_BODY_MAX)?,
                                     pictures: parse_labels(page.get("pictures"), &format!("{at}.pictures"))?,
+                                    surface: parse_surface(page.get("surface"), &format!("{at}.surface"))?,
                                     question: match page.get("question") {
                                         None | Some(Value::Null) => None,
                                         Some(question) => Some(parse_question(question, &format!("{at}.question"))?),
@@ -1755,9 +1759,20 @@ pub fn build_plan_card(input: &PlanInput, pictures: Option<&[PictureInput]>, sur
         for (index, page) in pages.iter().enumerate() {
             let place = format!("plan.pages[{index}]");
             let text = page.text.as_deref().map(str::trim).filter(|t| !t.is_empty());
-            if text.is_none() && page.pictures.is_empty() && page.question.is_none() {
-                return Err(format!("{place} is empty: give it text, pictures or a question"));
+            if text.is_none() && page.pictures.is_empty() && page.surface.is_none() && page.question.is_none() {
+                return Err(format!("{place} is empty: give it text, pictures, a surface or a question"));
             }
+            // #EXP-2374: the page's view answers to the card surface's rules.
+            let surface = match &page.surface {
+                Some(surface) => {
+                    let valid = validate_card_surface(Some(surface)).map_err(|e| format!("{place}.{e}"))?;
+                    if let Some(problem) = show_surface_problem(surface, false) {
+                        return Err(format!("{place}.surface: {problem}"));
+                    }
+                    Some(valid)
+                }
+                None => None,
+            };
             for label in text.map(upload_embeds).unwrap_or_default() {
                 assert_declared(&declared, &label, &format!("{place}.text's ![…](upload:{label})"))?;
             }
@@ -1777,6 +1792,7 @@ pub fn build_plan_card(input: &PlanInput, pictures: Option<&[PictureInput]>, sur
                 title: page.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string),
                 text: text.map(str::to_string),
                 pictures: page.pictures.clone(),
+                surface,
                 question,
             });
         }
@@ -2895,7 +2911,7 @@ mod tests {
         let both = ShowInput::parse(&json!({ "plan": { "text": "p", "pages": [{ "text": "x" }] } })).unwrap();
         assert_eq!(build_show_card(&both).unwrap_err(), "plan: pass text (+ questions) or pages, not both");
         let empty = ShowInput::parse(&json!({ "plan": { "pages": [{ "title": "Only a title" }] } })).unwrap();
-        assert_eq!(build_show_card(&empty).unwrap_err(), "plan.pages[0] is empty: give it text, pictures or a question");
+        assert_eq!(build_show_card(&empty).unwrap_err(), "plan.pages[0] is empty: give it text, pictures, a surface or a question");
         let undeclared = ShowInput::parse(&json!({ "plan": { "pages": [{ "pictures": ["web-b"] }] } })).unwrap();
         assert!(build_show_card(&undeclared).unwrap_err().contains("\"web-b\""));
         let ask = ShowInput::parse(&json!({
@@ -2906,6 +2922,40 @@ mod tests {
         let card = build_show_card(&ask).unwrap();
         assert_eq!(card["text"], json!("Two drafts."));
         assert_eq!(card["textPictures"], json!(["web-a"]));
+    }
+
+    #[test]
+    fn a_page_surface_is_validated_and_stored_only_when_set() {
+        let input = ShowInput::parse(&json!({
+            "plan": { "title": "Paged", "pages": [
+                { "title": "Layout", "text": "The card.", "surface": stack() },
+                { "surface": stack() },
+                { "text": "No view." },
+            ] },
+        }))
+        .unwrap();
+        let card = build_show_card(&input).unwrap();
+        let stored = validate_card_surface(Some(&stack())).unwrap();
+        assert_eq!(
+            card["pages"],
+            json!([
+                { "title": "Layout", "text": "The card.", "pictures": [], "surface": stored, "question": null },
+                { "title": null, "text": null, "pictures": [], "surface": stored, "question": null },
+                { "title": null, "text": "No view.", "pictures": [], "question": null },
+            ])
+        );
+        // Never in the legacy markdown; a surface-only page is a page.
+        assert_eq!(card["plan"], json!("## Layout\n\nThe card.\n\nNo view."));
+        let pages = domain::plan_card::plan_pages(&card);
+        assert_eq!(pages.len(), 3);
+        assert_eq!(pages[1].surface.as_ref(), Some(&stored));
+        assert_eq!(pages[2].surface, None);
+        let strict = ShowInput::parse(&json!({ "plan": { "pages": [{ "surface": { "version": "1.0", "root": {}, "extra": 1 } }] } }));
+        assert_eq!(strict.unwrap_err(), "plan.pages[0].surface: unrecognized key \"extra\"");
+        let card_root = ShowInput::parse(&json!({ "plan": { "pages": [{ "text": "x" }, { "surface": { "version": "1.0", "root": { "id": "c", "component": "Card" } } }] } })).unwrap();
+        assert_eq!(build_show_card(&card_root).unwrap_err(), format!("plan.pages[1].surface: {SHOW_CARD_ROOT_ERROR}"));
+        let old = ShowInput::parse(&json!({ "plan": { "pages": [{ "surface": { "root": { "id": "s", "component": "Stack" } } }] } })).unwrap();
+        assert!(build_show_card(&old).unwrap_err().starts_with("plan.pages[0].surface"));
     }
 
     #[test]
