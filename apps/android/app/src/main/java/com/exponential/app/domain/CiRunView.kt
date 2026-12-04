@@ -33,6 +33,9 @@ object CiRunView {
         const val MENU = "ci-run-menu"
         /** #EXP-2214: a What happened row opens its pull request. */
         const val OPEN_PR = "ci-open-pr"
+
+        /** #EXP-2439: the jobs filter field's text changed (payload `value`). */
+        const val FILTER = "ci-filter-jobs"
     }
 
     /** Events the runner section fires. */
@@ -56,6 +59,19 @@ object CiRunView {
         PrChecks.Tone.Muted -> "neutral"
         PrChecks.Tone.Green -> "success"
         PrChecks.Tone.Red -> "danger"
+    }
+
+    /** #EXP-2439: where the jobs filter field keeps its text (renderer data). */
+    const val JOB_FILTER_PATH = "/jobFilter"
+
+    /** #EXP-2439: the wide job list's own scroll height. */
+    const val JOBS_MAX_HEIGHT = 560
+
+    /** #EXP-2439: a job row shows while the filter's text (trimmed, any
+     *  case) is in its title; an empty filter keeps every row. */
+    fun jobMatches(title: String, filter: String): Boolean {
+        val query = filter.trim().lowercase()
+        return query.isEmpty() || title.lowercase().contains(query)
     }
 
     private fun node(
@@ -176,6 +192,8 @@ object CiRunView {
         /** #EXP-2214 (ci-page.json `ciRunContext`): its kind Badge, a merge
          *  queue run's batch title and What happened; null = none drawn. */
         context: CiPage.RunContext? = null,
+        /** #EXP-2439: the jobs filter field's text (empty = every job). */
+        filter: String = "",
     ): JsonObject {
         val ids = CiRun.TestIds
         val pick = selected ?: CiRun.defaultJob(jobs, null)
@@ -301,10 +319,30 @@ object CiRunView {
         }
         if (jobs.isEmpty()) return stack(ids.PAGE, "vertical", "lg", "stretch", children)
         val rows = CiRun.jobRows(jobs, nowMs)
-        val section = node(
+        // #EXP-2439: the list's head (its counts wrap in full), a filter field
+        // (the host passes its text back as `filter`) and, wide, a scroll of its own.
+        val jobsHead = stack(
+            "ci-run-jobs-head", "vertical", "xs", "stretch",
+            listOf(
+                node("ci-run-jobs-title", "Text", { put("text", CiRun.Copy.JOBS); put("variant", "label") }),
+                node("ci-run-jobs-caption", "Text", { put("text", CiRun.jobsCaption(jobs.map { it.status to it.conclusion })); put("variant", "caption") }),
+            ),
+        )
+        val filter = node("ci-run-jobs-filter", "Input", {
+            put("label", CiRun.Copy.FILTER_JOBS)
+            put("name", "jobFilter")
+            put("type", "search")
+            put("placeholder", CiRun.Copy.FILTER_JOBS)
+            put("variant", "box")
+            put("size", "sm")
+            putJsonObject("value") { put("@path", JOB_FILTER_PATH) }
+        }) { on("change", Events.FILTER) }
+        val shown = rows.filter { jobMatches(it.title, filter) }
+        val section = if (shown.isEmpty()) {
+            node("ci-run-jobs-none", "Text", { put("text", CiRun.Copy.NO_JOB_MATCHES); put("variant", "muted") })
+        } else node(
             "ci-run-jobs-section", "Section",
-            { put("title", CiRun.Copy.JOBS); put("caption", CiRun.jobsCaption(jobs.map { it.status to it.conclusion })) },
-            rows.map { row ->
+            children = shown.map { row ->
                 node(
                     "${ids.JOB_ROW}.${row.id}", "Row",
                     {
@@ -324,10 +362,13 @@ object CiRunView {
             },
         )
         if (phone) {
-            children += section
+            children += stack("ci-run-jobs-list", "vertical", "sm", "stretch", listOf(jobsHead, filter, section))
         } else {
+            val scroll = node("ci-run-jobs-scroll", "ScrollArea", { put("maxHeight", JOBS_MAX_HEIGHT) }, listOf(section))
             val grid = mutableListOf<JsonElement>(
-                node("ci-run-jobs-list", "Box", children = listOf(section)) { putJsonObject("style") { put("flexDirection", "column") } },
+                node("ci-run-jobs-list", "Box", children = listOf(jobsHead, filter, scroll)) {
+                    putJsonObject("style") { put("flexDirection", "column"); put("gap", "\$spacing.sm") }
+                },
             )
             if (pick != null) {
                 grid += node("ci-run-detail", "Box", children = listOf(jobCard(jobs, pick, log, nowMs, phone))) {
