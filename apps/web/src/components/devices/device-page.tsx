@@ -1,4 +1,6 @@
+import { useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
+import { AddAccountDialog } from "@/components/add-account-dialog"
 import { conceptIcon, getDeviceIcon, HeaderAction, HeaderBack, Separator, SkeletonRows } from "@exp/ui"
 import { SIDEBAR_TREE_COPY } from "@exp/domain-contract/sidebar-tree"
 import { DEVICES_LIST_COPY } from "@exp/domain-contract/devices-list"
@@ -94,6 +96,8 @@ export function DeviceDetailPage({ deviceId, userId }: { deviceId: string; userI
   const owned = new Set(memberships.filter((row) => row.role === `owner`).map((row) => row.teamId))
   const now = useNow(30_000)
   const cloudSource = useCloudDeviceSource()
+  // #EXP-2369: the limit Alert's `Use own account` = the add-account flow.
+  const [addingAccount, setAddingAccount] = useState(false)
   const device = page.device
   usePageTitle(device ? pageTitle(deviceName(device)) : undefined)
   if (!device) return <DeviceMissing ready={page.ready} />
@@ -123,7 +127,7 @@ export function DeviceDetailPage({ deviceId, userId }: { deviceId: string; userI
           ) : undefined
         }
       />
-      {cloud && <CloudLimitAlert view={cloud} />}
+      {cloud && <CloudLimitAlert view={cloud} onOwnAccount={page.mine ? () => setAddingAccount(true) : undefined} />}
       {cloud && <CloudDeviceUsage view={cloud} />}
       {/* A teammate's shared server shows its logins read-only, as the old
           Team devices card did. */}
@@ -136,6 +140,7 @@ export function DeviceDetailPage({ deviceId, userId }: { deviceId: string; userI
         <DeviceSandboxSection deviceId={device.deviceId} rowId={device.rowId} device={device} owner={false} teamOwner />
       )}
       <DeviceRunningSection deviceId={device.deviceId} teams={page.teams} />
+      {cloud && <AddAccountDialog open={addingAccount} onOpenChange={setAddingAccount} device={device} />}
     </div>
   )
 }

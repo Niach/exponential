@@ -84,6 +84,9 @@ import {
   shareNeedsSandboxConfirm,
 } from "@/components/devices/device-sandbox"
 import { workScreenPickerItems } from "@/lib/work-screen-picker"
+import { useCloudDeviceSource } from "@/components/devices/cloud-device"
+
+const CloudGlyph = conceptIcon(`ui-cloud`)
 
 const RemoveIcon = conceptIcon(`ui-delete`)
 const OfflineIcon = conceptIcon(`ui-device-offline`)
@@ -392,6 +395,9 @@ export function DeviceSettingsBody({
   const [iconPick, setIconPick] = useState<DeviceIcon | null>(null)
   useEffect(() => setIconPick(null), [row?.id, row?.icon])
   const iconName = iconPick ?? getDeviceIconName(row ?? {})
+  // #EXP-2369 (cloud-device.json `kindCases`): a cloud device (its
+  // cloud_devices row names this row) wears the `cloud` glyph, never a pick.
+  const cloud = useCloudDeviceSource().view(row?.id ?? ``) !== null
   const pickIcon = (next: DeviceIcon) => {
     if (!deviceId || next === iconName) return
     setIconPick(next)
@@ -799,13 +805,25 @@ export function DeviceSettingsBody({
                 the icon picker, then the bare name field. */}
             <GlassGroup>
               <div className="flex items-center gap-2 px-4 py-3">
-                <IconPicker
-                  id="device-settings-icon"
-                  value={iconName}
-                  options={DEVICE_ICON_OPTIONS}
-                  onChange={(next) => next && pickIcon(next)}
-                  disabled={!row}
-                />
+                {cloud ? (
+                  <Button
+                    asChild
+                    variant="outline"
+                    className="pointer-events-none h-9 w-9 shrink-0 rounded-md p-0"
+                  >
+                    <span id="device-settings-icon" aria-label="Icon: cloud" data-testid="device-settings-cloud-icon">
+                      <CloudGlyph className="h-4 w-4" />
+                    </span>
+                  </Button>
+                ) : (
+                  <IconPicker
+                    id="device-settings-icon"
+                    value={iconName}
+                    options={DEVICE_ICON_OPTIONS}
+                    onChange={(next) => next && pickIcon(next)}
+                    disabled={!row}
+                  />
+                )}
                 <Input
                   id="device-settings-name"
                   aria-label="Name"
