@@ -12,7 +12,7 @@
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { HOST_PORT_KINDS, HOST_SERVED_KINDS, hostView } from "@exp/eengine/express-host"
+import { HOST_PORT_KINDS, HOST_SERVED_KINDS, hostView, screenCalls } from "@exp/eengine/express-host"
 import { expressEngine, type ExpressEngine, type ExpressWasm } from "@exp/eengine/express"
 import ports from "@exp/eengine/fixtures/ports.json" with { type: "json" }
 import checkFixture from "@exp/eengine/fixtures/express-check.json" with { type: "json" }
@@ -114,13 +114,28 @@ export function unservedPorts(body: Json): string[] {
     .map((l) => `portUnserved at /ports/${l.name}/kind (${l.kind})`)
 }
 
+/** #VAPP-340: the screens' direct host calls as a status line
+ *  (`name served`, …, `name UNSERVED`), null when there is none. */
+export function screenCallsLine(body: Json): string | null {
+  const calls = screenCalls(body)
+  return calls.length ? calls.map((c) => `${c.name} ${c.served ? `served` : `UNSERVED`}`).join(`, `) : null
+}
+
+/** #VAPP-340: the screens' host calls no format 7 view runs (a press would
+ *  do nothing): `screenCallUnserved <name>`, sorted. */
+export function unservedScreenCalls(body: Json): string[] {
+  return screenCalls(body)
+    .filter((c) => !c.served)
+    .map((c) => `screenCallUnserved ${c.name}`)
+}
+
 /** What keeps a converted envelope from running: checker findings
  *  (`code at path`) and failing tests (`test "name": why`). Empty = it runs. */
 export async function engineFindings(envelope: Json): Promise<string[]> {
   const view = hostView(envelope)
   if (!(`ok` in view)) return [`view: ${view.refused}`]
   const e = await serverEngine()
-  const unserved = unservedPorts(view.engineBody)
+  const unserved = [...unservedPorts(view.engineBody), ...unservedScreenCalls(envelope.body as Json)]
   if (unserved.length > 0) return unserved
   // An upstream the screens or the broker serve is the host's, not the
   // engine's: checked without it and without the exposes that use it.

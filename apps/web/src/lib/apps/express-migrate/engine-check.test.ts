@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { engineFindings, portLines, portsLine } from "./engine-check"
+import { engineFindings, portLines, portsLine, screenCallsLine } from "./engine-check"
 
 const ROOT = join(__dirname, `..`, `..`, `..`, `..`, `..`, `..`)
 const v7 = (id: string) => JSON.parse(readFileSync(join(ROOT, `samples/apps/v7/${id}/package.json`), `utf8`))
@@ -80,5 +80,30 @@ describe(`the port-kind gate`, () => {
     const body = { ...(env.body as Record<string, unknown>), ports: { mail: { kind: `test.mail`, ops: [`send`], scope: {} } } }
     expect(portsLine(portLines(body))).toBe(`mail: test.mail UNSERVED`)
     expect(await engineFindings({ ...env, body })).toEqual([`portUnserved at /ports/mail/kind (test.mail)`])
+  })
+  // wohnung-watch: Start/Stop listening and Delete call Exponential straight from the screen.
+  const screenPkg = (functions: string[]) => ({
+    ...base,
+    functions: [`records_*`, ...functions],
+    templates: {
+      main: {
+        data: {},
+        components: [
+          { id: `root`, component: `Page`, title: `Watch`, children: [`start`, `del`] },
+          { id: `start`, component: `Button`, label: `Start listening`, on: { press: { functionCall: { "@call": `exponential_sessions_send`, args: { deviceId: `d1`, text: `listen` } } } } },
+          { id: `del`, component: `Button`, label: `Delete`, on: { press: { functionCall: { "@call": `exponential_attachments_delete`, args: { id: `a1` } } } } },
+        ],
+      },
+    },
+  })
+  it(`a screen's declared exponential calls are served (wohnung-watch)`, async () => {
+    const env = await converted(screenPkg([`exponential_sessions_send`, `exponential_attachments_delete`]))
+    expect(screenCallsLine(env.body as never)).toBe(`exponential_attachments_delete served, exponential_sessions_send served`)
+    expect(await engineFindings(env)).toEqual([])
+  })
+  it(`a screen call the package does not declare is UNSERVED and holds the app`, async () => {
+    const env = await converted(screenPkg([`exponential_sessions_send`]))
+    expect(screenCallsLine(env.body as never)).toBe(`exponential_attachments_delete UNSERVED, exponential_sessions_send served`)
+    expect(await engineFindings(env)).toEqual([`screenCallUnserved exponential_attachments_delete`])
   })
 })
