@@ -6138,7 +6138,9 @@ mod tests {
         ];
         let image_events = short.clone();
         let menu_events = short.clone();
-        for (name, events, attach) in [("chat-tab-long-answer", long_answer, false), ("chat-tab-long", long, false), ("chat-tab-short", short, false), ("chat-composer-menu", menu_events, false), ("chat-composer-image", image_events, true)] {
+        let flip_events = short.clone();
+        for (name, events, attach) in [("chat-tab-long-answer", long_answer, false), ("chat-tab-long", long, false), ("chat-tab-short", short, false), ("chat-composer-menu", menu_events, false), ("chat-composer-switch-flipped", flip_events, false), ("chat-composer-image", image_events, true)] {
+            let menu = name == "chat-composer-menu" || name == "chat-composer-switch-flipped";
             let window = cx
                 .open_window(gpui::size(gpui::px(1100.), gpui::px(if name == "chat-tab-long-answer" { 1300. } else { 760. })), |window, cx| cx.new(|cx| SessionChatScreenView::new("r1".to_string(), window, cx)))
                 .expect("a headless window");
@@ -6150,12 +6152,28 @@ mod tests {
             .expect("events");
             for round in 0..6 {
                 // #FEED-316: the "+" open on the Computer use switch.
-                if name == "chat-composer-menu" && round == 2 {
+                if menu && round == 2 {
                     cx.update_window(window.into(), |_, window, cx| {
                         let inner = view.read(cx).root_view.read(cx).inner().clone();
                         assert!(inner.update(cx, |inner, cx| inner.open_composer_plus(None, window, cx)), "the + opens");
                     })
                     .expect("the menu opens");
+                }
+                // #FEED-345: the Computer use switch pressed: the menu stays
+                // open on the flipped switch.
+                if name == "chat-composer-switch-flipped" && round == 3 {
+                    cx.update_window(window.into(), |_, window, cx| {
+                        let inner = view.read(cx).root_view.read(cx).inner().clone();
+                        let document = inner.read(cx).composer_document().expect("the composer document");
+                        let at = {
+                            let document = document.read(cx);
+                            let items = document.surface().layout_node(document.index_of("chat_plus").unwrap()).and_then(|node| node.props.get("items").cloned()).unwrap_or_default();
+                            items.as_array().and_then(|items| items.iter().position(|item| item["value"] == "computer-use")).expect("the switch row")
+                        };
+                        let item = document.read(cx).index_of(&format!("chat_plus.item.{at}")).expect("the switch row drawn");
+                        document.update(cx, |document, cx| document.press(item, window, cx));
+                    })
+                    .expect("the switch flips");
                 }
                 if attach && round == 2 {
                     let picture = picture.clone();
@@ -6177,12 +6195,15 @@ mod tests {
                 .expect("a frame draws");
                 cx.run_until_parked();
             }
-            if name == "chat-composer-menu" {
+            if menu {
                 cx.update_window(window.into(), |_, _, cx| {
                     let inner = view.read(cx).root_view.read(cx).inner().clone();
                     let document = inner.read(cx).composer_document().expect("the composer document");
                     let layers: Vec<String> = document.read(cx).layers().iter().map(|layer| layer.owner.clone()).collect();
-                    assert_eq!(layers, vec!["chat_plus".to_string()], "the + menu is open");
+                    eprintln!("{name}: open layers {layers:?}");
+                    if name == "chat-composer-menu" {
+                        assert_eq!(layers, vec!["chat_plus".to_string()], "the + menu is open");
+                    }
                     // The menu AT REST: its enter animation has run.
                     document.update(cx, |document, cx| document.advance_clock(std::time::Duration::from_secs(10), cx));
                 })
@@ -6529,6 +6550,61 @@ mod tests {
         assert_eq!(cx.update(|_, cx| inner.read(cx).composer_draft(cx)), second);
         assert_eq!(cx.update(|_, cx| document.read(cx).field_text("chat_composer", cx)), Some(second.clone()), "the insertion is in the field");
         assert!(!dispatched().iter().any(|e| matches!(e, ComposerEvent::Send(_))), "a pick never sends");
+    }
+
+    /// #FEED-345: the "+" Menu's Computer use switch (genUI Menu kind
+    /// `switch`, eui-core `menu_select`) flips and the menu STAYS open, as on
+    /// web, iOS and Android; the row shows the flip.
+    #[gpui::test]
+    fn the_chat_tabs_computer_use_switch_keeps_the_plus_menu_open(cx: &mut gpui::TestAppContext) {
+        use sync::ShapeRow as _;
+        seed_agent_chat("Hey", cx);
+        cx.update(|cx| {
+            let collections = Store::global(cx).collections().clone();
+            let root: SessionRow = serde_json::from_value(serde_json::json!({
+                "id": "r1", "team_id": "t1", "root_id": "r1", "agent_id": "ag1", "status": "idle", "shared": true,
+                "device_id": "d2", "computer_use": false,
+                "created_at": "2026-11-04T09:00:00.000Z", "updated_at": "2026-11-04T09:00:00.000Z",
+            }))
+            .unwrap();
+            collections.sessions.update(cx, |c, cx| {
+                c.seed(root.key(), root);
+                cx.notify();
+            });
+            let device: domain::rows::DeviceRow = serde_json::from_value(serde_json::json!({
+                "id": "dev2", "device_id": "d2", "label": "mint", "caps": [coding::doctor::COMPUTER_USE_RUN_CAP],
+                "doctor": {"checkedAt": "2026-11-04T09:00:00.000Z", "items": [{"key": "computer_use", "group": "computer_use", "state": "ok"}]},
+            }))
+            .unwrap();
+            collections.devices.update(cx, |c, cx| {
+                c.seed(sync::protocol::RowKey::Single(device.id.clone()), device);
+                cx.notify();
+            });
+        });
+        let (view, cx) = cx.add_window_view(|window, cx| SessionChatScreenView::new("r1".to_string(), window, cx));
+        let inner = cx.update(|_, cx| view.read(cx).root_view.read(cx).inner().clone());
+        cx.update(|_, cx| inner.update(cx, |inner, cx| inner.apply_events_for_test(vec![steer::ViewerEvent::Phase(steer::ViewerPhase::Live)], cx)));
+        settle(cx);
+        let document = cx.update(|_, cx| inner.read(cx).composer_document()).expect("THE composer");
+        let switch_at = |document: &Entity<eui_gpui::view::SurfaceView>, cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| {
+                let document = document.read(cx);
+                let items = document.surface().layout_node(document.index_of("chat_plus").unwrap()).and_then(|node| node.props.get("items").cloned()).unwrap_or_default();
+                items.as_array().and_then(|items| items.iter().position(|item| item["value"] == "computer-use").map(|at| (at, items[at]["checked"].clone())))
+            })
+        };
+        let (at, checked) = switch_at(&document, cx).expect("the agent's device offers Computer use: its switch row");
+        assert_eq!(checked, serde_json::json!(false));
+        assert!(cx.update(|window, cx| inner.update(cx, |inner, cx| inner.open_composer_plus(None, window, cx))));
+        settle(cx);
+        let open = |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| document.read(cx).layers().iter().any(|layer| layer.owner == "chat_plus"));
+        assert!(open(cx), "the + opens its Menu");
+        let item = cx.update(|_, cx| document.read(cx).index_of(&format!("chat_plus.item.{at}"))).expect("the Computer use row");
+        cx.update(|window, cx| document.update(cx, |document, cx| document.press(item, window, cx)));
+        settle(cx);
+        assert_eq!(cx.update(|_, cx| inner.read(cx).agent_computer_use(cx)).map(|(on, _)| on), Some(true), "the switch flipped the pick");
+        assert_eq!(switch_at(&document, cx).map(|(_, checked)| checked), Some(serde_json::json!(true)), "the row shows the flip");
+        assert!(open(cx), "the menu stays open after the switch");
     }
 
     /// The "+" Menu is THE options menu (its rows from the data); "Photo or
