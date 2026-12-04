@@ -40,6 +40,7 @@ function device(over: Partial<DeviceView> = {}): DeviceView {
     hostPeriodStart: new Date(`2026-12-01T00:00:00Z`),
     activeSeconds: 3600,
     restorePending: false,
+    restoreFailures: 0,
     lastBackupAt: new Date(NOW.getTime() - 60 * MIN),
     backupDeferred: false,
     busySessions: 0,
@@ -82,7 +83,9 @@ function situation(state: CloudState, event: string): Partial<ReconcileInput> {
 }
 
 describe(`the spec's transitions, through the reducer`, () => {
-  it.each(CLOUD_DEVICE.transitionCases)(`$name`, ({ state, event, expected }) => {
+  // `restoreFailed` comes from a host's result, not a tick: the store
+  // raises it (scheduler.real-db.test.ts replays `restoreCases`).
+  it.each(CLOUD_DEVICE.transitionCases.filter((c) => c.event !== `restoreFailed`))(`$name`, ({ state, event, expected }) => {
     const out = run(situation(state as CloudState, event))
     const next = out.patches.get(`d1`)?.state ?? state
     expect(next).toBe(expected ?? state)
@@ -236,6 +239,17 @@ describe(`converging the VM`, () => {
 
 describe(`action events`, () => {
   const ev = (name: string) => [{ id: `e1`, deviceId: `d1`, name, createdAt: NOW }]
+  it(`a person's restart or reset of a failed restore starts the count over and restores again`, () => {
+    for (const name of [`restart`, `reset`]) {
+      const failed = device({ state: `running`, hostId: null, vmState: null, restorePending: true, restoreFailures: 4 })
+      const out = run({ events: ev(name), devices: [failed] })
+      expect(out.patches.get(`d1`)).toMatchObject({ restoreFailures: 0, retryAt: null })
+    }
+    // A restart (now running, no host, a backup): the restore goes out.
+    const out = run({ events: ev(`restart`), devices: [device({ hostId: null, vmState: null, restorePending: true, restoreFailures: 4 })] })
+    expect(out.commands).toEqual([{ type: `restoreBackup`, deviceId: `d1`, hostId: `h1` }])
+  })
+
   it(`create, wake and suspend are the level rule's`, () => {
     for (const name of [`create`, `wake`, `suspend`]) {
       expect(run({ events: ev(name), devices: [device({ state: `suspended`, vmState: `suspended` })] }).handled).toEqual([`e1`])

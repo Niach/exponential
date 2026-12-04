@@ -13,19 +13,31 @@
 // the guest's install token is minted fresh at every create/reset dispatch
 // (`mintCloudInstallToken`, which replaces any older one).
 //
-// ONE PROCESS: the hub holds the sockets of the hosts connected to this
-// process; host-lost is the database's `last_seen_at`, so it holds across
-// replicas, but commands only reach hosts connected here.
+// MANY PROCESSES: every web process runs the tick; commands are rows
+// (`cloud_host_commands`, at most one open per device by index, so two
+// passes never double one), claimed and sent by the process holding the
+// host's socket (`cloud_hosts.connected_to`; hub.ts). The secrets are
+// filled in at that claim, never stored in the row.
 import { randomBytes } from "node:crypto"
-import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm"
+import { and, asc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm"
 import { captureMessage } from "@sentry/core"
-import { transition, type CloudState, type CloudTier } from "@exp/domain-contract/cloud-device"
+import { restoreRetry, transition, type CloudState, type CloudTier } from "@exp/domain-contract/cloud-device"
 import { db } from "@/db/connection"
-import { cloudDeviceEvents, cloudDevices, cloudHosts, cloudImages } from "@/db/schema"
+import { cloudDeviceEvents, cloudDevices, cloudHostCommands, cloudHosts, cloudImages } from "@/db/schema"
 import { mintCloudInstallToken } from "@/lib/auth/cli-install-token"
 import { cloudDiskKeySlot, openSecret, sealSecret } from "@/lib/emcp/vault"
-import { CloudHostHub, type HubStore, type StaleVm } from "./hub"
-import type { HostCommandBody, VmState } from "./protocol"
+import {
+  CloudHostHub,
+  COMMAND_TIMEOUT_MS,
+  LONG_COMMANDS,
+  type ClaimedCommand,
+  type CommandRequest,
+  type HubStore,
+  type PendingCommand,
+  type StaleVm,
+} from "./hub"
+import { COMMANDS_CHANNEL, listenCommands } from "./listen"
+import { envServerSigner, type HostCommandBody, type ResultFrame, type VmState } from "./protocol"
 import {
   deviceName,
   reconcile,
@@ -147,6 +159,142 @@ async function hostEvent(database: Db, deviceId: string, name: string, detail: R
     .catch((err: unknown) => console.warn(`[cloud] host event ${name} for ${deviceId} not written`, err))
 }
 
+/** A failed command keeps the device's next one back this long. */
+export const RETRY_AFTER_FAILURE_MS = 10 * 60_000
+
+/** Settle the open commands matching `where` without a result. */
+async function settleOpen(database: Db, where: ReturnType<typeof and>, now: Date, error: string) {
+  const rows = await database
+    .update(cloudHostCommands)
+    .set({ handledAt: now, ok: false, error })
+    .where(and(isNull(cloudHostCommands.handledAt), where))
+    .returning({ deviceId: cloudHostCommands.deviceId, type: cloudHostCommands.type })
+  // A sessionBusy that never arrived is sent again.
+  const busy = rows.filter((r) => r.type === `sessionBusy`).map((r) => r.deviceId)
+  if (busy.length > 0) await database.update(cloudDevices).set({ busySent: null }).where(inArray(cloudDevices.id, busy))
+  return rows.length
+}
+
+const pendingOf = (row: typeof cloudHostCommands.$inferSelect): PendingCommand => ({
+  cmdId: row.id,
+  hostId: row.hostId,
+  deviceId: row.deviceId,
+  type: row.type as PendingCommand[`type`],
+  meta: row.meta,
+  stale: row.stale,
+})
+
+/** cloud-device.json `restoreRetry`: a host-lost device's restore failed.
+ *  It retries on whichever host has room after the backoff; once its third
+ *  retry failed too the device is `failed` (an event row + an alert). */
+async function restoreFailed(database: Db, pending: PendingCommand, error: string, now: Date): Promise<void> {
+  const id = pending.deviceId
+  const [row] = await database
+    .update(cloudDevices)
+    .set({ restoreFailures: sql`${cloudDevices.restoreFailures} + 1`, hostId: null, vmState: null })
+    .where(and(eq(cloudDevices.id, id), eq(cloudDevices.hostId, pending.hostId)))
+    .returning({ failures: cloudDevices.restoreFailures })
+  if (!row) return
+  const verdict = restoreRetry(row.failures)
+  if (verdict.verdict === `retry`) {
+    const retryAt = new Date(now.getTime() + verdict.afterMinutes * 60_000)
+    await database.update(cloudDevices).set({ retryAt }).where(eq(cloudDevices.id, id))
+    await hostEvent(database, id, `restoreBackupFailed`, {
+      hostId: pending.hostId,
+      error,
+      failures: row.failures,
+      retryAt: retryAt.toISOString(),
+    })
+    return
+  }
+  await hostEvent(database, id, `restoreBackupFailed`, { hostId: pending.hostId, error, failures: row.failures })
+  await systemEvent(database, id, `restoreFailed`, { hostId: pending.hostId, error, failures: row.failures }, { retryAt: null })
+  console.error(`[cloud] device ${id}: restore failed ${row.failures} times (${error}): failed`)
+  captureMessage(`cloud device restore failed`, {
+    level: `error`,
+    fingerprint: [`cloud-restore-failed`, id],
+    extra: { deviceId: id, hostId: pending.hostId, failures: row.failures, error },
+  })
+}
+
+async function applyResult(database: Db, pending: PendingCommand, frame: ResultFrame, now: Date): Promise<void> {
+  const id = pending.deviceId
+  const own = and(eq(cloudDevices.id, id), eq(cloudDevices.hostId, pending.hostId))
+  if (!frame.ok) {
+    const error = frame.error ?? `unknown error`
+    if (pending.type === `backup` && error.startsWith(`deferred:`)) {
+      await database.update(cloudDevices).set({ backupDeferred: true }).where(own)
+      return
+    }
+    if (pending.type === `restoreBackup`) return restoreFailed(database, pending, error, now)
+    await hostEvent(database, id, `${pending.type}Failed`, { hostId: pending.hostId, error })
+    // Nothing new for the device for a while (the reducer waits).
+    await database
+      .update(cloudDevices)
+      .set({ retryAt: new Date(now.getTime() + RETRY_AFTER_FAILURE_MS) })
+      .where(eq(cloudDevices.id, id))
+    if (pending.type === `create` && /exists/.test(error)) return
+    if (pending.type === `create` || pending.type === `reset`) {
+      await systemEvent(database, id, `failed`, { hostId: pending.hostId, error })
+    }
+    return
+  }
+  await database
+    .update(cloudDevices)
+    .set({ retryAt: null })
+    .where(and(eq(cloudDevices.id, id), isNotNull(cloudDevices.retryAt)))
+  const vmState = frame.state
+  switch (pending.type) {
+    case `create`:
+    case `reset`:
+    case `restoreBackup`: {
+      await database
+        .update(cloudDevices)
+        .set({ vmState, lastActiveAt: now, ...(pending.type === `restoreBackup` ? { restorePending: false, restoreFailures: 0 } : {}) })
+        .where(own)
+      if (vmState === `running`) {
+        const [row] = await database.select({ step: cloudDevices.step }).from(cloudDevices).where(eq(cloudDevices.id, id))
+        const step = row?.step === `reserving` || row?.step === `booting` ? { step: `signingIn` } : {}
+        await systemEvent(database, id, `booted`, { hostId: pending.hostId }, step)
+      }
+      return
+    }
+    case `resume`:
+      await database.update(cloudDevices).set({ vmState, lastActiveAt: now }).where(own)
+      return
+    case `suspend`:
+      await database.update(cloudDevices).set({ vmState }).where(own)
+      return
+    case `delete`:
+      await database
+        .update(cloudDevices)
+        .set({ hostId: null, vmState: null, diskKeyCiphertext: null })
+        .where(eq(cloudDevices.id, id))
+      return
+    case `newPeriod`:
+      await database
+        .update(cloudDevices)
+        .set({
+          hostPeriodStart: new Date(String(pending.meta?.periodStart)),
+          meterSeconds: 0,
+          meterEgressBytes: 0,
+        })
+        .where(own)
+      return
+    case `backup`: {
+      const backup = frame.backup
+      await database
+        .update(cloudDevices)
+        .set({ backupDeferred: false, ...(backup ? { lastBackupAt: new Date(backup.atMs) } : {}) })
+        .where(own)
+      if (backup) await hostEvent(database, id, `backup`, { hostId: pending.hostId, ...backup })
+      return
+    }
+    default:
+      return
+  }
+}
+
 export function sqlHubStore(database: Db = db): HubStore {
   return {
     async hostByName(name) {
@@ -156,13 +304,78 @@ export function sqlHubStore(database: Db = db): HubStore {
         .where(eq(cloudHosts.name, name))
       return row ?? null
     },
-    async hello(hostId, frame, now) {
+    async hello(hostId, frame, now, processId) {
       await database
         .update(cloudHosts)
-        .set({ capacity: frame.capacity, version: frame.version, lastSeenAt: now })
+        .set({ capacity: frame.capacity, version: frame.version, lastSeenAt: now, connectedTo: processId })
         .where(eq(cloudHosts.id, hostId))
+      // An older connection's claimed commands never get their result.
+      await settleOpen(database, and(eq(cloudHostCommands.hostId, hostId), isNotNull(cloudHostCommands.claimedBy)), now, `reconnected`)
+      // The new connection hears every VM's sessionBusy again.
+      await database.update(cloudDevices).set({ busySent: null }).where(eq(cloudDevices.hostId, hostId))
       await applyVmStates(database, hostId, frame.vms)
       return staleVms(database, hostId, frame.vms)
+    },
+    async disconnect(hostId, processId, now) {
+      await settleOpen(database, and(eq(cloudHostCommands.hostId, hostId), eq(cloudHostCommands.claimedBy, processId)), now, `disconnected`)
+      await database
+        .update(cloudHosts)
+        .set({ connectedTo: null })
+        .where(and(eq(cloudHosts.id, hostId), eq(cloudHosts.connectedTo, processId)))
+    },
+    async enqueue(commands, now) {
+      let queued = 0
+      const hosts = new Set<string>()
+      for (const c of commands) {
+        if (!UUID.test(c.deviceId)) continue
+        // A duplicate of an open command (another process's pass) is dropped.
+        const rows = await database
+          .insert(cloudHostCommands)
+          .values({ hostId: c.hostId, deviceId: c.deviceId, type: c.type, meta: c.meta ?? null, stale: c.stale ?? false, createdAt: now })
+          .onConflictDoNothing()
+          .returning({ id: cloudHostCommands.id })
+        if (rows.length === 0) continue
+        queued += 1
+        hosts.add(c.hostId)
+        if (c.type === `sessionBusy`) {
+          await database.update(cloudDevices).set({ busySent: c.meta?.busy === true }).where(eq(cloudDevices.id, c.deviceId))
+        }
+      }
+      for (const hostId of hosts) await database.execute(sql`SELECT pg_notify(${COMMANDS_CHANNEL}, ${hostId})`)
+      return queued
+    },
+    async claim(hostIds, processId, now) {
+      if (hostIds.length === 0) return []
+      const open = database
+        .select({ id: cloudHostCommands.id })
+        .from(cloudHostCommands)
+        .where(
+          and(
+            inArray(cloudHostCommands.hostId, hostIds),
+            isNull(cloudHostCommands.handledAt),
+            isNull(cloudHostCommands.claimedBy)
+          )
+        )
+        .orderBy(asc(cloudHostCommands.createdAt))
+        .limit(100)
+        .for(`update`, { skipLocked: true })
+      const rows = await database
+        .update(cloudHostCommands)
+        .set({ claimedBy: processId, claimedAt: now })
+        .where(inArray(cloudHostCommands.id, open))
+        .returning()
+      rows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
+      const claimed: ClaimedCommand[] = []
+      for (const row of rows) {
+        const pending = pendingOf(row)
+        const body = await commandBody(database, pending, now).catch((err: unknown) => {
+          console.error(`[cloud] ${pending.type} of ${pending.deviceId} not built`, err)
+          return null
+        })
+        if (body) claimed.push({ ...pending, body })
+        else await settleOpen(database, eq(cloudHostCommands.id, row.id), now, `undeliverable`)
+      }
+      return claimed
     },
     async seen(hostId, now) {
       await database.update(cloudHosts).set({ lastSeenAt: now }).where(eq(cloudHosts.id, hostId))
@@ -200,72 +413,31 @@ export function sqlHubStore(database: Db = db): HubStore {
         reports.map((r) => ({ vmId: r.vmId, state: r.state }))
       )
     },
-    async result(pending, frame, now) {
-      const id = pending.deviceId
-      const own = and(eq(cloudDevices.id, id), eq(cloudDevices.hostId, pending.hostId))
-      if (!frame.ok) {
-        const error = frame.error ?? `unknown error`
-        if (pending.type === `backup` && error.startsWith(`deferred:`)) {
-          await database.update(cloudDevices).set({ backupDeferred: true }).where(own)
-          return
-        }
-        await hostEvent(database, id, `${pending.type}Failed`, { hostId: pending.hostId, error })
-        if (pending.type === `create` && /exists/.test(error)) return
-        if (pending.type === `create` || pending.type === `reset`) {
-          await systemEvent(database, id, `failed`, { hostId: pending.hostId, error })
-        }
-        return
+    async result(hostId, processId, frame, now) {
+      if (!UUID.test(frame.cmdId)) return null
+      const [row] = await database
+        .update(cloudHostCommands)
+        .set({ handledAt: now, ok: frame.ok, error: frame.error })
+        .where(
+          and(
+            eq(cloudHostCommands.id, frame.cmdId),
+            eq(cloudHostCommands.hostId, hostId),
+            eq(cloudHostCommands.claimedBy, processId),
+            isNull(cloudHostCommands.handledAt)
+          )
+        )
+        .returning()
+      if (!row) return null
+      const pending = pendingOf(row)
+      if (pending.type === `sessionBusy`) {
+        if (!frame.ok) await database.update(cloudDevices).set({ busySent: null }).where(eq(cloudDevices.id, pending.deviceId))
+        return pending
       }
-      const vmState = frame.state
-      switch (pending.type) {
-        case `create`:
-        case `reset`:
-        case `restoreBackup`: {
-          await database
-            .update(cloudDevices)
-            .set({ vmState, lastActiveAt: now, ...(pending.type === `restoreBackup` ? { restorePending: false } : {}) })
-            .where(own)
-          if (vmState === `running`) {
-            const [row] = await database.select({ step: cloudDevices.step }).from(cloudDevices).where(eq(cloudDevices.id, id))
-            const step = row?.step === `reserving` || row?.step === `booting` ? { step: `signingIn` } : {}
-            await systemEvent(database, id, `booted`, { hostId: pending.hostId }, step)
-          }
-          return
-        }
-        case `resume`:
-          await database.update(cloudDevices).set({ vmState, lastActiveAt: now }).where(own)
-          return
-        case `suspend`:
-          await database.update(cloudDevices).set({ vmState }).where(own)
-          return
-        case `delete`:
-          await database
-            .update(cloudDevices)
-            .set({ hostId: null, vmState: null, diskKeyCiphertext: null })
-            .where(eq(cloudDevices.id, id))
-          return
-        case `newPeriod`:
-          await database
-            .update(cloudDevices)
-            .set({
-              hostPeriodStart: new Date(String(pending.meta?.periodStart)),
-              meterSeconds: 0,
-              meterEgressBytes: 0,
-            })
-            .where(own)
-          return
-        case `backup`: {
-          const backup = frame.backup
-          await database
-            .update(cloudDevices)
-            .set({ backupDeferred: false, ...(backup ? { lastBackupAt: new Date(backup.atMs) } : {}) })
-            .where(own)
-          if (backup) await hostEvent(database, id, `backup`, { hostId: pending.hostId, ...backup })
-          return
-        }
-        default:
-          return
-      }
+      // A stale copy (a VM that moved away while its host was lost, or a
+      // deleted device's): nothing of the device's to write.
+      if (pending.stale) return pending
+      await applyResult(database, pending, frame, now)
+      return pending
     },
     async audit(hostId, events) {
       for (const e of events) {
@@ -307,10 +479,23 @@ export function sqlHubStore(database: Db = db): HubStore {
 const HUB = Symbol.for(`exp.cloud.hub`)
 type Global = typeof globalThis & { [HUB]?: CloudHostHub }
 
+function signerFromEnv() {
+  try {
+    return envServerSigner()
+  } catch (err) {
+    console.error(`[cloud] ${String(err)}: hosts are refused`)
+    return null
+  }
+}
+
 /** The process's hub (one per process, also across bundle chunks). */
 export function cloudHub(): CloudHostHub {
   const g = globalThis as Global
-  g[HUB] ??= new CloudHostHub(sqlHubStore(), { onChange: () => kickCloudScheduler() })
+  g[HUB] ??= new CloudHostHub(sqlHubStore(), {
+    signer: signerFromEnv(),
+    listen: (onHost) => listenCommands(onHost),
+    onChange: () => kickCloudScheduler(),
+  })
   return g[HUB]
 }
 
@@ -327,7 +512,33 @@ export function setCloudHub(hub: CloudHostHub | null): void {
  *  the database). */
 export type CloudScope = { userIds: readonly string[] }
 
-async function loadSnapshot(database: Db, hub: CloudHostHub, now: Date, scope?: CloudScope) {
+/** An open command nobody claimed for this long is dropped (its host is
+ *  connected nowhere; the level rule asks again). */
+export const UNCLAIMED_MS = 2 * 60_000
+/** Settled command rows are kept this long (the audit trail). */
+export const COMMAND_RETENTION_MS = 7 * 24 * 60 * 60_000
+
+/** Settle the commands past their time; prune old settled rows. */
+async function expireCommands(database: Db, now: Date): Promise<void> {
+  const at = (ms: number) => new Date(now.getTime() - ms)
+  await settleOpen(database, and(isNull(cloudHostCommands.claimedBy), lt(cloudHostCommands.createdAt, at(UNCLAIMED_MS))), now, `unclaimed`)
+  const long = [...LONG_COMMANDS]
+  await settleOpen(
+    database,
+    and(
+      isNotNull(cloudHostCommands.claimedAt),
+      or(
+        and(inArray(cloudHostCommands.type, long), lt(cloudHostCommands.claimedAt, at(COMMAND_TIMEOUT_MS.long))),
+        and(sql`${cloudHostCommands.type} NOT IN ${long}`, lt(cloudHostCommands.claimedAt, at(COMMAND_TIMEOUT_MS.default)))
+      )
+    ),
+    now,
+    `timeout`
+  )
+  await database.delete(cloudHostCommands).where(lt(cloudHostCommands.handledAt, at(COMMAND_RETENTION_MS)))
+}
+
+async function loadSnapshot(database: Db, now: Date, scope?: CloudScope) {
   const mine = scope ? inArray(cloudDevices.userId, [...scope.userIds]) : undefined
   const hostRows = await database.select().from(cloudHosts).where(ne(cloudHosts.status, `disabled`))
   const hosts: HostView[] = hostRows.map((h) => ({
@@ -337,7 +548,7 @@ async function loadSnapshot(database: Db, hub: CloudHostHub, now: Date, scope?: 
     maxVms: h.maxVms,
     status: h.status,
     lastSeenAt: h.lastSeenAt,
-    connected: hub.connected(h.id),
+    connected: h.connectedTo !== null,
   }))
   const events = await database
     .select({ id: cloudDeviceEvents.id, deviceId: cloudDeviceEvents.cloudDeviceId, name: cloudDeviceEvents.name, createdAt: cloudDeviceEvents.createdAt })
@@ -392,23 +603,24 @@ async function loadSnapshot(database: Db, hub: CloudHostHub, now: Date, scope?: 
     hostPeriodStart: d.hostPeriodStart,
     activeSeconds: d.activeSeconds,
     restorePending: d.restorePending,
+    restoreFailures: d.restoreFailures,
     lastBackupAt: d.lastBackupAt,
     backupDeferred: d.backupDeferred,
     busySessions: busyBy.get(d.id)?.busy ?? 0,
     lastTurnAt: busyBy.get(d.id)?.lastTurn ?? null,
     createdAt: d.createdAt,
   }))
-  const inflight = hub.inflight()
+  // What is in flight: the open command rows (any process's).
+  const open = await database
+    .select({ deviceId: cloudHostCommands.deviceId, type: cloudHostCommands.type })
+    .from(cloudHostCommands)
+    .where(and(isNull(cloudHostCommands.handledAt), eq(cloudHostCommands.stale, false), ne(cloudHostCommands.type, `sessionBusy`)))
+  const inflight = new Set(open.filter((c) => c.type !== `backup`).map((c) => c.deviceId))
+  const backingUp = new Set(open.filter((c) => c.type === `backup`).map((c) => c.deviceId))
+  const retryAfter = new Map(rows.filter((d) => d.retryAt).map((d) => [d.id, d.retryAt!]))
   return {
-    input: {
-      now,
-      hosts,
-      devices,
-      events: events as PendingEvent[],
-      inflight: inflight.commands,
-      backingUp: inflight.backups,
-      retryAfter: hub.retryAfter,
-    },
+    input: { now, hosts, devices, events: events as PendingEvent[], inflight, backingUp, retryAfter },
+    rows: new Map(rows.map((d) => [d.id, d])),
   }
 }
 
@@ -418,15 +630,25 @@ function patchColumns(patch: DevicePatch): Partial<typeof cloudDevices.$inferIns
 }
 
 /** Write the reducer's output; the devices whose write lost a race (a
- *  person acted meanwhile) are returned so their commands are not sent. */
-async function writeOutput(database: Db, out: ReconcileOutput, states: Map<string, string>): Promise<Set<string>> {
+ *  person acted meanwhile, another process's pass placed it) are returned
+ *  so their commands are not sent. */
+async function writeOutput(database: Db, out: ReconcileOutput, read: Map<string, DeviceView>): Promise<Set<string>> {
   const raced = new Set<string>()
   await database.transaction(async (tx) => {
     for (const [id, patch] of out.patches) {
+      const was = read.get(id)!
       const updated = await tx
         .update(cloudDevices)
         .set(patchColumns(patch))
-        .where(and(eq(cloudDevices.id, id), eq(cloudDevices.state, states.get(id)!)))
+        .where(
+          and(
+            eq(cloudDevices.id, id),
+            eq(cloudDevices.state, was.state),
+            sql`${cloudDevices.hostId} IS NOT DISTINCT FROM ${was.hostId}`,
+            // (JS dates are milliseconds, the column microseconds)
+            sql`date_trunc('milliseconds', ${cloudDevices.periodStart}) = ${was.periodStart}`
+          )
+        )
         .returning({ id: cloudDevices.id })
       if (updated.length === 0) raced.add(id)
     }
@@ -460,67 +682,72 @@ async function defaultImage(database: Db): Promise<string | null> {
   return row?.version ?? null
 }
 
-/** Fill in a planned command's secrets and send it. */
-async function dispatch(
+/** Check what a planned command needs before it is queued (an image, a
+ *  disk key to restore with); its `meta`, or null = not now. */
+async function prepare(
   database: Db,
-  hub: CloudHostHub,
   plan: PlannedCommand,
-  row: typeof cloudDevices.$inferSelect,
-  now: Date
-): Promise<boolean> {
-  // Nothing is minted or keyed for a host this process cannot reach.
-  if (!hub.connected(plan.hostId)) return false
-  const tier = row.tier as CloudTier
-  const vmId = row.id
-  const image = row.imageVersion ?? (await defaultImage(database))
+  row: typeof cloudDevices.$inferSelect
+): Promise<Record<string, unknown> | null> {
   const needsImage = plan.type === `create` || plan.type === `reset` || plan.type === `resume` || plan.type === `restoreBackup`
-  if (needsImage && !image) {
-    console.warn(`[cloud] no guest image for ${vmId}: ${plan.type} waits`)
-    return false
+  if (needsImage) {
+    const image = row.imageVersion ?? (await defaultImage(database))
+    if (!image) {
+      console.warn(`[cloud] no guest image for ${row.id}: ${plan.type} waits`)
+      return null
+    }
+    if (!row.imageVersion) await database.update(cloudDevices).set({ imageVersion: image }).where(eq(cloudDevices.id, row.id))
   }
-  let body: HostCommandBody
-  let meta: Record<string, unknown> | undefined
-  switch (plan.type) {
+  if (plan.type === `restoreBackup` && !(await storedDiskKey(database, row.id))) {
+    // No key, no backup to open: the next tick resets it.
+    await database.update(cloudDevices).set({ restorePending: false, lastBackupAt: null, hostId: null }).where(eq(cloudDevices.id, row.id))
+    return null
+  }
+  if (plan.type === `newPeriod`) return { periodStart: row.periodStart.toISOString() }
+  return {}
+}
+
+/** A claimed command's body, its secrets filled in (by the process that
+ *  sends it, never stored); null = it cannot go out (dropped). */
+async function commandBody(database: Db, cmd: PendingCommand, now: Date): Promise<HostCommandBody | null> {
+  const vmId = cmd.deviceId
+  if (cmd.type === `sessionBusy`) return { type: `sessionBusy`, vmId, busy: cmd.meta?.busy === true }
+  if (cmd.stale || cmd.type === `suspend` || cmd.type === `delete`) {
+    return cmd.type === `suspend` || cmd.type === `delete` ? { type: cmd.type, vmId } : null
+  }
+  const [row] = await database.select().from(cloudDevices).where(eq(cloudDevices.id, vmId))
+  if (!row) return null
+  const tier = row.tier as CloudTier
+  const image = row.imageVersion ?? (await defaultImage(database))
+  switch (cmd.type) {
     case `create`: {
+      if (!image) return null
       const diskKeyHex = await diskKey(database, vmId, false)
       const { token } = await mintCloudInstallToken(database, row.userId, vmId, now)
-      if (!row.imageVersion) await database.update(cloudDevices).set({ imageVersion: image }).where(eq(cloudDevices.id, vmId))
-      body = { type: `create`, vmId, tier, imageVersion: image!, deviceName: deviceName(tier), installToken: token, diskKey: diskKeyHex }
-      break
+      return { type: `create`, vmId, tier, imageVersion: image, deviceName: deviceName(tier), installToken: token, diskKey: diskKeyHex }
     }
     case `reset`: {
+      if (!image) return null
       // A new disk under a new key; the guest signs in again.
       const diskKeyHex = await diskKey(database, vmId, true)
       const { token } = await mintCloudInstallToken(database, row.userId, vmId, now)
-      body = { type: `reset`, vmId, imageVersion: image!, installToken: token, diskKey: diskKeyHex }
-      break
+      return { type: `reset`, vmId, imageVersion: image, installToken: token, diskKey: diskKeyHex }
     }
     case `restoreBackup`: {
       const diskKeyHex = await storedDiskKey(database, vmId)
-      if (!diskKeyHex) {
-        // No key, no backup to open: the next tick resets it.
-        await database.update(cloudDevices).set({ restorePending: false, lastBackupAt: null, hostId: null }).where(eq(cloudDevices.id, vmId))
-        return false
-      }
-      body = { type: `restoreBackup`, vmId, tier, imageVersion: image!, deviceName: deviceName(tier), diskKey: diskKeyHex }
-      break
+      if (!image || !diskKeyHex) return null
+      return { type: `restoreBackup`, vmId, tier, imageVersion: image, deviceName: deviceName(tier), diskKey: diskKeyHex }
     }
     case `resume`:
-      body = { type: `resume`, vmId, imageVersion: image!, diskKey: (await storedDiskKey(database, vmId)) ?? `` }
-      break
+      if (!image) return null
+      return { type: `resume`, vmId, imageVersion: image, diskKey: (await storedDiskKey(database, vmId)) ?? `` }
     case `backup`:
-      body = { type: `backup`, vmId, diskKey: (await storedDiskKey(database, vmId)) ?? `` }
-      break
+      return { type: `backup`, vmId, diskKey: (await storedDiskKey(database, vmId)) ?? `` }
     case `newPeriod`:
-      body = { type: `newPeriod`, vmId }
-      meta = { periodStart: row.periodStart.toISOString() }
-      break
-    case `suspend`:
-    case `delete`:
-      body = { type: plan.type, vmId }
-      break
+      return { type: `newPeriod`, vmId }
+    default:
+      return null
   }
-  return hub.send(plan.hostId, vmId, body, meta)
 }
 
 let alerting = false
@@ -528,32 +755,42 @@ const lostLogged = new Set<string>()
 
 export type CloudTickResult = { commands: number; patched: number; lostHosts: number; fleetRam: number }
 
-/** One reconcile pass (the watchdog's minute, or a kick). */
+/** One reconcile pass (the watchdog's minute, or a kick), in any process:
+ *  its commands are queued for whichever process holds the host. */
 export async function reconcileCloud(
   now: Date = new Date(),
   database: Db = db,
   hub: CloudHostHub = cloudHub(),
   scope?: CloudScope
 ): Promise<CloudTickResult> {
-  const { input } = await loadSnapshot(database, hub, now, scope)
+  await expireCommands(database, now)
+  const { input, rows } = await loadSnapshot(database, now, scope)
   if (input.devices.length === 0 && input.hosts.length === 0) return { commands: 0, patched: 0, lostHosts: 0, fleetRam: 0 }
   const out = reconcile(input)
-  const raced = await writeOutput(database, out, new Map(input.devices.map((d) => [d.id, d.state])))
-  let sent = 0
+  const raced = await writeOutput(database, out, new Map(input.devices.map((d) => [d.id, d])))
+  const requests: CommandRequest[] = []
   for (const plan of out.commands) {
     if (raced.has(plan.deviceId)) continue
     const [row] = await database.select().from(cloudDevices).where(eq(cloudDevices.id, plan.deviceId))
     if (!row) continue
-    if (await dispatch(database, hub, plan, row, now).catch((err: unknown) => {
+    const meta = await prepare(database, plan, row).catch((err: unknown) => {
       console.error(`[cloud] ${plan.type} of ${plan.deviceId} failed`, err)
-      return false
-    })) sent += 1
+      return null
+    })
+    if (meta) requests.push({ hostId: plan.hostId, deviceId: plan.deviceId, type: plan.type, meta })
   }
-  // #EXP-2367: each VM's host hears whether a session of it is busy.
+  // #EXP-2367: each VM's host hears whether a session of it is busy (on a
+  // change, and once after every connect: `busy_sent` null).
+  const connected = new Set(input.hosts.filter((h) => h.connected).map((h) => h.id))
   for (const d of input.devices) {
+    if (raced.has(d.id) || d.state === `deleted`) continue
     const hostId = out.patches.get(d.id)?.hostId ?? d.hostId
-    if (hostId && d.state !== `deleted`) hub.syncBusy(hostId, d.id, d.busySessions > 0)
+    const busy = d.busySessions > 0
+    if (hostId && connected.has(hostId) && rows.get(d.id)?.busySent !== busy) {
+      requests.push({ hostId, deviceId: d.id, type: `sessionBusy`, meta: { busy } })
+    }
   }
+  const sent = await hub.enqueue(requests)
   for (const hostId of out.lostHosts) {
     if (lostLogged.has(hostId)) continue
     lostLogged.add(hostId)
@@ -581,8 +818,9 @@ let again = false
 /** Reconcile soon (after an action, a wake, a host's result): coalesced,
  *  never two passes at once. */
 export function kickCloudScheduler(): void {
-  // Only a process with hosts on its sockets has anything to send.
-  if (cloudHub().connectedHosts().length === 0) return
+  // A deployment without the server key has no host to command (and a
+  // test process without hosts nothing to reconcile).
+  if (!process.env.CLOUD_HOST_SIGNING_KEY && cloudHub().connectedHosts().length === 0) return
   if (running) {
     again = true
     return

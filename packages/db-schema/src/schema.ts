@@ -2182,6 +2182,10 @@ export const cloudHosts = pgTable(
     maxVms: integer(`max_vms`).notNull().default(150),
     version: varchar({ length: 32 }),
     lastSeenAt: timestamp(`last_seen_at`, { withTimezone: true }),
+    // #EXP-2366: the web process holding the host's socket (its process id;
+    // null = not connected). Commands reach the host through
+    // `cloud_host_commands`, claimed by this process.
+    connectedTo: text(`connected_to`),
     ...timestamps,
   }
 )
@@ -2303,6 +2307,13 @@ export const cloudDevices = pgTable(
     // that runs after the next suspend.
     lastBackupAt: timestamp(`last_backup_at`, { withTimezone: true }),
     backupDeferred: boolean(`backup_deferred`).notNull().default(false),
+    // A failed command: nothing new is sent before `retry_at`; a failed
+    // restore backs off (cloud-device.json `restoreRetry`), counted in
+    // `restore_failures` until a restore boots or a person acts.
+    retryAt: timestamp(`retry_at`, { withTimezone: true }),
+    restoreFailures: integer(`restore_failures`).notNull().default(0),
+    // The `sessionBusy` the host was last sent (null = unknown: send it).
+    busySent: boolean(`busy_sent`),
     ...timestamps,
   },
   (table) => [
@@ -2341,6 +2352,53 @@ export const cloudDeviceEvents = pgTable(
     index(`idx_cloud_device_events_pending`)
       .on(table.createdAt)
       .where(sql`${table.kind} = 'action' AND ${table.handledAt} IS NULL`),
+  ]
+)
+
+// SERVER-ONLY (#EXP-2366): the commands to the hosts. Any web process
+// enqueues (the reconcile, a host's report); the process holding the host's
+// socket (`cloud_hosts.connected_to`) claims the row (`claimed_by`) on its
+// tick or on `NOTIFY cloud_host_commands`, fills in the secrets, signs and
+// sends it; the host's result settles it (`handled_at`, `ok`, `error`). At
+// most one open command per device (+ one backup, one sessionBusy): the
+// partial unique indexes keep two processes' reconciles from doubling one.
+// `stale` = a leftover VM of a device that is not (or no longer) on that host.
+export const cloudHostCommands = pgTable(
+  `cloud_host_commands`,
+  {
+    id: uuidPk(),
+    hostId: uuid(`host_id`)
+      .notNull()
+      .references(() => cloudHosts.id, { onDelete: `cascade` }),
+    // The VM id (= the cloud device's id; a stale one may name no device).
+    deviceId: uuid(`device_id`).notNull(),
+    type: varchar({ length: 16 }).notNull(),
+    meta: jsonb().$type<Record<string, unknown>>(),
+    stale: boolean().notNull().default(false),
+    claimedBy: text(`claimed_by`),
+    claimedAt: timestamp(`claimed_at`, { withTimezone: true }),
+    handledAt: timestamp(`handled_at`, { withTimezone: true }),
+    ok: boolean(),
+    error: text(),
+    createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index(`idx_cloud_host_commands_open`)
+      .on(table.hostId, table.createdAt)
+      .where(sql`${table.handledAt} IS NULL`),
+    uniqueIndex(`uniq_cloud_host_commands_device`)
+      .on(table.deviceId)
+      .where(sql`${table.handledAt} IS NULL AND NOT ${table.stale} AND ${table.type} NOT IN ('backup', 'sessionBusy')`),
+    uniqueIndex(`uniq_cloud_host_commands_backup`)
+      .on(table.deviceId)
+      .where(sql`${table.handledAt} IS NULL AND ${table.type} = 'backup'`),
+    uniqueIndex(`uniq_cloud_host_commands_busy`)
+      .on(table.deviceId)
+      .where(sql`${table.handledAt} IS NULL AND ${table.type} = 'sessionBusy'`),
+    uniqueIndex(`uniq_cloud_host_commands_stale`)
+      .on(table.hostId, table.deviceId)
+      .where(sql`${table.handledAt} IS NULL AND ${table.stale}`),
+    index(`idx_cloud_host_commands_handled`).on(table.handledAt),
   ]
 )
 
@@ -6147,3 +6205,4 @@ export type CloudEntitlement = InferSelectModel<typeof cloudEntitlements>
 export type CloudDevice = InferSelectModel<typeof cloudDevices>
 export type SyncedCloudDevice = z.infer<typeof selectSyncedCloudDeviceSchema>
 export type CloudDeviceEvent = InferSelectModel<typeof cloudDeviceEvents>
+export type CloudHostCommand = InferSelectModel<typeof cloudHostCommands>

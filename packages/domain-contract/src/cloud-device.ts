@@ -9,7 +9,7 @@ export const CLOUD_TIERS = fixture.tiers
 
 export type CloudState = `creating` | `running` | `suspended` | `resetting` | `failed` | `deleted`
 export type CloudTier = keyof typeof fixture.tiers
-export type CloudEvent = `booted` | `failed` | `idle` | `hoursUsedUp` | `hostLost` | `crashed`
+export type CloudEvent = `booted` | `failed` | `idle` | `hoursUsedUp` | `hostLost` | `crashed` | `restoreFailed`
 export type CloudAction = `create` | `wake` | `restart` | `reset` | `suspend` | `delete`
 export type CloudRefusal = keyof typeof fixture.refusals
 export type CloudTone = `neutral` | `info` | `success` | `warning` | `danger`
@@ -66,6 +66,16 @@ export function cloudAction(input: CloudActionInput): CloudActionResult {
   const next =
     action === `wake` ? (state === `suspended` ? `running` : state) : (fixture.actionTargets[action] as CloudState)
   return { ok: true, state: next, queued: false }
+}
+
+export type RestoreVerdict = { verdict: `retry`; afterMinutes: number } | { verdict: `failed`; afterMinutes: null }
+
+/** After the `failures`-th failed restore of a host-lost device: retry
+ *  after the backoff, or (its third retry failed too) the device fails. */
+export function restoreRetry(failures: number): RestoreVerdict {
+  const backoff = fixture.restoreRetry.backoffMinutes
+  const after = failures >= 1 ? backoff[failures - 1] : backoff[0]
+  return after === undefined ? { verdict: `failed`, afterMinutes: null } : { verdict: `retry`, afterMinutes: after }
 }
 
 /** Whether a trigger wakes a suspended device (only a session send). */

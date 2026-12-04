@@ -78,6 +78,7 @@ fn boot_mmds_snapshot_resume_ping_and_image_update() {
     let cfg = HostConfig {
         host_id: "kvm-test".into(),
         server_url: "wss://localhost.invalid/".into(),
+        server_public_key: "11".repeat(32),
         guest_server_url: "https://localhost.invalid".into(),
         data_dir: dir.path().join("data"),
         key_path: dir.path().join("host.key"),

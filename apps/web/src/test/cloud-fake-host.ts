@@ -2,12 +2,18 @@
 // real WebSocket client that signs every frame like the daemon
 // (crates/cloud-host/src/protocol.rs: ed25519 over `payload + "\n" + ts`)
 // and a toy VM table that answers the commands like `client.rs::apply`.
+// Like the daemon's `CommandGate` it takes only commands signed by the
+// server key over its hello's nonce, fresh, with a rising seq; anything
+// else lands in `refused`.
 // `serveHub` puts a hub behind a real WebSocket server (the `ws` package;
 // production binds the same hub to Bun's sockets).
-import { generateKeyPairSync, sign, type KeyObject } from "node:crypto"
+import { generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto"
 import { WebSocket, WebSocketServer } from "ws"
 import type { CloudHostHub, HostSocket } from "@/lib/cloud/hub"
-import type { HostCommand, VmState } from "@/lib/cloud/protocol"
+import { CLOCK_SKEW_MS, PROTOCOL_VERSION, serverSigner, verifyCommand, type HostCommand, type ServerEnvelope, type ServerSigner, type VmState } from "@/lib/cloud/protocol"
+
+/** A server key for tests (a fixed seed: the hub signs, the fake checks). */
+export const TEST_SIGNER: ServerSigner = serverSigner(`5e`.repeat(32))
 
 export async function serveHub(hub: CloudHostHub): Promise<{ url: string; close: () => Promise<void> }> {
   const server = new WebSocketServer({ port: 0, host: `127.0.0.1` })
@@ -37,6 +43,14 @@ export class FakeHost {
   ws: WebSocket | null = null
   readonly vms = new Map<string, FakeVm>()
   readonly received: HostCommand[] = []
+  /** Raw command frames as they came (replay tests). */
+  readonly frames: string[] = []
+  /** Frames the gate refused, with why. */
+  readonly refused: string[] = []
+  /** The server key it pins (`serverPublicKey`). */
+  serverKey = TEST_SIGNER.publicKeyHex
+  nonce = ``
+  private lastSeq = 0
   readonly busy = new Map<string, boolean>()
   closedWith: { code: number; reason: string } | null = null
   /** Set to make the next command of this type fail with this error. */
@@ -56,7 +70,13 @@ export class FakeHost {
   async connect(url: string, opts: { hello?: boolean; claimKey?: string } = {}): Promise<void> {
     const ws = new WebSocket(url)
     this.ws = ws
-    ws.on(`message`, (data) => this.onCommand(JSON.parse(data.toString()) as HostCommand))
+    // A fresh nonce and seq per connection, like the daemon.
+    this.nonce = randomBytes(32).toString(`hex`)
+    this.lastSeq = 0
+    ws.on(`message`, (data) => {
+      const cmd = this.gate(data.toString())
+      if (cmd) this.onCommand(cmd)
+    })
     ws.on(`close`, (code, reason) => {
       this.closedWith = { code, reason: reason.toString() }
     })
@@ -68,13 +88,44 @@ export class FakeHost {
       this.send({
         type: `hello`,
         hostId: this.name,
-        protocol: 1,
+        protocol: PROTOCOL_VERSION,
         version: `0.1.0`,
         publicKey: opts.claimKey ?? this.publicKeyHex,
+        nonce: this.nonce,
         capacity: { vcpu: 16, ramMb: 64 * 1024, diskGb: 1000 },
         vms: [...this.vms].map(([vmId, vm]) => ({ vmId, state: vm.state })),
       })
     }
+  }
+
+  /** The daemon's `CommandGate`: signed, fresh, never replayed. */
+  gate(text: string): HostCommand | null {
+    this.frames.push(text)
+    let env: ServerEnvelope
+    try {
+      env = JSON.parse(text) as ServerEnvelope
+    } catch {
+      this.refused.push(`not json`)
+      return null
+    }
+    if (typeof env.payload !== `string` || typeof env.seq !== `number` || typeof env.sig !== `string`) {
+      this.refused.push(`unsigned`)
+      return null
+    }
+    if (!verifyCommand(this.serverKey, env, this.nonce)) {
+      this.refused.push(`bad signature`)
+      return null
+    }
+    if (Math.abs(this.clock() - env.ts) > CLOCK_SKEW_MS) {
+      this.refused.push(`stale`)
+      return null
+    }
+    if (env.seq <= this.lastSeq) {
+      this.refused.push(`replayed`)
+      return null
+    }
+    this.lastSeq = env.seq
+    return JSON.parse(env.payload) as HostCommand
   }
 
   /** Sign and send a frame (`ts` / `sig` overrides for the refusal tests). */

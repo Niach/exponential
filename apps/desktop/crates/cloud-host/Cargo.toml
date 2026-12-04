@@ -19,7 +19,7 @@ libc = { workspace = true }
 log = "0.4"
 # The host key (ed25519): the same ring the api crate signs the CLI's device key with.
 ring = "0.17"
-# The outbound WebSocket to apps/web (protocol stub until package 5).
+# The outbound WebSocket to apps/web (protocol 2: signed frames both ways).
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
 tokio-tungstenite = { workspace = true }
 futures-util = { workspace = true }

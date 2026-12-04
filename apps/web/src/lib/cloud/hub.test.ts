@@ -1,22 +1,42 @@
 // @vitest-environment node
 // #EXP-2366: the host protocol over a REAL WebSocket, a fake host signing
-// its frames like the daemon, an in-memory store: who may connect (the
-// registered key, a valid signature, a fresh clock), commands out and
-// results back, meters, audit, the stale copies and `sessionBusy`.
-import { generateKeyPairSync } from "node:crypto"
+// its frames like the daemon and checking the server's like its
+// `CommandGate`, an in-memory store: who may connect (the registered key, a
+// valid signature, a fresh clock), signed commands out (queued, claimed,
+// sent) and results back, meters, audit, the stale copies.
+import { generateKeyPairSync, randomUUID } from "node:crypto"
 import { afterEach, describe, expect, it } from "vitest"
-import { FakeHost, serveHub, until } from "@/test/cloud-fake-host"
-import { CloudHostHub, type HubStore, type PendingCommand, type StaleVm } from "./hub"
-import { openEnvelope, verifyEnvelope, type AuditEvent, type MeterReport, type ResultFrame } from "./protocol"
+import { FakeHost, serveHub, TEST_SIGNER, until } from "@/test/cloud-fake-host"
+import { CloudHostHub, type ClaimedCommand, type CommandRequest, type HubStore, type PendingCommand, type StaleVm } from "./hub"
+import {
+  openEnvelope,
+  sealCommand,
+  serverSigner,
+  verifyCommand,
+  verifyEnvelope,
+  type AuditEvent,
+  type HostCommandBody,
+  type MeterReport,
+  type ResultFrame,
+  type ServerEnvelope,
+} from "./protocol"
+
+type Row = CommandRequest & { cmdId: string; claimedBy: string | null; handled: boolean }
 
 function memoryStore(hosts: Record<string, { id: string; publicKey: string; status?: string }>) {
   const log = {
     hellos: [] as string[],
+    disconnects: [] as string[],
     meters: [] as MeterReport[][],
     results: [] as Array<{ pending: PendingCommand; frame: ResultFrame }>,
     audits: [] as AuditEvent[][],
     stale: [] as StaleVm[],
+    rows: [] as Row[],
   }
+  const body = (r: Row): HostCommandBody =>
+    r.type === `create`
+      ? { type: `create`, vmId: r.deviceId, tier: `s`, imageVersion: `v1`, deviceName: `Cloud S`, installToken: `expi_x`, diskKey: `00` }
+      : ({ type: r.type, vmId: r.deviceId, ...(r.meta ?? {}) } as HostCommandBody)
   const store: HubStore = {
     async hostByName(name) {
       const h = hosts[name]
@@ -26,19 +46,48 @@ function memoryStore(hosts: Record<string, { id: string; publicKey: string; stat
       log.hellos.push(hostId)
       return log.stale.splice(0)
     },
+    async disconnect(hostId, processId) {
+      log.disconnects.push(hostId)
+      for (const r of log.rows) if (r.hostId === hostId && r.claimedBy === processId) r.handled = true
+    },
     async seen() {},
     async meters(_hostId, reports) {
       log.meters.push(reports)
       return []
     },
-    async result(pending, frame) {
-      log.results.push({ pending, frame })
+    async enqueue(commands) {
+      let n = 0
+      for (const c of commands) {
+        // At most one open command per device (the partial unique index).
+        if (log.rows.some((r) => !r.handled && r.deviceId === c.deviceId && r.type !== `sessionBusy` && !r.stale && !c.stale)) continue
+        log.rows.push({ ...c, cmdId: randomUUID(), claimedBy: null, handled: false })
+        n += 1
+      }
+      return n
+    },
+    async claim(hostIds, processId) {
+      const out: ClaimedCommand[] = []
+      for (const r of log.rows) {
+        if (r.handled || r.claimedBy || !hostIds.includes(r.hostId)) continue
+        r.claimedBy = processId
+        out.push({ cmdId: r.cmdId, hostId: r.hostId, deviceId: r.deviceId, type: r.type, meta: r.meta, stale: r.stale, body: body(r) })
+      }
+      return out
+    },
+    async result(hostId, processId, frame) {
+      const r = log.rows.find((x) => x.cmdId === frame.cmdId && x.hostId === hostId && x.claimedBy === processId && !x.handled)
+      if (!r) return null
+      r.handled = true
+      const pending: PendingCommand = { cmdId: r.cmdId, hostId, deviceId: r.deviceId, type: r.type, meta: r.meta, stale: r.stale }
+      if (!r.stale) log.results.push({ pending, frame })
+      return pending
     },
     async audit(_hostId, events) {
       log.audits.push(events)
     },
   }
-  return { store, log }
+  const open = () => log.rows.filter((r) => !r.handled)
+  return { store, log, open }
 }
 
 const cleanups: Array<() => Promise<void> | void> = []
@@ -46,13 +95,13 @@ afterEach(async () => {
   for (const c of cleanups.splice(0)) await c()
 })
 
-async function setup(opts: { status?: string } = {}) {
+async function setup(opts: { status?: string; signer?: null } = {}) {
   const host = new FakeHost(`hel-1`)
-  const { store, log } = memoryStore({ "hel-1": { id: `h1`, publicKey: host.publicKeyHex, status: opts.status } })
-  const hub = new CloudHostHub(store, { log: () => {} })
+  const { store, log, open } = memoryStore({ "hel-1": { id: `h1`, publicKey: host.publicKeyHex, status: opts.status } })
+  const hub = new CloudHostHub(store, { log: () => {}, signer: opts.signer === null ? null : TEST_SIGNER, tickMs: 0 })
   const server = await serveHub(hub)
-  cleanups.push(() => host.close(), () => server.close())
-  return { host, hub, log, url: server.url }
+  cleanups.push(() => host.close(), () => server.close(), () => hub.stop())
+  return { host, hub, log, open, url: server.url }
 }
 
 describe(`the envelope`, () => {
@@ -86,15 +135,17 @@ describe(`a host's connection`, () => {
     [`a signature by another key`, { otherSigner: true }],
     [`a tampered payload`, { tamper: true }],
     [`a clock ten minutes off`, { ts: Date.now() - 10 * 60_000 }],
+    [`protocol 1 (unsigned commands)`, { protocol: 1 }],
   ])(`refuses %s (4401)`, async (_name, opts: Record<string, unknown>) => {
     const { host, hub, url } = await setup()
     await host.connect(url, { hello: false })
     const hello = {
       type: `hello`,
       hostId: (opts.name as string) ?? host.name,
-      protocol: 1,
+      protocol: (opts.protocol as number) ?? 2,
       version: `0.1.0`,
       publicKey: (opts.claimKey as string) ?? host.publicKeyHex,
+      nonce: `0`.repeat(64),
       capacity: { vcpu: 1, ramMb: 1, diskGb: 1 },
       vms: [],
     }
@@ -131,33 +182,89 @@ describe(`a host's connection`, () => {
   })
 })
 
-describe(`commands and reports`, () => {
-  it(`a command goes out with a cmdId and its result settles it`, async () => {
-    const { host, hub, log, url } = await setup()
+describe(`signed commands`, () => {
+  it(`every command is signed over the hello's nonce with a rising seq`, async () => {
+    const { host, hub, url } = await setup()
     await host.connect(url)
     await until(() => hub.connected(`h1`))
-    expect(hub.send(`h1`, `vm1`, { type: `create`, vmId: `vm1`, tier: `s`, imageVersion: `v1`, deviceName: `Cloud S`, installToken: `expi_x`, diskKey: `00` })).toBe(true)
-    expect(hub.inflight().commands).toEqual(new Set([`vm1`]))
+    await hub.enqueue([
+      { hostId: `h1`, deviceId: `vm1`, type: `suspend` },
+      { hostId: `h1`, deviceId: `vm2`, type: `suspend` },
+    ])
+    await host.next(`suspend`)
+    await host.next(`suspend`)
+    expect(host.refused).toEqual([])
+    const envs = host.frames.map((f) => JSON.parse(f) as ServerEnvelope)
+    expect(envs.map((e) => e.seq)).toEqual([1, 2])
+    for (const e of envs) expect(verifyCommand(TEST_SIGNER.publicKeyHex, e, host.nonce)).toBe(true)
+    // Bound to this connection and this key.
+    expect(verifyCommand(TEST_SIGNER.publicKeyHex, envs[0]!, `1`.repeat(64))).toBe(false)
+    expect(verifyCommand(serverSigner(`7a`.repeat(32)).publicKeyHex, envs[0]!, host.nonce)).toBe(false)
+  })
+
+  it(`the host's gate refuses unsigned, foreign, stale and replayed frames`, () => {
+    const host = new FakeHost(`x`)
+    host.nonce = `ab`.repeat(32)
+    const cmd = { type: `suspend` as const, vmId: `vm1`, cmdId: `c1` }
+    expect(host.gate(JSON.stringify(cmd))).toBeNull()
+    expect(host.gate(sealCommand(serverSigner(`7a`.repeat(32)), cmd, host.nonce, 1, Date.now()))).toBeNull()
+    expect(host.gate(sealCommand(TEST_SIGNER, cmd, `cd`.repeat(32), 1, Date.now()))).toBeNull()
+    expect(host.gate(sealCommand(TEST_SIGNER, cmd, host.nonce, 1, Date.now() - 6 * 60_000))).toBeNull()
+    const good = sealCommand(TEST_SIGNER, cmd, host.nonce, 1, Date.now())
+    expect(host.gate(good)).toEqual(cmd)
+    expect(host.gate(good)).toBeNull()
+    expect(host.refused).toEqual([`unsigned`, `bad signature`, `bad signature`, `stale`, `replayed`])
+  })
+
+  it(`without the server key no host connects`, async () => {
+    const { host, hub, url } = await setup({ signer: null })
+    await host.connect(url)
+    await until(() => host.closedWith !== null)
+    expect(host.closedWith).toMatchObject({ code: 4401, reason: `CLOUD_HOST_SIGNING_KEY is not set` })
+    expect(hub.connected(`h1`)).toBe(false)
+  })
+
+  it(`a malformed server key is refused`, () => {
+    expect(() => serverSigner(`xyz`)).toThrow(/64 hex/)
+  })
+})
+
+describe(`commands and reports`, () => {
+  it(`a queued command is claimed, sent with a cmdId and settled by its result`, async () => {
+    const { host, hub, log, open, url } = await setup()
+    await host.connect(url)
+    await until(() => hub.connected(`h1`))
+    expect(await hub.enqueue([{ hostId: `h1`, deviceId: `vm1`, type: `create` }])).toBe(1)
+    // One open command per device: a second pass's copy is dropped.
+    expect(await hub.enqueue([{ hostId: `h1`, deviceId: `vm1`, type: `create` }])).toBe(0)
     const cmd = await host.next(`create`)
     expect(cmd).toMatchObject({ type: `create`, vmId: `vm1`, tier: `s`, cmdId: expect.any(String) })
     await until(() => log.results.length === 1)
     expect(log.results[0]).toMatchObject({ pending: { cmdId: cmd.cmdId, deviceId: `vm1`, type: `create` }, frame: { ok: true, state: `running` } })
-    expect(hub.inflight().commands.size).toBe(0)
-    expect(hub.send(`h2`, `vm1`, { type: `suspend`, vmId: `vm1` })).toBe(false)
+    expect(open()).toEqual([])
   })
 
-  it(`a failed command holds the device back for a while; a deferred backup does not`, async () => {
-    const { host, hub, url } = await setup()
+  it(`a command for a host connected elsewhere waits for that process's claim`, async () => {
+    const { host, hub, log, open, url } = await setup()
+    await hub.enqueue([{ hostId: `h1`, deviceId: `vm1`, type: `suspend` }])
+    expect(open()).toHaveLength(1)
+    host.vms.set(`vm1`, { state: `running`, runningSeconds: 0, egressBytes: 0, diskKey: ``, backups: 0 })
+    await host.connect(url)
+    // The hello claims what waited.
+    expect(await host.next(`suspend`)).toMatchObject({ vmId: `vm1` })
+    await until(() => log.results.length === 1)
+  })
+
+  it(`a closed socket settles its claimed commands`, async () => {
+    const { host, hub, log, open, url } = await setup()
     await host.connect(url)
     await until(() => hub.connected(`h1`))
-    host.failNext.resume = `vm vm1 is Running, not suspended`
-    hub.send(`h1`, `vm1`, { type: `resume`, vmId: `vm1`, imageVersion: `v1`, diskKey: `` })
-    await until(() => hub.retryAfter.has(`vm1`))
-    host.failNext.backup = `deferred: no reflink copy`
-    hub.send(`h1`, `vm2`, { type: `backup`, vmId: `vm2`, diskKey: `` })
-    expect(hub.inflight().backups).toEqual(new Set([`vm2`]))
-    await until(() => hub.inflight().backups.size === 0)
-    expect(hub.retryAfter.has(`vm2`)).toBe(false)
+    host.autoAnswer = false
+    await hub.enqueue([{ hostId: `h1`, deviceId: `vm1`, type: `suspend` }])
+    await host.next(`suspend`)
+    host.close()
+    await until(() => log.disconnects.length === 1)
+    expect(open()).toEqual([])
   })
 
   it(`meters and audit rows reach the store`, async () => {
@@ -182,24 +289,6 @@ describe(`commands and reports`, () => {
     await new Promise((r) => setTimeout(r, 50))
     expect(log.results).toEqual([])
     expect(hub.connected(`h1`)).toBe(true)
-  })
-
-  it(`sessionBusy goes out on a change and again after a reconnect`, async () => {
-    const { host, hub, url } = await setup()
-    await host.connect(url)
-    await until(() => hub.connected(`h1`))
-    hub.syncBusy(`h1`, `vm1`, true)
-    hub.syncBusy(`h1`, `vm1`, true)
-    hub.syncBusy(`h1`, `vm1`, false)
-    await until(() => host.busy.get(`vm1`) === false)
-    const sent = [await host.next(`sessionBusy`), await host.next(`sessionBusy`)]
-    expect(sent.map((c) => (c as { busy: boolean }).busy)).toEqual([true, false])
-    host.close()
-    await until(() => !hub.connected(`h1`))
-    await host.connect(url)
-    await until(() => hub.connected(`h1`))
-    hub.syncBusy(`h1`, `vm1`, false)
-    expect(await host.next(`sessionBusy`)).toMatchObject({ vmId: `vm1`, busy: false })
   })
 
   it(`a second connection of the host replaces the first`, async () => {

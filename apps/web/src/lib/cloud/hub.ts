@@ -2,10 +2,16 @@
 // anonymous until its `hello`: the host must be registered (`cloud_hosts`:
 // its name and public key, not `disabled`) and the frame signed with that
 // key; anything else closes the socket (4401). After the hello every frame
-// is verified against the same key (protocol.ts). Commands go out with a
-// `cmdId`; the host's `result` settles it. A socket that closes drops its
-// pending commands: the reducer is level-based, the next tick re-derives
-// what is still to do from the host's next report.
+// is verified against the same key (protocol.ts).
+//
+// MANY PROCESSES: commands are rows (`cloud_host_commands`), enqueued by
+// whichever process reconciles; the process holding the host's socket
+// claims them (`HubStore.claim`) on its tick, on `NOTIFY
+// cloud_host_commands` (listen.ts) and right after its own enqueue, signs
+// each with the server key over the connection's hello nonce and a rising
+// `seq`, and sends it. The host's `result` settles the row. A socket that
+// closes settles its claimed rows (`disconnected`): the reducer is
+// level-based, the next tick re-derives what is still to do.
 //
 // The hub talks to the database through `HubStore` (the SQL one is in
 // scheduler.ts) so the protocol is testable over a real socket without one.
@@ -14,6 +20,7 @@ import {
   PROTOCOL_VERSION,
   freshTs,
   openEnvelope,
+  sealCommand,
   verifyEnvelope,
   type AuditEvent,
   type HelloFrame,
@@ -21,6 +28,7 @@ import {
   type HostCommandBody,
   type MeterReport,
   type ResultFrame,
+  type ServerSigner,
 } from "./protocol"
 
 export interface HostSocket {
@@ -30,15 +38,27 @@ export interface HostSocket {
 
 export type HostRecord = { id: string; publicKey: string; status: string }
 
-/** A command waiting for its result. `meta` = what the store needs to
- *  apply it (the period a `newPeriod` moved to…). */
+/** An open command row. `meta` = what the store needs to apply its result
+ *  (the period a `newPeriod` moved to, a `sessionBusy`'s value…). */
 export type PendingCommand = {
   cmdId: string
   hostId: string
   deviceId: string
   type: HostCommandBody[`type`]
-  sentAt: number
+  meta?: Record<string, unknown> | null
+  stale?: boolean
+}
+
+/** A claimed row with its body (secrets filled in) ready to sign and send. */
+export type ClaimedCommand = PendingCommand & { body: HostCommandBody }
+
+/** A command to queue for a host. */
+export type CommandRequest = {
+  hostId: string
+  deviceId: string
+  type: HostCommandBody[`type`]
   meta?: Record<string, unknown>
+  stale?: boolean
 }
 
 /** A VM a host reports that is no longer the device's there. */
@@ -46,11 +66,23 @@ export type StaleVm = { vmId: string; command: `suspend` | `delete` }
 
 export interface HubStore {
   hostByName(name: string): Promise<HostRecord | null>
-  /** The hello: capacity, version, last seen, its VMs' states. */
-  hello(hostId: string, frame: HelloFrame, now: Date): Promise<StaleVm[]>
+  /** The hello: capacity, version, last seen, its VMs' states; the host is
+   *  now this process's (`connected_to`), what an older connection had
+   *  claimed is settled, `sessionBusy` is sent anew. */
+  hello(hostId: string, frame: HelloFrame, now: Date, processId: string): Promise<StaleVm[]>
+  /** The socket closed: this process's claimed rows settle, the host is
+   *  nobody's (unless another process took it meanwhile). */
+  disconnect(hostId: string, processId: string, now: Date): Promise<void>
   seen(hostId: string, now: Date): Promise<void>
   meters(hostId: string, reports: MeterReport[], now: Date): Promise<StaleVm[]>
-  result(pending: PendingCommand, frame: ResultFrame, now: Date): Promise<void>
+  /** Queue commands (a duplicate of an open one is dropped); wakes the
+   *  process holding the host (NOTIFY). Returns how many were queued. */
+  enqueue(commands: CommandRequest[], now: Date): Promise<number>
+  /** Claim the open rows of these hosts for this process, oldest first. */
+  claim(hostIds: string[], processId: string, now: Date): Promise<ClaimedCommand[]>
+  /** The host's result: settles the row (only one this process claimed)
+   *  and applies it; null = no such open row (late, or settled). */
+  result(hostId: string, processId: string, frame: ResultFrame, now: Date): Promise<PendingCommand | null>
   audit(hostId: string, events: AuditEvent[], now: Date): Promise<void>
 }
 
@@ -59,6 +91,9 @@ type Conn = {
   hostId: string | null
   publicKey: string | null
   lastTs: number | null
+  /** The hello's nonce: every command to this connection is signed over it. */
+  nonce: string | null
+  seq: number
   /** Serializes this socket's frames (results before the next meters). */
   queue: Promise<void>
 }
@@ -66,24 +101,42 @@ type Conn = {
 const CLOSE_UNAUTHORIZED = 4401
 const HELLO_TIMEOUT_MS = 15_000
 const CLOSE_REPLACED = 4000
-/** A command whose result never came is dropped after this long (the
- *  level rule then sends what is still needed). */
+/** A claimed command whose result never came is settled after this long
+ *  (the level rule then sends what is still needed). */
 export const COMMAND_TIMEOUT_MS = { default: 15 * 60_000, long: 6 * 60 * 60_000 }
-const LONG: ReadonlySet<string> = new Set([`backup`, `restoreBackup`, `create`, `reset`])
+export const LONG_COMMANDS: ReadonlySet<string> = new Set([`backup`, `restoreBackup`, `create`, `reset`])
+/** How often a process with hosts claims their commands without a NOTIFY. */
+export const CLAIM_TICK_MS = 5_000
+
+export type HubOptions = {
+  now?: () => Date
+  onChange?: () => void
+  log?: (msg: string) => void
+  /** The server's command key; null = hosts cannot be commanded (refused). */
+  signer: ServerSigner | null
+  /** This process's id in `connected_to` / `claimed_by`. */
+  processId?: string
+  /** The claim tick (0 = none: tests pump by hand or by NOTIFY). */
+  tickMs?: number
+  /** Subscribe to the enqueue NOTIFY (a host id per call); returns a stop. */
+  listen?: (onHost: (hostId: string) => void) => () => void
+}
 
 export class CloudHostHub {
+  readonly processId: string
   private readonly conns = new Map<HostSocket, Conn>()
   private readonly byHost = new Map<string, Conn>()
-  private readonly pending = new Map<string, PendingCommand>()
-  /** The `sessionBusy` each VM last got on its current connection. */
-  private readonly busySent = new Map<string, Map<string, boolean>>()
-  /** Devices whose last command failed: the reducer waits (retryAfter). */
-  readonly retryAfter = new Map<string, Date>()
+  private pumping: Promise<void> | null = null
+  private pumpAgain = false
+  private timer: ReturnType<typeof setInterval> | null = null
+  private unlisten: (() => void) | null = null
 
   constructor(
     private readonly store: HubStore,
-    private readonly opts: { now?: () => Date; onChange?: () => void; log?: (msg: string) => void } = {}
-  ) {}
+    private readonly opts: HubOptions
+  ) {
+    this.processId = opts.processId ?? randomUUID()
+  }
 
   private now(): Date {
     return this.opts.now?.() ?? new Date()
@@ -93,8 +146,29 @@ export class CloudHostHub {
     ;(this.opts.log ?? ((m: string) => console.warn(`[cloud-hub] ${m}`)))(msg)
   }
 
+  /** Start the claim tick and the NOTIFY listener (once, on the first host). */
+  private start() {
+    if (this.timer || this.unlisten) return
+    const tick = this.opts.tickMs ?? CLAIM_TICK_MS
+    if (tick > 0) {
+      this.timer = setInterval(() => void this.pump(), tick)
+      ;(this.timer as { unref?: () => void }).unref?.()
+    }
+    this.unlisten = this.opts.listen?.((hostId) => {
+      if (this.byHost.has(hostId)) void this.pump()
+    }) ?? null
+  }
+
+  /** Stop the tick and the listener (tests, shutdown). */
+  stop(): void {
+    if (this.timer) clearInterval(this.timer)
+    this.timer = null
+    this.unlisten?.()
+    this.unlisten = null
+  }
+
   open(socket: HostSocket): void {
-    const conn: Conn = { socket, hostId: null, publicKey: null, lastTs: null, queue: Promise.resolve() }
+    const conn: Conn = { socket, hostId: null, publicKey: null, lastTs: null, nonce: null, seq: 0, queue: Promise.resolve() }
     this.conns.set(socket, conn)
     // A socket that never says hello does not stay.
     const timer = setTimeout(() => {
@@ -117,9 +191,12 @@ export class CloudHostHub {
     const conn = this.conns.get(socket)
     this.conns.delete(socket)
     if (!conn?.hostId || this.byHost.get(conn.hostId) !== conn) return
-    this.byHost.delete(conn.hostId)
-    this.busySent.delete(conn.hostId)
-    for (const [id, p] of this.pending) if (p.hostId === conn.hostId) this.pending.delete(id)
+    const hostId = conn.hostId
+    this.byHost.delete(hostId)
+    // After its frames: a result already on the way settles first.
+    void conn.queue
+      .then(() => (this.byHost.has(hostId) ? undefined : this.store.disconnect(hostId, this.processId, this.now())))
+      .catch((err: unknown) => this.log(`disconnect of ${hostId} failed: ${String(err)}`))
   }
 
   connected(hostId: string): boolean {
@@ -130,47 +207,48 @@ export class CloudHostHub {
     return [...this.byHost.keys()]
   }
 
-  /** Devices with a command in flight (backups apart), after dropping the
-   *  ones past their timeout. */
-  inflight(): { commands: Set<string>; backups: Set<string> } {
-    const now = this.now().getTime()
-    const commands = new Set<string>()
-    const backups = new Set<string>()
-    for (const [id, p] of this.pending) {
-      const limit = LONG.has(p.type) ? COMMAND_TIMEOUT_MS.long : COMMAND_TIMEOUT_MS.default
-      if (now - p.sentAt > limit) {
-        this.pending.delete(id)
-        continue
-      }
-      if (p.type === `sessionBusy`) continue
-      ;(p.type === `backup` ? backups : commands).add(p.deviceId)
-    }
-    return { commands, backups }
+  /** Queue commands (any process); delivered at once when the host is here. */
+  async enqueue(commands: CommandRequest[]): Promise<number> {
+    if (commands.length === 0) return 0
+    const queued = await this.store.enqueue(commands, this.now())
+    if (queued > 0 && commands.some((c) => this.byHost.has(c.hostId))) await this.pump()
+    return queued
   }
 
-  /** Send a command; false = the host is not connected here. */
-  send(hostId: string, deviceId: string, body: HostCommandBody, meta?: Record<string, unknown>): boolean {
-    const conn = this.byHost.get(hostId)
-    if (!conn) return false
-    const cmdId = randomUUID()
-    const command = { ...body, cmdId } as HostCommand
-    this.pending.set(cmdId, { cmdId, hostId, deviceId, type: body.type, sentAt: this.now().getTime(), meta })
+  /** Claim and send the open commands of the hosts connected here;
+   *  coalesced (a call during a pass runs one more pass after it). */
+  pump(): Promise<void> {
+    if (this.pumping) {
+      this.pumpAgain = true
+      return this.pumping
+    }
+    this.pumping = (async () => {
+      do {
+        this.pumpAgain = false
+        const hosts = this.connectedHosts()
+        if (hosts.length === 0) break
+        const claimed = await this.store.claim(hosts, this.processId, this.now())
+        for (const cmd of claimed) this.deliver(cmd)
+      } while (this.pumpAgain)
+    })()
+      .catch((err: unknown) => this.log(`claim failed: ${String(err)}`))
+      .finally(() => {
+        this.pumping = null
+      })
+    return this.pumping
+  }
+
+  private deliver(cmd: ClaimedCommand) {
+    const conn = this.byHost.get(cmd.hostId)
+    if (!conn?.nonce || !this.opts.signer) return
+    conn.seq += 1
+    const command = { ...cmd.body, cmdId: cmd.cmdId } as HostCommand
     try {
-      conn.socket.send(JSON.stringify(command))
+      conn.socket.send(sealCommand(this.opts.signer, command, conn.nonce, conn.seq, this.now().getTime()))
     } catch (err) {
-      this.pending.delete(cmdId)
-      this.log(`send to ${hostId} failed: ${String(err)}`)
-      return false
+      // The row stays claimed: the close settles it, else its timeout.
+      this.log(`send to ${cmd.hostId} failed: ${String(err)}`)
     }
-    return true
-  }
-
-  /** Tell the host whether a session of the VM is busy, on a change (and
-   *  once after every connect): the miner watchdog's exemption (#EXP-2367). */
-  syncBusy(hostId: string, vmId: string, busy: boolean): void {
-    const sent = this.busySent.get(hostId)
-    if (!sent || sent.get(vmId) === busy) return
-    if (this.send(hostId, vmId, { type: `sessionBusy`, vmId, busy })) sent.set(vmId, busy)
   }
 
   private reject(conn: Conn, reason: string) {
@@ -187,6 +265,8 @@ export class CloudHostHub {
     if (!conn.hostId) {
       if (frame.type !== `hello`) return this.reject(conn, `hello first`)
       if (frame.protocol !== PROTOCOL_VERSION) return this.reject(conn, `protocol ${frame.protocol}`)
+      // Without the server key no command could reach it: refuse, loudly.
+      if (!this.opts.signer) return this.reject(conn, `CLOUD_HOST_SIGNING_KEY is not set`)
       const host = await this.store.hostByName(frame.hostId)
       if (!host || host.status === `disabled`) return this.reject(conn, `unknown host`)
       // The key is the one registered, never the one the frame claims.
@@ -196,15 +276,18 @@ export class CloudHostHub {
       const previous = this.byHost.get(host.id)
       if (previous && previous !== conn) {
         previous.socket.close(CLOSE_REPLACED, `replaced`)
-        this.close(previous.socket)
+        this.conns.delete(previous.socket)
+        this.byHost.delete(host.id)
       }
       conn.hostId = host.id
       conn.publicKey = host.publicKey
       conn.lastTs = env.ts
+      conn.nonce = frame.nonce.toLowerCase()
       this.byHost.set(host.id, conn)
-      this.busySent.set(host.id, new Map())
-      const stale = await this.store.hello(host.id, frame, now)
-      this.sendStale(host.id, stale)
+      this.start()
+      const stale = await this.store.hello(host.id, frame, now, this.processId)
+      await this.enqueueStale(host.id, stale)
+      await this.pump()
       this.opts.onChange?.()
       return
     }
@@ -217,28 +300,15 @@ export class CloudHostHub {
         return this.reject(conn, `second hello`)
       case `result`: {
         await this.store.seen(hostId, now)
-        const pending = this.pending.get(frame.cmdId)
-        if (!pending || pending.hostId !== hostId) return
-        this.pending.delete(frame.cmdId)
-        if (pending.type === `sessionBusy`) {
-          if (!frame.ok) this.busySent.get(hostId)?.delete(pending.deviceId)
-          return
-        }
-        // A stale copy (a VM that moved away while its host was lost, or a
-        // deleted device's): nothing of the device's to write.
-        if (pending.meta?.stale) {
-          if (!frame.ok) this.log(`stale ${pending.type} of ${pending.deviceId} on ${hostId}: ${frame.error}`)
-          return
-        }
-        if (frame.ok) this.retryAfter.delete(pending.deviceId)
-        else if (!frame.error?.startsWith(`deferred:`)) this.retryAfter.set(pending.deviceId, new Date(now.getTime() + 10 * 60_000))
-        await this.store.result(pending, frame, now)
-        this.opts.onChange?.()
+        const settled = await this.store.result(hostId, this.processId, frame, now)
+        if (!settled) return
+        if (settled.stale && !frame.ok) this.log(`stale ${settled.type} of ${settled.deviceId} on ${hostId}: ${frame.error}`)
+        if (!settled.stale && settled.type !== `sessionBusy`) this.opts.onChange?.()
         return
       }
       case `meters`: {
         const stale = await this.store.meters(hostId, frame.reports, now)
-        this.sendStale(hostId, stale)
+        await this.enqueueStale(hostId, stale)
         return
       }
       case `audit`:
@@ -248,10 +318,8 @@ export class CloudHostHub {
     }
   }
 
-  private sendStale(hostId: string, stale: StaleVm[]) {
-    for (const vm of stale) {
-      const busy = [...this.pending.values()].some((p) => p.deviceId === vm.vmId && p.type !== `sessionBusy`)
-      if (!busy) this.send(hostId, vm.vmId, { type: vm.command, vmId: vm.vmId }, { stale: true })
-    }
+  private async enqueueStale(hostId: string, stale: StaleVm[]) {
+    if (stale.length === 0) return
+    await this.enqueue(stale.map((vm) => ({ hostId, deviceId: vm.vmId, type: vm.command, stale: true })))
   }
 }

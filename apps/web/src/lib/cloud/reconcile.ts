@@ -28,7 +28,7 @@ import type { VmState } from "./protocol"
 export type HostView = PlacementHost & {
   status: string
   lastSeenAt: Date | null
-  /** Connected to THIS process (commands can go out). */
+  /** Connected to a web process (its commands can be claimed and sent). */
   connected: boolean
 }
 
@@ -47,6 +47,8 @@ export type DeviceView = {
   hostPeriodStart: Date | null
   activeSeconds: number
   restorePending: boolean
+  /** Failed restores in a row (cloud-device.json `restoreRetry`). */
+  restoreFailures: number
   lastBackupAt: Date | null
   backupDeferred: boolean
   /** Sessions on the device with a running turn, background tasks, or a
@@ -87,6 +89,8 @@ export type DevicePatch = Partial<{
   meterEgressBytes: number
   hostPeriodStart: Date | null
   restorePending: boolean
+  restoreFailures: number
+  retryAt: Date | null
   /** null = clear the disk key (a delete, a reset onto a new disk). */
   diskKey: null
 }>
@@ -214,8 +218,10 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
         break tick
       }
       if (input.inflight.has(device.id)) break tick
+      // A failed command's backoff; a person's restart or reset does not wait.
       const retry = input.retryAfter.get(device.id)
-      if (retry && retry > now) break tick
+      const personal = firstEvent.get(device.id)?.name
+      if (retry && retry > now && personal !== `restart` && personal !== `reset`) break tick
 
       // ── a new accounting period ──────────────────────────────────────
       if (Date.parse(periodEnd(iso(device.periodStart))) <= now.getTime()) {
@@ -243,6 +249,10 @@ export function reconcile(input: ReconcileInput): ReconcileOutput {
           }
           out.handled.push(pending.id)
           break tick
+        }
+        // A person's restart or reset starts the restore count over.
+        if ((pending.name === `restart` || pending.name === `reset`) && device.restoreFailures > 0) {
+          setPatch({ restoreFailures: 0, retryAt: null })
         }
         if (pending.name === `restart` && device.hostId) {
           if (!connected) break tick

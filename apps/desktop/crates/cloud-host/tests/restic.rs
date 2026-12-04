@@ -28,6 +28,7 @@ fn config(dir: &Path, host: &str, restic: &Path, repos: &Path) -> HostConfig {
     HostConfig {
         host_id: host.into(),
         server_url: "wss://exponential.example/api/cloud-hosts/ws".into(),
+        server_public_key: "11".repeat(32),
         guest_server_url: "https://exponential.example".into(),
         data_dir: dir.join(host),
         key_path: dir.join(host).join("host.key"),
