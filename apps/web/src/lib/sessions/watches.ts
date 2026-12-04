@@ -123,6 +123,8 @@ export async function syncWatching(tx: Tx, ids: Iterable<string>): Promise<void>
       subjectId: row.subjectId,
       label: row.label,
       ...(row.kind === `at` && row.at ? { at: row.at.toISOString() } : {}),
+      // #EXP-2443: when it was set (waits.json row meta `12m`).
+      createdAt: row.createdAt.toISOString(),
     })
   }
   for (const [id, watching] of bySession) {
