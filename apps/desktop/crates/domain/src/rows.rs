@@ -35,8 +35,9 @@ use crate::enums::{IssuePriority, IssueStatus};
 pub use crate::sealed::SealState;
 use crate::hydrate::{
     tolerant_bool_or_false, tolerant_i64, tolerant_id_list, tolerant_opt_bool, tolerant_opt_f64,
-    tolerant_opt_i64, tolerant_opt_id_list, tolerant_opt_json,
+    tolerant_opt_i64, tolerant_opt_id_list, tolerant_opt_json, tolerant_opt_raw_json,
 };
+pub use crate::hydrate::RawJson;
 
 // #EXP-2417: the row structs, generated from rows.json + rows-rust.json
 // (`bun run --filter @exp/domain-contract generate`).

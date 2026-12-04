@@ -5,7 +5,7 @@
   "type": "module",
   "main": "./src/index.ts",
   "scripts": {
-    "generate": "bun run ./scripts/generate.ts && bun run ./scripts/rows-rust.ts",
+    "generate": "bun run ./scripts/generate.ts && bun run ./scripts/rows-rust.ts && bun run ./scripts/rows-swift.ts",
     "test": "bun test ./src"
   },
   "dependencies": {

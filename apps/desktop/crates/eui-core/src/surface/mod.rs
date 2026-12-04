@@ -569,8 +569,10 @@ pub struct Surface {
     anchor_ids: HashSet<String>,
     /// #EXP-1739: each open anchored overlay's anchor (node id and frame) from
     /// the first finished pass it showed in; a later pass with another node
-    /// or frame closes it.
-    anchor_frames: HashMap<String, (String, Frame)>,
+    /// or frame closes it. #EXP-2439: the frame PER VIEWPORT WIDTH (a host
+    /// that measures at one width and lays out at another moves a trailing
+    /// anchor every frame without anything moving).
+    anchor_frames: HashMap<String, (String, Vec<(f32, Frame)>)>,
     /// #EXP-1739: overlays a finished pass found lost, closed at the start of
     /// the next one (never mid-output: the pass's delta must stand).
     lost_overlays: Vec<String>,

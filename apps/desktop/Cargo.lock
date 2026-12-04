@@ -370,6 +370,7 @@ dependencies = [
  "gpui-kit-assets",
  "gpui-pre",
  "gpui-pre-platform",
+ "libc",
  "log",
  "observability",
  "resvg 0.45.1",
@@ -2806,6 +2807,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "domain-ffi"
+version = "0.1.0"
+dependencies = [
+ "domain",
+ "serde",
+ "serde_json",
+ "uniffi",
+]
+
+[[package]]
 name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3896,6 +3907,7 @@ name = "exponential-mobile-ffi"
 version = "0.1.0"
 dependencies = [
  "chat-store-ffi",
+ "domain-ffi",
  "eengine-ffi",
  "exponential-net-ffi",
  "exponential-ui-ffi",

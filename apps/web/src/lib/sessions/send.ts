@@ -53,7 +53,7 @@ import { uniqueViolationConstraint } from "@/lib/trpc/db-errors"
 import { startDiskWarning } from "@/lib/device-disk"
 import { issueOverlapWarning } from "@/lib/sessions/issue-overlap"
 import { assertTeamMember, getMemberTeamIds, getPersonalTeamId, getTeamMember, getUserTeamIds } from "@/lib/auth/membership"
-import { rules as eagentRules } from "@exp/eagent/copy"
+import { continuationRedirectText, continuedByText, rules as eagentRules, type EndActor } from "@exp/eagent/copy"
 import { maySpaceRun } from "@exp/domain-contract/member-space"
 import { isSpaceDeviceId } from "@/lib/spaces/grant"
 import { ownAssistantTeam, treeReach, treeRootKind, treeTeams } from "@/lib/sessions/tree-teams"
@@ -90,7 +90,7 @@ import {
   retakeHeldIssues,
   takeOverIssues,
 } from "@/lib/sessions/issues"
-import { relayKillSessionsBestEffort } from "@/lib/sessions/lifecycle"
+import { personActor, relayKillSessionsBestEffort } from "@/lib/sessions/lifecycle"
 import {
   postMovedMessage,
   postPersonMessage,
@@ -1576,6 +1576,12 @@ async function messageSession(
     return { ...out, warning: out.warning ? `${redirect} ${out.warning}` : redirect }
   }
   await assertCanSteer(userId, target)
+  // #EXP-2437 (eagent tree.json CONTINUATION): an ended child whose lineage
+  // has a live session takes nothing itself: the send goes to the newest live
+  // continuation exactly as a send to a running session, never a second
+  // revival (two live sessions would share one branch and worktree).
+  const next = target.status === `ended` && target.parentId !== null ? await liveContinuationOf(db, target.id) : null
+  if (next) return redirectToContinuation(userId, uploaderIds, sent, caller, extras, viaMcp, target.id, next)
   if (sent.teamId && sent.teamId !== target.teamId) {
     throw new TRPCError({ code: `BAD_REQUEST`, message: `The session is in another team` })
   }
@@ -1788,6 +1794,12 @@ async function messageSession(
     })
   }
 
+  // #EXP-2437: a calling session whose input still holds this child's END
+  // REPORT unread has not seen it end (a stop and a text racing its end):
+  // refused, never a revival.
+  if (caller && (await holdsUnreadReport(caller.id, target.id))) {
+    throw new TRPCError({ code: `CONFLICT`, message: eagentRules.copy.endedReportUnread })
+  }
   // An ended CHILD continues: a new session on its device (or the named
   // one), same pickers and branch, its first message = this one.
   const deviceId = input.deviceId ?? target.deviceId
@@ -1796,8 +1808,13 @@ async function messageSession(
     await assertSessionAccount(target, input.account, cli)
   }
   const space = await spaceStart(target.rootId, deviceId)
-  return db.transaction(async (tx) => {
+  const continued = await db.transaction(async (tx) => {
     const txid = await generateTxId(tx)
+    // #EXP-2437: under the root's lock (every start of the tree takes it): a
+    // concurrent send that continued it first wins, this one follows it.
+    await tx.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, target.rootId)).for(`update`)
+    const raced = await liveContinuationOf(tx, target.id)
+    if (raced) return { raced, txid: null }
     const device = await resolveSessionDeviceInTx(tx, userId, target.teamId, deviceId, space)
     const result = await continueSession(tx, {
       ended: target,
@@ -1825,6 +1842,51 @@ async function messageSession(
     await applyWakeOn(tx, caller, input)
     return { ...result, txid }
   })
+  if (continued.txid === null) {
+    return redirectToContinuation(userId, uploaderIds, sent, caller, extras, viaMcp, target.id, continued.raced)
+  }
+  return continued
+}
+
+/** #EXP-2437: the newest LIVE session of an ended one's lineage
+ *  (`continued_from_id`, followed down), else null. */
+async function liveContinuationOf(executor: Pick<Tx, `execute`>, endedId: string): Promise<string | null> {
+  const result = await executor.execute(sql`
+    WITH RECURSIVE line AS (
+      SELECT id, status, created_at FROM sessions WHERE continued_from_id = ${endedId}
+      UNION
+      SELECT s.id, s.status, s.created_at FROM sessions s JOIN line l ON s.continued_from_id = l.id
+    )
+    SELECT id FROM line WHERE status <> 'ended' ORDER BY created_at DESC, id DESC LIMIT 1
+  `)
+  return (result.rows[0] as { id: string } | undefined)?.id ?? null
+}
+
+/** #EXP-2437: the send, as sent to `continuationId`, warned. */
+async function redirectToContinuation(
+  userId: string,
+  uploaderIds: string[],
+  sent: SessionsSendInput,
+  caller: Session | null,
+  extras: SendExtras,
+  viaMcp: boolean,
+  endedId: string,
+  continuationId: string
+): Promise<SendOutcome> {
+  const out = await messageSession(userId, uploaderIds, { ...sent, sessionId: continuationId }, caller, extras, viaMcp)
+  const redirect = continuationRedirectText(endedId, continuationId)
+  return { ...out, warning: out.warning ? `${redirect} ${out.warning}` : redirect }
+}
+
+/** #EXP-2437: `readerId`'s input still holds `endedId`'s end report, undelivered. */
+async function holdsUnreadReport(readerId: string, endedId: string): Promise<boolean> {
+  const result = await db.execute(sql`
+    SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id
+    WHERE c.session_id = ${readerId} AND m.author_session_id = ${endedId}
+      AND m.consumed_at IS NULL AND m.card->>'kind' = 'report'
+    LIMIT 1
+  `)
+  return result.rows.length > 0
 }
 
 /**
@@ -2181,6 +2243,12 @@ async function continueSession(
   }
   const messageId = await postSendMessage(tx, child, input, userId, args.uploaderIds, args.from)
   await postSystemCard(tx, parentId, { kind: `session`, sessionId: child.id })
+  // #EXP-2437: anyone but the parent continuing its ended child (never a
+  // move): the parent hears it once, not waking (its turns and report do).
+  if (!args.adopt && caller?.id !== parentId) {
+    const actor: EndActor = caller ? { kind: `session`, id: caller.id, title: caller.title } : await personActor(userId)
+    await postMovedMessage(tx, parentId, continuedByText(ended, child, actor))
+  }
   await args.extras.within?.(tx, { sessionId: child.id, messageId, rootId: root.id })
   return {
     sessionId: child.id,

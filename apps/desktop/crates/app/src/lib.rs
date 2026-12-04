@@ -12,6 +12,7 @@
 //! inside a foreground `cx.spawn`.
 
 mod actions;
+mod allocator;
 mod assets;
 mod channel;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -48,6 +49,9 @@ pub enum Mode {
 }
 
 pub fn run(mode: Mode) {
+    // #EXP-2353: before any thread, so every thread's allocations share a
+    // couple of arenas instead of one each.
+    allocator::tune();
     // #EXP-2181: a CI step's namespace sandbox (`__ci-sandbox`, this app
     // re-entered by its runner): it unshares namespaces, so before any
     // thread, and it never returns.
@@ -136,6 +140,9 @@ pub fn run(mode: Mode) {
         );
     }
     coding::logging::install_panic_hook();
+    // #EXP-2353: the app's freed pages go back to the OS (helpers above
+    // exit or run their own loop before this).
+    allocator::start_trimming();
     // #LOGS-2: diagnostics from the cached server config (before any
     // network, so an early panic is caught), off unless the server and the
     // person's "Send diagnostics" switch both say on. On this thread: it is

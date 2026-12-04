@@ -149,6 +149,7 @@ pub mod licenses;
 mod links;
 mod login;
 mod device_readiness;
+mod cloud_device;
 mod device_sandbox;
 mod device_settings;
 mod device_page;
@@ -172,9 +173,13 @@ pub mod markdown;
 mod mention_input;
 mod menu_window;
 #[cfg(test)]
+mod ci_run_menu_tests;
+#[cfg(test)]
 mod overlay_anchor_tests;
 #[cfg(test)]
 mod pointer_menu_live_tests;
+#[cfg(test)]
+mod dock_sheet_area_tests;
 #[cfg(test)]
 mod assistant_fab_live_tests;
 mod wysiwyg;
@@ -359,6 +364,8 @@ mod rail_bench;
 mod real_data_bench;
 #[cfg(test)]
 mod hang_bench;
+#[cfg(test)]
+mod lag_bench;
 #[cfg(test)]
 pub(crate) mod span_clock;
 #[cfg(test)]

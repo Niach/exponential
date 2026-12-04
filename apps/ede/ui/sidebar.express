@@ -147,7 +147,8 @@ ide_device_other_muted_gear = Button(label="Device settings", icon="nav-settings
 ide_device_edit = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm", minHeight: "$control.rowCompact", paddingLeft: "$spacing.xl", paddingRight: "$spacing.md", borderRadius: "$radius.md"}, children=[ide_device_edit_icon, ide_device_name], visible=and(values=[eq(a=$kind, b="device"), cond(if=$editing, then=true, else=false)]))
 ide_device_edit_icon = Icon(name=$icon, size="sm")
 ide_device_name = Input(label="Device name", name="deviceName", value=$title, variant="box", size="sm", on={submit: Event("ide_device", {id: $id, action: "save"}), blur: Event("ide_device", {id: $id, action: "leave"})}, style={flexGrow: 1, minWidth: 0})
-ide_teams = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xxs"}, children=[ide_teams_head_menu, ide_tree_list], visible=cond(if=$/shell/ide/signedIn, then=true, else=false))
+# #EXP-2439: a section gap above Teams, so its header and + read as the teams group, not as the CI row's.
+ide_teams = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.xxs", marginTop: "$spacing.md"}, children=[ide_teams_head_menu, ide_tree_list], visible=cond(if=$/shell/ide/signedIn, then=true, else=false))
 ide_teams_head_menu = Menu(items=[{label: "New team", value: "new-team", icon: "ui-add"}, {label: "Join team", value: "join-team", icon: "ui-invite"}], side="bottom", align="start", openOn="contextmenu", children=[ide_teams_head], on={select: Event("ide_menu", {kind: "teams", id: "teams"})}, visible=not(value=cond(if=$/shell/rail, then=true, else=false)))
 ide_teams_head = Box(style={display: "flex", flexDirection: "row", alignItems: "center", height: 24, paddingLeft: "$spacing.xs"}, children=[ide_teams_label, ide_teams_menu])
 ide_teams_label = Text(text="Teams", variant="caption", style={flexGrow: 1, color: "$color.mutedForeground"})

@@ -103,6 +103,8 @@ import com.exponential.app.ui.styleguide.CiRunSpecimenScreen
 import com.exponential.app.ui.styleguide.CiRunSpecimenTestId
 import com.exponential.app.ui.styleguide.RunnerSettingsSpecimenScreen
 import com.exponential.app.ui.styleguide.DeviceSandboxSpecimenScreen
+import com.exponential.app.ui.styleguide.CloudDeviceSpecimenScreen
+import com.exponential.app.ui.styleguide.CloudDeviceSpecimenTestId
 import com.exponential.app.ui.styleguide.DeviceSandboxSpecimenTestId
 import com.exponential.app.ui.styleguide.RunnerSettingsSpecimenTestId
 import com.exponential.app.ui.styleguide.RepoCiSpecimenScreen
@@ -179,7 +181,7 @@ import tools.fastlane.screengrab.locale.LocaleTestRule
  *   sg_issue-create · sg_search · sg_my-issues · sg_agents ·
  *   sg_chat · sg_composer-menu · sg_chat-issues ·
  *   sg_machine-settings · sg_chats ·
- *   sg_session-row · sg_pr-row · sg_pr-checks · sg_ci-run · sg_ci · sg_runner-settings · sg_device-sandbox ·
+ *   sg_session-row · sg_pr-row · sg_pr-checks · sg_ci-run · sg_ci · sg_runner-settings · sg_device-sandbox · sg_cloud-device · sg_cloud-device-page ·
  *   sg_settings-root · sg_settings-team ·
  *   sg_settings-account · sg_onboarding · sg_onboarding-create-team ·
  *   sg_invite-accept · sg_onboarding-invite ·
@@ -298,6 +300,8 @@ class StyleguideScreenshotsTest {
             "sg_device-attention",
             // #EXP-2231: the sandbox's group, badges and session chip.
             "sg_device-sandbox",
+            // #EXP-2369: the cloud device's cards, page top and limit state.
+            "sg_cloud-device", "sg_cloud-device-page",
             "sg_chat-list", "sg_phone-tab-bar", "sg_phone-page-header", "sg_chat-header", "sg_chat-transcript", "sg_chat-menus", "sg_schedule-picker",
             // #EXP-1388: the Chats multi-selection + the Archived entry.
             "sg_chat-selection",
@@ -2145,6 +2149,11 @@ class StyleguideScreenshotsTest {
         // #EXP-2231 (device-sandbox.json): web's `?dev=device-sandbox`.
         show(DeviceSandboxSpecimenTestId) { DeviceSandboxSpecimenScreen() }
         flow.screenshot("sg_device-sandbox")
+        // #EXP-2369 (cloud-device.json `specimen`): web's `?dev=cloud-device`.
+        show(CloudDeviceSpecimenTestId) { CloudDeviceSpecimenScreen(part = "cards") }
+        flow.screenshot("sg_cloud-device")
+        show(CloudDeviceSpecimenTestId) { CloudDeviceSpecimenScreen(part = "page") }
+        flow.screenshot("sg_cloud-device-page")
         show(PhonePageHeaderSpecimenTestId) { PhonePageHeaderSpecimenScreen() }
         flow.screenshot("sg_phone-page-header")
         show(ChatHeaderSpecimenTestId) { ChatHeaderSpecimenScreen() }

@@ -12,7 +12,7 @@ import {
   type MessageCard,
   type SessionAnswerInput,
 } from "@exp/db-schema/domain"
-import { sessionAnswerVerdict } from "@exp/domain-contract/waiting-cards"
+import { cardState, sessionAnswerVerdict, withdrawnCard } from "@exp/domain-contract/waiting-cards"
 import { db } from "@/db/connection"
 import { attachments, messages, sessions, type Session } from "@/db/schema"
 import { generateTxId } from "@/lib/trpc"
@@ -310,4 +310,52 @@ export function answerFiles(
   userId: string
 ): AnswerFiles | null {
   return input.attachmentIds?.length ? { ids: input.attachmentIds, teamId: session.teamId, uploaderIds: [userId] } : null
+}
+
+/**
+ * #FEED-344 (waiting-cards.json WITHDRAW): `exponential_show {withdraw}`:
+ * the calling session closes ITS OWN still-waiting question/plan card,
+ * stamped `withdrawnCard` with `answered_at` (the answer path's guard: the
+ * first answer or dismiss wins) AND `consumed_at` (the agent withdrew it,
+ * so no device delivers the dismissal back to it). Its mirrors close and
+ * its pushes leave every phone (`closeAskMirrors`); Needs you drops it.
+ */
+export async function withdrawOwnCard(
+  database: typeof db,
+  args: { sessionId: string; messageId: string; reason?: string | null }
+): Promise<{ messageId: string; withdrawn: true; txid: number }> {
+  return database.transaction(async (tx) => {
+    const [message] = await tx
+      .select({ id: messages.id, card: messages.card, answeredAt: messages.answeredAt })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.id, args.messageId),
+          inSession(args.sessionId),
+          eq(messages.authorSessionId, args.sessionId),
+          sql`${messages.card}->>'kind' IN ('question', 'plan')`,
+          // A tool-posted card only: an engine's relay ask (`questionId`)
+          // must be declined by the device, so it never closes unheard.
+          sql`${messages.card}->>'questionId' IS NULL`
+        )
+      )
+      .limit(1)
+      .for(`update`)
+    if (!message?.card) {
+      throw new TRPCError({ code: `NOT_FOUND`, message: `No question or plan card of yours has this messageId` })
+    }
+    if (message.answeredAt || cardState(message.card, null) !== `waiting`) {
+      throw new TRPCError({ code: `CONFLICT`, message: `Already answered or dismissed` })
+    }
+    const card = message.card as MessageCard & { kind: string }
+    if (args.reason?.trim() && typeof (card as { sealed?: unknown }).sealed === `string`) {
+      throw new TRPCError({ code: `BAD_REQUEST`, message: `This card is end-to-end encrypted: withdraw it without a reason` })
+    }
+    const txid = await generateTxId(tx)
+    const withdrawn = withdrawnCard(card, args.reason) as unknown as MessageCard
+    const claimed = await stampAnsweredCardInTx(tx, message.id, args.sessionId, withdrawn, null)
+    if (!claimed) throw new TRPCError({ code: `CONFLICT`, message: `Already answered or dismissed` })
+    await tx.update(messages).set({ consumedAt: new Date() }).where(eq(messages.id, message.id))
+    return { messageId: message.id, withdrawn: true as const, txid }
+  })
 }
