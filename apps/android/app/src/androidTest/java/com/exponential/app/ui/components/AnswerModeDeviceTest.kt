@@ -105,6 +105,7 @@ class AnswerModeDeviceTest {
         }
         composeRule.setContent {
             ExponentialTheme {
+                androidx.compose.runtime.CompositionLocalProvider(LocalToaster provides remember { Toaster() }) {
                 AppBackground {
                     var headerHeight by remember { mutableIntStateOf(0) }
                     val density = LocalDensity.current
@@ -138,6 +139,7 @@ class AnswerModeDeviceTest {
                             }
                         }
                     }
+                }
                 }
             }
         }

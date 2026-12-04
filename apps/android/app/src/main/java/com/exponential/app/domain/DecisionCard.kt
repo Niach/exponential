@@ -219,7 +219,8 @@ object DecisionCard {
         val prompt = pages.mapNotNull { it.question }
             .firstOrNull { customField(it.id) == field }
             ?.prompt?.trim()?.takeIf { it.isNotEmpty() }
-        return (prompt ?: title).lines().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+        val text = prompt ?: title
+        return AskDock.askDockTitle(text).ifEmpty { text.lines().firstOrNull { it.isNotBlank() }?.trim().orEmpty() }
     }
 
     /** THE answering chip (`copy.answering`). */

@@ -135,7 +135,7 @@ class DecisionCardTest {
         assertEquals(1, DecisionCard.fieldStep(steps, custom))
         assertEquals(2, DecisionCard.fieldStep(steps, DecisionCard.NOTES_FIELD))
         assertEquals(null, DecisionCard.fieldStep(steps, DecisionCard.customField("nope")))
-        assertEquals("Which **layout**?", DecisionCard.answeringLabel(pages, "Plan title", custom))
+        assertEquals("Which layout?", DecisionCard.answeringLabel(pages, "Plan title", custom))
         assertEquals("Plan title", DecisionCard.answeringLabel(pages, "Plan title", DecisionCard.NOTES_FIELD))
         assertEquals("Answering: Plan title", DecisionCard.answeringChip("Plan title"))
         assertEquals("Picked: A, B", DecisionCard.pickedLine(listOf("A", " B ")))
