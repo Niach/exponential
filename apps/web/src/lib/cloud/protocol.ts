@@ -5,13 +5,21 @@
 // host key whose public half is `cloud_hosts.public_key` (64 hex). The first
 // frame is `hello`; every frame after it is checked against the same key,
 // within `CLOCK_SKEW_MS` of the server's clock and never older than the
-// frame before it. The server sends plain JSON commands back (`HostCommand`,
-// the host's `ServerToHost`); each carries a `cmdId` its `result` echoes.
-import { createPublicKey, verify } from "node:crypto"
+// frame before it.
+//
+// The server's commands (`HostCommand`, the host's `ServerToHost`; each
+// carries a `cmdId` its `result` echoes) are signed too: `{payload, ts, seq,
+// sig}`, `sig` = ed25519 with the SERVER key (`CLOUD_HOST_SIGNING_KEY`, its
+// public half pinned in the host's config as `serverPublicKey`) over
+// `payload\nts\nseq\nnonce`, `nonce` = the one the connection's hello
+// carried, `seq` rising per connection: the host refuses an unsigned frame,
+// one outside the clock skew, and a replay (a seq it saw, another
+// connection's frame).
+import { createPrivateKey, createPublicKey, sign, verify, type KeyObject } from "node:crypto"
 import { z } from "zod"
 import type { CloudTier } from "@exp/domain-contract/cloud-device"
 
-export const PROTOCOL_VERSION = 1
+export const PROTOCOL_VERSION = 2
 /** How far a frame's `ts` may be from the server's clock. */
 export const CLOCK_SKEW_MS = 5 * 60_000
 /** The path the host daemon's `serverUrl` names. */
@@ -29,6 +37,8 @@ const hello = z.object({
   protocol: z.number().int(),
   version: z.string().max(32),
   publicKey: z.string().regex(/^[0-9a-f]{64}$/i),
+  /** Fresh per connection: the server's frames are signed over it. */
+  nonce: z.string().regex(/^[0-9a-f]{64}$/i),
   capacity: z.object({ vcpu: z.number().int(), ramMb: z.number().int(), diskGb: z.number().int() }),
   vms: z.array(z.object({ vmId: z.string(), state: vmState })),
 })
@@ -97,6 +107,47 @@ export function verifyEnvelope(publicKeyHex: string, env: Envelope): boolean {
     if (raw.length !== 32) return false
     const key = createPublicKey({ key: Buffer.concat([ED25519_SPKI, raw]), format: `der`, type: `spki` })
     return verify(null, Buffer.from(`${env.payload}\n${env.ts}`, `utf8`), key, Buffer.from(env.sig, `hex`))
+  } catch {
+    return false
+  }
+}
+
+// DER PKCS#8 prefix of a raw 32-byte ed25519 seed.
+const ED25519_PKCS8 = Buffer.from(`302e020100300506032b657004220420`, `hex`)
+
+/** The server's command key (`CLOUD_HOST_SIGNING_KEY`: the 32-byte ed25519
+ *  seed, 64 hex). */
+export type ServerSigner = { key: KeyObject; publicKeyHex: string }
+
+export function serverSigner(seedHex: string): ServerSigner {
+  if (!/^[0-9a-f]{64}$/i.test(seedHex)) throw new Error(`CLOUD_HOST_SIGNING_KEY must be 64 hex (a 32-byte ed25519 seed)`)
+  const key = createPrivateKey({ key: Buffer.concat([ED25519_PKCS8, Buffer.from(seedHex, `hex`)]), format: `der`, type: `pkcs8` })
+  const publicKeyHex = createPublicKey(key).export({ format: `der`, type: `spki` }).subarray(-32).toString(`hex`)
+  return { key, publicKeyHex }
+}
+
+/** The signer from the environment (null = unset: no host can be commanded). */
+export function envServerSigner(env: NodeJS.ProcessEnv = process.env): ServerSigner | null {
+  const seed = env.CLOUD_HOST_SIGNING_KEY?.trim()
+  return seed ? serverSigner(seed) : null
+}
+
+export type ServerEnvelope = { payload: string; ts: number; seq: number; sig: string }
+
+const signedText = (payload: string, ts: number, seq: number, nonce: string) => `${payload}\n${ts}\n${seq}\n${nonce}`
+
+/** A command frame for one connection (its hello's `nonce`, its next `seq`). */
+export function sealCommand(signer: ServerSigner, command: HostCommand, nonce: string, seq: number, ts: number): string {
+  const payload = JSON.stringify(command)
+  const sig = sign(null, Buffer.from(signedText(payload, ts, seq, nonce), `utf8`), signer.key).toString(`hex`)
+  return JSON.stringify({ payload, ts, seq, sig } satisfies ServerEnvelope)
+}
+
+/** The host's check (mirrors crates/cloud-host `CommandGate`; tests). */
+export function verifyCommand(publicKeyHex: string, env: ServerEnvelope, nonce: string): boolean {
+  try {
+    const key = createPublicKey({ key: Buffer.concat([ED25519_SPKI, Buffer.from(publicKeyHex, `hex`)]), format: `der`, type: `spki` })
+    return verify(null, Buffer.from(signedText(env.payload, env.ts, env.seq, nonce), `utf8`), key, Buffer.from(env.sig, `hex`))
   } catch {
     return false
   }

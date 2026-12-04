@@ -1,5 +1,6 @@
-//! The outbound connection to apps/web (stub until package 5): hello, then
-//! commands in and signed results out, meters (+ audit rows) every minute, reconnect with
+//! The outbound connection to apps/web: hello (with a fresh nonce), then
+//! signed commands in (each through the connection's `CommandGate`) and
+//! signed results out, meters (+ audit rows) every minute, reconnect with
 //! backoff. Host operations block (snapshots, cryptsetup), so they run on
 //! the blocking pool.
 
@@ -11,7 +12,7 @@ use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::backup::{BackupReport, RestoreVm};
-use crate::protocol::{unhex, Capacity, HostKey, HostToServer, ServerToHost, VmSummary, PROTOCOL_VERSION};
+use crate::protocol::{fresh_nonce, unhex, Capacity, CommandGate, HostKey, HostToServer, ServerToHost, VmSummary, PROTOCOL_VERSION};
 use crate::secret::Secret;
 use crate::vm::{CreateVm, Host, VmState};
 
@@ -111,6 +112,8 @@ pub async fn run(host: Arc<Host>, key: Arc<HostKey>) -> ! {
 }
 
 async fn session(host: &Arc<Host>, key: &Arc<HostKey>) -> Result<()> {
+    let nonce = fresh_nonce()?;
+    let mut gate = CommandGate::new(&host.cfg.server_public_key, nonce.clone())?;
     let (ws, _) = tokio_tungstenite::connect_async(host.cfg.server_url.as_str()).await?;
     let (mut tx, mut rx) = ws.split();
     let send = |msg: HostToServer| {
@@ -123,6 +126,7 @@ async fn session(host: &Arc<Host>, key: &Arc<HostKey>) -> Result<()> {
         protocol: PROTOCOL_VERSION,
         version: env!("CARGO_PKG_VERSION").into(),
         public_key: key.public_hex(),
+        nonce,
         capacity: capacity(host),
         vms,
     }))
@@ -137,11 +141,11 @@ async fn session(host: &Arc<Host>, key: &Arc<HostKey>) -> Result<()> {
             msg = rx.next() => {
                 let Some(msg) = msg else { return Ok(()) };
                 let Message::Text(text) = msg? else { continue };
-                // Package 5 signs server frames too; until then the TLS
-                // connection to our own server is the authority.
-                let cmd: ServerToHost = match serde_json::from_str(text.as_str()) {
+                // Unsigned, stale, replayed or other-connection frames are
+                // dropped without a reply; the connection stays.
+                let cmd: ServerToHost = match gate.open(text.as_str(), now_ms()) {
                     Ok(c) => c,
-                    Err(e) => { log::warn!("bad command: {e}"); continue; }
+                    Err(e) => { log::warn!("refused server frame: {e:#}"); continue; }
                 };
                 let cmd_id = cmd.cmd_id().to_string();
                 let h = host.clone();

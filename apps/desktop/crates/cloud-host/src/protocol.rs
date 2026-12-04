@@ -1,12 +1,14 @@
-//! Host ↔ apps/web: the host dials OUT over WebSocket and signs every frame
-//! with its ed25519 host key (`cloud_hosts.public_key`). A STUB until
-//! package 5 (#EXP-2289 scheduler + host protocol) lands the server half and
-//! pins the frames in a fixture; until then this is the shape it starts from.
+//! Host ↔ apps/web (protocol 2): the host dials OUT over WebSocket and signs
+//! every frame with its ed25519 host key (`cloud_hosts.public_key`). Its
+//! hello carries a fresh per-connection `nonce`; every server frame is a
+//! [`ServerEnvelope`] signed by the server key (`serverPublicKey`) over
+//! `payload\nts\nseq\nnonce`, and [`CommandGate`] refuses unsigned, badly
+//! signed, stale (> [`CLOCK_SKEW_MS`]), replayed or other-connection frames.
 
 use std::path::Path;
 
 use anyhow::{anyhow, bail, Context, Result};
-use ring::rand::SystemRandom;
+use ring::rand::{SecureRandom, SystemRandom};
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use serde::{Deserialize, Serialize};
 
@@ -15,7 +17,11 @@ use crate::backup::BackupReport;
 use crate::tier::Tier;
 use crate::vm::{MeterReport, VmState};
 
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
+
+/// How far a server frame's `ts` may be from the host's clock (the server
+/// uses the same bound).
+pub const CLOCK_SKEW_MS: u64 = 300_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -87,7 +93,17 @@ pub struct VmSummary {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum HostToServer {
-    Hello { host_id: String, protocol: u32, version: String, public_key: String, capacity: Capacity, vms: Vec<VmSummary> },
+    Hello {
+        host_id: String,
+        protocol: u32,
+        version: String,
+        public_key: String,
+        /// 32 fresh random bytes (64 lowercase hex) per connection: every
+        /// server frame on this connection signs over it.
+        nonce: String,
+        capacity: Capacity,
+        vms: Vec<VmSummary>,
+    },
     Result {
         cmd_id: String,
         ok: bool,
@@ -110,6 +126,77 @@ pub struct Envelope {
     pub payload: String,
     pub ts: u64,
     pub sig: String,
+}
+
+/// A server → host frame: the command as a string, the server's clock, a
+/// strictly increasing sequence number, and the server key's signature over
+/// `payload + "\n" + ts + "\n" + seq + "\n" + nonce`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerEnvelope {
+    pub payload: String,
+    pub ts: u64,
+    pub seq: u64,
+    pub sig: String,
+}
+
+/// What the server signs for one frame on the connection whose hello carried `nonce`.
+pub fn server_signed_bytes(payload: &str, ts: u64, seq: u64, nonce: &str) -> Vec<u8> {
+    format!("{payload}\n{ts}\n{seq}\n{nonce}").into_bytes()
+}
+
+/// A fresh connection nonce: 32 random bytes as 64 lowercase hex.
+pub fn fresh_nonce() -> Result<String> {
+    let mut bytes = [0u8; 32];
+    SystemRandom::new().fill(&mut bytes).map_err(|_| anyhow!("no randomness for the connection nonce"))?;
+    Ok(hex(&bytes))
+}
+
+fn is_hex(s: &str, len: usize) -> bool {
+    s.len() == len && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// One connection's check on incoming server frames: only frames signed by
+/// the server key for this connection's nonce, within the clock skew, with a
+/// sequence number above the last accepted one, become commands.
+pub struct CommandGate {
+    server_key: Vec<u8>,
+    nonce: String,
+    last_seq: u64,
+}
+
+impl CommandGate {
+    /// `server_public_hex` = the raw ed25519 public key (64 hex); `nonce` =
+    /// the one this connection's hello carries.
+    pub fn new(server_public_hex: &str, nonce: String) -> Result<Self> {
+        if !is_hex(server_public_hex, 64) {
+            bail!("the server public key is not 64 hex");
+        }
+        Ok(Self { server_key: unhex(server_public_hex)?, nonce, last_seq: 0 })
+    }
+
+    pub fn nonce(&self) -> &str {
+        &self.nonce
+    }
+
+    /// Check one text frame; on success the sequence advances and the
+    /// payload is the command.
+    pub fn open(&mut self, text: &str, now_ms: u64) -> Result<ServerToHost> {
+        let env: ServerEnvelope = serde_json::from_str(text).map_err(|e| anyhow!("not a signed server frame: {e}"))?;
+        if !is_hex(&env.sig, 128) {
+            bail!("the signature is not 128 hex");
+        }
+        let key = ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, &self.server_key);
+        key.verify(&server_signed_bytes(&env.payload, env.ts, env.seq, &self.nonce), &unhex(&env.sig)?)
+            .map_err(|_| anyhow!("bad server signature"))?;
+        if now_ms.abs_diff(env.ts) > CLOCK_SKEW_MS {
+            bail!("stale server frame (ts {}, now {now_ms})", env.ts);
+        }
+        if env.seq <= self.last_seq {
+            bail!("replayed server frame (seq {} after {})", env.seq, self.last_seq);
+        }
+        self.last_seq = env.seq;
+        serde_json::from_str(&env.payload).context("bad command")
+    }
 }
 
 pub fn hex(bytes: &[u8]) -> String {
@@ -207,6 +294,117 @@ mod tests {
         )
         .unwrap();
         assert_eq!(r.cmd_id(), "c11");
+    }
+
+    fn server_key() -> Ed25519KeyPair {
+        let doc = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
+        Ed25519KeyPair::from_pkcs8(doc.as_ref()).unwrap()
+    }
+
+    const NOW: u64 = 1_800_000_000_000;
+    const SUSPEND: &str = r#"{"type":"suspend","cmdId":"c1","vmId":"vm1"}"#;
+
+    fn frame(key: &Ed25519KeyPair, payload: &str, ts: u64, seq: u64, nonce: &str) -> ServerEnvelope {
+        let sig = key.sign(&server_signed_bytes(payload, ts, seq, nonce));
+        ServerEnvelope { payload: payload.into(), ts, seq, sig: hex(sig.as_ref()) }
+    }
+
+    fn text(env: &ServerEnvelope) -> String {
+        serde_json::to_string(env).unwrap()
+    }
+
+    fn gate(key: &Ed25519KeyPair, nonce: &str) -> CommandGate {
+        CommandGate::new(&hex(key.public_key().as_ref()), nonce.into()).unwrap()
+    }
+
+    #[test]
+    fn the_gate_accepts_a_signed_frame() {
+        let key = server_key();
+        let nonce = fresh_nonce().unwrap();
+        assert!(nonce.len() == 64 && nonce.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+        assert_ne!(nonce, fresh_nonce().unwrap(), "fresh per connection");
+        let mut g = gate(&key, &nonce);
+        let cmd = g.open(&text(&frame(&key, SUSPEND, NOW, 1, &nonce)), NOW + 1_000).unwrap();
+        assert_eq!(cmd, ServerToHost::Suspend { cmd_id: "c1".into(), vm_id: "vm1".into() });
+        // Gaps are fine; the sequence only has to rise.
+        g.open(&text(&frame(&key, SUSPEND, NOW, 7, &nonce)), NOW).unwrap();
+        // The envelope as the server writes it.
+        let wire = format!(r#"{{"payload":{},"ts":{NOW},"seq":8,"sig":"{}"}}"#, serde_json::to_string(SUSPEND).unwrap(), frame(&key, SUSPEND, NOW, 8, &nonce).sig);
+        g.open(&wire, NOW).unwrap();
+    }
+
+    #[test]
+    fn the_gate_refuses_unsigned_and_badly_signed_frames() {
+        let key = server_key();
+        let nonce = fresh_nonce().unwrap();
+        let mut g = gate(&key, &nonce);
+        assert!(g.open(SUSPEND, NOW).is_err(), "plain unsigned command");
+        let other = server_key();
+        assert!(g.open(&text(&frame(&other, SUSPEND, NOW, 1, &nonce)), NOW).is_err(), "wrong key");
+        let mut tampered = frame(&key, SUSPEND, NOW, 1, &nonce);
+        tampered.payload = r#"{"type":"delete","cmdId":"c1","vmId":"vm1"}"#.into();
+        assert!(g.open(&text(&tampered), NOW).is_err(), "tampered payload");
+        let mut tampered = frame(&key, SUSPEND, NOW, 1, &nonce);
+        tampered.ts += 1;
+        assert!(g.open(&text(&tampered), NOW).is_err(), "tampered ts");
+        let mut tampered = frame(&key, SUSPEND, NOW, 1, &nonce);
+        tampered.seq = 2;
+        assert!(g.open(&text(&tampered), NOW).is_err(), "tampered seq");
+        let mut tampered = frame(&key, SUSPEND, NOW, 1, &nonce);
+        tampered.sig = "00".repeat(64);
+        assert!(g.open(&text(&tampered), NOW).is_err(), "zero signature");
+        let elsewhere = fresh_nonce().unwrap();
+        assert!(g.open(&text(&frame(&key, SUSPEND, NOW, 1, &elsewhere)), NOW).is_err(), "another connection's nonce");
+        // None of the refusals moved the sequence.
+        g.open(&text(&frame(&key, SUSPEND, NOW, 1, &nonce)), NOW).unwrap();
+    }
+
+    #[test]
+    fn the_gate_refuses_stale_frames() {
+        let key = server_key();
+        let nonce = fresh_nonce().unwrap();
+        let mut g = gate(&key, &nonce);
+        assert!(g.open(&text(&frame(&key, SUSPEND, NOW - CLOCK_SKEW_MS - 1, 1, &nonce)), NOW).is_err(), "past");
+        assert!(g.open(&text(&frame(&key, SUSPEND, NOW + CLOCK_SKEW_MS + 1, 1, &nonce)), NOW).is_err(), "future");
+        g.open(&text(&frame(&key, SUSPEND, NOW - CLOCK_SKEW_MS, 1, &nonce)), NOW).unwrap();
+        g.open(&text(&frame(&key, SUSPEND, NOW + CLOCK_SKEW_MS, 2, &nonce)), NOW).unwrap();
+    }
+
+    #[test]
+    fn the_gate_refuses_replays() {
+        let key = server_key();
+        let nonce = fresh_nonce().unwrap();
+        let mut g = gate(&key, &nonce);
+        assert!(g.open(&text(&frame(&key, SUSPEND, NOW, 0, &nonce)), NOW).is_err(), "seq starts at 1");
+        let five = text(&frame(&key, SUSPEND, NOW, 5, &nonce));
+        g.open(&five, NOW).unwrap();
+        assert!(g.open(&five, NOW).is_err(), "the same frame twice");
+        assert!(g.open(&text(&frame(&key, SUSPEND, NOW, 4, &nonce)), NOW).is_err(), "a lower seq");
+        g.open(&text(&frame(&key, SUSPEND, NOW, 6, &nonce)), NOW).unwrap();
+    }
+
+    #[test]
+    fn the_gate_needs_a_real_server_key() {
+        assert!(CommandGate::new("11", "n".into()).is_err());
+        assert!(CommandGate::new(&"zz".repeat(32), "n".into()).is_err());
+        assert_eq!(CommandGate::new(&"11".repeat(32), "n".into()).unwrap().nonce(), "n");
+    }
+
+    #[test]
+    fn hello_carries_the_nonce() {
+        let hello = HostToServer::Hello {
+            host_id: "h1".into(),
+            protocol: PROTOCOL_VERSION,
+            version: "0.1.0".into(),
+            public_key: "aa".into(),
+            nonce: "bb".into(),
+            capacity: Capacity { vcpu: 1, ram_mb: 2, disk_gb: 3 },
+            vms: vec![],
+        };
+        assert_eq!(
+            serde_json::to_string(&hello).unwrap(),
+            r#"{"type":"hello","hostId":"h1","protocol":2,"version":"0.1.0","publicKey":"aa","nonce":"bb","capacity":{"vcpu":1,"ramMb":2,"diskGb":3},"vms":[]}"#
+        );
     }
 
     #[test]

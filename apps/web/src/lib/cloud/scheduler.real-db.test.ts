@@ -5,15 +5,20 @@
 // a session send's wake + resume, the refusal a send gets with the hours
 // used up, a new period, the nightly backup, a lost host (its device
 // restored from the backup on another host, the old copy stopped when it
-// comes back), the miner audit and the delete.
-import { afterAll, describe, expect, it, vi } from "vitest"
-import { and, eq, sql } from "drizzle-orm"
+// comes back), the miner audit and the delete; a restore that keeps failing
+// (cloud-device.json `restoreCases`: backoff, then `failed`); and TWO web
+// processes (two hubs, one database): a command queued by one reaches a
+// host connected to the other, on its NOTIFY and on its tick, and two
+// concurrent passes never double a command.
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
+import { and, eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import {
   cliInstallTokens,
   cloudDeviceEvents,
   cloudDevices,
   cloudEntitlements,
+  cloudHostCommands,
   cloudHosts,
   cloudImages,
   devices,
@@ -22,7 +27,7 @@ import {
   teams,
 } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
-import { FakeHost, serveHub, until } from "@/test/cloud-fake-host"
+import { FakeHost, serveHub, TEST_SIGNER, until } from "@/test/cloud-fake-host"
 
 vi.mock(`@/lib/steer`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/steer")>()),
@@ -45,7 +50,9 @@ const { CloudHostHub } = await import(`@/lib/cloud/hub`)
 const { reconcileCloud, sqlHubStore } = await import(`@/lib/cloud/scheduler`)
 const { runCloudAction, sqlCloudStore } = await import(`@/lib/cloud/devices`)
 const { wakeCloudDeviceForSend } = await import(`@/lib/cloud/wake`)
-const { cloudDiskKeySlot, openSecret } = await import(`@/lib/emcp/vault`)
+const { cloudDiskKeySlot, openSecret, sealSecret } = await import(`@/lib/emcp/vault`)
+const { listenCommands } = await import(`@/lib/cloud/listen`)
+const { CLOUD_DEVICE } = await import(`@exp/domain-contract/cloud-device`)
 const { sendSession } = await import(`@/lib/sessions/send`)
 
 const id8 = () => crypto.randomUUID().slice(0, 8)
@@ -53,8 +60,16 @@ const made = { users: [] as string[], hosts: [] as string[], teams: [] as string
 const cleanups: Array<() => Promise<void> | void> = []
 const MIN = 60_000
 
-afterAll(async () => {
+// Each test's sockets and hubs go with it, and its hosts stop taking
+// devices (`connected_to` is the database's: a later test would place there).
+afterEach(async () => {
   for (const c of cleanups.splice(0)) await c()
+  if (ready.ok && made.hosts.length) {
+    await db.update(cloudHosts).set({ status: `disabled`, connectedTo: null }).where(inArray(cloudHosts.id, made.hosts))
+  }
+})
+
+afterAll(async () => {
   if (!ready.ok) return
   if (made.users.length) {
     await db.execute(sql`DELETE FROM cloud_devices WHERE user_id IN ${sql.raw(`('${made.users.join(`','`)}')`)}`)
@@ -110,9 +125,9 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     // A hub of the test's own over a real socket; nothing else kicks it.
     // One clock for the hub and the hosts: the test moves it.
     let clock = new Date()
-    const hub = new CloudHostHub(sqlHubStore(), { log: () => {}, now: () => clock })
+    const hub = new CloudHostHub(sqlHubStore(), { log: () => {}, now: () => clock, signer: TEST_SIGNER, tickMs: 0 })
     const server = await serveHub(hub)
-    cleanups.push(() => server.close())
+    cleanups.push(() => server.close(), () => hub.stop())
     const one = new FakeHost(`test-${id8()}`)
     one.clock = () => clock.getTime()
     const h1 = await registerHost(one)
@@ -270,7 +285,7 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     await image()
     const owner = await user()
     await db.insert(cloudEntitlements).values({ userId: owner, tier: `m`, source: `comp`, startsAt: new Date(Date.now() - 60_000) })
-    const hub = new CloudHostHub(sqlHubStore(), { log: () => {} })
+    const hub = new CloudHostHub(sqlHubStore(), { log: () => {}, signer: TEST_SIGNER, tickMs: 0 })
     const { device } = await db.transaction((tx) => runCloudAction(sqlCloudStore(tx), { action: `create`, callerId: owner }))
     await reconcileCloud(new Date(), db, hub, { userIds: [owner] })
     const row = await deviceRow(device.id)
@@ -314,5 +329,175 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     })
     expect(await count()).toBe(before)
     expect((await deviceRow(cd!.id)).state).toBe(`suspended`)
+  })
+
+  it(`a restore that keeps failing backs off 10 min, 30 min, 2 h, then the device fails`, async () => {
+    const version = await image()
+    const owner = await user()
+    await db.insert(cloudEntitlements).values({ userId: owner, tier: `s`, source: `comp`, startsAt: new Date(Date.now() - 60_000) })
+    const scope = { userIds: [owner] }
+    let clock = new Date()
+    const hub = new CloudHostHub(sqlHubStore(), { log: () => {}, now: () => clock, signer: TEST_SIGNER, tickMs: 0 })
+    const server = await serveHub(hub)
+    cleanups.push(() => server.close(), () => hub.stop())
+    const host = new FakeHost(`test-${id8()}`)
+    host.clock = () => clock.getTime()
+    const h = await registerHost(host)
+    cleanups.push(() => host.close())
+    await host.connect(server.url)
+    await until(() => hub.connected(h))
+
+    // A host-lost device a send woke: running, nowhere, a backup to restore.
+    const key = `cd`.repeat(32)
+    const [cd] = await db
+      .insert(cloudDevices)
+      .values({ userId: owner, tier: `s`, state: `running`, imageVersion: version, restorePending: true, lastBackupAt: new Date(clock.getTime() - 60 * MIN) })
+      .returning({ id: cloudDevices.id })
+    const id = cd!.id
+    await db.update(cloudDevices).set({ diskKeyCiphertext: sealSecret(key, cloudDiskKeySlot(id)) }).where(eq(cloudDevices.id, id))
+    const errors = vi.spyOn(console, `error`).mockImplementation(() => {})
+    cleanups.push(() => errors.mockRestore())
+
+    const tick = async (at: Date) => {
+      clock = at
+      await db.update(cloudHosts).set({ lastSeenAt: at }).where(eq(cloudHosts.id, h))
+      return reconcileCloud(at, db, hub, scope)
+    }
+    const restores = () => host.received.filter((c) => c.type === `restoreBackup`).length
+    let t = clock
+    for (const c of CLOUD_DEVICE.restoreCases.filter((x) => x.failures <= 4)) {
+      host.failNext.restoreBackup = `restic: repository unreachable`
+      const before = restores()
+      await tick(t)
+      expect(await host.next(`restoreBackup`)).toMatchObject({ vmId: id, diskKey: key })
+      // The failure is written in steps: wait for the last one.
+      await until(async () => {
+        const r = await deviceRow(id)
+        return r.restoreFailures === c.failures && (c.expected.verdict === `retry` ? r.retryAt?.getTime() === t.getTime() + c.expected.afterMinutes! * MIN : r.state === `failed`)
+      })
+      const row = await deviceRow(id)
+      expect(row).toMatchObject({ hostId: null, vmState: null })
+      if (c.expected.verdict === `retry`) {
+        const after = c.expected.afterMinutes! * MIN
+        expect(row.state).toBe(`running`)
+        expect(row.retryAt?.getTime()).toBe(t.getTime() + after)
+        // Nothing before the backoff is over.
+        await tick(new Date(t.getTime() + after - MIN))
+        expect(restores()).toBe(before)
+        t = new Date(t.getTime() + after)
+      } else {
+        expect(row.state).toBe(`failed`)
+        expect((await eventsOf(id)).at(-1)).toMatchObject({ kind: `system`, name: `restoreFailed`, fromState: `running`, toState: `failed` })
+        expect(errors).toHaveBeenCalledWith(expect.stringMatching(/restore failed 4 times/))
+      }
+    }
+    // Failed stays failed: no more tries.
+    await tick(new Date(t.getTime() + 24 * 60 * MIN))
+    expect(host.received.filter((c) => c.type === `restoreBackup`)).toEqual([])
+
+    // The owner's restart starts the count over; this restore boots.
+    t = new Date(t.getTime() + 24 * 60 * MIN)
+    clock = t
+    await db.transaction((tx) => runCloudAction(sqlCloudStore(tx), { action: `restart`, callerId: owner, id }))
+    await tick(t)
+    expect(await host.next(`restoreBackup`)).toMatchObject({ vmId: id })
+    await until(async () => (await deviceRow(id)).restorePending === false)
+    expect(await deviceRow(id)).toMatchObject({ state: `running`, hostId: h, vmState: `running`, restoreFailures: 0, retryAt: null })
+  })
+
+  it(`two web processes: a command queued by one reaches a host on the other (NOTIFY, then the tick)`, async () => {
+    await image()
+    const owner = await user()
+    await db.insert(cloudEntitlements).values({ userId: owner, tier: `s`, source: `comp`, startsAt: new Date(Date.now() - 60_000) })
+    const scope = { userIds: [owner] }
+
+    // Process A: no host of its own. Process B: the host's socket, the
+    // NOTIFY listener, no tick (so only the NOTIFY can deliver).
+    const a = new CloudHostHub(sqlHubStore(), { log: () => {}, signer: TEST_SIGNER, tickMs: 0, processId: `proc-a-${id8()}` })
+    const b = new CloudHostHub(sqlHubStore(), {
+      log: () => {},
+      signer: TEST_SIGNER,
+      tickMs: 0,
+      processId: `proc-b-${id8()}`,
+      listen: (onHost) => listenCommands(onHost, { log: () => {} }),
+    })
+    const serverA = await serveHub(a)
+    const serverB = await serveHub(b)
+    cleanups.push(() => serverA.close(), () => serverB.close(), () => a.stop(), () => b.stop())
+    const host = new FakeHost(`test-${id8()}`)
+    const h = await registerHost(host)
+    cleanups.push(() => host.close())
+    await host.connect(serverB.url)
+    await until(async () => (await db.select().from(cloudHosts).where(eq(cloudHosts.id, h)))[0]!.connectedTo === b.processId)
+    expect(a.connected(h)).toBe(false)
+    // Let the listener's LISTEN land.
+    await new Promise((r) => setTimeout(r, 300))
+
+    // ── A's pass places the device on B's host and queues the create ──
+    const { device } = await db.transaction((tx) => runCloudAction(sqlCloudStore(tx), { action: `create`, callerId: owner }))
+    const t = new Date()
+    await db.update(cloudHosts).set({ lastSeenAt: t }).where(eq(cloudHosts.id, h))
+    await reconcileCloud(t, db, a, scope)
+    expect(await host.next(`create`, 5000)).toMatchObject({ vmId: device.id })
+    expect(host.refused).toEqual([])
+    await until(async () => (await deviceRow(device.id)).state === `running`)
+    const [create] = await db
+      .select()
+      .from(cloudHostCommands)
+      .where(and(eq(cloudHostCommands.deviceId, device.id), eq(cloudHostCommands.type, `create`)))
+    expect(create).toMatchObject({ hostId: h, claimedBy: b.processId, ok: true, error: null })
+    expect(create!.handledAt).not.toBeNull()
+
+    // ── without the listener the tick claims ──────────────────────────
+    const c = new CloudHostHub(sqlHubStore(), { log: () => {}, signer: TEST_SIGNER, tickMs: 50, processId: `proc-c-${id8()}` })
+    const serverC = await serveHub(c)
+    cleanups.push(() => serverC.close(), () => c.stop())
+    host.close()
+    await until(() => !b.connected(h))
+    await host.connect(serverC.url)
+    await until(async () => (await db.select().from(cloudHosts).where(eq(cloudHosts.id, h)))[0]!.connectedTo === c.processId)
+    // Idle: eleven minutes later, nothing busy.
+    const later = new Date(t.getTime() + 11 * MIN)
+    await db.update(cloudHosts).set({ lastSeenAt: later }).where(eq(cloudHosts.id, h))
+    await reconcileCloud(later, db, a, scope)
+    expect(await host.next(`suspend`, 5000)).toMatchObject({ vmId: device.id })
+    await until(async () => (await deviceRow(device.id)).vmState === `suspended`)
+    expect(host.refused).toEqual([])
+  })
+
+  it(`two processes' passes at once queue one command, not two`, async () => {
+    await image()
+    const owner = await user()
+    await db.insert(cloudEntitlements).values({ userId: owner, tier: `s`, source: `comp`, startsAt: new Date(Date.now() - 60_000) })
+    const scope = { userIds: [owner] }
+    // A host connected to a third process (nobody claims here).
+    const [host] = await db
+      .insert(cloudHosts)
+      .values({
+        name: `test-${id8()}`,
+        publicKey: `ab`.repeat(32),
+        capacity: { vcpu: 16, ramMb: 65536, diskGb: 1000 },
+        lastSeenAt: new Date(),
+        connectedTo: `elsewhere`,
+      })
+      .returning({ id: cloudHosts.id })
+    made.hosts.push(host!.id)
+    const a = new CloudHostHub(sqlHubStore(), { log: () => {}, signer: TEST_SIGNER, tickMs: 0 })
+    const b = new CloudHostHub(sqlHubStore(), { log: () => {}, signer: TEST_SIGNER, tickMs: 0 })
+    const { device } = await db.transaction((tx) => runCloudAction(sqlCloudStore(tx), { action: `create`, callerId: owner }))
+    const t = new Date()
+    await Promise.all([reconcileCloud(t, db, a, scope), reconcileCloud(t, db, b, scope)])
+    const rows = await db
+      .select()
+      .from(cloudHostCommands)
+      .where(and(eq(cloudHostCommands.deviceId, device.id), eq(cloudHostCommands.type, `create`)))
+    expect(rows).toHaveLength(1)
+    expect((await deviceRow(device.id)).hostId).toBe(host!.id)
+    // Nobody claimed it: dropped after a while, and the level rule asks again.
+    const later = new Date(t.getTime() + 2.5 * MIN)
+    await db.update(cloudHosts).set({ lastSeenAt: later }).where(eq(cloudHosts.id, host!.id))
+    await reconcileCloud(later, db, a, scope)
+    const after = await db.select().from(cloudHostCommands).where(eq(cloudHostCommands.deviceId, device.id))
+    expect(after.filter((r) => r.type === `create`).map((r) => r.error)).toEqual([`unclaimed`, null])
   })
 })
