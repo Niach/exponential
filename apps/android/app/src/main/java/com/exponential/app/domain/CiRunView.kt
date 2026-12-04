@@ -328,7 +328,7 @@ object CiRunView {
                 node("ci-run-jobs-caption", "Text", { put("text", CiRun.jobsCaption(jobs.map { it.status to it.conclusion })); put("variant", "caption") }),
             ),
         )
-        val filter = node("ci-run-jobs-filter", "Input", {
+        val filterField = node("ci-run-jobs-filter", "Input", {
             put("label", CiRun.Copy.FILTER_JOBS)
             put("name", "jobFilter")
             put("type", "search")
@@ -362,11 +362,11 @@ object CiRunView {
             },
         )
         if (phone) {
-            children += stack("ci-run-jobs-list", "vertical", "sm", "stretch", listOf(jobsHead, filter, section))
+            children += stack("ci-run-jobs-list", "vertical", "sm", "stretch", listOf(jobsHead, filterField, section))
         } else {
             val scroll = node("ci-run-jobs-scroll", "ScrollArea", { put("maxHeight", JOBS_MAX_HEIGHT) }, listOf(section))
             val grid = mutableListOf<JsonElement>(
-                node("ci-run-jobs-list", "Box", children = listOf(jobsHead, filter, scroll)) {
+                node("ci-run-jobs-list", "Box", children = listOf(jobsHead, filterField, scroll)) {
                     putJsonObject("style") { put("flexDirection", "column"); put("gap", "\$spacing.sm") }
                 },
             )

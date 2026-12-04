@@ -351,7 +351,7 @@ public enum CiRunView {
             node("ci-run-jobs-title", "Text", props: ["text": .string(CiRun.Copy.jobs), "variant": .string("label")]),
             node("ci-run-jobs-caption", "Text", props: ["text": .string(CiRun.jobsCaption(model.jobs)), "variant": .string("caption")]),
         ])
-        let filter = node("ci-run-jobs-filter", "Input", props: [
+        let filterField = node("ci-run-jobs-filter", "Input", props: [
             "label": .string(CiRun.Copy.filterJobs), "name": .string("jobFilter"), "type": .string("search"),
             "placeholder": .string(CiRun.Copy.filterJobs), "variant": .string("box"), "size": .string("sm"),
             "value": .object(["@path": .string(jobFilterPath)]),
@@ -382,11 +382,11 @@ public enum CiRunView {
         if phone {
             children.append(node("ci-run-jobs-list", "Stack", props: [
                 "direction": .string("vertical"), "gap": .string("sm"), "align": .string("stretch"),
-            ], children: [jobsHead, filter, section]))
+            ], children: [jobsHead, filterField, section]))
         } else {
             let scroll = node("ci-run-jobs-scroll", "ScrollArea", props: ["maxHeight": .number(Double(jobsMaxHeight))], children: [section])
             var grid: [CardJSON] = [
-                node("ci-run-jobs-list", "Box", children: [jobsHead, filter, scroll], extra: ["style": .object([
+                node("ci-run-jobs-list", "Box", children: [jobsHead, filterField, scroll], extra: ["style": .object([
                     "flexDirection": .string("column"), "gap": .string("$spacing.sm"),
                 ])]),
             ]
