@@ -498,6 +498,9 @@ fn entry(id: &str, kind: &str, target: Option<&str>, parent: Option<&str>, name:
 /// it shows at once.
 #[test]
 fn a_hover_during_the_wheel_shows_once_it_rests() {
+    if !gpu_or_skip("a_hover_during_the_wheel_shows_once_it_rests") {
+        return;
+    }
     let mut cx = headless();
     cx.update(seeded);
     let handle = open(&mut cx, size(px(SIDEBAR.0), px(SIDEBAR.1)));
