@@ -1,4 +1,5 @@
 import { useNotificationToasts } from "@/hooks/use-notification-toasts"
+import { LiveCloudDeviceProvider } from "@/components/devices/cloud-device"
 import { isGlobalSearchKey } from "./global-search-shortcut"
 import { Outlet, useNavigate, useParams, useRouterState } from "@tanstack/react-router"
 import { useEffect, useMemo, useState } from "react"
@@ -178,6 +179,8 @@ export function AppLayout({ teamSlug, user }: AppLayoutProps) {
     // count the sidebar and the team page read.
     <TeamSessionsProvider teamIds={sessionTeamIds}>
     <MemberNeedsYouProvider userId={user?.id}>
+    {/* #EXP-2369: THE cloud device seam, live (the synced row + cloud.*). */}
+    <LiveCloudDeviceProvider userId={user?.id ?? ``}>
     <SidebarProvider ref={setSidebarWrapper}>
       <SidebarWidthSync wrapper={sidebarWrapper} occupant={occupant.kind} />
       {/* Team-scoped `#IDENTIFIER` + `@email` resolution for pill
@@ -281,6 +284,7 @@ export function AppLayout({ teamSlug, user }: AppLayoutProps) {
       </GettingStartedProgressProvider>
       </TeamStatusesProvider>
     </SidebarProvider>
+    </LiveCloudDeviceProvider>
     </MemberNeedsYouProvider>
     </TeamSessionsProvider>
   )

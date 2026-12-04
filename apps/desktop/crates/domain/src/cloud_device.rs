@@ -117,8 +117,8 @@ pub struct CloudDeviceSpec {
 }
 
 /// #EXP-2369: THE seam's record, what every cloud-device surface reads
-/// (TS `CloudDeviceView`). Until the cloud_devices shape (#EXP-2363) only
-/// the fixture's `specimen` feeds it.
+/// (TS `CloudDeviceView`): live = [`view_of_row`] over the synced
+/// `cloud_devices` row, the specimens = the fixture's `specimen`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudDeviceView {
@@ -162,6 +162,37 @@ impl CloudDeviceView {
     pub fn card(&self) -> CreateCard {
         create_card(Some(&self.state), self.step.as_deref())
     }
+}
+
+/// #EXP-2369: the LIVE view of a synced `cloud_devices` row: its own tier,
+/// state, queued and step, `active_seconds` / `disk_bytes` (negative or
+/// missing = 0), `periodEnd(period_start)` (the row's `created_at` while no
+/// period was written), and `busy_sessions` counted by [`busy_sessions`].
+pub fn view_of_row(row: &crate::rows::CloudDeviceRow, busy_sessions: u32) -> CloudDeviceView {
+    let count = |value: Option<i64>| value.unwrap_or(0).max(0) as u64;
+    let start = row.period_start.as_deref().or(row.created_at.as_deref()).unwrap_or("");
+    CloudDeviceView {
+        tier: row.tier.clone(),
+        state: row.state.clone(),
+        queued: row.queued,
+        step: row.step.clone(),
+        active_seconds: count(row.active_seconds),
+        disk_bytes: count(row.disk_bytes),
+        busy_sessions,
+        period_end: period_end(start),
+    }
+}
+
+/// A cloud device's busy sessions, as the server's scheduler counts them:
+/// the sessions on its `devices.device_id` (the text id) that have not
+/// ended and are busy (a running turn) or run background tasks.
+pub fn busy_sessions<'a>(sessions: impl IntoIterator<Item = &'a crate::rows::SessionRow>, device_id: &str) -> u32 {
+    sessions
+        .into_iter()
+        .filter(|s| s.device_id.as_deref() == Some(device_id))
+        .filter(|s| s.status.as_deref() != Some("ended"))
+        .filter(|s| s.busy || s.background)
+        .count() as u32
 }
 
 /// The fixture's `specimen` views (`create` = no device: the create card).
@@ -592,6 +623,61 @@ pub fn create_card(state: Option<&str>, step: Option<&str>) -> CreateCard {
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    #[test]
+    fn a_synced_row_maps_to_its_view() {
+        let row: crate::rows::CloudDeviceRow = serde_json::from_value(serde_json::json!({
+            "id": "c1", "user_id": "u1", "device_row_id": "d1", "tier": "m", "state": "running",
+            "queued": "false", "step": null, "period_start": "2026-01-31T10:00:00Z",
+            "active_seconds": "7200", "egress_bytes": 5, "disk_bytes": 3_200_000_000i64,
+        }))
+        .unwrap();
+        let view = view_of_row(&row, 2);
+        assert_eq!(
+            view,
+            CloudDeviceView {
+                tier: "m".into(),
+                state: "running".into(),
+                queued: false,
+                step: None,
+                active_seconds: 7200,
+                disk_bytes: 3_200_000_000,
+                busy_sessions: 2,
+                period_end: "2026-02-28T10:00:00Z".into(),
+            }
+        );
+        assert_eq!(view.usage_rows()[2].value, "2 of 3");
+        assert_eq!(view.card(), CreateCard::None);
+
+        let creating: crate::rows::CloudDeviceRow = serde_json::from_value(serde_json::json!({
+            "id": "c2", "tier": "s", "state": "creating", "queued": true, "step": "reserving",
+            "active_seconds": -4, "created_at": "2026-03-15T00:00:00Z",
+        }))
+        .unwrap();
+        let view = view_of_row(&creating, 0);
+        assert_eq!((view.active_seconds, view.disk_bytes, view.queued), (0, 0, true));
+        assert_eq!(view.period_end, "2026-04-15T00:00:00Z");
+        assert_eq!(view.card(), CreateCard::Progress);
+    }
+
+    #[test]
+    fn busy_sessions_count_like_the_scheduler() {
+        let session = |id: &str, device: &str, status: &str, busy: bool, background: bool| -> crate::rows::SessionRow {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "device_id": device, "status": status, "busy": busy, "background": background,
+            }))
+            .unwrap()
+        };
+        let sessions = [
+            session("a", "vm-1", "active", true, false),
+            session("b", "vm-1", "active", false, true),
+            session("c", "vm-1", "active", false, false),
+            session("d", "vm-1", "ended", true, false),
+            session("e", "vm-2", "active", true, false),
+        ];
+        assert_eq!(busy_sessions(&sessions, "vm-1"), 2);
+        assert_eq!(busy_sessions(&sessions, "vm-3"), 0);
+    }
 
     fn fixture() -> Value {
         serde_json::from_str(FIXTURE_JSON).unwrap()

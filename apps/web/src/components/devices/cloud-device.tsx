@@ -138,12 +138,13 @@ export function cloudViewFromRow(
 function useCloudStatus(userId: string): [CloudStatus | null, () => void] {
   const [status, setStatus] = useState<CloudStatus | null>(null)
   const load = useCallback(() => {
+    if (!userId) return
     trpc.cloud.status
       .query(undefined, SKIP_ERROR_TOAST)
       .then((next) => setStatus(next as CloudStatus))
       .catch(() => undefined)
-  }, [])
-  useEffect(load, [load, userId])
+  }, [userId])
+  useEffect(load, [load])
   return [status, load]
 }
 

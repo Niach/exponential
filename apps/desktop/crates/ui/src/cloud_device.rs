@@ -11,11 +11,12 @@
 //!   [`gear_button`] (the `menu` items, Reset/Delete behind the destructive
 //!   confirm, then Device settings), [`limit_alert`] and [`usage_section`].
 //!
-//! Every piece reads ONE [`CloudDeviceView`] through [`CloudDeviceSource`],
-//! THE seam: until the cloud_devices shape lands (#EXP-2363) it has no data
-//! live (the card and the page's cloud sections stay hidden) and every action
-//! through it fails with the failed-action toast; the `cloud-device`
-//! specimen feeds it the fixture's `specimen` views.
+//! Every piece reads ONE [`CloudDeviceView`] through [`CloudDeviceSource`]:
+//! live = the synced `cloud_devices` row (a device is a cloud device when a
+//! row names its `devices` row) + the cached `cloud.status` (the plan: the
+//! card shows with an active entitlement or a live device), actions through
+//! `cloud.*`; the `cloud-device` specimen feeds the fixture's `specimen`
+//! views (its actions stay the failed-action toast).
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -29,7 +30,9 @@ use gpui_component::{
 
 pub(crate) use domain::cloud_device::{CloudDeviceView, CreateCard, CLOUD_DEVICE};
 use domain::cloud_device::{self as model, ProgressStep, UsageRow};
-use domain::rows::DeviceRow;
+use domain::rows::{CloudDeviceRow, DeviceRow};
+use std::cell::RefCell;
+use std::time::{Duration, Instant};
 
 use crate::controls::{PointerMenuButtonExt as _, WebControl as _};
 use crate::icons::registry;
@@ -70,39 +73,227 @@ impl CloudAct {
     }
 }
 
-/// THE one typed source of the cloud device view (#EXP-2369). Live it has
-/// no data until the cloud_devices shape (#EXP-2363).
+/// How long a `cloud.status` answer serves before the next render refetches.
+const STATUS_TTL: Duration = Duration::from_secs(60);
+
+/// The cached `cloud.status` of the active account (+ the one observer that
+/// redraws on a `cloud_devices` delta).
+#[derive(Default)]
+struct StatusCache {
+    account: Option<String>,
+    status: Option<api::cloud::CloudStatus>,
+    fetched: Option<Instant>,
+    in_flight: bool,
+    /// An action through [`CloudDeviceSource::act`] is running (a second
+    /// press is a no-op until it answered).
+    acting: bool,
+    observed: Option<gpui::EntityId>,
+    _observer: Option<gpui::Subscription>,
+}
+
+thread_local! {
+    // The main thread's cache (every read and write happens on it).
+    static STATUS: RefCell<StatusCache> = RefCell::new(StatusCache::default());
+}
+
+fn account_id(cx: &App) -> Option<String> {
+    sync::Store::try_global(cx)?;
+    crate::queries::active_account(cx).map(|account| account.id)
+}
+
+/// THE one typed source of the cloud device view (#EXP-2369): the synced
+/// `cloud_devices` rows (a device IS a cloud device when a row names its
+/// `devices` row, never by `devices.kind`) and the cached `cloud.status`
+/// (the plan, server-only).
 pub(crate) struct CloudDeviceSource;
 
 impl CloudDeviceSource {
-    /// Whether the live block offers cloud devices at all (the create card's
-    /// `enabled`): false until #EXP-2363.
-    pub(crate) fn enabled(_cx: &App) -> bool {
-        false
-    }
-
-    /// The person's own cloud device, `None` = none (or no data yet).
-    pub(crate) fn mine(_cx: &App) -> Option<CloudDeviceView> {
-        None
-    }
-
-    /// The view of a synced `cloud` device row, `None` = no data yet.
-    pub(crate) fn view(row: &DeviceRow, _cx: &App) -> Option<CloudDeviceView> {
-        if row.kind.as_deref() != Some("cloud") {
-            return None;
+    /// The device-setup block or a device page is on screen: keep
+    /// `cloud.status` fresh (fetched at once, again after [`STATUS_TTL`]) and
+    /// redraw on every `cloud_devices` delta.
+    pub(crate) fn watch(cx: &mut App) {
+        let Some(store) = sync::Store::try_global(cx) else { return };
+        let collection = store.collections().cloud_devices.clone();
+        let account = account_id(cx);
+        let observe = STATUS.with(|cache| cache.borrow().observed != Some(collection.entity_id()));
+        if observe {
+            let observer = cx.observe(&collection, |_, cx| cx.refresh_windows());
+            STATUS.with(|cache| {
+                let mut cache = cache.borrow_mut();
+                cache.observed = Some(collection.entity_id());
+                cache._observer = Some(observer);
+            });
         }
-        None
+        let fetch = STATUS.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            if cache.account != account {
+                cache.account = account.clone();
+                cache.status = None;
+                cache.fetched = None;
+            }
+            let stale = cache.fetched.is_none_or(|at| at.elapsed() >= STATUS_TTL);
+            let go = account.is_some() && stale && !cache.in_flight;
+            if go {
+                cache.in_flight = true;
+            }
+            go
+        });
+        if fetch {
+            fetch_status(account, cx);
+        }
     }
 
-    /// Runs `act`: no router yet, so it fails with the failed-action toast.
+    /// The active entitlement's tier (`None` = no plan, or not fetched yet).
+    fn entitled_tier(cx: &App) -> Option<String> {
+        let account = account_id(cx);
+        STATUS.with(|cache| {
+            let cache = cache.borrow();
+            (cache.account == account).then(|| cache.status.as_ref()?.entitlement.as_ref().map(|e| e.tier.clone())).flatten()
+        })
+    }
+
+    /// Whether the live block offers cloud devices at all (the create card's
+    /// `enabled`): an active entitlement, or a live device already.
+    pub(crate) fn enabled(cx: &App) -> bool {
+        Self::entitled_tier(cx).is_some() || Self::mine_row(cx).is_some()
+    }
+
+    /// The signed-in person's own live `cloud_devices` row.
+    fn mine_row(cx: &App) -> Option<CloudDeviceRow> {
+        let store = sync::Store::try_global(cx)?;
+        let me = crate::session_data::signed_in_user(cx)?;
+        let rows = store.collections().cloud_devices.read(cx);
+        rows.iter().find(|row| row.user_id == me && row.state != "deleted").cloned()
+    }
+
+    /// `row`'s view, its busy sessions counted on its `devices` row.
+    fn view_of(row: &CloudDeviceRow, cx: &App) -> CloudDeviceView {
+        let busy = sync::Store::try_global(cx)
+            .and_then(|store| {
+                let collections = store.collections();
+                let device_row_id = row.device_row_id.as_deref()?;
+                let device_id = collections.devices.read(cx).get(device_row_id)?.device_id.clone()?;
+                Some(model::busy_sessions(collections.sessions.read(cx).iter(), &device_id))
+            })
+            .unwrap_or(0);
+        model::view_of_row(row, busy)
+    }
+
+    /// The person's own cloud device, `None` = none.
+    pub(crate) fn mine(cx: &App) -> Option<CloudDeviceView> {
+        Self::mine_row(cx).map(|row| Self::view_of(&row, cx))
+    }
+
+    /// The view of a synced device row: the live `cloud_devices` row naming
+    /// it (`None` = not a cloud device).
+    pub(crate) fn view(row: &DeviceRow, cx: &App) -> Option<CloudDeviceView> {
+        let store = sync::Store::try_global(cx)?;
+        let cloud = store
+            .collections()
+            .cloud_devices
+            .read(cx)
+            .iter()
+            .find(|cloud| cloud.device_row_id.as_deref() == Some(row.id.as_str()) && cloud.state != "deleted")
+            .cloned()?;
+        let busy = row
+            .device_id
+            .as_deref()
+            .map(|device_id| model::busy_sessions(store.collections().sessions.read(cx).iter(), device_id))
+            .unwrap_or(0);
+        Some(model::view_of_row(&cloud, busy))
+    }
+
+    /// Runs `act`: `create` (the plan's tier) and the gear's actions on the
+    /// person's own device through `cloud.*`; a refusal (its fixture copy)
+    /// or any failure = the failed-action toast. Upgrade / own account have
+    /// no route yet: the failed-action toast.
     pub(crate) fn act(act: CloudAct, cx: &mut App) {
         let (verb, thing) = act.words();
-        crate::action_error::failed_action(&verb, &thing, None, cx);
+        let target = match &act {
+            CloudAct::Create(_) => None,
+            CloudAct::Menu(key) => match Self::mine_row(cx) {
+                Some(row) => Some((key.clone(), row.id)),
+                None => return crate::action_error::failed_action(&verb, &thing, None, cx),
+            },
+            CloudAct::Upgrade | CloudAct::OwnAccount => return crate::action_error::failed_action(&verb, &thing, None, cx),
+        };
+        let Some(trpc) = crate::queries::trpc_client(cx) else {
+            return crate::action_error::failed_action(&verb, &thing, None, cx);
+        };
+        if STATUS.with(|cache| std::mem::replace(&mut cache.borrow_mut().acting, true)) {
+            return;
+        }
+        cx.spawn(async move |cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    match target {
+                        None => api::cloud::cloud_create(&trpc),
+                        Some((action, id)) => api::cloud::cloud_act(&trpc, &action, &id),
+                    }
+                })
+                .await;
+            STATUS.with(|cache| {
+                let mut cache = cache.borrow_mut();
+                cache.acting = false;
+                // The plan's answer moves with the device (hours, device).
+                cache.fetched = None;
+            });
+            cx.update(|cx| {
+                if let Err(err) = result {
+                    crate::action_error::failed_action_err(&verb, &thing, &err, cx);
+                }
+                cx.refresh_windows();
+            });
+        })
+        .detach();
     }
 }
 
+fn fetch_status(account: Option<String>, cx: &mut App) {
+    let trpc = crate::queries::trpc_client(cx);
+    cx.spawn(async move |cx| {
+        let answer = match trpc {
+            Some(trpc) => cx
+                .background_executor()
+                .spawn(async move { api::cloud::cloud_status(&trpc) })
+                .await
+                .map_err(|err| log::debug!("[ui] cloud.status failed (no create card): {err}"))
+                .ok(),
+            None => None,
+        };
+        let changed = STATUS.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            cache.in_flight = false;
+            if cache.account != account {
+                return false;
+            }
+            cache.fetched = Some(Instant::now());
+            // A failed read keeps the last answer.
+            match answer {
+                Some(status) if cache.status.as_ref() != Some(&status) => {
+                    cache.status = Some(status);
+                    true
+                }
+                _ => false,
+            }
+        });
+        if changed {
+            cx.update(|cx| cx.refresh_windows());
+        }
+    })
+    .detach();
+}
+
+/// A specimen's action: no device behind it, the failed-action toast.
+fn specimen_act(act: CloudAct, cx: &mut App) {
+    let (verb, thing) = act.words();
+    crate::action_error::failed_action(&verb, &thing, None, cx);
+}
+
 /// Whether the live device-setup block draws the cloud card.
-pub(crate) fn live_card_shows(cx: &App) -> bool {
+pub(crate) fn live_card_shows(cx: &mut App) -> bool {
+    CloudDeviceSource::watch(cx);
     if !CloudDeviceSource::enabled(cx) {
         return false;
     }
@@ -143,7 +334,11 @@ impl CloudCard {
     fn render_create(&self, cx: &mut gpui::Context<Self>) -> Div {
         let theme = cx.theme();
         let (muted, foreground) = (theme.muted_foreground, theme.foreground);
-        let rows = model::tier_rows(self.selected.as_deref());
+        // Live the tier is the plan's (`cloud.create` takes none): its row
+        // ticked, the rows not pickable; the specimen picks.
+        let live = self.specimen.is_none();
+        let selected = if live { CloudDeviceSource::entitled_tier(cx) } else { self.selected.clone() };
+        let rows = model::tier_rows(selected.as_deref());
         let pick = rows.iter().find(|row| row.selected).map(|row| row.key.clone()).unwrap_or_else(|| CLOUD_DEVICE.default_tier.clone());
         let list = v_flex().gap_2().children(rows.into_iter().enumerate().map(|(ix, row)| {
             let key = row.key.clone();
@@ -161,11 +356,12 @@ impl CloudCard {
                 .rounded(px(theme::tokens::radius::MD))
                 .border_1()
                 .border_color(if row.selected { foreground.opacity(0.7) } else { theme::tokens::glass::STROKE_CARD.to_hsla() })
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.selected = Some(key.clone());
-                    cx.notify();
-                }))
+                .when(!live, |this| {
+                    this.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
+                        this.selected = Some(key.clone());
+                        cx.notify();
+                    }))
+                })
                 .child(div().flex_shrink_0().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).text_color(foreground).child(SharedString::from(row.label)))
                 .child(div().flex_1().min_w_0().truncate().text_sm().text_color(muted).child(SharedString::from(row.spec)))
                 .when(row.selected, |this| this.child(Icon::new(registry::UI_CHECK).size_4().flex_shrink_0().text_color(foreground)))
@@ -179,7 +375,10 @@ impl CloudCard {
                         .primary()
                         .web_sm()
                         .label(CLOUD_DEVICE.copy.create.clone())
-                        .on_click(move |_, _, cx| CloudDeviceSource::act(CloudAct::Create(pick.clone()), cx)),
+                        .on_click(move |_, _, cx| {
+                            let act = CloudAct::Create(pick.clone());
+                            if live { CloudDeviceSource::act(act, cx) } else { specimen_act(act, cx) }
+                        }),
                 ),
             )
     }

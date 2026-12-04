@@ -1803,8 +1803,8 @@ pub(crate) fn open_add_server_dialog(window: &mut Window, cx: &mut gpui::App) {
     // dialog's first frame, dropped with the window.
     let server_card: Rc<RefCell<Option<Entity<crate::device_setup::ServerCard>>>> =
         Rc::new(RefCell::new(None));
-    // #EXP-2369: the cloud card, FIRST in the block (hidden live until the
-    // seam has data, #EXP-2363).
+    // #EXP-2369: the cloud card, FIRST in the block (with an active plan or
+    // a live cloud device).
     let cloud_card: Rc<RefCell<Option<Entity<crate::cloud_device::CloudCard>>>> = Rc::new(RefCell::new(None));
     // #EXP-2175: the runner switches under the two cards.
     let runner_switches: Rc<RefCell<Option<Entity<crate::device_setup::RunnerSwitches>>>> =

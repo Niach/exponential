@@ -728,8 +728,9 @@ impl Render for DevicePageView {
         let me = crate::queries::active_account(cx).map(|account| account.user_id);
         let mine = row.as_ref().and_then(|row| row.user_id.as_deref()).is_some_and(|user| me.as_deref() == Some(user));
 
-        // #EXP-2369: a cloud device's view through THE seam (none live
-        // until #EXP-2363).
+        // #EXP-2369: a cloud device = a synced cloud_devices row naming
+        // this devices row (never `kind`); its view through THE source.
+        crate::cloud_device::CloudDeviceSource::watch(cx);
         let cloud = row.as_ref().and_then(|row| crate::cloud_device::CloudDeviceSource::view(row, cx));
         let mut column = v_flex().gap_6().child(self.render_header(row.as_ref(), online, mine, cloud.as_ref(), cx));
         if let Some(row) = row.as_ref() {
