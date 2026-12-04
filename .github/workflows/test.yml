@@ -1143,12 +1143,15 @@ jobs:
             r=$(jq -r '."eui-swift".result' <<<"$NEEDS")
             [ "$r" = success ] || { echo "::error::eui-swift is required for this PR (Swift, eui-core, the FFI or the generated catalog changed) and ended $r"; exit 1; }
           fi
-          for r in $(jq -r 'to_entries[] | select(.key != "eui-swift") | .value.result' <<<"$NEEDS"); do
+          # #EXP-2439: the error names the job (the run page shows this line
+          # as its alert: "a job ended failure" said nothing).
+          while read -r job r; do
             case "$r" in
               success|skipped) ;;
               # #EXP-2377: a cancelled job is a superseded run, or one that
               # waited on a runner label nobody serves any more (re-run it).
-              cancelled) echo "::error::a job was cancelled (a newer run, or it waited for a runner label no runner serves: re-run)"; exit 1 ;;
-              *) echo "::error::a job ended $r"; exit 1 ;;
+              cancelled) echo "::error::$job was cancelled (a newer run, or it waited for a runner label no runner serves: re-run)"; exit 1 ;;
+              failure) echo "::error::$job failed (open it in the job list for its log)"; exit 1 ;;
+              *) echo "::error::$job ended $r"; exit 1 ;;
             esac
-          done
+          done < <(jq -r 'to_entries[] | select(.key != "eui-swift") | "\(.key) \(.value.result)"' <<<"$NEEDS")
