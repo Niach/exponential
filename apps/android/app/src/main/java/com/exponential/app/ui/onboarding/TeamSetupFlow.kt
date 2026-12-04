@@ -367,7 +367,8 @@ private fun SetupRow(
                         title,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        // Compact: the full name, wrapping, never truncated.
+                        maxLines = if (compact) Int.MAX_VALUE else 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = modifier,
                     )
