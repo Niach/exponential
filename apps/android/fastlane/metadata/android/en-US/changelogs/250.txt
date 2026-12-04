@@ -1,0 +1,6 @@
+- Apps run on the new App Express engine, the same as on the web
+- Design systems: pick your team's look; agents use it too
+- Attach pictures and files when you answer a question or plan
+- Leave a team from its settings
+- Pick several teams at once in the team picker
+- Fewer out-of-memory crashes; decision cards keep the composer visible
