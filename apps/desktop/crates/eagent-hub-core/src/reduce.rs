@@ -720,6 +720,8 @@ struct SendData {
     attachment_ids: Option<Vec<String>>,
     /// The id a fresh root session or a continuation takes.
     fresh_id: Option<String>,
+    /// #EXP-2437: the sending person's name (the server reads it from the user row).
+    user_name: Option<String>,
     /// #EXP-1720: the team a new session starts in (one of the caller's / parent's tree teams).
     team_id: Option<String>,
     /// #EXP-1720/#EXP-2027: a Teams pick: the root's new scope (a message to the Assistant's conversation or a plain
@@ -915,6 +917,19 @@ fn send_message(ctx: &mut Ctx, data: &SendData, caller: Option<&HubSession>) -> 
         };
         return Ok(StepResult { warning: Some(warning), ..out });
     }
+    // #EXP-2437: an ended child whose continuation is live takes nothing itself: the send goes to that continuation
+    // exactly as a send to a running session (never a second revival), with a warning.
+    let next = if is_live(&target) || target.parent_id.is_none() { None } else { live_continuation(&ctx.state, &target.id) };
+    if let Some(next) = next {
+        let redirected = SendData { session_id: Some(next.clone()), ..data.clone() };
+        let out = send_message(ctx, &redirected, caller)?;
+        let redirect = fill(text(&["continuationRedirect"]), &[("id", &target.id), ("continuationId", &next)]);
+        let warning = match &out.warning {
+            Some(inner) if !inner.is_empty() => format!("{redirect} {inner}"),
+            _ => redirect,
+        };
+        return Ok(StepResult { warning: Some(warning), ..out });
+    }
     if let Some(picked) = &data.scope_team_ids {
         // #EXP-1720/#EXP-2027: a Teams pick becomes the root's scope (the Assistant's conversation or a plain chat).
         apply_teams_pick(ctx, &target.id, picked, caller)?;
@@ -949,7 +964,12 @@ fn send_message(ctx: &mut Ctx, data: &SendData, caller: Option<&HubSession>) -> 
         let message_id = post_send(ctx, &target.id, text_, sealed, caller)?;
         return Ok(sent(target.id, message_id));
     };
-    // An ended CHILD continues as its sibling: same parent and depth.
+    // #EXP-2437: a sender whose input still holds this child's unread end report has not seen it end (a stop and a
+    // text racing its end): refused, never a revival.
+    if caller.is_some_and(|c| has_unread_report(&ctx.state, &c.id, &target.id)) {
+        return refuse(ErrorCode::Conflict, text(&["endedReportUnread"]));
+    }
+    // An ended CHILD continues as its sibling: same parent and depth (the caps apply, whoever sends it).
     let depth = if target.depth == 0 { 1 } else { target.depth };
     assert_tree_room(&ctx.state, &target.root_id, depth)?;
     let root = session(&ctx.state, Some(&target.root_id))?;
@@ -970,7 +990,49 @@ fn send_message(ctx: &mut Ctx, data: &SendData, caller: Option<&HubSession>) -> 
     )?;
     let message_id = post_send(ctx, &child.id, text_, sealed, caller)?;
     system_card(ctx, &parent_id, Card::Session { session_id: child.id.clone() });
+    // #EXP-2437: anyone but the parent continuing its child: the parent hears it once (not waking).
+    if caller.map(|c| c.id.as_str()) != Some(parent_id.as_str()) {
+        let actor = match caller {
+            Some(c) => copy::EndActor::Session { id: c.id.clone(), title: None },
+            None => copy::EndActor::Person { name: data.user_name.clone().unwrap_or_default() },
+        };
+        let body = copy::continued_by_text(&target.id, &child.id, &actor);
+        post(
+            ctx,
+            &parent_id,
+            Post { author_kind: AuthorKind::System, author_session_id: None, body, card: None, sealed: false, waking: false },
+        );
+    }
     Ok(sent(child.id, message_id))
+}
+
+/// #EXP-2437: the newest live session of an ended one's lineage (`continuedFromId`, followed down), else none.
+fn live_continuation(state: &HubState, ended_id: &str) -> Option<String> {
+    let mut line: HashSet<&str> = HashSet::from([ended_id]);
+    let mut grew = true;
+    while grew {
+        grew = false;
+        for row in state.sessions.values() {
+            if row.continued_from_id.as_deref().is_some_and(|from| line.contains(from)) && !line.contains(row.id.as_str()) {
+                line.insert(row.id.as_str());
+                grew = true;
+            }
+        }
+    }
+    let mut live: Vec<&HubSession> =
+        state.sessions.values().filter(|row| row.id != ended_id && line.contains(row.id.as_str()) && is_live(row)).collect();
+    live.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| b.id.cmp(&a.id)));
+    live.first().map(|row| row.id.clone())
+}
+
+/// #EXP-2437: `reader`'s input still holds `ended`'s end report, undelivered.
+fn has_unread_report(state: &HubState, reader_id: &str, ended_id: &str) -> bool {
+    state.messages.iter().any(|m| {
+        m.session_id == reader_id
+            && m.author_session_id.as_deref() == Some(ended_id)
+            && m.pending
+            && matches!(m.card, Some(Card::Report { .. }))
+    })
 }
 
 /// The session and its live descendants (a root = its whole tree), deepest first, oldest first.
