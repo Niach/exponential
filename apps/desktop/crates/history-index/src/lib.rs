@@ -12,6 +12,7 @@
 //!   desktop app and the headless daemon run ([`tailer::spawn`]), under
 //!   the resource cap ([`throttle`]) and counting into [`stats`].
 
+pub mod history;
 pub mod mask;
 pub mod pin;
 pub mod project;

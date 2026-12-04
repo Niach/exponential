@@ -91,7 +91,11 @@ import {
   ALWAYS_LOAD_TOOLS,
   GATED_ALWAYS_LOAD_TOOLS,
 } from "@/lib/emcp/always-load"
-import { NOUN_TOOLS } from "@/lib/emcp/nouns"
+import { NOUN_TOOLS, registerNounTools } from "@/lib/emcp/nouns"
+import { ALL_MCP_TOOL_GATES, deviceHistoryOn } from "@/lib/emcp/gates"
+import { FULL_ACCESS } from "@/lib/emcp/scope"
+import type { McpUser } from "@/lib/emcp/server"
+import historyFixture from "@exp/domain-contract/fixtures/sessions-history.json" with { type: "json" }
 import {
   MCP_SERVER_INSTRUCTIONS,
   mcpServerInstructions,
@@ -328,5 +332,37 @@ it(`keeps the run playbook in budget and naming only registered tools`, () => {
     `exponential_show`,
   ]) {
     expect(playbook, `playbook names ${name}`).toContain(name)
+  }
+})
+
+// #EXP-2341 (sessions-history.json `surface`): `history` is listed only for
+// a request whose device gateway reports a history index; hidden, it is in
+// neither the description nor the op enum, and the budgets hold both ways.
+it.each(historyFixture.surface.cases)(`history surface: $name`, async (c) => {
+  const listed = deviceHistoryOn(new Request(`https://x.test/api/mcp`, { headers: c.headers as Record<string, string> }))
+  expect(listed).toBe(c.listed)
+  const gates = { ...ALL_MCP_TOOL_GATES, deviceHistory: listed }
+  const defs = serializeToolDefs(gates)
+  const sessions = defs.find((def) => def.name === `exponential_sessions`)!
+  const description = sessions.description as string
+  const ops = (sessions.inputSchema as { properties: { op: { enum: string[] } } }).properties.op.enum
+  expect(description.includes(historyFixture.surface.note), `note`).toBe(listed)
+  expect(description.includes(`history{`), `signature`).toBe(listed)
+  expect(/\bhistory\b/.test(description)).toBe(listed)
+  expect(ops.includes(`history`)).toBe(listed)
+  for (const def of defs) {
+    const cap = def.name === `exponential_show` ? 3_850 : def.name === `exponential_sessions_send` ? 2_000 : 1_800
+    expect(JSON.stringify(def).length, `${def.name}`).toBeLessThan(cap)
+  }
+  const always: readonly string[] = [...ALWAYS_LOAD_TOOLS, ...GATED_ALWAYS_LOAD_TOOLS]
+  expect(JSON.stringify(defs.filter((def) => always.includes(def.name as string))).length).toBeLessThan(11_000)
+  // A call of the hidden op is an unknown op.
+  if (!listed) {
+    const handlers = new Map<string, (args: Record<string, unknown>) => Promise<{ content: { text: string }[]; isError?: boolean }>>()
+    const server = { registerTool: (name: string, _def: unknown, handler: never) => handlers.set(name, handler) }
+    registerNounTools(server as never, { id: `u` } as unknown as McpUser, new Request(`https://x.test/api/mcp`), FULL_ACCESS, null, gates)
+    const out = await handlers.get(`exponential_sessions`)!({ op: `history`, mode: `search`, query: `x` })
+    expect(out.isError).toBe(true)
+    expect(out.content[0]!.text).toBe(historyFixture.surface.refusal)
   }
 })
