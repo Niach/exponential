@@ -44,7 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -291,7 +291,7 @@ fun DecisionCardView(
                     null
                 },
                 onFold = onFold,
-                modifier = Modifier.onSizeChanged { parts = it.height },
+                modifier = Modifier.naturalHeight { parts = it },
             )
             DecisionPager(
                 model = model,
@@ -309,7 +309,7 @@ fun DecisionCardView(
             // #EXP-2382: while the composer answers, the strip is the composer's.
             if (answering == null) DecisionAttachments(model, draft)
             var footer by remember(ask.id) { mutableIntStateOf(0) }
-            Box(Modifier.onSizeChanged { footer = it.height }) {
+            Box(Modifier.naturalHeight { footer = it }) {
                 DecisionFooterRow(
                     model = model,
                     draft = draft,
@@ -324,6 +324,14 @@ fun DecisionCardView(
             LaunchedEffect(parts, footer, pad) { if (parts > 0 && footer > 0) chromeHeight = parts + footer + pad }
         }
     }
+}
+
+/** Reports a block's NATURAL height (a squeezed card still knows what its
+ *  header and footer need); placed within the constraints. */
+private fun Modifier.naturalHeight(onHeight: (Int) -> Unit): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(maxHeight = androidx.compose.ui.unit.Constraints.Infinity))
+    onHeight(placeable.height)
+    layout(placeable.width, placeable.height.coerceAtMost(constraints.maxHeight)) { placeable.place(0, 0) }
 }
 
 /** #EXP-2382: publishes what THE composer drives while it answers one of

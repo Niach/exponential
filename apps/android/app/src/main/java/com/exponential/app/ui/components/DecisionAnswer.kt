@@ -62,7 +62,7 @@ class AnswerBinding(
     val sendEnabled: Boolean,
     val sending: Boolean,
 ) {
-    val value: TextFieldValue get() = draft.fields[field] ?: TextFieldValue()
+    val value: TextFieldValue get() = draft.fields[this.field] ?: TextFieldValue()
 
     fun setValue(next: TextFieldValue) {
         draft.fields[field] = next

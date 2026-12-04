@@ -65,7 +65,7 @@ import org.robolectric.shadows.ShadowLooper
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h915dp-420dpi")
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-420dpi", application = android.app.Application::class)
 class AnswerModeTest {
     private val header = 64
     private val screen = 915
@@ -111,9 +111,18 @@ class AnswerModeTest {
             val metrics = activity.resources.displayMetrics
             repeat(12) {
                 ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS)
+                // The focused field's caret blinks every frame: Robolectric's
+                // trace log would grow without bound.
+                org.robolectric.shadows.ShadowTrace.reset()
                 root.measure(View.MeasureSpec.makeMeasureSpec(metrics.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(metrics.heightPixels, View.MeasureSpec.EXACTLY))
                 root.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
+                root.draw(Canvas(frame))
             }
+        }
+
+        private val frame: Bitmap by lazy {
+            val metrics = activity.resources.displayMetrics
+            Bitmap.createBitmap(metrics.widthPixels, metrics.heightPixels, Bitmap.Config.ARGB_8888)
         }
 
         private fun composeRoot(view: View): ViewRootForTest? {
@@ -137,7 +146,8 @@ class AnswerModeTest {
         /** A tagged node's bounds in dp, null = not drawn. */
         fun bounds(tag: String): Rect? {
             val density = activity.resources.displayMetrics.density
-            val r = nodes().firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == tag }?.boundsInRoot ?: return null
+            val all = nodes().filter { it.config.getOrNull(SemanticsProperties.TestTag) == tag }
+            val r = all.maxByOrNull { it.boundsInRoot.width * it.boundsInRoot.height }?.boundsInRoot ?: return null
             return Rect(r.left / density, r.top / density, r.right / density, r.bottom / density)
         }
 
