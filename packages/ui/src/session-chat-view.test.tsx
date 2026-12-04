@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { resetDecisionDrafts } from "./decision-card"
+import { DecisionCard, resetDecisionDrafts, type DecisionRow } from "./decision-card"
 import fixture from "@exp/domain-contract/fixtures/session-chat.json"
 import { buildSessionChat, type SessionChatRow } from "@exp/domain-contract/session-tree"
 import {
@@ -364,9 +364,20 @@ describe(`ChatConversation`, () => {
 
   it(`answers a question with free text (the custom row wins over a single pick)`, () => {
     const { onAnswer } = renderRows()
+    // #EXP-2404: the inline card's free text is THE answer tap row; the band
+    // card (its one draft) publishes, THE composer types it.
+    const q1 = ROWS.find((row) => row.id === `q1`) as DecisionRow
+    render(
+      <TooltipProvider>
+        <DecisionCard row={q1} renderText={(text) => text} attachmentSrc={(id) => id} onAnswer={() => {}} />
+        <TestAnswerComposer />
+      </TooltipProvider>
+    )
     const question = document.querySelector(`[data-slot="chat-question"]`) as HTMLElement
     fireEvent.click(question.querySelectorAll(`[data-testid="plan-card-option"]`)[0]!)
-    fireEvent.change(within(question).getByTestId(`plan-card-custom`), { target: { value: `Neither, use C` } })
+    fireEvent.click(within(question).getByTestId(`decision-card-answer-field`))
+    fireEvent.change(screen.getByLabelText(`answer`), { target: { value: `Neither, use C` } })
+    expect(within(question).getByTestId(`decision-card-answer-field`).textContent).toContain(`Neither, use C`)
     fireEvent.click(within(question).getByTestId(`chat-question-answer`))
     expect(onAnswer).toHaveBeenCalledWith(`q1`, { answer: `Neither, use C`, answers: [`Neither, use C`] })
   })
