@@ -52,9 +52,9 @@ The composer's stop button interrupts the turn; **Stop** in the header ends the 
 
 <PlatformShots view="needs-you" platforms={["web"]} />
 
-**Needs you** puts every plan, question and PR ready to merge in one list. A plan opens on its chat's **Plan** tab.
+**Needs you** puts every plan, question and PR ready to merge in one list. Plans and questions sit inline in the chat; a plan opens as its own page.
 
-The chat header carries **Merge PR** with the CI state. A refused merge goes back to the session to fix. With **Yolo mode** on in **Settings → General**, PRs merge by themselves once their sessions are idle. Merging on GitHub works the same.
+PRs land through the merge train: once a PR's checks pass and its session is idle, it queues, is tested with the PRs ahead of it and lands on its own. The chat header's pill shows where it stands (**Queued**, **Testing**, **Merged**, **Checks failing**); a failing PR goes back to its session to fix. The header **…** holds **Hold auto-merge** and, for owners, **Merge now**. The team's **Merge** setting is **Automatic** by default or **After approval**, where a ready PR waits for a person's approval.
 
 ## Agents and triggers
 

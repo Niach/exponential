@@ -280,7 +280,6 @@ final class SyncApplyTests: XCTestCase {
         XCTAssertTrue(session.isRoot)
         XCTAssertFalse(session.isAgent)
         XCTAssertTrue(session.isLive)
-        XCTAssertTrue(session.planMode)
         XCTAssertTrue(session.busy)
         XCTAssertTrue(session.shared)
         XCTAssertTrue(session.guide?.contains("\"attachmentId\":\"a1\"") ?? false)
@@ -309,7 +308,6 @@ final class SyncApplyTests: XCTestCase {
         XCTAssertEqual(patched?.busy, false)
         XCTAssertEqual(patched?.needsInput, true)
         XCTAssertEqual(patched?.title, "Onboarding polish")
-        XCTAssertEqual(patched?.planMode, true)
 
         try await applyBatch(
             messages: [ShapeMessage<SessionEntity>.delete(key: key, value: nil)],
@@ -433,7 +431,6 @@ final class SyncApplyTests: XCTestCase {
             name: "messages", table: "messages", pool: pool
         )
         let stored = try await pool.read { db in try MessageEntity.fetchOne(db, key: "m-c") }
-        XCTAssertEqual(stored?.conversationId, "c-1")
         XCTAssertEqual(stored?.sessionId, "s1")
         let keyed = try await pool.read { try SessionQueries.messages(db: $0, sessionId: "s1") }
         XCTAssertEqual(keyed.map(\.id), ["m-c"])
@@ -1004,13 +1001,13 @@ final class SyncApplyTests: XCTestCase {
             ).save(db)
             // #EXP-1730: messages key by their own `session_id`.
             try MessageEntity(
-                id: "m2", conversationId: "c-child", rootId: "t-new", teamId: "ws1",
+                id: "m2", rootId: "t-new", teamId: "ws1",
                 authorKind: DomainContract.messageAuthorKindAgent, body: "Done",
                 createdAt: "2026-10-13T10:05:00Z", updatedAt: "2026-10-13T10:05:00Z",
                 sessionId: "t-child"
             ).save(db)
             try MessageEntity(
-                id: "m1", conversationId: "c-new", rootId: "t-new", teamId: "ws1",
+                id: "m1", rootId: "t-new", teamId: "ws1",
                 authorKind: DomainContract.messageAuthorKindUser, authorId: "u1", body: "Go",
                 createdAt: at, updatedAt: at, sessionId: "t-new"
             ).save(db)

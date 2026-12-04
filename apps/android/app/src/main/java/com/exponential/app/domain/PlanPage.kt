@@ -31,6 +31,11 @@ object PlanPage {
         const val ROW_PREFIX = "Plan: "
         /** #EXP-2322: a picture whose upload never landed. */
         const val PICTURE_PENDING = "Picture upload pending"
+        /** #EXP-2374: a picture whose load failed (THE pending tile, this text). */
+        const val PICTURE_FAILED = "Picture failed to load"
+
+        fun picturePending(label: String): String = "$PICTURE_PENDING: ${label.ifBlank { "unnamed" }}"
+        fun pictureFailed(label: String): String = "$PICTURE_FAILED: ${label.ifBlank { "unnamed" }}"
     }
 
     /** dp; Android = the `phone` form factor. */

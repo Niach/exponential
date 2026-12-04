@@ -35,9 +35,7 @@ describe(`listedDevices`, () => {
     `src/routes/_app/ci.tsx`,
     `src/hooks/use-device-glyphs.ts`,
     `src/hooks/use-needs-you.ts`,
-    `src/hooks/use-session-agent-usage.ts`,
     `src/hooks/use-session-device.ts`,
-    `src/hooks/use-session-usage-refresh.ts`,
     `src/lib/collections.ts`,
     `src/lib/enet/send-sealed.ts`,
   ]

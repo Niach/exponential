@@ -739,6 +739,9 @@ pub(crate) struct SteerSessionView {
     slash_dismissed_for: Option<String>,
     /// EXP-698/EXP-825: the staged images (the shared composer strip).
     pending_images: PendingImages,
+    /// #EXP-2382: THE composer typing a waiting card's answer (the chat's
+    /// draft and strip set aside meanwhile).
+    answer_mode: Option<chat_tab_composer::AnswerMode>,
     /// Hosted as a ROOT session's composer ([`Self::host_root_composer`]):
     /// Send⇄Stop follows the whole tree.
     tree_scope: bool,
@@ -1214,6 +1217,7 @@ impl SteerSessionView {
             slash: None,
             slash_dismissed_for: None,
             pending_images: PendingImages::default(),
+            answer_mode: None,
             tree_scope: false,
             hide_empty_replay: false,
             replayed: false,
@@ -10349,6 +10353,9 @@ impl SteerSessionView {
             .map(|row| row.id.as_str())
             .collect();
         let front = crate::decision_card::open_front(&ask_ids, cx);
+        // #EXP-2382: a tap row's request for one of these cards (answer
+        // mode in THE composer below), or the answered card gone.
+        self.answer_band(&ask_ids, front.as_deref(), window, cx);
         for row in rows.iter_mut() {
             if let Some((ask, name)) = asks.iter().find(|(ask, _)| ask.id() == row.id) {
                 crate::decision_card::fold_row(row, ask, name.as_deref(), cx);

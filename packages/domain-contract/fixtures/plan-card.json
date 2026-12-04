@@ -1231,7 +1231,7 @@
     }
   ],
   "pages": {
-    "$comment": "#EXP-2294 (#EXP-2283 schema step 1, ADDITIVE): a plan is a sequence of PAGES. `exponential_show {plan: {title?, pages: [{title?, text?, pictures?: [label], question?: {id, prompt, options, multi?, custom?}}]}}` (`text` + `questions` stays accepted, never both forms in one call; caps: contract.json planCard `pagesMax` pages, `questionsMax` questions over all pages, question ids unique across pages, a page needs text, pictures or a question; `pictures` = labels of the call's top-level `pictures` upload namespace). `ask` gains `text?` (GFM above the question) + `pictures?` (labels), stored on the question card as `text` + `textPictures`. STORED: the plan card keeps `title` + `pages` (each page normalized: {title, text, pictures, question}, nulls and [] spelled out) AND the legacy `plan` + `questions` = `legacyPlan(title, pages)` (server + the desktop gateway, `legacyPlanCases`): each page's blocks `## {title}`, the text, one `![{label}](upload:{label})` per picture, blocks and pages joined by a blank line (question-only pages add nothing); empty text = the title, else \"\"; `questions` = the pages' questions in page order. So an old client renders the joined markdown + every question, answers stay keyed by question id (`answerIssue`/`answerText` read `questions`), `resolveUpload` rewrites `upload:<label>` in `plan`, every page's `text` and a question card's `text`. READ ×4: `planPages(card)` (`planPagesCases`: the WHOLE list): a plan with a non-empty `pages` = those pages normalized (title/text trimmed, empty = null; `pictures` = the string labels; RENDER ×4: append each page picture as `![label](/api/attachments/{id})` when resolved, otherwise as `![label](upload:label)` and render `Picture upload pending: label`; the legacy markdown form follows the same pending placeholder rule; a question normalized {id, prompt, multi (default false), custom (default true), options [{label, description|null, picture|null}]}, one without a string id/prompt = null; a page left with nothing = dropped); a LEGACY plan = its `plan` split at level-2 headings (a line starting `## ` outside a ``` / ~~~ fence; the heading = the page title, the lines up to the next = its text; the text before the first heading = an untitled page when non-empty) then ONE page per question; a question card = ONE page {text, textPictures, the question as a plan question with id `questionId`}. Pages are a view of the card, never answered separately: the decision + answers stay the card's.",
+    "$comment": "#EXP-2374 (ADDITIVE, old clients unchanged): (1) MULTI: a plan question's `multi` (default false) is named in `exponential_show`'s description (`question {id, prompt, options, multi}`); `multi: true` = THE multi option rows (a leading checkbox glyph per option, the `chooseAny` caption) in the band card AND on the plan page ×4, any number of picks, the answer = `answers[id]` the picked labels in option order (+ the typed text), `answerText` joins them. (2) A PAGE'S genUI VIEW: a page may carry `surface` (THE card `surface` shape: {version: \"1.0\", root, data?}, validated like it, `surfaceReadable` likewise; show input `pages[].surface`, stored on the page only when set, never in the legacy `plan`). `planPages` reads it as `surface` (null when absent or not an object with `root`); a page holding only a surface is kept. RENDER ×4 (band card step and plan page alike): the page's title, text, pictures (THE mosaic), THEN its surface in THE card surface frame (`card.surfaceRadius`/`surfacePadding`, the `copy.surface` label above), THEN its question. The CARD's own `surface` keeps its place under the FIRST page, now on the plan page too (it was drawn only in the card). A page surface paints live (no transport, `set` only, links per #EXP-1674) but its data model is NOT answered: only the card surface's data rides `surfaceData`. (3) NO PICTURE VANISHES: `planPages` appends every declared `pictures` label that no page shows (not in a page's `pictures`, no option's `picture`, no page text embedding `](upload:<label>)` or `](/api/attachments/<its attachmentId>)`) to the FIRST page's `pictures` in declaration order (no page at all = one page holding them); still pending = plan-page.json `copy.picturePending`, a picture whose load FAILS = the same tile with `copy.pictureFailed: <label or alt>` (glyph `editor-image`, never an empty frame or a broken-image glyph) ×4 in THE mosaic and THE carousel; an inline markdown picture that fails keeps eUI Markdown's own fallback (its alt text). (4) SEALED cards resolve `upload:` in every page text when opened (sealed-content.json, #EXP-2375). #EXP-2294 (#EXP-2283 schema step 1, ADDITIVE): a plan is a sequence of PAGES. `exponential_show {plan: {title?, pages: [{title?, text?, pictures?: [label], question?: {id, prompt, options, multi?, custom?}}]}}` (`text` + `questions` stays accepted, never both forms in one call; caps: contract.json planCard `pagesMax` pages, `questionsMax` questions over all pages, question ids unique across pages, a page needs text, pictures or a question; `pictures` = labels of the call's top-level `pictures` upload namespace). `ask` gains `text?` (GFM above the question) + `pictures?` (labels), stored on the question card as `text` + `textPictures`. STORED: the plan card keeps `title` + `pages` (each page normalized: {title, text, pictures, question}, nulls and [] spelled out) AND the legacy `plan` + `questions` = `legacyPlan(title, pages)` (server + the desktop gateway, `legacyPlanCases`): each page's blocks `## {title}`, the text, one `![{label}](upload:{label})` per picture, blocks and pages joined by a blank line (question-only pages add nothing); empty text = the title, else \"\"; `questions` = the pages' questions in page order. So an old client renders the joined markdown + every question, answers stay keyed by question id (`answerIssue`/`answerText` read `questions`), `resolveUpload` rewrites `upload:<label>` in `plan`, every page's `text` and a question card's `text`. READ ×4: `planPages(card)` (`planPagesCases`: the WHOLE list): a plan with a non-empty `pages` = those pages normalized (title/text trimmed, empty = null; `pictures` = the string labels; RENDER ×4: append each page picture as `![label](/api/attachments/{id})` when resolved, otherwise as `![label](upload:label)` and render `Picture upload pending: label`; the legacy markdown form follows the same pending placeholder rule; a question normalized {id, prompt, multi (default false), custom (default true), options [{label, description|null, picture|null}]}, one without a string id/prompt = null; a page left with nothing = dropped); a LEGACY plan = its `plan` split at level-2 headings (a line starting `## ` outside a ``` / ~~~ fence; the heading = the page title, the lines up to the next = its text; the text before the first heading = an untitled page when non-empty) then ONE page per question; a question card = ONE page {text, textPictures, the question as a plan question with id `questionId`}. Pages are a view of the card, never answered separately: the decision + answers stay the card's.",
     "questionId": "question"
   },
   "planPagesCases": [
@@ -1261,12 +1261,14 @@
           "title": null,
           "text": "Ship the pages.\n\n- one\n- two",
           "pictures": [],
+          "surface": null,
           "question": null
         },
         {
           "title": null,
           "text": null,
           "pictures": [],
+          "surface": null,
           "question": {
             "id": "layout",
             "prompt": "Which layout?",
@@ -1299,18 +1301,21 @@
           "title": null,
           "text": "Intro line.",
           "pictures": [],
+          "surface": null,
           "question": null
         },
         {
           "title": "Layout",
           "text": "The card sits above.\n\n### Detail\n\nSmall.",
           "pictures": [],
+          "surface": null,
           "question": null
         },
         {
           "title": "Schema",
           "text": "Pages.",
           "pictures": [],
+          "surface": null,
           "question": null
         }
       ]
@@ -1326,12 +1331,14 @@
           "title": "Empty",
           "text": null,
           "pictures": [],
+          "surface": null,
           "question": null
         },
         {
           "title": "Code",
           "text": "```md\n## not a page\n```\n\n~~~\n## nor this\n~~~",
           "pictures": [],
+          "surface": null,
           "question": null
         }
       ]
@@ -1362,6 +1369,7 @@
           "title": null,
           "text": null,
           "pictures": [],
+          "surface": null,
           "question": {
             "id": "schema",
             "prompt": "Remove the legacy fields when?",
@@ -1450,12 +1458,14 @@
           "pictures": [
             "web-chat"
           ],
+          "surface": null,
           "question": null
         },
         {
           "title": null,
           "text": null,
           "pictures": [],
+          "surface": null,
           "question": {
             "id": "schema",
             "prompt": "Remove the legacy fields when?",
@@ -1474,12 +1484,14 @@
           "title": null,
           "text": "A broken question.",
           "pictures": [],
+          "surface": null,
           "question": null
         },
         {
           "title": "Last",
           "text": "Done.",
           "pictures": [],
+          "surface": null,
           "question": null
         }
       ]
@@ -1496,6 +1508,7 @@
           "title": null,
           "text": "Plan.",
           "pictures": [],
+          "surface": null,
           "question": null
         }
       ]
@@ -1532,6 +1545,7 @@
             "a",
             "b"
           ],
+          "surface": null,
           "question": {
             "id": "question",
             "prompt": "Which one?",
@@ -1570,6 +1584,7 @@
           "title": null,
           "text": null,
           "pictures": [],
+          "surface": null,
           "question": {
             "id": "question",
             "prompt": "Go?",
@@ -1588,6 +1603,291 @@
               }
             ]
           }
+        }
+      ]
+    },
+    {
+      "name": "#EXP-2374: a page's surface rides its page; a page with only a surface is kept; the card's surface is never folded in",
+      "card": {
+        "kind": "plan",
+        "plan": "legacy",
+        "surface": {
+          "version": "1.0",
+          "root": {
+            "id": "s",
+            "component": "Stack",
+            "children": [
+              {
+                "id": "t",
+                "component": "Text",
+                "props": {
+                  "text": "Draft"
+                }
+              }
+            ]
+          }
+        },
+        "pages": [
+          {
+            "title": "Layout",
+            "text": "The card.",
+            "pictures": [],
+            "surface": {
+              "version": "1.0",
+              "root": {
+                "id": "s",
+                "component": "Stack",
+                "children": [
+                  {
+                    "id": "t",
+                    "component": "Text",
+                    "props": {
+                      "text": "Draft"
+                    }
+                  }
+                ]
+              }
+            },
+            "question": null
+          },
+          {
+            "title": null,
+            "text": null,
+            "pictures": [],
+            "surface": {
+              "version": "1.0",
+              "root": {
+                "id": "s",
+                "component": "Stack",
+                "children": [
+                  {
+                    "id": "t",
+                    "component": "Text",
+                    "props": {
+                      "text": "Draft"
+                    }
+                  }
+                ]
+              }
+            },
+            "question": null
+          },
+          {
+            "title": "Bad",
+            "text": "x",
+            "pictures": [],
+            "surface": "not a surface",
+            "question": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "title": "Layout",
+          "text": "The card.",
+          "pictures": [],
+          "surface": {
+            "version": "1.0",
+            "root": {
+              "id": "s",
+              "component": "Stack",
+              "children": [
+                {
+                  "id": "t",
+                  "component": "Text",
+                  "props": {
+                    "text": "Draft"
+                  }
+                }
+              ]
+            }
+          },
+          "question": null
+        },
+        {
+          "title": null,
+          "text": null,
+          "pictures": [],
+          "surface": {
+            "version": "1.0",
+            "root": {
+              "id": "s",
+              "component": "Stack",
+              "children": [
+                {
+                  "id": "t",
+                  "component": "Text",
+                  "props": {
+                    "text": "Draft"
+                  }
+                }
+              ]
+            }
+          },
+          "question": null
+        },
+        {
+          "title": "Bad",
+          "text": "x",
+          "pictures": [],
+          "surface": null,
+          "question": null
+        }
+      ]
+    },
+    {
+      "name": "#EXP-2374: a declared picture no page shows joins the FIRST page's pictures (an embed by label or by its uploaded id, a page picture and an option picture all count as shown)",
+      "card": {
+        "kind": "plan",
+        "plan": "legacy",
+        "pictures": [
+          {
+            "label": "web-a",
+            "attachmentId": null,
+            "width": null,
+            "height": null
+          },
+          {
+            "label": "web-b",
+            "attachmentId": "00000000-0000-4000-8000-0000000000b2",
+            "width": 10,
+            "height": 10
+          },
+          {
+            "label": "web-c",
+            "attachmentId": null,
+            "width": null,
+            "height": null
+          },
+          {
+            "label": "web-d",
+            "attachmentId": null,
+            "width": null,
+            "height": null
+          },
+          {
+            "label": "web-e",
+            "attachmentId": "00000000-0000-4000-8000-0000000000e5",
+            "width": 10,
+            "height": 10
+          },
+          {
+            "label": "web-f",
+            "attachmentId": null,
+            "width": null,
+            "height": null
+          }
+        ],
+        "pages": [
+          {
+            "title": "One",
+            "text": "![a](upload:web-a)",
+            "pictures": [],
+            "question": null
+          },
+          {
+            "title": "Two",
+            "text": "![b](/api/attachments/00000000-0000-4000-8000-0000000000b2)",
+            "pictures": [
+              "web-c"
+            ],
+            "question": {
+              "id": "q",
+              "prompt": "Which?",
+              "multi": true,
+              "options": [
+                {
+                  "label": "D",
+                  "picture": "web-d"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": [
+        {
+          "title": "One",
+          "text": "![a](upload:web-a)",
+          "pictures": [
+            "web-e",
+            "web-f"
+          ],
+          "surface": null,
+          "question": null
+        },
+        {
+          "title": "Two",
+          "text": "![b](/api/attachments/00000000-0000-4000-8000-0000000000b2)",
+          "pictures": [
+            "web-c"
+          ],
+          "surface": null,
+          "question": {
+            "id": "q",
+            "prompt": "Which?",
+            "multi": true,
+            "custom": true,
+            "options": [
+              {
+                "label": "D",
+                "description": null,
+                "picture": "web-d"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "#EXP-2374: a legacy plan's unshown picture joins its first page too",
+      "card": {
+        "kind": "plan",
+        "plan": "## Architecture\n\nThe loop.",
+        "pictures": [
+          {
+            "label": "architecture",
+            "attachmentId": "00000000-0000-4000-8000-0000000000c1",
+            "width": null,
+            "height": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "title": "Architecture",
+          "text": "The loop.",
+          "pictures": [
+            "architecture"
+          ],
+          "surface": null,
+          "question": null
+        }
+      ]
+    },
+    {
+      "name": "#EXP-2374: a card whose only content is an unshown picture = one page holding it",
+      "card": {
+        "kind": "plan",
+        "plan": "",
+        "pictures": [
+          {
+            "label": "web-a",
+            "attachmentId": null,
+            "width": null,
+            "height": null
+          }
+        ]
+      },
+      "expected": [
+        {
+          "title": null,
+          "text": null,
+          "pictures": [
+            "web-a"
+          ],
+          "surface": null,
+          "question": null
         }
       ]
     }

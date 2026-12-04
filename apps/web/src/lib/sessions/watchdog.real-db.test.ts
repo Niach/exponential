@@ -1244,4 +1244,61 @@ describe.skipIf(!ready.ok)(`#FEED-257: needs input clears with what set it`, () 
     expect(own).toHaveLength(0)
     expect((await db.select().from(messages).where(inSession(rootId))).length).toBe(before)
   }, COLD_CASE_MS)
+
+  it(`#EXP-2383 dangling: an idle child nothing can wake hears it once on itself; still dangling after that turn, its parent hears it once; new input re-arms it; a person's own root never`, async () => {
+    const w = await world()
+    relay.on = true
+    const rootId = await w.root()
+    const child = await w.child(rootId, `push the fix`)
+    await w.host.claim({ sessionId: child, deviceId: w.deviceId })
+    await w.host.report({ sessionId: child, status: `running`, busy: true })
+    await w.host.report({ sessionId: child, status: `idle`, busy: false })
+    // A person's own root, idle as long with nothing to wake it: exempt.
+    const own = await w.root(`mine`)
+    await w.host.claim({ sessionId: own, deviceId: w.deviceId })
+    await db.update(messages).set({ consumedAt: new Date() }).where(inSession(child))
+    await db.update(messages).set({ consumedAt: new Date() }).where(inSession(own))
+    const idle = (minutes: number) => ago(minutes * MIN).toISOString()
+    const turn = (id: string, minutes: number) =>
+      backdate(() => sql`UPDATE sessions SET last_turn_at = ${idle(minutes)} WHERE id = ${id}`)
+    await turn(child, watchdog.danglingMinutes + 20)
+    await turn(own, watchdog.danglingMinutes + 20)
+    // Its Request came before that turn (the watchdog's clock is in 2000).
+    await backdate(() => sql`UPDATE messages SET created_at = ${idle(watchdog.danglingMinutes + 60)} WHERE conversation_id = ${sessionConversation(child)}`)
+    const selfLines = async (id: string) =>
+      (await lines(id, `watch_fired`, id)).filter((m) => m.body === BUS_COPY.session_dangling)
+
+    await runWatchdog(NOW)
+    expect(await selfLines(child)).toMatchObject([{ authorKind: `user`, consumedAt: null }])
+    expect((await selfLines(child))[0]!.card).not.toHaveProperty(`watchId`)
+    expect(relay.nudges).toContainEqual({ userId: w.owner, deviceId: w.deviceId })
+    expect(await selfLines(own)).toHaveLength(0)
+    expect(await row(child)).toMatchObject({ blocked: null, needsInput: false })
+    // Said once: the line waits as pending input.
+    await runWatchdog(NOW)
+    expect(await selfLines(child)).toHaveLength(1)
+
+    // Its device ran the turn the line caused and it ended quiet: another danglingMinutes later its parent hears it.
+    const [line] = await selfLines(child)
+    await backdate(
+      () => sql`UPDATE messages SET created_at = ${idle(watchdog.danglingMinutes + 15)}, consumed_at = ${idle(watchdog.danglingMinutes + 14)} WHERE id = ${line!.id}`
+    )
+    await turn(child, watchdog.danglingMinutes + 10)
+    await runWatchdog(NOW)
+    expect(await lines(rootId, `session_interrupted`, child)).toMatchObject([
+      { authorKind: `system`, authorSessionId: child, consumedAt: null, body: BUS_COPY.session_dangling_listeners },
+    ])
+    await runWatchdog(NOW)
+    expect(await lines(rootId, `session_interrupted`, child)).toHaveLength(1)
+    expect(await selfLines(child)).toHaveLength(1)
+
+    // New input after the line re-arms it: the next stretch is told on itself again.
+    const next = await db.transaction((tx) => insertMessage(tx, child, { authorKind: `user`, authorId: w.owner, body: `keep going` }))
+    await backdate(
+      () => sql`UPDATE messages SET created_at = ${idle(watchdog.danglingMinutes + 8)}, consumed_at = ${idle(watchdog.danglingMinutes + 8)} WHERE id = ${next}`
+    )
+    await turn(child, watchdog.danglingMinutes + 5)
+    await runWatchdog(NOW)
+    expect(await selfLines(child)).toHaveLength(2)
+  }, COLD_CASE_MS)
 })

@@ -142,6 +142,9 @@ android {
         // (ShapeClient error paths); return defaults instead of throwing
         // "not mocked".
         unitTests.isReturnDefaultValues = true
+        // #EXP-2382: Robolectric renders THE composer (material3's TextField
+        // reads its own string resources).
+        unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.dependsOn(robolectricJars)
             it.inputs.files(robolectricJars).withPropertyName("robolectricJars").withPathSensitivity(PathSensitivity.NAME_ONLY)
@@ -328,7 +331,6 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.graphics)
-    implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     implementation(libs.navigation.compose)
 
@@ -347,7 +349,6 @@ dependencies {
     implementation(libs.sentry.okhttp)
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.kotlinx.json)
-    implementation(libs.ktor.client.auth)
     implementation(libs.ktor.client.logging)
     implementation(libs.ktor.client.websockets)
     implementation(libs.kotlinx.serialization.json)

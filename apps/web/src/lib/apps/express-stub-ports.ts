@@ -10,6 +10,7 @@
 import ports from "@exp/eengine/fixtures/ports.json" with { type: "json" }
 import checkFixture from "@exp/eengine/fixtures/express-check.json" with { type: "json" }
 import type { PortAnswer } from "@exp/eengine/express"
+import { HOST_PORT_KINDS } from "@exp/eengine/express-host"
 
 type Json = Record<string, unknown>
 const isObject = (v: unknown): v is Json => !!v && typeof v === `object` && !Array.isArray(v)
@@ -30,6 +31,8 @@ export const REGISTERED_PORT_KINDS: Json = {
     const snap = (ports as unknown as { capabilityPorts: { kinds: Record<string, string>; snapshot: { capability: string; portKind: Json } } }).capabilityPorts
     return { [snap.kinds[snap.snapshot.capability]!]: snap.snapshot.portKind }
   })(),
+  // #VAPP-340: the `exponential` kind every synced host serves.
+  ...HOST_PORT_KINDS,
 }
 
 /** The stub's kinds for `body`'s ports (`portKinds` of the run) and the

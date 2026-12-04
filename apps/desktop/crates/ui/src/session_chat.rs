@@ -246,6 +246,17 @@ pub(crate) fn decide_on_plan_tab(message_id: &str, session_id: &str, cx: &mut Ap
     cx.default_global::<PlanTabDecisions>().asked.insert(message_id.to_string(), root);
 }
 
+/// #EXP-2382: an answer row pressed on THE plan page returns to the chat of
+/// `session_id` the way a decision taken there does (the plan tab closes on
+/// the chat's next frame), so its composer answers.
+pub(crate) fn leave_plan_tab(session_id: &str, cx: &mut App) {
+    let Some(root) = crate::session_data::session(session_id, cx).map(|session| session.root_id_or_self().to_string()) else {
+        return;
+    };
+    cx.default_global::<PlanTabDecisions>().landed.insert(root);
+    cx.refresh_windows();
+}
+
 /// An answer's outcome: a tab decision that succeeded lands, a refusal stays on
 /// the tab.
 fn settle_plan_tab_decision(message_id: &str, ok: bool, cx: &mut App) {
@@ -6186,6 +6197,116 @@ mod tests {
             let shot = cx.capture_screenshot(window.into()).expect("a capture");
             shot.save(format!("{dir}/{name}.png")).expect("saved");
         }
+        std::mem::forget(cx);
+    }
+
+    /// #EXP-2382 (decision-card.json ANSWER MODE) pictures: the session
+    /// screen with a waiting question card in its band; its "Other…" row
+    /// pressed, THE composer answers it (the chip, the field holding the
+    /// answer), then its "+" open in answer mode (Photo or file only). Run
+    /// with `EXP_ANSWER_SHOTS=/tmp/answer cargo test -p ui -- --ignored answer_mode_pictures --nocapture`.
+    #[test]
+    #[ignore]
+    fn answer_mode_pictures() {
+        use std::sync::Arc;
+        use sync::ShapeRow as _;
+        let dir = std::env::var("EXP_ANSWER_SHOTS").expect("EXP_ANSWER_SHOTS = the output folder");
+        let mut cx = gpui::HeadlessAppContext::with_platform(crate::test_text_system(), Arc::new(crate::shell_bench::Assets), gpui_platform::current_headless_renderer);
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+            let store = Store::open(cx, None, None);
+            cx.set_global(store);
+            crate::queries::set_own_device_id_for_test("d1", cx);
+            let collections = Store::global(cx).collections().clone();
+            let root: SessionRow = serde_json::from_value(serde_json::json!({
+                "id": "r1", "team_id": "t1", "root_id": "r1", "status": "waiting", "shared": true,
+                "title": "WoW Bot", "device_id": "d2",
+                "created_at": "2026-12-04T03:00:00.000Z", "updated_at": "2026-12-04T03:00:00.000Z",
+            }))
+            .unwrap();
+            collections.sessions.update(cx, |c, cx| {
+                c.seed(root.key(), root);
+                cx.notify();
+            });
+            let message: domain::rows::MessageRow = serde_json::from_value(serde_json::json!({
+                "id": "q1", "conversation_id": "r1", "session_id": "r1", "author_kind": "agent",
+                "created_at": "2026-12-04T03:01:00.000Z",
+                "card": {
+                    "kind": "question",
+                    "question": "Which login flow should the bot use for the WoW account? The current one breaks with the new launcher, so pick the one to build first or describe another.",
+                    "options": ["Battle.net token", "Password + authenticator"],
+                    "optionDescriptions": ["Reuse the launcher's token file", null],
+                    "multi": false,
+                    "custom": true,
+                },
+            }))
+            .unwrap();
+            collections.messages.update(cx, |c, cx| {
+                c.seed(message.key(), message);
+                cx.notify();
+            });
+        });
+        let events = vec![
+            steer::ViewerEvent::Phase(steer::ViewerPhase::Live),
+            steer::ViewerEvent::Activity(1, steer::ActivityEvent::user_message("The bot can't log in since the launcher update. Fix it.")),
+            steer::ViewerEvent::Activity(2, steer::ActivityEvent::tool("Grep", Some("login( · 4 matches across 2 files".into()))),
+            steer::ViewerEvent::Activity(3, steer::ActivityEvent::narration("The launcher now stores a session token instead of the password prompt. Two ways forward, I need you to pick one.")),
+        ];
+        let window = cx
+            .open_window(gpui::size(gpui::px(1100.), gpui::px(820.)), |window, cx| cx.new(|cx| SessionChatScreenView::new("r1".to_string(), window, cx)))
+            .expect("a headless window");
+        let view = window.root(&mut cx).expect("the view");
+        let inner = cx.update(|cx| view.read(cx).root_view.read(cx).inner().clone());
+        cx.update(|cx| inner.update(cx, |inner, cx| inner.apply_events_for_test(events, cx)));
+        let frames = |cx: &mut gpui::HeadlessAppContext| {
+            for _ in 0..6 {
+                cx.update_window(window.into(), |_, window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                })
+                .expect("a frame draws");
+                cx.run_until_parked();
+            }
+        };
+        frames(&mut cx);
+        let shot = cx.capture_screenshot(window.into()).expect("a capture");
+        shot.save(format!("{dir}/desktop-answer-row.png")).expect("saved");
+        // The card's "Other…" row pressed.
+        cx.update(|cx| crate::answer_mode::request("q1", crate::plan_card::QUESTION_KEY, None, cx));
+        frames(&mut cx);
+        cx.update_window(window.into(), |_, window, cx| {
+            assert_eq!(crate::answer_mode::active_key("q1", cx).as_deref(), Some(crate::plan_card::QUESTION_KEY), "answering");
+            let document = inner.read(cx).composer_document().expect("the composer document");
+            document.update(cx, |document, cx| {
+                assert!(document.focus_field("chat_composer", window, cx), "the field focuses");
+                document.type_into("chat_composer", "Use the launcher's token, but fall back to the authenticator when the token is older than a day.", window, cx);
+            });
+        })
+        .expect("typed");
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, window, cx| {
+            let document = inner.read(cx).composer_document().expect("the composer document");
+            document.update(cx, |document, cx| document.flush_field("chat_composer", None, window, cx));
+        })
+        .expect("flushed");
+        frames(&mut cx);
+        let shot = cx.capture_screenshot(window.into()).expect("a capture");
+        shot.save(format!("{dir}/desktop-answering.png")).expect("saved");
+        cx.update(|cx| assert!(crate::plan_card::field_text("q1", crate::plan_card::QUESTION_KEY, cx).starts_with("Use the launcher"), "the card's draft holds it"));
+        cx.update_window(window.into(), |_, window, cx| {
+            assert!(inner.update(cx, |inner, cx| inner.open_composer_plus(None, window, cx)), "the + opens");
+        })
+        .expect("the menu opens");
+        frames(&mut cx);
+        cx.update_window(window.into(), |_, _, cx| {
+            let document = inner.read(cx).composer_document().expect("the composer document");
+            document.update(cx, |document, cx| document.advance_clock(std::time::Duration::from_secs(10), cx));
+        })
+        .expect("at rest");
+        frames(&mut cx);
+        let shot = cx.capture_screenshot(window.into()).expect("a capture");
+        shot.save(format!("{dir}/desktop-answer-plus.png")).expect("saved");
         std::mem::forget(cx);
     }
 

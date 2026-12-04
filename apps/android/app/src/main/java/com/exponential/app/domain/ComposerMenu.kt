@@ -32,8 +32,9 @@ enum class ComposerMenuRowId(val wire: String) {
 
 enum class ComposerMenuRowKind { Submenu, Item, Toggle }
 
-/** S-3: which composer the "+" sits on (a row's `surfaces`). */
-enum class ComposerMenuSurface(val wire: String) { Launch("launch"), Session("session"), Agent("agent") }
+/** S-3: which composer the "+" sits on (a row's `surfaces`); #EXP-2382
+ *  `answer` = THE session composer typing a waiting card's answer. */
+enum class ComposerMenuSurface(val wire: String) { Launch("launch"), Session("session"), Agent("agent"), Answer("answer") }
 
 /** When a row shows (fixture `conditions`). */
 enum class ComposerMenuCondition(val wire: String) {
@@ -198,11 +199,13 @@ object ComposerMenu {
 
     private val LAUNCH = setOf(ComposerMenuSurface.Launch)
     private val LAUNCH_AND_AGENT = setOf(ComposerMenuSurface.Launch, ComposerMenuSurface.Agent)
-    private val ALL = ComposerMenuSurface.entries.toSet()
+    private val ALL = setOf(ComposerMenuSurface.Launch, ComposerMenuSurface.Session, ComposerMenuSurface.Agent)
+    /** #EXP-2382: add-file is also the answer composer's only row. */
+    private val WITH_ANSWER = ComposerMenuSurface.entries.toSet()
 
     /** Every row in fixture order (`rows`). */
     val ROWS: List<ComposerMenuEntry> = listOf(
-        ComposerMenuEntry.Row(ComposerMenuRowId.AddFile, ComposerMenuRowKind.Item, "Photo or file", icon = "ui-attach", surfaces = ALL),
+        ComposerMenuEntry.Row(ComposerMenuRowId.AddFile, ComposerMenuRowKind.Item, "Photo or file", icon = "ui-attach", surfaces = WITH_ANSWER),
         ComposerMenuEntry.Row(ComposerMenuRowId.ImplementIssue, ComposerMenuRowKind.Submenu, "Issue", icon = "editor-issue-ref", surfaces = ALL),
         ComposerMenuEntry.Row(
             ComposerMenuRowId.Prompts, ComposerMenuRowKind.Submenu, "Prompts",

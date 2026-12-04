@@ -678,6 +678,44 @@ fn bad_request_400_resnapshots_instead_of_wedging() {
     harness.stop();
 }
 
+/// EXP-2394: a server that KEEPS answering 400 (a bad column, a deploy in
+/// progress) must not be hammered: each 400 still resnapshots, but the loop
+/// waits out the same capped exponential backoff as a transport error
+/// (jittered 500ms → 1s → 2s …) instead of the flat 500ms refetch pause.
+/// The flat pause sent ~58 requests a minute per shape per device.
+#[test]
+fn repeated_400s_back_off_exponentially() {
+    let _serial = serial();
+    let server = MockShapeServer::start(bad_request_400());
+    server.push(snapshot("h-1", "0_0", &[("a", "A")]));
+
+    let dir = TempDir::new("400-backoff");
+    let store = Arc::new(ShapeStore::open(&dir.db_path()).unwrap());
+    let mut harness = ClientHarness::spawn(&server, Arc::clone(&store), "issues");
+
+    assert!(wait_until(Duration::from_secs(5), || {
+        store.count(shape_by_name("issues").unwrap()).unwrap() == 1
+    }));
+    std::thread::sleep(Duration::from_millis(3_500));
+    harness.stop();
+
+    // Every request after the snapshot answered 400. With the backoff the
+    // gaps are ≥350ms, ≥700ms, ≥1.4s (−30% jitter), so at most 4 fit into
+    // 3.5s; the flat 500ms pause fits ~7.
+    let requests = server.requests();
+    let failed: Vec<Instant> = requests.iter().skip(1).map(|r| r.at).collect();
+    assert!(failed.len() >= 2, "the loop kept retrying: {}", failed.len());
+    assert!(failed.len() <= 4, "400s retried without backoff: {} requests", failed.len());
+    // …and the gaps grow: each ≥ 1.4× the bound of the one before.
+    let gaps: Vec<Duration> = failed.windows(2).map(|w| w[1] - w[0]).collect();
+    for pair in gaps.windows(2) {
+        assert!(pair[1] > pair[0], "backoff gaps must grow: {gaps:?}");
+    }
+    // The 400 still resnapshots (marker set, the stale row stays visible).
+    assert!(store.shape_state("issues").unwrap().is_some_and(|s| s.needs_refetch));
+    assert_eq!(issue_ids(&store), HashSet::from(["a".into()]));
+}
+
 /// §5.6c hardening: a refetch (post-409) response that decodes to ZERO
 /// messages AND carries no `snapshot-end` (empty or malformed body) must NOT
 /// wipe the table or clear the refetch marker. An unguarded apply would run

@@ -153,9 +153,17 @@ public final class ShapeClient<T: Codable & Sendable>: Sendable {
                     pendingRecoveryReport = false
                     SyncDebug.shared.reportRecovery(name: shapeName, .recovered)
                 }
-                backoffMs = 500
-                if poll.shouldPause {
-                    try await Task.sleep(for: .milliseconds(500))
+                if poll.backOff {
+                    // #EXP-2399: a 400 resnapshot climbs the same 500ms→30s
+                    // ladder as a transport error; only a real success
+                    // resets it.
+                    try await Task.sleep(for: .milliseconds(backoffMs))
+                    backoffMs = min(backoffMs * 2, 30_000)
+                } else {
+                    backoffMs = 500
+                    if poll.shouldPause {
+                        try await Task.sleep(for: .milliseconds(500))
+                    }
                 }
             } catch is CancellationError {
                 throw CancellationError()
@@ -295,6 +303,11 @@ public final class ShapeClient<T: Codable & Sendable>: Sendable {
         /// A refetch is pending (409 / inline must-refetch), or a non-live poll
         /// made no progress — pace the loop so it can't spin-request.
         let shouldPause: Bool
+        /// #EXP-2399: the server refused the request (400) and the shape was
+        /// marked for a resnapshot. Not a success: the loop waits out the
+        /// exponential backoff instead of the flat pause, so a server that
+        /// keeps answering 400 isn't hammered.
+        var backOff = false
         /// The response's `electric-cursor` header (EXP-656). Nil on every
         /// path that doesn't reach a 2xx body.
         let cursor: String?
@@ -397,7 +410,9 @@ public final class ShapeClient<T: Codable & Sendable>: Sendable {
         // else rescues it). Treat it exactly like a 409 rotation — drop the
         // handle, mark needs_refetch and resnapshot on the next poll — which
         // costs one extra snapshot in the worst case and unwedges the shape in
-        // the expected one.
+        // the expected one. #EXP-2399: but at backoff: a server that keeps
+        // answering 400 (a bad column, a deploy in progress) must not get a
+        // resnapshot every 500ms from every phone.
         if httpResponse.statusCode == 400 {
             let newHandle = httpResponse.value(forHTTPHeaderField: "electric-handle") ?? ""
             logger.warning("[\(self.shapeName)] HTTP 400 — resnapshotting shape")
@@ -408,7 +423,7 @@ public final class ShapeClient<T: Codable & Sendable>: Sendable {
                     needsRefetch: true, isLive: false
                 ).save(db)
             }
-            return PollResult(shouldPause: true, cursor: nil)
+            return PollResult(shouldPause: true, backOff: true, cursor: nil)
         }
 
         // Dead-session gate: shape reads always carry the bearer, so a 401 is

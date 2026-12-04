@@ -60,7 +60,7 @@ public enum AttachmentLinks {
         if MarkdownImageUtils.isDraft(urlString) { return nil }
         let path: String
         if let url = URL(string: urlString), url.scheme != nil {
-            guard isSameOrigin(url, as: baseURL) else { return nil }
+            guard AttachmentsApi.isSameOrigin(url, as: baseURL) else { return nil }
             path = url.path
         } else {
             path = String(urlString.prefix { $0 != "?" && $0 != "#" })
@@ -98,26 +98,5 @@ public enum AttachmentLinks {
             out.append(character)
         }
         return out
-    }
-
-    // Mirrors the app's `AttachmentURL.isSameOrigin` (scheme + host + effective
-    // port) — parse time has no access to the app target.
-    static func isSameOrigin(_ url: URL, as base: URL?) -> Bool {
-        guard let base,
-              let scheme = url.scheme?.lowercased(),
-              scheme == base.scheme?.lowercased(),
-              let host = url.host?.lowercased(),
-              host == base.host?.lowercased()
-        else { return false }
-        return effectivePort(of: url) == effectivePort(of: base)
-    }
-
-    private static func effectivePort(of url: URL) -> Int? {
-        if let port = url.port { return port }
-        switch url.scheme?.lowercased() {
-        case "https": return 443
-        case "http": return 80
-        default: return nil
-        }
     }
 }

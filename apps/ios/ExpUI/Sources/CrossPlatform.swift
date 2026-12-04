@@ -25,10 +25,3 @@ public enum Platform {
         UIPasteboard.general.string = string
     }
 }
-
-extension View {
-    /// Shorthand for `.navigationBarTitleDisplayMode(.inline)`.
-    public func inlineNavigationTitle() -> some View {
-        self.navigationBarTitleDisplayMode(.inline)
-    }
-}

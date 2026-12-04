@@ -44,6 +44,20 @@ pub struct DecisionCopy {
     pub counts: DecisionCounts,
     /// #EXP-2324 ATTACH: the answer fields' attach button.
     pub attach: String,
+    /// #EXP-2382 ANSWER MODE: the composer's answering chip
+    /// ('Answering: {label}'), its X, the field's placeholder.
+    pub answering: String,
+    pub leave_answer: String,
+    pub answer_placeholder: String,
+    /// #EXP-2382: the picked options' line of a squeezed card ('{labels}').
+    pub picked: String,
+}
+
+impl DecisionCopy {
+    /// `copy.answering` over the chip's label.
+    pub fn answering_line(&self, label: &str) -> String {
+        self.answering.replace("{label}", label)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -78,6 +92,9 @@ pub struct DecisionLayout {
     pub max_body_fraction: f32,
     /// #EXP-2326: the open headline's scroll cap (px).
     pub max_title_height: f32,
+    /// #EXP-2382: under this much body (px) an answering card squeezes to
+    /// its header + the picked line (phones).
+    pub answer_min_body: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -101,6 +118,9 @@ pub struct DecisionTestIds {
     /// #EXP-2324 ATTACH: the attach button, the card's strip.
     pub attach: String,
     pub attachments: String,
+    /// #EXP-2382: an answer field's tap row, the composer's answering chip.
+    pub answer_field: String,
+    pub answering: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -140,6 +160,9 @@ pub struct DecisionPage {
     /// Picture labels.
     #[serde(default)]
     pub pictures: Vec<String>,
+    /// #EXP-2374: the page's own genUI view (raw `{version, root, data?}`).
+    #[serde(default)]
+    pub surface: Option<serde_json::Value>,
     #[serde(default)]
     pub question: Option<DecisionPageQuestion>,
 }
@@ -351,6 +374,7 @@ impl From<&crate::plan_card::PlanPage> for DecisionPage {
             title: page.title.clone(),
             text: page.text.clone(),
             pictures: page.pictures.clone(),
+            surface: page.surface.clone(),
             question: page.question.as_ref().map(|question| DecisionPageQuestion { id: question.id.clone(), prompt: question.prompt.clone() }),
         }
     }
@@ -449,6 +473,13 @@ mod tests {
         assert_eq!(spec.layout.option_row_padding, [6., 10.]);
         assert_eq!(spec.layout.max_title_height, 160.);
         assert_eq!(spec.test_ids.card, "decision-card");
+        // #EXP-2382 ANSWER MODE.
+        assert_eq!(spec.copy.answering_line("Which colour?"), "Answering: Which colour?");
+        assert_eq!(spec.copy.leave_answer, "Stop answering");
+        assert_eq!(spec.copy.answer_placeholder, "Type your answer");
+        assert_eq!(spec.layout.answer_min_body, 96.);
+        assert_eq!(spec.test_ids.answer_field, "decision-card-answer-field");
+        assert_eq!(spec.test_ids.answering, "decision-card-answering");
     }
 
     #[test]

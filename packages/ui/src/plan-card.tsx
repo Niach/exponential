@@ -381,6 +381,7 @@ export function PlanCardQuestionBlock({
   customText,
   onPick,
   onCustom,
+  customRow,
   attachmentSrc,
   closedFree,
   className,
@@ -391,6 +392,9 @@ export function PlanCardQuestionBlock({
   /** Absent = closed. */
   onPick?: (next: string[]) => void
   onCustom?: (text: string) => void
+  /** #EXP-2404: the free-text row the host draws instead of a field (THE
+   *  answer tap row; the composer types it). */
+  customRow?: ReactNode
   attachmentSrc: (attachmentId: string) => string
   /** A closed card's free answer (not an option), shown as a line. */
   closedFree?: ReactNode
@@ -415,9 +419,7 @@ export function PlanCardQuestionBlock({
         attachmentSrc={attachmentSrc}
         label={question.prompt}
       />
-      {onPick && question.custom && onCustom && (
-        <PlanCardCustomField value={customText} onChange={onCustom} label={question.prompt} />
-      )}
+      {onPick && question.custom && (customRow ?? (onCustom && <PlanCardCustomField value={customText} onChange={onCustom} label={question.prompt} />))}
       {!onPick && closedFree}
     </div>
   )

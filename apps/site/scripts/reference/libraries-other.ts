@@ -152,7 +152,7 @@ export const REFERENCE: ReferenceSource[] = [
     source: `docs/libraries.md`,
     slug: `docs/sdk/agents/reference/migrating`,
     title: `Migrating from agent-runtime`,
-    description: `Moving from exponential-agent-runtime to eagent: the one-release shim and the new tag.`,
+    description: `exponential-agent-runtime was the old name of eagent, now retired: moving a dependency to eagent and its tag.`,
     transform: (md) => untitled(section(`Migrating`, `Rules for the extractions`))(`\n` + md),
   },
 

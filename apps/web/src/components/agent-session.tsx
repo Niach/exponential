@@ -745,7 +745,7 @@ export function AgentSessionView({
   )
   const surfaceArrived = useLiveArrivals(surfaceCards.map((row) => row.id))
   const openPlan = useOpenPlan()
-  // FEED-140: a waiting tool-posted card STAYS inline (the dock holds it too).
+  // #EXP-2293: a waiting tool-posted card is the band's only (decision-card.json); it draws inline once closed.
   const renderToolCards = (ids: readonly string[], keyPrefix: string): ReactNode =>
     ids
       .map((id) => {

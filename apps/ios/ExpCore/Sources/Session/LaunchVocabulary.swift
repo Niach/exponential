@@ -91,12 +91,6 @@ public enum LaunchVocabulary {
         agent == "claude"
     }
 
-    /// Plan mode is claude's own (EXP-441); codex has no launch-into-plan
-    /// mode. EXP-849 dropped the second agent that had one.
-    public static func supportsPlanMode(_ agent: String) -> Bool {
-        agent == "claude"
-    }
-
     /// The agents [device] can actually RUN, in contract order.
     public static func agents(of device: SteerDevice?) -> [String] {
         let supported = device?.agentIds ?? []

@@ -105,9 +105,27 @@ mod guard_tests {
         std::fs::File::open("/dev/null").unwrap().into()
     }
 
-    fn is_open(fd: i32) -> bool {
-        // SAFETY: F_GETFD on a number; nothing is touched.
-        unsafe { libc::fcntl(fd, libc::F_GETFD) != -1 }
+    /// A descriptor to close plus a witness of it: the write end of a pipe
+    /// and its non-blocking read end. Checking a closed descriptor by its
+    /// number raced the other test threads, which may reuse the number the
+    /// moment it is free (#EXP-2381); the read end sees EOF only once every
+    /// copy of the write end is gone.
+    pub(super) fn witnessed() -> (OwnedFd, OwnedFd) {
+        use std::os::fd::FromRawFd;
+        let mut ends = [0; 2];
+        // SAFETY: pipe2 fills both slots on success; we own them from here.
+        assert_eq!(unsafe { libc::pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) }, 0);
+        unsafe { (OwnedFd::from_raw_fd(ends[1]), OwnedFd::from_raw_fd(ends[0])) }
+    }
+
+    /// Whether the write end behind `reader` is still open anywhere.
+    pub(super) fn is_open(reader: &OwnedFd) -> bool {
+        let mut byte = 0u8;
+        // SAFETY: a one-byte read into a local on a descriptor we own.
+        let n = unsafe { libc::read(reader.as_raw_fd(), (&mut byte as *mut u8).cast(), 1) };
+        // EOF (0) = closed; EAGAIN = a writer still holds it.
+        assert!(n <= 0, "nothing writes into the witness pipe");
+        n != 0
     }
 
     /// #EDE-218 as it happened: libseat left errno 0 behind a failed
@@ -120,20 +138,19 @@ mod guard_tests {
 
     #[test]
     fn a_close_that_panics_or_fails_returns_and_the_descriptor_is_closed() {
-        let fd = null();
-        let raw = fd.as_raw_fd();
+        let (fd, witness) = witnessed();
+        assert!(is_open(&witness));
         // Before the fix this panic left through libinput's C frames and
         // aborted the compositor.
         assert!(!close_guarded(|| rustix_takes_errno_zero(fd)));
-        assert!(!is_open(raw), "the descriptor outlived the panicking close");
+        assert!(!is_open(&witness), "the descriptor outlived the panicking close");
 
-        let fd = null();
-        let raw = fd.as_raw_fd();
+        let (fd, witness) = witnessed();
         assert!(!close_guarded(|| {
             drop(fd);
             Err("Device not taken")
         }));
-        assert!(!is_open(raw));
+        assert!(!is_open(&witness));
         assert!(close_guarded(|| Ok::<(), String>(())));
     }
 
@@ -159,7 +176,7 @@ mod tests {
         backend::session::{AsErrno, Session},
         reexports::{input::LibinputInterface, rustix::fs::OFlags},
     };
-    use std::{cell::Cell, os::fd::AsRawFd, rc::Rc};
+    use std::{cell::Cell, rc::Rc};
 
     /// What the stand-in session does when asked to close.
     #[derive(Clone, Copy)]
@@ -188,12 +205,14 @@ mod tests {
         open_panics: bool,
         open_errno: Option<i32>,
         closes: Rc<Cell<usize>>,
+        /// The read end behind the last descriptor `open` handed out.
+        witness: Rc<Cell<Option<OwnedFd>>>,
     }
 
     impl Stall {
         fn new(close: Close) -> (Self, Rc<Cell<usize>>) {
             let closes = Rc::new(Cell::new(0));
-            (Self { close, open_panics: false, open_errno: None, closes: closes.clone() }, closes)
+            (Self { close, open_panics: false, open_errno: None, closes: closes.clone(), witness: Rc::default() }, closes)
         }
     }
 
@@ -206,7 +225,11 @@ mod tests {
             }
             match self.open_errno {
                 Some(errno) => Err(Refused(errno)),
-                None => Ok(std::fs::File::open("/dev/null").unwrap().into()),
+                None => {
+                    let (fd, witness) = super::guard_tests::witnessed();
+                    self.witness.set(Some(witness));
+                    Ok(fd)
+                }
             }
         }
 
@@ -236,24 +259,21 @@ mod tests {
         }
     }
 
-    fn is_open(fd: i32) -> bool {
-        // SAFETY: F_GETFD on a number; nothing is touched.
-        unsafe { libc::fcntl(fd, libc::F_GETFD) != -1 }
-    }
-
     #[test]
     fn a_close_the_seat_fails_or_panics_in_returns_and_the_descriptor_is_closed() {
+        use super::guard_tests::is_open;
         for close in [Close::Fails, Close::Panics] {
             let (session, closes) = Stall::new(close);
+            let witness = session.witness.clone();
             let mut interface = SeatInterface::from(session);
             let fd = interface.open_restricted(Path::new("/dev/input/event0"), libc::O_RDWR).unwrap();
-            let raw = fd.as_raw_fd();
-            assert!(is_open(raw));
+            let witness = witness.take().expect("the open made a witnessed descriptor");
+            assert!(is_open(&witness));
             // Before #EDE-218 the panic left through libinput's C frames
             // here and aborted the compositor.
             interface.close_restricted(fd);
             assert_eq!(closes.get(), 1);
-            assert!(!is_open(raw), "the descriptor outlived the failed close");
+            assert!(!is_open(&witness), "the descriptor outlived the failed close");
         }
     }
 

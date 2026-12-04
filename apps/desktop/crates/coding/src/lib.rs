@@ -85,6 +85,7 @@ pub use eagent::lockfile;
 pub mod managed_codex;
 // EXP-1099: the rotating log file + the heartbeat failure policy.
 pub mod logging;
+pub mod history_stats;
 pub mod mcp_gateway;
 pub mod mcp_json;
 pub mod mcp_servers;

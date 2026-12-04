@@ -13,6 +13,7 @@ import {
   landingConfirmed,
   mergedText,
   mergedNowText,
+  mergedSideText,
   mergeNowFollowUp,
   mergeNowQueuedText,
   mergeNowRefusal,
@@ -93,6 +94,8 @@ describe(`merge-train fixture`, () => {
               ? heldText(i.number, i.reason)
               : kind === `merged_now`
                 ? mergedNowText(i.number, i.base, i.by, i.red)
+                : kind === `merged_side`
+                  ? mergedSideText(i.numbers, i.base, i.target)
                 : kind === `merge_now_queued`
                   ? mergeNowQueuedText(i.number, i.red, i.behind)
                   : stuckText(i.number, i.reason)

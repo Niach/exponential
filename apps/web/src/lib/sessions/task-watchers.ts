@@ -9,7 +9,7 @@
 // TERMINAL outcome (the report, a failure, an event firing), kept on the
 // `mcp_tasks` row after the watched session's rows are gone.
 import { and, asc, desc, eq, inArray, lte, sql, type SQL } from "drizzle-orm"
-import { isTerminal, taskReduce, type SurfaceCard, type TaskEvent, type TaskState, type TaskStatus } from "@exp/emcp/tasks"
+import { taskReduce, type SurfaceCard, type TaskEvent, type TaskState, type TaskStatus } from "@exp/emcp/tasks"
 import { db } from "@/db/connection"
 import { mcpElicitations, mcpRequestStates, mcpTasks, messages, sessionWatches, type SessionWatchKind } from "@/db/schema"
 import { inSession } from "@/lib/sessions/messages"
@@ -204,9 +204,6 @@ export async function handOverTaskWatches(tx: Tx, ended: string, next: string): 
     await tx.update(mcpTasks).set({ ref: next, lastUpdatedAt: new Date() }).where(and(eq(mcpTasks.id, row.taskId!), eq(mcpTasks.ref, ended)))
   }
 }
-
-/** Is `status` terminal (the row's stored status). */
-export const taskRowTerminal = (row: Pick<TaskRow, `status`>) => isTerminal(row.status)
 
 /** The watchdog's sweep: expired tasks (their watcher rows cascade; a
  *  watched session keeps running, an ordinary session), spent

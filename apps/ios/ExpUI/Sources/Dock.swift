@@ -170,8 +170,13 @@ public struct DockView<Composer: View>: View {
                     .frame(maxWidth: DesignTokens.Transcript.maxWidth)
                     .frame(maxWidth: .infinity)
                     .transition(.opacity)
+                    // #EXP-2379: the open card takes what is left after
+                    // the composer and the pile (its body scrolls).
+                    .layoutPriority(-1)
             }
+            // #EXP-2379: the composer gets its height first.
             composer
+                .layoutPriority(1)
         }
         .animation(motion.standard, value: rows.map(\.id))
         .accessibilityElement(children: .contain)

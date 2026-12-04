@@ -224,10 +224,6 @@ const ROOT_STYLE: CSSProperties = {
  *  nearest scroll container, and the body IS one. */
 export const FACE_BODY_TOUCH_CLASS = `touch-pan-y touch-pinch-zoom`
 
-/** EXP-1190: a tab body whose lists scroll INSIDE it (My Work) hands the
- *  same rule down to those scrollers. */
-export const TAB_BODY_TOUCH_CLASS = `${FACE_BODY_TOUCH_CLASS} [&_.overflow-y-auto]:touch-pan-y [&_.overflow-y-auto]:touch-pinch-zoom [&_.overflow-auto]:touch-pan-y [&_.overflow-auto]:touch-pinch-zoom`
-
 interface Gesture {
   x: number
   y: number
