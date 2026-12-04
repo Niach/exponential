@@ -87,6 +87,9 @@ object CiRun {
         val FIX_JOB = ciRunCopy("fixPrompt.job")
         val FIX_READ = ciRunCopy("fixPrompt.read")
         val FIX_TAIL = ciRunCopy("fixPrompt.tail")
+        /** #EXP-2439: the jobs filter field. */
+        const val FILTER_JOBS = "Filter jobs"
+        const val NO_JOB_MATCHES = "No job matches"
         val EMPTY_LOG = ciRunCopy("emptyLog")
         val PIPELINE_ERROR = ciRunCopy("pipelineError")
         val NONE = ciRunCopy("none")
@@ -127,6 +130,9 @@ object CiRun {
 
     /** ci-run.json `fixLogLines`: the log tail Fix with an agent quotes. */
     val FIX_LOG_LINES: Int = limits.fixLogLines.toInt()
+
+    /** #EXP-2439 ci-run.json `jobFilterAbove`: the jobs filter shows above this many jobs. */
+    const val JOB_FILTER_ABOVE = 8
 
     enum class RunStatus(val wire: String) {
         Queued("queued"), Running("running"), Passed("passed"), Failed("failed"), Cancelled("cancelled")

@@ -370,6 +370,7 @@ dependencies = [
  "gpui-kit-assets",
  "gpui-pre",
  "gpui-pre-platform",
+ "libc",
  "log",
  "observability",
  "resvg 0.45.1",

@@ -10,7 +10,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -129,10 +131,12 @@ fun CiRunPage(
             Column(Modifier.padding(padding)) { SkeletonRows(rows = 4) }
             return@PinnedScaffold
         }
-        val tree = remember(run, jobs, selectedJobId, log, nowMs, busy, repository, pullRequest, author, jobOpen, context) {
+        // #EXP-2439: the jobs filter field's text.
+        var filter by remember { mutableStateOf("") }
+        val tree = remember(run, jobs, selectedJobId, log, nowMs, busy, repository, pullRequest, author, jobOpen, context, filter) {
             CiRunView.ciRunTree(
                 run, jobs, selectedJobId, log, nowMs, phone = true, busy = busy,
-                repository = repository, pullRequest = pullRequest, author = author, jobOpen = jobOpen, context = context,
+                repository = repository, pullRequest = pullRequest, author = author, jobOpen = jobOpen, context = context, filter = filter,
             )
         }
         Column(
@@ -145,6 +149,7 @@ fun CiRunPage(
         ) {
             CiSurface(surfaceId = "ci-run-${run.id}", tree = tree) { name, context, payload ->
                 when (name) {
+                    CiRunView.Events.FILTER -> filter = (payload?.get("value") as? JsonPrimitive)?.contentOrNull ?: ""
                     CiRunView.Events.SELECT -> {
                         // A press DRILLS into the job (its Card alone; Back returns).
                         val job = (context?.get("job") as? JsonPrimitive)?.contentOrNull

@@ -110,3 +110,35 @@ describe(`Dock local first`, () => {
     expect(performance.getEntriesByName(DOCK_TIMING.measure)).toHaveLength(1)
   })
 })
+
+// #EXP-2443 (dock.json SHEET AREA): a sheet opened under a holding region
+// (THE Assistant widget's body) is drawn INSIDE that region, never as a
+// page-wide portal; its scrim and Escape close it.
+describe(`DockSheet in a sheet area`, () => {
+  it(`portals into the area, closes on the scrim and Escape`, async () => {
+    const { DockSheet, DockSheetArea } = await import(`./dock`)
+    const area = document.createElement(`div`)
+    document.body.append(area)
+    const onOpenChange = vi.fn()
+    const row = { id: `watches`, icon: `ui-clock`, tint: `muted`, label: `Waiting on`, caption: null } as const
+    render(
+      <DockSheetArea.Provider value={area}>
+        <DockSheet row={row} open onOpenChange={onOpenChange}>
+          <p>Body</p>
+        </DockSheet>
+      </DockSheetArea.Provider>
+    )
+    const sheet = screen.getByRole(`dialog`, { name: `Waiting on` })
+    expect(area.contains(sheet)).toBe(true)
+    expect(sheet.textContent).toContain(`Body`)
+    act(() => {
+      sheet.dispatchEvent(new KeyboardEvent(`keydown`, { key: `Escape`, bubbles: true }))
+    })
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    act(() => {
+      ;(area.querySelector(`[aria-hidden]`) as HTMLElement).click()
+    })
+    expect(onOpenChange).toHaveBeenCalledTimes(2)
+    area.remove()
+  })
+})

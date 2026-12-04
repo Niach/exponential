@@ -130,6 +130,7 @@
     "endWhyNone": "no summary given",
     "endWhySealed": "its summary is end-to-end encrypted",
     "endWhere": " Its work is on branch {branch}; uncommitted work is saved by its device as exp/leftover-{id8} when its run is killed.",
+    "endProcessGone": "Ended: its process went away on its device before the session ended itself.",
     "endSpared": "{top} was ended by {actor}: {why}. You were working, so you keep running: finish this turn, commit and push your work, then end yourself with exponential_sessions_write {op: \"end\", summary} naming what you did.",
     "endSparedParent": "{top} was ended by {actor}: {why}. Sessions below you are still working, so you keep running and they report to you: once they have, commit and push your work, then end yourself with exponential_sessions_write {op: \"end\", summary} naming what you did.",
     "watchAt": "It is {label}, the time you asked to be woken at.",

@@ -194,6 +194,10 @@ export function endLine(row: { id: string; branch?: string | null }, cause: EndC
   return branch ? `${head}${fill(copy.endWhere, { branch, id8: row.id.slice(0, 8) })}` : head
 }
 
+/** #EXP-2335 (tree.json): the line of a row its device's report ended without an `endReason` (its process went
+ *  away); its report stays its own. */
+export const endProcessGoneText = (): string => copy.endProcessGone
+
 /** #EXP-2335: the waking line of a row an End spared: `working` = it was mid-turn, else a session working below
  *  it keeps it alive. */
 export function endSparedText(working: boolean, cause: EndCause): string {

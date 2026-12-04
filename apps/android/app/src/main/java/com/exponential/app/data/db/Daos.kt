@@ -548,6 +548,10 @@ interface SessionIssueDao {
     @Query("SELECT * FROM session_issues WHERE issue_id = :issueId ORDER BY created_at, id")
     fun observeByIssue(issueId: String): Flow<List<SessionIssueEntity>>
 
+    // #EXP-2443: the watched sessions' links (the waits rows' identifiers).
+    @Query("SELECT * FROM session_issues WHERE session_id IN (:sessionIds) ORDER BY session_id, sort_order, created_at, id")
+    fun observeBySessions(sessionIds: List<String>): Flow<List<SessionIssueEntity>>
+
     // FEED-243: a team's links (the app host's `exp:issues?touched=`).
     @Query("SELECT * FROM session_issues WHERE team_id = :teamId ORDER BY session_id, issue_id, id")
     fun observeByTeam(teamId: String): Flow<List<SessionIssueEntity>>
@@ -1024,6 +1028,10 @@ abstract class PullRequestDao(private val db: RoomDatabase) {
 
     @Query("SELECT * FROM pull_requests WHERE id = :id LIMIT 1")
     abstract fun observeById(id: String): Flow<PullRequestEntity?>
+
+    // #EXP-2443: the watched pull requests (the waits rows).
+    @Query("SELECT * FROM pull_requests WHERE id IN (:ids) ORDER BY created_at, id")
+    abstract fun observeByIds(ids: List<String>): Flow<List<PullRequestEntity>>
 
     @Query("SELECT * FROM pull_requests WHERE team_id = :teamId ORDER BY created_at, id")
     abstract fun observeByTeam(teamId: String): Flow<List<PullRequestEntity>>

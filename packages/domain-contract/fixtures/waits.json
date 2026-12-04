@@ -1,0 +1,5386 @@
+{
+  "$comment": "#EXP-2443 (Danny approved the draft 2026-12-04; AMENDS dock.json `watches`' sheet and title): THE \"Waiting on\" view ×4 = `waitsView(input)` (src/waits.ts; mirrors desktop `domain::waits`, iOS ExpCore `Waits.swift`, Android `domain/Waits.kt`, every one replays `cases` comparing the WHOLE expected value). INPUT: `watches` = `sessions.watching` (oldest first, each {id, kind session|pr_checks|pr_closed|issue_status|at, subjectId, label, status?, at?, createdAt?}); the subjects the host ALREADY syncs, resolved LIVE (never the stored label while the subject is visible): `sessions` {id, title = THE display title (session-title.json, the host reads sealed prompts the server cannot), identifier = its first linked issue's or null, state needs_input|working|idle|ended, since = when that state began}, `pullRequests` {id, number, title, state open|draft|merged|closed, checks pending|running|success|failure|null}, `issues` {id, identifier, title, status = the status's display name, category = its anchor}; `query` (the search field), `expanded` (sections whose Show more was pressed), `now` (epoch ms). WHY: the server writes a session watch's `label` ONCE when the watch is set (lib/sessions/watches.ts `sessionWatchLabels`); a child started a moment before has no title, no issue and a sealed prompt then, so it read `Untitled` forever. The label stays the FALLBACK only (a subject the viewer cannot see: `a private chat`, a PR or issue not synced): such a row shows the label, `copy.session`/`copy.pullRequest`/its wake line, opens nothing and offers Stop only. OUTPUT null when nothing waits (no strip; an open sheet closes). Else {strip, folded, sections, bulk}. THE STRIP (the Dock's `watches` DockCard): label `Waiting on` (dock.json copy.watches), caption = the counts by kind (`copy.counts`, joined ` · `, kinds in section order), title = the ONE most relevant wait: a session needing input (one: `copy.strip.needsOne`; more: `needsMany` with the count and the first), else a time due within `rules.soonMinutes` (its subtitle `Wakes in 25 min`), else the first working session (`copy.strip.working`), else the first row's whole line (identifier + title, else its subtitle); a row's name = its identifier, else its title, else its subtitle. meta = the total when more than one. THE SHEET (the Dock sheet: dock.json chrome, header meta = the total): Sections in order Sessions · Pull requests · Issues · Times (genUI Section: title + count; empty kinds are dropped), each a list of genUI Rows: `icon` = the LIVE state (`icons`), `identifier` (`EXP-12`, `#4005`; a session's title drops a leading `#IDENT ` it repeats), `title` (a time: null, the host prints `at` in LOCAL time, `16:30`), `subtitle` = state · what wakes it, `meta` = how long ago the wait was set (`12m`, null without createdAt), trailing ONE ghost icon-xs ⋯ (`icons.menu`) opening THE genUI Menu of `menu` (`Open session|pull request|issue` with `icons.open`, then `Stop waiting` with `icons.stop`), anchored to its ⋯ on every platform like every genUI Menu today (a phone action sheet + Row long-press is a genUI-wide change, #EXP-2460). NO × per row. A press on a row with a `target` opens it (the session in place, the PR page, the issue); a time opens nothing. Order: sessions needs_input, working, idle, ended, unknown, then by createdAt (ties by id); PRs and issues by createdAt; times by `at`. Stop = tRPC `sessions.unwatch {sessionId, ids: [watch id]}` (whoever may steer the session; others see no menu), optimistic: the row leaves at once, a failure brings it back with the `copy.stopFailed` toast. BULK: watched sessions idle for at least `rules.idleMinutes` (state idle, since that long ago); not folded = `bulk`, the sheet's pinned FOOTER ghost button (`icons.stop`, `copy.bulk`); folded = the Sessions Section's action (`copy.bulkFolded`) and `bulk` null; none = absent. One press unwatches all those ids. MANY (`folded`, more than `rules.foldAbove` watches): a search Input (`copy.search` placeholder with the total) pinned under the header; Sections are collapsible, only the FIRST open (plus every `expanded` one); each shows `rules.foldRows` rows then a compact `Show N more` Row (`moreLabel`, `more` rows hidden) that adds its kind to `expanded`. A non-empty `query` (case-insensitive over identifier, title and label) keeps only matching rows, opens every section and shows them all; no hit = no sections, the host draws THE EmptyState list line `copy.noMatch`. The strip always counts every watch. FLOATING CHAT: the same sheet, held inside the widget (dock.json SHEET AREA); rows there are compact (density compact, no meta). Same look ×4 from genUI components only (DockCard, Section, Row, Menu, Input, Button, EmptyState); no nested cards, the neutral card fill, no tinted borders. THE SURFACE (`waitsSurface(view, {compact, times, query})`, cases `surfaceCases`: {case = a `cases` name, options} -> {body, footer}): the sheet body and its pinned footer are ONE genUI surface every platform paints with its OWN genUI renderer inside the Dock sheet chrome (nested nodes {id, component, props, slots, children, on}), so the look is the catalogue's ×4 by construction: a Stack of [the search Input when folded] + one Section per kind (collapsible + open when folded, `actionLabel` = the folded bulk) of Rows (+ the `Show N more` Row) + the EmptyState line when a search finds nothing; footer = a Stack with the ghost bulk Button, or null. A time row's title = `times[watch id]` (the host's LOCAL time of `at`). Events the host handles (`events`): `waits_open` {id} (press a row with a target), `waits_menu` {id, value open|stop} (the renderer merges the Menu's `value` over the context), `waits_search` {value}, `waits_more` {kind}, `waits_toggle` {kind, open} (a folded Section's chevron; the host keeps open kinds and re-renders), `waits_bulk` (stop every `bulk.ids`). Ids are `wait_<watch id>` (non-alphanumerics as `_`).",
+  "copy": {
+    "sections": {
+      "sessions": "Sessions",
+      "pullRequests": "Pull requests",
+      "issues": "Issues",
+      "times": "Times"
+    },
+    "counts": {
+      "sessions": {
+        "one": "{n} session",
+        "other": "{n} sessions"
+      },
+      "pullRequests": {
+        "one": "{n} PR",
+        "other": "{n} PRs"
+      },
+      "issues": {
+        "one": "{n} issue",
+        "other": "{n} issues"
+      },
+      "times": {
+        "one": "{n} time",
+        "other": "{n} times"
+      }
+    },
+    "strip": {
+      "needsOne": "{name} needs input",
+      "needsMany": "{n} need input · {name}",
+      "working": "{name} working"
+    },
+    "needsInput": "Needs input",
+    "working": "Working",
+    "idle": "Idle",
+    "ended": "Ended",
+    "session": "Session",
+    "pullRequest": "Pull request",
+    "checks": {
+      "pending": "CI queued",
+      "running": "CI running",
+      "success": "CI passed",
+      "failure": "CI failed"
+    },
+    "pr": {
+      "open": "Open",
+      "draft": "Draft",
+      "merged": "Merged",
+      "closed": "Closed"
+    },
+    "wakesOnChecks": "wakes when it settles",
+    "wakesOnClose": "wakes on merge or close",
+    "wakesOnStatus": "wakes on {status}",
+    "wakesOnAnyMove": "wakes on any move",
+    "wakesIn": "Wakes in {duration}",
+    "due": "Due now",
+    "minutes": "{n} min",
+    "hours": "{n} h",
+    "days": "{n} d",
+    "ageNow": "now",
+    "open": {
+      "session": "Open session",
+      "pr": "Open pull request",
+      "issue": "Open issue"
+    },
+    "stop": "Stop waiting",
+    "bulk": "Stop waiting on idle ({n})",
+    "bulkFolded": "Stop idle ({n})",
+    "showMore": "Show {n} more",
+    "search": "Search {n} waits",
+    "noMatch": "No waits match",
+    "stopped": "Stopped waiting",
+    "stopFailed": "Couldn't stop waiting",
+    "more": "More",
+    "searchLabel": "Search"
+  },
+  "icons": {
+    "session": {
+      "needs_input": "coding-needs-input",
+      "working": "coding-running",
+      "idle": "circle-pause",
+      "ended": "coding-ended"
+    },
+    "unknownSession": "lock",
+    "pullRequest": "git-pull-request",
+    "pr": {
+      "open": "pr-open",
+      "draft": "pr-draft",
+      "merged": "pr-merged",
+      "closed": "pr-closed"
+    },
+    "checks": {
+      "pending": "ci-queued",
+      "running": "ci-running",
+      "success": "ci-passed",
+      "failure": "ci-failed"
+    },
+    "issue": "nav-issues",
+    "time": "clock",
+    "menu": "ellipsis",
+    "open": "external-link",
+    "stop": "bell-off",
+    "noMatch": "search-x"
+  },
+  "events": {
+    "open": "waits_open",
+    "menu": "waits_menu",
+    "search": "waits_search",
+    "more": "waits_more",
+    "bulk": "waits_bulk",
+    "toggle": "waits_toggle"
+  },
+  "rules": {
+    "foldAbove": 20,
+    "foldRows": 5,
+    "idleMinutes": 60,
+    "soonMinutes": 60
+  },
+  "cases": [
+    {
+      "name": "nothing waits: no strip, no sheet",
+      "input": {
+        "watches": [],
+        "sessions": [],
+        "pullRequests": [],
+        "issues": [],
+        "now": 1796400000000
+      },
+      "expected": null
+    },
+    {
+      "name": "Untitled no more: the stored label is the fallback, the synced session names the row",
+      "input": {
+        "watches": [
+          {
+            "id": "w1",
+            "kind": "session",
+            "subjectId": "s1",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:48:00.000Z"
+          }
+        ],
+        "sessions": [
+          {
+            "id": "s1",
+            "title": "#EXP-2430 Room entities from rows.json",
+            "identifier": "EXP-2430",
+            "state": "working",
+            "since": "2026-12-04T15:54:00.000Z"
+          }
+        ],
+        "pullRequests": [],
+        "issues": [],
+        "now": 1796400000000
+      },
+      "expected": {
+        "strip": {
+          "caption": "1 session",
+          "title": "EXP-2430 working",
+          "meta": null
+        },
+        "total": 1,
+        "folded": false,
+        "sections": [
+          {
+            "kind": "sessions",
+            "title": "Sessions",
+            "count": 1,
+            "open": true,
+            "rows": [
+              {
+                "id": "w1",
+                "kind": "session",
+                "at": null,
+                "meta": "12m",
+                "icon": "coding-running",
+                "identifier": "EXP-2430",
+                "title": "Room entities from rows.json",
+                "subtitle": "Working · 6 min",
+                "target": {
+                  "kind": "session",
+                  "id": "s1"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              }
+            ],
+            "more": 0,
+            "moreLabel": null,
+            "bulk": null
+          }
+        ],
+        "bulk": null
+      }
+    },
+    {
+      "name": "the draft's seven: grouped by kind, needs input in front, the idle one offered for the bulk stop",
+      "input": {
+        "watches": [
+          {
+            "id": "w1",
+            "kind": "session",
+            "subjectId": "s1",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:48:00.000Z"
+          },
+          {
+            "id": "w2",
+            "kind": "session",
+            "subjectId": "s2",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:20:00.000Z"
+          },
+          {
+            "id": "w3",
+            "kind": "session",
+            "subjectId": "s3",
+            "label": "FEED-346",
+            "createdAt": "2026-12-04T13:00:00.000Z"
+          },
+          {
+            "id": "w4",
+            "kind": "pr_checks",
+            "subjectId": "p1",
+            "label": "CI #4005",
+            "createdAt": "2026-12-04T15:52:00.000Z"
+          },
+          {
+            "id": "w5",
+            "kind": "pr_closed",
+            "subjectId": "p2",
+            "label": "#4006",
+            "createdAt": "2026-12-04T14:58:00.000Z"
+          },
+          {
+            "id": "w6",
+            "kind": "issue_status",
+            "subjectId": "i1",
+            "label": "EXP-2401",
+            "createdAt": "2026-12-04T14:00:00.000Z",
+            "status": "done"
+          },
+          {
+            "id": "w7",
+            "kind": "at",
+            "subjectId": null,
+            "label": "16:30 UTC",
+            "createdAt": "2026-12-04T14:50:00.000Z",
+            "at": "2026-12-04T16:25:00.000Z"
+          }
+        ],
+        "sessions": [
+          {
+            "id": "s1",
+            "title": "#EXP-2430 Room entities from rows.json",
+            "identifier": "EXP-2430",
+            "state": "needs_input",
+            "since": "2026-12-04T15:56:00.000Z"
+          },
+          {
+            "id": "s2",
+            "title": "#EXP-2439 CI run page: job list",
+            "identifier": "EXP-2439",
+            "state": "working",
+            "since": "2026-12-04T15:54:00.000Z"
+          },
+          {
+            "id": "s3",
+            "title": "#FEED-346 AudioPlayer plays one at a time",
+            "identifier": "FEED-346",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          }
+        ],
+        "pullRequests": [
+          {
+            "id": "p1",
+            "number": 4005,
+            "title": "Generate Android's Room entities",
+            "state": "open",
+            "checks": "running"
+          },
+          {
+            "id": "p2",
+            "number": 4006,
+            "title": "@exp/ui sideEffects",
+            "state": "open",
+            "checks": "success"
+          }
+        ],
+        "issues": [
+          {
+            "id": "i1",
+            "identifier": "EXP-2401",
+            "title": "Inbox filters",
+            "status": "In review",
+            "category": "in_review"
+          }
+        ],
+        "now": 1796400000000
+      },
+      "expected": {
+        "strip": {
+          "caption": "3 sessions · 2 PRs · 1 issue · 1 time",
+          "title": "EXP-2430 needs input",
+          "meta": "7"
+        },
+        "total": 7,
+        "folded": false,
+        "sections": [
+          {
+            "kind": "sessions",
+            "title": "Sessions",
+            "count": 3,
+            "open": true,
+            "rows": [
+              {
+                "id": "w1",
+                "kind": "session",
+                "at": null,
+                "meta": "12m",
+                "icon": "coding-needs-input",
+                "identifier": "EXP-2430",
+                "title": "Room entities from rows.json",
+                "subtitle": "Needs input",
+                "target": {
+                  "kind": "session",
+                  "id": "s1"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w2",
+                "kind": "session",
+                "at": null,
+                "meta": "40m",
+                "icon": "coding-running",
+                "identifier": "EXP-2439",
+                "title": "CI run page: job list",
+                "subtitle": "Working · 6 min",
+                "target": {
+                  "kind": "session",
+                  "id": "s2"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w3",
+                "kind": "session",
+                "at": null,
+                "meta": "3h",
+                "icon": "circle-pause",
+                "identifier": "FEED-346",
+                "title": "AudioPlayer plays one at a time",
+                "subtitle": "Idle · 2 h",
+                "target": {
+                  "kind": "session",
+                  "id": "s3"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              }
+            ],
+            "more": 0,
+            "moreLabel": null,
+            "bulk": null
+          },
+          {
+            "kind": "pullRequests",
+            "title": "Pull requests",
+            "count": 2,
+            "open": true,
+            "rows": [
+              {
+                "id": "w5",
+                "kind": "pr_closed",
+                "at": null,
+                "meta": "1h",
+                "icon": "pr-open",
+                "identifier": "#4006",
+                "title": "@exp/ui sideEffects",
+                "subtitle": "Open · wakes on merge or close",
+                "target": {
+                  "kind": "pr",
+                  "id": "p2"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open pull request"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w4",
+                "kind": "pr_checks",
+                "at": null,
+                "meta": "8m",
+                "icon": "ci-running",
+                "identifier": "#4005",
+                "title": "Generate Android's Room entities",
+                "subtitle": "CI running · wakes when it settles",
+                "target": {
+                  "kind": "pr",
+                  "id": "p1"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open pull request"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              }
+            ],
+            "more": 0,
+            "moreLabel": null,
+            "bulk": null
+          },
+          {
+            "kind": "issues",
+            "title": "Issues",
+            "count": 1,
+            "open": true,
+            "rows": [
+              {
+                "id": "w6",
+                "kind": "issue_status",
+                "at": null,
+                "meta": "2h",
+                "icon": "status-in-review",
+                "identifier": "EXP-2401",
+                "title": "Inbox filters",
+                "subtitle": "In review · wakes on Done",
+                "target": {
+                  "kind": "issue",
+                  "id": "i1"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open issue"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              }
+            ],
+            "more": 0,
+            "moreLabel": null,
+            "bulk": null
+          },
+          {
+            "kind": "times",
+            "title": "Times",
+            "count": 1,
+            "open": true,
+            "rows": [
+              {
+                "id": "w7",
+                "kind": "at",
+                "at": "2026-12-04T16:25:00.000Z",
+                "meta": "1h",
+                "icon": "clock",
+                "identifier": null,
+                "title": null,
+                "subtitle": "Wakes in 25 min",
+                "target": null,
+                "menu": [
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              }
+            ],
+            "more": 0,
+            "moreLabel": null,
+            "bulk": null
+          }
+        ],
+        "bulk": {
+          "label": "Stop waiting on idle (1)",
+          "ids": [
+            "w3"
+          ]
+        }
+      }
+    },
+    {
+      "name": "two need input: the count and the first",
+      "input": {
+        "watches": [
+          {
+            "id": "w1",
+            "kind": "session",
+            "subjectId": "s1",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:48:00.000Z"
+          },
+          {
+            "id": "w2",
+            "kind": "session",
+            "subjectId": "s2",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:55:00.000Z"
+          }
+        ],
+        "sessions": [
+          {
+            "id": "s1",
+            "title": "#EXP-2430 Room entities",
+            "identifier": "EXP-2430",
+            "state": "needs_input",
+            "since": "2026-12-04T15:56:00.000Z"
+          },
+          {
+            "id": "s2",
+            "title": "Deploy staging",
+            "identifier": null,
+            "state": "needs_input",
+            "since": "2026-12-04T15:00:00.000Z"
+          }
+        ],
+        "pullRequests": [],
+        "issues": [],
+        "now": 1796400000000
+      },
+      "expected": {
+        "strip": {
+          "caption": "2 sessions",
+          "title": "2 need input · EXP-2430",
+          "meta": "2"
+        },
+        "total": 2,
+        "folded": false,
+        "sections": [
+          {
+            "kind": "sessions",
+            "title": "Sessions",
+            "count": 2,
+            "open": true,
+            "rows": [
+              {
+                "id": "w1",
+                "kind": "session",
+                "at": null,
+                "meta": "12m",
+                "icon": "coding-needs-input",
+                "identifier": "EXP-2430",
+                "title": "Room entities",
+                "subtitle": "Needs input",
+                "target": {
+                  "kind": "session",
+                  "id": "s1"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w2",
+                "kind": "session",
+                "at": null,
+                "meta": "5m",
+                "icon": "coding-needs-input",
+                "identifier": null,
+                "title": "Deploy staging",
+                "subtitle": "Needs input",
+                "target": {
+                  "kind": "session",
+                  "id": "s2"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              }
+            ],
+            "more": 0,
+            "moreLabel": null,
+            "bulk": null
+          }
+        ],
+        "bulk": null
+      }
+    },
+    {
+      "name": "a time due within the hour beats a working session on the strip; an idle session under the hour is not offered",
+      "input": {
+        "watches": [
+          {
+            "id": "w1",
+            "kind": "session",
+            "subjectId": "s1",
+            "label": "x",
+            "createdAt": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "w2",
+            "kind": "at",
+            "subjectId": null,
+            "label": "16:30 UTC",
+            "createdAt": "2026-12-04T15:30:00.000Z",
+            "at": "2026-12-04T16:25:00.000Z"
+          },
+          {
+            "id": "w3",
+            "kind": "session",
+            "subjectId": "s2",
+            "label": "y",
+            "createdAt": "2026-12-04T15:30:00.000Z"
+          }
+        ],
+        "sessions": [
+          {
+            "id": "s1",
+            "title": "Fix the CI flake",
+            "identifier": null,
+            "state": "working",
+            "since": "2026-12-04T15:57:00.000Z"
+          },
+          {
+            "id": "s2",
+            "title": "Write the notes",
+            "identifier": null,
+            "state": "idle",
+            "since": "2026-12-04T15:40:00.000Z"
+          }
+        ],
+        "pullRequests": [],
+        "issues": [],
+        "now": 1796400000000
+      },
+      "expected": {
+        "strip": {
+          "caption": "2 sessions · 1 time",
+          "title": "Wakes in 25 min",
+          "meta": "3"
+        },
+        "total": 3,
+        "folded": false,
+        "sections": [
+          {
+            "kind": "sessions",
+            "title": "Sessions",
+            "count": 2,
+            "open": true,
+            "rows": [
+              {
+                "id": "w1",
+                "kind": "session",
+                "at": null,
+                "meta": "30m",
+                "icon": "coding-running",
+                "identifier": null,
+                "title": "Fix the CI flake",
+                "subtitle": "Working · 3 min",
+                "target": {
+                  "kind": "session",
+                  "id": "s1"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w3",
+                "kind": "session",
+                "at": null,
+                "meta": "30m",
+                "icon": "circle-pause",
+                "identifier": null,
+                "title": "Write the notes",
+                "subtitle": "Idle · 20 min",
+                "target": {
+                  "kind": "session",
+                  "id": "s2"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              }
+            ],
+            "more": 0,
+            "moreLabel": null,
+            "bulk": null
+          },
+          {
+            "kind": "times",
+            "title": "Times",
+            "count": 1,
+            "open": true,
+            "rows": [
+              {
+                "id": "w2",
+                "kind": "at",
+                "at": "2026-12-04T16:25:00.000Z",
+                "meta": "30m",
+                "icon": "clock",
+                "identifier": null,
+                "title": null,
+                "subtitle": "Wakes in 25 min",
+                "target": null,
+                "menu": [
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              }
+            ],
+            "more": 0,
+            "moreLabel": null,
+            "bulk": null
+          }
+        ],
+        "bulk": null
+      }
+    },
+    {
+      "name": "subjects the host cannot see read their stored label, open nothing, stop only",
+      "input": {
+        "watches": [
+          {
+            "id": "w1",
+            "kind": "session",
+            "subjectId": "s9",
+            "label": "a private chat",
+            "createdAt": "2026-12-04T15:55:00.000Z"
+          },
+          {
+            "id": "w2",
+            "kind": "pr_checks",
+            "subjectId": "p9",
+            "label": "CI #4005",
+            "createdAt": "2026-12-04T15:55:00.000Z"
+          },
+          {
+            "id": "w3",
+            "kind": "issue_status",
+            "subjectId": "i9",
+            "label": "EXP-9",
+            "createdAt": "2026-12-04T15:55:00.000Z"
+          }
+        ],
+        "sessions": [],
+        "pullRequests": [],
+        "issues": [],
+        "now": 1796400000000
+      },
+      "expected": {
+        "strip": {
+          "caption": "1 session · 1 PR · 1 issue",
+          "title": "a private chat",
+          "meta": "3"
+        },
+        "total": 3,
+        "folded": false,
+        "sections": [
+          {
+            "kind": "sessions",
+            "title": "Sessions",
+            "count": 1,
+            "open": true,
+            "rows": [
+              {
+                "id": "w1",
+                "kind": "session",
+                "at": null,
+                "meta": "5m",
+                "icon": "lock",
+                "identifier": null,
+                "title": "a private chat",
+                "subtitle": "Session",
+                "target": null,
+                "menu": [
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              }
+            ],
+            "more": 0,
+            "moreLabel": null,
+            "bulk": null
+          },
+          {
+            "kind": "pullRequests",
+            "title": "Pull requests",
+            "count": 1,
+            "open": true,
+            "rows": [
+              {
+                "id": "w2",
+                "kind": "pr_checks",
+                "at": null,
+                "meta": "5m",
+                "icon": "git-pull-request",
+                "identifier": null,
+                "title": "CI #4005",
+                "subtitle": "Pull request",
+                "target": null,
+                "menu": [
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              }
+            ],
+            "more": 0,
+            "moreLabel": null,
+            "bulk": null
+          },
+          {
+            "kind": "issues",
+            "title": "Issues",
+            "count": 1,
+            "open": true,
+            "rows": [
+              {
+                "id": "w3",
+                "kind": "issue_status",
+                "at": null,
+                "meta": "5m",
+                "icon": "nav-issues",
+                "identifier": null,
+                "title": "EXP-9",
+                "subtitle": "wakes on any move",
+                "target": null,
+                "menu": [
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              }
+            ],
+            "more": 0,
+            "moreLabel": null,
+            "bulk": null
+          }
+        ],
+        "bulk": null
+      }
+    },
+    {
+      "name": "PR states: failing CI, merged, a draft waiting on merge or close, queued CI without a state",
+      "input": {
+        "watches": [
+          {
+            "id": "w1",
+            "kind": "pr_checks",
+            "subjectId": "p1",
+            "label": "CI #1",
+            "createdAt": "2026-12-04T15:59:00.000Z"
+          },
+          {
+            "id": "w2",
+            "kind": "pr_closed",
+            "subjectId": "p2",
+            "label": "#2",
+            "createdAt": "2026-12-04T15:58:00.000Z"
+          },
+          {
+            "id": "w3",
+            "kind": "pr_closed",
+            "subjectId": "p3",
+            "label": "#3",
+            "createdAt": "2026-12-04T15:57:00.000Z"
+          },
+          {
+            "id": "w4",
+            "kind": "pr_checks",
+            "subjectId": "p4",
+            "label": "CI #4",
+            "createdAt": "2026-12-04T15:59:30.000Z"
+          }
+        ],
+        "sessions": [],
+        "pullRequests": [
+          {
+            "id": "p1",
+            "number": 1,
+            "title": "One",
+            "state": "open",
+            "checks": "failure"
+          },
+          {
+            "id": "p2",
+            "number": 2,
+            "title": "Two",
+            "state": "merged",
+            "checks": "success"
+          },
+          {
+            "id": "p3",
+            "number": 3,
+            "title": "Three",
+            "state": "draft",
+            "checks": null
+          },
+          {
+            "id": "p4",
+            "number": 4,
+            "title": "Four",
+            "state": "open",
+            "checks": null
+          }
+        ],
+        "issues": [],
+        "now": 1796400000000
+      },
+      "expected": {
+        "strip": {
+          "caption": "4 PRs",
+          "title": "#3 Three",
+          "meta": "4"
+        },
+        "total": 4,
+        "folded": false,
+        "sections": [
+          {
+            "kind": "pullRequests",
+            "title": "Pull requests",
+            "count": 4,
+            "open": true,
+            "rows": [
+              {
+                "id": "w3",
+                "kind": "pr_closed",
+                "at": null,
+                "meta": "3m",
+                "icon": "pr-draft",
+                "identifier": "#3",
+                "title": "Three",
+                "subtitle": "Draft · wakes on merge or close",
+                "target": {
+                  "kind": "pr",
+                  "id": "p3"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open pull request"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w2",
+                "kind": "pr_closed",
+                "at": null,
+                "meta": "2m",
+                "icon": "pr-merged",
+                "identifier": "#2",
+                "title": "Two",
+                "subtitle": "Merged",
+                "target": {
+                  "kind": "pr",
+                  "id": "p2"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open pull request"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w1",
+                "kind": "pr_checks",
+                "at": null,
+                "meta": "1m",
+                "icon": "ci-failed",
+                "identifier": "#1",
+                "title": "One",
+                "subtitle": "CI failed · wakes when it settles",
+                "target": {
+                  "kind": "pr",
+                  "id": "p1"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open pull request"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w4",
+                "kind": "pr_checks",
+                "at": null,
+                "meta": "now",
+                "icon": "ci-queued",
+                "identifier": "#4",
+                "title": "Four",
+                "subtitle": "CI queued · wakes when it settles",
+                "target": {
+                  "kind": "pr",
+                  "id": "p4"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open pull request"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              }
+            ],
+            "more": 0,
+            "moreLabel": null,
+            "bulk": null
+          }
+        ],
+        "bulk": null
+      }
+    },
+    {
+      "name": "any status move, a past time is due, an ended session, a watch without createdAt",
+      "input": {
+        "watches": [
+          {
+            "id": "w1",
+            "kind": "issue_status",
+            "subjectId": "i1",
+            "label": "EXP-5",
+            "createdAt": "2026-12-01T16:00:00.000Z"
+          },
+          {
+            "id": "w2",
+            "kind": "at",
+            "subjectId": null,
+            "label": "09:00 UTC",
+            "createdAt": "2026-12-04T11:00:00.000Z",
+            "at": "2026-12-04T15:50:00.000Z"
+          },
+          {
+            "id": "w3",
+            "kind": "session",
+            "subjectId": "s1",
+            "label": "Old"
+          }
+        ],
+        "sessions": [
+          {
+            "id": "s1",
+            "title": "Old work",
+            "identifier": null,
+            "state": "ended",
+            "since": null
+          }
+        ],
+        "pullRequests": [],
+        "issues": [
+          {
+            "id": "i1",
+            "identifier": "EXP-5",
+            "title": "Five",
+            "status": "Todo",
+            "category": "todo"
+          }
+        ],
+        "now": 1796400000000
+      },
+      "expected": {
+        "strip": {
+          "caption": "1 session · 1 issue · 1 time",
+          "title": "Old work",
+          "meta": "3"
+        },
+        "total": 3,
+        "folded": false,
+        "sections": [
+          {
+            "kind": "sessions",
+            "title": "Sessions",
+            "count": 1,
+            "open": true,
+            "rows": [
+              {
+                "id": "w3",
+                "kind": "session",
+                "at": null,
+                "meta": null,
+                "icon": "coding-ended",
+                "identifier": null,
+                "title": "Old work",
+                "subtitle": "Ended",
+                "target": {
+                  "kind": "session",
+                  "id": "s1"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              }
+            ],
+            "more": 0,
+            "moreLabel": null,
+            "bulk": null
+          },
+          {
+            "kind": "issues",
+            "title": "Issues",
+            "count": 1,
+            "open": true,
+            "rows": [
+              {
+                "id": "w1",
+                "kind": "issue_status",
+                "at": null,
+                "meta": "3d",
+                "icon": "status-todo",
+                "identifier": "EXP-5",
+                "title": "Five",
+                "subtitle": "Todo · wakes on any move",
+                "target": {
+                  "kind": "issue",
+                  "id": "i1"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open issue"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              }
+            ],
+            "more": 0,
+            "moreLabel": null,
+            "bulk": null
+          },
+          {
+            "kind": "times",
+            "title": "Times",
+            "count": 1,
+            "open": true,
+            "rows": [
+              {
+                "id": "w2",
+                "kind": "at",
+                "at": "2026-12-04T15:50:00.000Z",
+                "meta": "5h",
+                "icon": "clock",
+                "identifier": null,
+                "title": null,
+                "subtitle": "Due now",
+                "target": null,
+                "menu": [
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              }
+            ],
+            "more": 0,
+            "moreLabel": null,
+            "bulk": null
+          }
+        ],
+        "bulk": null
+      }
+    },
+    {
+      "name": "more than 20: folded, the first section open with 5 rows and Show more, the bulk on the Sessions band",
+      "input": {
+        "watches": [
+          {
+            "id": "w00",
+            "kind": "session",
+            "subjectId": "s00",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:59:00.000Z"
+          },
+          {
+            "id": "w01",
+            "kind": "session",
+            "subjectId": "s01",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:58:00.000Z"
+          },
+          {
+            "id": "w02",
+            "kind": "session",
+            "subjectId": "s02",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:57:00.000Z"
+          },
+          {
+            "id": "w03",
+            "kind": "session",
+            "subjectId": "s03",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:56:00.000Z"
+          },
+          {
+            "id": "w04",
+            "kind": "session",
+            "subjectId": "s04",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:55:00.000Z"
+          },
+          {
+            "id": "w05",
+            "kind": "session",
+            "subjectId": "s05",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:54:00.000Z"
+          },
+          {
+            "id": "w06",
+            "kind": "session",
+            "subjectId": "s06",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:53:00.000Z"
+          },
+          {
+            "id": "w07",
+            "kind": "session",
+            "subjectId": "s07",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:52:00.000Z"
+          },
+          {
+            "id": "w08",
+            "kind": "session",
+            "subjectId": "s08",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:51:00.000Z"
+          },
+          {
+            "id": "w09",
+            "kind": "session",
+            "subjectId": "s09",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:50:00.000Z"
+          },
+          {
+            "id": "w10",
+            "kind": "session",
+            "subjectId": "s10",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:49:00.000Z"
+          },
+          {
+            "id": "w11",
+            "kind": "session",
+            "subjectId": "s11",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:48:00.000Z"
+          },
+          {
+            "id": "w12",
+            "kind": "session",
+            "subjectId": "s12",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:47:00.000Z"
+          },
+          {
+            "id": "w13",
+            "kind": "session",
+            "subjectId": "s13",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:46:00.000Z"
+          },
+          {
+            "id": "w14",
+            "kind": "session",
+            "subjectId": "s14",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:45:00.000Z"
+          },
+          {
+            "id": "w15",
+            "kind": "session",
+            "subjectId": "s15",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:44:00.000Z"
+          },
+          {
+            "id": "w16",
+            "kind": "session",
+            "subjectId": "s16",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:43:00.000Z"
+          },
+          {
+            "id": "w17",
+            "kind": "session",
+            "subjectId": "s17",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:42:00.000Z"
+          },
+          {
+            "id": "w18",
+            "kind": "session",
+            "subjectId": "s18",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:41:00.000Z"
+          },
+          {
+            "id": "w19",
+            "kind": "session",
+            "subjectId": "s19",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:40:00.000Z"
+          },
+          {
+            "id": "w20",
+            "kind": "session",
+            "subjectId": "s20",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:39:00.000Z"
+          },
+          {
+            "id": "w21",
+            "kind": "session",
+            "subjectId": "s21",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:38:00.000Z"
+          },
+          {
+            "id": "w22",
+            "kind": "session",
+            "subjectId": "s22",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:37:00.000Z"
+          },
+          {
+            "id": "wp",
+            "kind": "pr_checks",
+            "subjectId": "p1",
+            "label": "CI #4005",
+            "createdAt": "2026-12-04T15:50:00.000Z"
+          }
+        ],
+        "sessions": [
+          {
+            "id": "s00",
+            "title": "#EXP-3000 Task 0",
+            "identifier": "EXP-3000",
+            "state": "needs_input",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s01",
+            "title": "#EXP-3001 Task 1",
+            "identifier": "EXP-3001",
+            "state": "needs_input",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s02",
+            "title": "#EXP-3002 Task 2",
+            "identifier": "EXP-3002",
+            "state": "working",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s03",
+            "title": "#EXP-3003 Task 3",
+            "identifier": "EXP-3003",
+            "state": "working",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s04",
+            "title": "#EXP-3004 Task 4",
+            "identifier": "EXP-3004",
+            "state": "working",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s05",
+            "title": "#EXP-3005 Task 5",
+            "identifier": "EXP-3005",
+            "state": "working",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s06",
+            "title": "#EXP-3006 Task 6",
+            "identifier": "EXP-3006",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s07",
+            "title": "#EXP-3007 Task 7",
+            "identifier": "EXP-3007",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s08",
+            "title": "#EXP-3008 Task 8",
+            "identifier": "EXP-3008",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s09",
+            "title": "#EXP-3009 Task 9",
+            "identifier": "EXP-3009",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s10",
+            "title": "#EXP-3010 Task 10",
+            "identifier": "EXP-3010",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s11",
+            "title": "#EXP-3011 Task 11",
+            "identifier": "EXP-3011",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s12",
+            "title": "#EXP-3012 Task 12",
+            "identifier": "EXP-3012",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s13",
+            "title": "#EXP-3013 Task 13",
+            "identifier": "EXP-3013",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s14",
+            "title": "#EXP-3014 Task 14",
+            "identifier": "EXP-3014",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s15",
+            "title": "#EXP-3015 Task 15",
+            "identifier": "EXP-3015",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s16",
+            "title": "#EXP-3016 Task 16",
+            "identifier": "EXP-3016",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s17",
+            "title": "#EXP-3017 Task 17",
+            "identifier": "EXP-3017",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s18",
+            "title": "#EXP-3018 Task 18",
+            "identifier": "EXP-3018",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s19",
+            "title": "#EXP-3019 Task 19",
+            "identifier": "EXP-3019",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s20",
+            "title": "#EXP-3020 Task 20",
+            "identifier": "EXP-3020",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s21",
+            "title": "#EXP-3021 Task 21",
+            "identifier": "EXP-3021",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s22",
+            "title": "#EXP-3022 Task 22",
+            "identifier": "EXP-3022",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          }
+        ],
+        "pullRequests": [
+          {
+            "id": "p1",
+            "number": 4005,
+            "title": "Generate Android's Room entities",
+            "state": "open",
+            "checks": "running"
+          }
+        ],
+        "issues": [],
+        "now": 1796400000000
+      },
+      "expected": {
+        "strip": {
+          "caption": "23 sessions · 1 PR",
+          "title": "2 need input · EXP-3001",
+          "meta": "24"
+        },
+        "total": 24,
+        "folded": true,
+        "sections": [
+          {
+            "kind": "sessions",
+            "title": "Sessions",
+            "count": 23,
+            "open": true,
+            "rows": [
+              {
+                "id": "w01",
+                "kind": "session",
+                "at": null,
+                "meta": "2m",
+                "icon": "coding-needs-input",
+                "identifier": "EXP-3001",
+                "title": "Task 1",
+                "subtitle": "Needs input",
+                "target": {
+                  "kind": "session",
+                  "id": "s01"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w00",
+                "kind": "session",
+                "at": null,
+                "meta": "1m",
+                "icon": "coding-needs-input",
+                "identifier": "EXP-3000",
+                "title": "Task 0",
+                "subtitle": "Needs input",
+                "target": {
+                  "kind": "session",
+                  "id": "s00"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w05",
+                "kind": "session",
+                "at": null,
+                "meta": "6m",
+                "icon": "coding-running",
+                "identifier": "EXP-3005",
+                "title": "Task 5",
+                "subtitle": "Working · 30 min",
+                "target": {
+                  "kind": "session",
+                  "id": "s05"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w04",
+                "kind": "session",
+                "at": null,
+                "meta": "5m",
+                "icon": "coding-running",
+                "identifier": "EXP-3004",
+                "title": "Task 4",
+                "subtitle": "Working · 30 min",
+                "target": {
+                  "kind": "session",
+                  "id": "s04"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w03",
+                "kind": "session",
+                "at": null,
+                "meta": "4m",
+                "icon": "coding-running",
+                "identifier": "EXP-3003",
+                "title": "Task 3",
+                "subtitle": "Working · 30 min",
+                "target": {
+                  "kind": "session",
+                  "id": "s03"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              }
+            ],
+            "more": 18,
+            "moreLabel": "Show 18 more",
+            "bulk": {
+              "label": "Stop idle (9)",
+              "ids": [
+                "w22",
+                "w20",
+                "w18",
+                "w16",
+                "w14",
+                "w12",
+                "w10",
+                "w08",
+                "w06"
+              ]
+            }
+          },
+          {
+            "kind": "pullRequests",
+            "title": "Pull requests",
+            "count": 1,
+            "open": false,
+            "rows": [
+              {
+                "id": "wp",
+                "kind": "pr_checks",
+                "at": null,
+                "meta": "10m",
+                "icon": "ci-running",
+                "identifier": "#4005",
+                "title": "Generate Android's Room entities",
+                "subtitle": "CI running · wakes when it settles",
+                "target": {
+                  "kind": "pr",
+                  "id": "p1"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open pull request"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              }
+            ],
+            "more": 0,
+            "moreLabel": null,
+            "bulk": null
+          }
+        ],
+        "bulk": null
+      }
+    },
+    {
+      "name": "folded + search: matches only, every section open, no Show more",
+      "input": {
+        "watches": [
+          {
+            "id": "w00",
+            "kind": "session",
+            "subjectId": "s00",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:59:00.000Z"
+          },
+          {
+            "id": "w01",
+            "kind": "session",
+            "subjectId": "s01",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:58:00.000Z"
+          },
+          {
+            "id": "w02",
+            "kind": "session",
+            "subjectId": "s02",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:57:00.000Z"
+          },
+          {
+            "id": "w03",
+            "kind": "session",
+            "subjectId": "s03",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:56:00.000Z"
+          },
+          {
+            "id": "w04",
+            "kind": "session",
+            "subjectId": "s04",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:55:00.000Z"
+          },
+          {
+            "id": "w05",
+            "kind": "session",
+            "subjectId": "s05",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:54:00.000Z"
+          },
+          {
+            "id": "w06",
+            "kind": "session",
+            "subjectId": "s06",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:53:00.000Z"
+          },
+          {
+            "id": "w07",
+            "kind": "session",
+            "subjectId": "s07",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:52:00.000Z"
+          },
+          {
+            "id": "w08",
+            "kind": "session",
+            "subjectId": "s08",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:51:00.000Z"
+          },
+          {
+            "id": "w09",
+            "kind": "session",
+            "subjectId": "s09",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:50:00.000Z"
+          },
+          {
+            "id": "w10",
+            "kind": "session",
+            "subjectId": "s10",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:49:00.000Z"
+          },
+          {
+            "id": "w11",
+            "kind": "session",
+            "subjectId": "s11",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:48:00.000Z"
+          },
+          {
+            "id": "w12",
+            "kind": "session",
+            "subjectId": "s12",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:47:00.000Z"
+          },
+          {
+            "id": "w13",
+            "kind": "session",
+            "subjectId": "s13",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:46:00.000Z"
+          },
+          {
+            "id": "w14",
+            "kind": "session",
+            "subjectId": "s14",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:45:00.000Z"
+          },
+          {
+            "id": "w15",
+            "kind": "session",
+            "subjectId": "s15",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:44:00.000Z"
+          },
+          {
+            "id": "w16",
+            "kind": "session",
+            "subjectId": "s16",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:43:00.000Z"
+          },
+          {
+            "id": "w17",
+            "kind": "session",
+            "subjectId": "s17",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:42:00.000Z"
+          },
+          {
+            "id": "w18",
+            "kind": "session",
+            "subjectId": "s18",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:41:00.000Z"
+          },
+          {
+            "id": "w19",
+            "kind": "session",
+            "subjectId": "s19",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:40:00.000Z"
+          },
+          {
+            "id": "w20",
+            "kind": "session",
+            "subjectId": "s20",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:39:00.000Z"
+          },
+          {
+            "id": "w21",
+            "kind": "session",
+            "subjectId": "s21",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:38:00.000Z"
+          },
+          {
+            "id": "w22",
+            "kind": "session",
+            "subjectId": "s22",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:37:00.000Z"
+          },
+          {
+            "id": "wp",
+            "kind": "pr_checks",
+            "subjectId": "p1",
+            "label": "CI #4005",
+            "createdAt": "2026-12-04T15:50:00.000Z"
+          }
+        ],
+        "sessions": [
+          {
+            "id": "s00",
+            "title": "#EXP-3000 Task 0",
+            "identifier": "EXP-3000",
+            "state": "needs_input",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s01",
+            "title": "#EXP-3001 Task 1",
+            "identifier": "EXP-3001",
+            "state": "needs_input",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s02",
+            "title": "#EXP-3002 Task 2",
+            "identifier": "EXP-3002",
+            "state": "working",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s03",
+            "title": "#EXP-3003 Task 3",
+            "identifier": "EXP-3003",
+            "state": "working",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s04",
+            "title": "#EXP-3004 Task 4",
+            "identifier": "EXP-3004",
+            "state": "working",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s05",
+            "title": "#EXP-3005 Task 5",
+            "identifier": "EXP-3005",
+            "state": "working",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s06",
+            "title": "#EXP-3006 Task 6",
+            "identifier": "EXP-3006",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s07",
+            "title": "#EXP-3007 Task 7",
+            "identifier": "EXP-3007",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s08",
+            "title": "#EXP-3008 Task 8",
+            "identifier": "EXP-3008",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s09",
+            "title": "#EXP-3009 Task 9",
+            "identifier": "EXP-3009",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s10",
+            "title": "#EXP-3010 Task 10",
+            "identifier": "EXP-3010",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s11",
+            "title": "#EXP-3011 Task 11",
+            "identifier": "EXP-3011",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s12",
+            "title": "#EXP-3012 Task 12",
+            "identifier": "EXP-3012",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s13",
+            "title": "#EXP-3013 Task 13",
+            "identifier": "EXP-3013",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s14",
+            "title": "#EXP-3014 Task 14",
+            "identifier": "EXP-3014",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s15",
+            "title": "#EXP-3015 Task 15",
+            "identifier": "EXP-3015",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s16",
+            "title": "#EXP-3016 Task 16",
+            "identifier": "EXP-3016",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s17",
+            "title": "#EXP-3017 Task 17",
+            "identifier": "EXP-3017",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s18",
+            "title": "#EXP-3018 Task 18",
+            "identifier": "EXP-3018",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s19",
+            "title": "#EXP-3019 Task 19",
+            "identifier": "EXP-3019",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s20",
+            "title": "#EXP-3020 Task 20",
+            "identifier": "EXP-3020",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s21",
+            "title": "#EXP-3021 Task 21",
+            "identifier": "EXP-3021",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s22",
+            "title": "#EXP-3022 Task 22",
+            "identifier": "EXP-3022",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          }
+        ],
+        "pullRequests": [
+          {
+            "id": "p1",
+            "number": 4005,
+            "title": "Generate Android's Room entities",
+            "state": "open",
+            "checks": "running"
+          }
+        ],
+        "issues": [],
+        "now": 1796400000000,
+        "query": "exp-3011"
+      },
+      "expected": {
+        "strip": {
+          "caption": "23 sessions · 1 PR",
+          "title": "2 need input · EXP-3001",
+          "meta": "24"
+        },
+        "total": 24,
+        "folded": true,
+        "sections": [
+          {
+            "kind": "sessions",
+            "title": "Sessions",
+            "count": 1,
+            "open": true,
+            "rows": [
+              {
+                "id": "w11",
+                "kind": "session",
+                "at": null,
+                "meta": "12m",
+                "icon": "circle-pause",
+                "identifier": "EXP-3011",
+                "title": "Task 11",
+                "subtitle": "Idle · 30 min",
+                "target": {
+                  "kind": "session",
+                  "id": "s11"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              }
+            ],
+            "more": 0,
+            "moreLabel": null,
+            "bulk": {
+              "label": "Stop idle (9)",
+              "ids": [
+                "w22",
+                "w20",
+                "w18",
+                "w16",
+                "w14",
+                "w12",
+                "w10",
+                "w08",
+                "w06"
+              ]
+            }
+          }
+        ],
+        "bulk": null
+      }
+    },
+    {
+      "name": "folded + search without a hit: no sections",
+      "input": {
+        "watches": [
+          {
+            "id": "w00",
+            "kind": "session",
+            "subjectId": "s00",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:59:00.000Z"
+          },
+          {
+            "id": "w01",
+            "kind": "session",
+            "subjectId": "s01",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:58:00.000Z"
+          },
+          {
+            "id": "w02",
+            "kind": "session",
+            "subjectId": "s02",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:57:00.000Z"
+          },
+          {
+            "id": "w03",
+            "kind": "session",
+            "subjectId": "s03",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:56:00.000Z"
+          },
+          {
+            "id": "w04",
+            "kind": "session",
+            "subjectId": "s04",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:55:00.000Z"
+          },
+          {
+            "id": "w05",
+            "kind": "session",
+            "subjectId": "s05",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:54:00.000Z"
+          },
+          {
+            "id": "w06",
+            "kind": "session",
+            "subjectId": "s06",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:53:00.000Z"
+          },
+          {
+            "id": "w07",
+            "kind": "session",
+            "subjectId": "s07",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:52:00.000Z"
+          },
+          {
+            "id": "w08",
+            "kind": "session",
+            "subjectId": "s08",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:51:00.000Z"
+          },
+          {
+            "id": "w09",
+            "kind": "session",
+            "subjectId": "s09",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:50:00.000Z"
+          },
+          {
+            "id": "w10",
+            "kind": "session",
+            "subjectId": "s10",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:49:00.000Z"
+          },
+          {
+            "id": "w11",
+            "kind": "session",
+            "subjectId": "s11",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:48:00.000Z"
+          },
+          {
+            "id": "w12",
+            "kind": "session",
+            "subjectId": "s12",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:47:00.000Z"
+          },
+          {
+            "id": "w13",
+            "kind": "session",
+            "subjectId": "s13",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:46:00.000Z"
+          },
+          {
+            "id": "w14",
+            "kind": "session",
+            "subjectId": "s14",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:45:00.000Z"
+          },
+          {
+            "id": "w15",
+            "kind": "session",
+            "subjectId": "s15",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:44:00.000Z"
+          },
+          {
+            "id": "w16",
+            "kind": "session",
+            "subjectId": "s16",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:43:00.000Z"
+          },
+          {
+            "id": "w17",
+            "kind": "session",
+            "subjectId": "s17",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:42:00.000Z"
+          },
+          {
+            "id": "w18",
+            "kind": "session",
+            "subjectId": "s18",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:41:00.000Z"
+          },
+          {
+            "id": "w19",
+            "kind": "session",
+            "subjectId": "s19",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:40:00.000Z"
+          },
+          {
+            "id": "w20",
+            "kind": "session",
+            "subjectId": "s20",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:39:00.000Z"
+          },
+          {
+            "id": "w21",
+            "kind": "session",
+            "subjectId": "s21",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:38:00.000Z"
+          },
+          {
+            "id": "w22",
+            "kind": "session",
+            "subjectId": "s22",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:37:00.000Z"
+          },
+          {
+            "id": "wp",
+            "kind": "pr_checks",
+            "subjectId": "p1",
+            "label": "CI #4005",
+            "createdAt": "2026-12-04T15:50:00.000Z"
+          }
+        ],
+        "sessions": [
+          {
+            "id": "s00",
+            "title": "#EXP-3000 Task 0",
+            "identifier": "EXP-3000",
+            "state": "needs_input",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s01",
+            "title": "#EXP-3001 Task 1",
+            "identifier": "EXP-3001",
+            "state": "needs_input",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s02",
+            "title": "#EXP-3002 Task 2",
+            "identifier": "EXP-3002",
+            "state": "working",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s03",
+            "title": "#EXP-3003 Task 3",
+            "identifier": "EXP-3003",
+            "state": "working",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s04",
+            "title": "#EXP-3004 Task 4",
+            "identifier": "EXP-3004",
+            "state": "working",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s05",
+            "title": "#EXP-3005 Task 5",
+            "identifier": "EXP-3005",
+            "state": "working",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s06",
+            "title": "#EXP-3006 Task 6",
+            "identifier": "EXP-3006",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s07",
+            "title": "#EXP-3007 Task 7",
+            "identifier": "EXP-3007",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s08",
+            "title": "#EXP-3008 Task 8",
+            "identifier": "EXP-3008",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s09",
+            "title": "#EXP-3009 Task 9",
+            "identifier": "EXP-3009",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s10",
+            "title": "#EXP-3010 Task 10",
+            "identifier": "EXP-3010",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s11",
+            "title": "#EXP-3011 Task 11",
+            "identifier": "EXP-3011",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s12",
+            "title": "#EXP-3012 Task 12",
+            "identifier": "EXP-3012",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s13",
+            "title": "#EXP-3013 Task 13",
+            "identifier": "EXP-3013",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s14",
+            "title": "#EXP-3014 Task 14",
+            "identifier": "EXP-3014",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s15",
+            "title": "#EXP-3015 Task 15",
+            "identifier": "EXP-3015",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s16",
+            "title": "#EXP-3016 Task 16",
+            "identifier": "EXP-3016",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s17",
+            "title": "#EXP-3017 Task 17",
+            "identifier": "EXP-3017",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s18",
+            "title": "#EXP-3018 Task 18",
+            "identifier": "EXP-3018",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s19",
+            "title": "#EXP-3019 Task 19",
+            "identifier": "EXP-3019",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s20",
+            "title": "#EXP-3020 Task 20",
+            "identifier": "EXP-3020",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s21",
+            "title": "#EXP-3021 Task 21",
+            "identifier": "EXP-3021",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s22",
+            "title": "#EXP-3022 Task 22",
+            "identifier": "EXP-3022",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          }
+        ],
+        "pullRequests": [
+          {
+            "id": "p1",
+            "number": 4005,
+            "title": "Generate Android's Room entities",
+            "state": "open",
+            "checks": "running"
+          }
+        ],
+        "issues": [],
+        "now": 1796400000000,
+        "query": "nothing like this"
+      },
+      "expected": {
+        "strip": {
+          "caption": "23 sessions · 1 PR",
+          "title": "2 need input · EXP-3001",
+          "meta": "24"
+        },
+        "total": 24,
+        "folded": true,
+        "sections": [],
+        "bulk": null
+      }
+    },
+    {
+      "name": "folded + Show more pressed on Sessions: all of its rows",
+      "input": {
+        "watches": [
+          {
+            "id": "w00",
+            "kind": "session",
+            "subjectId": "s00",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:59:00.000Z"
+          },
+          {
+            "id": "w01",
+            "kind": "session",
+            "subjectId": "s01",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:58:00.000Z"
+          },
+          {
+            "id": "w02",
+            "kind": "session",
+            "subjectId": "s02",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:57:00.000Z"
+          },
+          {
+            "id": "w03",
+            "kind": "session",
+            "subjectId": "s03",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:56:00.000Z"
+          },
+          {
+            "id": "w04",
+            "kind": "session",
+            "subjectId": "s04",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:55:00.000Z"
+          },
+          {
+            "id": "w05",
+            "kind": "session",
+            "subjectId": "s05",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:54:00.000Z"
+          },
+          {
+            "id": "w06",
+            "kind": "session",
+            "subjectId": "s06",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:53:00.000Z"
+          },
+          {
+            "id": "w07",
+            "kind": "session",
+            "subjectId": "s07",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:52:00.000Z"
+          },
+          {
+            "id": "w08",
+            "kind": "session",
+            "subjectId": "s08",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:51:00.000Z"
+          },
+          {
+            "id": "w09",
+            "kind": "session",
+            "subjectId": "s09",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:50:00.000Z"
+          },
+          {
+            "id": "w10",
+            "kind": "session",
+            "subjectId": "s10",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:49:00.000Z"
+          },
+          {
+            "id": "w11",
+            "kind": "session",
+            "subjectId": "s11",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:48:00.000Z"
+          },
+          {
+            "id": "w12",
+            "kind": "session",
+            "subjectId": "s12",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:47:00.000Z"
+          },
+          {
+            "id": "w13",
+            "kind": "session",
+            "subjectId": "s13",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:46:00.000Z"
+          },
+          {
+            "id": "w14",
+            "kind": "session",
+            "subjectId": "s14",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:45:00.000Z"
+          },
+          {
+            "id": "w15",
+            "kind": "session",
+            "subjectId": "s15",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:44:00.000Z"
+          },
+          {
+            "id": "w16",
+            "kind": "session",
+            "subjectId": "s16",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:43:00.000Z"
+          },
+          {
+            "id": "w17",
+            "kind": "session",
+            "subjectId": "s17",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:42:00.000Z"
+          },
+          {
+            "id": "w18",
+            "kind": "session",
+            "subjectId": "s18",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:41:00.000Z"
+          },
+          {
+            "id": "w19",
+            "kind": "session",
+            "subjectId": "s19",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:40:00.000Z"
+          },
+          {
+            "id": "w20",
+            "kind": "session",
+            "subjectId": "s20",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:39:00.000Z"
+          },
+          {
+            "id": "w21",
+            "kind": "session",
+            "subjectId": "s21",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:38:00.000Z"
+          },
+          {
+            "id": "w22",
+            "kind": "session",
+            "subjectId": "s22",
+            "label": "Untitled",
+            "createdAt": "2026-12-04T15:37:00.000Z"
+          },
+          {
+            "id": "wp",
+            "kind": "pr_checks",
+            "subjectId": "p1",
+            "label": "CI #4005",
+            "createdAt": "2026-12-04T15:50:00.000Z"
+          }
+        ],
+        "sessions": [
+          {
+            "id": "s00",
+            "title": "#EXP-3000 Task 0",
+            "identifier": "EXP-3000",
+            "state": "needs_input",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s01",
+            "title": "#EXP-3001 Task 1",
+            "identifier": "EXP-3001",
+            "state": "needs_input",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s02",
+            "title": "#EXP-3002 Task 2",
+            "identifier": "EXP-3002",
+            "state": "working",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s03",
+            "title": "#EXP-3003 Task 3",
+            "identifier": "EXP-3003",
+            "state": "working",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s04",
+            "title": "#EXP-3004 Task 4",
+            "identifier": "EXP-3004",
+            "state": "working",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s05",
+            "title": "#EXP-3005 Task 5",
+            "identifier": "EXP-3005",
+            "state": "working",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s06",
+            "title": "#EXP-3006 Task 6",
+            "identifier": "EXP-3006",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s07",
+            "title": "#EXP-3007 Task 7",
+            "identifier": "EXP-3007",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s08",
+            "title": "#EXP-3008 Task 8",
+            "identifier": "EXP-3008",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s09",
+            "title": "#EXP-3009 Task 9",
+            "identifier": "EXP-3009",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s10",
+            "title": "#EXP-3010 Task 10",
+            "identifier": "EXP-3010",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s11",
+            "title": "#EXP-3011 Task 11",
+            "identifier": "EXP-3011",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s12",
+            "title": "#EXP-3012 Task 12",
+            "identifier": "EXP-3012",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s13",
+            "title": "#EXP-3013 Task 13",
+            "identifier": "EXP-3013",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s14",
+            "title": "#EXP-3014 Task 14",
+            "identifier": "EXP-3014",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s15",
+            "title": "#EXP-3015 Task 15",
+            "identifier": "EXP-3015",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s16",
+            "title": "#EXP-3016 Task 16",
+            "identifier": "EXP-3016",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s17",
+            "title": "#EXP-3017 Task 17",
+            "identifier": "EXP-3017",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s18",
+            "title": "#EXP-3018 Task 18",
+            "identifier": "EXP-3018",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s19",
+            "title": "#EXP-3019 Task 19",
+            "identifier": "EXP-3019",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s20",
+            "title": "#EXP-3020 Task 20",
+            "identifier": "EXP-3020",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          },
+          {
+            "id": "s21",
+            "title": "#EXP-3021 Task 21",
+            "identifier": "EXP-3021",
+            "state": "idle",
+            "since": "2026-12-04T15:30:00.000Z"
+          },
+          {
+            "id": "s22",
+            "title": "#EXP-3022 Task 22",
+            "identifier": "EXP-3022",
+            "state": "idle",
+            "since": "2026-12-04T14:00:00.000Z"
+          }
+        ],
+        "pullRequests": [
+          {
+            "id": "p1",
+            "number": 4005,
+            "title": "Generate Android's Room entities",
+            "state": "open",
+            "checks": "running"
+          }
+        ],
+        "issues": [],
+        "now": 1796400000000,
+        "expanded": [
+          "sessions"
+        ]
+      },
+      "expected": {
+        "strip": {
+          "caption": "23 sessions · 1 PR",
+          "title": "2 need input · EXP-3001",
+          "meta": "24"
+        },
+        "total": 24,
+        "folded": true,
+        "sections": [
+          {
+            "kind": "sessions",
+            "title": "Sessions",
+            "count": 23,
+            "open": true,
+            "rows": [
+              {
+                "id": "w01",
+                "kind": "session",
+                "at": null,
+                "meta": "2m",
+                "icon": "coding-needs-input",
+                "identifier": "EXP-3001",
+                "title": "Task 1",
+                "subtitle": "Needs input",
+                "target": {
+                  "kind": "session",
+                  "id": "s01"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w00",
+                "kind": "session",
+                "at": null,
+                "meta": "1m",
+                "icon": "coding-needs-input",
+                "identifier": "EXP-3000",
+                "title": "Task 0",
+                "subtitle": "Needs input",
+                "target": {
+                  "kind": "session",
+                  "id": "s00"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w05",
+                "kind": "session",
+                "at": null,
+                "meta": "6m",
+                "icon": "coding-running",
+                "identifier": "EXP-3005",
+                "title": "Task 5",
+                "subtitle": "Working · 30 min",
+                "target": {
+                  "kind": "session",
+                  "id": "s05"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w04",
+                "kind": "session",
+                "at": null,
+                "meta": "5m",
+                "icon": "coding-running",
+                "identifier": "EXP-3004",
+                "title": "Task 4",
+                "subtitle": "Working · 30 min",
+                "target": {
+                  "kind": "session",
+                  "id": "s04"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w03",
+                "kind": "session",
+                "at": null,
+                "meta": "4m",
+                "icon": "coding-running",
+                "identifier": "EXP-3003",
+                "title": "Task 3",
+                "subtitle": "Working · 30 min",
+                "target": {
+                  "kind": "session",
+                  "id": "s03"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w02",
+                "kind": "session",
+                "at": null,
+                "meta": "3m",
+                "icon": "coding-running",
+                "identifier": "EXP-3002",
+                "title": "Task 2",
+                "subtitle": "Working · 30 min",
+                "target": {
+                  "kind": "session",
+                  "id": "s02"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w22",
+                "kind": "session",
+                "at": null,
+                "meta": "23m",
+                "icon": "circle-pause",
+                "identifier": "EXP-3022",
+                "title": "Task 22",
+                "subtitle": "Idle · 2 h",
+                "target": {
+                  "kind": "session",
+                  "id": "s22"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w21",
+                "kind": "session",
+                "at": null,
+                "meta": "22m",
+                "icon": "circle-pause",
+                "identifier": "EXP-3021",
+                "title": "Task 21",
+                "subtitle": "Idle · 30 min",
+                "target": {
+                  "kind": "session",
+                  "id": "s21"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w20",
+                "kind": "session",
+                "at": null,
+                "meta": "21m",
+                "icon": "circle-pause",
+                "identifier": "EXP-3020",
+                "title": "Task 20",
+                "subtitle": "Idle · 2 h",
+                "target": {
+                  "kind": "session",
+                  "id": "s20"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w19",
+                "kind": "session",
+                "at": null,
+                "meta": "20m",
+                "icon": "circle-pause",
+                "identifier": "EXP-3019",
+                "title": "Task 19",
+                "subtitle": "Idle · 30 min",
+                "target": {
+                  "kind": "session",
+                  "id": "s19"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w18",
+                "kind": "session",
+                "at": null,
+                "meta": "19m",
+                "icon": "circle-pause",
+                "identifier": "EXP-3018",
+                "title": "Task 18",
+                "subtitle": "Idle · 2 h",
+                "target": {
+                  "kind": "session",
+                  "id": "s18"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w17",
+                "kind": "session",
+                "at": null,
+                "meta": "18m",
+                "icon": "circle-pause",
+                "identifier": "EXP-3017",
+                "title": "Task 17",
+                "subtitle": "Idle · 30 min",
+                "target": {
+                  "kind": "session",
+                  "id": "s17"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w16",
+                "kind": "session",
+                "at": null,
+                "meta": "17m",
+                "icon": "circle-pause",
+                "identifier": "EXP-3016",
+                "title": "Task 16",
+                "subtitle": "Idle · 2 h",
+                "target": {
+                  "kind": "session",
+                  "id": "s16"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w15",
+                "kind": "session",
+                "at": null,
+                "meta": "16m",
+                "icon": "circle-pause",
+                "identifier": "EXP-3015",
+                "title": "Task 15",
+                "subtitle": "Idle · 30 min",
+                "target": {
+                  "kind": "session",
+                  "id": "s15"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w14",
+                "kind": "session",
+                "at": null,
+                "meta": "15m",
+                "icon": "circle-pause",
+                "identifier": "EXP-3014",
+                "title": "Task 14",
+                "subtitle": "Idle · 2 h",
+                "target": {
+                  "kind": "session",
+                  "id": "s14"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w13",
+                "kind": "session",
+                "at": null,
+                "meta": "14m",
+                "icon": "circle-pause",
+                "identifier": "EXP-3013",
+                "title": "Task 13",
+                "subtitle": "Idle · 30 min",
+                "target": {
+                  "kind": "session",
+                  "id": "s13"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w12",
+                "kind": "session",
+                "at": null,
+                "meta": "13m",
+                "icon": "circle-pause",
+                "identifier": "EXP-3012",
+                "title": "Task 12",
+                "subtitle": "Idle · 2 h",
+                "target": {
+                  "kind": "session",
+                  "id": "s12"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w11",
+                "kind": "session",
+                "at": null,
+                "meta": "12m",
+                "icon": "circle-pause",
+                "identifier": "EXP-3011",
+                "title": "Task 11",
+                "subtitle": "Idle · 30 min",
+                "target": {
+                  "kind": "session",
+                  "id": "s11"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w10",
+                "kind": "session",
+                "at": null,
+                "meta": "11m",
+                "icon": "circle-pause",
+                "identifier": "EXP-3010",
+                "title": "Task 10",
+                "subtitle": "Idle · 2 h",
+                "target": {
+                  "kind": "session",
+                  "id": "s10"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w09",
+                "kind": "session",
+                "at": null,
+                "meta": "10m",
+                "icon": "circle-pause",
+                "identifier": "EXP-3009",
+                "title": "Task 9",
+                "subtitle": "Idle · 30 min",
+                "target": {
+                  "kind": "session",
+                  "id": "s09"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w08",
+                "kind": "session",
+                "at": null,
+                "meta": "9m",
+                "icon": "circle-pause",
+                "identifier": "EXP-3008",
+                "title": "Task 8",
+                "subtitle": "Idle · 2 h",
+                "target": {
+                  "kind": "session",
+                  "id": "s08"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w07",
+                "kind": "session",
+                "at": null,
+                "meta": "8m",
+                "icon": "circle-pause",
+                "identifier": "EXP-3007",
+                "title": "Task 7",
+                "subtitle": "Idle · 30 min",
+                "target": {
+                  "kind": "session",
+                  "id": "s07"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              },
+              {
+                "id": "w06",
+                "kind": "session",
+                "at": null,
+                "meta": "7m",
+                "icon": "circle-pause",
+                "identifier": "EXP-3006",
+                "title": "Task 6",
+                "subtitle": "Idle · 2 h",
+                "target": {
+                  "kind": "session",
+                  "id": "s06"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open session"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              }
+            ],
+            "more": 0,
+            "moreLabel": null,
+            "bulk": {
+              "label": "Stop idle (9)",
+              "ids": [
+                "w22",
+                "w20",
+                "w18",
+                "w16",
+                "w14",
+                "w12",
+                "w10",
+                "w08",
+                "w06"
+              ]
+            }
+          },
+          {
+            "kind": "pullRequests",
+            "title": "Pull requests",
+            "count": 1,
+            "open": false,
+            "rows": [
+              {
+                "id": "wp",
+                "kind": "pr_checks",
+                "at": null,
+                "meta": "10m",
+                "icon": "ci-running",
+                "identifier": "#4005",
+                "title": "Generate Android's Room entities",
+                "subtitle": "CI running · wakes when it settles",
+                "target": {
+                  "kind": "pr",
+                  "id": "p1"
+                },
+                "menu": [
+                  {
+                    "value": "open",
+                    "label": "Open pull request"
+                  },
+                  {
+                    "value": "stop",
+                    "label": "Stop waiting"
+                  }
+                ]
+              }
+            ],
+            "more": 0,
+            "moreLabel": null,
+            "bulk": null
+          }
+        ],
+        "bulk": null
+      }
+    }
+  ],
+  "surfaceCases": [
+    {
+      "name": "the sheet: rows with meta, menus, the footer bulk",
+      "case": "the draft's seven: grouped by kind, needs input in front, the idle one offered for the bulk stop",
+      "options": {
+        "compact": false,
+        "times": {
+          "w7": "16:30"
+        },
+        "query": ""
+      },
+      "expected": {
+        "body": {
+          "id": "waits",
+          "component": "Stack",
+          "props": {
+            "direction": "vertical",
+            "gap": "sm"
+          },
+          "children": [
+            {
+              "id": "waits_section_sessions",
+              "component": "Section",
+              "props": {
+                "title": "Sessions",
+                "count": 3
+              },
+              "children": [
+                {
+                  "id": "wait_w1",
+                  "component": "Row",
+                  "props": {
+                    "title": "Room entities from rows.json",
+                    "subtitle": "Needs input",
+                    "icon": "coding-needs-input",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-2430",
+                    "meta": "12m"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w1"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w1",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w1"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w1",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "wait_w2",
+                  "component": "Row",
+                  "props": {
+                    "title": "CI run page: job list",
+                    "subtitle": "Working · 6 min",
+                    "icon": "coding-running",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-2439",
+                    "meta": "40m"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w2"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w2",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w2"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w2",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "wait_w3",
+                  "component": "Row",
+                  "props": {
+                    "title": "AudioPlayer plays one at a time",
+                    "subtitle": "Idle · 2 h",
+                    "icon": "circle-pause",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "FEED-346",
+                    "meta": "3h"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w3"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w3",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w3"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w3",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "waits_section_pullRequests",
+              "component": "Section",
+              "props": {
+                "title": "Pull requests",
+                "count": 2
+              },
+              "children": [
+                {
+                  "id": "wait_w5",
+                  "component": "Row",
+                  "props": {
+                    "title": "@exp/ui sideEffects",
+                    "subtitle": "Open · wakes on merge or close",
+                    "icon": "pr-open",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "#4006",
+                    "meta": "1h"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w5"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w5",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open pull request",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w5"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w5",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "wait_w4",
+                  "component": "Row",
+                  "props": {
+                    "title": "Generate Android's Room entities",
+                    "subtitle": "CI running · wakes when it settles",
+                    "icon": "ci-running",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "#4005",
+                    "meta": "8m"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w4"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w4",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open pull request",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w4"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w4",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "waits_section_issues",
+              "component": "Section",
+              "props": {
+                "title": "Issues",
+                "count": 1
+              },
+              "children": [
+                {
+                  "id": "wait_w6",
+                  "component": "Row",
+                  "props": {
+                    "title": "Inbox filters",
+                    "subtitle": "In review · wakes on Done",
+                    "icon": "status-in-review",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-2401",
+                    "meta": "2h"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w6"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w6",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open issue",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w6"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w6",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "waits_section_times",
+              "component": "Section",
+              "props": {
+                "title": "Times",
+                "count": 1
+              },
+              "children": [
+                {
+                  "id": "wait_w7",
+                  "component": "Row",
+                  "props": {
+                    "title": "16:30",
+                    "subtitle": "Wakes in 25 min",
+                    "icon": "clock",
+                    "chevron": "none",
+                    "pressable": false,
+                    "meta": "1h"
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w7",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w7"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w7",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "footer": {
+          "id": "waits_footer",
+          "component": "Stack",
+          "props": {
+            "direction": "horizontal",
+            "justify": "end"
+          },
+          "children": [
+            {
+              "id": "waits_bulk",
+              "component": "Button",
+              "props": {
+                "label": "Stop waiting on idle (1)",
+                "icon": "bell-off",
+                "variant": "ghost",
+                "size": "sm"
+              },
+              "on": {
+                "press": {
+                  "event": {
+                    "name": "waits_bulk"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "the floating chat: compact rows, no meta",
+      "case": "the draft's seven: grouped by kind, needs input in front, the idle one offered for the bulk stop",
+      "options": {
+        "compact": true,
+        "times": {
+          "w7": "16:30"
+        },
+        "query": ""
+      },
+      "expected": {
+        "body": {
+          "id": "waits",
+          "component": "Stack",
+          "props": {
+            "direction": "vertical",
+            "gap": "xs"
+          },
+          "children": [
+            {
+              "id": "waits_section_sessions",
+              "component": "Section",
+              "props": {
+                "title": "Sessions",
+                "count": 3
+              },
+              "children": [
+                {
+                  "id": "wait_w1",
+                  "component": "Row",
+                  "props": {
+                    "title": "Room entities from rows.json",
+                    "subtitle": "Needs input",
+                    "icon": "coding-needs-input",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-2430",
+                    "density": "compact"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w1"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w1",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w1"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w1",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "wait_w2",
+                  "component": "Row",
+                  "props": {
+                    "title": "CI run page: job list",
+                    "subtitle": "Working · 6 min",
+                    "icon": "coding-running",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-2439",
+                    "density": "compact"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w2"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w2",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w2"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w2",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "wait_w3",
+                  "component": "Row",
+                  "props": {
+                    "title": "AudioPlayer plays one at a time",
+                    "subtitle": "Idle · 2 h",
+                    "icon": "circle-pause",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "FEED-346",
+                    "density": "compact"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w3"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w3",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w3"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w3",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "waits_section_pullRequests",
+              "component": "Section",
+              "props": {
+                "title": "Pull requests",
+                "count": 2
+              },
+              "children": [
+                {
+                  "id": "wait_w5",
+                  "component": "Row",
+                  "props": {
+                    "title": "@exp/ui sideEffects",
+                    "subtitle": "Open · wakes on merge or close",
+                    "icon": "pr-open",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "#4006",
+                    "density": "compact"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w5"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w5",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open pull request",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w5"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w5",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "wait_w4",
+                  "component": "Row",
+                  "props": {
+                    "title": "Generate Android's Room entities",
+                    "subtitle": "CI running · wakes when it settles",
+                    "icon": "ci-running",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "#4005",
+                    "density": "compact"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w4"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w4",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open pull request",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w4"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w4",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "waits_section_issues",
+              "component": "Section",
+              "props": {
+                "title": "Issues",
+                "count": 1
+              },
+              "children": [
+                {
+                  "id": "wait_w6",
+                  "component": "Row",
+                  "props": {
+                    "title": "Inbox filters",
+                    "subtitle": "In review · wakes on Done",
+                    "icon": "status-in-review",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-2401",
+                    "density": "compact"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w6"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w6",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open issue",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w6"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w6",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "waits_section_times",
+              "component": "Section",
+              "props": {
+                "title": "Times",
+                "count": 1
+              },
+              "children": [
+                {
+                  "id": "wait_w7",
+                  "component": "Row",
+                  "props": {
+                    "title": "16:30",
+                    "subtitle": "Wakes in 25 min",
+                    "icon": "clock",
+                    "chevron": "none",
+                    "pressable": false,
+                    "density": "compact"
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w7",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w7"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w7",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "footer": {
+          "id": "waits_footer",
+          "component": "Stack",
+          "props": {
+            "direction": "horizontal",
+            "justify": "end"
+          },
+          "children": [
+            {
+              "id": "waits_bulk",
+              "component": "Button",
+              "props": {
+                "label": "Stop waiting on idle (1)",
+                "icon": "bell-off",
+                "variant": "ghost",
+                "size": "sm"
+              },
+              "on": {
+                "press": {
+                  "event": {
+                    "name": "waits_bulk"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "unknown subjects: no press, Stop only",
+      "case": "subjects the host cannot see read their stored label, open nothing, stop only",
+      "options": {
+        "compact": false,
+        "times": {},
+        "query": ""
+      },
+      "expected": {
+        "body": {
+          "id": "waits",
+          "component": "Stack",
+          "props": {
+            "direction": "vertical",
+            "gap": "sm"
+          },
+          "children": [
+            {
+              "id": "waits_section_sessions",
+              "component": "Section",
+              "props": {
+                "title": "Sessions",
+                "count": 1
+              },
+              "children": [
+                {
+                  "id": "wait_w1",
+                  "component": "Row",
+                  "props": {
+                    "title": "a private chat",
+                    "subtitle": "Session",
+                    "icon": "lock",
+                    "chevron": "none",
+                    "pressable": false,
+                    "meta": "5m"
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w1",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w1"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w1",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "waits_section_pullRequests",
+              "component": "Section",
+              "props": {
+                "title": "Pull requests",
+                "count": 1
+              },
+              "children": [
+                {
+                  "id": "wait_w2",
+                  "component": "Row",
+                  "props": {
+                    "title": "CI #4005",
+                    "subtitle": "Pull request",
+                    "icon": "git-pull-request",
+                    "chevron": "none",
+                    "pressable": false,
+                    "meta": "5m"
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w2",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w2"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w2",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "waits_section_issues",
+              "component": "Section",
+              "props": {
+                "title": "Issues",
+                "count": 1
+              },
+              "children": [
+                {
+                  "id": "wait_w3",
+                  "component": "Row",
+                  "props": {
+                    "title": "EXP-9",
+                    "subtitle": "wakes on any move",
+                    "icon": "nav-issues",
+                    "chevron": "none",
+                    "pressable": false,
+                    "meta": "5m"
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w3",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w3"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w3",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "footer": null
+      }
+    },
+    {
+      "name": "folded: search, collapsible sections, Show more, the bulk on the band",
+      "case": "more than 20: folded, the first section open with 5 rows and Show more, the bulk on the Sessions band",
+      "options": {
+        "compact": false,
+        "times": {},
+        "query": ""
+      },
+      "expected": {
+        "body": {
+          "id": "waits",
+          "component": "Stack",
+          "props": {
+            "direction": "vertical",
+            "gap": "sm"
+          },
+          "children": [
+            {
+              "id": "waits_search",
+              "component": "Input",
+              "props": {
+                "label": "Search",
+                "name": "waits_search",
+                "type": "search",
+                "variant": "box",
+                "size": "sm",
+                "placeholder": "Search 24 waits",
+                "value": ""
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "waits_search"
+                  }
+                }
+              }
+            },
+            {
+              "id": "waits_section_sessions",
+              "component": "Section",
+              "props": {
+                "title": "Sessions",
+                "count": 23,
+                "collapsible": true,
+                "open": true,
+                "actionLabel": "Stop idle (9)"
+              },
+              "on": {
+                "action": {
+                  "event": {
+                    "name": "waits_bulk"
+                  }
+                },
+                "change": {
+                  "event": {
+                    "name": "waits_toggle",
+                    "context": {
+                      "kind": "sessions"
+                    }
+                  }
+                }
+              },
+              "children": [
+                {
+                  "id": "wait_w01",
+                  "component": "Row",
+                  "props": {
+                    "title": "Task 1",
+                    "subtitle": "Needs input",
+                    "icon": "coding-needs-input",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-3001",
+                    "meta": "2m"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w01"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w01",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w01"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w01",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "wait_w00",
+                  "component": "Row",
+                  "props": {
+                    "title": "Task 0",
+                    "subtitle": "Needs input",
+                    "icon": "coding-needs-input",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-3000",
+                    "meta": "1m"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w00"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w00",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w00"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w00",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "wait_w05",
+                  "component": "Row",
+                  "props": {
+                    "title": "Task 5",
+                    "subtitle": "Working · 30 min",
+                    "icon": "coding-running",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-3005",
+                    "meta": "6m"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w05"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w05",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w05"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w05",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "wait_w04",
+                  "component": "Row",
+                  "props": {
+                    "title": "Task 4",
+                    "subtitle": "Working · 30 min",
+                    "icon": "coding-running",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-3004",
+                    "meta": "5m"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w04"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w04",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w04"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w04",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "wait_w03",
+                  "component": "Row",
+                  "props": {
+                    "title": "Task 3",
+                    "subtitle": "Working · 30 min",
+                    "icon": "coding-running",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "EXP-3003",
+                    "meta": "4m"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "w03"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_w03",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open session",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "w03"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_w03",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "waits_show_more_sessions",
+                  "component": "Row",
+                  "props": {
+                    "title": "Show 18 more",
+                    "chevron": "none",
+                    "pressable": true,
+                    "density": "compact"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_more",
+                        "context": {
+                          "kind": "sessions"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "waits_section_pullRequests",
+              "component": "Section",
+              "props": {
+                "title": "Pull requests",
+                "count": 1,
+                "collapsible": true,
+                "open": false
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "waits_toggle",
+                    "context": {
+                      "kind": "pullRequests"
+                    }
+                  }
+                }
+              },
+              "children": [
+                {
+                  "id": "wait_wp",
+                  "component": "Row",
+                  "props": {
+                    "title": "Generate Android's Room entities",
+                    "subtitle": "CI running · wakes when it settles",
+                    "icon": "ci-running",
+                    "chevron": "none",
+                    "pressable": true,
+                    "identifier": "#4005",
+                    "meta": "10m"
+                  },
+                  "on": {
+                    "press": {
+                      "event": {
+                        "name": "waits_open",
+                        "context": {
+                          "id": "wp"
+                        }
+                      }
+                    }
+                  },
+                  "slots": {
+                    "trailing": {
+                      "id": "wait_menu_wp",
+                      "component": "Menu",
+                      "props": {
+                        "label": "More",
+                        "items": [
+                          {
+                            "label": "Open pull request",
+                            "value": "open",
+                            "icon": "external-link"
+                          },
+                          {
+                            "label": "Stop waiting",
+                            "value": "stop",
+                            "icon": "bell-off"
+                          }
+                        ]
+                      },
+                      "on": {
+                        "select": {
+                          "event": {
+                            "name": "waits_menu",
+                            "context": {
+                              "id": "wp"
+                            }
+                          }
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "wait_more_wp",
+                          "component": "Button",
+                          "props": {
+                            "icon": "ellipsis",
+                            "variant": "ghost",
+                            "size": "icon-xs",
+                            "label": "More"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "footer": null
+      }
+    },
+    {
+      "name": "folded search without a hit: the empty line",
+      "case": "folded + search without a hit: no sections",
+      "options": {
+        "compact": false,
+        "times": {},
+        "query": "nothing like this"
+      },
+      "expected": {
+        "body": {
+          "id": "waits",
+          "component": "Stack",
+          "props": {
+            "direction": "vertical",
+            "gap": "sm"
+          },
+          "children": [
+            {
+              "id": "waits_search",
+              "component": "Input",
+              "props": {
+                "label": "Search",
+                "name": "waits_search",
+                "type": "search",
+                "variant": "box",
+                "size": "sm",
+                "placeholder": "Search 24 waits",
+                "value": "nothing like this"
+              },
+              "on": {
+                "change": {
+                  "event": {
+                    "name": "waits_search"
+                  }
+                }
+              }
+            },
+            {
+              "id": "waits_empty",
+              "component": "EmptyState",
+              "props": {
+                "icon": "search-x",
+                "title": "No waits match",
+                "size": "list"
+              }
+            }
+          ]
+        },
+        "footer": null
+      }
+    }
+  ]
+}

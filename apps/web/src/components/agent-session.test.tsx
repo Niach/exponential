@@ -52,6 +52,9 @@ let messages: unknown[] = []
 const answerMutate = vi.fn(async (_input: unknown, _opts?: unknown) => ({ txid: 1 }))
 // #EXP-1998: the page hook, stable while `messages` is (like the real memo).
 let messagePage: { rows: unknown[]; more: boolean } | undefined
+// #EXP-2443: the waits view reads its own live queries (covered by waits.json + dock tests).
+vi.mock(`@/components/session-waits`, () => ({ useWaits: () => ({ view: null, renderSheet: () => null }) }))
+
 vi.mock(`@/hooks/use-session-tree`, () => ({
   useSessionMessages: () => messages,
   useSessionMessagePage: () => {

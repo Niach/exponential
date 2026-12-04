@@ -31,6 +31,7 @@ import {
   useIsMobile,
   useMediaQuery,
   useToastLift,
+  DockSheetArea,
 } from "@exp/ui"
 import type { Team } from "@/db/schema"
 import { InPlaceSession } from "@/components/chat/session-body"
@@ -155,6 +156,8 @@ function AssistantFabButton({
 }) {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
+  // #EXP-2443: the widget body that holds the chat's Dock sheets.
+  const [sheetArea, setSheetArea] = useState<HTMLDivElement | null>(null)
   const assistantRows = useMemo(() => [assistant], [assistant])
   const badge = useAgentBadges(team.id, assistantRows, me).get(assistant.agentId)
   const fabRef = useRef<HTMLButtonElement>(null)
@@ -325,7 +328,12 @@ function AssistantFabButton({
             <MinimizeIcon className="size-4" />
           </Button>
         </div>
-        <AssistantWidgetChat team={team} teamSlug={teamSlug} assistant={assistant} me={me} onLeave={() => setOpen(false)} />
+        {/* #EXP-2443 (dock.json SHEET AREA): the chat's Dock sheets open inside this body. */}
+        <div ref={setSheetArea} className="relative flex min-h-0 flex-1 flex-col">
+          <DockSheetArea.Provider value={sheetArea}>
+            <AssistantWidgetChat team={team} teamSlug={teamSlug} assistant={assistant} me={me} onLeave={() => setOpen(false)} />
+          </DockSheetArea.Provider>
+        </div>
       </PopoverContent>
     </Popover>
   )

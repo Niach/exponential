@@ -18,6 +18,7 @@ export function replayCiRun(c: Json): unknown {
     phone: c.phone === true,
     busy: (c.busy as CiRunBusy) ?? null,
     jobOpen: c.jobOpen === true,
+    filter: (c.filter as string | undefined) ?? null,
   })
 }
 

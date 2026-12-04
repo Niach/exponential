@@ -208,8 +208,14 @@ pub enum DockSource {
         queue: Option<DockQueue>,
     },
     Queued { messages: Vec<DockQueuedMessage> },
-    /// #NEW-49: what the session waits on; none = no card.
-    Watches { watches: Vec<DockWatch> },
+    /// #NEW-49: what the session waits on; none = no card. #EXP-2443:
+    /// `strip` = waits.json `waits_view(..).strip` (the live caption, title,
+    /// meta); absent = the legacy label list.
+    Watches {
+        watches: Vec<DockWatch>,
+        #[serde(default)]
+        strip: Option<crate::waits::WaitStrip>,
+    },
     /// EXP-1323's suggested-tasks card while ANY item is open
     /// ([`suggestion_sources`]).
     Suggestions {
@@ -294,6 +300,7 @@ fn order(kind: DockKind) -> usize {
 pub fn watch_source(watching: &[crate::rows::SessionWatch]) -> DockSource {
     DockSource::Watches {
         watches: watching.iter().map(|watch| DockWatch { id: watch.id.clone(), label: watch.label.clone() }).collect(),
+        strip: None,
     }
 }
 
@@ -341,7 +348,7 @@ pub fn dock_rows(sources: &[DockSource]) -> Vec<DockRow> {
                     0,
                 ));
             }
-            DockSource::Watches { watches } => {
+            DockSource::Watches { watches, strip } => {
                 if watches.is_empty() {
                     continue;
                 }
@@ -352,9 +359,15 @@ pub fn dock_rows(sources: &[DockSource]) -> Vec<DockRow> {
                         tint: DockTint::Muted,
                         icon: DOCK.icons.watches.clone(),
                         label: DOCK.copy.watches.clone(),
-                        caption: None,
-                        meta: (watches.len() > 1).then(|| watches.len().to_string()),
-                        title: watches.iter().map(|watch| watch.label.as_str()).collect::<Vec<_>>().join(", "),
+                        caption: strip.as_ref().map(|strip| strip.caption.clone()),
+                        meta: match strip {
+                            Some(strip) => strip.meta.clone(),
+                            None => (watches.len() > 1).then(|| watches.len().to_string()),
+                        },
+                        title: match strip {
+                            Some(strip) => strip.title.clone(),
+                            None => watches.iter().map(|watch| watch.label.as_str()).collect::<Vec<_>>().join(", "),
+                        },
                         expandable: true,
                         action: None,
                     },

@@ -77,6 +77,14 @@ class CiRunTest {
     private fun row(r: CiRun.JobRow) = listOf(r.id, r.title, r.subtitle, r.glyph.wire, r.tone.wire, r.duration, r.status.wire, r.statusTone.wire)
 
     @Test
+    fun `the jobs filter copy and threshold are the fixture's`() {
+        val copy = fixture.obj("copy")
+        assertEquals(copy.str("filterJobs"), CiRun.Copy.FILTER_JOBS)
+        assertEquals(copy.str("noJobMatches"), CiRun.Copy.NO_JOB_MATCHES)
+        assertEquals(fixture.long("jobFilterAbove"), CiRun.JOB_FILTER_ABOVE.toLong())
+    }
+
+    @Test
     fun `every jobRows case matches the fixture`() {
         for (case in fixture.cases("jobRows")) {
             val actual = CiRun.jobRows(case.getValue("jobs").jsonArray.map(::job), epoch(case.str("now")!!))

@@ -35,8 +35,9 @@ use crate::enums::{IssuePriority, IssueStatus};
 pub use crate::sealed::SealState;
 use crate::hydrate::{
     tolerant_bool_or_false, tolerant_i64, tolerant_id_list, tolerant_opt_bool, tolerant_opt_f64,
-    tolerant_opt_i64, tolerant_opt_id_list, tolerant_opt_json,
+    tolerant_opt_i64, tolerant_opt_id_list, tolerant_opt_json, tolerant_opt_raw_json,
 };
+pub use crate::hydrate::RawJson;
 
 // #EXP-2417: the row structs, generated from rows.json + rows-rust.json
 // (`bun run --filter @exp/domain-contract generate`).
@@ -196,6 +197,9 @@ pub struct SessionWatch {
     pub label: String,
     #[serde(default)]
     pub at: Option<String>,
+    /// #EXP-2443: when the watch was set (ISO; absent on rows synced before).
+    #[serde(default)]
+    pub created_at: Option<String>,
 }
 
 /// #EXP-1943: the fields of `sessions.voice_call` the UI reads (TS
