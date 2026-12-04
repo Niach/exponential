@@ -12,8 +12,8 @@ use serde_json::Value;
 use crate::pr_checks::{check_duration_of, check_glyph, format_check_duration, is_failing, CheckGlyph, CheckTone};
 use crate::rows::{CiJobRow, CiRunRow, DeviceRow};
 
-const CI_RUN_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/ci-run.json");
-const RUNNER_SETTINGS_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/runner-settings.json");
+runtime_fixture! { const CI_RUN_JSON = "ci-run.json"; }
+runtime_fixture! { const RUNNER_SETTINGS_JSON = "runner-settings.json"; }
 
 /// ci-run.json as parsed once.
 pub static CI_RUN: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(CI_RUN_JSON).expect("ci-run.json parses"));

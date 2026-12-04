@@ -214,6 +214,14 @@ lto = true
 codegen-units = 1
 strip = true
 
+# #EXP-2444: the domain core's CI page group runs once per screen recompute,
+# never per frame: size over speed for it alone (measured on the arm64 .so).
+[profile.mobile.package.domain]
+opt-level = "s"
+
+[profile.mobile.package.domain-ffi]
+opt-level = "s"
+
 # #VAPP-266: the desktop runner's release assets (release-eengine.yml):
 # symbols stripped, thin LTO; `log`'s release_max_level_off (the runner's
 # `runner` feature, #ERR-32) compiles every log macro out.

@@ -15,7 +15,7 @@ use serde::Deserialize;
 use crate::contract;
 use crate::rows::PullRequestRow;
 
-const MERGE_TRAIN_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/merge-train.json");
+runtime_fixture! { const MERGE_TRAIN_JSON = "merge-train.json"; }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct MergeTrainLimits {
@@ -481,8 +481,9 @@ mod tests {
     use super::*;
     use serde_json::Value;
 
+    /// The FULL file (its cases): `MERGE_TRAIN_JSON` may be the slim copy (#EXP-2444).
     fn fixture() -> Value {
-        serde_json::from_str(MERGE_TRAIN_JSON).expect("merge-train.json parses")
+        serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/merge-train.json")).expect("merge-train.json parses")
     }
 
     fn ms(value: &Value) -> Option<i64> {
