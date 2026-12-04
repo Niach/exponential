@@ -33,7 +33,7 @@ import type { db as appDb } from "@/db/connection"
 import { agents, appRecords, appVersions, apps, dataMigrations } from "@/db/schema"
 import { expressIssue, packageBytes } from "@/lib/apps/express"
 import { APP_PACKAGE_MAX_BYTES } from "@exp/domain-contract/apps"
-import { engineFindings, portLines, portsLine } from "./engine-check"
+import { engineFindings, portLines, portsLine, screenCallsLine } from "./engine-check"
 import { rendererFindings } from "./renderer-check"
 
 export type MigrationDb = Pick<typeof appDb, `execute` | `transaction` | `select` | `delete`>
@@ -68,8 +68,10 @@ export interface AppReport {
   head?: ConvertedVersion
   /** Stored kind → its format 7 name (the records keep the stored one until the cutover). */
   kinds: Record<string, string>
-  /** #VAPP-340: the converted ports' status line (`name: kind served | screen upstream | UNSERVED`), absent when none. */
+  /** #VAPP-340: the converted ports' status line (`name: kind served | screen upstream | expose upstream (broker) | UNSERVED`), absent when none. */
   ports?: string
+  /** #VAPP-340: the screens' direct host calls (`name served | UNSERVED`), absent when none. */
+  screenCalls?: string
   records: Record<string, number>
   supersededVersions: number
 }
@@ -189,7 +191,8 @@ async function migrateApp(client: MigrationDb, appId: string, options: Express7O
     const headVersion = draftSource ? plan(draftSource, head ? app.headVersion : app.publishedVersion) : undefined
     const portsOf = head ?? pub
     const ports = portsOf ? portsLine(portLines((portsOf.envelope.body ?? {}) as Record<string, unknown>)) : null
-    const report: AppReport = { ...base, status: held ? `held` : `migrate`, published, head: headVersion, ...(ports ? { ports } : {}) }
+    const calls = portsOf ? screenCallsLine((portsOf.envelope.body ?? {}) as Record<string, unknown>) : null
+    const report: AppReport = { ...base, status: held ? `held` : `migrate`, published, head: headVersion, ...(ports ? { ports } : {}), ...(calls ? { screenCalls: calls } : {}) }
     if (held) {
       const lost = actionIssues([...(pub?.issues ?? []), ...(head?.issues ?? [])]).map((i) => `${i.code} at ${i.path}`)
       if (painted.length) lost.push(`the web renderer refuses it (needs an update): ${painted.slice(0, 8).join(`; `)}${painted.length > 8 ? `; and ${painted.length - 8} more` : ``}`)
@@ -303,11 +306,13 @@ export function formatExpress7Report(report: Express7Report): string {
     const v = (c?: ConvertedVersion) => (c ? `v${c.from}→v${c.number}${c.reused ? ` (have)` : ``} ${c.hash.slice(0, 19)}… issues ${c.issues.length} warnings ${Object.values(c.warnings).reduce((x, y) => x + y, 0)}${c.overCap ? ` overCap: ${c.overCap}` : ``}` : `-`)
     const kinds = Object.entries(a.kinds).map(([k, n]) => `${k}→${n}`).join(` `)
     const recs = Object.entries(a.records).map(([k, n]) => `${k}:${n}`).join(` `)
-    lines.push(`${a.status.padEnd(7)} ${a.id} ${a.slug}${a.trashed ? ` (trashed)` : ``} | published ${v(a.published)} | head ${v(a.head)} | kinds ${kinds || `-`}${a.ports ? ` | ports ${a.ports}` : ``} | records ${recs || `-`} | format 6 kept ${a.supersededVersions}${a.reason ? ` | ${a.reason}` : ``}`)
+    lines.push(`${a.status.padEnd(7)} ${a.id} ${a.slug}${a.trashed ? ` (trashed)` : ``} | published ${v(a.published)} | head ${v(a.head)} | kinds ${kinds || `-`}${a.ports ? ` | ports ${a.ports}` : ``}${a.screenCalls ? ` | screen calls ${a.screenCalls}` : ``} | records ${recs || `-`} | format 6 kept ${a.supersededVersions}${a.reason ? ` | ${a.reason}` : ``}`)
   }
   const t = report.totals
   // #VAPP-340: the port-kind gate's own line: every app with a port no synced host serves (held).
   const unserved = report.apps.filter((a) => a.ports?.includes(`UNSERVED`))
+  const calls = report.apps.filter((a) => a.screenCalls?.includes(`UNSERVED`))
+  lines.push(`screen calls: ${calls.length ? `${calls.length} app(s) call a host function no format 7 view runs (held): ${calls.map((a) => `${a.slug} (${a.screenCalls})`).join(`; `)}` : `every screen call is served`}`)
   lines.push(`port kinds: ${unserved.length ? `${unserved.length} app(s) declare a port no format 7 host serves (held): ${unserved.map((a) => `${a.slug} (${a.ports})`).join(`; `)}` : `every port is served`}`)
   lines.push(`apps ${t.apps}: migrate ${t.migrate}, current ${t.current}, held ${t.held}, skip ${t.skip}, failed ${t.failed}; format 7 versions written ${t.versionsWritten}; format 6 versions kept as superseded ${t.versionsSuperseded}; records (unchanged) ${t.records}`)
   return lines.join(`\n`)

@@ -386,6 +386,11 @@ struct PollOutcome {
     /// This was a live long-poll that carried no row ops — subject to the
     /// [`MIN_LIVE_REPOLL`] <1s repeat guard.
     idle_live: bool,
+    /// EXP-2394: the server refused the request (400) and the shape was
+    /// marked for a resnapshot. Not a success: the loop waits out the capped
+    /// exponential error backoff (and keeps climbing it) instead of the flat
+    /// [`REFETCH_PAUSE`], so a server that keeps answering 400 isn't hammered.
+    back_off: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -469,6 +474,15 @@ impl ShapeClient {
             };
             let started = Instant::now();
             match self.poll_once(&token, &mut cursor, stop, catch_up_first) {
+                Ok(outcome) if outcome.back_off => {
+                    // EXP-2394: a 400 resnapshot — same capped, jittered
+                    // backoff as a transport error; only a real success
+                    // resets it.
+                    unauthorized_since = None;
+                    catch_up_first = false;
+                    sleep_with_stop(stop, api::http::jittered(backoff));
+                    backoff = (backoff * 2).min(BACKOFF_CAP);
+                }
                 Ok(outcome) => {
                     backoff = BACKOFF_BASE; // reset on success (§5.3)
                     unauthorized_since = None;
@@ -613,6 +627,7 @@ impl ShapeClient {
             return Ok(PollOutcome {
                 pause: false,
                 idle_live: false,
+                back_off: false,
             });
         }
 
@@ -644,6 +659,7 @@ impl ShapeClient {
             return Ok(PollOutcome {
                 pause: true,
                 idle_live: false,
+                back_off: false,
             });
         }
         if response.status == 400 {
@@ -654,7 +670,9 @@ impl ShapeClient {
             // shape forever on a request that can never succeed, so take the
             // 409 path instead: mark the refetch, drop the cursor, and let the
             // next poll resnapshot from scratch. Stale rows stay visible until
-            // that refetch replaces them atomically.
+            // that refetch replaces them atomically. EXP-2394: but at backoff —
+            // a server that keeps answering 400 (a bad column, a deploy in
+            // progress) must not get a resnapshot every 500ms from every client.
             log::warn!(
                 "sync {}: 400 from the shape endpoint — resnapshotting",
                 spec.name
@@ -667,6 +685,7 @@ impl ShapeClient {
             return Ok(PollOutcome {
                 pause: true,
                 idle_live: false,
+                back_off: true,
             });
         }
         if !(200..300).contains(&response.status) {
@@ -697,6 +716,7 @@ impl ShapeClient {
             return Ok(PollOutcome {
                 pause: true,
                 idle_live: false,
+                back_off: false,
             });
         }
 
@@ -723,6 +743,7 @@ impl ShapeClient {
                 return Ok(PollOutcome {
                     pause: true,
                     idle_live: false,
+                    back_off: false,
                 });
             }
             msgs.insert(0, ShapeMessage::MustRefetch);
@@ -752,6 +773,7 @@ impl ShapeClient {
             // response that never reaches up-to-date can't spin-request.
             pause: !was_live && !saw_up_to_date && msgs.is_empty(),
             idle_live: was_live && !has_row_ops,
+            back_off: false,
         })
     }
 

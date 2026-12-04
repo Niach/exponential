@@ -442,3 +442,54 @@ export function replayPorts(body: unknown, answers: readonly PortAnswer[]): { po
   }
   return { ports, pending: () => pending }
 }
+
+// ---------------------------------------------------------------- screen calls (#VAPP-340)
+
+/** The name prefixes of HOST calls a template's `functionCall` can make
+ *  (eui-core `HOST_FUNCTION_PREFIXES`); a catalog function (`set`,
+ *  `formatDate`…) is the renderer's own. */
+export const HOST_CALL_PREFIXES: readonly string[] = [`actions_`, `harness_`, `exponential_`, `tools_`, `upstream_`, `camera_`, `clipboard_`, `files_`, `http_`, `location_`, `notifications_`, `photos_`, `print_`, `share_`, `app_`]
+/** The host functions every host serves to any screen (eui `HOST_FUNCTION_NAMES`' host-side ones). */
+const SCREEN_BUILTINS: readonly string[] = [`app_navigate`, `app_toast`]
+
+/** The format 6 functions a format 7 view lets its SCREENS call
+ *  (express-host.json `functionCases`): `records_*` (the screens' own
+ *  record writes), then `exponential_<noun>_<op>` for every op the body
+ *  declares on a port of kind `exponential` (sorted): a press of one runs
+ *  as format 6 ran it, the app's grants else the consent card. A host adds
+ *  these to `hostView`'s `view.functions`. */
+export function hostFunctions(body: unknown): string[] {
+  const ports = isObject(body) && isObject(body.ports) ? Object.values(body.ports) : []
+  const ops = ports.flatMap((p) => (isObject(p) && p.kind === `exponential` && Array.isArray(p.ops) ? p.ops.filter((o): o is string => typeof o === `string`) : []))
+  return [`records_*`, ...[...new Set(ops.map(exponentialFunction))].sort()]
+}
+
+/** Every host call a template's action makes (`functionCall` `@call` names
+ *  with a host prefix or `records_`, anywhere in `templates`), sorted, each `served` when
+ *  a format 7 view runs it: an engine action (`actions_<name>`), a records
+ *  write, `app_navigate`/`app_toast`, or one of `hostFunctions` (express-host.json
+ *  `screenCallCases`). An unserved one does nothing on format 7: the
+ *  flag-day gate holds the app (`screenCallUnserved`). */
+export function screenCalls(body: unknown): { name: string; served: boolean }[] {
+  const names = new Set<string>()
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) return v.forEach(walk)
+    if (!isObject(v)) return
+    if (isObject(v.functionCall) && typeof v.functionCall[`@call`] === `string`) {
+      const name = v.functionCall[`@call`] as string
+      if (name.startsWith(`records_`) || HOST_CALL_PREFIXES.some((p) => name.startsWith(p))) names.add(name)
+    }
+    Object.values(v).forEach(walk)
+  }
+  walk(isObject(body) ? body.templates : undefined)
+  const actions = isObject(body) && isObject(body.actions) ? body.actions : {}
+  const fns = hostFunctions(body)
+  return [...names].sort().map((name) => ({
+    name,
+    served:
+      (name.startsWith(`actions_`) && own(actions, name.slice(`actions_`.length))) ||
+      name.startsWith(`records_`) ||
+      SCREEN_BUILTINS.includes(name) ||
+      fns.includes(name),
+  }))
+}
