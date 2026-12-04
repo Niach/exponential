@@ -252,6 +252,11 @@ impl HistoryIndex {
         &self.conn
     }
 
+    /// The `history` op's query installs an authorizer (#EXP-2341).
+    pub fn connection_mut(&mut self) -> &mut Connection {
+        &mut self.conn
+    }
+
     /// Project `path` from its stored offset on, at most about `budget`
     /// bytes (always at least one complete line), in ONE immediate
     /// transaction that re-reads the offset (two hosts never double a row).

@@ -254,6 +254,11 @@ fun DecisionCardView(
     val attach = rememberDecisionAttach(draft, enabled = !model.answered) { DecisionCard.stepField(model.steps, model.pages, step) }
     val over = attach.drop?.over == true
     val decider = rememberDecisionDecider(model, draft, actions, surfaceHandle)
+    // #EXP-2390: a question card's free-text row sits PINNED under the body
+    // (with the footer): never scrolled out of the bounded card; the prompt
+    // and options scroll above it.
+    val pinnedOther = model.question?.takeIf { !model.answered && model.steps.size == 1 }
+        ?.let { model.pages.firstOrNull()?.question }?.takeIf { it.custom }
     // #EXP-2382 ANSWER MODE: THE composer types one of this card's fields.
     val answering = DecisionAnswerMode.target?.takeIf { it.rowId == ask.id && !model.answered }
     DecisionAnswerPublisher(ask.id, model, draft, attach, decider, answering, onStep = { step = it }, step = step)
@@ -305,7 +310,20 @@ fun DecisionCardView(
                 surfaceHandle = surfaceHandle,
                 attach = attach,
                 answeringField = answering?.field,
+                pinnedOther = pinnedOther != null,
             )
+            pinnedOther?.let { question ->
+                val field = DecisionCard.customField(question.id)
+                AnswerFieldRow(
+                    text = draft.text(field),
+                    placeholder = PlanCard.Copy.CUSTOM,
+                    label = "${question.prompt}: ${PlanCard.Copy.CUSTOM}",
+                    active = answering?.field == field,
+                    enabled = true,
+                    testTag = DecisionCard.TestIds.ANSWER_FIELD,
+                    onOpen = { DecisionAnswerMode.start(ask.id, field, 0) },
+                )
+            }
             // #EXP-2382: while the composer answers, the strip is the composer's.
             if (answering == null) DecisionAttachments(model, draft)
             var footer by remember(ask.id) { mutableIntStateOf(0) }
@@ -509,6 +527,8 @@ internal fun DecisionPager(
     /** #EXP-2382: a tap on an answer row (the plan page returns to the
      *  chat); null = THE band's composer answers it here. */
     onAnswerField: ((field: String, step: Int) -> Unit)? = null,
+    /** #EXP-2390: the host draws the free-text row pinned under the body. */
+    pinnedOther: Boolean = false,
 ) {
     val count = model.steps.size.coerceAtLeast(1)
     val open: (String, Int) -> Unit = onAnswerField ?: { field, at -> DecisionAnswerMode.start(model.row.id, field, at) }
@@ -540,6 +560,7 @@ internal fun DecisionPager(
                     surfaceHandle = surfaceHandle,
                     answeringField = answeringField,
                     onAnswerField = { field -> open(field, index) },
+                    pinnedOther = pinnedOther,
                 )
             }
         }
@@ -558,6 +579,7 @@ private fun DecisionPageBody(
     surfaceHandle: CardSurfaceHandle,
     answeringField: String?,
     onAnswerField: (String) -> Unit,
+    pinnedOther: Boolean = false,
 ) {
     val live = !model.answered
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -602,6 +624,7 @@ private fun DecisionPageBody(
                 enabled = live,
                 answeringField = answeringField,
                 onAnswerField = onAnswerField,
+                otherRow = !pinnedOther,
             )
         }
     }
@@ -619,6 +642,8 @@ private fun DecisionQuestion(
     enabled: Boolean,
     answeringField: String? = null,
     onAnswerField: (String) -> Unit = {},
+    /** False = the card pins the free-text row under the body (#EXP-2390). */
+    otherRow: Boolean = true,
 ) {
     val picked = recorded?.toSet() ?: draft.picks[question.id].orEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(DecisionCard.Layout.OPTION_GAP.dp)) {
@@ -664,7 +689,7 @@ private fun DecisionQuestion(
                     ?.let { typed ->
                         DecisionOptionRow(PlanCard.joinAnswers(typed), null, question.multi, picked = true, enabled = false, onClick = {})
                     }
-            } else {
+            } else if (otherRow) {
                 // #EXP-2382: ONE tap row; THE composer types the answer.
                 val field = DecisionCard.customField(question.id)
                 AnswerFieldRow(

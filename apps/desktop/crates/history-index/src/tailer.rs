@@ -330,6 +330,8 @@ pub fn spawn_with(
         }
         return Ok(None);
     }
+    // #EXP-2341: the `history` op reads this index (`history::shared_index`).
+    crate::history::note_index(index_path(&data_dir));
     std::thread::Builder::new().name("history-index".into()).spawn(move || {
         let (nice, io) = crate::throttle::lower_current_thread();
         if cfg!(target_os = "linux") && !(nice && io) {
