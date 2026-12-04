@@ -177,6 +177,8 @@ pub mod diff;
 pub mod diff_tree;
 // N-12: THE Dock (the cards over the composer, the pile, auto-open), fixture-locked ×4.
 pub mod dock;
+/// #EXP-2443: THE "Waiting on" view (waits.json).
+pub mod waits;
 pub mod edit_card;
 // #NEW-146: THE elicitation card (a third-party MCP server asks), fixture-locked ×4.
 pub mod elicitation_card;

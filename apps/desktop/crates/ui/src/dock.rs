@@ -574,6 +574,12 @@ fn sheet_area() -> Option<Option<Bounds<Pixels>>> {
     SHEET_AREA.with(|stack| stack.borrow().last().map(|area| area.get()))
 }
 
+/// #EXP-2443: whether the sheet being built opens inside a holding region
+/// (the floating Assistant widget): its waits rows are compact.
+pub(crate) fn sheets_contained() -> bool {
+    sheet_area().is_some()
+}
+
 fn in_sheet_area<R>(area: &Rc<Cell<Option<Bounds<Pixels>>>>, build: impl FnOnce() -> R) -> R {
     SHEET_AREA.with(|stack| stack.borrow_mut().push(area.clone()));
     let out = build();

@@ -608,10 +608,14 @@ impl SteerSessionView {
         // #FEED-237 (dock.json): no `queued` source any more: a sent message
         // is the viewer's own bubble at the transcript's bottom.
         out.push(tasks);
-        // #NEW-49 (dock.json `watches`): what this session waits on, each
-        // cancellable from the sheet; none = no card.
+        // #EXP-2443 (waits.json): what this session waits on, the strip
+        // resolved live; none (or every one stopped here) = no card.
         if let Some(row) = self.row.as_ref().filter(|row| !row.is_ended()) {
-            out.push(domain::dock::watch_source(&row.watching));
+            if let Some(view) = self.waits.view(&row.watching, cx) {
+                let domain::dock::DockSource::Watches { watches, .. } = domain::dock::watch_source(&row.watching) else { unreachable!() };
+                let watches = watches.into_iter().filter(|watch| !self.waits.stopped.contains(&watch.id)).collect();
+                out.push(DockSource::Watches { watches, strip: Some(view.strip) });
+            }
         }
         out.extend(self.dock_banners(cx));
         // #EXP-2293: the waiting plans and questions (the front one OPEN as
@@ -634,61 +638,103 @@ impl SteerSessionView {
         out
     }
 
-    /// #NEW-49: the watches card's sheet: one row per `sessions.watching`
-    /// entry (the queued strip's recipe), each trailing THE close glyph
-    /// (`copy.cancelWatch`) that calls `sessions.unwatch` while the viewer
-    /// may steer.
-    pub(super) fn render_watches_sheet(&self, cx: &mut gpui::Context<Self>) -> Option<AnyElement> {
+    /// #EXP-2443 (waits.json): the watches card's sheet = THE waits view as
+    /// ONE genUI document (body + the pinned footer) painted by the IDE's
+    /// genUI host like the CI run page; compact rows inside the floating
+    /// Assistant widget ([`crate::dock::sheets_contained`]).
+    pub(super) fn render_watches_sheet(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> Option<crate::dock::SheetContent> {
         let watching = self.row.as_ref().map(|row| row.watching.clone()).unwrap_or_default();
-        if watching.is_empty() {
-            return None;
+        let view = self.waits.view(&watching, cx)?;
+        let now = crate::session_data::now_ms();
+        let options = domain::waits::WaitsSurfaceOptions {
+            compact: crate::dock::sheets_contained(),
+            times: crate::session_waits::time_titles(&view, now),
+            query: self.waits.query.clone(),
+        };
+        let surface = domain::waits::waits_surface(&view, &options);
+        let (body, footer) = if self.may_message {
+            (surface.body, surface.footer)
+        } else {
+            (crate::session_waits::read_only(surface.body), None)
+        };
+        let mount = |this: &mut Self, part: &str, window: &mut Window, cx: &mut gpui::Context<Self>| {
+            let weak = cx.entity().downgrade();
+            let on_action: Rc<dyn Fn(eui_gpui::host::ActionEvent, &mut App)> = Rc::new(move |event, cx| {
+                let _ = weak.update(cx, |this, cx| this.on_waits_action(event, cx));
+            });
+            crate::ci_run::mount(&format!("waits-{part}-{}", this.session_id), on_action, window, cx)
+        };
+        if self.waits.body.is_none() {
+            self.waits.body = Some(mount(self, "body", window, cx));
         }
-        // Same rows as web/iOS/Android: the label (foreground), a hairline
-        // between rows, the trailing close glyph; no per-row icon.
-        let foreground = cx.theme().foreground;
-        let hairline = cx.theme().border;
-        let dock = &domain::dock::DOCK;
-        let cancel_label = SharedString::from(dock.copy.cancel_watch.clone());
-        let close = registry::concept_by_name(&dock.icons.close).unwrap_or(registry::UI_CLOSE);
-        let mut column = v_flex().id("steer-watches").w_full().min_w_0();
-        let count = watching.len();
-        for (index, watch) in watching.into_iter().enumerate() {
-            let mut row = h_flex()
-                .w_full()
-                .min_w_0()
-                .min_h(px(36.))
-                .gap_2()
-                .items_center()
-                .text_sm()
-                .text_color(foreground)
-                .when(index + 1 < count, |row| row.border_b_1().border_color(hairline))
-                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(watch.label.clone())));
-            if self.may_message {
-                let session_id = self.session_id.clone();
-                let watch_id = watch.id.clone();
-                let tooltip = cancel_label.clone();
-                row = row.child(
-                    div()
-                        .id(SharedString::from(format!("steer-unwatch-{}", watch.id)))
-                        .flex_shrink_0()
-                        .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx))
-                        .child(
-                            crate::controls::ghost_icon_button(
-                                SharedString::from(format!("steer-unwatch-{}-x", watch.id)),
-                                Icon::new(close.clone()).xsmall(),
-                                cx,
-                            )
-                            .accessibility_label(cancel_label.clone())
-                            .on_click(move |_: &ClickEvent, _, cx| {
-                                cx.stop_propagation();
-                                unwatch(&session_id, &watch_id, cx);
-                            }),
-                        ),
-                );
+        let body_view = self.waits.body.clone()?;
+        crate::ci_run::show(&body_view, &mut self.waits.last_body, body, cx);
+        let footer = match footer {
+            Some(tree) => {
+                if self.waits.footer.is_none() {
+                    self.waits.footer = Some(mount(self, "footer", window, cx));
+                }
+                let footer_view = self.waits.footer.clone()?;
+                crate::ci_run::show(&footer_view, &mut self.waits.last_footer, tree, cx);
+                Some(crate::dock::sheet_footer(footer_view))
             }
-            column = column.child(row);
+            None => None,
+        };
+        Some(crate::dock::SheetContent {
+            meta: Some(SharedString::from(view.total.to_string())),
+            action: None,
+            body: crate::dock::sheet_body("steer-watches", body_view),
+            footer,
+        })
+    }
+
+    /// #EXP-2443: one event of the waits document (waits.json `events`).
+    fn on_waits_action(&mut self, event: eui_gpui::host::ActionEvent, cx: &mut gpui::Context<Self>) {
+        let watching = self.row.as_ref().map(|row| row.watching.clone()).unwrap_or_default();
+        let view = self.waits.view(&watching, cx);
+        match self.waits.on_action(&event, view.as_ref()) {
+            crate::session_waits::WaitsAction::Open(id) => {
+                if let Some(view) = view.as_ref() {
+                    crate::session_waits::open_target(view, &id, cx);
+                }
+            }
+            crate::session_waits::WaitsAction::Stop(ids) => {
+                if self.may_message {
+                    self.stop_waiting(ids, cx);
+                }
+            }
+            crate::session_waits::WaitsAction::Changed => cx.notify(),
+            crate::session_waits::WaitsAction::None => {}
         }
-        Some(column.into_any_element())
+    }
+
+    /// #EXP-2443: Stop waiting, optimistic: the rows leave at once, a
+    /// refusal brings them back with the `Couldn't stop waiting` toast.
+    fn stop_waiting(&mut self, ids: Vec<String>, cx: &mut gpui::Context<Self>) {
+        if ids.is_empty() {
+            return;
+        }
+        self.waits.stopped.extend(ids.iter().cloned());
+        cx.notify();
+        let (verb, what) = ("stop", "waiting");
+        let Some(trpc) = crate::queries::trpc_client(cx) else {
+            self.waits.stopped.retain(|id| !ids.contains(id));
+            crate::action_error::failed_action(verb, what, None, cx);
+            return;
+        };
+        let session_id = self.session_id.clone();
+        cx.spawn(async move |this: gpui::WeakEntity<Self>, cx| {
+            let sent = ids.clone();
+            let result = cx.background_executor().spawn(async move { api::sessions::unwatch(&trpc, &session_id, &sent) }).await;
+            if let Err(err) = result {
+                let _ = this.update(cx, |this, cx| {
+                    this.waits.stopped.retain(|id| !ids.contains(id));
+                    crate::action_error::failed_action_err(verb, what, &err, cx);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
     }
 
     /// N-12: the sheet of one of [`Self::session_dock_sources`]' cards: THE
@@ -696,7 +742,7 @@ impl SteerSessionView {
     pub(crate) fn render_session_dock_sheet(
         &mut self,
         row: &domain::dock::DockRow,
-        window: &Window,
+        window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) -> Option<crate::dock::SheetContent> {
         // #EXP-1732: a docked suggested-tasks card = THE suggestions sheet.
@@ -712,10 +758,12 @@ impl SteerSessionView {
                 return child.update(cx, |child, cx| child.render_session_dock_sheet(row, window, cx));
             }
         }
+        if row.kind == domain::dock::DockKind::Watches {
+            return self.render_watches_sheet(window, cx);
+        }
         let body = match row.kind {
             domain::dock::DockKind::Tasks => self.render_task_queue(window, cx)?,
             domain::dock::DockKind::Queued => self.render_queue_strip(cx)?,
-            domain::dock::DockKind::Watches => self.render_watches_sheet(cx)?,
             _ => return None,
         };
         Some(crate::dock::SheetContent {

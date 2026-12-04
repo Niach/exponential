@@ -92,6 +92,10 @@ object SessionTree {
         val subjectId: String?,
         val label: String,
         val at: String? = null,
+        /** #EXP-2443: an issue_status watch's target status (null = any move). */
+        val status: String? = null,
+        /** #EXP-2443: when the watch was set (ISO); absent on older rows. */
+        val createdAt: String? = null,
     )
 
     /** #NEW-49: a child as [sessionWaiting] names it (its card's name). */
@@ -145,6 +149,8 @@ object SessionTree {
                 subjectId = obj.str("subjectId"),
                 label = obj.str("label").orEmpty(),
                 at = obj.str("at"),
+                status = obj.str("status"),
+                createdAt = obj.str("createdAt"),
             )
         }
     }
