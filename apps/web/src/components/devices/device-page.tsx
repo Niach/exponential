@@ -41,8 +41,11 @@ function DeviceHeading({
   leading,
   trailing,
   badges,
+  cloud = false,
 }: {
   device: SteerDevice
+  /** A cloud device (its cloud_devices row names this devices row). */
+  cloud?: boolean
   latestVersions: { desktop: string | null; cli: string | null } | null
   leading?: React.ReactNode
   trailing?: React.ReactNode
@@ -50,7 +53,7 @@ function DeviceHeading({
    *  online line: a cloud device is Suspended, never Offline). */
   badges?: React.ReactNode
 }) {
-  const DeviceIcon = getDeviceIcon({ icon: device.icon, kind: device.cloud ? `cloud` : device.kind })
+  const DeviceIcon = getDeviceIcon({ icon: device.icon, kind: cloud ? `cloud` : device.kind })
   const latest = (device.kind === `server` ? latestVersions?.cli : latestVersions?.desktop) ?? null
   const outdated = deviceIsMine(device) && deviceUpdateAvailable(device.version, latest)
   return (
@@ -94,15 +97,16 @@ export function DeviceDetailPage({ deviceId, userId }: { deviceId: string; userI
   const device = page.device
   usePageTitle(device ? pageTitle(deviceName(device)) : undefined)
   if (!device) return <DeviceMissing ready={page.ready} />
-  // #EXP-2369: a cloud device's view through THE seam (none live until
-  // #EXP-2363: the page stays the plain device page).
-  const cloud = device.cloud ? cloudSource.view(device.rowId ?? device.deviceId) : null
+  // #EXP-2369: a cloud device's view through THE seam: THE source of truth
+  // is the cloud_devices row naming this devices row (`device_row_id`).
+  const cloud = device.rowId ? cloudSource.view(device.rowId) : null
   const openSettings = () => void navigate({ to: `/devices/$deviceId/settings`, params: { deviceId } })
   return (
     <div className={PAGE_FRAME} data-testid="device-page">
       <DeviceHeading
         device={device}
         latestVersions={page.latestVersions}
+        cloud={cloud !== null}
         badges={cloud ? <CloudDeviceBadges view={cloud} /> : undefined}
         trailing={
           cloud && page.mine ? (

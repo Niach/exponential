@@ -3,10 +3,12 @@
 // device-setup block, the device page's tier + state badges, its Usage rows,
 // the gear menu (Reset and Delete confirm) and the "Active hours used up"
 // Alert. Every piece reads ONE view through THE seam (`CloudDeviceSource`):
-// live it has no data until the cloud_devices shape lands (#EXP-2363), so
-// nothing shows; the `?dev=cloud-device` specimen feeds it the fixture's
-// `specimen` views. Mirrors: desktop crates/ui, iOS + Android CloudDevice UI.
-import { createContext, useContext, useState, type ReactNode } from "react"
+// live = the synced cloud_devices row (`useLiveCloudDeviceSource`, mounted by
+// the authenticated layout) + `cloud.*`; the `?dev=cloud-device` specimen
+// feeds it the fixture's `specimen` views. Mirrors: desktop crates/ui, iOS +
+// Android CloudDevice UI.
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
+import { inArray, useLiveQuery } from "@tanstack/react-db"
 import {
   Alert,
   AlertDescription,
@@ -39,15 +41,19 @@ import {
   createProgress,
   limitAlert,
   menuItems,
+  periodEnd,
   stateBadge,
   tierRows,
   usageRows,
   type CloudDeviceView,
+  type CloudState,
   type CloudTier,
   type CloudTone,
   type ProgressStep,
 } from "@exp/domain-contract/cloud-device"
-import { failedAction } from "@/lib/action-error"
+import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
+import { cloudDeviceCollection, deviceCollection, sessionCollection } from "@/lib/collections"
+import { trpc } from "@/lib/trpc-client"
 import { SIDEBAR_TREE_COPY } from "@exp/domain-contract/sidebar-tree"
 import { DEVICE_TAG_CLASS } from "@/components/devices/device-sandbox"
 
@@ -72,15 +78,18 @@ export type CloudSeamAction = `create` | `suspend` | `restart` | `reset` | `dele
 export interface CloudDeviceSource {
   /** The person's own cloud device (null = none: the card offers create). */
   mine: CloudDeviceView | null
-  /** A cloud device's view by its devices row (null = no data). */
-  view: (deviceId: string) => CloudDeviceView | null
-  /** False = the create card stays hidden (live until #EXP-2363). */
+  /** A cloud device's view by its devices row id (null = not a cloud
+   *  device: THE source of truth is the cloud_devices row's `device_row_id`). */
+  view: (deviceRowId: string) => CloudDeviceView | null
+  /** False = the create card stays hidden (no plan and no device). */
   enabled: boolean
+  /** The plan's tier: set, the create card's tier rows are that tier, not
+   *  a pick (a create runs on the plan's tier). */
+  plan?: CloudTier | null
   act: (action: CloudSeamAction, tier?: CloudTier) => Promise<void>
 }
 
-/** Live until the cloud_devices shape + router (#EXP-2363): no data, and an
- *  action has nothing to call. */
+/** No data and nothing to call (outside the authenticated layout). */
 export const LIVE_CLOUD_SOURCE: CloudDeviceSource = {
   mine: null,
   view: () => null,
@@ -97,6 +106,110 @@ export function CloudDeviceSourceProvider({ source, children }: { source: CloudD
 }
 
 export const useCloudDeviceSource = () => useContext(CloudSourceContext)
+
+// ── live: the cloud_devices row + cloud.* ──────────────────────────────
+
+type CloudRow = typeof cloudDeviceCollection extends { get: (key: string) => infer R | undefined } ? R : never
+type CloudStatus = { entitlement: { tier: string } | null }
+
+const iso = (value: unknown): string => (value instanceof Date ? value.toISOString() : String(value))
+
+/** A synced cloud_devices row → THE view (`busySessions` = the device's
+ *  sessions that are not ended and busy or in the background, the
+ *  scheduler's count). */
+export function cloudViewFromRow(
+  row: Pick<CloudRow, `tier` | `state` | `queued` | `step` | `activeSeconds` | `diskBytes` | `periodStart`>,
+  busySessions: number
+): CloudDeviceView {
+  return {
+    tier: (row.tier === `m` ? `m` : `s`) as CloudTier,
+    state: row.state as CloudState,
+    queued: row.queued,
+    step: row.step ?? null,
+    activeSeconds: row.activeSeconds,
+    diskBytes: Number(row.diskBytes),
+    busySessions,
+    periodEnd: periodEnd(iso(row.periodStart)),
+  }
+}
+
+/** The caller's plan (`cloud.status`, server-only), read once per load and
+ *  again after an action. */
+function useCloudStatus(userId: string): [CloudStatus | null, () => void] {
+  const [status, setStatus] = useState<CloudStatus | null>(null)
+  const load = useCallback(() => {
+    trpc.cloud.status
+      .query(undefined, SKIP_ERROR_TOAST)
+      .then((next) => setStatus(next as CloudStatus))
+      .catch(() => undefined)
+  }, [])
+  useEffect(load, [load, userId])
+  return [status, load]
+}
+
+/** THE live seam: the synced rows, the plan, the `cloud.*` actions. */
+export function useLiveCloudDeviceSource(userId: string): CloudDeviceSource {
+  const { data: rows } = useLiveQuery((query) => query.from({ c: cloudDeviceCollection }))
+  const rowIds = useMemo(() => rows.map((r) => r.deviceRowId).filter((id): id is string => !!id), [rows])
+  const { data: deviceData } = useLiveQuery((query) =>
+    rowIds.length > 0 ? query.from({ d: deviceCollection }).where(({ d }) => inArray(d.id, rowIds)) : undefined
+  )
+  const deviceRows = useMemo(() => deviceData ?? [], [deviceData])
+  const machineIds = useMemo(() => deviceRows.map((d) => d.deviceId), [deviceRows])
+  const { data: sessionData } = useLiveQuery((query) =>
+    machineIds.length > 0
+      ? query.from({ s: sessionCollection }).where(({ s }) => inArray(s.deviceId, machineIds))
+      : undefined
+  )
+  const sessions = useMemo(() => sessionData ?? [], [sessionData])
+  const [status, reload] = useCloudStatus(userId)
+  return useMemo(() => {
+    const busy = new Map<string, number>()
+    for (const s of sessions) {
+      if (s.status === `ended` || !(s.busy || s.background)) continue
+      busy.set(s.deviceId, (busy.get(s.deviceId) ?? 0) + 1)
+    }
+    const machineOf = new Map(deviceRows.map((d) => [d.id, d.deviceId]))
+    const viewOf = (row: CloudRow) =>
+      cloudViewFromRow(row, busy.get(machineOf.get(row.deviceRowId ?? ``) ?? ``) ?? 0)
+    const live = rows.filter((r) => r.state !== `deleted`)
+    const own = live.find((r) => r.userId === userId) ?? null
+    const plan = status?.entitlement ? ((status.entitlement.tier === `m` ? `m` : `s`) as CloudTier) : null
+    const call = async (action: CloudSeamAction) => {
+      if (action === `create`) {
+        const { txId } = await trpc.cloud.create.mutate(undefined, SKIP_ERROR_TOAST)
+        await cloudDeviceCollection.utils.awaitTxId(txId).catch(() => undefined)
+        return
+      }
+      if (action === `upgrade` || action === `ownAccount`) throw new Error(COPY.title)
+      if (!own) throw new Error(COPY.title)
+      const { txId } = await trpc.cloud[action].mutate({ id: own.id }, SKIP_ERROR_TOAST)
+      await cloudDeviceCollection.utils.awaitTxId(txId).catch(() => undefined)
+    }
+    return {
+      mine: own ? viewOf(own) : null,
+      view: (deviceRowId) => {
+        const row = live.find((r) => r.deviceRowId === deviceRowId)
+        return row ? viewOf(row) : null
+      },
+      enabled: plan !== null || own !== null,
+      plan: (own?.tier as CloudTier | undefined) ?? plan,
+      act: async (action) => {
+        try {
+          await call(action)
+        } finally {
+          reload()
+        }
+      },
+    }
+  }, [rows, deviceRows, sessions, status, userId, reload])
+}
+
+/** The authenticated layout's provider of THE live seam. */
+export function LiveCloudDeviceProvider({ userId, children }: { userId: string; children: ReactNode }) {
+  const source = useLiveCloudDeviceSource(userId)
+  return <CloudDeviceSourceProvider source={source}>{children}</CloudDeviceSourceProvider>
+}
 
 const VERB: Record<CloudSeamAction, string> = {
   create: `create`,
@@ -349,7 +462,9 @@ export function CloudDeviceCard({ view }: { view: CloudDeviceView | null }) {
       </GlassRow>
     )
   }
-  const rows = tierRows(tier)
+  // Live the plan decides the tier (a create runs on it): its row ticked.
+  const plan = source.plan ?? null
+  const rows = tierRows(plan ?? tier)
   const picked = rows.find((row) => row.selected)!.key
   return (
     <GlassRow className="flex-col items-stretch gap-3" data-testid="cloud-device-create">
@@ -362,7 +477,8 @@ export function CloudDeviceCard({ view }: { view: CloudDeviceView | null }) {
             role="radio"
             aria-checked={row.selected}
             data-tier={row.key}
-            onClick={() => setTier(row.key)}
+            disabled={plan !== null && !row.selected}
+            onClick={() => plan === null && setTier(row.key)}
             className={cn(
               `flex items-center gap-3 rounded-md border px-3 py-2 text-left outline-none transition-colors duration-fast focus-visible:ring-[3px] focus-visible:ring-ring/50`,
               row.selected ? `border-foreground/60 bg-glass-active/40` : `border-glass-stroke hover:bg-glass-active/30`
