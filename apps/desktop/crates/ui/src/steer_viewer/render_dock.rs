@@ -662,7 +662,10 @@ impl SteerSessionView {
             let on_action: Rc<dyn Fn(eui_gpui::host::ActionEvent, &mut App)> = Rc::new(move |event, cx| {
                 let _ = weak.update(cx, |this, cx| this.on_waits_action(event, cx));
             });
-            crate::ci_run::mount(&format!("waits-{part}-{}", this.session_id), on_action, window, cx)
+            // Its Menus paint above the sheet, also when the floating
+            // widget (a popup) holds it.
+            let host = Rc::new(crate::ci_run::ActionHost { on_action });
+            crate::ci_run::mount_layered(&format!("waits-{part}-{}", this.session_id), host, crate::dock::SHEET_PRIORITY + 1, window, cx)
         };
         if self.waits.body.is_none() {
             self.waits.body = Some(mount(self, "body", window, cx));

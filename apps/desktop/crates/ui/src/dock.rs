@@ -800,6 +800,7 @@ pub(crate) fn sheet_frame(row: &DockRow, content: SheetContent, height: f32, cx:
 pub(crate) fn sheet(state: &Entity<DockState>, row: &DockRow, content: SheetContent, window: &mut Window, cx: &mut App) -> AnyElement {
     // #EXP-2443: the window, or the region holding this sheet (the
     // floating chat's body); a region not measured yet paints next frame.
+    let contained = sheet_area().is_some();
     let area = match sheet_area() {
         None => Bounds::new(point(px(0.), px(0.)), window.viewport_size()),
         Some(Some(area)) => area,
@@ -900,8 +901,18 @@ pub(crate) fn sheet(state: &Entity<DockState>, row: &DockRow, content: SheetCont
                 )),
         ),
     )
+    // #EXP-2443: gpui paints every deferred draw of the window in priority
+    // order, so a sheet held by the floating widget (a popup) at 0 sank
+    // UNDER the widget while its hitboxes stayed on top (invisible rows
+    // took the presses).
+    .with_priority(if contained { SHEET_PRIORITY } else { 0 })
     .into_any_element()
 }
+
+/// #EXP-2443: the paint priority of a sheet held by a popup region (above
+/// `gpui_base::POPUP_PRIORITY`); its genUI documents' Menus paint above it
+/// ([`crate::ci_run::mount_layered`]).
+pub(crate) const SHEET_PRIORITY: usize = gpui_base::POPUP_PRIORITY + 1;
 
 #[cfg(test)]
 mod tests {

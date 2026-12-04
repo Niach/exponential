@@ -179,7 +179,9 @@ object Waits {
     /** ISO → epoch ms, else null. */
     fun ms(iso: String?): Long? {
         if (iso.isNullOrEmpty()) return null
-        return runCatching { Instant.parse(iso).toEpochMilli() }.getOrNull()
+        // The synced rows spell Postgres text (`2026-12-04 16:22:34.451+00`), the fixtures ISO.
+        return WireTimestamps.parseEpochMs(iso)
+            ?: runCatching { Instant.parse(iso).toEpochMilli() }.getOrNull()
             ?: runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()
     }
 

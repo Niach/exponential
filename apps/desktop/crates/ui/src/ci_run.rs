@@ -36,8 +36,8 @@ use crate::queries;
 
 /// The painter's host for these documents: the IDE's icons, every action to
 /// `on_action` (deferred: the surface is mid-update when it fires).
-struct ActionHost {
-    on_action: Rc<dyn Fn(ActionEvent, &mut App)>,
+pub(crate) struct ActionHost {
+    pub(crate) on_action: Rc<dyn Fn(ActionEvent, &mut App)>,
 }
 
 impl HostPlugin for ActionHost {
@@ -59,7 +59,15 @@ pub(crate) fn mount(surface_id: &str, on_action: Rc<dyn Fn(ActionEvent, &mut App
 
 /// [`mount`] with the document's own host plugin.
 pub(crate) fn mount_host(surface_id: &str, host: Rc<dyn HostPlugin>, window: &mut Window, cx: &mut App) -> Entity<SurfaceView> {
+    mount_layered(surface_id, host, 0, window, cx)
+}
+
+/// #EXP-2443: [`mount_host`] whose Menus and Popovers paint from
+/// `layer_priority` up (a document inside a host popup, the floating
+/// Assistant's Dock sheet: [`crate::dock::SHEET_PRIORITY`]).
+pub(crate) fn mount_layered(surface_id: &str, host: Rc<dyn HostPlugin>, layer_priority: usize, window: &mut Window, cx: &mut App) -> Entity<SurfaceView> {
     let options = SurfaceViewOptions {
+        layer_priority,
         surface_id: surface_id.to_string(),
         theme: eui_core::themes::builtin_theme(crate::exponential_ui_host::THEME_ID),
         mode: eui_core::theme::Mode::Dark,
