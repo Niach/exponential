@@ -133,6 +133,12 @@ val robolectricJars = tasks.register<Sync>("robolectricJars") {
     into(robolectricJarsDir)
 }
 
+// #EXP-2430: Room exports every schema version here (committed); the
+// AutoMigrations of the synced tables are generated from consecutive ones.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 android {
     namespace = "com.exponential.app"
     compileSdk = 37
