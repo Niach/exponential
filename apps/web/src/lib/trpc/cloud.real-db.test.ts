@@ -117,7 +117,7 @@ describe.skipIf(!ready.ok)(`cloud devices on the real database (#EXP-2363)`, () 
 
   it(`a fresh host with room: the create is not queued`, async () => {
     const w = await world()
-    await db.insert(cloudEntitlements).values({ userId: w.owner, tier: `s`, source: `comp` })
+    await db.insert(cloudEntitlements).values({ userId: w.owner, tier: `s`, source: `comp`, startsAt: new Date(Date.now() - 60_000) })
     const [host] = await db
       .insert(cloudHosts)
       .values({
@@ -134,7 +134,7 @@ describe.skipIf(!ready.ok)(`cloud devices on the real database (#EXP-2363)`, () 
 
   it(`the guest registers \`cloud\` off its token, links the device, and shares like a device`, async () => {
     const w = await world()
-    await db.insert(cloudEntitlements).values({ userId: w.owner, tier: `s`, source: `comp` })
+    await db.insert(cloudEntitlements).values({ userId: w.owner, tier: `s`, source: `comp`, startsAt: new Date(Date.now() - 60_000) })
     const { device, installToken } = await db.transaction((tx) =>
       runCloudAction(sqlCloudStore(tx), { action: `create`, callerId: w.owner })
     )
@@ -168,7 +168,7 @@ describe.skipIf(!ready.ok)(`cloud devices on the real database (#EXP-2363)`, () 
 
   it(`suspend, restart without room, delete; the hours carry over to the next create`, async () => {
     const w = await world()
-    await db.insert(cloudEntitlements).values({ userId: w.owner, tier: `s`, source: `comp` })
+    await db.insert(cloudEntitlements).values({ userId: w.owner, tier: `s`, source: `comp`, startsAt: new Date(Date.now() - 60_000) })
     const { device } = await cloud(w.owner).create()
     const id = device.id as string
     await expect(cloud(w.owner).suspend({ id })).rejects.toMatchObject({
