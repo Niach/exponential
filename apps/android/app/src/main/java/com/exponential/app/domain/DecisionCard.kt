@@ -28,6 +28,12 @@ object DecisionCard {
         const val OPEN_FULL = "Open full plan"
         /** #EXP-2324 ATTACH: the answer fields' paperclip. */
         const val ATTACH = "Attach file or image"
+        /** #EXP-2382 ANSWER MODE: the composer's chip, its X, its field. */
+        const val ANSWERING = "Answering: {label}"
+        const val LEAVE_ANSWER = "Stop answering"
+        const val ANSWER_PLACEHOLDER = "Type your answer"
+        /** The compact card's line (under `answerMinBody`). */
+        const val PICKED = "Picked: {labels}"
         val COUNTS_PAGES = listOf("page", "pages")
         val COUNTS_QUESTIONS = listOf("question", "questions")
     }
@@ -39,6 +45,8 @@ object DecisionCard {
         const val UNANSWERED = "ui-minus"
         const val APPROVE_MENU = "ui-chevron-down"
         const val ATTACH = "ui-attach"
+        /** #EXP-2382: the answer rows' and the answering chip's glyph. */
+        const val ANSWER_FIELD = "ui-edit"
     }
 
     object Layout {
@@ -57,6 +65,9 @@ object DecisionCard {
         const val PAGE_DOT_GAP = 4
         const val MAX_BODY_FRACTION = 0.5
         const val MAX_TITLE_HEIGHT = 160
+        /** #EXP-2382: under this much body (dp) while answering, the card
+         *  shows its header + the picked line only. */
+        const val ANSWER_MIN_BODY = 96
     }
 
     object TestIds {
@@ -77,6 +88,8 @@ object DecisionCard {
         const val OPTION = "decision-card-option"
         const val ATTACH = "decision-card-attach"
         const val ATTACHMENTS = "decision-card-attachments"
+        const val ANSWER_FIELD = "decision-card-answer-field"
+        const val ANSWERING = "decision-card-answering"
     }
 
     enum class Kind(val wire: String) { Plan("plan"), Question("question") }
@@ -176,6 +189,50 @@ object DecisionCard {
         (strip.filter { it.first == ComposerAttachments.Kind.Image } + strip.filter { it.first == ComposerAttachments.Kind.File })
             .map { it.second }
             .takeIf { it.isNotEmpty() }
+
+    // ── #EXP-2382 ANSWER MODE: the answer is typed in THE composer ────────
+
+    /** What THE composer's send does while it types [field] of a [kind] card:
+     *  a question = Send answer; a plan question = keep the text, leave and
+     *  go Next; Review notes = keep the text and leave. */
+    enum class AnswerSend { Answer, Next, Leave }
+
+    fun answerSend(kind: Kind, field: String): AnswerSend = when {
+        kind == Kind.Question -> AnswerSend.Answer
+        field == NOTES_FIELD -> AnswerSend.Leave
+        else -> AnswerSend.Next
+    }
+
+    /** The step whose field [field] is (a custom row's page; notes = Review). */
+    fun fieldStep(steps: List<Step>, field: String): Int? =
+        steps.indexOfFirst { stepFieldKey(it) == field }.takeIf { it >= 0 }
+
+    private fun stepFieldKey(step: Step): String? = when {
+        step.kind == StepKind.Review -> NOTES_FIELD
+        step.questionId != null -> customField(step.questionId)
+        else -> null
+    }
+
+    /** The chip's label: the field's question prompt, else the card title
+     *  (its first line; the chip truncates). */
+    fun answeringLabel(pages: List<Page>, title: String, field: String): String {
+        val prompt = pages.mapNotNull { it.question }
+            .firstOrNull { customField(it.id) == field }
+            ?.prompt?.trim()?.takeIf { it.isNotEmpty() }
+        return (prompt ?: title).lines().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+    }
+
+    /** THE answering chip (`copy.answering`). */
+    fun answeringChip(label: String): String = fill(Copy.ANSWERING, mapOf("label" to label))
+
+    /** The compact card's line: `Picked: a, b`, else `Not answered`. */
+    fun pickedLine(labels: List<String>): String {
+        val shown = labels.map { it.trim() }.filter { it.isNotEmpty() }
+        return if (shown.isEmpty()) Copy.NOT_ANSWERED else fill(Copy.PICKED, mapOf("labels" to shown.joinToString(", ")))
+    }
+
+    /** Answering, the body's room (dp) under `answerMinBody` = compact. */
+    fun answerCompact(bodyRoom: Double): Boolean = bodyRoom < Layout.ANSWER_MIN_BODY
 
     private fun counted(n: Int, words: List<String>) = "$n ${if (n == 1) words[0] else words[1]}"
 

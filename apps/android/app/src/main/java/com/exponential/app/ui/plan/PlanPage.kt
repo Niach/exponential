@@ -144,6 +144,9 @@ fun PlanPageContent(
     bottomInset: Dp = 0.dp,
     /** The specimen's still: start on this step. */
     initialStep: Int = 0,
+    /** #EXP-2382: an answer row (no composer here): the host returns to the
+     *  chat with the card open on [step] and THE composer answering [field]. */
+    onAnswerField: ((field: String, step: Int) -> Unit)? = null,
 ) {
     val row = state.row
     val model = remember(row) { DecisionModel(row) }
@@ -231,6 +234,7 @@ fun PlanPageContent(
                 large = true,
                 surfaceHandle = surfaceHandle,
                 attach = attach,
+                onAnswerField = onAnswerField,
             )
         }
         DecisionAttachments(model, draft)
