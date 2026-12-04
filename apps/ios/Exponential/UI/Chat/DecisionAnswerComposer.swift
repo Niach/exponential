@@ -89,6 +89,7 @@ struct DecisionAnswerComposer: View {
                 controls: Self.controls,
                 attach: $attach,
                 sendEnabled: !busy,
+                onReturn: send,
                 onSend: send,
                 onEscape: {
                     leave()

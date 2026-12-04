@@ -513,6 +513,10 @@ public struct DecisionAnswerRow: View {
                 answering ? DesignTokens.Palette.muted : Color.clear,
                 in: RoundedRectangle(cornerRadius: CGFloat(DecisionCard.Layout.optionRowRadius))
             )
+            .overlay {
+                RoundedRectangle(cornerRadius: CGFloat(DecisionCard.Layout.optionRowRadius))
+                    .strokeBorder(answering ? DesignTokens.Palette.ring : DesignTokens.Palette.input, lineWidth: GlassTokens.hairline)
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -549,7 +553,7 @@ public struct DecisionPickedLine: View {
 }
 
 /// #EXP-2382: THE answering chip above the composer's field
-/// (`copy.answering`): the `coding-needs-input` glyph, `Answering: {label}`
+/// (`copy.answering`): the `ui-edit` glyph, `Answering: {label}`
 /// on one truncated line, the ghost X (`copy.leaveAnswer`) leaving.
 public struct DecisionAnsweringChip: View {
     let label: String
@@ -562,7 +566,7 @@ public struct DecisionAnsweringChip: View {
 
     public var body: some View {
         HStack(spacing: 6) {
-            AppIcon(AppIcons.codingNeedsInput, size: 12)
+            AppIcon(AppIcons.uiEdit, size: 12)
                 .foregroundStyle(DesignTokens.Palette.mutedForeground)
             Text(DecisionCard.Copy.answering.replacingOccurrences(of: "{label}", with: label.replacingOccurrences(of: "\n", with: " ")))
                 .font(.expCaption)

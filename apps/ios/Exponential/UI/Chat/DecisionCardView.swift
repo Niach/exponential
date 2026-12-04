@@ -619,47 +619,92 @@ struct DecisionCardView: View {
     private var drafts: DecisionDrafts { .shared }
 
     var body: some View {
+        let attachments = drafts.attachments(model.id, sessionId: model.sessionId)
+        let step = drafts.step(model.id, steps: model.steps.count)
+        // #EXP-2382: while THE composer answers one of this card's fields, the
+        // card yields: the whole card while its body keeps
+        // `layout.answerMinBody`, else its header + the picked line.
+        Group {
+            if let answering = drafts.answering, answering.cardId == model.id, canAnswer {
+                DecisionAnswerSqueeze {
+                    card(squeezable: true)
+                } compact: {
+                    compact(answering)
+                }
+            } else {
+                card(squeezable: false)
+            }
+        }
+        .decisionFileDrop(attachments, field: model.fieldKey(step), enabled: canAnswer && !busy)
+    }
+
+    private func header(step: Int, folded: Bool, squeezable: Bool) -> DecisionCardHeader {
+        DecisionCardHeader(
+            caption: DecisionCard.Copy.caption(model.kind, sessionName: sessionName),
+            headline: DecisionCard.headline(kind: model.kind, title: model.title, folded: folded),
+            counter: DecisionCard.counter(step: step, steps: model.steps.count),
+            markdown: { text in
+                AnyView(
+                    AgentMarkdownText(text: text, context: markdownContext, style: .document.autolinked)
+                        .fixedSize(horizontal: false, vertical: true)
+                )
+            },
+            onOpenFull: model.kind == .plan ? onOpenFull : nil,
+            onFold: onFold,
+            squeezable: squeezable
+        )
+    }
+
+    private func card(squeezable: Bool) -> some View {
         let count = model.steps.count
         let step = drafts.step(model.id, steps: count)
         let draft = drafts.draft(model.id)
         let attachments = drafts.attachments(model.id, sessionId: model.sessionId)
-        DecisionCardFrame(
-            header: DecisionCardHeader(
-                caption: DecisionCard.Copy.caption(model.kind, sessionName: sessionName),
-                headline: DecisionCard.headline(kind: model.kind, title: model.title, folded: false),
-                counter: DecisionCard.counter(step: step, steps: count),
-                markdown: { text in
-                    AnyView(
-                        AgentMarkdownText(text: text, context: markdownContext, style: .document.autolinked)
-                            .fixedSize(horizontal: false, vertical: true)
-                    )
-                },
-                onOpenFull: model.kind == .plan ? onOpenFull : nil,
-                onFold: onFold
-            ),
+        return DecisionCardFrame(
+            header: header(step: step, folded: false, squeezable: squeezable),
             maxBodyHeight: maxBodyHeight,
             stepKey: step,
+            squeezable: squeezable,
             onSwipe: { go(step + $0) }
         ) {
             if model.steps.indices.contains(step) {
                 DecisionStepBody(
                     model: model, step: model.steps[step], draft: draft,
                     editable: canAnswer && !busy, markdownContext: markdownContext,
-                    attachments: canAnswer ? attachments : nil,
                     onJump: { go($0) }
                 )
             }
         } footer: {
-            // #EXP-2324: THE strip between the body and the footer.
+            // #EXP-2324: THE strip between the body and the footer (in
+            // answer mode it rides in the composer instead).
             VStack(alignment: .leading, spacing: CGFloat(DecisionCard.Layout.gap)) {
-                DecisionAttachmentStrip(attachments: attachments)
+                if !squeezable {
+                    DecisionAttachmentStrip(attachments: attachments)
+                }
                 DecisionFooterControls(
                     model: model, step: step, draft: draft, interactive: canAnswer, busy: busy,
                     onStep: { go($0) }, onSubmit: onSubmit
                 )
             }
         }
-        .decisionFileDrop(attachments, field: model.fieldKey(step), enabled: canAnswer && !busy)
+    }
+
+    /// The squeezed card: its header (the headline on one line) + the picked
+    /// line; a tap on the line leaves answer mode.
+    private func compact(_ answering: DecisionAnswering) -> some View {
+        let step = drafts.step(model.id, steps: model.steps.count)
+        return DecisionCardFrame(
+            header: header(step: step, folded: true, squeezable: false),
+            maxBodyHeight: maxBodyHeight,
+            stepKey: step,
+            onSwipe: { _ in }
+        ) {
+            DecisionPickedLine(model.pickedLine(answering.key, draft: drafts.draft(model.id))) {
+                drafts.leaveAnswer(model.id)
+            }
+        } footer: {
+            EmptyView()
+        }
     }
 
     private func go(_ next: Int) {
