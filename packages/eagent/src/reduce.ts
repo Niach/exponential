@@ -915,6 +915,10 @@ function report(ctx: Ctx, data: ReportData): StepResult {
     // #FEED-253: a run its device ended reports why, never a stale mid-work reply nor the fallback.
     const reason = data.endReason ? rules.report.reasons[data.endReason] : undefined
     const named = reason ? { id: row.id, summary: reason, summarySealed: false } : undefined
+    // #EXP-2335: without a reason the row itself says why it ended; its report stays its own.
+    if (!reason && !isSubagent(row)) {
+      post(ctx, row.id, { authorKind: `system`, authorSessionId: null, body: copy.endProcessGone, card: null, sealed: false, waking: false })
+    }
     const endedIds = [...swept, ...endRows(ctx, [row], named)]
     return { sessionId: row.id, endedIds }
   }

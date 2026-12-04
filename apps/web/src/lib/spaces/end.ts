@@ -13,6 +13,7 @@ import { parseApiKeyMetadata } from "@/lib/auth/api-key-kind"
 import { closeAskMirrorsOf, forgetWatched } from "@/lib/sessions/bus"
 import { relayKillTargets, treeKillTargets, type KillTarget } from "@/lib/sessions/lifecycle"
 import { lockTreeRows } from "@/lib/sessions/locks"
+import { END_LINES, postEndLinesInTx, spaceKillReason } from "@/lib/sessions/end-reasons"
 import { dropNonReaderKeysInTx, rootsHeldBy } from "@/lib/sessions/tree-keys"
 import type { Tx } from "@/lib/sessions/tx"
 import { isSpaceDeviceId, spaceRows, type SpaceRow } from "@/lib/spaces/grant"
@@ -35,7 +36,13 @@ const host = alias(devices, `ended_host`)
 /** These trees end, their Assistant's conversation detached from it
  *  (readable, as the Assistant move kept the dropped ones): the next message
  *  starts a fresh one, with its own key and no history of this one. */
-export async function detachTreesInTx(tx: Tx, rootIds: readonly string[], now: Date): Promise<string[]> {
+export async function detachTreesInTx(
+  tx: Tx,
+  rootIds: readonly string[],
+  now: Date,
+  /** #EXP-2335: the server line each ended row says why with (end-reasons.ts). */
+  line: string
+): Promise<string[]> {
   if (rootIds.length === 0) return []
   for (const rootId of [...rootIds].sort()) await lockTreeRows(tx, rootId)
   const ended = await tx
@@ -52,6 +59,7 @@ export async function detachTreesInTx(tx: Tx, rootIds: readonly string[], now: D
     .where(and(inArray(sessions.rootId, [...rootIds]), ne(sessions.status, `ended`)))
     .returning({ id: sessions.id })
   const ids = ended.map((row) => row.id)
+  await postEndLinesInTx(tx, ids, line)
   await closeAskMirrorsOf(tx, ids, now)
   await forgetWatched(tx, ids)
   await tx.update(sessions).set({ agentId: null }).where(and(inArray(sessions.rootId, [...rootIds]), isNotNull(sessions.agentId)))
@@ -59,9 +67,9 @@ export async function detachTreesInTx(tx: Tx, rootIds: readonly string[], now: D
 }
 
 /** The trees of a space that ends. */
-async function endTreesInTx(tx: Tx, rootIds: readonly string[], now: Date): Promise<void> {
+async function endTreesInTx(tx: Tx, rootIds: readonly string[], now: Date, label: string): Promise<void> {
   if (rootIds.length === 0) return
-  await detachTreesInTx(tx, rootIds, now)
+  await detachTreesInTx(tx, rootIds, now, END_LINES.spaceEnded(label))
   // Nothing the machine planted runs later, on whatever device is next: what
   // the trees wait on goes, and every unread input a session wrote there (its
   // agent speaking in its member's name too) is spent unread.
@@ -151,7 +159,7 @@ export async function endSpacesInTx(tx: Tx, spaceIds: readonly string[], cause: 
           .where(and(inArray(sessions.id, rootIds), isNull(sessions.parentId), isNotNull(sessions.agentId)))
           .limit(1)
       : []
-    await endTreesInTx(tx, rootIds, now)
+    await endTreesInTx(tx, rootIds, now, row.label)
     await deleteSpaceKeys(tx, row.userId, row.spaceId)
     // Never a fallback to another device: the page asks for one.
     await tx
@@ -204,8 +212,9 @@ export async function spaceIdsOf(tx: Pick<Tx, `select`>, where: SQL): Promise<st
 }
 
 /** After commit, best effort: the running sessions' kills, the host's nudge
- *  (it stops the child daemon), and the member's ONE notice. */
-export async function finishEndedSpaces(ended: readonly EndedSpace[]): Promise<void> {
+ *  (it stops the child daemon), and the member's ONE notice. #EXP-2335: each
+ *  kill names the space's end cause (`via` = the watchdog's pass). */
+export async function finishEndedSpaces(ended: readonly EndedSpace[], via?: `watchdog`): Promise<void> {
   if (ended.length === 0) return
   try {
     const { invalidateSessionCache } = await import(`@/lib/auth/resolve-bearer`)
@@ -215,7 +224,7 @@ export async function finishEndedSpaces(ended: readonly EndedSpace[]): Promise<v
   }
   const config = getSteerRelayConfig()
   for (const space of ended) {
-    await relayKillTargets(space.kills).catch(() => {})
+    await relayKillTargets(space.kills, spaceKillReason(space.cause, via)).catch(() => {})
     if (config && space.hostUserId) void relayPostNudge(config, space.hostUserId, space.hostDeviceId).catch(() => {})
     if ((MEMBER_SPACE.silentCauses as string[]).includes(space.cause)) continue
     try {
@@ -236,7 +245,7 @@ export async function finishEndedSpaces(ended: readonly EndedSpace[]): Promise<v
 export async function endInvalidSpaces(): Promise<number> {
   const { db } = await import(`@/db/connection`)
   const ended = await db.transaction((tx) => endInvalidSpacesInTx(tx, undefined, `unshared`))
-  await finishEndedSpaces(ended)
+  await finishEndedSpaces(ended, `watchdog`)
   return ended.length
 }
 

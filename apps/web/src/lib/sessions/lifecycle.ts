@@ -19,9 +19,10 @@ import { treeIsKeyed } from "@/lib/sessions/send"
 import { hostedByCondition, hostRowCondition, resolveSessionHost, sessionDeviceOwner } from "@/lib/sessions/host"
 import { getSteerRelayConfig, relayPostInterrupt, relayPostKill } from "@/lib/steer"
 import { contract } from "@exp/domain-contract"
-import { endLine, endSparedText, type EndActor, type EndCause } from "@exp/eagent/copy"
+import { endLine, endProcessGoneText, endSparedText, type EndActor, type EndCause } from "@exp/eagent/copy"
 import { sparedOnEnd } from "@exp/eagent/spare"
 import { trainEdge } from "@/lib/merge-train/edge"
+import { hostedKillReason, KILL_REASON_MAX, KILL_REASONS } from "@/lib/sessions/end-reasons"
 
 // EXP-1291/NEW-1: the session lifecycle — queued → running ⇄ idle → ended.
 // Merging ends nothing; a session ends only explicitly (End, the agent's
@@ -71,9 +72,12 @@ export const teamKillTargets = (tx: Db, teamId: string): Promise<KillTarget[]> =
 const KILL_CHUNK = 25
 const KILL_FAN_OUT_MS = 10_000
 
-async function relayKills(targets: readonly KillTarget[], reason?: string): Promise<void> {
+/** #EXP-2335: every kill names its path (`reason`, end-reasons.ts), clipped
+ *  to what the relay forwards. */
+async function relayKills(targets: readonly KillTarget[], reason: string): Promise<void> {
   const config = getSteerRelayConfig()
   if (!config) return
+  reason = reason.slice(0, KILL_REASON_MAX)
   const until = Date.now() + KILL_FAN_OUT_MS
   for (let i = 0; i < targets.length && Date.now() < until; i += KILL_CHUNK) {
     await Promise.all(
@@ -85,19 +89,20 @@ async function relayKills(targets: readonly KillTarget[], reason?: string): Prom
 }
 
 /** Best-effort relay kills for rows already flipped to ended. #EXP-2335:
- *  `reasons` = each kill's short reason (the relay caps it at 32 chars;
- *  never `deleted`, which makes a device drop what it holds). */
+ *  `reasons` (REQUIRED) = the kills' short reason, one for all or one per
+ *  id (end-reasons.ts; the relay caps it at 32 chars; never `deleted`,
+ *  which makes a device drop what it holds). An id a map misses is `ended`. */
 export async function relayKillSessionsBestEffort(
-  sessionIds: string[],
-  reasons?: ReadonlyMap<string, string>
+  sessionIds: readonly string[],
+  reasons: string | ReadonlyMap<string, string>
 ): Promise<void> {
   if (sessionIds.length === 0 || !getSteerRelayConfig()) return
-  const targets = await killTargets(db, inArray(sessions.id, sessionIds))
-  if (!reasons?.size) return relayKills(targets)
+  const targets = await killTargets(db, inArray(sessions.id, [...sessionIds]))
+  if (typeof reasons === `string`) return relayKills(targets, reasons)
   // One fan-out per reason (an End has two: its named row and the rest).
-  const byReason = new Map<string | undefined, KillTarget[]>()
+  const byReason = new Map<string, KillTarget[]>()
   for (const target of targets) {
-    const reason = reasons.get(target.id)
+    const reason = reasons.get(target.id) ?? `ended`
     byReason.set(reason, [...(byReason.get(reason) ?? []), target])
   }
   for (const [reason, group] of byReason) await relayKills(group, reason)
@@ -110,9 +115,10 @@ export function endKillReasons(topId: string, endedIds: readonly string[]): Map<
 }
 
 /** #EXP-2161: the kills of sessions whose device row is gone by now (read
- *  in its transaction, `treeKillTargets`). Best-effort. */
-export async function relayKillTargets(targets: readonly KillTarget[]): Promise<void> {
-  await relayKills(targets)
+ *  in its transaction, `treeKillTargets`). Best-effort. #EXP-2335: `reason`
+ *  is required (end-reasons.ts). */
+export async function relayKillTargets(targets: readonly KillTarget[], reason: string): Promise<void> {
+  await relayKills(targets, reason)
 }
 
 /** #EXP-2138: tell the devices their sessions were DELETED (after commit):
@@ -194,7 +200,11 @@ export async function endRowsInTx(
   /** #NEW-147: why every row ends without its own report (emcp tasks.json `failures`). */
   failure?: TaskFailure | null,
   /** #EXP-2335: the End behind these rows (who, which session, why). */
-  cause?: EndCause | null
+  cause?: EndCause | null,
+  /** #EXP-2335: an end that is no End (its process went away): this line
+   *  names the cause on each row without its own summary (not a subagent);
+   *  unlike `cause`'s, the row's report stays its own. */
+  ownLine?: string | null
 ): Promise<string[]> {
   const endedIds: string[] = []
   for (const row of rows) {
@@ -224,6 +234,9 @@ export async function endRowsInTx(
         ? endLine({ id: row.id, branch: endedRow.branch }, cause)
         : null
     if (line) await postMovedMessage(tx, row.id, line)
+    else if (ownLine && !said && endedRow?.subagentKey === null) {
+      await postMovedMessage(tx, row.id, ownLine)
+    }
     await postSystemCard(tx, row.id, { kind: `event`, event: `session_ended`, sessionId: row.id })
     await busReport(tx, row, line ?? own?.summary ?? null, line ? null : (own?.sealedReport ?? null), failure)
     // NEW-2: the builtin `session.ended` event. #EXP-1409: the row syncs
@@ -288,12 +301,18 @@ export async function stopSession(args: {
   const stopped = live
     ? { stoppedAt: sql`CASE WHEN ${sessions.busy} THEN now() ELSE ${sessions.stoppedAt} END` }
     : {}
+  // #EXP-2335: a Stop that ends a session that never started says who.
+  const unstarted = session.status === `queued` && !session.startedAt && !isPersistent(session)
+  const cause: EndCause | null = unstarted
+    ? { top: { id: session.id, title: session.title }, actor: await personActor(args.userId) }
+    : null
+  let endedIds: string[] = []
   const txid = await db.transaction(async (tx) => {
     const txid = await generateTxId(tx)
     // A re-queued session keeps `started_at`: Stop never ends a session
     // that already ran.
-    if (session.status === `queued` && !session.startedAt && !isPersistent(session)) {
-      await endRowsInTx(tx, [session], null, `killed`)
+    if (unstarted) {
+      endedIds = await endRowsInTx(tx, [session], null, `killed`, cause)
     } else if (ghost) {
       await tx
         .update(sessions)
@@ -307,6 +326,8 @@ export async function stopSession(args: {
     }
     return txid
   })
+  // Its device may have claimed it meanwhile: the kill names why.
+  if (endedIds.length > 0) await relayKillSessionsBestEffort(endedIds, KILL_REASONS.stoppedUnstarted)
   // Chats: `delivered` = the device got the interrupt; a queued, ghost,
   // ended or idle (not busy) session has nothing to deliver (true).
   if (session.status === `queued` || session.status === `ended` || ghost) return { txid, delivered: true }
@@ -504,7 +525,11 @@ export async function endDeadSessionInTx(
   const ended = await endRowsInTx(
     tx,
     [session],
-    endReason ? { id: session.id, summary: REPORT_REASONS[endReason] } : null
+    endReason ? { id: session.id, summary: REPORT_REASONS[endReason] } : null,
+    null,
+    null,
+    // #EXP-2335 (tree.json): no reason = its own line says its process went.
+    endReason ? null : endProcessGoneText()
   )
   return ended.length > 0
 }
@@ -571,11 +596,11 @@ export function hostedEndLine(actor: string, reason: Pick<HostedEndReason, `devi
  *  write committed (rows that ended meanwhile stay as they are). FEED-154:
  *  `reason` posts the end line into each ended session and reports it to
  *  its parent. */
-export async function endHostedSessions(ids: readonly string[], reason?: HostedEndReason): Promise<string[]> {
+export async function endHostedSessions(ids: readonly string[], reason: HostedEndReason): Promise<string[]> {
   if (ids.length === 0) return []
-  let line: string | null = null
-  if (reason?.cause === `admin`) line = hostedEndLine(``, reason)
-  else if (reason) {
+  let line: string
+  if (reason.cause === `admin`) line = hostedEndLine(``, reason)
+  else {
     const [actor] = await db
       .select({ name: users.name, email: users.email })
       .from(users)
@@ -595,10 +620,6 @@ export async function endHostedSessions(ids: readonly string[], reason?: HostedE
       .from(sessions)
       .where(and(inArray(sessions.id, [...ids]), ne(sessions.status, `ended`)))
       .orderBy(desc(sessions.depth), asc(sessions.createdAt))
-    if (!line) {
-      const ended = await endRowsInTx(tx, rows)
-      return rows.filter((row) => ended.includes(row.id))
-    }
     const ended: string[] = []
     for (const row of rows) {
       if (isPersistent(row)) continue
@@ -608,7 +629,7 @@ export async function endHostedSessions(ids: readonly string[], reason?: HostedE
     return rows.filter((row) => ended.includes(row.id))
   })
   const endedIds = endedRows.map((row) => row.id)
-  await relayKillSessionsBestEffort(endedIds)
+  await relayKillSessionsBestEffort(endedIds, hostedKillReason(reason.cause))
   for (const rootId of new Set(endedRows.map((row) => row.rootId))) trainEdge(rootId)
   return endedIds
 }

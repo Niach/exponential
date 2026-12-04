@@ -595,6 +595,7 @@ export const usersRouter = router({
       let doomedSubscriptions: CancellableSubscription[] = []
       // Cross-account coding sessions the cleanup ended in-tx (EXP-445).
       let endedSessionIds: string[] = []
+      let endedKillReasons = new Map<string, string>()
       let endedSpaces: EndedSpace[] = []
       await ctx.db.transaction(async (tx) => {
         // Fail closed when the caller is the sole owner of a team that
@@ -611,6 +612,7 @@ export const usersRouter = router({
         storageKeys = cleanup.storageKeys
         doomedSubscriptions = cleanup.doomedTeamSubscriptions
         endedSessionIds = cleanup.endedSessionIds
+        endedKillReasons = cleanup.endedKillReasons
         // #EXP-1951: the trees their installs read are due for rotation.
         await dropAccountKeysInTx(tx, userId)
         await tx.delete(users).where(eq(users.id, userId))
@@ -634,7 +636,7 @@ export const usersRouter = router({
       await revokeOAuthTokensBestEffort(oauthTokens)
       // Tear the shared-device runs down immediately (EXP-445); the committed
       // `ended` rows above are the durable signal either way.
-      await relayKillSessionsBestEffort(endedSessionIds)
+      await relayKillSessionsBestEffort(endedSessionIds, endedKillReasons)
       await finishEndedSpaces(endedSpaces)
 
       return { ok: true }

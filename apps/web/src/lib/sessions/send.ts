@@ -89,6 +89,7 @@ import {
   takeOverIssues,
 } from "@/lib/sessions/issues"
 import { relayKillSessionsBestEffort } from "@/lib/sessions/lifecycle"
+import { KILL_REASONS } from "@/lib/sessions/end-reasons"
 import {
   postMovedMessage,
   postPersonMessage,
@@ -1153,7 +1154,8 @@ async function sendSessionAs(
     throw err
   }
 
-  if (outcome.endedIds?.length) await relayKillSessionsBestEffort(outcome.endedIds)
+  // #EXP-2335: only a relocate ends rows here (its moved line says so).
+  if (outcome.endedIds?.length) await relayKillSessionsBestEffort(outcome.endedIds, KILL_REASONS.moved)
   if (outcome.queued) {
     const config = getSteerRelayConfig()
     if (config) {

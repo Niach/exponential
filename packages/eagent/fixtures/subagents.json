@@ -1359,6 +1359,17 @@
               "to": "c1",
               "authorKind": "system",
               "authorSessionId": null,
+              "body": "Ended: its process went away on its device before the session ended itself.",
+              "card": null,
+              "sealed": false,
+              "waking": false
+            },
+            {
+              "kind": "post",
+              "messageId": "m3",
+              "to": "c1",
+              "authorKind": "system",
+              "authorSessionId": null,
               "body": "",
               "card": {
                 "kind": "event",
@@ -1370,7 +1381,7 @@
             },
             {
               "kind": "post",
-              "messageId": "m3",
+              "messageId": "m4",
               "to": "r1",
               "authorKind": "agent",
               "authorSessionId": "c1",

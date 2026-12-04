@@ -80,6 +80,7 @@ import {
   relayKillSessionsBestEffort,
   stopSession,
 } from "@/lib/sessions/lifecycle"
+import { deviceReportedKillReason } from "@/lib/sessions/end-reasons"
 import { parseMcpSessionHeader } from "@/lib/emcp/session-header"
 import { escalateTarget } from "@/lib/sessions/escalate"
 import {
@@ -1083,7 +1084,7 @@ export const sessionsRouter = router({
       })
       if (newlyBlocked) void notifySessionBlocked(session.id, blocked!)
       // EXP-1415: a watched room learns the end like any other End.
-      if (endedHere) await relayKillSessionsBestEffort([session.id])
+      if (endedHere) await relayKillSessionsBestEffort([session.id], deviceReportedKillReason(input.endReason))
       // EXP-1413: a turn ending (or a child's process going) is a merge-train edge.
       if (trainTurnEnd) trainEdge(session.rootId)
       return { txid, status: status ?? (revived ? (`running` as const) : session.status) }
