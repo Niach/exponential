@@ -9,12 +9,13 @@ TanStack Start (React 19, TanStack Router/React DB) · PostgreSQL 18 via Drizzle
 ## Monorepo layout
 
 ```
-apps/web          TanStack Start app (src/lib/trpc = one file per router; routes/api/shapes = one proxy per synced table; lib/sessions = the session tree; lib/emcp = eMCP's server half: the MCP server, the gate, audit, vault, upstream/)
+apps/web          TanStack Start app (src/lib/trpc = one file per router; routes/api/shapes = one proxy per synced table; lib/sessions = the session tree; lib/emcp = eMCP's server half)
 apps/push-relay   Hono/Bun   apps/steer-relay  presence + control + eTalk calls WS hub (Bun; VAPP-43: no session content but calls until #EXP-1941; viewers: eNet)
-apps/site         exponential.at (Astro + Starlight: landing, docs, SDK docs, blog; README.md; /sdk/genui = the component catalogue)
+apps/site         exponential.at (Astro + Starlight: landing, docs, SDK docs, blog; /sdk/genui = the component catalogue)
 apps/ios   SwiftUI (Tuist + GRDB; ExpCore/ExpUI)   apps/android  Jetpack Compose
+apps/runner/{web,ios,android}  exported-app runners
 apps/ede          Exponential Desktop (eDE internally, #NEW-10; package + binaries exponential-*): own Cargo workspace; crates/ede-compositor = smithay compositor (winit nested for dev, headless pixman tests)
-apps/desktop      gpui IDE; crates/cli = the `exponential` daemon; crates/eagent = Agents, the server-free agent core (never an app-crate dep); crates/eagent-hub-core = the pure orchestration reducer replaying packages/eagent's fixtures (+ `-wasm`, EXP-1509); crates/coding = the launcher (runbook.md); crates/engine = ACP engine; crates/elocal = Local desktops (EDE-55); crates/eui-* + exponential-ui-ffi = the eUI SDK
+apps/desktop      gpui IDE; crates/cli = the `exponential` daemon; crates/eagent = Agents, the server-free agent core (never an app-crate dep); crates/eagent-hub-core = the pure orchestration reducer replaying packages/eagent's fixtures (+ `-wasm`, EXP-1509); crates/coding = the launcher (src/runbook.md); crates/engine = ACP engine; crates/elocal = Local desktops (EDE-55); crates/eui-* + exponential-ui-ffi = the eUI SDK
 packages/db-schema   Drizzle schema + zod/domain types (authoritative; never mirrored here)
 packages/domain-contract  contract.json → per-language enums + the fixtures (×4 replay) + pure TS references
 packages/etalk            @exp/etalk: eTalk's contract (voice, voice-call, talk-listen, meeting fixtures ×4 + TS references); Rust = crates/etalk*
@@ -23,9 +24,9 @@ packages/eagent           @exp/eagent: Agents' orchestration spec (tree, bus, wa
 packages/eengine          @exp/eengine: the Engine's contract (lifecycle, consent, ports, providers + App Express `express-*.json` fixtures, spec docs/spec/apps.md Part I; docs /docs/sdk/apps/express, skill exponential-express); Rust = crates eengine, eengine-core, eengine-gates
 packages/emcp             @exp/emcp: eMCP's contract (exposes, access, audit, vault, upstream fixtures + TS references); server half = apps/web/src/lib/emcp, Rust = crate emcp
 packages/ui               @exp/ui: theme, shadcn set, shared primitives, islands
-packages/design-tokens · icons (icons.json → TS/Swift/Kotlin/Rust) · plugin-kit (→ integrations/*) · emoji · electric-protocol · steer-ticket · widget · view-catalog (views.json, drift-gated) · shots (capture pipeline) · store-shots (store + social pictures) · exponential-ui{,-react,-solid,-swift,-compose} (the SDK, guides/ = the guide apps CI compiles; `-solid` = the Solid renderer + `./primitives` on `src/behaviors/`, parity-gated against React; both web renderers take their classes from the shared recipes `@exponential_app/eui/web/primitives`)
+packages/ecode (git + CI) · ede (eDE contract) · uicore (shell reducer) · mcp-apps · licenses (NOTICES) · tsconfig · design-tokens · icons (icons.json → TS/Swift/Kotlin/Rust) · plugin-kit (→ integrations/*) · emoji · electric-protocol · steer-ticket · widget · view-catalog (views.json, drift-gated) · shots (capture pipeline) · store-shots (store + social pictures) · exponential-ui{,-react,-solid,-element,-swift,-compose,-bench} (the SDK, guides/ = the guide apps CI compiles; `-solid` = the Solid renderer + `./primitives` on `src/behaviors/`, parity-gated against React; both web renderers take their classes from the shared recipes `@exponential_app/eui/web/primitives`)
 shots/  COMMITTED webp store, <view>/<platform>.webp + index.json
-docs/   third-party-licences.md + licences/   selfhost/  pull-an-image compose + INSTALL.md
+docs/   third-party-licences.md   selfhost/  pull-an-image compose
 ```
 
 Workspace names `@exp/<dir>`; `apps/desktop` = Cargo (shared `CARGO_TARGET_DIR`). **Brand:** one Exponential SDK; copy says genUI, Motion, Voice, P2P, Computer Use, MCP Proxy, Agents, Core, Apps, Engine (ACP = only the Agent Client Protocol). Packages, crates, tags and code keep `e<lib>` (eui, etalk, enet, epilot, emcp, eagent, ecore, eengine = the Engine, Apps' runtime, tag `eengine-v*`; no `eapps`).
@@ -43,7 +44,7 @@ bun run ios / ios:test · bun run android · bun run dev:desktop / {build,test}:
 bun run shots -- --platform <p> --views <id> --skip-seed  # natives + desktop captures
 cd apps/web && bun run seed:screenshots && bun run capture:views -- --form-factor web|web-mobile --views <id>
 bun run build  # widget FIRST, then web + site
-bun run dev:site / build:site  # exponential.at (apps/site)
+bun run dev:site / build:site
 scripts/lanes/lane.sh <ios|android|heavy> <owner> -- <cmd>  # device + heavy-build lanes
 ```
 
@@ -51,7 +52,7 @@ Lane locks (`scripts/lanes/lock.sh`): work only after your own `take_lock`; free
 
 Tool tests (MCP e2e, `--bearer`) run on staging or a local stack, never prod.
 
-Never lint/format. Schema change = edit `packages/db-schema/src/schema.ts`, `bun run migrate:generate && bun run migrate`; custom triggers in `apps/web/src/db/out/custom/0001_triggers.sql` apply at boot (`applyCustomSql`; not `bun dev`: apply by hand). Enum change = `contract.json` + regenerate ×4. Icon change = `packages/icons/icons.json` + regenerate; `pickable`/`devicePickable` are APPEND-ONLY. New low-level component = genUI catalog + `fixtures/specimens.json` (no styleguide app). Every user-facing release PREPENDS a `ChangelogEntry` to `lib/changelog.ts` (mirror `crates/ui/src/changelog.rs`).
+Never lint/format. Schema change = edit `packages/db-schema/src/schema.ts`, `bun run migrate:generate && bun run migrate`; custom triggers in `apps/web/src/db/out/custom/0001_triggers.sql` apply at boot (`applyCustomSql`; not `bun dev`: apply by hand). Enum change = `contract.json` + regenerate ×4. Icon change = `packages/icons/icons.json` + regenerate; `pickable`/`devicePickable` are APPEND-ONLY. New low-level component = genUI catalog + `packages/exponential-ui/fixtures/specimens.json` (no styleguide). Every user-facing release PREPENDS a `ChangelogEntry` to `lib/changelog.ts` (mirror `crates/ui/src/changelog.rs`).
 
 ## Deploys
 
@@ -63,7 +64,7 @@ Coolify (home-LAN-only): `coolify deploy uuid <uuid>` after a green Actions run 
 
 - **Vocabulary:** the product says **team**, **board**, **session** everywhere (copy, URLs `/t/$teamSlug/boards/$boardSlug/issues/$id`, DB, routers, MCP); never workspace/project/run/thread.
 - **Same UI ×4:** one catalogue, exponential.at/sdk/genui; prefer existing components; a new low-level one goes into genUI (`packages/exponential-ui*`). Fixture-locked behaviour (`fixtures/*.json`) replays on web, desktop, iOS and Android; a change edits the fixture first. Shots live in `shots/`; `pr open` refuses a UI diff without a picture per platform.
-- **Shapes:** every synced table has one proxy in `routes/api/shapes/` pinning a server-side `columns` allowlist (server-only columns stay BEHIND it); every shape is member-only; board-scoped shapes carry `team_id` + static trash/archive mirrors; the session tree uses the visibility rule (`shared` or starter). Clients sync the same 36 shapes (#EXP-1730: messages keyed by `session_id`; `conversations` only for old builds); web and desktop add `skills` (33rd; phones with #EXP-1661). Collections (`lib/collections.ts`) use `snakeCamelMapper`; `undefined` skips a query; `and()`/`or()` from `@tanstack/react-db`. Web `messages` is ON DEMAND (#EXP-1380): every query narrows by `rootId`/`sessionId` (the proxy forwards `subset__*` only over its own columns, `subsets: true`); lists read `sessions.digest` (`useDigestMessages`), never transcripts.
+- **Shapes:** every synced table has one proxy in `routes/api/shapes/` pinning a server-side `columns` allowlist (server-only columns stay BEHIND it); every shape is member-only; board-scoped shapes carry `team_id` + static trash/archive mirrors; the session tree uses the visibility rule (`shared` or starter). 44 proxies; web + phones sync all but `conversations` (desktop: Local store only; #EXP-1730). Collections (`lib/collections.ts`) use `snakeCamelMapper`; `undefined` skips a query; `and()`/`or()` from `@tanstack/react-db`. Web `messages` is ON DEMAND (#EXP-1380): every query narrows by `rootId`/`sessionId` (the proxy forwards `subset__*` only over its own columns, `subsets: true`); lists read `sessions.digest` (`useDigestMessages`), never transcripts.
 - **Access:** `lib/auth/access.ts` `resolveTeamAccess` is the one authority; owners own the destructive/settings surface. Admin = web-only; coding sessions run only on the desktop app and the CLI daemon.
 - **Markdown:** `issues.description` + `comments.body` = plain GFM, one interchange ×4 (`CONTRACT_FIXTURES`); mentions `@<email>`, issue refs `#IDENT`, images `![alt](/api/attachments/{id})`, emoji = unicode.
 - **Statuses:** issues dual-write `status` (anchor enum) and `statusId` (per-team row); PR open/merge move linked issues; nothing else moves status (`issue-lifecycle.json`).
