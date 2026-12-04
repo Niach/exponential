@@ -621,33 +621,65 @@ object Chats {
     }
 
     /**
+     * What [digestMessages] keeps of a digest's `agentTimes` (one bodiless
+     * agent message per kept time, up to `DIGEST_AGENT_TAIL` = 100 a session).
+     * Those messages feed only [unreadCount] (a ROOT's count) and the newest
+     * agent time per session ([SessionTree.partitionChats], [rowBadges],
+     * [agentChatRows]); nothing else reads a bodiless agent message.
+     */
+    enum class AgentTimes {
+        /** Every kept time (the fixture's `digestCases`; a root's unread count). */
+        All,
+
+        /** #ERR-35: only the newest: a CHILD session's times are never counted,
+         *  only its newest one is ever read (the same max, ~1/100 the rows). */
+        Newest,
+
+        /** #ERR-35: none: a reader of cards and titles only (Needs you). */
+        None,
+    }
+
+    /**
      * #ERR-28: [digestMessages] per session, re-parsed only when a row's
      * digest TEXT changed: a synced write touches one or two of a large
      * account's thousands of rows, but every sessions read handed back every
      * digest, and re-parsing them all (JSON trees, cards, timestamps) was
      * most of the churn that ran a phone's heap out. Unchanged rows keep
      * their message instances. Not thread-safe: one flow's sequential map.
+     *
+     * #ERR-35: what stays LIVE is every session's messages, and a digest's
+     * `agentTimes` alone is up to 100 bodiless messages a session: on a
+     * 4,756-session account (83 % children) that was ~430k messages per
+     * cache, held by the Chats list AND the home widget. [children]' times
+     * fold to [AgentTimes.Newest]; [rootTimes] is what a root keeps.
      */
-    class DigestMessagesCache {
-        private var last: Map<String, Pair<String?, List<SessionTree.Message>>> = emptyMap()
+    class DigestMessagesCache(private val rootTimes: AgentTimes = AgentTimes.All) {
+        private class Entry(val digest: String?, val child: Boolean, val messages: List<SessionTree.Message>)
+
+        private var last: Map<String, Entry> = emptyMap()
 
         /** Rows parsed since the cache was made (the memory-budget test reads it). */
         var parsed: Int = 0
             private set
 
-        fun read(rows: List<Pair<String, String?>>): Map<String, List<SessionTree.Message>> {
-            val next = HashMap<String, Pair<String?, List<SessionTree.Message>>>(rows.size * 2)
+        fun read(
+            rows: List<Pair<String, String?>>,
+            children: Set<String> = emptySet(),
+        ): Map<String, List<SessionTree.Message>> {
+            val next = HashMap<String, Entry>(rows.size * 2)
             for ((id, digest) in rows) {
                 val previous = last[id]
-                next[id] = if (previous != null && previous.first == digest) {
+                val child = id in children
+                next[id] = if (previous != null && previous.child == child && previous.digest == digest) {
                     previous
                 } else {
                     parsed++
-                    digest to digestMessages(id, parseDigest(digest))
+                    val times = if (child && rootTimes == AgentTimes.All) AgentTimes.Newest else rootTimes
+                    Entry(digest, child, digestMessages(id, parseDigest(digest), times))
                 }
             }
             last = next
-            return next.mapValues { it.value.second }
+            return next.mapValues { it.value.messages }
         }
     }
 
@@ -656,8 +688,13 @@ object Chats {
      *  id, #FEED-191), one bodiless agent message
      *  per kept agent time (the one a kept message already stands for
      *  skipped, matched as INSTANTS), and the newest agent time as an event
-     *  card. Output times are the digest's strings verbatim. */
-    fun digestMessages(sessionId: String, digest: JsonObject?): List<SessionTree.Message> {
+     *  card. Output times are the digest's strings verbatim. [times] keeps
+     *  fewer of the agent times ([AgentTimes], #ERR-35). */
+    fun digestMessages(
+        sessionId: String,
+        digest: JsonObject?,
+        times: AgentTimes = AgentTimes.All,
+    ): List<SessionTree.Message> {
         if (digest == null) return emptyList()
         val out = mutableListOf<SessionTree.Message>()
         val seen = mutableSetOf<String>()
@@ -694,14 +731,22 @@ object Chats {
                 counted[at] = (counted[at] ?: 0) + 1
             }
         }
-        val times = (digest["agentTimes"] as? kotlinx.serialization.json.JsonArray).orEmpty()
-        times.forEachIndexed { index, element ->
-            val at = (element as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@forEachIndexed
+        val agentTimes = (digest["agentTimes"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+        // Oldest first: [AgentTimes.Newest] reads only the last (the max
+        // stays: either it is emitted or a kept message stands for it).
+        val from = when (times) {
+            AgentTimes.All -> 0
+            AgentTimes.Newest -> maxOf(0, agentTimes.size - 1)
+            AgentTimes.None -> agentTimes.size
+        }
+        for (index in from until agentTimes.size) {
+            val element = agentTimes[index]
+            val at = (element as? JsonPrimitive)?.takeIf { it.isString }?.content ?: continue
             val instant = ms(at) ?: 0L
             val kept = counted[instant] ?: 0
             if (kept > 0) {
                 counted[instant] = kept - 1
-                return@forEachIndexed
+                continue
             }
             out += SessionTree.Message(
                 id = "digest:$sessionId:$index",
