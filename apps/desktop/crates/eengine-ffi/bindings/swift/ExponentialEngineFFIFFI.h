@@ -1116,6 +1116,22 @@ RustBuffer uniffi_eengine_ffi_fn_func_express_host_args(RustBuffer request_json,
 RustBuffer uniffi_eengine_ffi_fn_func_express_host_changes(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_HOST_OUTBOX
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_HOST_OUTBOX
+RustBuffer uniffi_eengine_ffi_fn_func_express_host_outbox(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_HOST_PORT_CALL
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_HOST_PORT_CALL
+RustBuffer uniffi_eengine_ffi_fn_func_express_host_port_call(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_HOST_PORT_KINDS
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_HOST_PORT_KINDS
+RustBuffer uniffi_eengine_ffi_fn_func_express_host_port_kinds(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_HOST_STATE
 #define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_HOST_STATE
 RustBuffer uniffi_eengine_ffi_fn_func_express_host_state(RustBuffer request_json, RustCallStatus *_Nonnull out_status
@@ -1504,6 +1520,24 @@ uint16_t uniffi_eengine_ffi_checksum_func_express_host_args(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_HOST_CHANGES
 #define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_HOST_CHANGES
 uint16_t uniffi_eengine_ffi_checksum_func_express_host_changes(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_HOST_OUTBOX
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_HOST_OUTBOX
+uint16_t uniffi_eengine_ffi_checksum_func_express_host_outbox(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_HOST_PORT_CALL
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_HOST_PORT_CALL
+uint16_t uniffi_eengine_ffi_checksum_func_express_host_port_call(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_HOST_PORT_KINDS
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_HOST_PORT_KINDS
+uint16_t uniffi_eengine_ffi_checksum_func_express_host_port_kinds(void
     
 );
 #endif

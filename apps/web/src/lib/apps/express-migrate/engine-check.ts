@@ -2,14 +2,17 @@
 // not prove a working app (the converter child's report on #VAPP-324: Text
 // params into Date fields, `sortBy` with a format 6 order, by-id queries…),
 // so every converted package goes through App Express's engine before it is
-// served: the checker over its `engineBody` with the WEB host's port kinds
-// (ports.json `profiles.web`: what a format 7 host can run today), then each
-// of its `tests` (outcome + rollback code, as eengine-core's packtest
-// compares them). Any finding holds the app.
+// served: #VAPP-340 first every declared port's kind against the kinds EVERY
+// synced format 7 host serves (express-host.json `servedKinds`: `ui` and
+// `exponential`; `portUnserved at /ports/<name>/kind`: the action would roll
+// back on every host), then the checker over its `engineBody` with the port
+// kinds a host passes (the built-ins + `exponential`), then each of its
+// `tests` (outcome + rollback code, as eengine-core's packtest compares
+// them). Any finding holds the app.
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { hostView } from "@exp/eengine/express-host"
+import { HOST_PORT_KINDS, HOST_SERVED_KINDS, hostView } from "@exp/eengine/express-host"
 import { expressEngine, type ExpressEngine, type ExpressWasm } from "@exp/eengine/express"
 import ports from "@exp/eengine/fixtures/ports.json" with { type: "json" }
 import checkFixture from "@exp/eengine/fixtures/express-check.json" with { type: "json" }
@@ -41,12 +44,62 @@ function kindJson(def: PortDef): Json {
 }
 
 /** The port kinds a format 7 web host offers (ports.json `profiles.web`),
- *  plus the engine 1 built-ins (express-check.json `portKinds`). */
+ *  plus the engine 1 built-ins (express-check.json `portKinds`) and (#VAPP-340)
+ *  the `exponential` kind every synced host passes (`HOST_PORT_KINDS`). */
 export const WEB_PORT_KINDS: Json = {
   ...Object.fromEntries(Object.entries(checkFixture.portKinds as Json).filter(([, k]) => isObject(k) && k.builtin === true)),
   ...Object.fromEntries(
     (ports as unknown as { builtins: PortDef[] }).builtins.filter((k) => (ports.profiles.web as string[]).includes(k.kind)).map((k) => [k.kind, kindJson(k)])
   ),
+  ...HOST_PORT_KINDS,
+}
+
+/** #VAPP-340: how a synced format 7 host serves a declared port.
+ *  - `served`: its kind is one every host serves (express-host.json
+ *    `servedKinds`: `ui`, `exponential`);
+ *  - `screenUpstream`: an `mcp` port scoped to a team MCP server
+ *    (`{server}`: the converter's form of a format 6 `upstreams` entry) that
+ *    no action uses: only the screens read it, through their `upstream:`
+ *    bindings, which the host serves outside the engine;
+ *  - `unserved`: anything else: an action using it rolls back
+ *    (`portKindUnknown`) on every host, so the app is held. */
+export type PortClass = `served` | `screenUpstream` | `unserved`
+
+export interface PortLine {
+  name: string
+  kind: string
+  class: PortClass
+}
+
+/** Every declared port of `body` (name order) with its class. */
+export function portLines(body: Json): PortLine[] {
+  const declared = isObject(body.ports) ? body.ports : {}
+  const actions = isObject(body.actions) ? Object.values(body.actions) : []
+  const used = (name: string) => actions.some((a) => isObject(a) && Array.isArray(a.uses) && a.uses.includes(name))
+  return Object.keys(declared)
+    .sort()
+    .map((name) => {
+      const p = declared[name]
+      const kind = isObject(p) && typeof p.kind === `string` ? p.kind : `?`
+      const scope = isObject(p) && isObject(p.scope) ? p.scope : {}
+      const cls: PortClass = HOST_SERVED_KINDS.includes(kind) ? `served` : kind === `mcp` && typeof scope.server === `string` && !used(name) ? `screenUpstream` : `unserved`
+      return { name, kind, class: cls }
+    })
+}
+
+/** The report's status line of the ports (`name: kind served`, …,
+ *  `UNSERVED` in capitals), null when none is declared. */
+export function portsLine(lines: readonly PortLine[]): string | null {
+  if (lines.length === 0) return null
+  return lines.map((l) => `${l.name}: ${l.kind} ${l.class === `served` ? `served` : l.class === `screenUpstream` ? `screen upstream` : `UNSERVED`}`).join(`, `)
+}
+
+/** #VAPP-340: the declared ports no synced format 7 host serves
+ *  (`portUnserved at /ports/<name>/kind (<kind>)`, name order). */
+export function unservedPorts(body: Json): string[] {
+  return portLines(body)
+    .filter((l) => l.class === `unserved`)
+    .map((l) => `portUnserved at /ports/${l.name}/kind (${l.kind})`)
 }
 
 /** What keeps a converted envelope from running: checker findings
@@ -55,7 +108,12 @@ export async function engineFindings(envelope: Json): Promise<string[]> {
   const view = hostView(envelope)
   if (!(`ok` in view)) return [`view: ${view.refused}`]
   const e = await serverEngine()
-  const body = view.engineBody
+  const unserved = unservedPorts(view.engineBody)
+  if (unserved.length > 0) return unserved
+  // A screen-only upstream is the host's, not the engine's: checked without it.
+  const screenOnly = new Set(portLines(view.engineBody).filter((l) => l.class === `screenUpstream`).map((l) => l.name))
+  const ports = isObject(view.engineBody.ports) ? view.engineBody.ports : {}
+  const body = screenOnly.size ? { ...view.engineBody, ports: Object.fromEntries(Object.entries(ports).filter(([n]) => !screenOnly.has(n))) } : view.engineBody
   const verdict = e.check({ body, portKinds: WEB_PORT_KINDS })
   if (`errors` in verdict) return verdict.errors.map((d) => `${d.code} at ${d.path}`)
   if (`refused` in verdict) return verdict.refused.map((d) => `${d.code} at ${d.path}`)
