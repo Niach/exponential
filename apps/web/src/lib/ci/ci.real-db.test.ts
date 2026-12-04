@@ -318,7 +318,7 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect([timedOut.conclusion, timedOut.reason]).toEqual([`timed_out`, null])
   })
 
-  it(`ci.release: a quitting runner hands its job back at once, the second time it fails (#EXP-2193)`, async () => {
+  it(`ci.release: a quitting runner hands its job back at once, every time (#EXP-2193, #EXP-2377)`, async () => {
     const f = await fixture()
     const started = await runs.startRun({ repositoryId: f.repositoryId, sha: `9`.repeat(40), trigger: `push`, ref: `main`, file: PIPELINE })
     const [build] = await jobsOf((started as { runId: string }).runId)
@@ -333,9 +333,10 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect(dispatched.filter((c) => c.payload.jobId === build.id).length).toBeGreaterThan(0)
     const second = await runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId: build.id })
     expect(second).not.toBeNull()
-    expect(await runs.releaseJob({ jobId: build.id, token: second!.token })).toEqual({ requeued: false })
-    const [failed] = await db.select().from(ciJobs).where(eq(ciJobs.id, build.id))
-    expect([failed.status, failed.conclusion, failed.reason]).toEqual([`completed`, `failure`, `runner_lost`])
+    // #EXP-2377: the app closed a second time loses nothing either.
+    expect(await runs.releaseJob({ jobId: build.id, token: second!.token })).toEqual({ requeued: true })
+    const [again] = await db.select().from(ciJobs).where(eq(ciJobs.id, build.id))
+    expect([again.status, again.runnerDeviceId, again.conclusion]).toEqual([`queued`, null, null])
   })
 
   it(`secrets reach only default-branch, tag and merge-train runs unless the repo allows pull requests (#EXP-2180)`, async () => {

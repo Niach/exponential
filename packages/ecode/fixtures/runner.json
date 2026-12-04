@@ -1,5 +1,5 @@
 {
-  "$comment": "RUNNER SCHEDULING (#EXP-1613, #EXP-1617; src/runner.ts, ecode-core runner.rs). One step = one op at time `at` (unix ms). `enqueue{jobs: [{id, check, runsOn, needs: [job id], timeoutMin, expectMs?, skip?}]}` queues jobs (a planned `skip` completes at once with contract skip.conclusions); `beat{runner, labels, slots}` records a runner; `claim{runner}` → among the queued jobs whose needs all completed with a conclusion in checkConclusion.satisfies and whose `runsOn` labels the runner all has, while the runner has a free slot, the one expected to finish first (#EXP-1862: a flagged job first, then the smallest expectMs, else timeoutMin in ms; ties in queue order), so a 5-second job never waits behind a 30-minute one (result {job: id | null}); the server fills expectMs with the check's last run duration on the repository; `finish{runner, job, conclusion}` (only the runner running it); `release{runner, job}` = a runner quitting or updating mid-job hands it back under the same once-rule (result {requeued}: true = `job_requeued {job, reason: released}`, false = it fails `runner_lost`; only the runner running it, else not_running); `cancel{jobs?}` (in-progress ones get a `kill`); `tick` = the clock: an in-progress job past its timeoutMin → kill + timed_out; a runner unseen for runner.runnerLostMs → each of its jobs goes back to `queued` the FIRST time (#EXP-2193: runner cleared, queuedAt = now, `job_requeued {job, reason: runner_lost}`; the next claim starts it afresh), a job already re-queued once fails (`runner_lost`); a job queued runner.queuedFlagMinutes → `queued_too_long`, once; a ready job no runner claimed within runner.queuedLimitMinutes of becoming ready (its queuedAt or its last need's completion) → timed_out (`unclaimed`), so its check row stops pending. After every op, a queued job whose need completed with any other conclusion, or was itself skipped for `needs`, is skipped (`needs`), to a fixpoint: a failure skips the whole chain below it. Refusals: unknown runner or job (not_found), finishing a job the runner does not run (not_running), a duplicate id (exists). `expect` = every job's status, conclusion, runner and flag, and the run's rollup (failure wins, a cancelled job included, then pending, then success).",
+  "$comment": "RUNNER SCHEDULING (#EXP-1613, #EXP-1617; src/runner.ts, ecode-core runner.rs). One step = one op at time `at` (unix ms). `enqueue{jobs: [{id, check, runsOn, needs: [job id], timeoutMin, expectMs?, skip?}]}` queues jobs (a planned `skip` completes at once with contract skip.conclusions); `beat{runner, labels, slots}` records a runner; `claim{runner}` → among the queued jobs whose needs all completed with a conclusion in checkConclusion.satisfies and whose `runsOn` labels the runner all has, while the runner has a free slot, the one expected to finish first (#EXP-1862: a flagged job first, then the smallest expectMs, else timeoutMin in ms; ties in queue order), so a 5-second job never waits behind a 30-minute one (result {job: id | null}); the server fills expectMs with the check's last run duration on the repository; `finish{runner, job, conclusion}` (only the runner running it); `release{runner, job}` = a runner quitting or updating mid-job hands it back and it is queued again EVERY time (#EXP-2377: closing the app is deliberate, not a lost runner; result {requeued: true}, `job_requeued {job, reason: released}`; a release neither spends nor needs the runner_lost once; only the runner running it, else not_running); `cancel{jobs?}` (in-progress ones get a `kill`); `tick` = the clock: an in-progress job past its timeoutMin → kill + timed_out; a runner unseen for runner.runnerLostMs → each of its jobs goes back to `queued` the FIRST time (#EXP-2193: runner cleared, queuedAt = now, `job_requeued {job, reason: runner_lost}`; the next claim starts it afresh), a job already re-queued once fails (`runner_lost`); a job queued runner.queuedFlagMinutes → `queued_too_long`, once; a ready job no runner claimed within runner.queuedLimitMinutes of becoming ready (its queuedAt or its last need's completion) → timed_out (`unclaimed`), so its check row stops pending. After every op, a queued job whose need completed with any other conclusion, or was itself skipped for `needs`, is skipped (`needs`), to a fixpoint: a failure skips the whole chain below it. Refusals: unknown runner or job (not_found), finishing a job the runner does not run (not_running), a duplicate id (exists). `expect` = every job's status, conclusion, runner and flag, and the run's rollup (failure wins, a cancelled job included, then pending, then success).",
   "cases": [
     {
       "name": "needs order the jobs; labels pick the runner; slots limit it",
@@ -719,7 +719,7 @@
       }
     },
     {
-      "name": "release: a quitting runner hands its job back once, the second time it fails",
+      "name": "release: a quitting runner hands its job back every time (#EXP-2377: an app closed twice loses nothing); refusals",
       "steps": [
         {
           "op": "beat",
@@ -857,20 +857,88 @@
             "job": "build"
           },
           "result": {
-            "requeued": false
+            "requeued": true
           },
           "events": [
             {
-              "kind": "job_completed",
+              "kind": "job_requeued",
               "job": "build",
-              "conclusion": "failure",
-              "reason": "runner_lost"
+              "reason": "released"
             }
           ]
         },
         {
           "op": "claim",
           "at": 5000,
+          "args": {
+            "runner": "mint"
+          },
+          "result": {
+            "job": "build"
+          },
+          "events": [
+            {
+              "kind": "job_started",
+              "job": "build",
+              "runner": "mint"
+            }
+          ]
+        },
+        {
+          "op": "release",
+          "at": 6000,
+          "args": {
+            "runner": "mint",
+            "job": "build"
+          },
+          "result": {
+            "requeued": true
+          },
+          "events": [
+            {
+              "kind": "job_requeued",
+              "job": "build",
+              "reason": "released"
+            }
+          ]
+        },
+        {
+          "op": "claim",
+          "at": 7000,
+          "args": {
+            "runner": "mint"
+          },
+          "result": {
+            "job": "build"
+          },
+          "events": [
+            {
+              "kind": "job_started",
+              "job": "build",
+              "runner": "mint"
+            }
+          ]
+        },
+        {
+          "op": "finish",
+          "at": 8000,
+          "args": {
+            "runner": "mint",
+            "job": "build",
+            "conclusion": "success"
+          },
+          "result": {},
+          "events": [
+            {
+              "kind": "job_completed",
+              "job": "build",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "op": "claim",
+          "at": 9000,
           "args": {
             "runner": "mint"
           },
@@ -887,7 +955,7 @@
         },
         {
           "op": "finish",
-          "at": 6000,
+          "at": 10000,
           "args": {
             "runner": "mint",
             "job": "after",
@@ -907,7 +975,7 @@
         "jobs": {
           "build": {
             "status": "completed",
-            "conclusion": "failure",
+            "conclusion": "success",
             "runner": "mint",
             "flagged": false
           },
@@ -918,7 +986,7 @@
             "flagged": false
           }
         },
-        "run": "failure"
+        "run": "success"
       }
     },
     {

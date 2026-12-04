@@ -94,7 +94,9 @@ function complete(state: RunnerState, job: Job, conclusion: CheckConclusion, at:
  *  time (runner cleared, queued afresh); a second loss fails it `runner_lost`.
  *  true = re-queued. */
 function requeueOrFail(state: RunnerState, job: Job, at: number, events: RunnerEventRow[], reason: `runner_lost` | `released`): boolean {
-  if (job.requeued) {
+  // #EXP-2377: a runner that hands a job back on purpose (its app quits, an
+  // update) always queues it again; only a LOST runner spends the once.
+  if (job.requeued && reason !== `released`) {
     complete(state, job, `failure`, at, events, `runner_lost`)
     return false
   }
@@ -104,7 +106,7 @@ function requeueOrFail(state: RunnerState, job: Job, at: number, events: RunnerE
   job.runner = null
   job.startedAt = null
   job.queuedAt = at
-  job.requeued = true
+  if (reason !== `released`) job.requeued = true
   events.push({ kind: `job_requeued`, job: job.id, reason })
   return true
 }
