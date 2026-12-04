@@ -327,6 +327,15 @@ class ShapeClient<T : Any>(
                 }
                 consecutiveSchemaErrors = 0
                 consecutiveNetworkErrors = 0
+                if (outcome.backOff) {
+                    // EXP-2399 (desktop: EXP-2394): a 400 resnapshot is not a
+                    // success. The refetch marker stays, but the loop waits
+                    // the same exponential ladder as a transport error (and
+                    // keeps climbing it) so a server that keeps answering 400
+                    // isn't hammered; only a real success resets it.
+                    backoffMs = if (delayOrKick(backoffMs)) 500L else min(backoffMs * 2, 30_000L)
+                    continue
+                }
                 backoffMs = 500L
                 // Pace the loop when a non-live poll made no progress, so a
                 // response that never reaches up-to-date can't spin-request.
@@ -468,12 +477,14 @@ class ShapeClient<T : Any>(
      * One poll's effect on the run loop. [completed] is false when the poll
      * only wrote a refetch marker (409/400, inline must-refetch): the local
      * data is still the stale pre-rotation set, so the loop must not stamp it
-     * as a success. [pause] paces no-progress polls (see run()). [kind] and
+     * as a success. [pause] paces no-progress polls (see run()). [backOff]
+     * (a 400 resnapshot) waits the error backoff ladder instead. [kind] and
      * [rows] feed the diagnostics timing row.
      */
     private class PollOutcome(
         val completed: Boolean,
         val pause: Boolean,
+        val backOff: Boolean = false,
         val kind: String = "live",
         val rows: Int = 0,
     )
@@ -621,7 +632,12 @@ class ShapeClient<T : Any>(
                     needsRefetch = true,
                 )
             )
-            return PollOutcome(completed = false, pause = false)
+            // EXP-2399: a 400 resnapshots at backoff; a 409 re-polls at once.
+            return PollOutcome(
+                completed = false,
+                pause = false,
+                backOff = response.status == HttpStatusCode.BadRequest,
+            )
         }
         // 426 = client below the server's minimum version (EXP-104). Stop the
         // run loop; the shared client's validator already raised the update gate.

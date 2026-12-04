@@ -293,6 +293,70 @@ class ShapeClientTest {
         assertMarksRefetchInsteadOfWiping(HttpStatusCode.BadRequest, "definition mismatch")
     }
 
+    /**
+     * EXP-2399 (desktop: EXP-2394): a shape that keeps answering 400 must not
+     * be resnapshotted every 500ms. Each 400 keeps the refetch marker but
+     * waits the error ladder (500 → 1000 → 2000ms), and only a real success
+     * resets it.
+     */
+    @Test
+    fun repeatedBadRequestsClimbTheBackoffLadder() = runBlocking {
+        val dao = FakeOffsetDao()
+        val requestAt = CopyOnWriteArrayList<Long>()
+        val shapeClient = client(
+            dao = dao,
+            onMessages = {},
+            handler = {
+                requestAt.add(System.currentTimeMillis())
+                respond("definition mismatch", HttpStatusCode.BadRequest, headersOf("electric-handle" to listOf("h2")))
+            },
+        )
+
+        val job = launch { shapeClient.run() }
+        withTimeout(10_000) {
+            while (requestAt.size < 4) kotlinx.coroutines.delay(10)
+        }
+        job.cancel()
+        job.join()
+
+        // Still a resnapshot: the marker is set and the cursor dropped.
+        assertEquals(true, dao.map["rows"]?.needsRefetch)
+        assertEquals("-1", dao.map["rows"]?.offset)
+        val third = requestAt[3] - requestAt[2]
+        assertTrue("the third 400 must wait the 2s rung (was ${third}ms)", third >= 1_500)
+    }
+
+    @Test
+    fun aSuccessAfterABadRequestResetsTheBackoff() = runBlocking {
+        val dao = FakeOffsetDao()
+        val requestAt = CopyOnWriteArrayList<Long>()
+        val shapeClient = client(
+            dao = dao,
+            onMessages = {},
+            handler = {
+                requestAt.add(System.currentTimeMillis())
+                // 400, 400, then a completed snapshot, then 400 again.
+                if (requestAt.size == 3) {
+                    respond(insertAndUpToDateBody, HttpStatusCode.OK, shapeHeaders())
+                } else {
+                    respond("definition mismatch", HttpStatusCode.BadRequest, headersOf("electric-handle" to listOf("h2")))
+                }
+            },
+        )
+
+        val job = launch { shapeClient.run() }
+        withTimeout(10_000) {
+            while (requestAt.size < 5) kotlinx.coroutines.delay(10)
+        }
+        job.cancel()
+        job.join()
+
+        val climbed = requestAt[2] - requestAt[1]
+        val afterReset = requestAt[4] - requestAt[3]
+        assertTrue("the second 400 must wait the 1s rung (was ${climbed}ms)", climbed >= 900)
+        assertTrue("a success must reset the ladder to 500ms (was ${afterReset}ms)", afterReset in 400..900)
+    }
+
     @Test
     fun conflictMarksAnAtomicRefetch() {
         assertMarksRefetchInsteadOfWiping(
