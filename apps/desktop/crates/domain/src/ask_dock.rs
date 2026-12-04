@@ -397,7 +397,6 @@ mod tests {
                 answers: None,
                 feedback: None,
                 surface_data: None,
-                title: None,
             },
             Some("question") => SessionChatRow::Question {
                 id: s("id"),

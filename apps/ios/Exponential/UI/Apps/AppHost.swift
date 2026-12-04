@@ -385,26 +385,13 @@ final class ExpAppHost {
         // `Event(name)` of its actions) run the engine (`ExpAppHost.express`);
         // the surface's host is known only once it exists.
         let box = ExpressHostBox()
-        // VAPP-120: THE gate of a host call: the app's grant, read off its
-        // live synced row at call time (a granted typed action runs without
-        // the card; a destructive one and `harness_mcp` always ask), else the
-        // consent card. #VAPP-340: a format 7 app's `exponential` calls pass it too.
-        let grantAppId = appId
-        let allows = { @MainActor @Sendable (name: String, args: [String: JSONValue]) async -> Bool in
-            if AppActions.parseActionName(name) != nil,
-               AppActions.grantAllows(grants ? await AppHostStore.grantedTools(appId: grantAppId, pool: pool) : [], name,
-                                      args: args.compactMapValues { CardJSON(any: $0.any) }) {
-                return true
-            }
-            return await consent.ask(ExpAppHost.consentWords(name: name, args: args))
-        }
         var runExpress: (@MainActor (FunctionCallInfo, String) async -> FunctionOutcome?)?
         if let express {
             runExpress = { @MainActor (call: FunctionCallInfo, action: String) async -> FunctionOutcome? in
                 guard express.actions.contains(action) else { return nil }
                 let outcome: FunctionOutcome = await ExpAppHost.express(
                     app: express, action: action, call: call, appId: appId, accountId: accountId, pool: pool,
-                    batch: recordsBatch, host: box.host, allows: allows, actions: actions
+                    batch: recordsBatch, host: box.host
                 )
                 return outcome
             }
@@ -484,7 +471,17 @@ final class ExpAppHost {
             packages: installed,
             policy: HostPolicy(
                 functions: FunctionPolicy(ask: ["harness_mcp", "exponential_*"]),
-                onFunctionCall: { call in await allows(call.name, call.args) },
+                onFunctionCall: { [consent] call in
+                    // VAPP-120: the app's grant, read off its live synced row
+                    // at call time: a granted typed action runs without the
+                    // card (`harness_mcp` always asks).
+                    if AppActions.parseActionName(call.name) != nil,
+                       AppActions.grantAllows(grants ? await AppHostStore.grantedTools(appId: scope.appId, pool: pool) : [], call.name,
+                                              args: call.args.compactMapValues { CardJSON(any: $0.any) }) {
+                        return true
+                    }
+                    return await consent.ask(ExpAppHost.consentWords(name: call.name, args: call.args))
+                },
                 // VAPP-107: private hosts are denied unless opted in; the
                 // app's OWN instance is (the localhost dev setup), nothing
                 // else. A public origin listed here changes nothing.
@@ -554,77 +551,56 @@ final class ExpAppHost {
     /// `records_batch` through the outbox (none = no call), and only then
     /// the `ui` port's effects on the pressed surface. A refusal, a rollback
     /// or a refused batch = the failed-action toast with its message;
-    /// nothing is written and no effect applies. #VAPP-340: the `exponential`
-    /// port runs as format 6 ran `exponential_<noun>_<op>`: every call passes
-    /// `allows` (the grants, else the consent card) BEFORE anything lands (a
-    /// `read` as the run asks for it), then runs as the viewer through the
-    /// typed action's function (`actions`, a tools/call) after the commit,
-    /// before the effects; a refusal lands nothing, a failed call skips the effects.
+    /// nothing is written and no effect applies.
     static func express(
         app: AppExpressHost.App, action: String, call: FunctionCallInfo, appId: String?, accountId: String,
-        pool: DatabasePool?, batch: @escaping HostFunction, host: ExponentialHost?,
-        allows: @escaping @MainActor @Sendable (String, [String: JSONValue]) async -> Bool, actions: [String: HostFunction]
+        pool: DatabasePool?, batch: @escaping HostFunction, host: ExponentialHost?
     ) async -> FunctionOutcome {
         func failed(_ message: String) -> FunctionOutcome {
-            // FEED-301: a call that failed has toasted already.
-            if !AppHostMcp.takeToasted(message) {
-                Toaster.shared.error(FeedbackStates.Errors.title(verb: "save", thing: "the record"), description: message)
-            }
+            Toaster.shared.error(FeedbackStates.Errors.title(verb: "save", thing: "the record"), description: message)
             return FunctionOutcome(decision: .allow, error: message)
         }
         guard let appId else { return failed("No app to keep records for") }
         guard let engine = AppExpressRuntime.engine else { return failed(AppExpressHost.portUnavailable) }
         let args = JSONValue.object(call.args).json
         let device = AppExpressRuntime.device
-        let surfaceId = call.surfaceId
-        let componentId = call.componentId
-        let run = { @MainActor @Sendable (c: AppExpressHost.Call) async throws -> String in
-            guard let function = actions[c.function] else { throw AppHostMcp.CallError(message: "portUnavailable") }
-            let args = JSONValue.parse(c.args).object ?? [:]
-            let result = try await function(args, SurfaceFunctionCall(surfaceId: surfaceId, componentId: componentId, name: c.function, args: args))
-            return result.map { JSONValue(any: $0).json } ?? "null"
-        }
-        let serve = AppExpressHost.Serve(
-            gate: { @MainActor c in
-                await allows(c.function, JSONValue.parse(c.args).object ?? [:]) ? nil : "\(c.function) was not allowed"
-            },
-            call: run
-        )
         let press = await Task.detached(priority: .userInitiated) { () -> AppExpressHost.Press in
             let rows = ((try? await pool?.read { db in
                 try AppRecordEntity.filter(Column("app_id") == appId).fetchAll(db)
             }) ?? []).map { AppExpressHost.Row(id: $0.id, kind: $0.kind, data: $0.data) }
-            return await AppExpressHost.press(app: app, appId: appId, action: action, args: args, rows: rows, device: device, engine: engine, serve: serve)
+            return AppExpressHost.press(app: app, appId: appId, action: action, args: args, rows: rows, device: device, engine: engine)
         }.value
-        let landed = await AppExpressHost.land(
-            press,
-            commit: { writes in
+        switch press {
+        case let .failed(message):
+            return failed(message)
+        case let .commit(writes, effects):
+            if !writes.isEmpty {
                 let list = "[" + writes.map(\.json).joined(separator: ",") + "]"
-                let batchCall = SurfaceFunctionCall(surfaceId: surfaceId, componentId: componentId, name: Actions.batchFunction, args: [:])
-                _ = try await batch(["writes": JSONValue.parse(list)], batchCall)
-            },
-            call: run,
-            effect: { effect in
+                let batchCall = SurfaceFunctionCall(surfaceId: call.surfaceId, componentId: call.componentId, name: Actions.batchFunction, args: [:])
+                do {
+                    _ = try await batch(["writes": JSONValue.parse(list)], batchCall)
+                } catch {
+                    return failed(error.localizedDescription)
+                }
+            }
+            for effect in effects {
                 let args = JSONValue.parse(effect.args)
                 switch effect.op {
                 case "setSurface":
-                    host?.surfaces[surfaceId]?.assignData(path: args["path"]?.string ?? "/", value: args["value"] ?? .null)
+                    host?.surfaces[call.surfaceId]?.assignData(path: args["path"]?.string ?? "/", value: args["value"] ?? .null)
                 case "toast":
                     let text = args["message"]?.displayText ?? ""
                     if args["tone"]?.string == "error" { Toaster.shared.error(text) } else { Toaster.shared.info(text) }
                 case "navigate":
                     host?.navigate(SurfaceFunctionCall(
-                        surfaceId: surfaceId, componentId: componentId, name: Screens.navigateFunction,
+                        surfaceId: call.surfaceId, componentId: call.componentId, name: Screens.navigateFunction,
                         args: ["screen": args["screen"] ?? .null, "params": args["params"] ?? .object([:])]
                     ))
                 default:
                     break
                 }
             }
-        )
-        switch landed {
-        case let .success(writes): return FunctionOutcome(decision: .allow, result: ["writes": writes])
-        case let .failure(failure): return failed(failure.message)
+            return FunctionOutcome(decision: .allow, result: ["writes": writes.count])
         }
     }
 

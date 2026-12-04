@@ -275,19 +275,6 @@ object DecisionCard {
     fun planTitle(pages: List<Page>, plan: String): String =
         pages.firstOrNull()?.title?.trim()?.takeIf { it.isNotEmpty() } ?: AskDock.askDockTitle(plan)
 
-    /** #EXP-2327: a plan card's title (the card and the plan page heading,
-     *  `cardTitleCases`): the card's own title, else the plan's first plain
-     *  line, else [planTitle]. */
-    fun planCardTitle(title: String?, pages: List<Page>, plan: String): String =
-        title?.trim()?.takeIf { it.isNotEmpty() }
-            ?: AskDock.askDockTitle(plan).takeIf { it.isNotEmpty() }
-            ?: planTitle(pages, plan)
-
-    /** #EXP-2333: the page dots (`dotsCases`): more than one step, and on a
-     *  phone never beside a secondary (the header's counter says where). */
-    fun footerDots(kind: Kind, step: Int, steps: Int, phone: Boolean): Boolean =
-        steps > 1 && !(phone && footer(kind, step, steps).secondary != null)
-
     /** THE headline (#EXP-2326): open = the whole title wrapped ([lines]
      *  null), a question's prompt as markdown, in its own scroll region capped
      *  at [maxHeight]; folded = one line, plain. */

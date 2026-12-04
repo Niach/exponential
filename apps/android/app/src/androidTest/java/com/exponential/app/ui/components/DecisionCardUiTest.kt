@@ -93,8 +93,6 @@ class DecisionCardUiTest {
         composeRule.onAllNodesWithTag(DecisionCard.TestIds.REVIEW_ROW).assertCountEquals(2)
         composeRule.onNodeWithText("Pixel 6a, Galaxy A54").assertExists()
         shoot("decision-review")
-        // #EXP-2333: a phone's Review footer drops the dots beside Request changes.
-        composeRule.onAllNodesWithTag(DecisionCard.TestIds.DOTS).assertCountEquals(0)
     }
 
     @Test
@@ -168,40 +166,6 @@ class DecisionCardUiTest {
         composeRule.setContent { ExponentialTheme { DecisionCardSpecimenScreen(DecisionCardSpecimenKind.Folded) } }
         composeRule.onNodeWithText("5 pages · 2 questions").assertExists()
         shoot("decision-folded")
-    }
-
-    /** #EXP-2327: a paged plan's page is headed by the card's `title`; the
-     *  first page's title stays its step heading. */
-    @Test
-    fun thePlanPageHeadingIsTheCardTitle() {
-        val page = { title: String, text: String ->
-            JsonObject(mapOf("title" to JsonPrimitive(title), "text" to JsonPrimitive(text)))
-        }
-        val card = JsonObject(
-            mapOf(
-                "kind" to JsonPrimitive("plan"),
-                "title" to JsonPrimitive("Team scope picker"),
-                "plan" to JsonPrimitive(""),
-                "decision" to kotlinx.serialization.json.JsonNull,
-                "pages" to JsonArray(
-                    listOf(
-                        page("Composer menu", "The composer's + menu gains a Teams row."),
-                        page("Settings", "Settings → General names the default team."),
-                    ),
-                ),
-            ),
-        )
-        composeRule.setContent {
-            ExponentialTheme {
-                AppBackground {
-                    PlanPageContent(state = planPageSpecimenState(card), onDecidePlan = { _, _, settled -> settled(false) })
-                }
-            }
-        }
-        composeRule.waitForIdle()
-        shoot("decision-plan-page-title")
-        composeRule.onNodeWithText("Team scope picker").assertExists()
-        composeRule.onNodeWithText("Composer menu").assertExists()
     }
 
     @Test

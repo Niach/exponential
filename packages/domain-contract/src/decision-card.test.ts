@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test"
 
 import fixture from "../fixtures/decision-card.json" with { type: "json" }
-import { decisionCounter, decisionCountsLine, decisionFooter, decisionHeadline, decisionSteps, footerDots, planCardTitle, planTitle, reviewRows, type DecisionKind } from "./decision-card"
+import { decisionCounter, decisionCountsLine, decisionFooter, decisionHeadline, decisionSteps, planTitle, reviewRows, type DecisionKind } from "./decision-card"
 
 describe(`decisionSteps`, () => {
   for (const entry of fixture.stepsCases) test(entry.name, () => expect(decisionSteps(entry.kind as DecisionKind, entry.pages)).toEqual(entry.expected as never))
@@ -16,18 +16,11 @@ describe(`decisionCounter`, () => {
 describe(`decisionFooter`, () => {
   for (const entry of fixture.footerCases) test(entry.name, () => expect(decisionFooter(entry.kind as DecisionKind, entry.step, entry.steps)).toEqual(entry.expected as never))
 })
-describe(`footerDots`, () => {
-  for (const entry of fixture.dotsCases)
-    test(entry.name, () => expect(footerDots(entry.kind as DecisionKind, entry.step, entry.steps, entry.phone)).toBe(entry.expected))
-})
 describe(`reviewRows`, () => {
   for (const entry of fixture.reviewCases) test(entry.name, () => expect(reviewRows(entry.pages, entry.answers)).toEqual(entry.expected))
 })
 describe(`planTitle`, () => {
   for (const entry of fixture.titleCases) test(entry.name, () => expect(planTitle(entry.pages, entry.plan)).toBe(entry.expected))
-})
-describe(`planCardTitle`, () => {
-  for (const entry of fixture.cardTitleCases) test(entry.name, () => expect(planCardTitle(entry.title, entry.pages, entry.plan)).toBe(entry.expected))
 })
 describe(`decisionHeadline`, () => {
   for (const entry of fixture.headlineCases)

@@ -6,7 +6,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -210,30 +209,6 @@ class DecisionCardTest {
                 },
             )
             assertEquals(case.str("name"), case["expected"], actual)
-        }
-    }
-
-    @Test
-    fun cardTitleCases() {
-        for (case in cases("cardTitleCases")) {
-            assertEquals(
-                case.str("name"),
-                case.str("expected"),
-                DecisionCard.planCardTitle(case.str("title"), pages(case["pages"]), case.str("plan")!!),
-            )
-        }
-    }
-
-    @Test
-    fun dotsCases() {
-        for (case in cases("dotsCases")) {
-            val actual = DecisionCard.footerDots(
-                kind(case),
-                case.getValue("step").jsonPrimitive.int,
-                case.getValue("steps").jsonPrimitive.int,
-                case.getValue("phone").jsonPrimitive.boolean,
-            )
-            assertEquals(case.str("name"), case.getValue("expected").jsonPrimitive.boolean, actual)
         }
     }
 

@@ -20,10 +20,7 @@ enum AppExpressRuntime {
         return cache.value(envelope) {
             #if canImport(ExponentialEngine)
             guard let answer = try? expressHostView(envelopeJson: envelope) else { return nil }
-            // #VAPP-340: the screens' direct `exponential_<op>` calls of the
-            // declared ops (express-host.json `functionCases`).
-            let functions = JSONRaw.member(envelope, "body").flatMap { try? expressHostFunctions(bodyJson: $0) }
-            return AppExpressHost.App(envelope: envelope, viewAnswer: answer, functions: functions)
+            return AppExpressHost.App(envelope: envelope, viewAnswer: answer)
             #else
             return nil
             #endif
@@ -51,50 +48,34 @@ enum AppExpressRuntime {
         return id
     }
 
-    /// The engine as `AppExpressHost` calls it; every run gets the
-    /// `exponential` port kind (#VAPP-340: `expressHostPortKinds`) and the
-    /// host's ports (`AppExpressHost.press` answers the `exponential` reads,
-    /// everything else `unavailable`).
+    /// The engine as `AppExpressHost` calls it; every host port answers
+    /// `unavailable` (no `read` / `reserve` port lives on iOS yet).
     static var engine: AppExpressHost.Engine? {
         #if canImport(ExponentialEngine)
         return AppExpressHost.Engine(
             state: { try expressHostState(requestJson: $0) },
             args: { try expressHostArgs(requestJson: $0) },
             changes: { try expressHostChanges(requestJson: $0) },
-            run: { request, ports in
-                switch try AppExpress.run(requestJson: request, ports: HostPorts(answer: ports)) {
+            run: { request in
+                switch try AppExpress.run(requestJson: request, ports: UnavailablePorts()) {
                 case let .committed(answer): return .committed(json: answer.json)
                 case let .refused(code): return .refused(code: code)
                 case let .rolledBack(code, message, _): return .rolledBack(code: code, message: message)
                 }
-            },
-            portKinds: portKinds,
-            portCall: { try expressHostPortCall(requestJson: $0) },
-            outbox: { try expressHostOutbox(requestJson: $0) }
+            }
         )
         #else
         return nil
         #endif
     }
 
-    #if canImport(ExponentialEngine)
-    private static let portKinds = expressHostPortKinds()
-    #endif
-
     private static let cache = ProjectionCache()
 }
 
 #if canImport(ExponentialEngine)
-/// One run's ports: `AppExpressHost`'s answers (a result, else the run's port error).
-private final class HostPorts: AppExpressPorts {
-    let answer: AppExpressHost.Ports
-    init(answer: @escaping AppExpressHost.Ports) { self.answer = answer }
-
+private final class UnavailablePorts: AppExpressPorts {
     func call(package: String, port: String, op: String, argsJson: String) throws -> String {
-        switch answer(port, op, argsJson) {
-        case let .result(json): return json
-        case let .error(message): throw AppExpressPortError(message)
-        }
+        throw AppExpressPortError(AppExpressHost.portUnavailable)
     }
 }
 #endif

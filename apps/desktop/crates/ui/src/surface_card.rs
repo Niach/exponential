@@ -597,7 +597,6 @@ mod tests {
             answers: None,
             feedback: None,
             surface_data: None,
-            title: None,
         }
     }
 

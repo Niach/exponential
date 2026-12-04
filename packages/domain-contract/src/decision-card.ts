@@ -92,13 +92,6 @@ export function decisionFooter(kind: DecisionKind, step: number, steps: number):
   return { back: at > 0, secondary: last ? `requestChanges` : null, primary: last ? `approve` : `next` }
 }
 
-/** #EXP-2333: the page dots: more than one step, and on a phone never
- *  beside a secondary (the row needs the room; the counter says where). */
-export function footerDots(kind: DecisionKind, step: number, steps: number, phone: boolean): boolean {
-  if (steps <= 1) return false
-  return !(phone && decisionFooter(kind, step, steps).secondary !== null)
-}
-
 /** Review's rows: every question in page order with its answer. */
 export function reviewRows(
   pages: readonly DecisionPage[],
@@ -118,12 +111,6 @@ export function reviewRows(
 export function planTitle(pages: readonly DecisionPage[], plan: string): string {
   const first = pages[0]?.title?.trim()
   return first || askDockTitle(plan)
-}
-
-/** #EXP-2327: a plan card's title (the card and the plan page heading): the
- *  card's own title, else the plan's first plain line, else `planTitle`. */
-export function planCardTitle(title: string | null | undefined, pages: readonly DecisionPage[], plan: string): string {
-  return title?.trim() || askDockTitle(plan) || planTitle(pages, plan)
 }
 
 export interface DecisionHeadline {

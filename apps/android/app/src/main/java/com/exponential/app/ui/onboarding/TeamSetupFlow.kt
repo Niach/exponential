@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -66,6 +67,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import com.exponential.app.data.ARG_TEAM
 import com.exponential.app.data.api.SetupPerson
 import com.exponential.app.data.api.SteerDevice
@@ -77,7 +83,7 @@ import com.exponential.app.domain.TeamSetup.Copy
 import com.exponential.app.ui.apps.ArgsStore
 import com.exponential.app.ui.components.BoardRepoField
 import com.exponential.app.ui.components.ColorPicker
-import com.exponential.app.ui.components.DeviceSandboxBadge
+import com.exponential.app.ui.ci.CiSurface
 import com.exponential.app.ui.components.DeviceSetup
 import com.exponential.app.ui.components.ExpCheckbox
 import com.exponential.app.ui.components.ExponentialMark
@@ -109,6 +115,7 @@ import com.exponential.app.ui.theme.LocalReduceMotion
 import com.exponential.app.ui.theme.Motion
 import com.exponential.app.ui.theme.TextEmphasis
 import com.exponential.app.ui.theme.glassCard
+import com.exponential.app.ui.theme.glassGroup
 import com.exponential.app.ui.theme.glassRow
 
 /**
@@ -309,6 +316,8 @@ private fun SetupRow(
     subtitle: String? = null,
     leading: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
+    /** Drawn right after the title on its line (a device's sandbox badge). */
+    afterTitle: (@Composable () -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
 ) {
     Row(
@@ -330,13 +339,34 @@ private fun SetupRow(
             )
         }
         Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (afterTitle == null) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                // Web `devices-step.tsx`: the name truncates, leaving the
+                // badge at least AFTER_TITLE_MIN; a surface has no intrinsic
+                // width, so the badge's box takes the line's rest (its Stack
+                // keeps the Badge hugging its text, truncating past it).
+                BoxWithConstraints {
+                    val nameMax = (maxWidth - AFTER_TITLE_MIN - 8.dp).coerceAtLeast(0.dp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = nameMax),
+                        )
+                        Box(Modifier.weight(1f)) { afterTitle() }
+                    }
+                }
+            }
             subtitle?.let { Muted(it) }
         }
         trailing()
@@ -447,20 +477,33 @@ private fun BoardStep(model: TeamSetupViewModel) {
     val teamId = model.teamId
     val board = model.board
     SetupCard(title = Copy.Board.TITLE, testTag = "onboarding-board-step") {
-        // EXP-862: the identity row (glyph, colour, name), then the prefix.
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconPicker(selected = board.iconName, onSelect = { board.iconName = it }, accentColor = parseColor(board.color))
-            ColorPicker(selected = board.color, onSelect = { board.color = it })
-            Column(Modifier.weight(1f).glassRow()) {
-                TextFieldRow(label = "Name", value = board.name, onValueChange = model::onBoardNameChange, placeholder = "e.g. Backend API")
+        // EXP-862 (#EXP-2349: ONE group ×4, web `BoardIdentityRow` +
+        // `BoardPrefixField`): the identity row (glyph, colour, the
+        // unlabelled name), a hairline, then the Prefix row.
+        Column(Modifier.fillMaxWidth().glassGroup()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
+            ) {
+                IconPicker(selected = board.iconName, onSelect = { board.iconName = it }, accentColor = parseColor(board.color))
+                ColorPicker(selected = board.color, onSelect = { board.color = it })
+                GlassTextField(
+                    value = board.name,
+                    onValueChange = model::onBoardNameChange,
+                    placeholder = "Name",
+                    singleLine = true,
+                    bordered = false,
+                    containerColor = Color.Transparent,
+                    modifier = Modifier.weight(1f).testTag("team-setup-board-name"),
+                )
             }
-        }
-        Column(Modifier.fillMaxWidth().glassRow()) {
+            Hairline()
             TextFieldRow(
                 label = "Prefix",
                 value = board.prefix,
                 onValueChange = model::onBoardPrefixChange,
-                placeholder = "e.g. API",
+                placeholder = "API",
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                 textStyle = TextStyle(fontFamily = ExpMono),
             )
@@ -651,16 +694,59 @@ private fun DevicesStep(model: TeamSetupViewModel) {
 
 @Composable
 private fun DeviceRow(row: TeamSetup.DeviceRow, device: SteerDevice, model: TeamSetupViewModel) {
-    SetupRow(device.deviceLabel, icon = deviceIcon(device), subtitle = deviceSubtitle(device)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            row.badge?.let { DeviceSandboxBadge(DeviceSandbox.Badge(it, warning = it != DeviceSandbox.BADGE_SANDBOXED)) }
-            GlassSwitch(
-                checked = row.checked,
-                onCheckedChange = { model.setDevice(row.deviceId, it) },
-                modifier = Modifier.testTag("team-setup-device-${row.deviceId}"),
-            )
+    val badge = row.badge
+    SetupRow(
+        device.deviceLabel,
+        icon = deviceIcon(device),
+        subtitle = deviceSubtitle(device),
+        afterTitle = badge?.let { kind -> { SetupBadge(row.deviceId, kind) } },
+    ) {
+        GlassSwitch(
+            checked = row.checked,
+            onCheckedChange = { model.setDevice(row.deviceId, it) },
+            modifier = Modifier.testTag("team-setup-device-${row.deviceId}"),
+        )
+    }
+}
+
+/** The least a device row's badge keeps beside its name (web `min-w-28`). */
+private val AFTER_TITLE_MIN = 112.dp
+
+/** #EXP-2349 (team-setup.json DEVICES): the row's sandbox badge = THE
+ *  catalog Badge (`outline`, no colour of its own), the shield when
+ *  sandboxed, the `ui-warning` concept else; one line, truncating. Web
+ *  `setupBadgeNode`, desktop `team_setup.rs`. */
+@Composable
+private fun SetupBadge(deviceId: String, kind: String) {
+    val badge = DeviceSandbox.Badge(kind, warning = kind != DeviceSandbox.BADGE_SANDBOXED)
+    val tree = buildJsonObject {
+        put("id", "team-setup-badge-$deviceId")
+        put("component", "Stack")
+        putJsonObject("props") {
+            put("direction", "horizontal")
+            put("gap", "none")
+        }
+        putJsonArray("children") {
+            addJsonObject {
+                put("id", "team-setup-badge-$deviceId-badge")
+                put("component", "Badge")
+                putJsonObject("props") {
+                    put("text", badge.text)
+                    put("variant", "outline")
+                    put("icon", if (badge.warning) "ui-warning" else "shield-check")
+                }
+                putJsonObject("style") {
+                    put("minWidth", 0)
+                    put("flexShrink", 1)
+                }
+            }
         }
     }
+    CiSurface(
+        surfaceId = "team-setup-badge-$deviceId",
+        tree = tree,
+        modifier = Modifier.testTag("device-sandbox-badge-$kind"),
+    )
 }
 
 private fun deviceSubtitle(device: SteerDevice): String {

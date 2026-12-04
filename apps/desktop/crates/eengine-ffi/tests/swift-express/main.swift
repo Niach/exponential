@@ -371,37 +371,6 @@ for c in host["argsCases"].l {
     let req = obj(("body", host["body"]), ("action", c["action"]), ("args", c["args"]), ("inputs", c["inputs"]), ("rows", c["rows"]))
     check(call(c["id"].s ?? "", { try expressHostArgs(requestJson: req.text) }) == c["expect"], "\(c["id"].text): args")
 }
-// #VAPP-340: the `exponential` port's calls and a committed run's outbox.
-let portBody = host["portBody"]
-for c in host["portCallCases"].l {
-    let req = obj(("body", portBody), ("port", c["port"]), ("op", c["op"]), ("args", c["args"]))
-    check(call(c["id"].s ?? "", { try expressHostPortCall(requestJson: req.text) }) == c["expect"], "\(c["id"].text): port call")
-}
-for c in host["outboxCases"].l {
-    let req = obj(("body", portBody), ("outbox", c["outbox"]))
-    check(call(c["id"].s ?? "", { try expressHostOutbox(requestJson: req.text) }) == c["expect"], "\(c["id"].text): outbox")
-}
-check(J.parse(expressHostPortKinds()) == fixture("exponential-port.json")["portKinds"], "port kinds = exponential-port.json")
-// #VAPP-340: the screens' direct calls a format 7 view lets through.
-for c in host["functionCases"].l {
-    check(call(c["id"].s ?? "", { try expressHostFunctions(bodyJson: c["body"].text) }) == c["expect"], "\(c["id"].text): functions")
-}
-// #VAPP-337: `screenForms: true` = each outbox entry carries `screenArgs`; without it the answer is as before.
-final class NoPorts: ExpressPorts, @unchecked Sendable {
-    func call(package: String, port: String, op: String, argsJson: String) -> PortAnswer { .error(message: "unavailable") }
-}
-for c in host["screenCases"].l {
-    let id = c["id"].s ?? ""
-    let invocation = obj(("action", c["action"]), ("args", c["args"]), ("origin", .str("gesture")), ("now", .str("2026-12-03T09:00:00.000Z")), ("rand", .str(String(repeating: "0", count: 64))), ("device", .str("d")))
-    for screen in [true, false] {
-        let req = obj(("package", .str("p")), ("body", host["body"]), ("state", c["state"]), ("invocation", invocation), ("screenForms", .bool(screen)))
-        let got = call(id) { try expressRun(requestJson: req.text, ports: NoPorts()) }
-        check(got["outcome"] == .str("committed"), "\(id): \(got.text)")
-        let outbox = J.arr(got["outbox"].l.map { e in var o = e.o; o["key"] = nil; return .obj(o) })
-        let want = J.arr(c["expect"].l.map { e in var o = e.o; if !screen { o["screenArgs"] = nil }; return .obj(o) })
-        check(outbox == want, "\(id) (screenForms \(screen)): \(outbox.text)")
-    }
-}
 for c in host["storedKindCases"].l {
     check(expressHostStoredKind(kind: c["kind"].s ?? "", stored: c["stored"].l.compactMap(\.s)) == c["expect"].s, "storedKind \(c["kind"].text)")
 }
@@ -437,30 +406,22 @@ check(AppExpress.engine == 1, "AppExpress engine")
 // #VAPP-324: the iOS host (ExpCore AppExpressHost) presses the v7 time
 // tracker through the real engine: the writes `apps.records.batch` gets and
 // the `ui` effects, a rollback's message, a refusal's code.
-final class HostPorts: AppExpressPorts {
-    let answer: AppExpressHost.Ports
-    init(_ answer: @escaping AppExpressHost.Ports) { self.answer = answer }
+final class UnavailablePorts: AppExpressPorts {
     func call(package: String, port: String, op: String, argsJson: String) throws -> String {
-        switch answer(port, op, argsJson) {
-        case let .result(json): return json
-        case let .error(message): throw AppExpressPortError(message)
-        }
+        throw AppExpressPortError(AppExpressHost.portUnavailable)
     }
 }
 let hostEngine = AppExpressHost.Engine(
     state: { try expressHostState(requestJson: $0) },
     args: { try expressHostArgs(requestJson: $0) },
     changes: { try expressHostChanges(requestJson: $0) },
-    run: { request, ports in
-        switch try AppExpress.run(requestJson: request, ports: HostPorts(ports)) {
+    run: { request in
+        switch try AppExpress.run(requestJson: request, ports: UnavailablePorts()) {
         case let .committed(c): return .committed(json: c.json)
         case let .refused(code): return .refused(code: code)
         case let .rolledBack(code, message, _): return .rolledBack(code: code, message: message)
         }
-    },
-    portKinds: expressHostPortKinds(),
-    portCall: { try expressHostPortCall(requestJson: $0) },
-    outbox: { try expressHostOutbox(requestJson: $0) }
+    }
 )
 let trackerSample = try! String(contentsOf: dir.appendingPathComponent("../../../samples/apps/v7/time-tracker/package.json"), encoding: .utf8)
 check(AppExpressHost.App(envelope: trackerSample, viewAnswer: try! expressHostView(envelopeJson: trackerSample)) != nil, "host: the v7 time tracker projects")
@@ -476,11 +437,11 @@ if let tracker {
     let appId = "11111111-2222-4333-8444-555555555555"
     let now = Date(timeIntervalSince1970: 1_764_669_600)
     let rand = String(repeating: "0", count: 64)
-    func press(_ action: String, _ args: String, _ rows: [AppExpressHost.Row] = []) async -> AppExpressHost.Press {
-        await AppExpressHost.press(app: tracker, appId: appId, action: action, args: args, rows: rows, device: "ios-test", now: now, rand: rand, engine: hostEngine)
+    func press(_ action: String, _ args: String, _ rows: [AppExpressHost.Row] = []) -> AppExpressHost.Press {
+        AppExpressHost.press(app: tracker, appId: appId, action: action, args: args, rows: rows, device: "ios-test", now: now, rand: rand, engine: hostEngine)
     }
-    switch await press("log", #"{"date":"2026-12-01","hours":7.5,"note":"Review","project":null}"#) {
-    case let .commit(writes, _, effects):
+    switch press("log", #"{"date":"2026-12-01","hours":7.5,"note":"Review","project":null}"#) {
+    case let .commit(writes, effects):
         check(writes.count == 1, "host log: one write \(writes)")
         if let w = writes.first {
             check(w.op == "upsert" && w.kind == "Entry" && w.id == nil && (w.newId?.count ?? 0) == 36, "host log: an insert \(w.json)")
@@ -493,75 +454,19 @@ if let tracker {
     }
     // A stored lowercase `entry` row is the view's `Entry` (the state maps it).
     let stored = AppExpressHost.Row(id: "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", kind: "entry", data: #"{"date":"2026-11-12","hours":7.5,"note":"Review","project":null}"#)
-    switch await press("edit", #"{"date":"2026-11-12","hours":8,"note":null,"project":null,"entry":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"}"#, [stored]) {
-    case let .commit(writes, _, _):
+    switch press("edit", #"{"date":"2026-11-12","hours":8,"note":null,"project":null,"entry":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"}"#, [stored]) {
+    case let .commit(writes, _):
         check(writes.map(\.json).map(J.parse) == [J.parse(#"{"op":"upsert","kind":"Entry","id":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0","data":{"hours":8,"note":null}}"#)], "host edit: \(writes.map(\.json))")
     case let other: check(false, "host edit: \(other)")
     }
-    switch await press("remove", #"{"entry":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"}"#, [stored]) {
-    case let .commit(writes, _, _):
+    switch press("remove", #"{"entry":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"}"#, [stored]) {
+    case let .commit(writes, _):
         check(writes.map(\.json) == [#"{"op":"delete","id":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"}"#], "host remove: \(writes.map(\.json))")
     case let other: check(false, "host remove: \(other)")
     }
-    check(await press("log", #"{"date":"2026-12-01","hours":0,"note":null,"project":null}"#) == .failed("Log more than 0 hours"), "host: a rollback's message")
-    if case let .failed(code) = await press("log", #"{"hours":"x"}"#) { check(!code.isEmpty, "host: a refusal's code") } else { check(false, "host: bad args refused") }
+    check(press("log", #"{"date":"2026-12-01","hours":0,"note":null,"project":null}"#) == .failed("Log more than 0 hours"), "host: a rollback's message")
+    if case let .failed(code) = press("log", #"{"hours":"x"}"#) { check(!code.isEmpty, "host: a refusal's code") } else { check(false, "host: bad args refused") }
 }
-
-// #VAPP-340: the iOS host serves the `exponential` port through the real
-// engine: a linear-sync-shaped app (apps/web express-run-ports.test.ts
-// `LINEAR_SYNC_6`, through convertPackage6): `start(device)` gates
-// sessions.send before anything lands, `count`'s two reads replay.
-let linearSync = #"{"format":"exponential-app","version":7,"kind":"app","id":"acme-linear-sync","packageVersion":"1.0.0","engine":1,"name":"Linear sync","requires":["exponential"],"body":{"records":{"Run":{"fields":{"device":{"type":"Text?"}}}},"ports":{"exponential":{"kind":"exponential","ops":["sessions.send","issues.list"]},"ui":{"kind":"ui","ops":["toast"],"scope":{}}},"actions":{"start":{"params":[{"name":"device","type":"Text"}],"uses":["exponential","ui"],"steps":[{"op":"insert","kind":"Run","fields":{"device":"device"}},{"op":"port","port":"exponential","call":"sessions.send","args":{"deviceId":"device","text":"'Sync Linear now'"}},{"op":"port","port":"ui","call":"toast","args":{"message":"'Started'"}}]},"count":{"params":[],"uses":["exponential","ui"],"steps":[{"op":"port","port":"exponential","call":"issues.list","args":{"search":"'sync'","limit":"5"},"let":"found"},{"op":"port","port":"exponential","call":"issues.list","args":{"search":"'linear'","limit":"5"},"let":"again"},{"op":"port","port":"ui","call":"toast","args":{"message":"'Counted'"}}]}},"templates":{},"catalogId":"https://ui.exponential.at/catalogs/exponential-app/v1"},"hash":"blake3:147d56569df16f7222026f97aabebd8a48dbe09836ab74c9e2f3e908bdd9ec23"}"#
-if let sync = AppExpressHost.App(envelope: linearSync, viewAnswer: try! expressHostView(envelopeJson: linearSync)) {
-    final class Log: @unchecked Sendable {
-        var lines: [String] = []
-        var refuse: String?
-        var serve: AppExpressHost.Serve {
-            AppExpressHost.Serve(
-                gate: { c in self.lines.append("gate:\(c.function)"); return self.refuse },
-                call: { c in self.lines.append("call:\(c.function) \(c.args)"); return #"{"structuredContent":{"total":0}}"# }
-            )
-        }
-    }
-    let appId = "0b5c9a52-6f43-4c1e-9a8e-2f7c2d1e3a41"
-    let device = "4b3c2d1e-0f9a-4b8c-8d7e-6f5a4b3c2d1e"
-    let now = Date(timeIntervalSince1970: 1_764_756_000)
-    let rand = String(repeating: "ab", count: 32)
-    func press(_ action: String, _ args: String, _ log: Log, serve: Bool = true) async -> AppExpressHost.Press {
-        await AppExpressHost.press(app: sync, appId: appId, action: action, args: args, rows: [], device: "ios-test", now: now, rand: rand, engine: hostEngine, serve: serve ? log.serve : nil)
-    }
-    let log = Log()
-    switch await press("start", #"{"device":"\#(device)"}"#, log) {
-    case let .commit(writes, calls, effects):
-        check(log.lines == ["gate:exponential_sessions_send"], "sync start: gated once \(log.lines)")
-        check(writes.count == 1 && writes.first?.kind == "Run", "sync start: the run's insert \(writes.map(\.json))")
-        // The device id as hostArgs hands it over (#VAPP-337 keeps a Text uuid naming no stored row as it is).
-        let sent = J.parse(calls.first?.args ?? "")
-        check(calls.map(\.function) == ["exponential_sessions_send"] && sent["text"] == .str("Sync Linear now")
-            && sent["deviceId"].s?.replacingOccurrences(of: "-", with: "") == device.replacingOccurrences(of: "-", with: ""), "sync start: the call \(calls)")
-        check(effects.map(\.op) == ["toast"], "sync start: effects \(effects)")
-    case let other: check(false, "sync start: \(other)")
-    }
-    let refused = Log()
-    refused.refuse = "exponential_sessions_send was not allowed"
-    check(await press("start", #"{"device":"\#(device)"}"#, refused) == .failed("exponential_sessions_send was not allowed"), "sync start: a refusal lands nothing")
-    check(await press("start", #"{"device":"\#(device)"}"#, Log(), serve: false) == .failed("portUnavailable"), "sync start: unserved")
-    let reads = Log()
-    switch await press("count", "{}", reads) {
-    case let .commit(writes, calls, effects):
-        check(writes.isEmpty && calls.isEmpty && effects.map(\.op) == ["toast"], "sync count: \(writes) \(calls) \(effects)")
-        check(reads.lines.count == 4 && reads.lines.enumerated().allSatisfy { $0.offset % 2 == 0 ? $0.element == "gate:exponential_issues_list" : $0.element.hasPrefix("call:exponential_issues_list") }, "sync count: two reads, in order \(reads.lines)")
-        check(reads.lines[1].contains("sync") && reads.lines[3].contains("linear"), "sync count: read args \(reads.lines)")
-    case let other: check(false, "sync count: \(other)")
-    }
-} else { check(false, "linear-sync projects") }
-// #VAPP-340: as AppExpressRuntime projects it, the view lets the screens call the declared ops.
-let syncFunctions = JSONRaw.member(linearSync, "body").flatMap { try? expressHostFunctions(bodyJson: $0) }
-if let sync = AppExpressHost.App(envelope: linearSync, viewAnswer: try! expressHostView(envelopeJson: linearSync), functions: syncFunctions) {
-    let view = J.parse(sync.view)
-    check(view["functions"] == J.parse(#"["records_*","exponential_issues_list","exponential_sessions_send"]"#), "sync view functions \(view["functions"].text)")
-    check(view["express"] == J.parse(try! expressHostView(envelopeJson: linearSync))["view"]["express"], "sync view: the rest unchanged")
-} else { check(false, "linear-sync projects with functions") }
 
 print("express: \(checks) checks, \(failures) failures")
 if failures > 0 { exit(1) }

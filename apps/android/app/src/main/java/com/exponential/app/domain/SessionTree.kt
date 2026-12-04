@@ -1083,8 +1083,6 @@ object SessionTree {
             val surfaceData: JsonObject? = null,
             /** #EXP-2324: the answer's pictures and files (server-stamped). */
             val answerAttachments: List<PlanCard.AnswerAttachment> = emptyList(),
-            /** #EXP-2327: the card's own title (`planCardTitle`), else null. */
-            val title: String? = null,
         ) : SessionChatRow {
             /** #EXP-2294: the card's pages (plan-card.json `pages`), set by
              *  [askRow]; outside equality (derived from the card). */
@@ -1228,7 +1226,6 @@ object SessionTree {
                 feedback = card.str("feedback")?.takeIf { it.isNotEmpty() },
                 surfaceData = card["surfaceData"] as? JsonObject,
                 answerAttachments = PlanCard.answerAttachments(card),
-                title = card.str("title"),
             ).also { it.pages = PlanCard.paintedPages(card) }
             else -> null
         }
