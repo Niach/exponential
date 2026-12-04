@@ -13,7 +13,7 @@ import {
   reviewRows,
   type DecisionStep,
 } from "@exp/domain-contract/decision-card"
-import { answerIssue, joinAnswers, optionRows, PLAN_CARD_COPY, planPages } from "@exp/domain-contract/plan-card"
+import { answerIssue, joinAnswers, optionRows, PLAN_CARD_COPY, planPages, type CardSurface } from "@exp/domain-contract/plan-card"
 import type { ChatPlanQuestion, ChatQuestionOption, SessionChatRow } from "@exp/domain-contract/session-tree"
 import { Button } from "./button"
 import { useComposerFileDrop } from "./composer"
@@ -50,6 +50,8 @@ type PlanRow = Extract<SessionChatRow, { type: `plan` }>
 export interface DecisionCardPage {
   title: string | null
   text: string | null
+  /** #EXP-2374: the page's own genUI view (plan-card.json `pages`). */
+  surface?: CardSurface | null
   question: ChatPlanQuestion | null
 }
 
@@ -72,13 +74,13 @@ export function decisionPagesOf(row: DecisionRow): DecisionCardPage[] {
     ]
   }
   const byId = new Map(row.questions.map((question) => [question.id, question]))
-  const raw: { title: string | null; text: string | null; questionId: string | null }[] = row.pages
+  const raw: { title: string | null; text: string | null; surface?: CardSurface | null; questionId: string | null }[] = row.pages
     ? row.pages.map((page) => {
         const pictures = page.pictures.map(
           (picture) => `![${picture.label}](${picture.attachmentId ? `/api/attachments/${picture.attachmentId}` : `upload:${picture.label}`})`
         )
         const text = [page.text, ...pictures].filter(Boolean).join(`\n\n`)
-        return { title: page.title, text: text === `` ? null : text, questionId: page.questionId }
+        return { title: page.title, text: text === `` ? null : text, surface: page.surface ?? null, questionId: page.questionId }
       })
     : planPages({ kind: `plan`, plan: stripPendingUploads(row.plan), questions: [] }).map((page) => ({
         title: page.title,
@@ -88,6 +90,7 @@ export function decisionPagesOf(row: DecisionRow): DecisionCardPage[] {
   const pages: DecisionCardPage[] = raw.map((page) => ({
     title: page.title,
     text: page.text,
+    surface: page.surface ?? null,
     question: page.questionId ? (byId.get(page.questionId) ?? null) : null,
   }))
   if (!row.pages) for (const question of row.questions) pages.push({ title: null, text: null, question })
@@ -100,7 +103,7 @@ export function decisionPagesOf(row: DecisionRow): DecisionCardPage[] {
       pages[0] = { ...first, title: h1[1]!.trim(), text: text === `` ? null : text }
     }
   }
-  return pages.filter((page) => page.title || page.text || page.question)
+  return pages.filter((page) => page.title || page.text || page.surface || page.question)
 }
 
 /** The card's title: the plan's title, or the question's first line. */
@@ -538,6 +541,8 @@ export function DecisionStepBody({
           testKey={row.id}
         />
       )}
+      {/* #EXP-2374: the page's own view, live but never answered. */}
+      {page.surface && <PlanCardSurface key={`page-${step}`} surface={page.surface} disabled={!interactive} testKey={`${row.id}-page-${step}`} />}
       {question && (
         <div className="flex flex-col gap-1.5" data-question={question.id}>
           {row.type === `plan` && <div className="text-xs font-semibold">{question.prompt}</div>}

@@ -5,6 +5,7 @@ import { decisionPagesOf, type DecisionRow } from "./decision-card"
 import { PLAN_PAGE_TEST_IDS } from "@exp/domain-contract/plan-page"
 import { chatAskRow } from "@exp/domain-contract/session-tree"
 import { PlanPage } from "./plan-page"
+import { Mosaic } from "./picture-group"
 import { PlanPageSpecimen } from "./plan-page-specimen"
 import { TooltipProvider } from "./tooltip"
 
@@ -17,6 +18,51 @@ describe(`PlanPage`, () => {
       pages: [{ title: `Screens`, text: null, pictures: [{ label: `web-team-menu`, attachmentId: null }], questionId: null }],
     } as unknown as DecisionRow
     expect(decisionPagesOf(row)[0]?.text).toBe(`![web-team-menu](upload:web-team-menu)`)
+  })
+
+  // #EXP-2374 (plan-card.json `pages`): a page's own view, unshown pictures, failed loads.
+  const pagedRow = (card: Record<string, unknown>) =>
+    chatAskRow({
+      id: `m`,
+      sessionId: `s`,
+      authorKind: `agent`,
+      authorId: null,
+      body: ``,
+      card: { kind: `plan`, plan: ``, questions: [], ...card } as never,
+      answeredAt: null,
+      consumedAt: null,
+      createdAt: new Date(0).toISOString(),
+      authorSessionId: `s`,
+    }) as Extract<ReturnType<typeof chatAskRow>, { type: `plan` }>
+
+  it(`#EXP-2374: a page's surface paints under its text on the plan page`, () => {
+    const view = { version: `1.0`, root: { id: `s`, component: `Stack`, children: [{ id: `t`, component: `Text`, props: { text: `Drawn view` } }] } }
+    const row = pagedRow({ title: `Views`, pages: [{ title: `Draft`, text: `The draft.`, pictures: [], surface: view, question: null }] })
+    expect(row.pages![0]!.surface).toMatchObject(view)
+    render(
+      <TooltipProvider>
+        <PlanPage row={row} mobile={false} renderText={(text) => <p>{text}</p>} busy={false} />
+      </TooltipProvider>
+    )
+    expect(screen.getByText(`Drawn view`)).toBeTruthy()
+  })
+
+  it(`#EXP-2374: a page holding only a surface keeps its step`, () => {
+    const view = { version: `1.0`, root: { id: `s`, component: `Stack`, children: [] } }
+    const row = pagedRow({ pages: [{ title: null, text: `One`, pictures: [], question: null }, { title: null, text: null, pictures: [], surface: view, question: null }] })
+    expect(decisionPagesOf(row).map((page) => !!page.surface)).toEqual([false, true])
+  })
+
+  it(`#EXP-2374: a declared picture no page shows joins the first page (a legacy card reads paged)`, () => {
+    const row = pagedRow({ plan: `## Architecture\n\nThe loop.`, pictures: [{ label: `architecture`, attachmentId: `a1`, width: null, height: null }] })
+    expect(decisionPagesOf(row)[0]?.text).toBe(`The loop.\n\n![architecture](/api/attachments/a1)`)
+  })
+
+  it(`#EXP-2374: a picture whose load fails says so (never an empty frame)`, () => {
+    render(<Mosaic pictures={[{ src: `/api/attachments/gone`, alt: `web-gone` }, { src: `upload:web-later`, alt: `web-later` }]} />)
+    fireEvent.error(document.querySelector(`img[src="/api/attachments/gone"]`)!)
+    expect(screen.getByText(`Picture failed to load: web-gone`)).toBeTruthy()
+    expect(screen.getByText(`Picture upload pending: web-later`)).toBeTruthy()
   })
 
   it(`#EXP-2293 wide: the outline lists every step (the pages, then Review), no Stepper (#EXP-2301), Next in the footer`, () => {

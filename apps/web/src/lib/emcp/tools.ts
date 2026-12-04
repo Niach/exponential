@@ -472,6 +472,13 @@ const cardOptionInput = z.strictObject({
   description: z.string().max(PLAN_CARD_DESCRIPTION_MAX).optional(),
   picture: pictureLabelSchema.optional(),
 })
+const cardSurfaceInput = z
+  .strictObject({
+    version: z.literal(A2UI_VERSION, { error: `version is required: write "version": "${A2UI_VERSION}"` }),
+    root: z.record(z.string(), z.unknown()),
+    data: z.record(z.string(), z.unknown()).optional(),
+  })
+  .optional()
 const planQuestionInput = z.strictObject({
   id: z.string().trim().min(1).max(PLAN_CARD_LABEL_KEY_MAX),
   prompt: z.string().trim().min(1).max(PLAN_CARD_PROMPT_MAX),
@@ -484,6 +491,8 @@ const planPageInput = z.strictObject({
   title: z.string().trim().max(PLAN_CARD_PROMPT_MAX).optional(),
   text: z.string().trim().max(MESSAGE_BODY_MAX).optional(),
   pictures: pictureLabelsInput,
+  // #EXP-2374: the page's own genUI view (plan-card.json `pages`).
+  surface: cardSurfaceInput,
   question: planQuestionInput.optional(),
 })
 // The strict half of show's loosely typed plan.questions / plan.pages.
@@ -496,18 +505,11 @@ function strictPlan(questions: unknown, pages: unknown) {
   if (!parsed.success) throw new Error(`plan: ${z.prettifyError(parsed.error)}`)
   return parsed.data
 }
-const cardSurfaceInput = z
-  .strictObject({
-    version: z.literal(A2UI_VERSION, { error: `version is required: write "version": "${A2UI_VERSION}"` }),
-    root: z.record(z.string(), z.unknown()),
-    data: z.record(z.string(), z.unknown()).optional(),
-  })
-  .optional()
 
 // S-3: the show tool's description (always-loaded bytes; its own per-tool
 // cap in context-budget.test.ts): the nested node syntax, one example, the
 // reply rule and the component names; props come from the apps catalog.
-const SHOW_TOOL_DESCRIPTION = `ONE chat card a turn; replace: true edits it. surface = {version:"1.0", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {"@path":"/x"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:"1.0",root:{id:"s",component:"Stack",children:[{id:"r",component:"Row",props:{title:"Tests"},slots:{trailing:{id:"g",component:"Badge",props:{text:"Green"}}}},{id:"b",component:"Button",props:{label:"Ship"},on:{press:{event:{name:"reply",context:{text:"Ship"}}}}}]}}: a reply event = the answer. Components: Box Stack Grid Card Separator List Row Section Text Heading Markdown CodeBlock Label Image Icon Avatar Carousel Tabs Accordion Stepper Badge Alert Chip Progress Meter Ring EmptyState Table Chart Sparkline StatTile Button Link Toggle Form Input Textarea Checkbox Radio ChoiceTiles Switch Select Slider; props: exponential_apps {op:"catalog", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.`
+const SHOW_TOOL_DESCRIPTION = `ONE chat card a turn; replace: true edits it. surface = {version:"1.0", root, data}; nodes {id (a_b), component, props?, children?, slots?, on?}; bind {"@path":"/x"}. The chat draws the card: never a Card root, a Stack/List; text only = a plain message. E.g. {version:"1.0",root:{id:"s",component:"Stack",children:[{id:"r",component:"Row",props:{title:"Tests"},slots:{trailing:{id:"g",component:"Badge",props:{text:"Green"}}}},{id:"b",component:"Button",props:{label:"Ship"},on:{press:{event:{name:"reply",context:{text:"Ship"}}}}}]}}: a reply event = the answer. Components: Box Stack Grid Card Separator List Row Section Text Heading Markdown CodeBlock Label Image Icon Avatar Carousel Tabs Accordion Stepper Badge Alert Chip Progress Meter Ring EmptyState Table Chart Sparkline StatTile Button Link Toggle Form Input Textarea Checkbox Radio ChoiceTiles Switch Select Slider; props: exponential_apps {op:"catalog", only:[…]}. ask = one question (options; multi; custom free text, default on; text, pictures above it). plan = title + pages [{title, text (GFM), pictures, surface, question {id, prompt, options, multi}}], one point per page. pictures = labels (screenshots, platform first: 'web chats'; options, pages; ![a](upload:label) in a text); run each curl. Pictures make a result (+description) and PR pictures; result: false = chat only. After ask/plan end your turn.`
 
 // EXP-1445: the chat already draws every surface in a card, so a Card root
 // is a card in a card; a surface of text alone adds nothing over a plain
@@ -3237,6 +3239,14 @@ export function registerExponentialTools(
           // `ignore` reads only a link's shape: any non-empty team expands `~/`.
           const linkProblem = surface ? showSurfaceLinkProblem(surface, appBaseUrl(), own.teamId) : null
           if (linkProblem) throw new Error(linkProblem)
+          // #EXP-2374: each page's own view answers to the same rules.
+          for (const [index, page] of (card.kind === `plan` ? (card.pages ?? []) : []).entries()) {
+            const pageSurface = (page as { surface?: { root: Record<string, unknown> } }).surface
+            if (!pageSurface) continue
+            const pageProblem =
+              showSurfaceProblem(pageSurface as never, false) ?? showSurfaceLinkProblem(pageSurface, appBaseUrl(), own.teamId)
+            if (pageProblem) throw new Error(`plan.pages[${index}].surface: ${pageProblem}`)
+          }
           // results-tab.json: an explicit flag rides every kind.
           if (result !== undefined) card.result = result
           return ok(await postShowCard({ userId: user.id, sessionId: own.id, card, replace: replace === true }))

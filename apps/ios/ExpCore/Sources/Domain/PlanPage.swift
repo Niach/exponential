@@ -20,6 +20,8 @@ public enum PlanPage {
         public static let rowPrefix = "Plan: "
         /// #EXP-2322: a picture whose upload never landed.
         public static let picturePending = "Picture upload pending"
+        /// #EXP-2374: a picture whose load failed (the same tile).
+        public static let pictureFailed = "Picture failed to load"
         /// singular, plural.
         public static let sections = ["section", "sections"]
         public static let pictures = ["picture", "pictures"]

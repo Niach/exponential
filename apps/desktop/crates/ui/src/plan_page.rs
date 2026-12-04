@@ -329,7 +329,7 @@ fn stepper(message_id: &str, step: usize, steps: &[DecisionStep], cx: &App) -> A
 /// column (the step, the footer Back · dots · Next / Request changes ·
 /// Approve); narrow = no outline, the Stepper collapsed.
 pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> AnyElement {
-    let Some((message_id, plan, facts)) = crate::session_chat::plan_facts(props.row) else {
+    let Some((message_id, _plan, facts)) = crate::session_chat::plan_facts(props.row) else {
         return div().into_any_element();
     };
     let row = props.row;
@@ -348,7 +348,10 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
     }
     let theme = cx.theme();
     let (foreground, muted, muted_fill, border) = (theme.foreground, theme.muted_foreground, theme.muted, theme.border);
-    let blocks_all = plan_blocks(plan);
+    // THE lightbox's set = every picture of every page, in page order
+    // (#EXP-2374: a page's own and an unshown one included).
+    let texts = pages.iter().filter_map(|page| page.text.as_deref()).collect::<Vec<_>>().join("\n\n");
+    let blocks_all = plan_blocks(&texts);
     let pictures = Rc::new(document_pictures(&blocks_all));
     let measured = props.state.width.get();
     let width = if measured > 0. { measured } else { f32::from(window.viewport_size().width) };
@@ -488,6 +491,10 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
                 if let Some(surface) = facts.surface {
                     content = content.child(crate::plan_card::surface_block(message_id, surface, cx));
                 }
+            }
+            // #EXP-2374: the page's own view in THE card surface frame.
+            if let Some(raw) = page.surface.as_ref() {
+                content = content.children(crate::plan_card::page_surface_block(message_id, step, raw, decided, window, cx));
             }
             if let Some(question) = crate::decision_card::page_question(&questions, page) {
                 let closed = decided.then(|| facts.answers.and_then(|answers| answers.get(&question.id).cloned()).unwrap_or_default());
@@ -687,6 +694,8 @@ fn lone_picture(
     });
     let aspect = natural.filter(|(w, h)| *w > 0. && *h > 0.).map_or(spec.aspect, |(w, h)| w / h);
     let ready = crate::image_actions::slot_ready(&slot);
+    // #EXP-2374: a load that failed = THE pending tile, failed words.
+    let failed = matches!(slot, ImageSlot::Failed(_) | ImageSlot::Unrenderable);
     let picture = match slot {
         ImageSlot::Ready(image) => Some(img(image).size_full().object_fit(ObjectFit::Cover).into_any_element()),
         _ => None,
@@ -704,8 +713,10 @@ fn lone_picture(
         .border_1()
         .border_color(theme::tokens::glass::STROKE_ROW.to_hsla())
         .bg(cx.theme().muted)
+        .relative()
         .cursor_pointer()
         .children(picture)
+        .when(failed, |tile| tile.child(crate::mosaic::placeholder(&crate::mosaic::failed_words(alt), cx)))
         .tooltip({
             let alt = alt.to_string();
             move |window, cx| gpui_component::tooltip::Tooltip::new(alt.clone()).build(window, cx)

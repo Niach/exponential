@@ -69,6 +69,8 @@ import com.exponential.app.ui.chat.CardButton
 import com.exponential.app.ui.chat.CardButtonLook
 import com.exponential.app.ui.chat.CardSurfaceHandle
 import com.exponential.app.ui.chat.CardSurfaceView
+import com.exponential.app.ui.markdown.LocalMarkdownImageClick
+import com.exponential.app.ui.plan.PlanPictureGroup
 import com.exponential.app.ui.chat.CardTextField
 import com.exponential.app.ui.chat.ChatAnswer
 import com.exponential.app.ui.chat.ChatPlanDecision
@@ -463,8 +465,19 @@ private fun DecisionPageBody(
                 MarkdownView(PlanCard.withoutPendingUploads(text))
             }
         }
+        // #EXP-2374: THE picture group under the text (pending / failed = THE tile).
+        if (page.pictures.isNotEmpty()) {
+            val open = LocalMarkdownImageClick.current
+            PlanPictureGroup(page.pictures, onOpen = { src -> open?.invoke(src) })
+        }
         if (first) {
             model.surface?.let { CardSurfaceView(it, surfaceHandle, inert = !live) }
+        }
+        // #EXP-2374: the page's own view in THE card surface frame: live, but
+        // its data is never answered (its own handle, never snapshotted).
+        page.surface?.let { pageSurface ->
+            val pageHandle = remember(model.row.id, pageSurface) { CardSurfaceHandle() }
+            CardSurfaceView(pageSurface, pageHandle, inert = !live)
         }
         page.question?.let { question ->
             DecisionQuestion(

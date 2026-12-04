@@ -377,4 +377,95 @@ class DecisionCardUiTest {
         onDismiss = { _, settled -> settled(false) },
         onOpenFull = { _, _ -> },
     )
+
+    // ── #EXP-2374: a page's genUI view, the failed / unshown picture, multi ──
+
+    private val pagesCard: JsonObject = kotlinx.serialization.json.Json.parseToJsonElement(
+        """{"kind":"plan","plan":"## Layout\n\nThe page view sits under this text.","decision":null,
+        "surface":{"version":"1.0","root":{"id":"c","component":"Text","props":{"text":"The card's own view, under the first page"}}},
+        "pictures":[{"label":"broken","attachmentId":"00000000-0000-4000-8000-00000000dead","width":1440,"height":900},{"label":"wip","attachmentId":null}],
+        "pages":[
+          {"title":"Layout","text":"The page view sits under this text.","pictures":["broken"],
+           "surface":{"version":"1.0","root":{"id":"s","component":"Stack","children":[{"id":"t","component":"Text","props":{"text":"This page's own view"}},{"id":"b","component":"Badge","props":{"text":"Live"}}]}},
+           "question":null},
+          {"title":"Devices","text":null,"pictures":[],
+           "question":{"id":"devices","prompt":"Which devices should the run cover?","multi":true,"options":[{"label":"Pixel 6a"},{"label":"Galaxy A54"},{"label":"Pixel 9"}]}}
+        ]}""",
+    ).let { (it as JsonObject) }
+
+    private fun pagesRow(id: String): SessionTree.SessionChatRow.Plan = SessionTree.askRow(
+        SessionTree.Message(id, "s", "agent", null, "", pagesCard, null, null, "2026-12-03T00:00:00.000Z"),
+    ) as SessionTree.SessionChatRow.Plan
+
+    private fun waitForFailedTile() {
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText("Picture failed to load: broken").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun thePlanPageDrawsThePageViewTheFailedTileAndAMulti() {
+        val row = pagesRow("ui-2374-page")
+        composeRule.setContent {
+            ExponentialTheme {
+                AppBackground {
+                    PlanPageContent(
+                        state = com.exponential.app.ui.plan.PlanPageState(row = row, card = pagesCard),
+                        onDecidePlan = { _, _, settled -> settled(false) },
+                    )
+                }
+            }
+        }
+        // The card's own view (first page) AND the page's own view.
+        composeRule.onAllNodesWithTag(PlanCard.TestIds.SURFACE).assertCountEquals(2)
+        // The unshown `wip` joined the first page's group: two slides.
+        composeRule.onNodeWithText("1 / 2").assertExists()
+        waitForFailedTile()
+        shoot("plan-page-2374-page")
+        composeRule.onNodeWithTag(DecisionCard.TestIds.NEXT).performClick()
+        composeRule.waitForIdle()
+        val options = composeRule.onAllNodesWithTag(DecisionCard.TestIds.OPTION)
+        options.assertCountEquals(3)
+        options[0].performClick()
+        options[1].performClick()
+        composeRule.waitForIdle()
+        assertEquals(setOf("Pixel 6a", "Galaxy A54"), DecisionDrafts.of(row.id).picks["devices"])
+        assertEquals(listOf("Pixel 6a", "Galaxy A54"), DecisionDrafts.of(row.id).answers(DecisionModel(row))["devices"])
+        shoot("plan-page-2374-multi")
+    }
+
+    @Test
+    fun theBandCardDrawsThePageView() {
+        val row = pagesRow("ui-2374-band")
+        composeRule.setContent {
+            ExponentialTheme {
+                AppBackground {
+                    Box(Modifier.fillMaxSize().padding(16.dp)) {
+                        DecisionDock(
+                            asks = listOf(DecisionAsk(row)),
+                            sources = emptyList(),
+                            actions = DecisionActions(
+                                onAnswer = { _, _, settled -> settled(true) },
+                                onDecidePlan = { _, _, settled -> settled(true) },
+                                onDismiss = null,
+                                onOpenFull = null,
+                            ),
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                        ) { _, _, _ -> }
+                    }
+                }
+            }
+        }
+        composeRule.onAllNodesWithTag(PlanCard.TestIds.SURFACE).assertCountEquals(2)
+        waitForFailedTile()
+        shoot("decision-2374-page")
+        composeRule.onNodeWithTag(DecisionCard.TestIds.NEXT).performClick()
+        composeRule.waitForIdle()
+        val options = composeRule.onAllNodesWithTag(DecisionCard.TestIds.OPTION)
+        options[0].performClick()
+        options[2].performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("Pixel 6a", "Pixel 9"), DecisionDrafts.of(row.id).answers(DecisionModel(row))["devices"])
+        shoot("decision-2374-multi")
+    }
 }
