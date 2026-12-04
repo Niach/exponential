@@ -205,9 +205,10 @@ export function DevicesStep({
                       <div className="min-w-0 max-w-max grow basis-[4ch] truncate text-sm font-medium">{device.deviceLabel || device.deviceId}</div>
                       {row.badge && (
                         // A surface is an inline-size container (no intrinsic width of
-                        // its own): lifted here so the wrapper hugs the Badge.
+                        // its own): lifted here so the wrapper hugs the Badge (`!`: the
+                        // surface's own unlayered sheet outranks the utilities layer).
                         <div
-                          className="w-max shrink-0 [&_.xui-container]:w-max [&_.xui-container]:[container-type:normal]"
+                          className="w-max shrink-0 [&_.xui-container]:w-max! [&_.xui-container]:[container-type:normal]!"
                           data-testid="team-setup-device-badge"
                           data-badge={row.badge}
                         >
