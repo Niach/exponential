@@ -49,6 +49,7 @@ class CloudDeviceTest {
         assertEquals(fixture.long("idleSuspendMinutes"), CloudDevice.IDLE_SUSPEND_MINUTES)
         assertEquals(fixture.int("installTokenMinutes"), CloudDevice.INSTALL_TOKEN_MINUTES)
         assertEquals(fixture.int("hostLostMinutes"), CloudDevice.HOST_LOST_MINUTES)
+        assertEquals(fixture["restoreRetry"]!!.jsonObject["backoffMinutes"]!!.jsonArray.map { it.jsonPrimitive.int }, CloudDevice.RESTORE_BACKOFF_MINUTES)
         fun table(key: String) = fixture[key]!!.jsonObject.mapValues { (_, v) -> v.jsonArray.map { it.jsonPrimitive.content } }
         assertEquals(table("actions"), CloudDevice.ACTIONS)
         assertEquals(table("bootsFrom"), CloudDevice.BOOTS_FROM)
@@ -87,6 +88,15 @@ class CloudDeviceTest {
     @Test
     fun transitionCases() {
         for (c in cases("transitionCases")) assertEquals(c.name, c.strOrNull("expected"), CloudDevice.transition(c.str("state"), c.str("event")))
+    }
+
+    @Test
+    fun restoreCases() {
+        for (c in cases("restoreCases")) {
+            val e = c["expected"]!!.jsonObject
+            val after = e["afterMinutes"]!!.takeIf { it !is JsonNull }?.jsonPrimitive?.int
+            assertEquals(c.name, CloudDevice.RestoreVerdict(e.str("verdict"), after), CloudDevice.restoreRetry(c.int("failures")))
+        }
     }
 
     @Test
