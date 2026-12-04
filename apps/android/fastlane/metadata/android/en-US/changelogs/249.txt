@@ -1,0 +1,3 @@
+- Fewer out-of-memory crashes on accounts with many sessions
+- A tall plan or question card keeps the header and composer in view
+- A question's answer field stays above the keyboard

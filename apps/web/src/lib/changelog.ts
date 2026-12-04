@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-04-android-0-14-166`,
+    date: `2026-12-04`,
+    title: `Android 0.14.166: fewer out-of-memory crashes, decision cards stay usable`,
+    summary: `Android 0.14.166: fewer out-of-memory crashes, and a tall plan or question card keeps the header, the composer and its answer field in view.`,
+    body: `- **Fewer out-of-memory crashes**: the Chats list and the home widgets keep much less in memory on accounts with many sessions.
+- **Tall cards stay usable**: a long plan or question keeps the session header and the composer in view, and shows the whole question.
+- **The answer field stays above the keyboard**: typing in a question's Other field keeps it and Send answer visible, and a long answer wraps.`,
+  },
+  {
     id: `2026-12-02-desktop-cli-0-14-193-android`,
     date: `2026-12-02`,
     title: `Desktop and CLI 0.14.193 and Android 0.14.165: a GPU that's busy is never written off`,

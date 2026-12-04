@@ -46,13 +46,13 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-02-desktop-cli-0-14-193-android",
-    date: "2026-12-02",
-    title: "Desktop and CLI 0.14.193 and Android 0.14.165: a GPU that's busy is never written off",
-    summary: "Desktop and CLI 0.14.193 and Android 0.14.165: the desktop app keeps a busy GPU, and Android gets free 500 MB teams, file drops, one team picker and plans above the composer.",
-    body: r##"- **A busy GPU is never written off**: the desktop app no longer falls back to software rendering when the GPU is only busy, and "No usable GPU" says what it found and why.
-- **Android catches up**: Exponential is free with 500 MB per team, drop files into any composer, one team picker everywhere with issue moves between teams, plans and questions above the composer, card links that open where they point, and the # menu listing every team.
-- **Ultracode is gone** from every app."##,
+    id: "2026-12-04-android-0-14-166",
+    date: "2026-12-04",
+    title: "Android 0.14.166: fewer out-of-memory crashes, decision cards stay usable",
+    summary: "Android 0.14.166: fewer out-of-memory crashes, and a tall plan or question card keeps the header, the composer and its answer field in view.",
+    body: r##"- **Fewer out-of-memory crashes**: the Chats list and the home widgets keep much less in memory on accounts with many sessions.
+- **Tall cards stay usable**: a long plan or question keeps the session header and the composer in view, and shows the whole question.
+- **The answer field stays above the keyboard**: typing in a question's Other field keeps it and Send answer visible, and a long answer wraps."##,
 };
 
 /// An earlier head entry, kept so the mirror's history reads in place.
