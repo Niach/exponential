@@ -1,7 +1,7 @@
 // #VAPP-324: src/express-host.ts replays every case of fixtures/express-host.json.
 import { describe, expect, test } from "bun:test"
 import fx from "../fixtures/express-host.json" with { type: "json" }
-import { HOST_PORT_KINDS, HOST_SERVED_KINDS, decText, exponentialFunction, exponentialOp, hostArgs, hostChanges, hostOutbox, hostPortCall, hostState, hostView, kindName7, refOf, replayPorts, storedKind, uuidOf } from "./express-host"
+import { HOST_PORT_KINDS, HOST_SERVED_KINDS, hostFunctions, screenCalls, decText, exponentialFunction, exponentialOp, hostArgs, hostChanges, hostOutbox, hostPortCall, hostState, hostView, kindName7, refOf, replayPorts, storedKind, uuidOf } from "./express-host"
 
 const f = fx as any
 
@@ -67,4 +67,10 @@ describe(`express-host.json ports`, () => {
     expect(r.pending()).toEqual({ function: `exponential_issues_list`, args: { limit: 2 } })
     expect(replayPorts(f.portBody, []).ports(`http`, `https.get`, {}, `p`)).toEqual({ error: `portUnavailable` })
   })
+})
+
+// #VAPP-340: the screens' direct host calls.
+describe(`express-host.json screen calls`, () => {
+  for (const c of f.functionCases) test(`hostFunctions ${c.id}`, () => expect(hostFunctions(c.body)).toEqual(c.expect))
+  for (const c of f.screenCallCases) test(`screenCalls ${c.id}`, () => expect(screenCalls(c.body)).toEqual(c.expect))
 })

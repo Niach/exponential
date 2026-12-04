@@ -321,7 +321,7 @@ fn nothing_pins_to_a_foot_without_the_fab_foot() {
         ("scroll_pane.rs", 3, "scrollbars"),
         ("session_results.rs", 2, "a tile's scrim + badge, inside the tile"),
         ("shell.rs", 2, "the settings slide strip, a resize handle"),
-        ("steer_viewer.rs", 2, "jump-to-bottom (centred), the band's height probe"),
+        ("steer_viewer/render_dock.rs", 2, "jump-to-bottom (centred), the band's height probe"),
         ("timeline.rs", 1, "a timeline guide line"),
         ("toast.rs", 2, "the toast stack (lifts by `toastLift`)"),
         ("trace.rs", 1, "a trace rail line"),

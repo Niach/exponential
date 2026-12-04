@@ -5,7 +5,9 @@ import { isPersistent, linksIssues } from "@exp/domain-contract/session-kind"
 import { isBlankText } from "@exp/domain-contract/transcript-grouping"
 import { wakeCloudDeviceAfterSend, wakeCloudDeviceForSend } from "@/lib/cloud/wake"
 import { TRPCError } from "@trpc/server"
-import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm"
+import { UUID_RE } from "@exp/db-schema/domain"
+import { sendDeviceId } from "@exp/domain-contract/send-device"
 import { chatRepository } from "@/lib/coding-readiness"
 import {
   SESSION_TREE_MAX_DEPTH,
@@ -258,6 +260,20 @@ async function childTeam(input: SessionsSendInput, parent: Session): Promise<str
     throw new TRPCError({ code: `FORBIDDEN`, message: TEAM_OUT_OF_SCOPE_MESSAGE })
   }
   return input.teamId
+}
+
+/** #VAPP-341 (send-device.json): an app's device picker may hand out the
+ *  devices ROW id (`exp:devices` `id`); every device rule reads the steer
+ *  device id, so a row id the caller may name becomes its device id first. */
+async function withDeviceIdOfRow(input: SessionsSendInput, callers: readonly string[]): Promise<SessionsSendInput> {
+  const given = input.deviceId
+  if (!given) return input
+  const rows = await db
+    .select({ id: devices.id, deviceId: devices.deviceId, userId: devices.userId, sharedTeamIds: devices.sharedTeamIds })
+    .from(devices)
+    .where(UUID_RE.test(given) ? or(eq(devices.deviceId, given), eq(devices.id, given)) : eq(devices.deviceId, given))
+  const deviceId = sendDeviceId(given, rows, callers)
+  return deviceId === given ? input : { ...input, deviceId }
 }
 
 export const DEVICE_NOT_SHARED_MESSAGE = `This device is not yours and not shared with the team`
@@ -1102,7 +1118,7 @@ async function sendSessionAs(
   // #FEED-341 (tree.json): a new root naming no team takes the one its
   // repository, issues and prompt name (several = refused), before the
   // caller's default and before the tree-team check reads it.
-  const input = await withImpliedRootTeam(starter, args.input)
+  const input = await withImpliedRootTeam(starter, await withDeviceIdOfRow(args.input, uploaderIds))
   // #FEED-342: in the vocabulary of the agent the picks name (a start
   // decides it in full, `startCli`).
   if (!input.sessionId && !input.agentId) {

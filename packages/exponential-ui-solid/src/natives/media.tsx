@@ -9,7 +9,7 @@ import { For, Show, createComputed, createRenderEffect, createEffect, createMemo
 import { MEDIA_ASPECT_RATIO, MEDIA_INTRINSIC_WIDTH, seekFraction, waveformBars, WAVEFORM } from "@exponential_app/eui"
 import { createElementSize } from "../platform"
 import type { UiNode } from "@exponential_app/eui"
-import { imageSourceOf, audioClockReserve, mediaClock, type ImageSourceVerdict } from "@exponential_app/eui/web"
+import { imageSourceOf, audioClockReserve, audioStarted, audioStopped, mediaClock, type ImageSourceVerdict } from "@exponential_app/eui/web"
 import { AVATAR_PALETTE, avatarFallbackColors, avatarHueIndex, avatarHueKey, avatarInitials } from "@exponential_app/eui/web/primitives"
 import { useSurfaceContext } from "../context"
 import { CHROME, IconGlyph, PaintIcon } from "../icons"
@@ -201,7 +201,8 @@ function AudioWave(props: { peaks: unknown[]; progress: number; onSeek: (fractio
  *  round play/pause button, the progress track and `position / duration`;
  *  a hidden `<audio>` plays. #FEED-324: `startMs` = the clock's first
  *  position and where the first play starts; `size: compact` = the play
- *  button + clock only, fit to its content, the title its name. */
+ *  button + clock only, fit to its content, the title its name.
+ *  #FEED-346: one plays at a time per app (`audioStarted` pauses the other). */
 export function AudioPlayerNative(props: NativeProps): JSX.Element {
   const ctx = useSurfaceContext()
   const part = parts(props)
@@ -227,6 +228,10 @@ export function AudioPlayerNative(props: NativeProps): JSX.Element {
     setPosition(s)
     setFailed(false)
   }))
+  // FEED-346: leaving the screen leaves the app's audio session.
+  onCleanup(() => {
+    if (audio) audioStopped(audio)
+  })
   const given = () => (props.props.durationMs !== undefined && props.props.durationMs !== null ? num(props.props.durationMs) : undefined)
   const durationMs = () => {
     const g = given()
@@ -301,10 +306,21 @@ export function AudioPlayerNative(props: NativeProps): JSX.Element {
         src={url()}
         preload="none"
         aria-label={title() || undefined}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
-        onError={() => {
+        onPlay={(e) => {
+          // FEED-346: one plays at a time per app; this one pauses the other.
+          audioStarted(e.currentTarget)
+          setPlaying(true)
+        }}
+        onPause={(e) => {
+          audioStopped(e.currentTarget)
+          setPlaying(false)
+        }}
+        onEnded={(e) => {
+          audioStopped(e.currentTarget)
+          setPlaying(false)
+        }}
+        onError={(e) => {
+          audioStopped(e.currentTarget)
           setPlaying(false)
           if (url() && attempted) setFailed(true)
         }}

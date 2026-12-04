@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- AudioPlayer plays one at a time per app (#FEED-346, `fixtures/audio-session.json`): every AudioPlayer (any surface, a Markdown audio) joins `AudioSession.app`; starting one pauses the one playing (it keeps its position). A host's own audio players can join it (`AudioSessionPlayer`, `start`); Video stays out.
 - `HostOptions.expressAction` (#VAPP-324, additive; the desktop host's `express_action` twin): a MARKED view (a package with `express: {actions}`, an App Express app's screens) runs its actions through the host's engine: a press `actions_<name>` or `Event(name)`, name one of them, asks the hook for an `ExpressActionPlan` (writes as ONE `records_batch`, surface sets, `after`); a failure is the usual EXECUTION_ERROR + `onActionFailed`. Unmarked packages run as before.
 - A searchable Select fires `search {query}` while typing (#EXP-2236, 150 ms debounce like the web and the core's own picker): the platform popup only filtered locally, so a host that refills the options from its server (the Code tab's ref picker) never heard the query.
 - Code without ligatures (#EXP-2227, web `font-variant-ligatures: none`, iOS TextFonts): a mono family (`TextShaper.featuresFor`: the CodeBlock, LogLines, Markdown inline code and code blocks, any `ui-monospace` / `… Mono` / `… Code` face) shapes and paints with `liga`, `clig`, `dlig` and `calt` off, so JetBrains Mono's `!==` stays three glyphs; the measurer and the leaves agree.

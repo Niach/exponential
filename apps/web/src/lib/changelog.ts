@@ -25,6 +25,17 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-04-app-express-clients`,
+    date: `2026-12-04`,
+    title: `Apps on App Express everywhere, design systems, and files in your answers`,
+    summary: `Desktop and CLI 0.14.195, Android 0.14.167 and iOS 0.14.151 (after App Store review): apps run on the App Express engine on every platform, teams get design systems, and you can attach pictures and files when you answer a question or plan.`,
+    body: `- **Apps on App Express**: every app runs on the new engine on web, desktop, iOS and Android, including apps that start sessions or create issues, after a consent card.
+- **Design systems**: give your team its own look, edit it live, export it to CSS, Tailwind, SwiftUI, Compose or Figma tokens; agents pick it up.
+- **Files in your answers**: attach pictures and files when you answer a question or a plan.
+- **Teams**: leave a team from its settings, and pick several teams at once in the team picker.
+- **Steadier phones**: fewer out-of-memory crashes on Android, and decision cards keep the header, composer and answer field visible.`,
+  },
+  {
     id: `2026-12-04-android-0-14-166`,
     date: `2026-12-04`,
     title: `Android 0.14.166: fewer out-of-memory crashes, decision cards stay usable`,
