@@ -736,7 +736,7 @@ impl Render for DevicePageView {
         if let Some(row) = row.as_ref() {
             crate::tab_probe::content("device", window);
             if let Some(view) = cloud.as_ref() {
-                column = column.child(crate::cloud_device::page_sections("device-page-cloud", view, cx));
+                column = column.child(crate::cloud_device::page_sections("device-page-cloud", view, row.device_id.as_deref(), cx));
             }
             column = column.child(self.render_accounts(row, online, mine, this_device, cx));
             // #EXP-2161: a team owner's off switch on a device they do not own.

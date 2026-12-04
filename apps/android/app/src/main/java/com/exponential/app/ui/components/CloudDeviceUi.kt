@@ -23,6 +23,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,6 +34,7 @@ import com.exponential.app.data.api.TrpcException
 import com.exponential.app.data.api.isOfflineError
 import com.exponential.app.data.api.trpcErrorMessage
 import com.exponential.app.domain.CloudDevice
+import com.exponential.app.domain.WeeklyUsage
 import com.exponential.app.ui.ci.CiSurface
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.theme.DesignTokens
@@ -74,7 +76,8 @@ interface CloudDeviceSource {
     /** Re-reads the plan (`cloud.status`); the device-setup block and Agents call it on show. */
     suspend fun refresh() {}
 
-    /** create(tier), suspend, restart, reset, delete, upgrade, ownAccount. */
+    /** create(tier), suspend, restart, reset, delete. The limit Alert's `upgrade` and
+     *  `ownAccount` never come here: they open the pricing page / the device's sign-in. */
     suspend fun act(action: String, tier: String? = null): Result<Unit>
 }
 
@@ -117,13 +120,11 @@ fun rememberCloudAction(): (action: String, tier: String?) -> Unit {
             // FeedbackStates'), a refusal's fixture copy as its description.
             source.act(action, tier).onFailure { error ->
                 val message = if (error is TrpcException || isOfflineError(error)) trpcErrorMessage(error, "") else null
-                toaster.failedAction(CLOUD_VERBS[action] ?: action, CloudDevice.Copy.TITLE.lowercase(), message)
+                toaster.failedAction(action, CloudDevice.Copy.TITLE.lowercase(), message)
             }
         }
     }
 }
-
-private val CLOUD_VERBS = mapOf("ownAccount" to "update")
 
 /** A badge tone's dot colour (`badges[*].tone`). */
 @Composable
@@ -277,11 +278,17 @@ fun CloudDeviceBadges(view: CloudDevice.View) {
     }
 }
 
-/** The inline Alert once the period's hours are used up (`limitAlert`), its actions as buttons. */
+/**
+ * The inline Alert once the period's hours are used up (`limitAlert`), its actions as
+ * buttons, like the weekly bar's Alert (#3931): `upgrade` opens [WeeklyUsage.UPGRADE_URL],
+ * `ownAccount` = [onOwnAccount] (the device's Add account sign-in). Neither goes through
+ * the seam, so neither ends in the failed-action toast; a null [onOwnAccount]
+ * (the specimen) leaves that button inert.
+ */
 @Composable
-fun CloudLimitAlert(view: CloudDevice.View, modifier: Modifier = Modifier) {
+fun CloudLimitAlert(view: CloudDevice.View, modifier: Modifier = Modifier, onOwnAccount: (() -> Unit)? = null) {
     val alert = CloudDevice.limitAlert(view.tier, view.activeSeconds, view.periodEnd) ?: return
-    val act = rememberCloudAction()
+    val uriHandler = LocalUriHandler.current
     val tree = remember(alert.title) {
         buildJsonObject {
             put("id", "cloud-limit-alert")
@@ -300,7 +307,12 @@ fun CloudLimitAlert(view: CloudDevice.View, modifier: Modifier = Modifier) {
                     action.label,
                     size = PillSize.Sm,
                     primary = i == 0,
-                    onClick = { act(action.key, null) },
+                    onClick = {
+                        when (action.key) {
+                            "upgrade" -> runCatching { uriHandler.openUri(WeeklyUsage.UPGRADE_URL) }
+                            else -> onOwnAccount?.invoke()
+                        }
+                    },
                     modifier = Modifier.testTag("cloud-alert-${action.key}"),
                 )
             }
@@ -403,12 +415,17 @@ fun CloudDeviceBadgeLine(view: CloudDevice.View, version: String?, modifier: Mod
 }
 
 /** A cloud device's own sections, above its Accounts/Running: the badge line,
- *  the hours-used-up Alert (when due), then Usage. */
+ *  the hours-used-up Alert (when due; [onOwnAccount] = its Use own account), then Usage. */
 @Composable
-fun CloudDeviceSections(view: CloudDevice.View, version: String?, modifier: Modifier = Modifier) {
+fun CloudDeviceSections(
+    view: CloudDevice.View,
+    version: String?,
+    modifier: Modifier = Modifier,
+    onOwnAccount: (() -> Unit)? = null,
+) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         CloudDeviceBadgeLine(view, version, Modifier.padding(horizontal = 16.dp))
-        CloudLimitAlert(view, Modifier.padding(horizontal = 16.dp))
+        CloudLimitAlert(view, Modifier.padding(horizontal = 16.dp), onOwnAccount)
         CloudUsageSection(view)
     }
 }

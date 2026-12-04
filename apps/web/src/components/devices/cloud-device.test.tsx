@@ -5,6 +5,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { CLOUD_DEVICE, CLOUD_DEVICE_COPY as COPY, CLOUD_SPECIMEN } from "@exp/domain-contract/cloud-device"
+import { WEEKLY_USAGE } from "@exp/domain-contract/weekly-usage"
 
 const calls = vi.hoisted(() => ({ failedAction: vi.fn() }))
 vi.mock(`@/lib/action-error`, () => ({ failedAction: calls.failedAction, SKIP_ERROR_TOAST: {} }))
@@ -127,10 +128,16 @@ describe(`cloud device`, () => {
   })
 
   it(`hours used up: the Alert with Upgrade to M + Use own account`, () => {
-    render(<CloudLimitAlert view={CLOUD_SPECIMEN.limit!} />)
+    const own = vi.fn()
+    render(<CloudLimitAlert view={CLOUD_SPECIMEN.limit!} onOwnAccount={own} />)
     expect(screen.getByText(`Active hours used up · resets Jan 3`)).toBeTruthy()
     expect(screen.getByText(COPY.upgrade)).toBeTruthy()
-    expect(screen.getByText(COPY.ownAccount)).toBeTruthy()
+    // As the weekly bar: Upgrade = the pricing page, Use own account = the
+    // device's add-account flow; never the failed-action toast.
+    expect(screen.getByText(COPY.upgrade).closest(`a`)?.getAttribute(`href`)).toBe(WEEKLY_USAGE.upgradeUrl)
+    fireEvent.click(screen.getByText(COPY.ownAccount))
+    expect(own).toHaveBeenCalled()
+    expect(calls.failedAction).not.toHaveBeenCalled()
   })
 
   it(`the menu = menuItems in order (disabled where not allowed), then settings`, () => {

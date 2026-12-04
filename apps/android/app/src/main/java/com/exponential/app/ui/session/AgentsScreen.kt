@@ -569,7 +569,7 @@ private fun AccountConfirmDialog(
  * `AddAccountDialog`). Only the agents INSTALLED on that machine are offered.
  */
 @Composable
-private fun AddAccountSheet(
+internal fun AddAccountSheet(
     device: SteerDevice,
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,

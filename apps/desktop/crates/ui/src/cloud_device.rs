@@ -205,8 +205,9 @@ impl CloudDeviceSource {
 
     /// Runs `act`: `create` (the plan's tier) and the gear's actions on the
     /// person's own device through `cloud.*`; a refusal (its fixture copy)
-    /// or any failure = the failed-action toast. Upgrade / own account have
-    /// no route yet: the failed-action toast.
+    /// or any failure = the failed-action toast. Upgrade / own account never
+    /// come here live ([`limit_alert`] opens the pricing page / the
+    /// add-account dialog itself).
     pub(crate) fn act(act: CloudAct, cx: &mut App) {
         let (verb, thing) = act.words();
         let target = match &act {
@@ -586,13 +587,25 @@ pub(crate) fn menu_rows(view: &CloudDeviceView, cx: &App) -> Div {
 }
 
 /// The inline Alert above Usage once the period's hours are used up: its
-/// title, then its actions as buttons. `None` = hours left.
-pub(crate) fn limit_alert(id: &str, view: &CloudDeviceView, cx: &App) -> Option<Div> {
+/// title, then its actions as buttons. `None` = hours left. `device` = the
+/// device's `devices.device_id` (live; `None` = a specimen, inert buttons):
+/// Upgrade opens the pricing page the way the weekly Alert does (#3931,
+/// weekly-usage.json `upgradeUrl`), Use own account opens the add-account
+/// dialog for THAT device (the page's Accounts `Add account`).
+pub(crate) fn limit_alert(id: &str, view: &CloudDeviceView, device: Option<&str>, cx: &App) -> Option<Div> {
     let alert = view.limit_alert()?;
     let buttons = h_flex().flex_shrink_0().gap_2().children(alert.actions.into_iter().enumerate().map(|(ix, action)| {
         let act = if action.key == "upgrade" { CloudAct::Upgrade } else { CloudAct::OwnAccount };
         let button = Button::new(SharedString::from(format!("{id}-alert-{}", action.key))).web_sm().label(action.label);
-        (if ix == 0 { button.primary() } else { button.outline() }).on_click(move |_, _, cx| CloudDeviceSource::act(act.clone(), cx))
+        let device = device.map(str::to_string);
+        (if ix == 0 { button.primary() } else { button.outline() }).on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            match (&act, device.as_ref()) {
+                (_, None) => specimen_act(act.clone(), cx),
+                (CloudAct::OwnAccount, Some(device_id)) => crate::agent_login::open_add_account_dialog_for(device_id.clone(), window, cx),
+                (_, Some(_)) => cx.open_url(&domain::weekly_usage::WEEKLY_USAGE.upgrade_url),
+            }
+        })
     }));
     Some(
         crate::controls::alert(crate::controls::AlertVariant::Default, Some(Icon::new(registry::UI_WARNING).text_color(theme::tokens::YELLOW.to_hsla())), cx)
@@ -634,9 +647,9 @@ pub(crate) fn usage_section(view: &CloudDeviceView, cx: &App) -> Div {
 }
 
 /// The page's cloud block under the header: the limit Alert (when the hours
-/// are used up), then Usage.
-pub(crate) fn page_sections(id: &str, view: &CloudDeviceView, cx: &App) -> Div {
-    v_flex().w_full().min_w_0().gap_6().children(limit_alert(id, view, cx)).child(usage_section(view, cx))
+/// are used up), then Usage. `device` = [`limit_alert`]'s.
+pub(crate) fn page_sections(id: &str, view: &CloudDeviceView, device: Option<&str>, cx: &App) -> Div {
+    v_flex().w_full().min_w_0().gap_6().children(limit_alert(id, view, device, cx)).child(usage_section(view, cx))
 }
 
 /// The cloud device's header glyph (`kindIcon`) when no icon was picked.

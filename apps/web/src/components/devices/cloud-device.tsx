@@ -56,6 +56,7 @@ import { cloudDeviceCollection, deviceCollection, sessionCollection } from "@/li
 import { trpc } from "@/lib/trpc-client"
 import { SIDEBAR_TREE_COPY } from "@exp/domain-contract/sidebar-tree"
 import { DEVICE_TAG_CLASS } from "@/components/devices/device-sandbox"
+import { WEEKLY_USAGE } from "@exp/domain-contract/weekly-usage"
 
 const CloudIcon = conceptIcon(`ui-cloud`)
 const CheckIcon = conceptIcon(`ui-check`)
@@ -72,8 +73,8 @@ const WarningIcon = conceptIcon(`ui-warning`)
 
 // ── THE seam ────────────────────────────────────────────────────────────
 
-/** What a person can do to their cloud device (+ the Alert's two). */
-export type CloudSeamAction = `create` | `suspend` | `restart` | `reset` | `delete` | `upgrade` | `ownAccount`
+/** What a person can do to their cloud device (the Alert's two are links). */
+export type CloudSeamAction = `create` | `suspend` | `restart` | `reset` | `delete`
 
 export interface CloudDeviceSource {
   /** The person's own cloud device (null = none: the card offers create). */
@@ -182,7 +183,6 @@ export function useLiveCloudDeviceSource(userId: string): CloudDeviceSource {
         await cloudDeviceCollection.utils.awaitTxId(txId).catch(() => undefined)
         return
       }
-      if (action === `upgrade` || action === `ownAccount`) throw new Error(COPY.title)
       if (!own) throw new Error(COPY.title)
       const { txId } = await trpc.cloud[action].mutate({ id: own.id }, SKIP_ERROR_TOAST)
       await cloudDeviceCollection.utils.awaitTxId(txId).catch(() => undefined)
@@ -218,8 +218,6 @@ const VERB: Record<CloudSeamAction, string> = {
   restart: `restart`,
   reset: `reset`,
   delete: `delete`,
-  upgrade: `upgrade`,
-  ownAccount: `switch`,
 }
 
 /** Runs an action through the seam; a failure is THE failed-action toast. */
@@ -298,9 +296,11 @@ export function CloudDeviceUsage({ view }: { view: CloudDeviceView }) {
 
 // ── the limit Alert ─────────────────────────────────────────────────────
 
-/** "Active hours used up · resets {date}" with its actions (null = none). */
-export function CloudLimitAlert({ view }: { view: CloudDeviceView }) {
-  const source = useCloudDeviceSource()
+/** "Active hours used up · resets {date}" with its actions (null = none):
+ *  as the weekly bar (#EXP-2370), `upgrade` opens the pricing page and
+ *  `ownAccount` the device's existing add-account flow (`onOwnAccount`: the
+ *  person signs their own subscription into the cloud device). */
+export function CloudLimitAlert({ view, onOwnAccount }: { view: CloudDeviceView; onOwnAccount?: () => void }) {
   const alert = limitAlert(view)
   if (!alert) return null
   return (
@@ -309,16 +309,25 @@ export function CloudLimitAlert({ view }: { view: CloudDeviceView }) {
       <AlertTitle>{alert.title}</AlertTitle>
       <AlertDescription>
         <div className="flex flex-wrap gap-2 pt-1">
-          {alert.actions.map((action, i) => (
-            <Button
-              key={action.key}
-              size="sm"
-              variant={i === 0 ? `default` : `outline`}
-              onClick={() => void runAction(source, action.key as CloudSeamAction)}
-            >
-              {action.label}
-            </Button>
-          ))}
+          {alert.actions.map((action, i) =>
+            action.key === `upgrade` ? (
+              <Button key={action.key} size="sm" variant={i === 0 ? `default` : `outline`} asChild>
+                <a href={WEEKLY_USAGE.upgradeUrl} target="_blank" rel="noreferrer" data-action={action.key}>
+                  {action.label}
+                </a>
+              </Button>
+            ) : (
+              <Button
+                key={action.key}
+                size="sm"
+                variant={i === 0 ? `default` : `outline`}
+                data-action={action.key}
+                onClick={onOwnAccount}
+              >
+                {action.label}
+              </Button>
+            )
+          )}
         </div>
       </AlertDescription>
     </Alert>
