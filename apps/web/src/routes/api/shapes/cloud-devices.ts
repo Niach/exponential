@@ -7,6 +7,7 @@ import {
   sqlStringLiteral,
 } from "@/lib/team-membership"
 import { createShapeRouteHandler } from "@/lib/shape-route"
+import { CLOUD_DEVICE_COLUMNS } from "@/lib/shape-columns"
 
 // #EXP-2363 (fixtures/cloud-device.json): the member's cloud device, the
 // 36th shape. Member-only: the owner's row, and a row whose devices row is
@@ -17,24 +18,6 @@ import { createShapeRouteHandler } from "@/lib/shape-route"
 // box), `flags` (abuse + operator flags), `vm_state` (the host's report) and
 // the `shared_team_ids` filter mirror. Checked against the schema by
 // `shape-columns.test.ts`.
-export const CLOUD_DEVICE_COLUMNS = [
-  `id`,
-  `user_id`,
-  `device_row_id`,
-  `tier`,
-  `state`,
-  `queued`,
-  `step`,
-  `image_version`,
-  `period_start`,
-  `active_seconds`,
-  `egress_bytes`,
-  `disk_bytes`,
-  `last_active_at`,
-  `created_at`,
-  `updated_at`,
-] as const
-
 export const Route = createFileRoute(`/api/shapes/cloud-devices`)({
   server: {
     handlers: {

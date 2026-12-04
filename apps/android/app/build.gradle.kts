@@ -133,6 +133,12 @@ val robolectricJars = tasks.register<Sync>("robolectricJars") {
     into(robolectricJarsDir)
 }
 
+// #EXP-2430: Room exports every schema version here (committed); the
+// AutoMigrations of the synced tables are generated from consecutive ones.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 android {
     namespace = "com.exponential.app"
     compileSdk = 37
@@ -169,6 +175,8 @@ android {
             it.systemProperty("exponential.ecore.fixture", File(repoRoot, "packages/ecore/fixtures/ecore.json").absolutePath)
             // #VAPP-324: the v7 time tracker (AppExpressTest).
             it.systemProperty("exponential.apps.timeTracker7", File(repoRoot, "samples/apps/v7/time-tracker/package.json").absolutePath)
+            // #VAPP-340: the host boundary's `portEnvelope` (AppExpressPortsTest).
+            it.systemProperty("exponential.apps.expressHost", File(repoRoot, "packages/eengine/fixtures/express-host.json").absolutePath)
         }
     }
 
@@ -185,8 +193,8 @@ android {
         applicationId = "at.exponential"
         minSdk = 26
         targetSdk = 36
-        versionCode = 248
-        versionName = "0.14.165"
+        versionCode = 250
+        versionName = "0.14.167"
 
         // #LOGS-2: release CI mints one per build and uploads the R8 mapping
         // under it (build-android.yml); empty = no mapping to name.

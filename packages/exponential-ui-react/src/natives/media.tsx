@@ -11,7 +11,7 @@ import { NodeView, mergeStyle, withClass } from "../node-view"
 import { MEDIA_ASPECT_RATIO, MEDIA_INTRINSIC_WIDTH, seekFraction, waveformBars, WAVEFORM } from "@exponential_app/eui"
 import { useElementSize } from "../platform"
 import type { UiNode } from "@exponential_app/eui"
-import { audioClockReserve, imageSourceOf, mediaClock, type ImageSourceVerdict } from "@exponential_app/eui/web"
+import { audioClockReserve, audioStarted, audioStopped, imageSourceOf, mediaClock, type ImageSourceVerdict } from "@exponential_app/eui/web"
 import { AVATAR_PALETTE, avatarFallbackColors, avatarHueIndex, avatarHueKey, avatarInitials } from "@exponential_app/eui/web/primitives"
 
 /** The media box's intrinsic width (catalog/layout.json
@@ -147,7 +147,8 @@ export function VideoNative({ node, props, rootProps }: NativeProps) {
  *  desktop, iOS and Android draw it; a hidden `<audio>` plays. #FEED-324:
  *  `startMs` = the clock's first position and where the first play starts
  *  (later plays resume); `size: compact` = the bar's play button + clock
- *  only, fit to its content (a Row's trailing slot), the title its name. */
+ *  only, fit to its content (a Row's trailing slot), the title its name.
+ *  #FEED-346: one plays at a time per app (`audioStarted` pauses the other). */
 export function AudioFace({ host, t, rootProps, part, src, durationMs: given, title = ``, peaks, startMs = 0, compact = false }: MediaFaceProps & { title?: string; peaks?: unknown; startMs?: number; compact?: boolean }) {
   const url = useMediaSrc(host, src, `stream`)
   const audio = useRef<HTMLAudioElement>(null)
@@ -166,6 +167,13 @@ export function AudioFace({ host, t, rootProps, part, src, durationMs: given, ti
     setPosition(start)
     setFailed(false)
   }, [url, start])
+  // FEED-346: leaving the screen leaves the app's audio session.
+  useEffect(() => {
+    const el = audio.current
+    return () => {
+      if (el) audioStopped(el)
+    }
+  }, [])
   const durationMs = (given !== undefined && given > 0 ? given : loadedMs) ?? 0
   const Glyph = playing ? CHROME.pause : CHROME.play
   const toggle = () => {
@@ -225,10 +233,21 @@ export function AudioFace({ host, t, rootProps, part, src, durationMs: given, ti
         src={url}
         preload="none"
         aria-label={title || undefined}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
-        onError={() => {
+        onPlay={(e) => {
+          // FEED-346: one plays at a time per app; this one pauses the other.
+          audioStarted(e.currentTarget)
+          setPlaying(true)
+        }}
+        onPause={(e) => {
+          audioStopped(e.currentTarget)
+          setPlaying(false)
+        }}
+        onEnded={(e) => {
+          audioStopped(e.currentTarget)
+          setPlaying(false)
+        }}
+        onError={(e) => {
+          audioStopped(e.currentTarget)
           setPlaying(false)
           if (url && attempted.current) setFailed(true)
         }}

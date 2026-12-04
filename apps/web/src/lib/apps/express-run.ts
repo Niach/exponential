@@ -16,7 +16,7 @@
 //
 // Pure apart from the injected deps (engine, rows, commit, ui), so the run
 // path is unit-tested against the time tracker's v7 envelope.
-import { HOST_PORT_KINDS, hostArgs, hostChanges, hostPortCall, hostState, hostView, replayPorts, type HostCall, type HostChange, type StoredRow } from "@exp/eengine/express-host"
+import { HOST_PORT_KINDS, hostArgs, hostFunctions, hostChanges, hostPortCall, hostState, hostView, replayPorts, type HostCall, type HostChange, type StoredRow } from "@exp/eengine/express-host"
 import type { ExpressEngine, Invocation, PortAnswer, RunOutcome } from "@exp/eengine/express"
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === `object` && !Array.isArray(v)
@@ -50,7 +50,9 @@ export function expressApp(envelope: unknown, hash?: string | null): ExpressApp 
     body: envelope.body as Record<string, unknown>,
     engineBody: projected.engineBody,
     actions: projected.actions,
-    view: projected.view,
+    // #VAPP-340: the screens' direct `exponential_*` calls the body declares
+    // run as format 6 ran them (`hostFunctions`: grants, else the consent card).
+    view: { ...projected.view, functions: hostFunctions(envelope.body) },
   }
 }
 

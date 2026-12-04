@@ -321,7 +321,8 @@ function jsonForm(type: string, v: unknown): unknown {
 
 // ---- the converter ----
 
-type Param = { name: string; type: string }
+/** `max`: a list param's bound (express-convert.json: params take the field rule, #VAPP-338). */
+type Param = { name: string; type: string; max?: number }
 type Step = Record<string, unknown>
 
 /** A surface binding an action may read: `/p` bound to `records:<kind>` with
@@ -417,7 +418,7 @@ function fields7(ctx: Ctx, schema: Record<string, unknown>, at: string, kind7: s
 function params7(ctx: Ctx, schema: unknown, at: string): Param[] {
   if (!isObject(schema)) return []
   const fields = fields7(ctx, schema, at, null, [])
-  return Object.entries(fields).map(([name, f]) => ({ name, type: f.type as string }))
+  return Object.entries(fields).map(([name, f]) => ({ name, type: f.type as string, ...(typeof f.max === `number` ? { max: f.max } : {}) }))
 }
 
 /** A format 6 literal or CEL slot → format 7 CEL, or null (reported). */
@@ -938,7 +939,7 @@ function convertTests(ctx: Ctx, tests: unknown[], pkg: Record<string, unknown>, 
     if (!run || !own(actions, name)) return issue(ctx, at, `test`)
     if (t.as !== undefined || t.role !== undefined) return issue(ctx, at, `testAccess`)
     // Port answers: each `results.<name>` is the answer of the call step that names it, in step order.
-    const inputs: unknown[] = []
+    const inputs: Record<string, unknown>[] = []
     if (run.results !== undefined) {
       const steps6 = isObject(actions6[name]) && Array.isArray((actions6[name] as Record<string, unknown>).steps) ? ((actions6[name] as Record<string, unknown>).steps as unknown[]) : []
       const results = isObject(run.results) ? run.results : {}
@@ -1026,7 +1027,7 @@ function convertTests(ctx: Ctx, tests: unknown[], pkg: Record<string, unknown>, 
       if (Array.isArray(e.calls) && !e.calls.length) warn(ctx, `${at}/expect/calls`, `testNoCalls`)
     }
     if (ctx.issues.some((x) => x.path.startsWith(`${at}/`))) return
-    out.push({ name: typeof t.name === `string` ? t.name : `test ${i}`, given: { state, ...(inputs.length ? { inputs } : {}) }, run: { action: name, args, origin: `gesture`, now, rand: `0`.repeat(64), device: `test` }, expect })
+    out.push({ name: typeof t.name === `string` ? t.name : `test ${i}`, given: { state, ...(inputs.length ? { inputs: inputs.map((x) => ({ ...x, result: mapIds(x.result, ids) })) } : {}) }, run: { action: name, args, origin: `gesture`, now, rand: `0`.repeat(64), device: `test` }, expect })
   })
   return out
 }

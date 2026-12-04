@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { engineFindings, portLines, portsLine } from "./engine-check"
+import { engineFindings, portLines, portsLine, screenCallsLine } from "./engine-check"
 
 const ROOT = join(__dirname, `..`, `..`, `..`, `..`, `..`, `..`)
 const v7 = (id: string) => JSON.parse(readFileSync(join(ROOT, `samples/apps/v7/${id}/package.json`), `utf8`))
@@ -51,10 +51,59 @@ describe(`the port-kind gate`, () => {
     expect(portLines(env.body as never)).toEqual([{ name: `m5_staging`, kind: `mcp`, class: `screenUpstream` }])
     expect(await engineFindings(env)).toEqual([])
   })
+  it(`an upstream only converted exposes use is the broker's (m5-admin-staging)`, async () => {
+    const env = await converted({
+      ...base,
+      upstreams: [`m5-staging`],
+      exposes: [
+        { name: `staging_whoami`, description: `Who am I on staging`, access: `read`, run: { upstream: `m5-staging`, tool: `whoami`, args: {} } },
+        { name: `staging_list_users`, description: `List staging users`, access: `read`, run: { upstream: `m5-staging`, tool: `list_users`, args: {} } },
+      ],
+      templates: { main: { data: {}, components: [{ id: `root`, component: `Page`, title: `Admin` }] } },
+    })
+    const body = env.body as Record<string, any>
+    expect(Object.keys(body.actions).sort()).toEqual([`staging_list_users`, `staging_whoami`])
+    expect(portsLine(portLines(body))).toBe(`m5_staging: mcp expose upstream (broker)`)
+    expect(await engineFindings(env)).toEqual([])
+  })
+  it(`an upstream a screen action uses is still UNSERVED`, async () => {
+    const env = await converted(base)
+    const body = {
+      ...(env.body as Record<string, unknown>),
+      ports: { m5: { kind: `mcp`, ops: [`whoami`], scope: { server: `m5` } } },
+      actions: { press: { params: [], uses: [`m5`], steps: [{ op: `port`, port: `m5`, call: `whoami`, args: {} }] } },
+    }
+    expect(portsLine(portLines(body))).toBe(`m5: mcp UNSERVED`)
+  })
   it(`a kind no host serves is its own finding and holds the app`, async () => {
     const env = await converted(base)
     const body = { ...(env.body as Record<string, unknown>), ports: { mail: { kind: `test.mail`, ops: [`send`], scope: {} } } }
     expect(portsLine(portLines(body))).toBe(`mail: test.mail UNSERVED`)
     expect(await engineFindings({ ...env, body })).toEqual([`portUnserved at /ports/mail/kind (test.mail)`])
+  })
+  // wohnung-watch: Start/Stop listening and Delete call Exponential straight from the screen.
+  const screenPkg = (functions: string[]) => ({
+    ...base,
+    functions: [`records_*`, ...functions],
+    templates: {
+      main: {
+        data: {},
+        components: [
+          { id: `root`, component: `Page`, title: `Watch`, children: [`start`, `del`] },
+          { id: `start`, component: `Button`, label: `Start listening`, on: { press: { functionCall: { "@call": `exponential_sessions_send`, args: { deviceId: `d1`, text: `listen` } } } } },
+          { id: `del`, component: `Button`, label: `Delete`, on: { press: { functionCall: { "@call": `exponential_attachments_delete`, args: { id: `a1` } } } } },
+        ],
+      },
+    },
+  })
+  it(`a screen's declared exponential calls are served (wohnung-watch)`, async () => {
+    const env = await converted(screenPkg([`exponential_sessions_send`, `exponential_attachments_delete`]))
+    expect(screenCallsLine(env.body as never)).toBe(`exponential_attachments_delete served, exponential_sessions_send served`)
+    expect(await engineFindings(env)).toEqual([])
+  })
+  it(`a screen call the package does not declare is UNSERVED and holds the app`, async () => {
+    const env = await converted(screenPkg([`exponential_sessions_send`]))
+    expect(screenCallsLine(env.body as never)).toBe(`exponential_attachments_delete UNSERVED, exponential_sessions_send served`)
+    expect(await engineFindings(env)).toEqual([`screenCallUnserved exponential_attachments_delete`])
   })
 })

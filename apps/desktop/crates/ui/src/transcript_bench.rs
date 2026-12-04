@@ -98,6 +98,7 @@ pub(crate) fn rows() -> Vec<SessionChatRow> {
         answers: None,
         feedback: None,
         surface_data: None,
+        title: None,
     });
     for n in 12..18 {
         rows.push(SessionChatRow::Message {
