@@ -19,12 +19,13 @@ import {
 } from "@exp/domain-contract/waits"
 import type { SessionWatchingJson } from "@exp/db-schema"
 import { CiSurface } from "@/components/ci/ci-surface"
-import { issueCollection, pullRequestCollection, sessionCollection, sessionIssueCollection } from "@/lib/collections"
+import { issueCollection, issueStatusCollection, pullRequestCollection, sessionCollection, sessionIssueCollection } from "@/lib/collections"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { appLinkPath, classifyAppLink } from "@/lib/app-link"
 import { trpc } from "@/lib/trpc-client"
 import { useSessionTitles } from "@/hooks/use-session-tree"
-import { useTeamStatuses } from "@/hooks/use-team-statuses"
+import { buildStatusOptions, defaultStatusOptions, resolveIssueStatus } from "@/lib/team-statuses"
+import type { IssueStatusRow } from "@/db/schema"
 import type { PullRequestRow, SessionRow } from "@/lib/session-tree"
 
 type IssueRow = { id: string; identifier: string; title: string; status: string; statusId?: string | null; teamId: string }
@@ -85,7 +86,24 @@ export function useWaits(
   )
   const sessions = (sessionRows ?? []) as SessionRow[]
   const { titles } = useSessionTitles(sessions)
-  const statuses = useTeamStatuses(session.teamId ?? undefined)
+  // #EXP-2462: a watched issue's status reads ITS OWN team's statuses (an
+  // Assistant watches issues of every scope team).
+  const issueTeamIds = useMemo(
+    () => [...new Set(((issueRows ?? []) as IssueRow[]).filter((issue) => issueIds.includes(issue.id)).map((issue) => issue.teamId))].sort(),
+    [issueRows, issueIds.join(`,`)] // eslint-disable-line react-hooks/exhaustive-deps
+  )
+  const { data: statusRows } = useLiveQuery((q) =>
+    issueTeamIds.length > 0 ? q.from({ st: issueStatusCollection }).where(({ st }) => inArray(st.teamId, issueTeamIds)) : undefined
+  )
+  const statuses = useMemo(() => {
+    const byTeam = new Map<string, IssueStatusRow[]>()
+    for (const row of (statusRows ?? []) as IssueStatusRow[]) byTeam.set(row.teamId, [...(byTeam.get(row.teamId) ?? []), row])
+    const options = new Map([...byTeam].map(([teamId, rows]) => [teamId, buildStatusOptions(rows)]))
+    return (issue: IssueRow) => {
+      const own = options.get(issue.teamId) ?? defaultStatusOptions()
+      return resolveIssueStatus(issue as never, own, new Map(own.map((option) => [option.id, option])))
+    }
+  }, [statusRows])
 
   const input = useMemo<WaitsInput>(() => {
     const issuesById = new Map(((issueRows ?? []) as IssueRow[]).map((issue) => [issue.id, issue]))
@@ -112,7 +130,7 @@ export function useWaits(
       issues: issueIds.flatMap((id) => {
         const issue = issuesById.get(id)
         if (!issue) return []
-        const status = statuses.resolve(issue as never)
+        const status = statuses(issue)
         return [{ id, identifier: issue.identifier, title: issue.title, status: status.name, category: status.category }]
       }),
       query,
