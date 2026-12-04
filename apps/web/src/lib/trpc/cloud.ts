@@ -5,7 +5,7 @@ import { router, authedProcedure, generateTxId } from "@/lib/trpc"
 import { cloudEntitlements } from "@/db/schema"
 import { currentUsage, runCloudAction, sqlCloudStore, type CloudActionInput } from "@/lib/cloud/devices"
 import { kickCloudScheduler } from "@/lib/cloud/scheduler"
-import { CLOUD_DEVICE_COLUMNS } from "@/routes/api/shapes/cloud-devices"
+import { CLOUD_DEVICE_COLUMNS } from "@/lib/shape-columns"
 
 // #EXP-2363 (fixtures/cloud-device.json): the member's cloud device. The row
 // itself syncs (the `cloud_devices` shape); this router is its actions and

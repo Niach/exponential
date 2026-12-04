@@ -4,6 +4,7 @@ import {
   getUserTeamIds,
 } from "@/lib/team-membership"
 import { createShapeRouteHandler } from "@/lib/shape-route"
+import { ISSUE_SUBSCRIBER_COLUMNS } from "@/lib/shape-columns"
 
 // Subscription rows, team-scoped + trash-aware via the static
 // board_deleted_at predicate (REV2-5) so a trashed board's subscriptions
@@ -24,16 +25,7 @@ export const Route = createFileRoute(`/api/shapes/issue-subscribers`)({
     handlers: {
       GET: createShapeRouteHandler({
         table: `issue_subscribers`,
-        columns: [
-          `id`,
-          `issue_id`,
-          `user_id`,
-          `team_id`,
-          `source`,
-          `unsubscribed`,
-          `created_at`,
-          `updated_at`,
-        ],
+        columns: ISSUE_SUBSCRIBER_COLUMNS,
         getWhere: async (userId) => {
           const teamIds = userId ? await getUserTeamIds(userId) : []
           return buildTeamScopedChildWhere(teamIds)
