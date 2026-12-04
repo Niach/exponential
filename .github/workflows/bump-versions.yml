@@ -130,7 +130,7 @@ jobs:
           $VERSIONS
           \`\`\`
 
-          This PR only rewrites the committed versions. **It pushes no tags and releases nothing.** Changelog entries (prepend to \`apps/web/src/lib/changelog.ts\`, replace \`LATEST\` in \`crates/ui/src/changelog.rs\`), Android/iOS store notes stay by hand. After merging, a person tags the merge commit (lightweight tags):
+          This PR only rewrites the committed versions. **It pushes no tags and releases nothing.** Changelog entries (\`apps/web/src/lib/changelog.ts\` + \`crates/ui/src/changelog.rs\`), Android/iOS store notes stay by hand. After merging, a person tags the merge commit (lightweight tags):
 
           \`\`\`
           git pull

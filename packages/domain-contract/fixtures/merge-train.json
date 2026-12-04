@@ -2191,16 +2191,10 @@
       {
         "name": "changelog",
         "paths": [
-          "apps/web/src/lib/changelog.ts"
-        ],
-        "strategy": "prepend-union"
-      },
-      {
-        "name": "desktop changelog",
-        "paths": [
+          "apps/web/src/lib/changelog.ts",
           "apps/desktop/crates/ui/src/changelog.rs"
         ],
-        "strategy": "take-later"
+        "strategy": "prepend-union"
       },
       {
         "name": "migrations",
@@ -2381,14 +2375,7 @@
             "name": "changelog",
             "strategy": "prepend-union",
             "paths": [
-              "apps/web/src/lib/changelog.ts"
-            ],
-            "command": null
-          },
-          {
-            "name": "desktop changelog",
-            "strategy": "take-later",
-            "paths": [
+              "apps/web/src/lib/changelog.ts",
               "apps/desktop/crates/ui/src/changelog.rs"
             ],
             "command": null

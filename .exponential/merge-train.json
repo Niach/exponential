@@ -9,16 +9,10 @@
     {
       "name": "changelog",
       "paths": [
-        "apps/web/src/lib/changelog.ts"
-      ],
-      "strategy": "prepend-union"
-    },
-    {
-      "name": "desktop changelog",
-      "paths": [
+        "apps/web/src/lib/changelog.ts",
         "apps/desktop/crates/ui/src/changelog.rs"
       ],
-      "strategy": "take-later"
+      "strategy": "prepend-union"
     },
     {
       "name": "migrations",

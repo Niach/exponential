@@ -67,9 +67,7 @@ fn every_fixture_section_is_replayed() {
     let f = fixture();
     let mut keys: Vec<&String> = f.as_object().unwrap().keys().collect();
     keys.sort();
-    // #VAPP-340's port sections (`outboxCases`, `portBody`, `portCallCases`,
-    // `portEnvelope`, `servedKinds`) replay in crate eengine (`tests/express_ports.rs`).
-    assert_eq!(keys, ["$comment", "app", "argsCases", "body", "changeCases", "decCases", "outboxCases", "portBody", "portCallCases", "portEnvelope", "screenCases", "servedKinds", "stateCases", "storedKindCases", "viewCases"]);
+    assert_eq!(keys, ["$comment", "app", "argsCases", "body", "changeCases", "decCases", "screenCases", "stateCases", "storedKindCases", "viewCases"]);
 }
 
 #[test]

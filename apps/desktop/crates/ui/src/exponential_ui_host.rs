@@ -1188,31 +1188,6 @@ fn action_fn(name: String, target: domain::app_actions::ActionTarget, app_id: Op
     })
 }
 
-/// #VAPP-340: the format 7 `exponential` port of `scope`'s app (crate
-/// `app_express`): the gate = a typed action's consent hook (the app's
-/// grants, else the consent window; never under Run as), the call = the
-/// typed action's tools/call as the viewer (its failure toasted).
-pub(crate) fn express_exponential(scope: Option<HostScope>) -> crate::app_express::Exponential {
-    let gate = consent_hook(scope.clone());
-    let run_as = scope.as_ref().is_some_and(|s| s.run_as.is_some());
-    let app_id = scope.map(|s| s.app_id);
-    crate::app_express::Exponential {
-        gate: Rc::new(move |call: &FunctionCallInfo, cx: &mut App| {
-            if run_as || domain::app_actions::parse_action_name(&call.name).is_none() {
-                return Task::ready(false);
-            }
-            gate(call, cx)
-        }),
-        call: Rc::new(move |name: &str, args: Value, cx: &mut App| match domain::app_actions::parse_action_name(name) {
-            Some(target) => {
-                let info = FunctionCallInfo { surface_id: String::new(), component_id: String::new(), name: name.to_string(), args: args.clone() };
-                action_fn(name.to_string(), target, app_id.clone())(args, &info, cx)
-            }
-            None => Task::ready(Err(format!("{name} is not an Exponential operation"))),
-        }),
-    }
-}
-
 /// VAPP-120: a typed action the app's grants name runs without asking
 /// (the web's `onFunctionCall`); `harness_mcp` and anything untyped always
 /// ask.

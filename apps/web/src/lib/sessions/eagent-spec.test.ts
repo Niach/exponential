@@ -16,7 +16,7 @@ import { ASSISTANT_SILENT_EVENTS } from "@/lib/agents/assistant-chat"
 import { TRIGGER_COPY } from "@/lib/agents/triggers"
 import { agentReuseRefusal } from "./agent-reuse"
 import { askHiddenText, askText, BUS_COPY, privateText, REPORT_FALLBACK, REPORT_REASONS } from "./bus"
-import { BACKGROUND_STUCK_MINUTES, DANGLING_WINDOW, silentMinutes } from "./watchdog"
+import { BACKGROUND_STUCK_MINUTES, silentMinutes } from "./watchdog"
 import { PLAIN_IN_SEALED_TREE_MESSAGE, START_NEEDS_WORK } from "./send"
 import { SESSION_WATCH_MAX, WATCH_COPY } from "./watches"
 import {
@@ -81,9 +81,6 @@ describe(`eagent spec: the server's copy`, () => {
     expect(spec.offlineInputText(`mint`)).toBe(BUS_COPY.session_offline_input(`mint`))
     expect(spec.offlineInputText(null)).toBe(BUS_COPY.session_offline_input(null))
     expect(spec.stuckText(42)).toBe(BUS_COPY.session_stuck(42))
-    expect(spec.danglingText()).toBe(BUS_COPY.session_dangling)
-    expect(spec.danglingListenersText()).toBe(BUS_COPY.session_dangling_listeners)
-    expect(DANGLING_WINDOW).toBe(spec.DANGLING_WINDOW)
     expect(spec.prOpenedText(7, `https://x.test/7`)).toBe(BUS_COPY.pr_opened(7, `https://x.test/7`))
     for (const blocked of [
       { window: `weekly`, resetsAt: `2026-11-03T19:00:00.000Z` },

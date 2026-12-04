@@ -7,16 +7,11 @@
 // `apps.records.batch` as ONE transaction (PascalCase kinds: the server maps them), and only then the `ui` port's effects
 // apply (desktop `UiHost`: setSurface, toast, navigate). A rollback or a
 // refusal = the failed-action toast with the package's message. Ports other
-// than `ui` and `seq` answer `portUnavailable` on the web, except (#VAPP-340)
-// `exponential` (express-host.json `portCallCases`/`outboxCases`): each call
-// is an `exponential_<noun>_<op>` function, gated like format 6 gated it (the
-// app's grants, else the consent card) and run as the viewer: a `read` op
-// during the run (the run replays with the answers it has, `replayPorts`), an
-// effect gated before the commit and run after it, before the `ui` effects.
+// than `ui` and `seq` answer `portUnavailable` on the web.
 //
 // Pure apart from the injected deps (engine, rows, commit, ui), so the run
 // path is unit-tested against the time tracker's v7 envelope.
-import { HOST_PORT_KINDS, hostArgs, hostChanges, hostPortCall, hostState, hostView, replayPorts, type HostCall, type HostChange, type StoredRow } from "@exp/eengine/express-host"
+import { hostArgs, hostChanges, hostState, hostView, type HostChange, type StoredRow } from "@exp/eengine/express-host"
 import type { ExpressEngine, Invocation, PortAnswer, RunOutcome } from "@exp/eengine/express"
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === `object` && !Array.isArray(v)
@@ -79,11 +74,8 @@ const portKind = (body: Record<string, unknown>, port: string): string | null =>
   return isObject(p) && typeof p.kind === `string` ? p.kind : null
 }
 
-/** The web answers no host port but `exponential` (no `read`/`reserve` port of another kind lives here). */
+/** The web answers no host port (no `read`/`reserve` port lives here yet). */
 export const webPorts = (): PortAnswer => ({ error: `portUnavailable` })
-
-/** #VAPP-340: past this many `read` answers a run stops (a loop that never settles). */
-export const MAX_PORT_READS = 32
 
 export type UiEffect = { op: string; args: Record<string, unknown> }
 
@@ -98,15 +90,9 @@ export interface ExpressRunDeps {
   /** The failed-action toast (the package's message, else the code). */
   failed: (message: string) => void
   device: string
-  /** #VAPP-340: an `exponential` call's gate (the app's grants, else the
-   *  consent card): null = allowed, else why not. Absent = the port is
-   *  unavailable (nothing reaches Exponential). */
-  gate?: (call: HostCall) => Promise<string | null>
-  /** #VAPP-340: run an allowed call as the viewer (a tools/call); its answer, or a throw. */
-  call?: (call: HostCall) => Promise<unknown>
-  /** The port kinds beyond the engine's built-ins (the host's are `HOST_PORT_KINDS`; a check's stub adds its own). */
+  /** The port kinds beyond the engine's built-ins (none on the web yet; a check's stub). */
   portKinds?: Record<string, unknown>
-  /** The `read`/`reserve` ports' answers (a check's stub; default: the `exponential` replay, else `webPorts`). */
+  /** The `read`/`reserve` ports' answers (default `webPorts`: none on the web). */
   ports?: (port: string, op: string, args: unknown, pkg: string) => PortAnswer
   /** An effect of a port other than `ui` (default: none on the web, the run
    *  fails `portUnavailable`); a check's stub records it, after the commit. */
@@ -118,7 +104,7 @@ export interface ExpressRunDeps {
   writeId?: () => string
 }
 
-export type ExpressRunResult = { ok: true; writes: CommitWrite[]; calls: HostCall[] } | { error: string }
+export type ExpressRunResult = { ok: true; writes: CommitWrite[] } | { error: string }
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? []) === JSON.stringify(b ?? [])
 
@@ -138,62 +124,27 @@ export async function runExpressAction(app: ExpressApp, appId: string, action: s
     rand: deps.rand?.() ?? randHex(),
     device: deps.device,
   }
-  const serves = !!deps.gate && !!deps.call
-  const answers: PortAnswer[] = []
   let outcome: RunOutcome
-  for (;;) {
-    const replay = replayPorts(app.body, answers)
-    try {
-      outcome = deps.engine.run(
-        { package: app.packageRef, body: app.engineBody, portKinds: { ...HOST_PORT_KINDS, ...deps.portKinds }, state, invocation, screenForms: true },
-        deps.ports ?? (serves ? replay.ports : webPorts)
-      )
-    } catch (error) {
-      return fail(error instanceof Error ? error.message : String(error))
-    }
-    const pending = deps.ports ? null : replay.pending()
-    if (!pending) break
-    // A `read` of the `exponential` port: gate it, run it, run again with its answer.
-    if (answers.length >= MAX_PORT_READS) return fail(`portFailed`)
-    const refused = await deps.gate!(pending)
-    if (refused !== null) return fail(refused)
-    try {
-      answers.push({ result: (await deps.call!(pending)) ?? null })
-    } catch (error) {
-      return fail(error instanceof Error ? error.message : String(error))
-    }
+  try {
+    outcome = deps.engine.run({ package: app.packageRef, body: app.engineBody, ...(deps.portKinds ? { portKinds: deps.portKinds } : {}), state, invocation, screenForms: true }, deps.ports ?? webPorts)
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error))
   }
   if (outcome.outcome !== `committed`) return fail(outcome.message ?? outcome.code)
   // `seq` lives in the engine state (`$seq`), which the web does not store
   // yet: a number drawn here would be drawn again next time.
   if (!sameJson(state[`$seq`], outcome.state[`$seq`])) return fail(`portUnavailable`)
-  // The outbox (express-host.json `outboxCases`): `ui` effects in the
-  // screens' JSON forms (#VAPP-337 `screenArgs`), `exponential` calls
-  // (`hostPortCall`), anything else `portUnavailable` (a check's stub
-  // records it through `effect`).
   const ui: UiEffect[] = []
-  const calls: HostCall[] = []
   const other: { port: string; op: string; args: unknown }[] = []
   for (const entry of outcome.outbox) {
-    const kind = portKind(app.body, entry.port)
-    const shown = entry.screenArgs ?? entry.args
-    if (kind === `ui`) {
-      ui.push({ op: entry.op, args: isObject(shown) ? shown : {} })
+    if (portKind(app.body, entry.port) !== `ui`) {
+      if (!deps.effect) return fail(`portUnavailable`)
+      other.push({ port: entry.port, op: entry.op, args: entry.args })
       continue
     }
-    if (kind === `exponential` && serves) {
-      const c = hostPortCall({ body: app.body, port: entry.port, op: entry.op, args: shown })
-      if (`error` in c) return fail(c.error)
-      calls.push(c)
-      continue
-    }
-    if (!deps.effect) return fail(`portUnavailable`)
-    other.push({ port: entry.port, op: entry.op, args: entry.args })
-  }
-  // Every call is allowed BEFORE anything lands, as format 6 gated its calls.
-  for (const c of calls) {
-    const refused = await deps.gate!(c)
-    if (refused !== null) return fail(refused)
+    // #VAPP-337: the screens' JSON forms (a Dec a number, a Ref the stored uuid).
+    const args = entry.screenArgs ?? entry.args
+    ui.push({ op: entry.op, args: isObject(args) ? args : {} })
   }
   const writes = commitWrites(hostChanges({ app: appId, body: app.body, rows: deps.rows, post: outcome.state }).changes)
   if (writes.length) {
@@ -203,14 +154,7 @@ export async function runExpressAction(app: ExpressApp, appId: string, action: s
       return fail(error instanceof Error ? error.message : String(error))
     }
   }
-  for (const c of calls) {
-    try {
-      await deps.call!(c)
-    } catch (error) {
-      return fail(error instanceof Error ? error.message : String(error))
-    }
-  }
   for (const effect of ui) deps.ui(effect)
   for (const entry of other) deps.effect?.(entry)
-  return { ok: true, writes, calls }
+  return { ok: true, writes }
 }

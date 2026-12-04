@@ -1,7 +1,7 @@
 // #VAPP-324: src/express-host.ts replays every case of fixtures/express-host.json.
 import { describe, expect, test } from "bun:test"
 import fx from "../fixtures/express-host.json" with { type: "json" }
-import { HOST_PORT_KINDS, HOST_SERVED_KINDS, decText, exponentialFunction, exponentialOp, hostArgs, hostChanges, hostOutbox, hostPortCall, hostState, hostView, kindName7, refOf, replayPorts, storedKind, uuidOf } from "./express-host"
+import { decText, hostArgs, hostChanges, hostState, hostView, kindName7, refOf, storedKind, uuidOf } from "./express-host"
 
 const f = fx as any
 
@@ -49,22 +49,4 @@ test(`the Invoices sample's catalog rides in its view and expands to core`, asyn
   }
   walk(reduced.root as never)
   for (const name of names) expect(coreCatalog.components[name]?.kind === `native` || name === `TreeGuides`).toBe(true)
-})
-
-// #VAPP-340: the ports a synced format 7 host serves.
-describe(`express-host.json ports`, () => {
-  for (const c of f.portCallCases) test(`portCall ${c.id}`, () => expect(hostPortCall({ body: f.portBody, port: c.port, op: c.op, args: c.args }) as unknown).toEqual(c.expect))
-  for (const c of f.outboxCases) test(`outbox ${c.id}`, () => expect(hostOutbox({ body: f.portBody, outbox: c.outbox }) as unknown).toEqual(c.expect))
-  test(`servedKinds`, () => expect([...HOST_SERVED_KINDS].sort()).toEqual(f.servedKinds))
-  test(`every op of the exponential kind names its function back`, () => {
-    for (const op of Object.keys(HOST_PORT_KINDS.exponential!.ops)) expect(exponentialOp(exponentialFunction(op))).toBe(op)
-  })
-  test(`replayPorts answers known reads, then records the first pending call`, () => {
-    const r = replayPorts(f.portBody, [{ result: [] }])
-    expect(r.ports(`exponential`, `issues.list`, { limit: 1 }, `p`)).toEqual({ result: [] })
-    expect(r.ports(`exponential`, `issues.list`, { limit: 2 }, `p`)).toEqual({ error: `pending` })
-    expect(r.ports(`exponential`, `issues.list`, { limit: 3 }, `p`)).toEqual({ error: `pending` })
-    expect(r.pending()).toEqual({ function: `exponential_issues_list`, args: { limit: 2 } })
-    expect(replayPorts(f.portBody, []).ports(`http`, `https.get`, {}, `p`)).toEqual({ error: `portUnavailable` })
-  })
 })

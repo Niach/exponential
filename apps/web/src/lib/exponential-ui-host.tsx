@@ -793,12 +793,6 @@ export function createAppHost(options: AppHostOptions): AppHost {
     const failure = actionFailure(name, args, result)
     return failure ? fail(failure.description) : result
   }
-  const typedActions: Record<string, HostFunction> = Object.fromEntries(
-    [...APP_ACTIONS, ...Object.keys(APP_ACTION_ALIASES)].map((name) => {
-      const target = parseActionName(name)!
-      return [name, mcpFunction(name, (args) => callMcp(target.tool, target.op ? { ...args, op: target.op } : args, claim()))]
-    })
-  )
   const upstreamAnswers = new UpstreamAnswers()
   const createTeamSlug = teamCollection.toArray.find((t) => t.id === options.teamId)?.slug
   const host = new AppHost({
@@ -833,7 +827,12 @@ export function createAppHost(options: AppHostOptions): AppHost {
       // VAPP-120: every MCP operation as a typed function (fixtures/app-actions.json):
       // the same tools/call as the viewer, `op` + the args. EXP-1657: the
       // aliases too, so a package published before the split keeps working.
-      ...typedActions,
+      ...Object.fromEntries(
+        [...APP_ACTIONS, ...Object.keys(APP_ACTION_ALIASES)].map((name) => {
+          const target = parseActionName(name)!
+          return [name, mcpFunction(name, (args) => callMcp(target.tool, target.op ? { ...args, op: target.op } : args, claim()))]
+        })
+      ),
       // VAPP-161: the package format's record writes.
       records_upsert: recordsUpsert,
       records_delete: recordsDelete,
@@ -866,26 +865,7 @@ export function createAppHost(options: AppHostOptions): AppHost {
     },
   }, origin, upstreamAnswers)
   host.teamSlug = () => teamCollection.toArray.find((t) => t.id === scope.teamId)?.slug ?? null
-  if (options.express) {
-    // #VAPP-340: the format 7 `exponential` port = these typed actions, gated
-    // as a press of one is (the grants, else the consent card).
-    const exponential: ExpressExponential = {
-      gate: async (call) => {
-        if (!parseActionName(call.name)) return `${call.name} was not allowed`
-        if (grantAllows(grantableTools(options.grantedTools?.()), call.name, call.args)) return null
-        let ok = false
-        try {
-          ok = (await options.consent.ask(call)) === true
-        } catch {
-          ok = false
-        }
-        return ok ? null : `${call.name} was not allowed`
-      },
-      run: (name, args) => typedActions[name]!(args, undefined as never),
-      toasted: (message) => toasted.delete(message),
-    }
-    host.express = expressRunner(host, options.express, scope, runAs, claimed, exponential)
-  }
+  if (options.express) host.express = expressRunner(host, options.express, scope, runAs, claimed)
   // VAPP-221 (apps.json `appFiles`): each picked file goes to the app's
   // upload route, one at a time; its `url` lands in the FileUpload's bound
   // list. A refusal = the failed-action toast; nothing uploads under Run as
@@ -922,15 +902,7 @@ export function createAppHost(options: AppHostOptions): AppHost {
  *  loaded while the host lives), the engine on the first press, the commit
  *  through `apps.records.batch`, then the `ui` effects on the pressed
  *  surface. Run as = refused like every other write. */
-/** #VAPP-340: how the format 7 runner reaches Exponential: the typed
- *  actions' gate and run, and the failure toast a run already showed. */
-interface ExpressExponential {
-  gate: (call: FunctionCallInfo) => Promise<string | null>
-  run: (name: string, args: Record<string, unknown>) => unknown
-  toasted: (message: string) => boolean
-}
-
-function expressRunner(host: AppHost, app: ExpressApp, scope: RecordsScope, runAs: AppHostOptions[`runAs`], claimed: () => { viaApp?: ViaAppClaim }, exponential: ExpressExponential): NonNullable<AppHost[`express`]> {
+function expressRunner(host: AppHost, app: ExpressApp, scope: RecordsScope, runAs: AppHostOptions[`runAs`], claimed: () => { viaApp?: ViaAppClaim }): NonNullable<AppHost[`express`]> {
   const appId = scope.appId
   const rows = appId
     ? incrementalTable(
@@ -940,10 +912,7 @@ function expressRunner(host: AppHost, app: ExpressApp, scope: RecordsScope, runA
         (r: { appId: unknown }) => eq(r.appId, appId)
       )
     : null
-  // A failed Exponential call toasted already (FEED-301's words): once.
-  const failed = (message: string) => {
-    if (!exponential.toasted(message)) failedAction(`save`, `the record`, undefined, { description: message })
-  }
+  const failed = (message: string) => failedAction(`save`, `the record`, undefined, { description: message })
   const run = async (call: FunctionCallInfo, action: string): Promise<FunctionOutcome> => {
     if (runAs) {
       const text = APPS_COPY.runAs.writesOff.replace(`{name}`, runAs.name)
@@ -976,9 +945,6 @@ function expressRunner(host: AppHost, app: ExpressApp, scope: RecordsScope, runA
       },
       ui,
       failed,
-      // #VAPP-340: the `exponential` port, as the press's surface.
-      gate: (c) => exponential.gate({ surfaceId: call.surfaceId, componentId: call.componentId, name: c.function, args: c.args }),
-      call: async (c) => await exponential.run(c.function, c.args),
       device: webDevice(),
       // #VAPP-328: the action inputs a converted action declares (team zone's today, the member).
       inputs: (now) => ({ today: zoneDay((at) => teamZoneOffset(scope.teamId, at), now.getTime()), ...(scope.me ? { me: scope.me } : {}) }),

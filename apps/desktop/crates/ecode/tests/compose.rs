@@ -142,8 +142,7 @@ fn policy() -> TrainRepoConfig {
         setup: None,
         ci: Some(TrainCi { workflows: vec!["ci.yml".into()] }),
         generated: vec![
-            rule("changelog", &["changelog.ts"], ResolveStrategy::PrependUnion, None, None),
-            rule("desktop changelog", &["changelog.rs"], ResolveStrategy::TakeLater, None, None),
+            rule("changelog", &["changelog.ts", "changelog.rs"], ResolveStrategy::PrependUnion, None, None),
             rule("bindings", &["gen/**"], ResolveStrategy::Regenerate, Some("cp src/enum.txt gen/enum.txt"), None),
             rule("migrations", &["db/*.sql", "db/meta/**"], ResolveStrategy::Renumber, Some("bash gen-migration.sh"), Some(&["db/*.sql"])),
             rule("index", &["shots/index.json"], ResolveStrategy::JsonUnion, None, None),
@@ -197,24 +196,19 @@ fn a_unit_that_conflicts_with_the_base_itself_stays_a_plain_conflict() {
     assert_eq!(kinds(&out.units), [(UnitOutcome::Composed, None), (UnitOutcome::Conflict, None)]);
 }
 
-// ── changelogs prepended at one spot (#LOGS-2); the desktop mirror's LATEST
-// replaced in place, the later unit's kept (#EXP-2406) ─────────────────────
+// ── changelogs prepended at one spot (#LOGS-2) ─────────────────────────────
 
 fn rs(id: &str) -> String {
-    rust_changelog(id, &[])
+    rust_changelog(id, &[(233, "a"), (232, "z")])
 }
 
 fn changelog_base() -> (String, String) {
-    (web_changelog(&["a"]), rust_changelog("a", &[]))
+    (web_changelog(&["a"]), rust_changelog("a", &[(232, "z")]))
 }
 
 fn changelog_files(r: &Repo, id: &str) -> String {
     let (ts, rs_) = (web_changelog(&[id, "a"]), rs(id));
     r.branch(&[("changelog.ts", Some(&ts)), ("changelog.rs", Some(&rs_))])
-}
-
-fn both() -> Vec<String> {
-    vec!["changelog".to_string(), "desktop changelog".to_string()]
 }
 
 fn changelog_repo() -> Repo {
@@ -223,7 +217,7 @@ fn changelog_repo() -> Repo {
 }
 
 #[test]
-fn three_units_three_whole_entries_newest_first_the_mirror_the_latest_units() {
+fn three_units_three_whole_entries_newest_first_the_mirror_renumbered() {
     if skip() { return }
     let r = changelog_repo();
     let (b, c, d) = (changelog_files(&r, "b"), changelog_files(&r, "c"), changelog_files(&r, "d"));
@@ -231,11 +225,10 @@ fn three_units_three_whole_entries_newest_first_the_mirror_the_latest_units() {
     let got: Vec<(UnitOutcome, Vec<String>)> = out.units.iter().map(|u| (u.outcome, u.resolved.clone())).collect();
     assert_eq!(
         got,
-        [(UnitOutcome::Composed, vec![]), (UnitOutcome::Composed, both()), (UnitOutcome::Composed, both())]
+        [(UnitOutcome::Composed, vec![]), (UnitOutcome::Composed, vec!["changelog".to_string()]), (UnitOutcome::Composed, vec!["changelog".to_string()])]
     );
     assert_eq!(r.read("changelog.ts"), web_changelog(&["d", "c", "b", "a"]));
-    // LATEST = the web head: the later unit's
-    assert_eq!(r.read("changelog.rs"), rust_changelog("d", &[]));
+    assert_eq!(r.read("changelog.rs"), rust_changelog("d", &[(235, "c"), (234, "b"), (233, "a"), (232, "z")]));
     // the old resolver, a line union, fused them into one object
     let dir = tempdir("union");
     for (n, body) in [("base", web_changelog(&["a"])), ("ours", web_changelog(&["b", "a"])), ("theirs", web_changelog(&["c", "a"]))] {
@@ -265,7 +258,7 @@ fn a_merge_now_that_had_to_resolve_a_conflict_runs_ci_a_clean_one_stays_instant(
     let landed = changelog_files(&r, "b");
     let c = changelog_files(&r, "c");
     let resolved = r.compose(&landed, TrainMode::Untested, vec![one(2, &c)]);
-    assert_eq!(resolved.outcome.units[0].resolved, both());
+    assert_eq!(resolved.outcome.units[0].resolved, ["changelog"]);
     assert_eq!((resolved.outcome.checks, resolved.dispatch), (TrainChecksMode::Dispatched, vec!["ci.yml".to_string()]));
     let clean = r.compose(&r.base, TrainMode::Untested, vec![one(2, &c)]);
     assert_eq!((clean.outcome.checks, clean.dispatch), (TrainChecksMode::Skipped, vec![]));

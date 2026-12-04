@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { engineFindings, portLines, portsLine } from "./engine-check"
+import { engineFindings } from "./engine-check"
 
 const ROOT = join(__dirname, `..`, `..`, `..`, `..`, `..`, `..`)
 const v7 = (id: string) => JSON.parse(readFileSync(join(ROOT, `samples/apps/v7/${id}/package.json`), `utf8`))
@@ -23,38 +23,5 @@ describe(`engineFindings`, () => {
     const env = v7(`time-tracker`)
     const broken = { ...env, body: { ...env.body, tests: [{ ...env.body.tests[0], expect: { outcome: `rolledBack`, code: `require` } }] } }
     expect((await engineFindings(broken))[0]).toMatch(/committed, expected rolledBack/)
-  })
-})
-
-// #VAPP-340: the port-kind gate (the prod dry run held linear-sync,
-// wohnung-watch and m5-admin-staging at /ports/exponential and /ports/m5_staging).
-describe(`the port-kind gate`, () => {
-  const converted = async (pkg: Record<string, unknown>) => {
-    const { convertStored } = await import(`./index`)
-    const c = await convertStored(pkg, null)
-    if (`error` in c) throw new Error(c.error)
-    return c.envelope
-  }
-  const base = { formatVersion: 6, id: `acme.gate`, name: `Gate`, version: `1.0.0`, catalogId: `https://ui.exponential.at/catalogs/exponential-app/v1`, sources: [] }
-  it(`serves the exponential port: linear-sync's start passes`, async () => {
-    const { LINEAR_SYNC_6 } = await import(`../express-linear-sync.fixture`)
-    const env = await converted({ ...LINEAR_SYNC_6, sources: [], functions: [...LINEAR_SYNC_6.functions, `harness_toast`] })
-    expect(portsLine(portLines(env.body as never))).toBe(`exponential: exponential served, ui: ui served`)
-    expect(await engineFindings(env)).toEqual([])
-  })
-  it(`a team MCP server only the screens read is a screen upstream, not an engine port`, async () => {
-    const env = await converted({
-      ...base,
-      upstreams: [`m5-staging`],
-      templates: { main: { data: { rows: [] }, bindings: [{ path: `/rows`, source: `upstream:m5-staging/list_orders` }], components: [{ id: `root`, component: `Page`, title: `Orders` }] } },
-    })
-    expect(portLines(env.body as never)).toEqual([{ name: `m5_staging`, kind: `mcp`, class: `screenUpstream` }])
-    expect(await engineFindings(env)).toEqual([])
-  })
-  it(`a kind no host serves is its own finding and holds the app`, async () => {
-    const env = await converted(base)
-    const body = { ...(env.body as Record<string, unknown>), ports: { mail: { kind: `test.mail`, ops: [`send`], scope: {} } } }
-    expect(portsLine(portLines(body))).toBe(`mail: test.mail UNSERVED`)
-    expect(await engineFindings({ ...env, body })).toEqual([`portUnserved at /ports/mail/kind (test.mail)`])
   })
 })

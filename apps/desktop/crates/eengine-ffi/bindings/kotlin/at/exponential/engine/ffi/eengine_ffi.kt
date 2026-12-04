@@ -1056,12 +1056,6 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_eengine_ffi_checksum_func_express_host_changes(
     ): Int
-    external fun uniffi_eengine_ffi_checksum_func_express_host_outbox(
-    ): Int
-    external fun uniffi_eengine_ffi_checksum_func_express_host_port_call(
-    ): Int
-    external fun uniffi_eengine_ffi_checksum_func_express_host_port_kinds(
-    ): Int
     external fun uniffi_eengine_ffi_checksum_func_express_host_state(
     ): Int
     external fun uniffi_eengine_ffi_checksum_func_express_host_stored_kind(
@@ -1439,12 +1433,6 @@ internal object UniffiLib {
     external fun uniffi_eengine_ffi_fn_func_express_host_args(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_func_express_host_changes(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    external fun uniffi_eengine_ffi_fn_func_express_host_outbox(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    external fun uniffi_eengine_ffi_fn_func_express_host_port_call(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    external fun uniffi_eengine_ffi_fn_func_express_host_port_kinds(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_eengine_ffi_fn_func_express_host_state(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -9600,53 +9588,6 @@ public object FfiConverterSequenceTypeCapability: FfiConverterRustBuffer<List<Ca
     
         
         FfiConverterString.lower(`requestJson`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * #VAPP-340: a committed run's outbox (`{body, outbox}`) → `{ui, calls}` or
-         * `{error, port}` (express-host.json `outboxCases`).
-         */
-    @Throws(EngineException::class) fun `expressHostOutbox`(`requestJson`: kotlin.String): kotlin.String {
-            return FfiConverterString.lift(
-    uniffiRustCallWithError(EngineException) { _status ->
-    UniffiLib.uniffi_eengine_ffi_fn_func_express_host_outbox(
-    
-        
-        FfiConverterString.lower(`requestJson`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * #VAPP-340: an engine call of an `exponential` port (`{body, port, op,
-         * args}`) → `{function, args}` (the format 6 function to gate and run as
-         * the viewer, args in stored forms) or `{error}` (express-host.json `portCallCases`).
-         */
-    @Throws(EngineException::class) fun `expressHostPortCall`(`requestJson`: kotlin.String): kotlin.String {
-            return FfiConverterString.lift(
-    uniffiRustCallWithError(EngineException) { _status ->
-    UniffiLib.uniffi_eengine_ffi_fn_func_express_host_port_call(
-    
-        
-        FfiConverterString.lower(`requestJson`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * #VAPP-340: the run request's `portKinds` (JSON): the `exponential` kind
-         * every synced format 7 host serves (packages/eengine/fixtures/exponential-port.json).
-         */ fun `expressHostPortKinds`(): kotlin.String {
-            return FfiConverterString.lift(
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_eengine_ffi_fn_func_express_host_port_kinds(
-    
-        _status)
 }
     )
     }
