@@ -193,50 +193,6 @@ private struct PlanPageDropState: ViewModifier {
     }
 }
 
-/// One plan picture fitted (contain) on black through the attachment loader.
-struct PlanPictureImage: View {
-    let src: String
-    /// A tap opens THE plan lightbox.
-    let onOpen: () -> Void
-
-    @Environment(AppDependencies.self) private var deps
-    @Environment(\.accountId) private var accountId
-    @State private var image: UIImage?
-
-    private var loader: AttachmentImageLoader {
-        AttachmentImageLoader(
-            baseURL: deps.auth.instanceBaseURL(forAccountId: accountId),
-            accountId: accountId,
-            httpClient: deps.httpClient,
-            pendingImages: [:]
-        )
-    }
-
-    var body: some View {
-        ZStack {
-            Color.black
-            if let image {
-                Image(uiImage: image).resizable().scaledToFit()
-            } else {
-                // The muted fill while it loads (and on the specimen).
-                DesignTokens.Palette.muted
-            }
-        }
-        // #EXP-1949: THE image menu once the picture rendered; the tap opens.
-        .imageActionsMenu(enabled: image != nil, onTap: onOpen) {
-            if let tile = SpecimenPicture.image(src), let png = tile.pngData() { return png }
-            return try await loader.data(ImageActions.originalSrc(src))
-        }
-        .task(id: src) {
-            if let tile = SpecimenPicture.image(src) {
-                image = tile
-                return
-            }
-            image = try? await loader.load(src)
-        }
-    }
-}
-
 /// Styleguide captures only: an attachment id `specimen-<n>` paints a
 /// generated tile, one in `samples.json` its bundled sample
 /// (`SpecimenSamples`, EXP-1654); the captures run without a server.

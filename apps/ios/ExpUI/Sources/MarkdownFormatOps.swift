@@ -345,13 +345,6 @@ public enum MarkdownFormatOps {
         return NSRange(location: location, length: max(0, min(end, text.length) - location))
     }
 
-    /// `setHeading(level: 0, …)` under the name the callers actually mean.
-    /// Only the LINE format goes — inline marks stay (EXP-571).
-    @discardableResult
-    public static func clearLineFormatting(in text: NSMutableAttributedString, paragraphRange: NSRange) -> Int {
-        setHeading(level: 0, in: text, paragraphRange: paragraphRange)
-    }
-
     public static func headingTypingAttributes(
         level: Int,
         from attrs: [NSAttributedString.Key: Any]

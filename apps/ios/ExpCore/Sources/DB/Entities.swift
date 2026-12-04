@@ -407,7 +407,6 @@ public struct SessionEntity: FetchableRecord, PersistableRecord, Identifiable, E
     public let account: String?
     public let model: String?
     public let effort: String?
-    public let planMode: Bool
     public let computerUse: Bool
     public let repositoryId: String?
     /// The working branch, device-written at claim.
@@ -495,7 +494,6 @@ public struct SessionEntity: FetchableRecord, PersistableRecord, Identifiable, E
         account: String? = nil,
         model: String? = nil,
         effort: String? = nil,
-        planMode: Bool = false,
         computerUse: Bool = false,
         repositoryId: String? = nil,
         branch: String? = nil,
@@ -552,7 +550,6 @@ public struct SessionEntity: FetchableRecord, PersistableRecord, Identifiable, E
         self.account = account
         self.model = model
         self.effort = effort
-        self.planMode = planMode
         self.computerUse = computerUse
         self.repositoryId = repositoryId
         self.branch = branch
@@ -588,7 +585,6 @@ public struct SessionEntity: FetchableRecord, PersistableRecord, Identifiable, E
         case rootId = "root_id"
         case userId = "user_id"
         case deviceId = "device_id"
-        case planMode = "plan_mode"
         case computerUse = "computer_use"
         case repositoryId = "repository_id"
         case needsInput = "needs_input"
@@ -632,7 +628,6 @@ extension SessionEntity: Codable {
         account = try c.decodeIfPresent(String.self, forKey: .account)
         model = try c.decodeIfPresent(String.self, forKey: .model)
         effort = try c.decodeIfPresent(String.self, forKey: .effort)
-        planMode = c.decodeWireBool(forKey: .planMode, default: false)
         computerUse = c.decodeWireBool(forKey: .computerUse, default: false)
         repositoryId = try c.decodeIfPresent(String.self, forKey: .repositoryId)
         branch = try c.decodeIfPresent(String.self, forKey: .branch)
@@ -771,15 +766,12 @@ extension SessionIssueEntity: Codable {
 // through `SessionMessage`. `card` = the raw
 // jsonb TEXT of a `MessageCard` (`{kind, …}`, contract `messageCardKind`; an
 // unknown kind renders as nothing); `consumed_at` nil on a person's message =
-// still queued for the device.
+// still queued for the device. The local `conversation_id` column stays,
+// neither written nor read.
 public struct MessageEntity: FetchableRecord, PersistableRecord, Identifiable, Equatable, Sendable {
     public static let databaseTableName = "messages"
 
     public let id: String
-    /// NEW-3/NEW-8: the conversation it lives in (`messages.conversation_id`,
-    /// NOT NULL on the server until #EXP-1730 phase B). Read by nothing:
-    /// `sessionId` keys the row.
-    public let conversationId: String
     /// #EXP-1730: the session it lives in (`messages.session_id`); nil = a
     /// dm/channel row, or one synced before v103 re-arrived.
     public let sessionId: String?
@@ -808,7 +800,6 @@ public struct MessageEntity: FetchableRecord, PersistableRecord, Identifiable, E
 
     public init(
         id: String,
-        conversationId: String,
         rootId: String,
         teamId: String,
         authorKind: String,
@@ -827,7 +818,6 @@ public struct MessageEntity: FetchableRecord, PersistableRecord, Identifiable, E
         self.deliveredAt = deliveredAt
         self.authorSessionId = authorSessionId
         self.attachmentIds = attachmentIds
-        self.conversationId = conversationId
         self.sessionId = sessionId
         self.id = id
         self.rootId = rootId
@@ -849,7 +839,6 @@ public struct MessageEntity: FetchableRecord, PersistableRecord, Identifiable, E
         case authorKind = "author_kind"
         case authorId = "author_id"
         case authorSessionId = "author_session_id"
-        case conversationId = "conversation_id"
         case sessionId = "session_id"
         case attachmentIds = "attachment_ids"
         case answeredAt = "answered_at"
@@ -864,7 +853,6 @@ extension MessageEntity: Codable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        conversationId = try c.decode(String.self, forKey: .conversationId)
         rootId = try c.decode(String.self, forKey: .rootId)
         teamId = try c.decode(String.self, forKey: .teamId)
         authorKind = try c.decode(String.self, forKey: .authorKind)

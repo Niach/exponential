@@ -123,16 +123,6 @@ enum SessionDock {
         )
     }
 
-    /// The hint's action word: sends `/new` exactly like the agent menu's
-    /// New conversation (`send`).
-    static func agentHintAction(_ row: Dock.Row, send: @escaping (String) -> Void) -> AnyView? {
-        guard row.id == Chats.AgentHint.rowId, let action = row.action else { return nil }
-        return AnyView(
-            GlassPill(action, mode: .action { send(Chats.AgentHint.sends) })
-                .accessibilityIdentifier("dock-instructions-new")
-        )
-    }
-
     /// THE Queue's sheet; nil for any other row.
     static func sheet(_ row: Dock.Row, model: AgentSessionModel, close: @escaping () -> Void) -> AnyView? {
         switch row.kind {

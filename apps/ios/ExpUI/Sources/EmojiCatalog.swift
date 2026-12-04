@@ -310,8 +310,4 @@ public struct EmojiPreferences {
         if list.count > Self.maxRecents { list = Array(list.prefix(Self.maxRecents)) }
         defaults.set(list, forKey: Self.recentsKey)
     }
-
-    public func clearRecents() {
-        defaults.removeObject(forKey: Self.recentsKey)
-    }
 }
