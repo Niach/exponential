@@ -1,4 +1,10 @@
 import {
+  PrChecksSpecimen,
+  ResultsTabSpecimen,
+  NeedsYouSpecimen,
+  useIsMobile,
+} from "@exp/ui"
+import {
   CodeBlockSpecimen,
   FeedbackStatesSpecimen,
   TraceSpecimen,
@@ -12,9 +18,6 @@ import {
   ChatSelectionSpecimen,
   ChatMenusSpecimen,
   ChatTranscriptSpecimen,
-  PrChecksSpecimen,
-  ResultsTabSpecimen,
-  NeedsYouSpecimen,
   PhoneTabBarSpecimen,
   ChatHeaderSpecimen,
   PhonePageHeaderSpecimen,
@@ -27,8 +30,7 @@ import {
   SchedulePickerSpecimen,
   PrRowSpecimen,
   SealedLockedSpecimen,
-  useIsMobile,
-} from "@exp/ui"
+} from "@exp/ui/specimens"
 import { CiPageSpecimen } from "@/components/ci/ci-page"
 import { CiRunQueueSpecimen, CiRunSpecimen } from "@/components/ci/ci-run-page"
 import { RunnerSettingsSpecimen } from "@/components/ci/runner-section"
