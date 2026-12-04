@@ -147,6 +147,14 @@ fn quitting_the_app_cuts_a_running_job_within_seconds() {
         &mut sink,
     );
     let ended = Instant::now();
+    if sink.text.contains("cannot hide the app's data") {
+        // The probe passed but entering the namespaces did not (GitHub's
+        // Ubuntu 24.04: setgroups denied): the job fails closed, nothing ran.
+        assert_eq!(outcome.conclusion, CheckConclusion::Failure);
+        eprintln!("namespaces refused at run time here; the job failed closed");
+        let _ = std::fs::remove_dir_all(&root);
+        return;
+    }
     assert_eq!(outcome.conclusion, CheckConclusion::Cancelled, "log:\n{}", sink.text);
     let cut = sink.cut_at.expect("the step never logged `running`");
     let took = ended.duration_since(cut);
