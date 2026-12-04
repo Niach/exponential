@@ -1239,5 +1239,8 @@ writeFileSync(settingsNavKotlinPath, settingsNavKotlin)
 console.log(`Wrote ${settingsNavSwiftPath}`)
 console.log(`Wrote ${settingsNavKotlinPath}`)
 
+// #EXP-2430: Android's generated Room rows (rows.json + rows-kotlin.json).
+await import("./rows-kotlin")
+
 // #EXP-2422: the fixtures' runtime slices (fixtures-runtime/, what app code imports).
 console.log(`Wrote ${writeRuntimeSlices()} runtime fixture slices`)

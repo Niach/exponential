@@ -149,6 +149,12 @@
         }
       ],
       "expected": "CI on #12: failure (gate (https://github.com/o/r/actions/runs/1), lint)."
+    },
+    {
+      "number": 84,
+      "state": "failure",
+      "failing": [],
+      "expected": "CI on #84: failure."
     }
   ],
   "queuedText": [

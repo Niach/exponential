@@ -1,0 +1,1100 @@
+{
+  "$comment": "Kotlin overrides for the generated Android Room rows (#EXP-2430, domain core P3a): packages/domain-contract/scripts/rows-kotlin.ts turns fixtures/rows.json + this file into apps/android/app/src/main/java/com/exponential/app/data/db/Entities.generated.kt (the synced @Entity + @Serializable classes, fields in manifest order, then `extra`). A column without an override hydrates by its Postgres type: the primary key = `str`, boolean = `bool`, integer = `int`, bigint = `long`, double precision = `double` (strict) / `double0`, jsonb = `json`, arrays = `idList`, everything else = `optStr` when nullable, else `str` (strict tables: a required field) or `string` (\"\" default). A field is the column in camelCase (Room column and serial name = the wire name, @JsonNames = the camelCase alias tRPC rows carry). An override is a preset name or {preset?, type?, default? (null = none), serializer?, field? (the Kotlin name), column? (the Room column, when it differs from the wire name), roomDefault? (@ColumnInfo defaultValue), names? (@JsonNames)}. Per table: `omit` (a manifest table Android does not sync, with the reason), `class`, `doc`, `strict`, `indices`, `implements` (the hand-written *Extras interface in Entities.kt or a domain interface), `override` (columns that interface declares), `skip` (columns the entity does not decode; reasons in RowsManifestDriftTest.kt), `columns`, `extra` (local-only columns), `docs` (per column). `room` = the Room version and the synced-schema hash it was cut at: `generate` bumps the version when the hash moves; add the matching AutoMigration in ExponentialDatabase.",
+  "room": {
+    "version": 144,
+    "schemaHash": "39b2f991cec4a397"
+  },
+  "presets": {
+    "str": {
+      "type": "String"
+    },
+    "string": {
+      "type": "String",
+      "default": "\"\""
+    },
+    "optStr": {
+      "type": "String?",
+      "default": "null"
+    },
+    "bool": {
+      "type": "PgBool",
+      "default": "false"
+    },
+    "int": {
+      "type": "Int?",
+      "default": "null",
+      "serializer": "PgIntSerializer"
+    },
+    "int0": {
+      "type": "Int?",
+      "default": "0",
+      "serializer": "PgIntSerializer"
+    },
+    "long": {
+      "type": "Long",
+      "default": "0"
+    },
+    "double": {
+      "type": "Double"
+    },
+    "double0": {
+      "type": "Double",
+      "default": "0.0"
+    },
+    "json": {
+      "type": "String?",
+      "default": "null",
+      "serializer": "JsonAsStringSerializer"
+    },
+    "idList": {
+      "type": "List<String>",
+      "default": "emptyList()",
+      "serializer": "PgUuidArraySerializer"
+    }
+  },
+  "tables": {
+    "teams": {
+      "class": "TeamEntity",
+      "strict": true,
+      "skip": [
+        "pr_opened_status_id",
+        "pr_opened_automation",
+        "pr_merged_status_id",
+        "pr_merged_automation",
+        "end_sessions_on_merge",
+        "lead_assistant_id"
+      ],
+      "columns": {
+        "merge_mode": {
+          "roomDefault": "'auto'",
+          "type": "String",
+          "default": "\"auto\""
+        },
+        "estimation_type": "optStr"
+      },
+      "docs": {
+        "yolo_mode": "(SLOP-4: the team-level support switch is gone — a widget submission IS an issue, and the reporter conversation is its comments.) EXP-1105: yolo mode — the team's agents merge their own PRs, so the Reviews tab hides unless an open PR (= a failed auto-merge) is waiting. Toggled on web + desktop only; an absent column = off.",
+        "merge_mode": "#EXP-1710 (merge-train.json MODE, [MIGRATION_118_119]): contract teamMergeMode, `auto` (the train merges every ready PR) or `approval` (a ready PR waits for a person's Needs approval). Replaces yolo_mode.",
+        "estimation_type": "EXP-630: the team's estimate scale (contract `issueEstimation`: none | exponential | fibonacci | linear | tshirt). `none` (and a row without the column) = estimates OFF, so the chip and the properties row hide; issues keep their point values.",
+        "time_zone": "VAPP-201: the team time zone (an IANA name) app hosts read dates in; null = each device's own (domain `resolveZone`)."
+      }
+    },
+    "boards": {
+      "class": "BoardEntity",
+      "strict": true,
+      "indices": [
+        [
+          "team_id"
+        ]
+      ],
+      "docs": {
+        "icon": "Curated display icon (one of contract boardIconValues) or null for pre-collapse rows — the client falls back to a shape-derived glyph then.",
+        "repository_id": "Nullable — a repository is optional on every board (EXP-121). Coding/PR affordances gate on its PRESENCE, never on `type`. repository_id rides on the existing boards shape; the repo name is resolved via the `repositories` tRPC router on demand.",
+        "default_branch": "EXP-712: the board's OWN branch — the base its coding-session worktrees branch from and the base its PRs target. NULL = follow the backing repo's (team-pin aware) default branch, so two boards on one repo can develop on different branches. Only meaningful with a repository.",
+        "deleted_at": "Soft-delete (trash) marker — part of the boards shape contract. Always NULL inside the shape (the server where-clause excludes trashed rows; a trash arrives as a delete/move-out message), but queries still filter on it defensively so a stale pre-delete row can never resurface."
+      }
+    },
+    "issues": {
+      "class": "IssueEntity",
+      "strict": true,
+      "indices": [
+        [
+          "board_id"
+        ],
+        [
+          "status"
+        ],
+        [
+          "assignee_id"
+        ],
+        [
+          "due_date"
+        ]
+      ],
+      "implements": "IssueSearch.Row",
+      "override": [
+        "id",
+        "identifier",
+        "title",
+        "description",
+        "status",
+        "created_at",
+        "updated_at"
+      ],
+      "columns": {
+        "number": {
+          "type": "Int",
+          "default": null
+        },
+        "description": "json",
+        "estimate": {
+          "type": "Int?",
+          "default": "null"
+        },
+        "source": "optStr"
+      },
+      "docs": {
+        "status": "The dual-written builtin ANCHOR (EXP-314): still one of the 7 enum wire values on every row, so enum-only writers and old clients keep working. EXP-922: it is also `IssueSearch.Row.status` — undone issues rank above done ones in every search.",
+        "status_id": "The issue's team status ROW (EXP-314). Nullable: pre-backfill rows and enum-only writes rely on the server trigger deriving it, and clients resolve status_id → anchor → constructed default (IssueStatusResolver).",
+        "estimate": "EXP-630: story points — always a point NUMBER, rendered on the team's `estimation_type` scale (domain/IssueEstimate.kt). NULL = not estimated.",
+        "draft_id": "EXP-1231: the draft this issue was created from (`issues.create({draftId})` stamps it). An open draft page that sees an issue carrying its draft id replaces itself with that issue ([com.exponential.app.domain.IssueDraftPage.fate]).",
+        "assignee_agent_id": "#EXP-1383: an AGENT assignee (exclusive with `assignee_id`; the server clears one when it sets the other) and the agent whose session filed it.",
+        "via_app_id": "#VAPP-229 (via-app.json): the app whose tool filed it (\"via <app>\" on the creation row); SET NULL when the app goes."
+      },
+      "doc": "`issues` shape row. EXP-892: the ONE issue-search engine ranks these rows directly (Search tab, the pickers); IssueSearch.Row is pure projection, nothing is stored."
+    },
+    "labels": {
+      "class": "LabelEntity",
+      "strict": true,
+      "indices": [
+        [
+          "team_id"
+        ]
+      ]
+    },
+    "issue_statuses": {
+      "class": "IssueStatusEntity",
+      "doc": "A team's issue statuses (EXP-314, the 16th Electric shape). Every team owns 7 LOCKED builtin rows (builtin_key = the anchor enum value) plus any number of custom rows; `category` drives glyph/sort/duplicate semantics. Builtin rows (and the constructed fallbacks) render today's design-token colors — the synced `color` hex is only used for CUSTOM rows (IssueStatusResolver + resolvedStatusColor).",
+      "strict": true,
+      "indices": [
+        [
+          "team_id"
+        ]
+      ],
+      "columns": {
+        "color": "optStr",
+        "sort_order": "double0"
+      },
+      "docs": {
+        "category": "One of DomainContract.issueStatusCategoryValues; an unknown value from a newer server degrades to the backlog treatment instead of failing.",
+        "builtin_key": "Non-null on the 7 locked builtin rows (the anchor enum wire value); null on custom rows."
+      }
+    },
+    "issue_labels": {
+      "class": "IssueLabelEntity",
+      "strict": true,
+      "indices": [
+        [
+          "label_id"
+        ],
+        [
+          "team_id"
+        ]
+      ],
+      "columns": {
+        "board_id": "optStr"
+      },
+      "docs": {
+        "board_id": "Denormalized issue→board id (v7 server trigger); stored so tolerant-apply stops reporting it dropped. Nullable default for legacy-row decode."
+      }
+    },
+    "issue_relations": {
+      "class": "IssueRelationEntity",
+      "doc": "One issue relation (EXP-736, the 20th Electric shape). The row is a DIRECTED edge in the canonical direction — `issue_id` blocks / parents / duplicates `related_issue_id`; `related` is symmetric and normalized server-side — so each side renders its own label off IssueRelationType. Board-scoped by the SOURCE issue, which is why `board_id` is nullable here like every other child mirror.",
+      "strict": true,
+      "indices": [
+        [
+          "issue_id"
+        ],
+        [
+          "related_issue_id"
+        ],
+        [
+          "team_id"
+        ]
+      ],
+      "columns": {
+        "board_id": "optStr"
+      },
+      "docs": {
+        "type": "One of DomainContract.issueRelationTypeValues; an unknown value from a newer server renders as a plain link instead of failing.",
+        "source": "DomainContract.issueRelationSourceValues — `user` (picked) or `reference` (auto-linked from a #IDENT mention)."
+      }
+    },
+    "users": {
+      "class": "UserEntity",
+      "strict": true,
+      "columns": {
+        "name": "optStr"
+      }
+    },
+    "team_members": {
+      "class": "TeamMemberEntity",
+      "strict": true,
+      "indices": [
+        [
+          "team_id"
+        ],
+        [
+          "user_id"
+        ]
+      ]
+    },
+    "team_invites": {
+      "class": "TeamInviteEntity",
+      "strict": true,
+      "indices": [
+        [
+          "team_id"
+        ],
+        [
+          "token"
+        ]
+      ],
+      "columns": {
+        "invited_by_id": "optStr"
+      },
+      "extra": {
+        "token": "optStr"
+      },
+      "docs": {
+        "invited_by_id": "Who created the invite (synced with the shape; not rendered yet).",
+        "token": "No longer synced (server columns allowlist — the invite token is a bearer secret; owners get it once from the create mutation). Nullable default so token-less shape rows decode.",
+        "email": "Optional invited address (EXP-188 invite-by-email) — display metadata for the pending list; the server mails the invite link when it's set.",
+        "placeholder_user_id": "EXP-630: the placeholder member this email invite created — a roster row (users + team_members) that exists before the person signs in. Member lists badge it \"Invited\" / \"Invite expired\" while `accepted_at` is null. Null for link invites and for invites to an existing account.",
+        "sent_at": "EXP-1076: when the invite LINK was issued. Null = a roster row nobody was ever invited (the Linear import seats its placeholders without a mail) — member lists read \"Not invited\", never \"Invite expired\" (such rows are minted with `expires_at = created_at`)."
+      }
+    },
+    "comments": {
+      "class": "CommentEntity",
+      "strict": true,
+      "indices": [
+        [
+          "issue_id"
+        ],
+        [
+          "team_id"
+        ],
+        [
+          "parent_id"
+        ]
+      ],
+      "columns": {
+        "board_id": "optStr",
+        "source": "optStr",
+        "audience": {
+          "type": "String",
+          "default": "com.exponential.app.domain.DomainContract.commentAudienceTeam"
+        },
+        "body": "json"
+      },
+      "extra": {
+        "kind": {
+          "type": "String",
+          "default": "\"regular\""
+        }
+      },
+      "docs": {
+        "board_id": "Denormalized issue→board id (v7 server trigger).",
+        "author_id": "SLOP-4: NULL for a widget reporter's comment (source `reporter`) — the card names the submission's reporter instead of a users row.",
+        "parent_id": "EXP-741: the top-level comment this one replies to (one level deep); null = a top-level card.",
+        "source": "EXP-741: `user` | `mcp` — an agent posted it over MCP (\"via MCP\"); SLOP-4: `reporter` — the widget reporter wrote it from their page.",
+        "audience": "SLOP-4: `team` | `reporter` — a member reply the server emailed to the reporter carries `reporter` (the \"to reporter\" caption). Older servers omit the column: every row then reads as a team comment.",
+        "author_agent_id": "#EXP-1383: the agent whose session wrote it (the card names the agent and wears its mark; `author_id` keeps the member for audit).",
+        "via_app_id": "#VAPP-186: the app whose MCP tool wrote it (\"via <app>\"); SET NULL when the app goes."
+      }
+    },
+    "attachments": {
+      "class": "AttachmentEntity",
+      "strict": true,
+      "indices": [
+        [
+          "issue_id"
+        ],
+        [
+          "team_id"
+        ]
+      ],
+      "implements": "AttachmentEntityExtras",
+      "override": [
+        "poster_storage_key"
+      ],
+      "skip": [
+        "session_id"
+      ],
+      "columns": {
+        "issue_id": "str",
+        "size_bytes": {
+          "type": "Long",
+          "default": null
+        },
+        "width": {
+          "type": "Int?",
+          "default": "null"
+        },
+        "height": {
+          "type": "Int?",
+          "default": "null"
+        },
+        "duration_ms": {
+          "type": "Long?",
+          "default": "null"
+        },
+        "as_file": {
+          "roomDefault": "0"
+        }
+      },
+      "docs": {
+        "board_id": "Denormalized issue→board id (v7 server trigger).",
+        "uploader_id": "NULLABLE (REV-7), mirroring the server column: a widget screenshot attachment has no human uploader, and the FK is ON DELETE SET NULL, so a deleted account nulls the uploader on attachments it left behind in a surviving team. Required here, a null insert failed to decode (dropped forever) and a SET NULL partial update threw NOT NULL inside the batch, stalling the attachments shape on every poll.",
+        "width": "Probed image dimensions (parity with iOS) so the client can pre-size and avoid layout shift. Nullable for non-image / not-yet-probed attachments.",
+        "duration_ms": "EXP-824 inline media: probed playback length of a `video/*` / `audio/*` row and the storage key of its poster frame (non-null = the poster route `/api/attachments/{id}?poster=1` serves one). Both nullable with defaults: a required field would stall the shape on a partial update.",
+        "as_file": "EXP-1247: uploaded through a FILE/paperclip path — never inlined, always a Files row, whatever its type (`AttachmentFiles.isFileAttachment`)."
+      }
+    },
+    "notifications": {
+      "class": "NotificationEntity",
+      "strict": true,
+      "indices": [
+        [
+          "user_id",
+          "read_at"
+        ]
+      ],
+      "docs": {
+        "team_id": "Set on issue-less agent_message / session_blocked rows (the team they belong to); NULL on issue-anchored rows (a reporter_reply too, SLOP-4).",
+        "session_id": "EXP-980: the coding run a `session_blocked` row is about — the inbox row and its push both route to it. NULL on every other type, and on a row whose run has since been pruned.",
+        "device_id": "#EXP-1534: the devices row an `agent_signed_out` row is about (team-less, issue-less): the row and its push open that device's settings. NULL on every other type, and once the device is removed."
+      }
+    },
+    "issue_subscribers": {
+      "class": "IssueSubscriberEntity",
+      "strict": true,
+      "indices": [
+        [
+          "user_id"
+        ],
+        [
+          "team_id"
+        ]
+      ],
+      "extra": {
+        "email": "optStr"
+      },
+      "docs": {
+        "user_id": "Nullable now: widget-reporter rows carry an email instead of a user_id."
+      }
+    },
+    "issue_events": {
+      "class": "IssueEventEntity",
+      "strict": true,
+      "indices": [
+        [
+          "issue_id"
+        ],
+        [
+          "team_id"
+        ]
+      ],
+      "columns": {
+        "board_id": "optStr"
+      },
+      "docs": {
+        "board_id": "Denormalized issue→board id (v7 server trigger).",
+        "actor_agent_id": "#EXP-1383: the agent whose session made the change (the row names it)."
+      }
+    },
+    "devices": {
+      "class": "DeviceEntity",
+      "doc": "A registered machine (EXP-481, the 17th Electric shape): the caller's own devices plus SERVER machines teammates share with a common team. Rows are SERVER-AUTHORITATIVE device state — `launch_defaults` is the canonical copy of the machine's per-agent coding defaults (its local settings.json converges), and online-ness derives CLIENT-side from `last_seen_at` freshness (DeviceLiveness — devices heartbeat ~30s; no relay presence in the sync path). Every field that can be absent is defaulted: a required field missing on the wire silently drops the row forever (the attachments.uploader_id lesson).",
+      "indices": [
+        [
+          "user_id"
+        ]
+      ],
+      "columns": {
+        "user_id": "str",
+        "device_id": "str",
+        "kind": {
+          "type": "String",
+          "default": "\"desktop\""
+        },
+        "active_sessions": {
+          "type": "Int",
+          "default": "0"
+        },
+        "last_seen_at": "optStr"
+      },
+      "docs": {
+        "device_id": "The steer deviceId (start target) — NOT the row id.",
+        "kind": "`desktop` (the IDE) or `server` (a headless `exponential` daemon).",
+        "icon": "EXP-924: the owner-picked display icon (contract `deviceIcon`, the registry's `devicePickable` set). NULL — which is what every machine registers with — is the KIND default the clients derive (`deviceIconName`), never a hole.",
+        "agents": "jsonb string arrays, kept as raw JSON text and parsed at the consumer (DeviceRows) — the ActionEntity.inputs idiom.",
+        "acp_agents": "EXP-749: the agents this machine runs through the in-process ACP engine (the session screen). The column is nullable and NULL still arrives for a registry row whose machine never reported one, but it no longer MEANS anything: the consumer reads it as \"none\", and a runnable agent missing from the list cannot start there at all (EXP-773).",
+        "launch_defaults": "The server-authoritative per-agent launch defaults (EXP-481) — a jsonb object stored as its raw JSON text; NULL = never set, clients seed static contract defaults.",
+        "agent_accounts": "EXP-484: the machine's READ-ONLY per-agent auth + usage status, shipped on register/heartbeat. Two jsonb objects kept as their raw JSON text and parsed at the consumer (AgentUsagePresentation) — the launch_defaults idiom. `agent_accounts` is { [agent]: { signedIn, email?, plan?, checkedAt } }, `agent_usage` { [agent]: { fetchedAt, stale, windows[] } }. No credential ever rides here.",
+        "agent_usage_at": "Server stamp of the last usage write. Moves every 3-10 minutes, so it is NEVER a sync-nudge trigger — only a display fallback (\"as of ...\").",
+        "doctor": "EXP-1196/1218/1219: the machine's readiness report (`{ checkedAt, items[] }`), shipped on register/heartbeat — raw JSON text, parsed at the consumer (`parseDeviceDoctor`). NULL = an older build: no block.",
+        "shared_team_ids": "FEED-33: every team this (server) machine is shared with; empty = private. A Postgres uuid[] — Electric ships it as the text literal `{a,b}` inside a JSON string, hence the tolerant serializer.",
+        "assistant_team_ids": "#EXP-2161 (member-space.json, [MIGRATION_134_135]): the teams whose members may run their Assistant here (a subset of the shared ones), and on a member SPACE row its host's row id and the team it was picked through. A row with a host is never listed as a device ([listed]).",
+        "sandbox": "#EXP-2231 (device-sandbox.json, [MIGRATION_138_139]): teammates' trees run in this machine's sandbox, and the owner's allowlist of LAN `host:port` entries it may reach (a Postgres text[], like the uuid[]s).",
+        "is_default": "EXP-622: the ROW OWNER's default machine — the one every device picker prefills. Honoured only when `user_id` is the signed-in user: a teammate's shared server carries THEIR preference, not ours.",
+        "update_requested_at": "Web \"Update\" click pending on the daemon (cleared by its next register).",
+        "runner": "#EXP-1617 / #EXP-1804 (runner-settings.json, [MIGRATION_124_125]): the owner's CI runner settings, `{enabled, labels, slots, timeoutMin}` as raw JSON text (parsed by `RunnerSettings.parse`); NULL = never set up.",
+        "models": "#EXP-2248 (device-models.json, [MIGRATION_139_140]): the machine's local models report `{dir, freeBytes, hardware, items[]}` as raw JSON text (parsed by `DeviceModels.parse`); NULL = never reported: no block."
+      }
+    },
+    "device_worktrees": {
+      "class": "DeviceWorktreeEntity",
+      "doc": "One worktree a device reported (EXP-481, the 18th Electric shape) — powers the remote resume offer and the device-settings worktree list, from persisted data even while the machine is offline. `device_row_id` is the devices ROW id (uuid), never the steer device-id string.",
+      "indices": [
+        [
+          "device_row_id"
+        ]
+      ],
+      "columns": {
+        "device_row_id": "str",
+        "dirty": {
+          "type": "String",
+          "default": "\"unknown\""
+        },
+        "reported_at": "optStr"
+      },
+      "docs": {
+        "issue_identifier": "`exp/<IDENTIFIER>` linkage as the DEVICE parsed it; null on foreign branches. Clients join against their own synced issues.",
+        "agents": "Agents recorded in the worktree's .exp-agents resume marker (jsonb string array as raw JSON text); NULL = pre-marker worktree, any agent may resume.",
+        "dirty": "Documented varchar: clean | untracked | tracked | unknown.",
+        "busy": "A live local session currently holds this worktree's branch."
+      }
+    },
+    "sidebar_layout": {
+      "class": "SidebarLayoutEntity",
+      "doc": "#EXP-1832 (fixtures/sidebar-folders.json): one node of the caller's own sidebar layout (the 34th Electric shape on phones): a FOLDER (a name) or an ITEM entry placing one board / agent / app (`target_id`), optionally inside a folder (`parent_id`). Static per user (`user_id = me`); the phone only SHOWS it (read-only folders in the board pickers and the Apps list). Every field but the PK defaults (the attachments.uploader_id lesson).",
+      "indices": [
+        [
+          "team_id",
+          "section"
+        ]
+      ],
+      "docs": {
+        "section": "board | agent | app",
+        "kind": "folder | item"
+      }
+    },
+    "issue_drafts": {
+      "class": "IssueDraftEntity",
+      "doc": "One unsent issue draft (EXP-878, the 22nd Electric shape): the create screen's form, saved when the screen closes with content in it. The shape is static per user (`user_id = me`), NOT team- or trash-scoped — so a draft renders only once its BOARD resolves from the synced boards table. Every field but the PK defaults: a column absent on the wire must never drop the row (the attachments.uploader_id lesson).",
+      "indices": [
+        [
+          "user_id"
+        ],
+        [
+          "team_id"
+        ],
+        [
+          "board_id"
+        ]
+      ],
+      "columns": {
+        "priority": {
+          "type": "String",
+          "default": "\"none\""
+        },
+        "session_id": {
+          "field": "chatId",
+          "column": "thread_id",
+          "names": [
+            "sessionId",
+            "thread_id",
+            "threadId"
+          ]
+        }
+      },
+      "docs": {
+        "description": "Plain GFM, like issues.description. Inline images are already FINAL `/api/attachments/{id}` URLs — the draft path uploads eagerly, so a `draft://` placeholder never reaches the server.",
+        "status_id": "The precise per-team status row; null = the team's Backlog builtin.",
+        "label_ids": "A Postgres uuid[] — Electric ships it as the text literal `{a,b}` inside a JSON string, hence the tolerant serializer (devices.shared_team_ids).",
+        "due_date": "`YYYY-MM-DD` — the date-only due date (no time of day, REV2-49).",
+        "session_id": "EXP-1291: \"New issue\" from a chat — the chat ROOT session the issue files into (create links it), so the draft keeps it across leave and reopen. Synced as `session_id` (the local column keeps its v86 name). SET NULL server-side: a deleted chat leaves a plain draft.",
+        "assignee_agent_id": "#EXP-1383: an AGENT assignee (exclusive with `assignee_id`)."
+      }
+    },
+    "composer_drafts": {
+      "class": "ComposerDraftEntity",
+      "doc": "#FEED-219 (fixture `composer-draft.json`): one composer's synced DRAFT, keyed by its target (`comment:<issueId>`, `reply:<topCommentId>`, `session:<id>`, `agent:<id>`, `app:<id>`, `newChat:<teamId>`). Static per user like issue_drafts; only the TEXT is kept. Every field but the PK defaults: a column absent on the wire must never drop the row.",
+      "indices": [
+        [
+          "key"
+        ]
+      ]
+    },
+    "sessions": {
+      "class": "SessionEntity",
+      "doc": "EXP-1291: ONE session tree (the `sessions` shape). A chat IS a root session (`kind = thread`, `parent_id` NULL); a team agent is a root of `kind = agent`; children are sub-sessions (kind `thread`, `parent_id` / `root_id` / `depth`). Visible = `shared OR user_id = me` inside the member teams. jsonb columns stay their raw TEXT off the wire (parsed at the consumer, tolerant). Every field but the PK defaults: a column absent on the wire must never drop the row. NEW-2: an agent is a definition (`agents`, its `instructions` server-only via `agents.get`); a root with `agent_id` is one member's conversation with it.",
+      "indices": [
+        [
+          "team_id"
+        ],
+        [
+          "root_id"
+        ],
+        [
+          "parent_id"
+        ]
+      ],
+      "implements": "SessionEntityExtras",
+      "override": [
+        "parent_id",
+        "status",
+        "agent_id",
+        "scope_team_ids"
+      ],
+      "skip": [
+        "subagent_model",
+        "seal_rotate_epoch",
+        "subagent_key"
+      ],
+      "columns": {
+        "depth": "int0",
+        "status": {
+          "type": "String",
+          "default": "com.exponential.app.domain.DomainContract.sessionStatusQueued"
+        },
+        "background": {
+          "roomDefault": "0"
+        },
+        "scope_team_ids": "json",
+        "clear_tree": {
+          "roomDefault": "0"
+        }
+      },
+      "extra": {
+        "plan_mode": "bool"
+      },
+      "docs": {
+        "root_id": "The root's id (its own on a root).",
+        "user_id": "The STARTER (visibility keys on it).",
+        "device_id": "The steer deviceId of the machine that runs it.",
+        "cli": "The agent CLI (contract `codingAgent`), its account profile, model, effort.",
+        "sandboxed": "#EXP-2231 (device-sandbox.json, [MIGRATION_138_139]): runs in its device's sandbox, decided at start (the header's chip).",
+        "branch": "The session's working branch (device-written at claim).",
+        "status": "Contract `sessionStatus`: queued → running ⇄ idle → ended.",
+        "busy": "Device-written turn state: the ONLY list-spinner input ×4.",
+        "background": "EXP-1374: busy ONLY because background tasks (shell, workflow, subagent) still run after the turn (device-written).",
+        "needs_input": "A question/plan card waits for a person (the \"Needs you\" group).",
+        "blocked": "EXP-804: the usage wall (`{kind, agent, window, resetsAt, since}`), raw jsonb TEXT; NULL = not blocked. A blocked session stays live.",
+        "shared": "Stamped at creation: the device is shared with the team.",
+        "title": "A root's title (NULL = derived for display, `SessionTree.chatTitle`); on a child the CLI's auto-name.",
+        "guide": "The chat's ONE Guide (the PR body), raw jsonb TEXT of `CodingSessionResult[]`; NULL or `[]` = nothing published.",
+        "agent_id": "NEW-2: the agent whose conversation this root is (one per agent and member); NULL = a chat or a child. The kind derives from it.",
+        "app_id": "VAPP-110: the app this root is one member's EDITOR SESSION of (one per app and member); NULL = anything else. Never a chat.",
+        "agent_instructions_at": "#EXP-1383: when this session last fetched its agent's brief (the \"Instructions changed\" banner compares it with the agent's stamp).",
+        "started_by_agent_id": "#EXP-1383: the agent whose session started this root (an agent tree).",
+        "seal_public_key": "EXP-1459 (sealed-content.json): the ROOT's tree key (base64url X25519 public + current epoch), both NULL until a key exists.",
+        "sealed_title": "A body envelope of the title; [title] stays the neutral fallback. Read through the DAO, which opens it into [title] when this install can.",
+        "via_app_id": "#VAPP-229 (via-app.json): the app whose tool started this session (\"via <app>\" under the header); NOT [appId] (an editor session's app).",
+        "scope_team_ids": "#EXP-1715 ([MIGRATION_119_120], composer-menu.json `teamsPick`): the Assistant conversation root's Teams pick, a Postgres uuid[] kept as the wire text (Electric's `{a,b}` or a JSON array); NULL = every team. Read [scopeTeamIdList].",
+        "digest": "#EXP-1730 phase A ([MIGRATION_120_121]): the Chats list's digest of this session's messages (domain-contract `conversationDigest`, mirrored server-side from its conversation), raw jsonb TEXT; read through [com.exponential.app.domain.Chats.parseDigest]. The DAO opens its sealed slots with the root's keys.",
+        "watching": "#NEW-49 ([MIGRATION_129_130]): what the session waits on, raw jsonb TEXT of `[{id, kind, subjectId, label, at?}]`; NULL = nothing. Read through [com.exponential.app.domain.SessionTree.parseWatching].",
+        "clear_tree": "#EDE-97 ([MIGRATION_130_131], sealed-content.json `clearTree`): ROOT rows only, never changes: an outside MCP client started the tree, so it stays in clear for life (writers send plaintext, nobody keys it).",
+        "voice_call": "#EXP-1943 ([MIGRATION_131_132], session-card.json `call`): a call session's call, raw jsonb TEXT of `{callId, startedAt, segmentStartedAt, endedAt, durationMs, summaryPending, readUpTo}`; NULL = not a call. Read through [com.exponential.app.domain.SessionTree.parseVoiceCall].",
+        "ultracode": "kept until #EXP-2307"
+      }
+    },
+    "agents": {
+      "class": "AgentDefinitionEntity",
+      "doc": "NEW-2: a team agent = a DEFINITION, never a session. It runs as conversation sessions (`sessions.agent_id`, one per agent and member). `instructions` + `trigger_state` are server-only (tRPC `agents.get`); `triggers` = raw jsonb TEXT of `[{id, enabled, kind: schedule, cron, tz?} | {id, enabled, kind: event, name}]` (contract `agentTrigger`).",
+      "indices": [
+        [
+          "team_id"
+        ]
+      ],
+      "implements": "AgentDefinitionEntityExtras",
+      "override": [
+        "defaults",
+        "role",
+        "skill_ids",
+        "mcp_server_ids",
+        "voice"
+      ],
+      "columns": {
+        "role": "optStr"
+      },
+      "docs": {
+        "device_id": "The steer deviceId its conversations run on, the CLI, account and model.",
+        "defaults": "#EXP-1730 phase A ([MIGRATION_120_121]): the runner defaults as one object `{deviceId, cli, account, model}` (raw jsonb TEXT, trigger-kept with the four legacy columns above, which phase B drops). Readers use [runnerDefaults], never the legacy columns.",
+        "instructions_updated_at": "#EXP-1383: stamped only when the instructions TEXT changes.",
+        "role": "S-3: contract `agentRole` (assistant | agent); tolerant: missing = agent.",
+        "skill_ids": "#EXP-1661: the skills every run of the agent starts with (raw jsonb TEXT, a string array; [skillIdList] reads it).",
+        "mcp_server_ids": "#EXP-1793 (agent-settings.json `mcpRow`): the team MCP servers every run of the agent starts with (raw jsonb TEXT, a string array; [mcpServerIdList] reads it).",
+        "voice": "#EXP-1847 (agent-settings.json `voice`, [MIGRATION_128_129]): the agent's own voice `{language?, clipId?, clipName?, transcript?, wakePhrase?}` (raw jsonb TEXT, `{}` = the member's; [agentVoice] reads it).",
+        "group_chat_id": "#EXP-1990 (agent-settings.json `groupChat`, [MIGRATION_133_134]): a team agent's group chat root (null = none yet, or the server switch is off); [com.exponential.app.domain.AgentSettings.agentChatOf] reads it."
+      }
+    },
+    "events": {
+      "class": "EventEntity",
+      "doc": "NEW-2: an event (free-text `name`, raw jsonb `payload`), team-scoped; `emitted_by` = contract `eventEmitter` (session | user | server).",
+      "indices": [
+        [
+          "team_id"
+        ]
+      ]
+    },
+    "apps": {
+      "class": "AppEntity",
+      "doc": "VAPP-110: a team's APP (fixtures/apps.json): a declarative Exponential UI package, the HEAD version's `package` riding along as raw jsonb TEXT (the editor's preview repaints from it); `head_version` 0 = no version yet; `deleted_at` = the trash mirror (hidden).",
+      "indices": [
+        [
+          "team_id"
+        ]
+      ],
+      "columns": {
+        "package": {
+          "field": "packageJson"
+        },
+        "head_version": "int0",
+        "published_version": "int0",
+        "draft_package": {
+          "field": "draftPackageJson"
+        },
+        "created_by": {
+          "type": "String",
+          "default": "\"\"",
+          "serializer": "NullAsEmptyStringSerializer"
+        },
+        "granted_tools": {
+          "type": "String?",
+          "default": "\"[]\"",
+          "serializer": "JsonAsStringSerializer"
+        }
+      },
+      "docs": {
+        "published_version": "eApps V1 (#VAPP-210): `package` above = the PUBLISHED version's package (null = never published); the published version's number (0 = never) and the HEAD's package while it is ahead (null when head = published, so `draftPackageJson ?: packageJson` is always the head).",
+        "created_by": "Release train 2026-10-23: apps.created_by is nullable server-side (migration 0186, ON DELETE SET NULL); Room keeps NOT NULL, \"\" means no creator.",
+        "granted_tools": "VAPP-120: the typed actions the app may run as the viewer without asking (a JSON string[] of exact `exponential.<noun>.<op>` names; \"[]\" = none).",
+        "agent_id": "#EXP-1730 phase A ([MIGRATION_120_121]): the app's agent (its editor = the agent's root session); NULL = a standalone app.",
+        "express": "#VAPP-324 ([MIGRATION_141_142]): the format 7 envelopes, the ONLY packages the app reads: `express` = the published one, `express_draft` = the head while it is ahead (so `expressDraft ?: express` is the head), `express_hash` = the published one's `blake3:` address."
+      }
+    },
+    "app_versions": {
+      "class": "AppVersionEntity",
+      "doc": "VAPP-110: one version of an app (the Versions list); its `package` stays behind the shape (tRPC `apps.get {version}` on demand).",
+      "indices": [
+        [
+          "app_id"
+        ],
+        [
+          "team_id"
+        ]
+      ],
+      "columns": {
+        "number": "int0",
+        "migration_total": {
+          "roomDefault": "0",
+          "preset": "int0"
+        },
+        "migration_done": {
+          "roomDefault": "0",
+          "preset": "int0"
+        }
+      },
+      "docs": {
+        "migration_state": "eApps R8 (#VAPP-233): the record sweep a publish of it started (running | done | failed | superseded; apps.json `migrationCases`)."
+      }
+    },
+    "app_records": {
+      "class": "AppRecordEntity",
+      "doc": "VAPP-122: one RECORD of an app (its own data): a JSON object `data` of a `kind` the app's manifest declares. Trash never reaches a client (the shape's static predicates), so a delete is the row leaving the shape.",
+      "indices": [
+        [
+          "app_id",
+          "kind"
+        ],
+        [
+          "team_id"
+        ]
+      ],
+      "docs": {
+        "author_id": "VAPP-187: whose record it is (null on a legacy row = `createdBy`) and the last writer.",
+        "via_app_id": "#VAPP-229 (via-app.json): the app whose tool created it (set on create only; the Data tab's By cell reads \"via <app>\").",
+        "share_name": "#VAPP-241 (app-share.json): the public link a guest created it through (a By cell reads Guest; phones have no By cell)."
+      }
+    },
+    "prompts": {
+      "class": "PromptEntity",
+      "doc": "NEW-2: a saved prompt (replaces actions): name + curated icon; the body is server-only (tRPC `prompts.get`).",
+      "indices": [
+        [
+          "team_id"
+        ]
+      ]
+    },
+    "skills": {
+      "class": "SkillEntity",
+      "doc": "#EXP-1661: a team SKILL (fixtures/skills.json): name, description, the Default flag; the SKILL.md body is server-only (tRPC `skills.get`).",
+      "indices": [
+        [
+          "team_id"
+        ]
+      ],
+      "columns": {
+        "enabled_by_default": {
+          "roomDefault": "0"
+        },
+        "builtin": {
+          "roomDefault": "0"
+        }
+      },
+      "docs": {
+        "builtin": "#VAPP-213: a built-in (shipped, read-only; the list pill reads Built-in)."
+      }
+    },
+    "session_issues": {
+      "class": "SessionIssueEntity",
+      "doc": "EXP-1291: a chat's issues (n ↔ n), always on the ROOT session. Hidden with the issue's board server-side (static trash/archive predicates).",
+      "indices": [
+        [
+          "session_id"
+        ],
+        [
+          "issue_id"
+        ],
+        [
+          "team_id"
+        ]
+      ],
+      "columns": {
+        "source": {
+          "type": "String",
+          "default": "com.exponential.app.domain.DomainContract.sessionIssueSourceUser"
+        }
+      },
+      "docs": {
+        "source": "Contract `sessionIssueSource`: user | agent."
+      }
+    },
+    "messages": {
+      "class": "MessageEntity",
+      "doc": "EXP-1291: the Conversation — one row per person message, agent turn reply and card. `consumed_at` NULL on a person's message = still queued (the queue bar ×4). `card` = raw jsonb TEXT (`{kind, …}`, contract `messageCardKind`); unknown kinds render nothing.",
+      "indices": [
+        [
+          "conversation_id"
+        ],
+        [
+          "session_id"
+        ],
+        [
+          "root_id",
+          "created_at",
+          "id"
+        ],
+        [
+          "team_id"
+        ]
+      ],
+      "implements": "MessageEntityExtras",
+      "override": [
+        "attachment_ids"
+      ],
+      "skip": [
+        "issue_brief"
+      ],
+      "columns": {
+        "author_kind": {
+          "type": "String",
+          "default": "com.exponential.app.domain.DomainContract.messageAuthorKindSystem"
+        },
+        "attachment_ids": "json"
+      },
+      "docs": {
+        "conversation_id": "NEW-8: the conversation the row lives in (kept as synced; nothing reads it since #EXP-1730 phase A, phase B drops it server-side).",
+        "session_id": "#EXP-1730 phase A ([MIGRATION_120_121]): the session the row lives in (trigger-kept beside conversation_id; NULL only on a dm/channel row). Every reader keys a message by it.",
+        "author_kind": "Contract `messageAuthorKind`: user | agent | system.",
+        "author_session_id": "EXP-1323: the SESSION that posted it (a child asking its parent, a child's report); NULL = a person or the server.",
+        "attachment_ids": "#EXP-1682: the files the message carries in the clear (a nullable Postgres uuid[]). Kept as the wire text (Electric's `{a,b}` literal or a JSON array) so a partial update binds as-is; read [attachmentIdList].",
+        "delivered_at": "#FEED-237 ([MIGRATION_125_126], message-delivery.json): the DEVICE received the pending person message (its one check); NULL = not yet."
+      }
+    },
+    "session_reads": {
+      "class": "SessionReadEntity",
+      "doc": "EXP-1323: the viewer's read mark of one session (a chat = its root's row), upserted by `sessions.markRead` when a chat or a session view opens. Static per user (`user_id = me`), never trash-scoped; a row only matters beside a synced session.",
+      "indices": [
+        [
+          "session_id"
+        ]
+      ],
+      "docs": {
+        "archived_at": "#EXP-1388: the viewer archived the chat (per viewer, on the root's row).",
+        "story_seen_at": "Still in the shape for old clients (#FEED-191), read by nothing here; a later migration removes it."
+      }
+    },
+    "pull_requests": {
+      "class": "PullRequestEntity",
+      "doc": "EXP-1291: a pull request (all PR + branch state lives here, never on issues). Team-visible. `base_pull_request_id` = the open PR this one is stacked on (native GitHub stacks).",
+      "indices": [
+        [
+          "team_id"
+        ],
+        [
+          "root_session_id"
+        ],
+        [
+          "session_id"
+        ]
+      ],
+      "columns": {
+        "state": {
+          "type": "String",
+          "default": "com.exponential.app.domain.DomainContract.prStateOpen"
+        },
+        "checks_state": {
+          "roomDefault": "'none'",
+          "type": "String",
+          "default": "com.exponential.app.domain.DomainContract.prChecksStateNone"
+        },
+        "merge_state": {
+          "roomDefault": "'checks'",
+          "type": "String",
+          "default": "\"checks\""
+        },
+        "merge_now": {
+          "roomDefault": "0"
+        }
+      },
+      "docs": {
+        "state": "Contract `prState`: open | merged | closed.",
+        "checks_state": "#EXP-1610/1611: contract `prChecksState` (none | pending | success | failure), the aggregate over its `pull_request_checks` rows.",
+        "merge_state": "#EXP-1710 (merge-train.json STATE, [MIGRATION_118_119]): the merge train's state of the PR (contract prMergeState), what a `checks` PR still waits for, bounces, the hold reason (person | bounces | timeout), the 24 h clock, an owner's Merge now, the queue place (`Queued · 2nd`) and the testing run (`Testing with N` = the other synced PRs sharing it)."
+      }
+    },
+    "pull_request_checks": {
+      "class": "PullRequestCheckEntity",
+      "doc": "#EXP-1610/1611: one CI check per NAME at a PR's head commit (the chat header's Checks submenu, the Merge pill). Team-visible like pull_requests; the server-only `queued_flagged_at` stays behind the shape's allowlist.",
+      "indices": [
+        [
+          "pull_request_id"
+        ],
+        [
+          "team_id"
+        ]
+      ],
+      "columns": {
+        "status": {
+          "type": "String",
+          "default": "com.exponential.app.domain.DomainContract.prCheckStatusQueued"
+        },
+        "required": {
+          "roomDefault": "0"
+        }
+      },
+      "docs": {
+        "status": "Contract `prCheckStatus`: queued | in_progress | completed.",
+        "conclusion": "Contract `prCheckConclusion`; null until completed."
+      }
+    },
+    "ci_runs": {
+      "class": "CiRunEntity",
+      "doc": "#EXP-1617 / #EXP-1804 (ci-run.json): one run of our own CI, member-only by team. Every synced column is display data (the run page).",
+      "indices": [
+        [
+          "team_id"
+        ]
+      ],
+      "columns": {
+        "state": {
+          "type": "String",
+          "default": "\"pending\""
+        },
+        "provider": {
+          "roomDefault": "'exponential'",
+          "type": "String",
+          "default": "\"exponential\""
+        }
+      },
+      "docs": {
+        "state": "pending | success | failure (the rollup over the jobs).",
+        "error": "The pipeline file did not plan (the page's error Alert).",
+        "provider": "#EXP-2172 ([MIGRATION_135_136]): `exponential` (ours) | `github` (a GitHub Actions workflow run): its run id, page, attempt and the installation's Actions access (`read` | `write`; null = unknown).",
+        "title": "#EXP-2172 redesign ([MIGRATION_136_137]): what the run is about (the commit / PR line); null = the pipeline's name stands in.",
+        "merge_train_id": "#EXP-2214 ([MIGRATION_137_138]): the merge queue run this CI run tests (trigger merge_train); null for every other run."
+      }
+    },
+    "merge_trains": {
+      "class": "MergeTrainEntity",
+      "doc": "#EXP-2214 (ci-page.json MERGE QUEUE TAB, [MIGRATION_137_138]): one merge queue run, member-only by team: what is tested (`units` = PR ids per unit, jsonb kept as JSON text), on which base commit, the attempt and the bisect halves still to go (`pending`, JSON text). heads, run_ref, conflicts and error stay server-only behind the shape's allowlist.",
+      "indices": [
+        [
+          "team_id"
+        ],
+        [
+          "repository_id"
+        ]
+      ],
+      "columns": {
+        "attempt": {
+          "roomDefault": "0"
+        },
+        "untested": {
+          "roomDefault": "0"
+        }
+      },
+      "docs": {
+        "state": "dispatching | composing | testing | green | landed | red | conflict | cancelled | error"
+      }
+    },
+    "merge_train_events": {
+      "class": "MergeTrainEventEntity",
+      "doc": "#EXP-2214 ([MIGRATION_137_138]): the merge queue's history (Landed, Sent back), member-only by team; written only by the server's worker. `kind` = landed | failing | conflict | held | merge_now | resumed; `checks` and `files` = jsonb string arrays kept as JSON text.",
+      "indices": [
+        [
+          "team_id"
+        ],
+        [
+          "repository_id"
+        ],
+        [
+          "merge_train_id"
+        ]
+      ],
+      "columns": {
+        "attempt": {
+          "roomDefault": "0"
+        }
+      }
+    },
+    "ci_jobs": {
+      "class": "CiJobEntity",
+      "doc": "#EXP-1617 / #EXP-1804: one planned check of a CI run. The server-only columns (spec, the job token, dispatch/beat stamps, log chunks) stay behind the shape's allowlist; the log is read on demand (`ci.log`), never synced. The jsonb columns ride as raw JSON text.",
+      "indices": [
+        [
+          "run_id"
+        ],
+        [
+          "team_id"
+        ],
+        [
+          "runner_device_id"
+        ]
+      ],
+      "columns": {
+        "status": {
+          "type": "String",
+          "default": "com.exponential.app.domain.DomainContract.prCheckStatusQueued"
+        },
+        "log_bytes": "int",
+        "queued_at": "optStr",
+        "provider": {
+          "roomDefault": "'exponential'",
+          "type": "String",
+          "default": "\"exponential\""
+        }
+      },
+      "docs": {
+        "status": "Contract `prCheckStatus` / `prCheckConclusion`.",
+        "provider": "#EXP-2172 ([MIGRATION_135_136]): a GitHub Actions job (its log is read from GitHub on demand)."
+      }
+    },
+    "pull_request_issues": {
+      "class": "PullRequestIssueEntity",
+      "doc": "EXP-1291: which issues a PR closes (n ↔ n).",
+      "indices": [
+        [
+          "pull_request_id"
+        ],
+        [
+          "issue_id"
+        ],
+        [
+          "team_id"
+        ]
+      ]
+    },
+    "repositories": {
+      "class": "RepositoryEntity",
+      "doc": "#EXP-2171 (sidebar-tree.json `teamItems`, the 34th shape): a team's repositories, member-only by team (archived rows drop out server-side). The server's columns (provider_config, remote_url, ci_config) stay behind the proxy's allowlist. `sync` = jsonb {mode: none|mirror|import, url?, lastSyncedAt?, lastError?} kept as JSON text. Every field but the PK defaults.",
+      "indices": [
+        [
+          "team_id"
+        ]
+      ],
+      "implements": "RepositoryEntityExtras",
+      "override": [
+        "full_name"
+      ],
+      "columns": {
+        "provider": {
+          "type": "String",
+          "default": "\"github\""
+        },
+        "default_branch": {
+          "type": "String",
+          "default": "\"main\""
+        }
+      },
+      "docs": {
+        "provider": "github | ecode"
+      }
+    },
+    "design_systems": {
+      "class": "DesignSystemEntity",
+      "doc": "#EXP-2328 / #EXP-2329 (design-systems.json): a team DESIGN SYSTEM. `draft` = THE one editable draft document (JSON) or null; `revision` = the optimistic counter a save names; `published_version` 0 = never published.",
+      "indices": [
+        [
+          "team_id"
+        ]
+      ],
+      "implements": "DesignSystemEntityExtras",
+      "override": [
+        "draft"
+      ],
+      "columns": {
+        "revision": {
+          "type": "Int?",
+          "default": "1",
+          "serializer": "PgIntSerializer"
+        },
+        "published_version": "int0"
+      }
+    },
+    "design_system_versions": {
+      "class": "DesignSystemVersionEntity",
+      "doc": "#EXP-2328: a published version (immutable); its `document` stays behind the shape (tRPC `designSystems.get {id, version}` on demand).",
+      "indices": [
+        [
+          "team_id"
+        ],
+        [
+          "design_system_id"
+        ]
+      ],
+      "columns": {
+        "number": "int0"
+      }
+    },
+    "design_system_defaults": {
+      "class": "DesignSystemDefaultEntity",
+      "doc": "#EXP-2328: the team default (`repository_id` null) and each repository's override (`state` inherit | pinned | none | team).",
+      "indices": [
+        [
+          "team_id"
+        ]
+      ]
+    },
+    "cloud_devices": {
+      "class": "CloudDeviceEntity",
+      "doc": "#EXP-2363 (cloud-device.json, the 36th shape): the member's cloud device, member-only (the owner's row, and a row whose devices row is shared with one of the caller's teams; a `deleted` row drops out server-side). The server's columns (host_id, flags, vm_state, auth_session_id, shared_team_ids) stay behind the proxy's allowlist. `tier` s | m; `state` creating | running | suspended | resetting | failed | deleted; `queued` = waiting for a host; `step` = the create/reset progress step. Every field but the PK defaults.",
+      "indices": [
+        [
+          "user_id"
+        ]
+      ],
+      "columns": {
+        "tier": {
+          "type": "String",
+          "default": "\"s\""
+        },
+        "state": {
+          "type": "String",
+          "default": "\"creating\""
+        },
+        "active_seconds": {
+          "type": "Int",
+          "default": "0"
+        }
+      }
+    },
+    "conversations": {
+      "omit": "NEW-3 legacy shape served for old builds; Android reads chats from sessions (#EXP-1730)"
+    }
+  }
+}

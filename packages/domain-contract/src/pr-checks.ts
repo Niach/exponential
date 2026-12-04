@@ -143,6 +143,8 @@ export function checksWakeText(
   if (state === `success`) return `CI on #${prNumber}: success.`
   const named = failing.slice(0, 5).map((check) => (check.detailsUrl ? `${check.name} (${check.detailsUrl})` : check.name))
   const more = failing.length > 5 ? ` +${failing.length - 5} more` : ``
+  // #FEED-343: no name known = no empty parentheses.
+  if (named.length === 0) return `CI on #${prNumber}: failure.`
   return `CI on #${prNumber}: failure (${named.join(`, `)}${more}).`
 }
 
