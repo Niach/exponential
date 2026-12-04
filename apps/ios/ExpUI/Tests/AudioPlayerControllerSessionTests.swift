@@ -1,7 +1,7 @@
 import AVFoundation
 import ExponentialUIPrimitives
 import XCTest
-import ExpUI
+@testable import ExpUI
 
 /// FEED-346 (fixtures/audio-session.json): the app's own audio rows (Markdown
 /// audio, attachment strips) play one at a time WITH genUI's AudioPlayer:

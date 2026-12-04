@@ -1,5 +1,5 @@
 import AVFoundation
-import ExponentialUIPrimitives
+internal import ExponentialUIPrimitives
 import Observation
 
 /// The AVPlayer behind an inline audio row (`InlineAudioPlayerView`), kept in
@@ -20,7 +20,7 @@ public final class AudioPlayerController {
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var endObserver: NSObjectProtocol?
     /// This row in the app's audio session.
-    @ObservationIgnored public private(set) lazy var sessionPlayer = AudioSessionPlayer { [weak self] in self?.pause() }
+    @ObservationIgnored private(set) lazy var sessionPlayer = AudioSessionPlayer { [weak self] in self?.pause() }
 
     public init() {}
 
