@@ -125,8 +125,10 @@ public enum CloudDevice {
 
     private static func tier(_ key: String) -> Tier { tiers[key] ?? tiers["s"]! }
 
+    /// RFC 3339 or the Postgres text the shapes deliver
+    /// (`2026-11-29 17:59:18.729658+00`): `WireTimestamps`.
     private static func parse(_ iso: String) -> Date {
-        ISO8601DateFormatter().date(from: iso) ?? Date(timeIntervalSince1970: 0)
+        WireTimestamps.parse(iso) ?? Date(timeIntervalSince1970: 0)
     }
 
     private static var utc: Calendar {

@@ -40,6 +40,9 @@ struct AgentsView: View {
     /// #EXP-2369: the cloud device seam and a Reset/Delete awaiting its confirm.
     @Environment(\.cloudDeviceSource) private var cloudSource
     @State private var cloudConfirm: CloudDeviceConfirm?
+    /// The cloud device whose limit Alert asked for "Use own account": its
+    /// add-account sign-in.
+    @State private var ownAccountDevice: SteerDevice?
     /// EXP-862: the sign-in a chip (or the Accounts section) asked for, and
     /// the removal a chip is confirming.
     @State private var loginTarget: AgentLoginTarget?
@@ -115,6 +118,8 @@ struct AgentsView: View {
                   latest != latestVersions else { return }
             latestVersions = latest
         }
+        // #EXP-2369: the plan (the cloud card's tier and limits).
+        .task { await cloudSource.refresh() }
         .onAppear {
             if latestVersions == nil {
                 latestVersions = deps.devicesApi.latestVersionsCache.value(accountId: accountId)
@@ -336,6 +341,16 @@ struct AgentsView: View {
             Color.clear
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
+                .sheet(item: $ownAccountDevice) { device in
+                    if let viewModel {
+                        AddAccountSheet(viewModel: viewModel, device: device)
+                    }
+                }
+        )
+        .background(
+            Color.clear
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
                 .sheet(item: $loginTarget) { target in
                     if let viewModel {
                         AgentLoginSheet(viewModel: viewModel, target: target)
@@ -526,8 +541,9 @@ struct AgentsView: View {
         let updateItem = row.attention.first { $0.kind != .login }
         let settings = device.isMine && device.isRegistered
         let dropShareTeamId = dropShareTeamId(device)
-        // #EXP-2369: a cloud device's view off the seam (none live yet).
-        let cloud = device.kind == "cloud" && device.isMine ? cloudSource.view(device.deviceId) : nil
+        // #EXP-2369: a cloud device = a cloud_devices row naming this
+        // devices row (`device_row_id`), never the kind.
+        let cloud = device.isMine ? device.rowId.flatMap(cloudSource.view) : nil
         let cloudItems = cloud.map { CloudDevice.menuItems(state: $0.state) } ?? []
         return VStack(alignment: .leading, spacing: 12) {
             DeviceCardHeader(
@@ -601,7 +617,7 @@ struct AgentsView: View {
 
             // #EXP-2369: the limit Alert and the Usage section.
             if let cloud {
-                CloudDeviceUsage(view: cloud)
+                CloudDeviceUsage(view: cloud) { ownAccountDevice = device }
             }
 
             // EXP-849/EXP-862/EXP-909: the machine's logins with the repairs

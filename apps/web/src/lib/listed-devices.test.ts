@@ -24,6 +24,8 @@ describe(`listedDevices`, () => {
     `src/components/device-settings-dialog.tsx`,
     // #EXP-2231: awaits a sandbox write's txid, lists nothing.
     `src/components/devices/device-sandbox.tsx`,
+    // #EXP-2369: the cloud rows' devices by row id (their busy sessions).
+    `src/components/devices/cloud-device.tsx`,
     `src/components/entity-preview/use-entity-ref-row.ts`,
     `src/components/session-account-switch.tsx`,
     `src/components/session-composer.tsx`,

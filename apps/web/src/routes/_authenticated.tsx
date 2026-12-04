@@ -9,6 +9,7 @@ import { trpc } from "@/lib/trpc-client"
 import { useKeyHolder } from "@/lib/enet/use-key-holder"
 import { useWebInstall } from "@/lib/enet/use-web-install"
 import { startChatStore, stopChatStore } from "@/lib/chat-store/client"
+import { LiveCloudDeviceProvider } from "@/components/devices/cloud-device"
 
 export const Route = createFileRoute(`/_authenticated`)({
   ssr: false,
@@ -88,5 +89,10 @@ function AuthenticatedLayout() {
     })
   }, [])
 
-  return <Outlet />
+  // #EXP-2369: THE cloud device seam, live (the synced row + cloud.*).
+  return (
+    <LiveCloudDeviceProvider userId={userId}>
+      <Outlet />
+    </LiveCloudDeviceProvider>
+  )
 }

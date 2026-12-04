@@ -94,6 +94,7 @@ pub mod boards;
 #[cfg(unix)]
 pub mod bus;
 pub mod ci;
+pub mod cloud;
 pub mod device_identity;
 pub mod device_store;
 pub mod devices;

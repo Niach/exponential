@@ -110,6 +110,7 @@ import com.exponential.app.ui.components.TeamAvatar
 import com.exponential.app.ui.components.TeamImageRow
 import com.exponential.app.ui.components.TextFieldRow
 import com.exponential.app.ui.components.deviceIcon
+import com.exponential.app.ui.components.isCloudDevice
 import com.exponential.app.ui.gettingstarted.GettingStartedViewModel
 import com.exponential.app.ui.gettingstarted.stepIcon
 import com.exponential.app.ui.icons.ExpIcons
@@ -719,7 +720,7 @@ private fun DeviceRow(row: TeamSetup.DeviceRow, device: SteerDevice, model: Team
     val badge = row.badge
     SetupRow(
         device.deviceLabel,
-        icon = deviceIcon(device),
+        icon = deviceIcon(device, isCloudDevice(device)),
         subtitle = deviceSubtitle(device),
         afterTitle = badge?.let { kind -> { onWidth -> SetupBadge(row.deviceId, kind, onWidth) } },
     ) {

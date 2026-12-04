@@ -1395,7 +1395,7 @@ impl Render for TeamSetupView {
                     self.server_card.get_or_insert_with(|| cx.new(|cx| crate::device_setup::ServerCard::new(window, cx))).clone()
                 });
                 // #EXP-2369: the cloud card FIRST among the block's cards
-                // (hidden live until the seam has data, #EXP-2363).
+                // (with an active plan or a live cloud device).
                 let cloud = crate::cloud_device::live_card_shows(cx)
                     .then(|| self.cloud_card.get_or_insert_with(|| cx.new(|_| crate::cloud_device::CloudCard::live("team-setup-cloud"))).clone());
                 (doctor.is_some() || cloud.is_some() || card.is_some())
