@@ -10,6 +10,7 @@ import tailwindcss from "@tailwindcss/vite"
 import { nitro } from "nitro/vite"
 import { nodeGuardVerdict, pinnedNodeMajor } from "./scripts/lib/node-guard"
 import { changelogDefine } from "./scripts/lib/changelog-define"
+import { releaseDefine } from "./scripts/lib/release-define"
 
 /**
  * Refuse to start the DEV SERVER on a Node that silently breaks it (EXP-632).
@@ -79,7 +80,7 @@ const plugins: PluginOption[] = [
 
 const config = defineConfig({
   plugins,
-  define: changelogDefine(),
+  define: { ...changelogDefine(), ...releaseDefine() },
   server: {
     port: 5173,
     host: true,
