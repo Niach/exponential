@@ -132,7 +132,8 @@ class LiveCloudDeviceSource @Inject constructor(
                     action,
                     snapshot.mineId ?: return Result.failure(TrpcException(CloudDevice.REFUSALS.getValue("notFound").copy)),
                 )
-                // upgrade / ownAccount: no live path yet (the failed-action toast).
+                // upgrade / ownAccount never come here (the limit Alert opens the
+                // pricing page / the device's sign-in itself).
                 else -> return Result.failure(UnsupportedOperationException(CloudDevice.Copy.TITLE))
             }
             if (action == "create") refresh()
