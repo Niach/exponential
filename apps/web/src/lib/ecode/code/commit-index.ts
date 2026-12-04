@@ -7,7 +7,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { repoBlames, repoCommits } from "@/db/schema"
-import { listRefs } from "@/lib/ecode/git-store"
+import { WIP, listRefs } from "@/lib/ecode/git-store"
 import { commitRow, newCommits } from "@/lib/ecode/code/commit-walk"
 import { peelToCommit, type ObjectReader } from "@/lib/ecode/code/object-reader"
 import type { CodeCommit } from "@/lib/ecode/code-types"
@@ -61,7 +61,8 @@ export async function indexCommits(repositoryId: string, reader: ObjectReader, t
 export async function indexRepository(repositoryId: string, reader: ObjectReader): Promise<number> {
   const refs = await listRefs(repositoryId)
   const tips: string[] = []
-  for (const sha of new Set(Object.values(refs))) {
+  // #EXP-2393: a work-in-progress snapshot is no commit of the repo's history.
+  for (const sha of new Set(Object.entries(refs).flatMap(([ref, sha]) => (ref.startsWith(WIP) ? [] : [sha])))) {
     const commit = await peelToCommit(reader, sha)
     if (commit) tips.push(commit)
   }

@@ -12,6 +12,10 @@ type Db = typeof db
 type Tx = Parameters<Parameters<Db[`transaction`]>[0]>[0]
 
 export const HEADS = `refs/heads/`
+/** #EXP-2393: the desktop's snapshot of a session's uncommitted work
+ *  (`refs/exp-wip/<branch>`, auto_push.rs). Stored and fetched like any ref,
+ *  but never a branch: no PR, CI, merge train, mirror or code index. */
+export const WIP = `refs/exp-wip/`
 
 /** A ref name the store accepts (git's check-ref-format, the safe subset). */
 export function validRef(ref: string): boolean {
