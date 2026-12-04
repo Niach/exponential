@@ -42,7 +42,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -216,8 +215,21 @@ internal fun ColumnScope.PlanAskCard(
             labels?.let { mapOf(QUESTION_CARD_ID to it) }
         } ?: emptyMap()
     }
-    val picks = remember(row.id) { mutableStateMapOf<String, Set<String>>() }
-    val customText = remember(row.id) { mutableStateMapOf<String, String>() }
+    // #EXP-2404 ONE ANSWER PATH: the card's ONE draft (picks + typed text),
+    // shared with its band card and plan page; the free text is typed in
+    // THE composer (answer mode), never in a field of this card.
+    val draft = remember(row.id) { com.exponential.app.ui.components.DecisionDrafts.of(row.id) }
+    val picks = draft.picks
+    val decisionModel = remember(row) { com.exponential.app.ui.components.DecisionModel(row) }
+    fun customText(block: ChoiceBlock): String = draft.text(com.exponential.app.domain.DecisionCard.customField(block.id))
+
+    /** A tap on [block]'s answer row: THE composer answers it (the band
+     *  brings this card open to its front); a sheet closes first. */
+    fun openAnswer(block: ChoiceBlock, close: (() -> Unit)?) {
+        close?.invoke()
+        val step = decisionModel.steps.indexOfFirst { it.questionId == block.id }.coerceAtLeast(0)
+        com.exponential.app.ui.components.DecisionAnswerMode.start(row.id, com.exponential.app.domain.DecisionCard.customField(block.id), step)
+    }
     var feedback by remember(row.id) { mutableStateOf("") }
     val surfaceHandle = remember(row.id) { CardSurfaceHandle() }
     // The sheet's 0-based page.
@@ -232,7 +244,7 @@ internal fun ColumnScope.PlanAskCard(
      *  order; typed text joins a multi's picks and replaces a single's. */
     fun answerOf(block: ChoiceBlock): List<String> {
         val picked = block.options.map { it.label }.filter { it in picks[block.id].orEmpty() }
-        val typed = customText[block.id]?.trim()?.takeIf { block.custom && it.isNotEmpty() }
+        val typed = customText(block).trim().takeIf { block.custom && it.isNotEmpty() }
             ?: return picked
         return if (block.multi) picked + typed else listOf(typed)
     }
@@ -279,9 +291,10 @@ internal fun ColumnScope.PlanAskCard(
                                 typed = null,
                                 answered = false,
                                 enabled = live,
-                                customText = customText[pageBlock.id].orEmpty(),
+                                rowId = row.id,
+                                customText = customText(pageBlock),
                                 onToggle = { toggle(pageBlock, it) },
-                                onCustomText = { customText[pageBlock.id] = it },
+                                onOpenCustom = { openAnswer(pageBlock, sheet.close) },
                                 topPadding = 0.dp,
                             )
                         } else {
@@ -311,9 +324,10 @@ internal fun ColumnScope.PlanAskCard(
                                     typed = null,
                                     answered = false,
                                     enabled = live,
-                                    customText = customText[block.id].orEmpty(),
+                                    rowId = row.id,
+                                    customText = customText(block),
                                     onToggle = { toggle(block, it) },
-                                    onCustomText = { customText[block.id] = it },
+                                    onOpenCustom = { openAnswer(block, sheet.close) },
                                 )
                             }
                         }
@@ -450,9 +464,10 @@ internal fun ColumnScope.PlanAskCard(
                             },
                             answered = answered,
                             enabled = live,
-                            customText = customText[block.id].orEmpty(),
+                            rowId = row.id,
+                            customText = customText(block),
                             onToggle = { toggle(block, it) },
-                            onCustomText = { customText[block.id] = it },
+                            onOpenCustom = { openAnswer(block, null) },
                         )
                     }
                 }
@@ -772,9 +787,10 @@ private fun ChoiceBlockView(
     typed: String?,
     answered: Boolean,
     enabled: Boolean,
+    rowId: String,
     customText: String,
     onToggle: (String) -> Unit,
-    onCustomText: (String) -> Unit,
+    onOpenCustom: () -> Unit,
     /** NEW-6: a stepped question sits right under its step line. */
     topPadding: Dp? = null,
 ) {
@@ -841,15 +857,18 @@ private fun ChoiceBlockView(
         if (answered) {
             if (typed != null) Box(Modifier.padding(top = 4.dp)) { AnsweredRow(typed) }
         } else if (block.custom) {
-            CardTextField(
-                value = customText,
-                onValueChange = onCustomText,
+            // #EXP-2404 ONE ANSWER PATH: THE answer tap row (the band
+            // card's); THE composer types the text into the card's draft.
+            val field = com.exponential.app.domain.DecisionCard.customField(block.id)
+            com.exponential.app.ui.components.AnswerFieldRow(
+                text = customText,
                 placeholder = PlanCard.Copy.CUSTOM,
+                label = block.prompt?.let { "$it: ${PlanCard.Copy.CUSTOM}" } ?: PlanCard.Copy.CUSTOM,
+                active = com.exponential.app.ui.components.DecisionAnswerMode.answering(rowId, field),
                 enabled = enabled,
-                singleLine = true,
-                minHeight = PlanCard.Look.ROW_MIN_HEIGHT.dp,
-                textStyle = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 4.dp).testTag(PlanCard.TestIds.CUSTOM),
+                testTag = com.exponential.app.domain.DecisionCard.TestIds.ANSWER_FIELD,
+                onOpen = onOpenCustom,
+                modifier = Modifier.padding(top = 4.dp),
             )
         }
     }
