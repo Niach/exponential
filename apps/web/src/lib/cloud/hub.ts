@@ -201,9 +201,11 @@ export class CloudHostHub {
       conn.hostId = host.id
       conn.publicKey = host.publicKey
       conn.lastTs = env.ts
+      // Connected only once the hello is stored: placement reads its capacity.
+      const stale = await this.store.hello(host.id, frame, now)
+      if (this.conns.get(conn.socket) !== conn) return
       this.byHost.set(host.id, conn)
       this.busySent.set(host.id, new Map())
-      const stale = await this.store.hello(host.id, frame, now)
       this.sendStale(host.id, stale)
       this.opts.onChange?.()
       return
