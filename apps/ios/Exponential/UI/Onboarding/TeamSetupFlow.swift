@@ -611,14 +611,16 @@ struct TeamSetupDevicesStep: View {
 /// sandbox badge = THE catalog Badge (`outline`, its hairline and colours the
 /// catalogue's, none of its own), the shield when sandboxed, the `ui-warning`
 /// concept else (web `setupBadgeNode`, Android `SetupBadge`, desktop
-/// `team_setup.rs`). It never truncates: the name does, right before it on
-/// its line; a name that would keep less than `minName` puts the badge on its
-/// own line under it (the status line still names the device).
+/// `team_setup.rs`). It never truncates. Compact width (phones): the badge
+/// always sits on its own line under the name, so every row shares one
+/// layout and no name truncates for it. Regular width: inline after the
+/// name, which truncates first.
 private struct SetupDeviceNameLine: View {
     let deviceId: String
     let name: String
     let badge: DeviceSandbox.Badge
 
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var handle = CiSurfaceHandle()
     /// The Badge's own width (it hugs its text in its horizontal Stack).
     @State private var badgeWidth: CGFloat = 0
@@ -626,7 +628,7 @@ private struct SetupDeviceNameLine: View {
     private var badgeId: String { "team-setup-badge-\(deviceId)-badge" }
 
     var body: some View {
-        NameBadgeLayout(badgeWidth: badgeWidth) {
+        NameBadgeLayout(badgeWidth: badgeWidth, stacked: sizeClass != .regular) {
             Text(name)
                 .font(.expSubheadline)
                 .foregroundStyle(.white)
@@ -658,37 +660,35 @@ private struct SetupDeviceNameLine: View {
     }
 }
 
-/// The name, then the badge at its own width on the same line; the badge
-/// under the name once the name would keep less than `minName`.
+/// The name, then the badge at its own width on the same line (the name
+/// truncating first); `stacked`: the badge on its own line under the name.
 private struct NameBadgeLayout: Layout {
     let badgeWidth: CGFloat
-    /// About four characters of the name.
-    var minName: CGFloat = 36
+    let stacked: Bool
     var gap: CGFloat = 8
     var lineGap: CGFloat = 4
 
-    private func arrange(_ width: CGFloat, _ subviews: Subviews) -> (wrap: Bool, name: CGSize, badge: CGSize) {
+    private func arrange(_ width: CGFloat, _ subviews: Subviews) -> (name: CGSize, badge: CGSize) {
         // Before the surface's first layout: a stand-in width.
         let badgeWidth = badgeWidth > 0 ? badgeWidth : 112
         let ideal = subviews[0].sizeThatFits(.unspecified)
         let room = width - badgeWidth - gap
-        let wrap = room < min(ideal.width, minName)
-        let nameWidth = min(ideal.width, wrap ? width : room)
+        let nameWidth = max(0, min(ideal.width, stacked ? width : room))
         let name = subviews[0].sizeThatFits(ProposedViewSize(width: nameWidth, height: nil))
         let badge = subviews[1].sizeThatFits(ProposedViewSize(width: badgeWidth, height: nil))
-        return (wrap, CGSize(width: nameWidth, height: name.height), CGSize(width: badgeWidth, height: badge.height))
+        return (CGSize(width: nameWidth, height: name.height), CGSize(width: badgeWidth, height: badge.height))
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
         let a = arrange(width, subviews)
-        if a.wrap { return CGSize(width: min(width, max(a.name.width, a.badge.width)), height: a.name.height + lineGap + a.badge.height) }
+        if stacked { return CGSize(width: min(width, max(a.name.width, a.badge.width)), height: a.name.height + lineGap + a.badge.height) }
         return CGSize(width: min(width, a.name.width + gap + a.badge.width), height: max(a.name.height, a.badge.height))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let a = arrange(bounds.width, subviews)
-        if a.wrap {
+        if stacked {
             subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(a.name))
             subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + a.name.height + lineGap), proposal: ProposedViewSize(a.badge))
         } else {
