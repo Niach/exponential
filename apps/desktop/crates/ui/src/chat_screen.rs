@@ -3341,8 +3341,9 @@ impl ComposerMenuRow {
     fn surfaces(self) -> &'static [ComposerSurface] {
         use ComposerSurface::*;
         match self {
-            Self::AddFile
-            | Self::ImplementIssue
+            // #EXP-2382: the answer composer offers only Photo or file.
+            Self::AddFile => &[Launch, Session, Agent, Answer],
+            Self::ImplementIssue
             | Self::Prompts
             | Self::Separator
             | Self::Device
@@ -3380,6 +3381,9 @@ pub(crate) enum ComposerSurface {
     Launch,
     Session,
     Agent,
+    /// #EXP-2382: THE session composer typing a waiting card's answer
+    /// (decision-card.json ANSWER MODE).
+    Answer,
 }
 
 /// The fixture's `conditions`: which `when` rows hold.
@@ -4137,6 +4141,7 @@ mod tests {
             "launch" => ComposerSurface::Launch,
             "session" => ComposerSurface::Session,
             "agent" => ComposerSurface::Agent,
+            "answer" => ComposerSurface::Answer,
             other => panic!("unknown surface {other}"),
         };
         let mut every = Vec::new();

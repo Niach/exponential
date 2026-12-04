@@ -757,7 +757,10 @@ struct ChatScreen: View {
                         )?.pictures ?? [],
                         canAnswer: canEdit,
                         busy: answeringId == plan.id,
-                        onSubmit: submitAnswer
+                        onSubmit: submitAnswer,
+                        // #EXP-2382: an answer row returns to the Chat (the
+                        // #FEED-191 way back), the composer answering.
+                        onAnswerInChat: { opened = nil }
                     )
                     .id(plan.id)
                 }

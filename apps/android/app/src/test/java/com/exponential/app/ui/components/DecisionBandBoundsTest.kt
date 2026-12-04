@@ -58,7 +58,7 @@ import org.robolectric.shadows.ShadowLooper
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h915dp-420dpi")
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-420dpi", application = android.app.Application::class)
 class DecisionBandBoundsTest {
     private val header = 64
     private val composer = 64
@@ -171,13 +171,9 @@ class DecisionBandBoundsTest {
         fun all(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap { all(it) }
         fun node(tag: String): SemanticsNode? = all(owner.unmergedRootSemanticsNode)
             .firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == tag }
-        if (typeOther != null) {
-            // #EXP-2382: the Other field FOCUSED (the keyboard up), a long answer typed.
-            val field = node(PlanCard.TestIds.CUSTOM) ?: error("no Other field")
-            field.config[SemanticsActions.RequestFocus].action?.invoke()
-            settle()
-        }
-        for (tag in listOf(PlanCard.TestIds.CUSTOM, DecisionCard.TestIds.ANSWER, DECISION_HEADLINE_TAG, DecisionCard.TestIds.CARD)) {
+        settle()
+        // #EXP-2382: the Other row is a tap row now (THE composer types it).
+        for (tag in listOf(DecisionCard.TestIds.ANSWER_FIELD, DecisionCard.TestIds.ANSWER, DECISION_HEADLINE_TAG, DecisionCard.TestIds.CARD)) {
             node(tag)?.let {
                 if (tag == DecisionCard.TestIds.ANSWER && it.config.contains(SemanticsActions.OnClick)) bounds["answer-enabled"] = it.boundsInRoot
                 bounds[tag] = it.boundsInRoot; it.config.getOrNull(SemanticsProperties.Focused)?.let { f -> if (f) bounds["focused"] = it.boundsInRoot } }
@@ -209,8 +205,9 @@ class DecisionBandBoundsTest {
     }
 
     /** #EXP-2382 (Danny's case): a question with a long prompt, two options
-     *  and the Other field FOCUSED with the keyboard up, under a tall header
-     *  (status bar + title + the "Waiting on" card). */
+     *  and a long typed Other answer with the keyboard up, under a tall header
+     *  (status bar + title + the "Waiting on" card): the pinned Other row
+     *  (THE composer types it, AnswerModeTest) and Send answer stay in view. */
     private fun assertAnswerable(name: String, keyboard: Int) {
         val head = 140
         val answer = "Pull two packs but stop at the third boss and reset there; the healer gets a drink break between the pulls so the run never wipes."
@@ -221,14 +218,11 @@ class DecisionBandBoundsTest {
         assertTrue("$name: the card stays under the header ($dock)", dock != null && dock.top >= top)
         val card = b[DecisionCard.TestIds.CARD]!!
         // Bounds are clipped by the scrolling body: a field scrolled out shows ~1px.
-        val inView = { r: Rect? -> r != null && r.height >= PlanCard.Look.ROW_MIN_HEIGHT - 1 && r.top >= maxOf(top, card.top) - 1 && r.bottom <= minOf(bottom, card.bottom) + 1 }
+        val inView = { r: Rect? -> r != null && r.height >= 24 && r.top >= maxOf(top, card.top) - 1 && r.bottom <= minOf(bottom, card.bottom) + 1 }
         val send = b[DecisionCard.TestIds.ANSWER]
         assertTrue("$name: the answer button is visible ($send, card $card)", inView(send))
-        val other = b[PlanCard.TestIds.CUSTOM]
-        assertTrue("$name: the Other field is visible ($other, card $card)", inView(other))
-        assertTrue("$name: the Other field is the focused one (${b["focused"]})", b["focused"] != null)
-        // The typed answer wraps (grows) instead of scrolling sideways on one line.
-        assertTrue("$name: the Other field grows with a long answer ($other)", other!!.height >= 2 * PlanCard.Look.ROW_MIN_HEIGHT - 8)
+        val other = b[DecisionCard.TestIds.ANSWER_FIELD]
+        assertTrue("$name: the Other row is visible ($other, card $card)", inView(other))
         assertTrue("$name: the typed answer arms Send answer", b["answer-enabled"] != null)
         val headline = b[DECISION_HEADLINE_TAG]
         assertTrue("$name: the question stays readable ($headline)", inView(headline))

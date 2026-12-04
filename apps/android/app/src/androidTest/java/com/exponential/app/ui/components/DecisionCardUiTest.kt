@@ -231,7 +231,8 @@ class DecisionCardUiTest {
                 }
             }
         }
-        composeRule.onNodeWithTag(DecisionCard.TestIds.ATTACH).assertExists()
+        // #EXP-2382: the answer field is a tap row (THE composer types it).
+        composeRule.onNodeWithTag(DecisionCard.TestIds.ANSWER_FIELD).assertExists()
         composeRule.onNodeWithTag(DecisionCard.TestIds.ATTACHMENTS).assertExists()
         shoot("decision-attach-question")
         // The strip's X takes the marker out of the field.

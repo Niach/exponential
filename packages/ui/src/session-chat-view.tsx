@@ -61,7 +61,7 @@ import {
   useSurfaceDataRef,
 } from "./plan-card"
 import { Dock, DockSheetBody, DockSheetFooter, useDockSheetMeta } from "./dock"
-import { AnsweredAttachments, DecisionCard, foldedDecisionRow, type DecisionRow } from "./decision-card"
+import { AnsweredAttachments, DecisionCard, foldedDecisionRow, leaveAnswer, useAnswerTarget, type DecisionRow } from "./decision-card"
 import { ElicitationCard } from "./elicitation-card"
 import { Button } from "./button"
 import { cn } from "./cn"
@@ -1852,8 +1852,11 @@ export function ChatDock({
       return next
     })
   }, [frontRequest?.id, frontRequest?.nonce])
-  const front = frontId !== null && askIds.includes(frontId) ? frontId : (askIds.at(-1) ?? null)
-  const frontOpen = front !== null && !folded.has(front)
+  // #EXP-2382: the card the composer answers is the open front card.
+  const answerTarget = useAnswerTarget()
+  const answeringId = answerTarget && askIds.includes(answerTarget.rowId) ? answerTarget.rowId : null
+  const front = answeringId ?? (frontId !== null && askIds.includes(frontId) ? frontId : (askIds.at(-1) ?? null))
+  const frontOpen = front !== null && (front === answeringId || !folded.has(front))
   const frontRow = frontOpen ? (rows.find((row) => row.id === front) as DecisionRow | undefined) : undefined
   const asks = useMemo<DockSource[]>(
     () =>
@@ -1908,7 +1911,10 @@ export function ChatDock({
             onAnswer={(input) => onAnswer(frontRow.id, input)}
             onDismiss={onDismiss ? () => onDismiss(frontRow.id) : undefined}
             onOpenFull={onOpenPlan ? () => onOpenPlan({ id: frontRow.id, sessionId: frontRow.sessionId }) : undefined}
-            onFold={() => setFolded((prev) => new Set(prev).add(frontRow.id))}
+            onFold={() => {
+              leaveAnswer(frontRow.id)
+              setFolded((prev) => new Set(prev).add(frontRow.id))
+            }}
           />
         ) : undefined
       }

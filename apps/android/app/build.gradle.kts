@@ -142,6 +142,9 @@ android {
         // (ShapeClient error paths); return defaults instead of throwing
         // "not mocked".
         unitTests.isReturnDefaultValues = true
+        // #EXP-2382: Robolectric renders THE composer (material3's TextField
+        // reads its own string resources).
+        unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.dependsOn(robolectricJars)
             it.inputs.files(robolectricJars).withPropertyName("robolectricJars").withPathSensitivity(PathSensitivity.NAME_ONLY)

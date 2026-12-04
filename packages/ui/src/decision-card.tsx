@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react"
 import { askDockTitle, PLAN_OPTIONS } from "@exp/domain-contract/ask-dock"
 import {
   DECISION_CARD_COPY,
@@ -18,7 +18,6 @@ import type { ChatPlanQuestion, ChatQuestionOption, SessionChatRow } from "@exp/
 import { Button } from "./button"
 import { useComposerFileDrop } from "./composer"
 import {
-  DecisionAttachButton,
   DecisionAttachmentStrip,
   dropDecisionFile,
   stageDecisionFiles,
@@ -30,9 +29,7 @@ import { ChoiceTiles } from "./choice-tiles"
 import { cn } from "./cn"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu"
 import { conceptIcon } from "./icons.generated"
-import { Input } from "./input"
 import { PlanCardSurface, questionAnswer, stripPendingUploads, togglePick, useSurfaceDataRef } from "./plan-card"
-import { Textarea } from "./textarea"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
 import type { ChatPlanDecision, ChatQuestionAnswer } from "./session-chat-view"
 
@@ -151,6 +148,7 @@ const subscribe = (listener: () => void) => {
 /** Tests: forget every draft. */
 export function resetDecisionDrafts() {
   drafts.clear()
+  leaveAnswer()
   for (const listener of listeners) listener()
 }
 export function useDecisionDraft(id: string) {
@@ -158,6 +156,74 @@ export function useDecisionDraft(id: string) {
   const draft = useSyncExternalStore(subscribe, read, read)
   const update = useCallback((fn: (draft: DecisionDraft) => DecisionDraft) => setDraft(id, fn), [id])
   return [draft, update] as const
+}
+
+// ── #EXP-2382 (decision-card.json ANSWER MODE): a card's answer text is
+// typed in THE session composer. The target (which card's which field) is
+// set by the card's tap row; the band's mounted card publishes the binding
+// the composer drives (text, attach, strip, send). Host state, never synced.
+
+export interface AnswerTarget {
+  rowId: string
+  field: DecisionField
+}
+
+export interface AnswerBinding extends AnswerTarget {
+  /** `copy.answering`'s label: the question prompt, else the plan title. */
+  label: string
+  text: string
+  setText: (text: string) => void
+  /** Stage files into the card's strip (markers at `caret`), null = cannot. */
+  attach: ((files: File[], caret?: number) => number | null) | null
+  /** The card's strip (THE composer strip's look), null while empty. */
+  strip: ReactNode
+  /** The field's step action (question: answer; plan question: Next; notes: leave). */
+  send: () => void
+  sendDisabled: boolean
+}
+
+let answerTarget: AnswerTarget | null = null
+let answerBinding: AnswerBinding | null = null
+const answerListeners = new Set<() => void>()
+const emitAnswer = () => {
+  for (const listener of answerListeners) listener()
+}
+const subscribeAnswer = (listener: () => void) => {
+  answerListeners.add(listener)
+  return () => void answerListeners.delete(listener)
+}
+const sameField = (a: DecisionField, b: DecisionField) =>
+  a.kind === b.kind && (a.kind === `notes` || a.questionId === (b as { questionId: string }).questionId)
+
+/** A tap on an answer row: the composer types this field now. */
+export function startAnswer(rowId: string, field: DecisionField) {
+  if (answerTarget && answerTarget.rowId === rowId && sameField(answerTarget.field, field)) return
+  answerTarget = { rowId, field }
+  answerBinding = null
+  emitAnswer()
+}
+
+/** Leave answer mode (only `rowId`'s, when given); the text stays in the draft. */
+export function leaveAnswer(rowId?: string) {
+  if (!answerTarget || (rowId !== undefined && answerTarget.rowId !== rowId)) return
+  answerTarget = null
+  answerBinding = null
+  emitAnswer()
+}
+
+export function useAnswerTarget(): AnswerTarget | null {
+  return useSyncExternalStore(subscribeAnswer, () => answerTarget, () => null)
+}
+
+/** THE composer's side: the binding while a card field is being answered. */
+export function useAnswerBinding(): AnswerBinding | null {
+  return useSyncExternalStore(subscribeAnswer, () => answerBinding, () => null)
+}
+
+function publishAnswerBinding(binding: AnswerBinding) {
+  if (!answerTarget || answerTarget.rowId !== binding.rowId || !sameField(answerTarget.field, binding.field)) return
+  answerBinding = binding
+  emitAnswer()
 }
 
 /** The pager's state + the decision, for the card and the plan page. */
@@ -424,6 +490,7 @@ export function DecisionStepBody({
   attachmentSrc,
   hideTitle,
   size = `card`,
+  onAnswerField,
 }: {
   decision: ReturnType<typeof useDecision>
   row: DecisionRow
@@ -432,25 +499,14 @@ export function DecisionStepBody({
   /** The card's own title (a page with the same title omits it). */
   hideTitle?: string
   size?: `card` | `page`
+  /** #EXP-2382: a tap on an answer row (the plan page returns to the chat). */
+  onAnswerField?: (field: DecisionField) => void
 }) {
-  const { steps, step, pages, draft, update, interactive, answers, decided, setStep, surfaceData, canAttach, attach } = decision
-  // #EXP-2324: the step's text field, so a pick or paste lands at its caret.
-  const fieldRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
-  const attachTo = (field: DecisionField) => (files: File[]) => {
-    const node = fieldRef.current
-    const at = attach(files, field, node?.selectionStart ?? undefined)
-    if (at === null || !node) return
-    requestAnimationFrame(() => {
-      node.focus()
-      node.setSelectionRange(at, at)
-    })
-  }
-  const pasteInto = (field: DecisionField) => (event: React.ClipboardEvent) => {
-    const files = Array.from(event.clipboardData?.files ?? [])
-    if (!canAttach || files.length === 0) return
-    event.preventDefault()
-    attachTo(field)(files)
-  }
+  const { steps, step, pages, draft, update, interactive, answers, decided, setStep, surfaceData } = decision
+  // #EXP-2382: an answer row opens THE composer on its field.
+  const target = useAnswerTarget()
+  const openField = (field: DecisionField) => (onAnswerField ? onAnswerField(field) : startAnswer(row.id, field))
+  const answering = (field: DecisionField) => target !== null && target.rowId === row.id && sameField(target.field, field)
   const current = steps[step]
   if (!current) return null
   if (current.kind === `review`) {
@@ -489,28 +545,18 @@ export function DecisionStepBody({
             <AnsweredAttachments row={row} attachmentSrc={attachmentSrc} />
           </>
         ) : (
-          <label className="flex flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">{DECISION_CARD_COPY.notes}</span>
-          <div className="relative">
-            <Textarea
-              ref={fieldRef as React.Ref<HTMLTextAreaElement>}
-              value={draft.notes}
-              onChange={(event) => update((d) => ({ ...d, notes: event.target.value }))}
-              onPaste={pasteInto({ kind: `notes` })}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs text-muted-foreground">{DECISION_CARD_COPY.notes}</span>
+            <AnswerFieldRow
+              text={draft.notes}
               placeholder={DECISION_CARD_COPY.notesPlaceholder}
-              aria-label={DECISION_CARD_COPY.notes}
-              rows={2}
+              label={DECISION_CARD_COPY.notes}
+              active={answering({ kind: `notes` })}
               disabled={!interactive}
-              data-testid={DECISION_CARD_TEST_IDS.notes}
-              className={cn(`min-h-14 text-sm`, canAttach && `pr-9`)}
+              testId={DECISION_CARD_TEST_IDS.notes}
+              onOpen={() => openField({ kind: `notes` })}
             />
-            {canAttach && (
-              <div className="absolute right-1.5 bottom-1.5">
-                <DecisionAttachButton onFiles={attachTo({ kind: `notes` })} />
-              </div>
-            )}
           </div>
-          </label>
         )}
       </div>
     )
@@ -555,27 +601,61 @@ export function DecisionStepBody({
             label={question.prompt}
           />
           {interactive && question.custom && (
-            <div className="relative">
-              <Input
-                ref={fieldRef as React.Ref<HTMLInputElement>}
-                value={draft.custom[question.id] ?? ``}
-                onChange={(event) => update((d) => ({ ...d, custom: { ...d.custom, [question.id]: event.target.value } }))}
-                onPaste={pasteInto({ kind: `custom`, questionId: question.id })}
-                placeholder={PLAN_CARD_COPY.custom}
-                aria-label={`${question.prompt}: ${PLAN_CARD_COPY.custom}`}
-                className={cn(`h-8 text-sm md:text-sm`, canAttach && `pr-9`)}
-              />
-              {canAttach && (
-                <div className="absolute inset-y-0 right-1 flex items-center">
-                  <DecisionAttachButton onFiles={attachTo({ kind: `custom`, questionId: question.id })} />
-                </div>
-              )}
-            </div>
+            <AnswerFieldRow
+              text={draft.custom[question.id] ?? ``}
+              placeholder={PLAN_CARD_COPY.custom}
+              label={`${question.prompt}: ${PLAN_CARD_COPY.custom}`}
+              active={answering({ kind: `custom`, questionId: question.id })}
+              onOpen={() => openField({ kind: `custom`, questionId: question.id })}
+            />
           )}
           {decided && row.type === `question` && <AnsweredAttachments row={row} attachmentSrc={attachmentSrc} />}
         </div>
       )}
     </div>
+  )
+}
+
+const AnswerFieldIcon = conceptIcon(`ui-edit`)
+
+/** #EXP-2382: an answer text field in the card = ONE tap row (the option
+ *  row's look): the typed text on one line, else the placeholder; a tap
+ *  types it in THE composer (answer mode). */
+export function AnswerFieldRow({
+  text,
+  placeholder,
+  label,
+  active,
+  disabled = false,
+  testId = DECISION_CARD_TEST_IDS.answerField,
+  onOpen,
+}: {
+  text: string
+  placeholder: string
+  label: string
+  active: boolean
+  disabled?: boolean
+  testId?: string
+  onOpen: () => void
+}) {
+  const [py, px] = DECISION_CARD_LAYOUT.optionRowPadding as [number, number]
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      data-active={active || undefined}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onOpen}
+      className={cn(
+        `flex w-full min-w-0 items-center gap-2.5 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50`,
+        active && `bg-muted`
+      )}
+      style={{ borderRadius: DECISION_CARD_LAYOUT.optionRowRadius, padding: `${py}px ${px}px` }}
+    >
+      <AnswerFieldIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      <span className={cn(`min-w-0 flex-1 truncate`, !text && `text-muted-foreground`)}>{text || placeholder}</span>
+    </button>
   )
 }
 
@@ -751,6 +831,7 @@ export function DecisionCard({
     .join(DECISION_CARD_COPY.separator)
   const { radius, padding, gap, headerGap, maxBodyFraction } = DECISION_CARD_LAYOUT
   const drop = useDecisionDrop(decision)
+  const answeringHere = useAnswerPublisher(row, decision, busy, title)
   return (
     <section
       data-testid={DECISION_CARD_TEST_IDS.card}
@@ -802,10 +883,49 @@ export function DecisionCard({
       <div className="min-h-0 overflow-y-auto overscroll-contain" style={{ maxHeight: `${maxBodyFraction * 100}vh` }} {...swipe}>
         <DecisionStepBody decision={decision} row={row} renderText={renderText} attachmentSrc={attachmentSrc} hideTitle={title} />
       </div>
-      <DecisionStrip decision={decision} busy={busy} />
+      {/* #EXP-2382: while the composer answers this card, the strip is the composer's. */}
+      {!answeringHere && <DecisionStrip decision={decision} busy={busy} />}
       <DecisionFooterBar decision={decision} row={row} busy={busy} onDismiss={onDismiss} />
     </section>
   )
+}
+
+/** #EXP-2382: the band's card publishes what THE composer drives while it
+ *  answers one of its fields; it leaves answer mode when the card goes. */
+function useAnswerPublisher(row: DecisionRow, decision: ReturnType<typeof useDecision>, busy: boolean, title: string): boolean {
+  const target = useAnswerTarget()
+  const field = target && target.rowId === row.id ? target.field : null
+  const { draft, update, steps, step, setStep, interactive, attach, answer, approveIssue, pages } = decision
+  useEffect(() => () => leaveAnswer(row.id), [row.id])
+  useEffect(() => {
+    if (field && !interactive) leaveAnswer(row.id)
+  }, [field, interactive, row.id])
+  const text = field ? fieldText(draft, field) : ``
+  const label =
+    field?.kind === `custom` ? (pages.find((page) => page.question?.id === field.questionId)?.question?.prompt ?? title) : title
+  useLayoutEffect(() => {
+    if (!field || !interactive) return
+    const send = () => {
+      if (row.type === `question`) {
+        answer()
+        return
+      }
+      if (field.kind === `custom` && step < steps.length - 1) setStep(step + 1)
+      leaveAnswer(row.id)
+    }
+    publishAnswerBinding({
+      rowId: row.id,
+      field,
+      label,
+      text,
+      setText: (next) => update((d) => withFieldText(d, field, next)),
+      attach: decision.canAttach ? (files, caret) => attach(files, field, caret) : null,
+      strip: <DecisionStrip decision={decision} busy={busy} />,
+      send,
+      sendDisabled: busy || (row.type === `question` && approveIssue !== null),
+    })
+  })
+  return field !== null
 }
 
 /** #EXP-2324: a drag carrying files over the card paints THE composer
