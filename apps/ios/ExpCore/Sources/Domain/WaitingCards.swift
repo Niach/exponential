@@ -22,6 +22,36 @@ public enum WaitingCards {
         public static let waitingCount = "{count} waiting"
     }
 
+    /// #FEED-344: `withdraw` (the withdrawn line's copy, the reason cap).
+    public enum Withdraw {
+        public static let withdrawn = "Withdrawn"
+        public static let reasonMax = 500
+        public static let specimenReason = "Superseded by the next plan."
+    }
+
+    /// #FEED-344 (`dismissedLineCases`): THE dismissed line's label
+    /// (`Withdrawn` for a card its session withdrew, else `Dismissed`) and
+    /// the withdrawal's reason (nil = none).
+    public struct DismissedLine: Equatable, Sendable {
+        public let label: String
+        public let reason: String?
+
+        public init(label: String, reason: String?) {
+            self.label = label
+            self.reason = reason
+        }
+    }
+
+    public static func dismissedLine(withdrawn: Bool, reason: String?) -> DismissedLine {
+        guard withdrawn else { return DismissedLine(label: Copy.dismissed, reason: nil) }
+        return DismissedLine(label: Withdraw.withdrawn, reason: reason.flatMap { $0.isEmpty ? nil : $0 })
+    }
+
+    /// `dismissedLine` of a parsed card (`withdrawn`, `withdrawnReason`).
+    public static func dismissedLine(_ card: TreeMessageCard) -> DismissedLine {
+        dismissedLine(withdrawn: card.withdrawn, reason: card.withdrawnReason)
+    }
+
     public enum Icons {
         public static let plan = "coding-plan"
         public static let question = "ui-help"

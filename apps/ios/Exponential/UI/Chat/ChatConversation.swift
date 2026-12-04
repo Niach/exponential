@@ -3,27 +3,39 @@ import ExpUI
 import SwiftUI
 
 /// #EXP-1561 (waiting-cards.json): a DISMISSED card = THE card frame (the
-/// kind icon in its tint) at 80 % holding ONE line: `Dismissed` (xs,
-/// medium, muted), then the card's title (xs, muted, truncated). No label
-/// row, no body, no ×.
+/// kind icon in its tint) at 80 % holding ONE line: `line.label` (xs,
+/// medium, muted; #FEED-344: `Withdrawn` for a card its session withdrew),
+/// then the card's title (xs, muted, truncated); a withdrawal's reason =
+/// one more muted line under it (2 lines at most). No label row, no body,
+/// no ×.
 struct AskDismissedCard: View {
     let kind: AskDock.Kind
     let title: String
+    var line = WaitingCards.dismissedLine(withdrawn: false, reason: nil)
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
             AppIcon(kind == .plan ? AppIcons.codingPlan : AppIcons.uiHelp, size: 14)
                 .foregroundStyle(WaitingCardTint.color(kind))
-            HStack(spacing: 6) {
-                Text(WaitingCards.Copy.dismissed)
-                    .font(.expCaption.weight(.medium))
-                    .lineLimit(1)
-                    .fixedSize()
-                if !title.isEmpty {
-                    Text(title)
-                        .font(.expCaption)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(line.label)
+                        .font(.expCaption.weight(.medium))
                         .lineLimit(1)
+                        .fixedSize()
+                    if !title.isEmpty {
+                        Text(title)
+                            .font(.expCaption)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+                if let reason = line.reason {
+                    Text(reason)
+                        .font(.expCaption)
+                        .lineLimit(2)
                         .truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .foregroundStyle(DesignTokens.Palette.mutedForeground)
@@ -194,13 +206,19 @@ struct ChatAskCard: View {
         switch row {
         case let .question(card) where card.dismissed == true:
             // #EXP-1561 (waiting-cards.json): THE dismissed line.
-            AskDismissedCard(kind: .question, title: AskDock.title(card.question))
+            AskDismissedCard(
+                kind: .question, title: AskDock.title(card.question),
+                line: WaitingCards.dismissedLine(withdrawn: card.withdrawn == true, reason: card.withdrawnReason)
+            )
         case let .question(card) where card.elicitation != nil:
             // #NEW-146 (elicitation-card.json): a third-party MCP server asks.
             elicitationCard(card, elicitation: card.elicitation!)
                 .accessibilityIdentifier(ElicitationCard.TestIds.card)
         case let .plan(card) where card.decision == "dismissed":
-            AskDismissedCard(kind: .plan, title: AskDock.title(card.plan))
+            AskDismissedCard(
+                kind: .plan, title: AskDock.title(card.plan),
+                line: WaitingCards.dismissedLine(withdrawn: card.withdrawn == true, reason: card.withdrawnReason)
+            )
         case let .question(card):
             questionCard(card)
                 .accessibilityIdentifier("chat-question-card")
