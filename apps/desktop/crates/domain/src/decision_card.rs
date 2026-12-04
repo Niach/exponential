@@ -339,6 +339,26 @@ pub fn plan_title(pages: &[DecisionPage], plan: &str) -> String {
     }
 }
 
+/// #EXP-2327: a plan card's title (the card and the plan page heading,
+/// `cardTitleCases`): the card's own title, else the plan's first plain
+/// line, else [`plan_title`].
+pub fn plan_card_title(title: Option<&str>, pages: &[DecisionPage], plan: &str) -> String {
+    if let Some(title) = title.map(str::trim).filter(|title| !title.is_empty()) {
+        return title.to_string();
+    }
+    let line = crate::ask_dock::ask_dock_title(plan);
+    if !line.is_empty() {
+        return line;
+    }
+    plan_title(pages, plan)
+}
+
+/// #EXP-2333: the page dots (`dotsCases`): more than one step, and on a
+/// phone never beside a secondary (the counter says where).
+pub fn footer_dots(kind: DecisionKind, step: i64, steps: usize, phone: bool) -> bool {
+    steps > 1 && !(phone && decision_footer(kind, step, steps).secondary.is_some())
+}
+
 /// #EXP-2326 THE HEADLINE of a card (decision-card.json `headlineCases`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -527,6 +547,27 @@ mod tests {
         for case in fixture()["titleCases"].as_array().unwrap() {
             let actual = plan_title(&pages(&case["pages"]), case["plan"].as_str().unwrap());
             assert_eq!(actual, case["expected"].as_str().unwrap(), "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn card_title_matches_the_fixture() {
+        for case in fixture()["cardTitleCases"].as_array().unwrap() {
+            let actual = plan_card_title(case["title"].as_str(), &pages(&case["pages"]), case["plan"].as_str().unwrap());
+            assert_eq!(actual, case["expected"].as_str().unwrap(), "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn dots_match_the_fixture() {
+        for case in fixture()["dotsCases"].as_array().unwrap() {
+            let actual = footer_dots(
+                kind(&case["kind"]),
+                case["step"].as_i64().unwrap(),
+                case["steps"].as_u64().unwrap() as usize,
+                case["phone"].as_bool().unwrap(),
+            );
+            assert_eq!(actual, case["expected"].as_bool().unwrap(), "{}", case["name"]);
         }
     }
 
