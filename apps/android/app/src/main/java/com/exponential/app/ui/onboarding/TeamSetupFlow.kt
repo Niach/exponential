@@ -46,6 +46,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,15 +56,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,6 +90,7 @@ import com.exponential.app.ui.apps.ArgsStore
 import com.exponential.app.ui.components.BoardRepoField
 import com.exponential.app.ui.components.ColorPicker
 import com.exponential.app.ui.ci.CiSurface
+import com.exponential.app.ui.ci.CiSurfaceHandle
 import com.exponential.app.ui.components.DeviceSetup
 import com.exponential.app.ui.components.ExpCheckbox
 import com.exponential.app.ui.components.ExponentialMark
@@ -316,8 +323,9 @@ private fun SetupRow(
     subtitle: String? = null,
     leading: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
-    /** Drawn right after the title on its line (a device's sandbox badge). */
-    afterTitle: (@Composable () -> Unit)? = null,
+    /** Drawn right after the title on its line (a device's sandbox badge);
+     *  it reports its own width through `onWidth`. */
+    afterTitle: (@Composable (onWidth: (Dp) -> Unit) -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
 ) {
     Row(
@@ -348,22 +356,40 @@ private fun SetupRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             } else {
-                // Web `devices-step.tsx`: the name truncates, leaving the
-                // badge at least AFTER_TITLE_MIN; a surface has no intrinsic
-                // width, so the badge's box takes the line's rest (its Stack
-                // keeps the Badge hugging its text, truncating past it).
+                // Web `devices-step.tsx`: the badge never truncates, the name
+                // does first; when the name would keep under 4 characters the
+                // badge wraps onto its own line under it. A surface has no
+                // intrinsic width, so the badge's box takes the line's rest and
+                // the badge reports its laid-out width (BADGE_GUESS until then).
+                var badgeWidth by remember { mutableStateOf(BADGE_GUESS) }
+                val style = MaterialTheme.typography.bodyMedium
+                val measurer = rememberTextMeasurer()
+                val density = LocalDensity.current
+                val nameFloor = remember(title, style, density) {
+                    with(density) { measurer.measure(title.take(4), style).size.width.toDp() }
+                }
                 BoxWithConstraints {
-                    val nameMax = (maxWidth - AFTER_TITLE_MIN - 8.dp).coerceAtLeast(0.dp)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val nameMax = maxWidth - badgeWidth - 8.dp
+                    val name = @Composable { modifier: Modifier ->
                         Text(
                             title,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = style,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = nameMax),
+                            modifier = modifier,
                         )
-                        Box(Modifier.weight(1f)) { afterTitle() }
+                    }
+                    if (nameMax >= nameFloor) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            name(Modifier.widthIn(max = nameMax))
+                            Box(Modifier.weight(1f)) { afterTitle { badgeWidth = it } }
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            name(Modifier)
+                            Box(Modifier.fillMaxWidth()) { afterTitle { badgeWidth = it } }
+                        }
                     }
                 }
             }
@@ -699,7 +725,7 @@ private fun DeviceRow(row: TeamSetup.DeviceRow, device: SteerDevice, model: Team
         device.deviceLabel,
         icon = deviceIcon(device),
         subtitle = deviceSubtitle(device),
-        afterTitle = badge?.let { kind -> { SetupBadge(row.deviceId, kind) } },
+        afterTitle = badge?.let { kind -> { onWidth -> SetupBadge(row.deviceId, kind, onWidth) } },
     ) {
         GlassSwitch(
             checked = row.checked,
@@ -709,15 +735,16 @@ private fun DeviceRow(row: TeamSetup.DeviceRow, device: SteerDevice, model: Team
     }
 }
 
-/** The least a device row's badge keeps beside its name (web `min-w-28`). */
-private val AFTER_TITLE_MIN = 112.dp
+/** A device row's badge width before its surface has laid it out. */
+private val BADGE_GUESS = 112.dp
 
 /** #EXP-2349 (team-setup.json DEVICES): the row's sandbox badge = THE
  *  catalog Badge (`outline`, no colour of its own), the shield when
- *  sandboxed, the `ui-warning` concept else; one line, truncating. Web
+ *  sandboxed, the `ui-warning` concept else; one line, never shrinking
+ *  ([onWidth] = its laid-out width). Web
  *  `setupBadgeNode`, desktop `team_setup.rs`. */
 @Composable
-private fun SetupBadge(deviceId: String, kind: String) {
+private fun SetupBadge(deviceId: String, kind: String, onWidth: (Dp) -> Unit) {
     val badge = DeviceSandbox.Badge(kind, warning = kind != DeviceSandbox.BADGE_SANDBOXED)
     val tree = buildJsonObject {
         put("id", "team-setup-badge-$deviceId")
@@ -736,17 +763,20 @@ private fun SetupBadge(deviceId: String, kind: String) {
                     put("icon", if (badge.warning) "ui-warning" else "shield-check")
                 }
                 putJsonObject("style") {
-                    put("minWidth", 0)
-                    put("flexShrink", 1)
+                    put("flexShrink", 0)
                 }
             }
         }
     }
+    val handle = remember(deviceId) { CiSurfaceHandle() }
     CiSurface(
         surfaceId = "team-setup-badge-$deviceId",
         tree = tree,
+        handle = handle,
         modifier = Modifier.testTag("device-sandbox-badge-$kind"),
     )
+    val width = handle.model?.let { m -> m.indexOf("team-setup-badge-$deviceId-badge")?.let { m.frame(it).width } } ?: 0f
+    LaunchedEffect(width) { if (width > 0f) onWidth(width.dp) }
 }
 
 private fun deviceSubtitle(device: SteerDevice): String {

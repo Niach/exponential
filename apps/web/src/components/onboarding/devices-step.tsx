@@ -41,10 +41,10 @@ const SANDBOX_ALERT: NestedNode = {
 /** #EXP-2349 (team-setup.json DEVICES): the row's sandbox badge = the
  *  catalog Badge, `outline`, no colour of its own: the shield when
  *  sandboxed, the `ui-warning` concept for full access / unavailable; one
- *  line after the device name, truncating. */
+ *  line after the device name, never truncating (the name truncates first). */
 export function setupBadgeNode(deviceId: string, badge: SandboxBadgeKind): NestedNode {
   // A horizontal Stack, so the Badge hugs its text (a block surface would
-  // stretch it) and may shrink, truncating, when the line is short.
+  // stretch it); it never shrinks.
   return {
     id: `team-setup-badge-${deviceId}`,
     component: `Stack`,
@@ -58,7 +58,7 @@ export function setupBadgeNode(deviceId: string, badge: SandboxBadgeKind): Neste
           variant: `outline`,
           icon: badge === `sandboxed` ? `shield-check` : `ui-warning`,
         },
-        style: { minWidth: 0, flexShrink: 1 },
+        style: { flexShrink: 0 },
       },
     ],
   }
@@ -198,12 +198,19 @@ export function DevicesStep({
                 <div key={row.deviceId} className="flex items-center gap-3 px-4 py-2.5">
                   <KindIcon className="size-4 shrink-0 text-foreground/70" />
                   <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <div className="min-w-0 shrink truncate text-sm font-medium">{device.deviceLabel || device.deviceId}</div>
+                    {/* The badge never truncates: the name does first. It wraps
+                        onto the badge's own line only when the name would keep
+                        under 4 characters (the name's basis; it grows to its text). */}
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                      <div className="min-w-0 max-w-max grow basis-[4ch] truncate text-sm font-medium">{device.deviceLabel || device.deviceId}</div>
                       {row.badge && (
-                        // A surface is an inline-size container (no intrinsic width): it
-                        // takes the line's rest, at least 7rem (a whole `Sandboxed`), the Badge truncating in it.
-                        <div className="min-w-28 flex-1" data-testid="team-setup-device-badge" data-badge={row.badge}>
+                        // A surface is an inline-size container (no intrinsic width of
+                        // its own): lifted here so the wrapper hugs the Badge.
+                        <div
+                          className="w-max shrink-0 [&_.xui-container]:w-max [&_.xui-container]:[container-type:normal]"
+                          data-testid="team-setup-device-badge"
+                          data-badge={row.badge}
+                        >
                           <CiSurface surfaceId={`team-setup-badge-${row.deviceId}`} tree={setupBadgeNode(row.deviceId, row.badge)} />
                         </div>
                       )}
