@@ -2,6 +2,8 @@
   "copy": {
     "title": "Run #{number}",
     "jobs": "Jobs",
+    "filterJobs": "Filter jobs",
+    "noJobMatches": "No job matches",
     "steps": "Steps",
     "log": "Log",
     "rerunFailed": "Re-run failed",
@@ -59,6 +61,7 @@
     }
   },
   "liveTailMs": 2000,
+  "jobFilterAbove": 8,
   "logMaxLines": {
     "wide": 32,
     "phone": 20
