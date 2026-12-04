@@ -1,12 +1,5 @@
 package com.exponential.app.ui.components
 
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import com.exponential.app.data.db.TeamEntity
 
 /**
@@ -35,26 +28,4 @@ fun <T> teamBands(
     val knownIds = teams.mapTo(HashSet()) { it.id }
     val orphans = items.filter { teamIdOf(it) !in knownIds }
     return if (orphans.isEmpty()) known else known + TeamBand(null, orphans)
-}
-
-/** EXP-1186: the team band — THE section header, led by the team mark. */
-@Composable
-fun TeamSectionHeader(
-    team: TeamEntity,
-    modifier: Modifier = Modifier,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    SectionHeader(
-        team.name,
-        modifier = modifier.testTag("team-band"),
-        leading = {
-            // #EXP-1645: the glyph takes the band title's colour.
-            CompositionLocalProvider(
-                LocalContentColor provides MaterialTheme.colorScheme.onSurface.copy(alpha = SectionBandTitleAlpha),
-            ) {
-                TeamAvatar(team.iconUrl, size = 16.dp)
-            }
-        },
-        trailing = trailing,
-    )
 }

@@ -3,35 +3,25 @@ package com.exponential.app.ui.plan
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,12 +52,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -76,9 +62,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
-import com.exponential.app.ui.components.ImageActionsBox
-import com.exponential.app.ui.components.imageBytesForSrc
 import com.exponential.app.domain.PlanCard
 import com.exponential.app.domain.PlanPage
 import com.exponential.app.domain.SessionTree
@@ -86,7 +69,6 @@ import com.exponential.app.ui.components.CircleIconButton
 import com.exponential.app.ui.components.DockSheetScope
 import com.exponential.app.ui.components.FloatingBarEdge
 import com.exponential.app.ui.components.GlassSheet
-import com.exponential.app.ui.components.LocalSpecimenPicture
 import com.exponential.app.ui.components.detailHazeSource
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.markdown.LocalInlineCodeStyle
@@ -97,7 +79,6 @@ import com.exponential.app.ui.markdown.MdStyle
 import com.exponential.app.ui.markdown.attachmentIdFromUrl
 import com.exponential.app.ui.session.LocalAskCardPlain
 import com.exponential.app.ui.session.TranscriptBodyStyle
-import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.GlassTokens
 import com.exponential.app.ui.theme.TextEmphasis
 import com.exponential.app.ui.chat.CardSurfaceHandle
@@ -264,155 +245,6 @@ private fun PlanStepper(steps: List<DecisionCard.Step>, step: Int) {
     val model = rememberCardSurfaceModel(CardSurface(root, null, "1.0"))
     Box(Modifier.fillMaxWidth().testTag("plan-page-stepper")) {
         if (model != null) ExponentialSurface(model)
-    }
-}
-
-/** One plan picture fitted (contain) on black; the muted fill while it loads
- *  (a styleguide specimen paints its sample, [LocalSpecimenPicture]). */
-@Composable
-internal fun PlanPictureImage(src: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Fit, onClick: (() -> Unit)? = null) {
-    var loaded by remember(src) { mutableStateOf(false) }
-    // #EXP-1948: a rendered picture's long press = the image menu (the original bytes).
-    val context = LocalContext.current
-    val bytes = remember(src) { imageBytesForSrc(context, src) }
-    ImageActionsBox(bytes = if (loaded) bytes else null, modifier = modifier.background(if (loaded) Color.Black else DesignTokens.Palette.Muted), onClick = onClick) {
-        AsyncImage(
-            model = LocalSpecimenPicture.current?.invoke(src) ?: src,
-            contentDescription = null,
-            contentScale = contentScale,
-            onSuccess = { loaded = true },
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
-}
-
-/**
- * THE phone picture group (eUI Carousel): one slide per picture at the
- * group's aspect, the "i / n" counter top-left, the dots under it, swipe. A
- * tap on a slide = [onOpen] (the lightbox).
- */
-@Composable
-fun PlanPictureCarousel(pictures: List<PlanPage.Picture>, aspect: Float, onOpen: (Int) -> Unit, modifier: Modifier = Modifier) {
-    val pager = rememberPagerState { pictures.size }
-    val radius = PlanPage.Mosaic.RADIUS.dp
-    val shape = RoundedCornerShape(radius)
-    Column(
-        modifier.fillMaxWidth().testTag(PlanPage.TestIds.CAROUSEL),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(aspect)) {
-            HorizontalPager(state = pager, pageSpacing = 8.dp, modifier = Modifier.fillMaxSize()) { index ->
-                PlanPictureImage(
-                    src = pictures[index].src,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(shape)
-                        .border(GlassTokens.Hairline, GlassTokens.StrokeCard, shape),
-                    onClick = { onOpen(index) },
-                )
-            }
-            Text(
-                "${pager.currentPage + 1} / ${pictures.size}",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 11.sp),
-                color = Color.White,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(8.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .padding(horizontal = 7.dp, vertical = 2.dp)
-                    .testTag("plan-carousel-counter"),
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            repeat(pictures.size) { index ->
-                Box(
-                    Modifier
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(if (index == pager.currentPage) Color.White else Color.White.copy(alpha = 0.3f)),
-                )
-            }
-        }
-    }
-}
-
-/**
- * THE outline (eUI `Outline`): the caption, one row per section (the title
- * one line, a muted `· n` with pictures; the active row = the accent
- * background + the leading bar), then a separator and the questions row,
- * which scrolls nothing (the panel already shows them).
- */
-@Composable
-fun PlanOutlineList(
-    sections: List<PlanPage.Section>,
-    active: String?,
-    questions: Int,
-    onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val rowHeight = PlanPage.Layout.OUTLINE_ROW_HEIGHT.dp
-    val secondary = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary)
-    val tertiary = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary)
-    val rowShape = RoundedCornerShape(GlassTokens.RowRadius)
-    Column(modifier.fillMaxWidth().testTag(PlanPage.TestIds.OUTLINE), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            PlanPage.Copy.OUTLINE.uppercase(),
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp),
-            color = tertiary,
-            modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 6.dp),
-        )
-        sections.forEach { section ->
-            val on = section.id == active
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(rowHeight)
-                    .clip(rowShape)
-                    .background(if (on) GlassTokens.RowFillActive else Color.Transparent)
-                    .clickable { onSelect(section.id) }
-                    .testTag(PlanPage.TestIds.OUTLINE_ROW),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier
-                        .width(PlanPage.Layout.OUTLINE_ACTIVE_BAR.dp)
-                        .height(rowHeight - 12.dp)
-                        .background(if (on) MaterialTheme.colorScheme.onSurface else Color.Transparent),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    section.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (on) MaterialTheme.colorScheme.onSurface else secondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (section.pictures > 0) {
-                    Text(" · ${section.pictures}", style = MaterialTheme.typography.bodyMedium, color = tertiary, maxLines = 1)
-                }
-                Spacer(Modifier.width(10.dp))
-            }
-        }
-        if (questions > 0) {
-            HorizontalDivider(
-                thickness = GlassTokens.Hairline,
-                color = GlassTokens.StrokeCard,
-                modifier = Modifier.padding(vertical = 6.dp),
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(rowHeight)
-                    .padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(PlanPage.Copy.QUESTIONS, style = MaterialTheme.typography.bodyMedium, color = secondary)
-                Text(" · $questions", style = MaterialTheme.typography.bodyMedium, color = tertiary)
-            }
-        }
     }
 }
 
