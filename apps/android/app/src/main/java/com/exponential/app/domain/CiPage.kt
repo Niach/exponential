@@ -501,13 +501,57 @@ object CiPage {
         val runnerRows: List<RunnerRow>,
     )
 
-    fun snapshot(input: Input, tab: String, filter: RunFilter = RunFilter(), kinds: List<String>? = null, repositoryId: String? = null): Snapshot {
-        val dcTab = when (tab) {
-            "train" -> DcCiTab.TRAIN
-            "runners" -> DcCiTab.RUNNERS
-            else -> DcCiTab.OVERVIEW
+    fun snapshot(input: Input, tab: String, filter: RunFilter = RunFilter(), kinds: List<String>? = null, repositoryId: String? = null): Snapshot =
+        ciPageSnapshot(input.toDc(), tabOf(tab), filter.toDc(), kinds?.toDcKinds(), repositoryId).fromDc()
+
+    /**
+     * #EXP-2452: the page's rows held by the core across recomputes. A
+     * screen keeps one ([close] it when the screen goes); [snapshot] sends
+     * only the tables whose rows changed since the last call (a clock tick
+     * sends none), then crosses with the tab and the filter alone.
+     */
+    class Index : AutoCloseable {
+        private val core = DcCiPageIndex()
+        private var runs: List<Run>? = null
+        private var jobs: List<Job>? = null
+        private var repos: List<Repo>? = null
+        private var pullRequests: List<Pr>? = null
+        private var sessions: List<Session>? = null
+        private var runners: List<Runner>? = null
+        private var users: List<User>? = null
+        private var trains: List<Train>? = null
+        private var trainEvents: List<TrainEvent>? = null
+        private var clock: Triple<String, String, Int>? = null
+
+        /** [CiPage.snapshot] of [input], over the rows the core holds. */
+        @Synchronized
+        fun snapshot(input: Input, tab: String, filter: RunFilter = RunFilter(), kinds: List<String>? = null, repositoryId: String? = null): Snapshot {
+            fun <T> changed(rows: List<T>, last: List<T>?) = last == null || (rows !== last && rows != last)
+            if (changed(input.runs, runs)) { core.setRuns(input.runs.map { it.toDc() }); runs = input.runs }
+            if (changed(input.jobs, jobs)) { core.setJobs(input.jobs.map { it.toDc() }); jobs = input.jobs }
+            if (changed(input.repos, repos)) { core.setRepos(input.repos.map { it.toDc() }); repos = input.repos }
+            if (changed(input.pullRequests, pullRequests)) { core.setPullRequests(input.pullRequests.map { it.toDc() }); pullRequests = input.pullRequests }
+            if (changed(input.sessions, sessions)) { core.setSessions(input.sessions.map { it.toDc() }); sessions = input.sessions }
+            if (changed(input.runners, runners)) { core.setRunners(input.runners.map { it.toDc() }); runners = input.runners }
+            if (changed(input.users, users)) { core.setUsers(input.users.map { it.toDc() }); users = input.users }
+            if (changed(input.trains, trains)) { core.setTrains(input.trains.map { it.toDc() }); trains = input.trains }
+            if (changed(input.trainEvents, trainEvents)) { core.setTrainEvents(input.trainEvents.map { it.toDc() }); trainEvents = input.trainEvents }
+            val now = Triple(input.viewerId, input.now, input.utcOffsetMinutes)
+            if (now != clock) { core.setClock(input.viewerId, input.now, input.utcOffsetMinutes.toLong()); clock = now }
+            return core.snapshot(tabOf(tab), filter.toDc(), kinds?.toDcKinds(), repositoryId).fromDc()
         }
-        val s = ciPageSnapshot(input.toDc(), dcTab, filter.toDc(), kinds?.toDcKinds(), repositoryId)
+
+        override fun close() = core.close()
+    }
+
+    private fun tabOf(tab: String): DcCiTab = when (tab) {
+        "train" -> DcCiTab.TRAIN
+        "runners" -> DcCiTab.RUNNERS
+        else -> DcCiTab.OVERVIEW
+    }
+
+    private fun DcCiPageSnapshot.fromDc(): Snapshot {
+        val s = this
         return Snapshot(
             tabCounts = s.tabCounts.fromDc(),
             repoOptions = s.repoOptions.map { Option(it.label, it.value) },

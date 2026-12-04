@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -238,11 +239,15 @@ fun CiPageContent(
             // #EXP-2452: ONE recompute per input or state change, ONE call into
             // the domain core (perfTrace `CiPage.recompute`); a core failure keeps
             // the last good page.
+            // The rows stay in the core between recomputes (CiPage.Index): a
+            // clock tick or a tab switch crosses with the tab alone.
             val last = remember { arrayOfNulls<Pair<JsonObject, CiPage.TabCounts>>(1) }
+            val index = remember { CiPage.Index() }
+            DisposableEffect(index) { onDispose { index.close() } }
             val page = remember(input, state) {
                 perfTrace("CiPage.recompute") {
                     try {
-                        val snap = CiPageView.snapshot(input, state)
+                        val snap = CiPageView.snapshot(input, state, index)
                         (CiPageView.ciPageTree(input, state, snap) to snap.tabCounts).also { last[0] = it }
                     } catch (_: DcException) {
                         last[0]

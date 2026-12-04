@@ -30,6 +30,9 @@ import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.ConcurrentHashMap
+import android.os.Build
+import androidx.annotation.RequiresApi
+import java.util.concurrent.atomic.AtomicBoolean
 
 // This is a helper for safely working with byte buffers returned from the Rust code.
 // A rust-owned buffer is represented by its capacity, its current length, and a
@@ -869,6 +872,30 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_domain_ffi_checksum_func_diff_unchanged_label(
     ): Int
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_clock(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_jobs(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_pull_requests(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_repos(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_runners(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_runs(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_sessions(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_train_events(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_trains(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_set_users(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_method_dccipageindex_snapshot(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_constructor_dccipageindex_new(
+    ): Int
     external fun ffi_domain_ffi_uniffi_contract_version(
     ): Int
 
@@ -877,6 +904,11 @@ internal object IntegrityCheckingUniffiLib {
 
 internal object UniffiLib {
     
+    // The Cleaner for the whole library
+    internal val CLEANER: UniffiCleaner by lazy {
+        UniffiCleaner.create()
+    }
+    
 
     init {
         Native.register(UniffiLib::class.java, findLibraryName(componentName = "domain_ffi"))
@@ -884,6 +916,34 @@ internal object UniffiLib {
     }
 
     internal fun ensureInitialized() = Unit
+    external fun uniffi_domain_ffi_fn_clone_dccipageindex(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
+    external fun uniffi_domain_ffi_fn_free_dccipageindex(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_domain_ffi_fn_constructor_dccipageindex_new(uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_clock(`ptr`: Long,`viewerId`: RustBuffer.ByValue,`now`: RustBuffer.ByValue,`utcOffsetMinutes`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_jobs(`ptr`: Long,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_pull_requests(`ptr`: Long,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_repos(`ptr`: Long,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_runners(`ptr`: Long,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_runs(`ptr`: Long,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_sessions(`ptr`: Long,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_train_events(`ptr`: Long,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_trains(`ptr`: Long,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_set_users(`ptr`: Long,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_domain_ffi_fn_method_dccipageindex_snapshot(`ptr`: Long,`tab`: RustBuffer.ByValue,`filter`: RustBuffer.ByValue,`kinds`: RustBuffer.ByValue,`repositoryId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_page_badge(`input`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_page_copy(`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1288,6 +1348,70 @@ object UniffiWithHandle
  * @suppress
  * */
 object NoHandle
+/**
+ * The cleaner interface for Object finalization code to run.
+ * This is the entry point to any implementation that we're using.
+ *
+ * The cleaner registers objects and returns cleanables, so now we are
+ * defining a `UniffiCleaner` with a `UniffiClenaer.Cleanable` to abstract the
+ * different implmentations available at compile time.
+ *
+ * @suppress
+ */
+interface UniffiCleaner {
+    interface Cleanable {
+        fun clean()
+    }
+
+    fun register(value: Any, cleanUpTask: Runnable): UniffiCleaner.Cleanable
+
+    companion object
+}
+
+// The fallback Jna cleaner, which is available for both Android, and the JVM.
+private class UniffiJnaCleaner : UniffiCleaner {
+    private val cleaner = com.sun.jna.internal.Cleaner.getCleaner()
+
+    override fun register(value: Any, cleanUpTask: Runnable): UniffiCleaner.Cleanable =
+        UniffiJnaCleanable(cleaner.register(value, cleanUpTask))
+}
+
+private class UniffiJnaCleanable(
+    private val cleanable: com.sun.jna.internal.Cleaner.Cleanable,
+) : UniffiCleaner.Cleanable {
+    override fun clean() = cleanable.clean()
+}
+
+
+// We decide at uniffi binding generation time whether we were
+// using Android or not.
+// There are further runtime checks to chose the correct implementation
+// of the cleaner.
+
+
+private fun UniffiCleaner.Companion.create(): UniffiCleaner =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        AndroidSystemCleaner()
+    } else {
+        UniffiJnaCleaner()
+    }
+
+// The SystemCleaner, available from API Level 33.
+// Some API Level 33 OSes do not support using it, so we require API Level 34.
+@RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+private class AndroidSystemCleaner : UniffiCleaner {
+    val cleaner = android.system.SystemCleaner.cleaner()
+
+    override fun register(value: Any, cleanUpTask: Runnable): UniffiCleaner.Cleanable =
+        AndroidSystemCleanable(cleaner.register(value, cleanUpTask))
+}
+
+@RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+private class AndroidSystemCleanable(
+    private val cleanable: java.lang.ref.Cleaner.Cleanable,
+) : UniffiCleaner.Cleanable {
+    override fun clean() = cleanable.clean()
+}
 
 /**
  * @suppress
@@ -1458,6 +1582,455 @@ public object FfiConverterString: FfiConverter<String, RustBuffer.ByValue> {
         val byteBuf = toUtf8(value)
         buf.putInt(byteBuf.limit())
         buf.put(byteBuf)
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * #EXP-2452: the page's rows, held on the core's side of the boundary. A
+ * screen keeps one per page and sends a table only when its rows changed
+ * (`set_*`), the clock when it ticks; a recompute ([`Self::snapshot`]) then
+ * crosses with the tab and the filter alone. Same answers as
+ * [`ci_page_snapshot`] over the same rows.
+ */
+public interface DcCiPageIndexInterface {
+    
+    /**
+     * The viewer and the clock (ISO `now`, the offset for Today / Yesterday).
+     */
+    fun `setClock`(`viewerId`: kotlin.String, `now`: kotlin.String, `utcOffsetMinutes`: kotlin.Long)
+    
+    fun `setJobs`(`rows`: List<DcCiPageJob>)
+    
+    fun `setPullRequests`(`rows`: List<DcCiPagePr>)
+    
+    fun `setRepos`(`rows`: List<DcCiPageRepo>)
+    
+    fun `setRunners`(`rows`: List<DcCiPageRunner>)
+    
+    fun `setRuns`(`rows`: List<DcCiPageRun>)
+    
+    fun `setSessions`(`rows`: List<DcCiPageSession>)
+    
+    fun `setTrainEvents`(`rows`: List<DcCiPageTrainEvent>)
+    
+    fun `setTrains`(`rows`: List<DcCiPageTrain>)
+    
+    fun `setUsers`(`rows`: List<DcCiPageUser>)
+    
+    /**
+     * [`ci_page_snapshot`] over the rows held.
+     */
+    fun `snapshot`(`tab`: DcCiTab, `filter`: DcCiRunFilter, `kinds`: List<DcCiRunKind>?, `repositoryId`: kotlin.String?): DcCiPageSnapshot
+    
+    companion object
+}
+
+/**
+ * #EXP-2452: the page's rows, held on the core's side of the boundary. A
+ * screen keeps one per page and sends a table only when its rows changed
+ * (`set_*`), the clock when it ticks; a recompute ([`Self::snapshot`]) then
+ * crosses with the tab and the filter alone. Same answers as
+ * [`ci_page_snapshot`] over the same rows.
+ */
+open class DcCiPageIndex: Disposable, AutoCloseable, DcCiPageIndexInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    /**
+     * An empty page (no rows, no viewer, no clock).
+     */
+    constructor() :
+        this(UniffiWithHandle, 
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_constructor_dccipageindex_new(
+    
+        _status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_domain_ffi_fn_free_dccipageindex(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_domain_ffi_fn_clone_dccipageindex(handle, status)
+        }
+    }
+
+    
+    /**
+     * The viewer and the clock (ISO `now`, the offset for Today / Yesterday).
+     */override fun `setClock`(`viewerId`: kotlin.String, `now`: kotlin.String, `utcOffsetMinutes`: kotlin.Long)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_clock(
+        it,
+        
+        FfiConverterString.lower(`viewerId`),
+        FfiConverterString.lower(`now`),
+        FfiConverterLong.lower(`utcOffsetMinutes`),_status)
+}
+    }
+    
+    
+
+    override fun `setJobs`(`rows`: List<DcCiPageJob>)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_jobs(
+        it,
+        
+        FfiConverterSequenceTypeDcCiPageJob.lower(`rows`),_status)
+}
+    }
+    
+    
+
+    override fun `setPullRequests`(`rows`: List<DcCiPagePr>)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_pull_requests(
+        it,
+        
+        FfiConverterSequenceTypeDcCiPagePr.lower(`rows`),_status)
+}
+    }
+    
+    
+
+    override fun `setRepos`(`rows`: List<DcCiPageRepo>)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_repos(
+        it,
+        
+        FfiConverterSequenceTypeDcCiPageRepo.lower(`rows`),_status)
+}
+    }
+    
+    
+
+    override fun `setRunners`(`rows`: List<DcCiPageRunner>)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_runners(
+        it,
+        
+        FfiConverterSequenceTypeDcCiPageRunner.lower(`rows`),_status)
+}
+    }
+    
+    
+
+    override fun `setRuns`(`rows`: List<DcCiPageRun>)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_runs(
+        it,
+        
+        FfiConverterSequenceTypeDcCiPageRun.lower(`rows`),_status)
+}
+    }
+    
+    
+
+    override fun `setSessions`(`rows`: List<DcCiPageSession>)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_sessions(
+        it,
+        
+        FfiConverterSequenceTypeDcCiPageSession.lower(`rows`),_status)
+}
+    }
+    
+    
+
+    override fun `setTrainEvents`(`rows`: List<DcCiPageTrainEvent>)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_train_events(
+        it,
+        
+        FfiConverterSequenceTypeDcCiPageTrainEvent.lower(`rows`),_status)
+}
+    }
+    
+    
+
+    override fun `setTrains`(`rows`: List<DcCiPageTrain>)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_trains(
+        it,
+        
+        FfiConverterSequenceTypeDcCiPageTrain.lower(`rows`),_status)
+}
+    }
+    
+    
+
+    override fun `setUsers`(`rows`: List<DcCiPageUser>)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_set_users(
+        it,
+        
+        FfiConverterSequenceTypeDcCiPageUser.lower(`rows`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * [`ci_page_snapshot`] over the rows held.
+     */
+    @Throws(DcException::class)override fun `snapshot`(`tab`: DcCiTab, `filter`: DcCiRunFilter, `kinds`: List<DcCiRunKind>?, `repositoryId`: kotlin.String?): DcCiPageSnapshot {
+            return FfiConverterTypeDcCiPageSnapshot.lift(
+    callWithHandle {
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_method_dccipageindex_snapshot(
+        it,
+        
+        FfiConverterTypeDcCiTab.lower(`tab`),
+        FfiConverterTypeDcCiRunFilter.lower(`filter`),
+        FfiConverterOptionalSequenceTypeDcCiRunKind.lower(`kinds`),
+        FfiConverterOptionalString.lower(`repositoryId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcCiPageIndex: FfiConverter<DcCiPageIndex, Long> {
+    override fun lower(value: DcCiPageIndex): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): DcCiPageIndex {
+        return DcCiPageIndex(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): DcCiPageIndex {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: DcCiPageIndex) = 8UL
+
+    override fun write(value: DcCiPageIndex, buf: ByteBuffer) {
+        buf.putLong(lower(value))
     }
 }
 
@@ -7738,6 +8311,8 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
 
         /**
          * #EXP-2452: one tab's whole read in one call ([`DcCiPageSnapshot`]).
+         * A screen that recomputes keeps a [`DcCiPageIndex`] instead: this crosses
+         * every row on every call.
          */
     @Throws(DcException::class) fun `ciPageSnapshot`(`input`: DcCiPageInput, `tab`: DcCiTab, `filter`: DcCiRunFilter, `kinds`: List<DcCiRunKind>?, `repositoryId`: kotlin.String?): DcCiPageSnapshot {
             return FfiConverterTypeDcCiPageSnapshot.lift(

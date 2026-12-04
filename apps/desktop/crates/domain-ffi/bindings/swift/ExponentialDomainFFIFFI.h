@@ -243,6 +243,77 @@ typedef void (*UniffiForeignFutureCompleteVoid)(uint64_t, UniffiForeignFutureRes
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_CLONE_DCCIPAGEINDEX
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_CLONE_DCCIPAGEINDEX
+uint64_t uniffi_domain_ffi_fn_clone_dccipageindex(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FREE_DCCIPAGEINDEX
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FREE_DCCIPAGEINDEX
+void uniffi_domain_ffi_fn_free_dccipageindex(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_CONSTRUCTOR_DCCIPAGEINDEX_NEW
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_CONSTRUCTOR_DCCIPAGEINDEX_NEW
+uint64_t uniffi_domain_ffi_fn_constructor_dccipageindex_new(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SET_CLOCK
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SET_CLOCK
+void uniffi_domain_ffi_fn_method_dccipageindex_set_clock(uint64_t ptr, RustBuffer viewer_id, RustBuffer now, int64_t utc_offset_minutes, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SET_JOBS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SET_JOBS
+void uniffi_domain_ffi_fn_method_dccipageindex_set_jobs(uint64_t ptr, RustBuffer rows, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SET_PULL_REQUESTS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SET_PULL_REQUESTS
+void uniffi_domain_ffi_fn_method_dccipageindex_set_pull_requests(uint64_t ptr, RustBuffer rows, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SET_REPOS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SET_REPOS
+void uniffi_domain_ffi_fn_method_dccipageindex_set_repos(uint64_t ptr, RustBuffer rows, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SET_RUNNERS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SET_RUNNERS
+void uniffi_domain_ffi_fn_method_dccipageindex_set_runners(uint64_t ptr, RustBuffer rows, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SET_RUNS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SET_RUNS
+void uniffi_domain_ffi_fn_method_dccipageindex_set_runs(uint64_t ptr, RustBuffer rows, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SET_SESSIONS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SET_SESSIONS
+void uniffi_domain_ffi_fn_method_dccipageindex_set_sessions(uint64_t ptr, RustBuffer rows, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SET_TRAIN_EVENTS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SET_TRAIN_EVENTS
+void uniffi_domain_ffi_fn_method_dccipageindex_set_train_events(uint64_t ptr, RustBuffer rows, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SET_TRAINS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SET_TRAINS
+void uniffi_domain_ffi_fn_method_dccipageindex_set_trains(uint64_t ptr, RustBuffer rows, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SET_USERS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SET_USERS
+void uniffi_domain_ffi_fn_method_dccipageindex_set_users(uint64_t ptr, RustBuffer rows, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SNAPSHOT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SNAPSHOT
+RustBuffer uniffi_domain_ffi_fn_method_dccipageindex_snapshot(uint64_t ptr, RustBuffer tab, RustBuffer filter, RustBuffer kinds, RustBuffer repository_id, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_BADGE
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_BADGE
 RustBuffer uniffi_domain_ffi_fn_func_ci_page_badge(RustBuffer input, RustCallStatus *_Nonnull out_status
@@ -1587,6 +1658,78 @@ uint16_t uniffi_domain_ffi_checksum_func_diff_unchanged_between(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_UNCHANGED_LABEL
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_UNCHANGED_LABEL
 uint16_t uniffi_domain_ffi_checksum_func_diff_unchanged_label(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SET_CLOCK
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SET_CLOCK
+uint16_t uniffi_domain_ffi_checksum_method_dccipageindex_set_clock(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SET_JOBS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SET_JOBS
+uint16_t uniffi_domain_ffi_checksum_method_dccipageindex_set_jobs(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SET_PULL_REQUESTS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SET_PULL_REQUESTS
+uint16_t uniffi_domain_ffi_checksum_method_dccipageindex_set_pull_requests(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SET_REPOS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SET_REPOS
+uint16_t uniffi_domain_ffi_checksum_method_dccipageindex_set_repos(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SET_RUNNERS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SET_RUNNERS
+uint16_t uniffi_domain_ffi_checksum_method_dccipageindex_set_runners(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SET_RUNS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SET_RUNS
+uint16_t uniffi_domain_ffi_checksum_method_dccipageindex_set_runs(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SET_SESSIONS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SET_SESSIONS
+uint16_t uniffi_domain_ffi_checksum_method_dccipageindex_set_sessions(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SET_TRAIN_EVENTS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SET_TRAIN_EVENTS
+uint16_t uniffi_domain_ffi_checksum_method_dccipageindex_set_train_events(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SET_TRAINS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SET_TRAINS
+uint16_t uniffi_domain_ffi_checksum_method_dccipageindex_set_trains(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SET_USERS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SET_USERS
+uint16_t uniffi_domain_ffi_checksum_method_dccipageindex_set_users(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SNAPSHOT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SNAPSHOT
+uint16_t uniffi_domain_ffi_checksum_method_dccipageindex_snapshot(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_CONSTRUCTOR_DCCIPAGEINDEX_NEW
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_CONSTRUCTOR_DCCIPAGEINDEX_NEW
+uint16_t uniffi_domain_ffi_checksum_constructor_dccipageindex_new(void
     
 );
 #endif

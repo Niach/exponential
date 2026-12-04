@@ -50,6 +50,33 @@ final class DomainFfiSmokeTests: XCTestCase {
 
     func json(_ text: String) -> Any { try! JSONSerialization.jsonObject(with: Data(text.utf8), options: [.fragmentsAllowed]) }
 
+    // #EXP-2452: an index fed by `feed` answers what the one-shot snapshot
+    // answers over the same rows (`rows`: the scenario's clock + those rows).
+    var clockOnly: DcCiPageInput {
+        DcCiPageInput(
+            runs: [], jobs: [], repos: [], pullRequests: [], sessions: [], runners: [], users: [], trains: [], trainEvents: [],
+            viewerId: scenario.viewerId, now: scenario.now, utcOffsetMinutes: scenario.utcOffsetMinutes
+        )
+    }
+
+    func indexCase(_ rows: DcCiPageInput, _ feed: (DcCiPageIndex) -> Void) throws {
+        let index = DcCiPageIndex()
+        index.setClock(viewerId: scenario.viewerId, now: scenario.now, utcOffsetMinutes: scenario.utcOffsetMinutes)
+        feed(index)
+        for tab in [DcCiTab.overview, .train, .runners] {
+            XCTAssertEqual(
+                try index.snapshot(tab: tab, filter: anyFilter, kinds: nil, repositoryId: nil),
+                try ciPageSnapshot(input: rows, tab: tab, filter: anyFilter, kinds: nil, repositoryId: nil)
+            )
+        }
+    }
+
+    func rows(_ edit: (inout DcCiPageInput) -> Void) -> DcCiPageInput {
+        var input = clockOnly
+        edit(&input)
+        return input
+    }
+
     // swiftlint:disable:next function_body_length
     func smokes() -> [String: () throws -> Void] {
         [
@@ -109,6 +136,32 @@ final class DomainFfiSmokeTests: XCTestCase {
                 XCTAssertEqual(snap.runnerRows.count, self.scenario.runners.count)
                 XCTAssertEqual(snap.tabCounts, try ciPageTabCounts(input: self.scenario))
                 XCTAssertTrue(snap.queue.isEmpty && snap.needsYou.isEmpty)
+            },
+            "DcCiPageIndex.new": { try self.indexCase(self.clockOnly) { _ in } },
+            "DcCiPageIndex.set_clock": {
+                let later = self.rows { $0.now = "2026-11-28T10:30:00.000Z"; $0.utcOffsetMinutes = 0 }
+                try self.indexCase(later) { $0.setClock(viewerId: self.scenario.viewerId, now: "2026-11-28T10:30:00.000Z", utcOffsetMinutes: 0) }
+            },
+            "DcCiPageIndex.set_runs": { try self.indexCase(self.rows { $0.runs = self.scenario.runs }) { $0.setRuns(rows: self.scenario.runs) } },
+            "DcCiPageIndex.set_jobs": { try self.indexCase(self.rows { $0.jobs = self.scenario.jobs }) { $0.setJobs(rows: self.scenario.jobs) } },
+            "DcCiPageIndex.set_repos": { try self.indexCase(self.rows { $0.repos = self.scenario.repos }) { $0.setRepos(rows: self.scenario.repos) } },
+            "DcCiPageIndex.set_pull_requests": {
+                try self.indexCase(self.rows { $0.pullRequests = self.scenario.pullRequests }) { $0.setPullRequests(rows: self.scenario.pullRequests) }
+            },
+            "DcCiPageIndex.set_sessions": { try self.indexCase(self.rows { $0.sessions = self.scenario.sessions }) { $0.setSessions(rows: self.scenario.sessions) } },
+            "DcCiPageIndex.set_runners": { try self.indexCase(self.rows { $0.runners = self.scenario.runners }) { $0.setRunners(rows: self.scenario.runners) } },
+            "DcCiPageIndex.set_users": { try self.indexCase(self.rows { $0.users = self.scenario.users }) { $0.setUsers(rows: self.scenario.users) } },
+            "DcCiPageIndex.set_trains": { try self.indexCase(self.rows { $0.trains = self.scenario.trains }) { $0.setTrains(rows: self.scenario.trains) } },
+            "DcCiPageIndex.set_train_events": {
+                try self.indexCase(self.rows { $0.trainEvents = self.scenario.trainEvents }) { $0.setTrainEvents(rows: self.scenario.trainEvents) }
+            },
+            "DcCiPageIndex.snapshot": {
+                let s = self.scenario
+                try self.indexCase(s) {
+                    $0.setRuns(rows: s.runs); $0.setJobs(rows: s.jobs); $0.setRepos(rows: s.repos); $0.setPullRequests(rows: s.pullRequests)
+                    $0.setSessions(rows: s.sessions); $0.setRunners(rows: s.runners); $0.setUsers(rows: s.users); $0.setTrains(rows: s.trains)
+                    $0.setTrainEvents(rows: s.trainEvents)
+                }
             },
             // ── ci_run ──
             "ci_run_copy": { XCTAssertEqual(try ciRunCopy(path: "title"), "Run #{number}") },

@@ -6,6 +6,8 @@ use domain::ci_page as d;
 use domain::ci_run::CiRunStatus;
 use domain::nav_badges::CountBadgeTone;
 
+use std::sync::{Arc, Mutex};
+
 use crate::{guard, int, DcOption, DcResult};
 
 // ── the input ────────────────────────────────────────────────────────────
@@ -1306,6 +1308,8 @@ pub fn ci_page_queue(input: DcCiPageInput) -> DcResult<Vec<DcCiQueueRepo>> {
 }
 
 /// #EXP-2452: one tab's whole read in one call ([`DcCiPageSnapshot`]).
+/// A screen that recomputes keeps a [`DcCiPageIndex`] instead: this crosses
+/// every row on every call.
 #[uniffi::export]
 pub fn ci_page_snapshot(
     input: DcCiPageInput,
@@ -1314,20 +1318,110 @@ pub fn ci_page_snapshot(
     kinds: Option<Vec<DcCiRunKind>>,
     repository_id: Option<String>,
 ) -> DcResult<DcCiPageSnapshot> {
-    guard(|| {
-        let input: d::CiPageInput = input.into();
-        let overview = tab == DcCiTab::Overview;
-        Ok(DcCiPageSnapshot {
-            tab_counts: d::ci_tab_counts(&input).into(),
-            repo_options: if overview { all(d::ci_repo_options(&input)) } else { Vec::new() },
-            runner_chip: if overview { d::ci_runner_chip(&input).map(|(label, online)| DcCiRunnerChip { label, online }) } else { None },
-            run_groups: if overview { all(d::ci_run_groups(&input, &filter.into(), kinds_of(kinds).as_deref())) } else { Vec::new() },
-            needs_you: if overview { all(d::ci_needs_you(&input)) } else { Vec::new() },
-            running_now: if overview { all(d::ci_running_now(&input, repository_id.as_deref())) } else { Vec::new() },
-            queue: if tab == DcCiTab::Train { all(d::ci_queue(&input)) } else { Vec::new() },
-            runner_rows: if tab == DcCiTab::Runners { all(d::ci_runner_rows(&input)) } else { Vec::new() },
-        })
-    })
+    guard(|| Ok(snapshot_of(&input.into(), tab, filter, kinds, repository_id)))
+}
+
+fn snapshot_of(
+    input: &d::CiPageInput,
+    tab: DcCiTab,
+    filter: DcCiRunFilter,
+    kinds: Option<Vec<DcCiRunKind>>,
+    repository_id: Option<String>,
+) -> DcCiPageSnapshot {
+    let overview = tab == DcCiTab::Overview;
+    DcCiPageSnapshot {
+        tab_counts: d::ci_tab_counts(input).into(),
+        repo_options: if overview { all(d::ci_repo_options(input)) } else { Vec::new() },
+        runner_chip: if overview { d::ci_runner_chip(input).map(|(label, online)| DcCiRunnerChip { label, online }) } else { None },
+        run_groups: if overview { all(d::ci_run_groups(input, &filter.into(), kinds_of(kinds).as_deref())) } else { Vec::new() },
+        needs_you: if overview { all(d::ci_needs_you(input)) } else { Vec::new() },
+        running_now: if overview { all(d::ci_running_now(input, repository_id.as_deref())) } else { Vec::new() },
+        queue: if tab == DcCiTab::Train { all(d::ci_queue(input)) } else { Vec::new() },
+        runner_rows: if tab == DcCiTab::Runners { all(d::ci_runner_rows(input)) } else { Vec::new() },
+    }
+}
+
+/// #EXP-2452: the page's rows, held on the core's side of the boundary. A
+/// screen keeps one per page and sends a table only when its rows changed
+/// (`set_*`), the clock when it ticks; a recompute ([`Self::snapshot`]) then
+/// crosses with the tab and the filter alone. Same answers as
+/// [`ci_page_snapshot`] over the same rows.
+#[derive(Debug, Default, uniffi::Object)]
+pub struct DcCiPageIndex {
+    input: Mutex<d::CiPageInput>,
+}
+
+impl DcCiPageIndex {
+    fn with<T>(&self, f: impl FnOnce(&mut d::CiPageInput) -> T) -> T {
+        // A panic while holding the lock is caught by `guard`; the rows stay usable.
+        let mut input = self.input.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        f(&mut input)
+    }
+}
+
+#[uniffi::export]
+impl DcCiPageIndex {
+    /// An empty page (no rows, no viewer, no clock).
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self::default())
+    }
+
+    pub fn set_runs(&self, rows: Vec<DcCiPageRun>) {
+        self.with(|input| input.runs = all(rows));
+    }
+
+    pub fn set_jobs(&self, rows: Vec<DcCiPageJob>) {
+        self.with(|input| input.jobs = all(rows));
+    }
+
+    pub fn set_repos(&self, rows: Vec<DcCiPageRepo>) {
+        self.with(|input| input.repos = all(rows));
+    }
+
+    pub fn set_pull_requests(&self, rows: Vec<DcCiPagePr>) {
+        self.with(|input| input.pull_requests = all(rows));
+    }
+
+    pub fn set_sessions(&self, rows: Vec<DcCiPageSession>) {
+        self.with(|input| input.sessions = all(rows));
+    }
+
+    pub fn set_runners(&self, rows: Vec<DcCiPageRunner>) {
+        self.with(|input| input.runners = all(rows));
+    }
+
+    pub fn set_users(&self, rows: Vec<DcCiPageUser>) {
+        self.with(|input| input.users = all(rows));
+    }
+
+    pub fn set_trains(&self, rows: Vec<DcCiPageTrain>) {
+        self.with(|input| input.trains = all(rows));
+    }
+
+    pub fn set_train_events(&self, rows: Vec<DcCiPageTrainEvent>) {
+        self.with(|input| input.train_events = all(rows));
+    }
+
+    /// The viewer and the clock (ISO `now`, the offset for Today / Yesterday).
+    pub fn set_clock(&self, viewer_id: String, now: String, utc_offset_minutes: i64) {
+        self.with(|input| {
+            input.viewer_id = viewer_id;
+            input.now = now;
+            input.utc_offset_minutes = utc_offset_minutes;
+        });
+    }
+
+    /// [`ci_page_snapshot`] over the rows held.
+    pub fn snapshot(
+        &self,
+        tab: DcCiTab,
+        filter: DcCiRunFilter,
+        kinds: Option<Vec<DcCiRunKind>>,
+        repository_id: Option<String>,
+    ) -> DcResult<DcCiPageSnapshot> {
+        guard(|| Ok(self.with(|input| snapshot_of(input, tab, filter, kinds, repository_id))))
+    }
 }
 
 /// `ciRunContext`: the run page's context band.

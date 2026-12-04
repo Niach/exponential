@@ -458,9 +458,12 @@ object CiPageView {
      *  by the host above this tree. */
     fun ciPageTree(input: CiPage.Input, state: State): JsonObject = ciPageTree(input, state, snapshot(input, state))
 
-    /** #EXP-2452: the ONE core call a recompute makes: [state]'s tab, filter and kind. */
-    fun snapshot(input: CiPage.Input, state: State): CiPage.Snapshot =
-        CiPage.snapshot(input, state.tab, state.filter, if (state.kind == "all") null else listOf(state.kind))
+    /** #EXP-2452: the ONE core call a recompute makes: [state]'s tab, filter
+     *  and kind; through the screen's [index] (only changed rows cross) when given. */
+    fun snapshot(input: CiPage.Input, state: State, index: CiPage.Index? = null): CiPage.Snapshot {
+        val kinds = if (state.kind == "all") null else listOf(state.kind)
+        return index?.snapshot(input, state.tab, state.filter, kinds) ?: CiPage.snapshot(input, state.tab, state.filter, kinds)
+    }
 
     /** The page body over [snap] (= [snapshot] of the same input and state). */
     fun ciPageTree(input: CiPage.Input, state: State, snap: CiPage.Snapshot): JsonObject = when (state.tab) {
@@ -476,10 +479,11 @@ object CiPageView {
      *  Merge queue (copy.tabs, phones copy.phoneTabs; `ci-tab` carries the
      *  value), then that panel for ONE repository: its Needs you, Running
      *  now and finished runs (no filter bar), or its merge queue. */
-    fun ciRepoRunsTree(input: CiPage.Input, repositoryId: String, tab: String, phone: Boolean): JsonObject {
+    fun ciRepoRunsTree(input: CiPage.Input, repositoryId: String, tab: String, phone: Boolean, index: CiPage.Index? = null): JsonObject {
         val labels = if (phone) CiPage.Copy.PHONE_TABS else CiPage.Copy.TABS
         val filter = CiPage.RunFilter("all", repositoryId, null)
-        val snap = CiPage.snapshot(input, if (tab == "train") "train" else "overview", filter, null, repositoryId)
+        val coreTab = if (tab == "train") "train" else "overview"
+        val snap = index?.snapshot(input, coreTab, filter, null, repositoryId) ?: CiPage.snapshot(input, coreTab, filter, null, repositoryId)
         val panel = if (tab == "train") {
             queuePanel(snap, phone, repositoryId)
         } else {

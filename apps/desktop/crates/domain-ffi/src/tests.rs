@@ -35,7 +35,8 @@ fn iso_ms(iso: &str) -> i64 {
 
 // ── exports.json ─────────────────────────────────────────────────────────
 
-/// Every `#[uniffi::export] pub fn` of the crate, sorted.
+/// Every `#[uniffi::export] pub fn` of the crate, and every method of an
+/// exported object's `impl` as `Object.method`, sorted.
 fn exported_functions() -> Vec<String> {
     let sources = [include_str!("ci_page.rs"), include_str!("ci_run.rs"), include_str!("code_view.rs"), include_str!("diff.rs")];
     let mut names = Vec::new();
@@ -46,7 +47,18 @@ fn exported_functions() -> Vec<String> {
                 continue;
             }
             let next = lines.next().unwrap_or_default().trim();
-            let name = next.strip_prefix("pub fn ").and_then(|rest| rest.split('(').next()).expect("an export is a pub fn");
+            if let Some(object) = next.strip_prefix("impl ").and_then(|rest| rest.strip_suffix(" {")) {
+                for line in lines.by_ref() {
+                    if line == "}" {
+                        break;
+                    }
+                    if let Some(method) = line.trim().strip_prefix("pub fn ").and_then(|rest| rest.split('(').next()) {
+                        names.push(format!("{object}.{method}"));
+                    }
+                }
+                continue;
+            }
+            let name = next.strip_prefix("pub fn ").and_then(|rest| rest.split('(').next()).expect("an export is a pub fn or an impl");
             names.push(name.to_string());
         }
     }
@@ -673,4 +685,44 @@ fn ci_page_snapshot_is_the_sections_in_one_call() {
     let runners = ci_page_snapshot(input.clone(), DcCiTab::Runners, filter, None, None).unwrap();
     assert_eq!(runners.runner_rows, ci_page_runner_rows(input).unwrap());
     assert!(runners.queue.is_empty() && runners.repo_options.is_empty());
+}
+
+/// #EXP-2452: the index answers what the one-shot snapshot answers over the
+/// same rows, after every table and the clock were set, and after one changed.
+#[test]
+fn ci_page_index_is_the_snapshot_over_the_rows_it_holds() {
+    let input = ci_page_scenario().unwrap();
+    let index = DcCiPageIndex::new();
+    let feed = |input: &DcCiPageInput| {
+        index.set_runs(input.runs.clone());
+        index.set_jobs(input.jobs.clone());
+        index.set_repos(input.repos.clone());
+        index.set_pull_requests(input.pull_requests.clone());
+        index.set_sessions(input.sessions.clone());
+        index.set_runners(input.runners.clone());
+        index.set_users(input.users.clone());
+        index.set_trains(input.trains.clone());
+        index.set_train_events(input.train_events.clone());
+        index.set_clock(input.viewer_id.clone(), input.now.clone(), input.utc_offset_minutes);
+    };
+    feed(&input);
+    let filter = DcCiRunFilter { status: None, repository_id: None, source: None };
+    for tab in [DcCiTab::Overview, DcCiTab::Train, DcCiTab::Runners] {
+        assert_eq!(
+            index.snapshot(tab, filter.clone(), None, None).unwrap(),
+            ci_page_snapshot(input.clone(), tab, filter.clone(), None, None).unwrap()
+        );
+    }
+    // One job flips: only its table is sent again.
+    let mut next = input.clone();
+    next.jobs[0].status = "completed".into();
+    next.jobs[0].conclusion = Some("failure".into());
+    next.now = "2026-11-27T10:31:00.000Z".into();
+    index.set_jobs(next.jobs.clone());
+    index.set_clock(next.viewer_id.clone(), next.now.clone(), next.utc_offset_minutes);
+    let failed = DcCiRunFilter { status: Some(DcCiFilter::Failed), repository_id: None, source: None };
+    assert_eq!(
+        index.snapshot(DcCiTab::Overview, failed.clone(), None, Some("repo-engine".into())).unwrap(),
+        ci_page_snapshot(next, DcCiTab::Overview, failed, None, Some("repo-engine".into())).unwrap()
+    );
 }

@@ -51,6 +51,22 @@ class DomainFfiSmokeTest {
     private val unified = "diff --git a/src/café.rs b/src/café.rs\n--- a/src/café.rs\n+++ b/src/café.rs\n$patch\n"
     private val file: DcDiffFile by lazy { diffParsePatch("src/café.rs", DcDiffStatus.MODIFIED, patch) }
 
+    // #EXP-2452: an index fed by [feed] answers what the one-shot snapshot
+    // answers over the same rows ([rows]: the scenario's clock + those rows).
+    private val clockOnly: DcCiPageInput by lazy {
+        DcCiPageInput(
+            runs = emptyList(), jobs = emptyList(), repos = emptyList(), pullRequests = emptyList(), sessions = emptyList(),
+            runners = emptyList(), users = emptyList(), trains = emptyList(), trainEvents = emptyList(),
+            viewerId = scenario.viewerId, now = scenario.now, utcOffsetMinutes = scenario.utcOffsetMinutes,
+        )
+    }
+    private fun indexCase(rows: DcCiPageInput, feed: DcCiPageIndex.() -> Unit) = DcCiPageIndex().use { index ->
+        index.setClock(scenario.viewerId, scenario.now, scenario.utcOffsetMinutes)
+        index.feed()
+        val filter = DcCiRunFilter(status = null, repositoryId = null, source = null)
+        for (tab in DcCiTab.entries) assertEquals(ciPageSnapshot(rows, tab, filter, null, null), index.snapshot(tab, filter, null, null))
+    }
+
     private val smokes: Map<String, () -> Unit> = linkedMapOf(
         // ── ci_page ──
         "ci_page_copy" to { assertEquals("CI", ciPageCopy("title")) },
@@ -107,6 +123,26 @@ class DomainFfiSmokeTest {
             assertEquals(scenario.runners.size, snap.runnerRows.size)
             assertEquals(ciPageTabCounts(scenario), snap.tabCounts)
             assertTrue(snap.queue.isEmpty() && snap.needsYou.isEmpty())
+        },
+        "DcCiPageIndex.new" to { indexCase(clockOnly) {} },
+        "DcCiPageIndex.set_clock" to {
+            indexCase(clockOnly.copy(now = "2026-11-28T10:30:00.000Z", utcOffsetMinutes = 0)) { setClock(scenario.viewerId, "2026-11-28T10:30:00.000Z", 0) }
+        },
+        "DcCiPageIndex.set_runs" to { indexCase(clockOnly.copy(runs = scenario.runs)) { setRuns(scenario.runs) } },
+        "DcCiPageIndex.set_jobs" to { indexCase(clockOnly.copy(jobs = scenario.jobs)) { setJobs(scenario.jobs) } },
+        "DcCiPageIndex.set_repos" to { indexCase(clockOnly.copy(repos = scenario.repos)) { setRepos(scenario.repos) } },
+        "DcCiPageIndex.set_pull_requests" to { indexCase(clockOnly.copy(pullRequests = scenario.pullRequests)) { setPullRequests(scenario.pullRequests) } },
+        "DcCiPageIndex.set_sessions" to { indexCase(clockOnly.copy(sessions = scenario.sessions)) { setSessions(scenario.sessions) } },
+        "DcCiPageIndex.set_runners" to { indexCase(clockOnly.copy(runners = scenario.runners)) { setRunners(scenario.runners) } },
+        "DcCiPageIndex.set_users" to { indexCase(clockOnly.copy(users = scenario.users)) { setUsers(scenario.users) } },
+        "DcCiPageIndex.set_trains" to { indexCase(clockOnly.copy(trains = scenario.trains)) { setTrains(scenario.trains) } },
+        "DcCiPageIndex.set_train_events" to { indexCase(clockOnly.copy(trainEvents = scenario.trainEvents)) { setTrainEvents(scenario.trainEvents) } },
+        "DcCiPageIndex.snapshot" to {
+            indexCase(scenario) {
+                setRuns(scenario.runs); setJobs(scenario.jobs); setRepos(scenario.repos); setPullRequests(scenario.pullRequests)
+                setSessions(scenario.sessions); setRunners(scenario.runners); setUsers(scenario.users); setTrains(scenario.trains)
+                setTrainEvents(scenario.trainEvents)
+            }
         },
         // ── ci_run ──
         "ci_run_copy" to { assertEquals("Run #{number}", ciRunCopy("title")) },
