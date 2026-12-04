@@ -1887,7 +1887,11 @@ struct ChatComposer: View {
                     usage: model.runUsage,
                     sessionUsage: model.sessionUsage,
                     contextLayout: model.sessionContextLayout,
-                    onOpen: { model.requestUsageRefresh() }
+                    weekly: model.weeklyView,
+                    onOpen: {
+                        model.requestUsageRefresh()
+                        Task { await model.refreshWeeklyUsage() }
+                    }
                 )
             }
         }

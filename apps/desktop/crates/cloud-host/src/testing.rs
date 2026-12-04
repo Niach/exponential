@@ -1,6 +1,7 @@
 //! The recording fake the lifecycle's unit tests drive. Log lines:
 //! `<cmd>` for exec, `spawn <program> <args>`, `<METHOD> <path>[ <json>]`
-//! for API calls, `kill <pid>`, `vsock <port> <line>`, `serve_uffd <socket> <mem>`.
+//! for API calls, `kill <pid>`, `vsock <port> <line>`, `serve_uffd <socket> <mem>`,
+//! `write <path> <contents>`.
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -17,6 +18,7 @@ pub struct FakePlatform {
     log: Mutex<Vec<String>>,
     now: Mutex<u64>,
     egress: Mutex<u64>,
+    cpu_usec: Mutex<u64>,
     fail_api: Mutex<Option<String>>,
     fail_exec: Mutex<Option<(String, String)>>,
     next_pid: Mutex<u32>,
@@ -34,6 +36,9 @@ impl FakePlatform {
     }
     pub fn set_egress(&self, bytes: u64) {
         *self.egress.lock().unwrap() = bytes;
+    }
+    pub fn set_cpu_usec(&self, usec: u64) {
+        *self.cpu_usec.lock().unwrap() = usec;
     }
     pub fn fail_api(&self, path: &str) {
         *self.fail_api.lock().unwrap() = Some(path.into());
@@ -56,6 +61,18 @@ impl Platform for FakePlatform {
         if let Some((prefix, err)) = &*self.fail_exec.lock().unwrap() {
             if line.starts_with(prefix.as_str()) {
                 bail!("{err}");
+            }
+        }
+        if cmd.program.ends_with("restic") {
+            if cmd.args.iter().any(|a| a == "backup") {
+                return Ok("{\"message_type\":\"summary\",\"data_added\":42,\"total_bytes_processed\":4096,\"snapshot_id\":\"snap1\"}\n".into());
+            }
+            if cmd.args.iter().any(|a| a == "restore") {
+                // restic restores the snapshot's absolute path under --target.
+                let target = cmd.args.iter().skip_while(|a| *a != "--target").nth(1).unwrap();
+                let dir = Path::new(target).join("srv/elsewhere/backup");
+                std::fs::create_dir_all(&dir)?;
+                std::fs::write(dir.join("overlay.img"), b"restored")?;
             }
         }
         if line.contains("nft -j list counter") {
@@ -108,9 +125,18 @@ impl Platform for FakePlatform {
             return Ok("4242\n".into());
         }
         if path.ends_with("cpu.stat") {
-            return Ok("usage_usec 123456\nuser_usec 100000\n".into());
+            let usec = match *self.cpu_usec.lock().unwrap() {
+                0 => 123456,
+                n => n,
+            };
+            return Ok(format!("usage_usec {usec}\nuser_usec 100000\n"));
         }
         bail!("no fake file {}", path.display())
+    }
+
+    fn write_file(&self, path: &Path, contents: &str) -> Result<()> {
+        self.push(format!("write {} {contents}", path.display()));
+        Ok(())
     }
 
     fn serve_uffd(&self, socket: &Path, mem_file: &Path) -> Result<()> {

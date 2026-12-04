@@ -278,6 +278,13 @@ export const deviceIconValues = [
 // headless daemon, and the daemon inside a cloud device's VM.
 export const deviceKindValues = [`desktop`, `server`, `cloud`] as const
 
+// #EXP-2363: where a cloud_entitlements row comes from (an admin grant, a
+// trial, a Creem subscription) and the cloud device tiers (cloud-device.json
+// `tiers`).
+export const cloudEntitlementSourceValues = [`comp`, `trial`, `creem`] as const
+export type CloudEntitlementSource = (typeof cloudEntitlementSourceValues)[number]
+export const cloudTierValues = [`s`, `m`] as const
+
 // How long a soft-deleted (trashed) board is retained before the purge sweep
 // hard-deletes it (with all its issues) and reclaims its attachment storage.
 // The single source every client mirrors for the restore-window countdown; the

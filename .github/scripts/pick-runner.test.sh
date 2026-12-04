@@ -51,7 +51,7 @@ scenario() {
   echo '{"workflow_runs":[]}' >"$fx/runs-queued.json"
   : >"$fx/out"
   PATH="$tmp/bin:$PATH" FIXTURES="$fx" GITHUB_OUTPUT="$fx/out" GITHUB_REPOSITORY=Niach/exponential GH_TOKEN="${STUB_TOKEN-stub}" \
-    LINUX_FALLBACK=ubuntu-latest MAC_FALLBACK=xcode-27 LINUX_OVERFLOW=2 MAC_OVERFLOW=1 RELEASE="${RELEASE:-false}" \
+    LINUX_SELF_HOSTED="${LINUX_SELF_HOSTED:-true}" LINUX_FALLBACK=ubuntu-latest MAC_FALLBACK=xcode-27 LINUX_OVERFLOW=2 MAC_OVERFLOW=1 RELEASE="${RELEASE:-false}" \
     bash "$tmp/pick.sh" >"$fx/log" 2>&1 || { cat "$fx/log"; fail "$name: the step failed"; return; }
   local linux mac
   linux="$(sed -n 's/^linux=//p' "$fx/out")"; mac="$(sed -n 's/^mac=//p' "$fx/out")"
@@ -78,13 +78,15 @@ scenario running-jobs-dont-count "$SL" "$SM" "$L" "$L" "$MB" "$MB" -- "exp-mac i
 scenario mint-busy-5-waiting "$HL" "$SM" "$LB" "$LB" "$M" "$M" -- "exp-linux queued" "exp-linux queued" "exp-linux queued" "exp-linux queued" "exp-linux queued"
 scenario mint-busy-4-waiting "$SL" "$SM" "$LB" "$LB" "$M" "$M" -- "exp-linux queued" "exp-linux queued" "exp-linux queued" "exp-linux queued"
 RELEASE=true scenario release-ref "$HL" "$HM" "$L" "$L" "$M" "$M" --
+# #EXP-2377: the default, no GitHub runners on the Mint even when one is online.
+LINUX_SELF_HOSTED=false scenario linux-self-hosted-off "$HL" "$SM" "$L" "$L" "$M" "$M" --
 STUB_TOKEN= scenario no-token "$HL" "$HM" "$L" "$L" "$M" "$M" --
 
 # The jobs API failing = no overflow, never a failed pick.
 fx="$tmp/macs-busy-13-waiting"; rm "$fx"/jobs-101.json
 : >"$fx/out"
 PATH="$tmp/bin:$PATH" FIXTURES="$fx" GITHUB_OUTPUT="$fx/out" GITHUB_REPOSITORY=Niach/exponential GH_TOKEN=stub \
-  LINUX_FALLBACK=ubuntu-latest MAC_FALLBACK=xcode-27 LINUX_OVERFLOW=2 MAC_OVERFLOW=1 RELEASE=false bash "$tmp/pick.sh" >/dev/null 2>&1
+  LINUX_SELF_HOSTED=true LINUX_FALLBACK=ubuntu-latest MAC_FALLBACK=xcode-27 LINUX_OVERFLOW=2 MAC_OVERFLOW=1 RELEASE=false bash "$tmp/pick.sh" >/dev/null 2>&1
 [ "$(sed -n 's/^mac=//p' "$fx/out")" = "$SM" ] && echo "ok  api-error: no overflow" || fail "api-error: want mac=$SM"
 
 # A merge-train run (`changes.train`) starts no Mac leg (#FEED-221).

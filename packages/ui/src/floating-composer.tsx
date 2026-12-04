@@ -40,6 +40,24 @@ export function FloatingComposer({
   const [expanded, setExpanded] = useState(defaultExpanded)
   const [draft, setDraft] = useState(``)
   const cardRef = useRef<HTMLDivElement | null>(null)
+  const aboveRef = useRef<HTMLDivElement | null>(null)
+
+  // #EXP-2370: what rides over the capsule (the quick replies, the weekly
+  // limit Alert) is published as `--phone-composer-above`, so the Dock band's
+  // phone clearance grows with it and no card runs under it.
+  useEffect(() => {
+    const node = aboveRef.current
+    const root = document.documentElement
+    if (!node || typeof ResizeObserver === `undefined`) return
+    const publish = () => root.style.setProperty(`--phone-composer-above`, `${node.offsetHeight}px`)
+    publish()
+    const observer = new ResizeObserver(publish)
+    observer.observe(node)
+    return () => {
+      observer.disconnect()
+      root.style.removeProperty(`--phone-composer-above`)
+    }
+  }, [above])
 
   // Expanding hands the field the focus (the keyboard comes up with it).
   useEffect(() => {
@@ -85,7 +103,11 @@ export function FloatingComposer({
       hidden={hidden}
       expanded={
         <div data-testid={testId} data-expanded={expanded}>
-          {above && <div className="pb-2 empty:hidden">{above}</div>}
+          {above && (
+            <div ref={aboveRef} className="pb-2 empty:hidden">
+              {above}
+            </div>
+          )}
           {!expanded && (
             <MobileWorkCapsule
               className={cn(`w-full`, draft && `text-foreground`)}

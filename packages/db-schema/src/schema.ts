@@ -2141,6 +2141,13 @@ export const cliInstallTokens = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: `cascade` }),
     tokenHash: text(`token_hash`).notNull().unique(),
+    // #EXP-2363: set = a cloud device's guest token (minted by cloud.create
+    // and reset, handed to the host): the session it redeems for is bound to
+    // that device (`cloud_devices.auth_session_id`), and only such a session
+    // registers a `cloud` devices row. Null = the Add device dialog's token.
+    cloudDeviceId: uuid(`cloud_device_id`).references((): AnyPgColumn => cloudDevices.id, {
+      onDelete: `cascade`,
+    }),
     expiresAt: timestamp(`expires_at`, { withTimezone: true }).notNull(),
     usedAt: timestamp(`used_at`, { withTimezone: true }),
     createdAt: timestamp(`created_at`, { withTimezone: true })
@@ -2148,6 +2155,193 @@ export const cliInstallTokens = pgTable(
       .defaultNow(),
   },
   (table) => [index(`idx_cli_install_tokens_user`).on(table.userId)]
+)
+
+// ─── Cloud devices (#EXP-2363, spec fixtures/cloud-device.json #EXP-2362) ───
+// A Firecracker VM on one of our hosts that registers as an ordinary device
+// (`devices.kind = 'cloud'`). These tables are the server's record: the
+// boxes (`cloud_hosts`), the guest images (`cloud_images`), who may have one
+// (`cloud_entitlements`), the device itself (`cloud_devices`, the one synced
+// table) and its log (`cloud_device_events`). The scheduler (#EXP-2366)
+// converges the VMs to `cloud_devices.state`; until it lands an action only
+// writes that state and an `action` event row.
+
+// SERVER-ONLY: one row per box running `exponential-cloud-host`
+// (apps/desktop/crates/cloud-host). `name` = the daemon's configured hostId;
+// `public_key` = its ed25519 key (64 hex), every frame it sends is signed
+// with it. `status`: `active` (takes new devices) | `draining` (keeps its
+// devices, takes none) | `disabled`. `capacity` = the box's last `hello`.
+export const cloudHosts = pgTable(
+  `cloud_hosts`,
+  {
+    id: uuidPk(),
+    name: varchar({ length: 64 }).notNull().unique(),
+    publicKey: varchar(`public_key`, { length: 64 }).notNull(),
+    status: varchar({ length: 16 }).notNull().default(`active`),
+    capacity: jsonb().$type<{ vcpu: number; ramMb: number; diskGb: number }>(),
+    maxVms: integer(`max_vms`).notNull().default(150),
+    version: varchar({ length: 32 }),
+    lastSeenAt: timestamp(`last_seen_at`, { withTimezone: true }),
+    ...timestamps,
+  }
+)
+
+// SERVER-ONLY: the guest images (the `cloud-image-v*` builds, #EXP-2365).
+// A new device boots `is_default` (at most one); a retired image is never
+// placed again. The hashes pin what a host downloads.
+export const cloudImages = pgTable(
+  `cloud_images`,
+  {
+    id: uuidPk(),
+    version: varchar({ length: 64 }).notNull().unique(),
+    kernelSha256: varchar(`kernel_sha256`, { length: 64 }).notNull(),
+    rootfsSha256: varchar(`rootfs_sha256`, { length: 64 }).notNull(),
+    isDefault: boolean(`is_default`).notNull().default(false),
+    retiredAt: timestamp(`retired_at`, { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex(`uniq_cloud_images_default`)
+      .on(table.isDefault)
+      .where(sql`${table.isDefault}`),
+  ]
+)
+
+// SERVER-ONLY: who may run a cloud device, and which tier. Active =
+// `starts_at <= now`, `ends_at` null or later, `revoked_at` null; several
+// active rows = the highest tier wins. `source` (cloudEntitlementSourceValues):
+// `comp` (an admin grant, `granted_by`), `trial`, `creem` (#EXP-2286 writes
+// these from the subscription). A revoke stamps `revoked_at`, never deletes.
+export const cloudEntitlements = pgTable(
+  `cloud_entitlements`,
+  {
+    id: uuidPk(),
+    userId: text(`user_id`)
+      .notNull()
+      .references(() => users.id, { onDelete: `cascade` }),
+    tier: varchar({ length: 8 }).notNull(),
+    source: varchar({ length: 16 }).notNull(),
+    startsAt: timestamp(`starts_at`, { withTimezone: true }).notNull().defaultNow(),
+    endsAt: timestamp(`ends_at`, { withTimezone: true }),
+    revokedAt: timestamp(`revoked_at`, { withTimezone: true }),
+    grantedBy: text(`granted_by`).references(() => users.id, { onDelete: `set null` }),
+    note: text(),
+    creemSubscriptionId: text(`creem_subscription_id`).references(() => creem_subscriptions.id, {
+      onDelete: `set null`,
+    }),
+    ...timestamps,
+  },
+  (table) => [index(`idx_cloud_entitlements_user`).on(table.userId)]
+)
+
+// The member's cloud device: at most one per person that is not `deleted`
+// (the partial unique index). Synced through ONE member-only shape
+// (`/api/shapes/cloud-devices`: the owner's row, and a row whose devices row
+// is shared with one of the caller's teams); `host_id`, `flags`, `vm_state`
+// and the `shared_team_ids` mirror stay server-only behind the allowlist.
+// `state` (CloudState) = the lifecycle state of the spec, written by the
+// actions (cloudAction) and the system events (transition); `queued` = a
+// create waiting for a host (the Queued badge); `step` = the create/reset
+// progress step (`createSteps` key). Delete keeps the row as `deleted`
+// (history + events) and the shape drops it.
+export const cloudDevices = pgTable(
+  `cloud_devices`,
+  {
+    id: uuidPk(),
+    userId: text(`user_id`)
+      .notNull()
+      .references(() => users.id, { onDelete: `cascade` }),
+    // The devices row the guest's daemon registered (null until it signs in).
+    deviceRowId: uuid(`device_row_id`).references(() => devices.id, { onDelete: `set null` }),
+    // Trigger-derived mirror of the devices row's share (shape filter only).
+    sharedTeamIds: uuid(`shared_team_ids`)
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    tier: varchar({ length: 8 }).notNull(),
+    state: varchar({ length: 16 }).notNull().default(`creating`),
+    queued: boolean().notNull().default(false),
+    step: varchar({ length: 16 }),
+    imageVersion: varchar(`image_version`, { length: 64 }),
+    // The accounting period (cloud-device.json `periodEnd`): active seconds
+    // and egress bytes count from `period_start` (host reports).
+    periodStart: timestamp(`period_start`, { withTimezone: true }).notNull().defaultNow(),
+    activeSeconds: integer(`active_seconds`).notNull().default(0),
+    egressBytes: bigint(`egress_bytes`, { mode: `number` }).notNull().default(0),
+    diskBytes: bigint(`disk_bytes`, { mode: `number` }).notNull().default(0),
+    lastActiveAt: timestamp(`last_active_at`, { withTimezone: true }),
+    deletedAt: timestamp(`deleted_at`, { withTimezone: true }),
+    // SERVER-ONLY: the box it is placed on (null = not placed / queued).
+    hostId: uuid(`host_id`).references(() => cloudHosts.id, { onDelete: `set null` }),
+    // SERVER-ONLY: what the host last reported for the VM (VmState).
+    vmState: varchar(`vm_state`, { length: 16 }),
+    // SERVER-ONLY: the Better Auth session the guest's daemon got for this
+    // device's install token: the one session whose register is `cloud`.
+    authSessionId: text(`auth_session_id`),
+    // SERVER-ONLY: abuse and operator flags (#EXP-2367: `miner`, `throttled`…).
+    flags: jsonb()
+      .$type<Record<string, string | number | boolean>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    // SERVER-ONLY (#EXP-2366, the scheduler's bookkeeping, lib/cloud/):
+    // the per-device LUKS key, sealed by the vault (`cloudDiskKeySlot`),
+    // handed to the host on create/resume/reset/backup/restore; a reset
+    // mints a new one, a delete clears it.
+    diskKeyCiphertext: text(`disk_key_ciphertext`),
+    // The host's period counters at its last report (running seconds,
+    // egress bytes): a report adds what grew since (a VM placed anew
+    // counts from 0), so hours survive a move to another host.
+    meterSeconds: bigint(`meter_seconds`, { mode: `number` }).notNull().default(0),
+    meterEgressBytes: bigint(`meter_egress_bytes`, { mode: `number` }).notNull().default(0),
+    // The period the host's counters are in; behind `period_start` = the
+    // host gets `newPeriod` (counters to 0, full speed again).
+    hostPeriodStart: timestamp(`host_period_start`, { withTimezone: true }),
+    // The host was lost: the next wake restores the newest backup on
+    // another host (`restoreBackup`; none = a reset).
+    restorePending: boolean(`restore_pending`).notNull().default(false),
+    // The newest finished backup (nightly, keep 7) and a `deferred:` one
+    // that runs after the next suspend.
+    lastBackupAt: timestamp(`last_backup_at`, { withTimezone: true }),
+    backupDeferred: boolean(`backup_deferred`).notNull().default(false),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex(`uniq_cloud_devices_live_user`)
+      .on(table.userId)
+      .where(sql`${table.state} <> 'deleted'`),
+    index(`idx_cloud_devices_device_row`).on(table.deviceRowId),
+    index(`idx_cloud_devices_host`).on(table.hostId),
+    index(`idx_cloud_devices_shared_teams`).using(`gin`, table.sharedTeamIds),
+  ]
+)
+
+// SERVER-ONLY: a cloud device's log. `kind`: `action` (a person's create,
+// wake, restart, reset, suspend, delete: `actor_user_id`), `system` (a
+// transition event: booted, failed, idle, hoursUsedUp, hostLost, crashed),
+// `host` (a host report). `from_state` → `to_state` as written. The
+// scheduler (#EXP-2366) picks up `action` rows with `handled_at` null.
+export const cloudDeviceEvents = pgTable(
+  `cloud_device_events`,
+  {
+    id: uuidPk(),
+    cloudDeviceId: uuid(`cloud_device_id`)
+      .notNull()
+      .references(() => cloudDevices.id, { onDelete: `cascade` }),
+    kind: varchar({ length: 16 }).notNull(),
+    name: varchar({ length: 32 }).notNull(),
+    fromState: varchar(`from_state`, { length: 16 }),
+    toState: varchar(`to_state`, { length: 16 }),
+    actorUserId: text(`actor_user_id`).references(() => users.id, { onDelete: `set null` }),
+    detail: jsonb().$type<Record<string, unknown>>(),
+    handledAt: timestamp(`handled_at`, { withTimezone: true }),
+    createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index(`idx_cloud_device_events_device`).on(table.cloudDeviceId, table.createdAt),
+    index(`idx_cloud_device_events_pending`)
+      .on(table.createdAt)
+      .where(sql`${table.kind} = 'action' AND ${table.handledAt} IS NULL`),
+  ]
 )
 
 export const notifications = pgTable(
@@ -5843,6 +6037,25 @@ export const selectSyncedDeviceWorktreeSchema = selectDeviceWorktreeSchema.omit(
   }
 )
 
+// #EXP-2363: the cloud-devices shape's projection (its allowlist): the
+// host, the flags, the host's VM state, the guest's auth session, the
+// delete stamp and the share mirror stay server-only.
+export const selectSyncedCloudDeviceSchema = createSelectSchema(cloudDevices).omit({
+  sharedTeamIds: true,
+  hostId: true,
+  vmState: true,
+  flags: true,
+  authSessionId: true,
+  deletedAt: true,
+  diskKeyCiphertext: true,
+  meterSeconds: true,
+  meterEgressBytes: true,
+  hostPeriodStart: true,
+  restorePending: true,
+  lastBackupAt: true,
+  backupDeferred: true,
+})
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -5927,3 +6140,10 @@ export type SyncedDeviceWorktree = Omit<
 export type VoiceCallRecord = InferSelectModel<typeof voiceCalls>
 export type DeviceCommand = InferSelectModel<typeof deviceCommands>
 export type DeviceTransfer = InferSelectModel<typeof deviceTransfers>
+// #EXP-2363
+export type CloudHost = InferSelectModel<typeof cloudHosts>
+export type CloudImage = InferSelectModel<typeof cloudImages>
+export type CloudEntitlement = InferSelectModel<typeof cloudEntitlements>
+export type CloudDevice = InferSelectModel<typeof cloudDevices>
+export type SyncedCloudDevice = z.infer<typeof selectSyncedCloudDeviceSchema>
+export type CloudDeviceEvent = InferSelectModel<typeof cloudDeviceEvents>

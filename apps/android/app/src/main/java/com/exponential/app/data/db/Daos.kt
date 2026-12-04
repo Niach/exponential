@@ -1466,3 +1466,25 @@ interface DesignSystemDefaultDao {
     @Query("DELETE FROM design_system_defaults")
     suspend fun clear()
 }
+
+/** #EXP-2363: the synced `cloud_devices` shape (the member's cloud device). */
+@Dao
+interface CloudDeviceDao {
+    @Query("SELECT * FROM cloud_devices ORDER BY created_at, id")
+    fun observeAll(): Flow<List<CloudDeviceEntity>>
+
+    @Query("SELECT * FROM cloud_devices WHERE user_id = :userId ORDER BY created_at DESC, id LIMIT 1")
+    fun observeOwn(userId: String): Flow<CloudDeviceEntity?>
+
+    @Query("SELECT * FROM cloud_devices WHERE device_row_id = :deviceRowId LIMIT 1")
+    fun observeByDeviceRow(deviceRowId: String): Flow<CloudDeviceEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: CloudDeviceEntity)
+
+    @Query("DELETE FROM cloud_devices WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM cloud_devices")
+    suspend fun clear()
+}

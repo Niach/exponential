@@ -4203,7 +4203,8 @@ impl SteerSessionView {
     fn can_send(&self, cx: &App) -> bool {
         let has_content =
             !self.input.read(cx).value().trim().is_empty() || !self.pending_images.is_empty();
-        !self.sending && self.may_message && has_content
+        // #EXP-2370: the week used up on the Exponential AI account walls Send.
+        !self.sending && self.may_message && has_content && !crate::weekly_usage::send_disabled(&self.session_id)
     }
 
     /// Whether the run can still take input at all: a live row, not a
@@ -9745,6 +9746,88 @@ impl SteerSessionView {
         )
     }
 
+    /// #EXP-2370 (weekly-usage.json `alert`): the week is used up on the
+    /// Exponential AI account — the inline Alert (warning glyph, title, the
+    /// reset line on M, then its buttons in a row: the first primary, the
+    /// rest outline). `upgrade` opens the pricing page; `ownAccount` = THE
+    /// session account switch (the usage wall's picker).
+    fn weekly_limit_alert(&self, cx: &mut gpui::Context<Self>) -> Option<AnyElement> {
+        use gpui_component::button::ButtonVariants as _;
+        let alert = crate::weekly_usage::view(&self.session_id)?.alert?;
+        let spec = &*domain::weekly_usage::WEEKLY_USAGE;
+        let switch = self.builtin_agent().map(|agent| crate::account_switch::SwitchContext {
+            session_id: self.session_id.to_string(),
+            device_id: self.session_row().and_then(|row| row.device_id.clone()),
+            local: self.is_local(),
+            agent,
+            working: self.working_now(),
+        });
+        let mut buttons = h_flex().flex_wrap().gap_2().pt_1();
+        for (index, action) in alert.actions.iter().enumerate() {
+            let button = Button::new(SharedString::from(format!("{}-{}", spec.test_ids.alert, action.id)))
+                .small()
+                .cursor_pointer()
+                .label(action.label.clone());
+            let button = if index == 0 { button.primary() } else { button.outline() };
+            let element = if action.id == domain::weekly_usage::ACTION_UPGRADE {
+                let url = spec.upgrade_url.clone();
+                button
+                    .on_click(move |_: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        cx.open_url(&url);
+                    })
+                    .into_any_element()
+            } else {
+                let switch = switch.clone();
+                gpui_component::popover::Popover::new(SharedString::from(format!("{}-switch", spec.test_ids.alert)))
+                    .p_2()
+                    .trigger(button)
+                    .content(move |_, _window, cx| {
+                        switch
+                            .as_ref()
+                            .and_then(|switch| switch.render(cx))
+                            .unwrap_or_else(|| {
+                                div()
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(crate::usage_bar::NO_LOGIN_REPORTED)
+                                    .into_any_element()
+                            })
+                    })
+                    .into_any_element()
+            };
+            buttons = buttons.child(element);
+        }
+        let warning = cx.theme().warning;
+        Some(
+            div()
+                .id(SharedString::from(spec.test_ids.alert.clone()))
+                .w_full()
+                .min_w_0()
+                .child(
+                    crate::controls::alert(
+                        crate::controls::AlertVariant::Default,
+                        Some(Icon::new(registry::UI_WARNING).text_color(warning)),
+                        cx,
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(crate::controls::alert_title(alert.title.clone()))
+                            .children(alert.detail.clone().map(|detail| {
+                                div()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(SharedString::from(detail))
+                            }))
+                            .child(buttons),
+                    ),
+                )
+                .into_any_element(),
+        )
+    }
+
     /// N-12: the session view's status strips as THE Dock's banner cards
     /// (dock.json `banner`: the host's words and tone; web
     /// `useSessionDock`): a replay, a failed end, an unavailable relay, a
@@ -10289,6 +10372,20 @@ impl SteerSessionView {
             let _span = tracing::trace_span!("dock.composer").entered();
             self.composer_visible().then(|| self.render_composer_card(window, cx)).flatten()
         };
+        // #EXP-2370 (weekly-usage.json): THE weekly-limit Alert at the
+        // composer's top edge, in the band's slot right above it.
+        let composer = match (composer, self.weekly_limit_alert(cx)) {
+            (Some(composer), Some(alert)) => Some(
+                v_flex()
+                    .w_full()
+                    .min_w_0()
+                    .gap(px(domain::dock::DOCK.stack.gap))
+                    .child(alert)
+                    .child(composer)
+                    .into_any_element(),
+            ),
+            (composer, _) => composer,
+        };
         let _span = tracing::trace_span!("dock.band").entered();
         let band = crate::dock::band(
             &dock,
@@ -10314,6 +10411,8 @@ impl SteerSessionView {
     /// THE composer card (the notice above it) for THE Dock's band.
     pub(crate) fn render_composer_card(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> Option<AnyElement> {
         self.ensure_mcp_loaded(cx);
+        // #EXP-2370: the weekly limit stays fresh while the composer shows.
+        crate::weekly_usage::watch(&self.session_id, cx.entity_id(), cx);
         Some(self.render_doc_composer(window, cx))
     }
 

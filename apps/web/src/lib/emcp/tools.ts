@@ -3818,6 +3818,63 @@ export function registerExponentialTools(
     }
   )
 
+  // #EXP-2363 (fixtures/cloud-device.json): the caller's cloud device, the
+  // same procedures as the clients (tRPC `cloud.*`), so the same refusals
+  // (the fixture's copy). A paid machine of the person: full access only.
+  server.registerTool(
+    `exponential_devices_cloud`,
+    {
+      description: `Your cloud device: your plan (tier, null = none), the device (state, tier, queued; null = none) and this period's active hours (periodEnd, hoursUsedUp).`,
+      inputSchema: strictInput({}),
+      annotations: READ_ONLY,
+    },
+    async () => {
+      try {
+        assertFullAccess(access)
+        return ok(await caller(user, request).cloud.status())
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+  server.registerTool(
+    `exponential_devices_cloud_create`,
+    {
+      description: `Create your cloud device on your plan's tier (one per person). No free host = it waits as Queued.`,
+      inputSchema: strictInput({}),
+    },
+    async () => {
+      try {
+        assertFullAccess(access)
+        const { device, queued } = await caller(user, request).cloud.create()
+        return ok({ device, queued })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+  const cloudOps = {
+    suspend: `Suspend your cloud device (its hours stop counting; a session sent to it wakes it).`,
+    restart: `Restart your cloud device.`,
+    reset: `Reset your cloud device to a clean image: a new disk, nothing kept.`,
+    delete: `Delete your cloud device, its disk and its backups.`,
+  } as const
+  for (const [action, description] of Object.entries(cloudOps) as Array<[keyof typeof cloudOps, string]>) {
+    server.registerTool(
+      `exponential_devices_cloud_${action}`,
+      { description, inputSchema: strictInput({ id: uuidString }) },
+      async ({ id }: { id: string }) => {
+        try {
+          assertFullAccess(access)
+          const { device } = await caller(user, request).cloud[action]({ id })
+          return ok({ device })
+        } catch (e) {
+          return err(e)
+        }
+      }
+    )
+  }
+
   // -----------------------------------------------------------------------
   // Transfers (#FEED-295): a file or directory copied between two of YOUR
   // machines over eNet (lib/device-transfers.ts), no prompt. Its own noun

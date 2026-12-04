@@ -85,6 +85,8 @@
       "delete": "Delete {noun} {id}?",
       "invites_revoke": "Revoke {noun} {id}?",
       "records_delete": "Delete {noun} {id}?",
+      "cloud_delete": "Delete {noun} {id}? Its disk and its backups are deleted.",
+      "cloud_reset": "Reset {noun} {id} to a clean image? Nothing on its disk is kept.",
       "stop": "Stop {noun} {id}? Its current turn is interrupted."
     },
     "nouns": {
@@ -101,6 +103,7 @@
       "mcp_servers": "MCP server",
       "apps": "app",
       "apps.records_delete": "record",
+      "devices": "cloud device",
       "sessions": "session"
     },
     "idMax": 80

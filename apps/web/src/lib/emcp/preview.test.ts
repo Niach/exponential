@@ -127,6 +127,13 @@ export const PREVIEW_KINDS: Record<string, EntityRefKind[]> = {
   exponential_devices_share: [],
   exponential_devices_unshare: [],
   exponential_devices_runner: [],
+  // #EXP-2363
+  exponential_devices_cloud: [],
+  exponential_devices_cloud_create: [],
+  exponential_devices_cloud_suspend: [],
+  exponential_devices_cloud_restart: [],
+  exponential_devices_cloud_reset: [],
+  exponential_devices_cloud_delete: [],
   // #FEED-295
   exponential_transfers_send: [],
   exponential_transfers_list: [],

@@ -2290,6 +2290,49 @@ pub struct DeviceWorktreeRow {
     pub updated_at: Option<String>,
 }
 
+/// `cloud_devices` shape row (#EXP-2363, cloud-device.json): the member's
+/// cloud device (or a teammate's shared one). `device_row_id` = the
+/// `devices` row it registered as (null while `creating`), `tier` = s | m,
+/// `state` = creating | running | suspended | resetting | failed | deleted
+/// (raw wire strings, [`crate::cloud_device`] reads them), `queued` = no host
+/// has room yet. The server-only columns (`host_id`, `flags`, `vm_state`)
+/// and the `shared_team_ids` scoping mirror are proxy-excluded and
+/// deliberately NOT modeled (the device_worktrees stance). Every non-key
+/// field tolerant.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct CloudDeviceRow {
+    pub id: String,
+    #[serde(default)]
+    pub user_id: String,
+    #[serde(default)]
+    pub device_row_id: Option<String>,
+    #[serde(default)]
+    pub tier: String,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default, deserialize_with = "tolerant_bool_or_false")]
+    pub queued: bool,
+    #[serde(default)]
+    pub step: Option<String>,
+    #[serde(default)]
+    pub image_version: Option<String>,
+    #[serde(default)]
+    pub period_start: Option<String>,
+    #[serde(default, deserialize_with = "tolerant_opt_i64")]
+    pub active_seconds: Option<i64>,
+    /// bigint: Electric sends it quoted; `tolerant_opt_i64` reads both.
+    #[serde(default, deserialize_with = "tolerant_opt_i64")]
+    pub egress_bytes: Option<i64>,
+    #[serde(default, deserialize_with = "tolerant_opt_i64")]
+    pub disk_bytes: Option<i64>,
+    #[serde(default)]
+    pub last_active_at: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2564,6 +2607,55 @@ mod tests {
         let unmarked: DeviceWorktreeRow =
             serde_json::from_value(json!({"id": "wt-2"})).unwrap();
         assert!(unmarked.agents.is_none());
+    }
+
+    /// #EXP-2363: a cloud device row hydrates its TEXT-stored bool and
+    /// (big)ints; a partial row (still `creating`, no device row yet) parses
+    /// with everything absent, and the server-only columns are ignored.
+    #[test]
+    fn cloud_device_row_hydrates_tolerantly() {
+        let row: CloudDeviceRow = serde_json::from_value(json!({
+            "id": "cd-1",
+            "user_id": "u-1",
+            "device_row_id": "row-1",
+            "tier": "m",
+            "state": "running",
+            "queued": "f",
+            "step": null,
+            "image_version": "2026.12.1",
+            "period_start": "2026-12-01T00:00:00Z",
+            "active_seconds": "3600",
+            "egress_bytes": "123456789012",
+            "disk_bytes": 3200000000i64,
+            "last_active_at": "2026-12-03T11:50:00Z",
+            "created_at": "2026-12-01T00:00:00Z",
+            "updated_at": "2026-12-03T11:50:00Z",
+            "host_id": "never-synced",
+        }))
+        .unwrap();
+        assert_eq!(row.tier, "m");
+        assert_eq!(row.state, "running");
+        assert!(!row.queued);
+        assert_eq!(row.step, None);
+        assert_eq!(row.active_seconds, Some(3600));
+        assert_eq!(row.egress_bytes, Some(123_456_789_012));
+        assert_eq!(row.disk_bytes, Some(3_200_000_000));
+        assert_eq!(row.device_row_id.as_deref(), Some("row-1"));
+
+        let creating: CloudDeviceRow = serde_json::from_value(json!({
+            "id": "cd-2",
+            "user_id": "u-1",
+            "tier": "s",
+            "state": "creating",
+            "queued": "t",
+            "step": "reserving",
+            "device_row_id": null,
+        }))
+        .unwrap();
+        assert!(creating.queued);
+        assert_eq!(creating.device_row_id, None);
+        assert_eq!(creating.step.as_deref(), Some("reserving"));
+        assert_eq!(creating.active_seconds, None);
     }
 
     /// NEW-2: the three new rows hydrate tolerantly (TEXT-stored jsonb and

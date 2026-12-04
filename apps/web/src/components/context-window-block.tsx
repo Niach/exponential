@@ -33,7 +33,7 @@ import { cn } from "@/lib/utils"
 
 /** The overlay's section-title style — the same 11px caps the account and
  *  windows sections carry. */
-const TITLE_CLASS = `text-[11px] uppercase tracking-wide text-muted-foreground`
+export const TITLE_CLASS = `text-[11px] uppercase tracking-wide text-muted-foreground`
 
 /** The legend row's inside, shared by the static rows and the one that acts. */
 function LegendRowBody({ row }: { row: ContextLegendRow }) {
@@ -63,7 +63,7 @@ function LegendRowBody({ row }: { row: ContextLegendRow }) {
   )
 }
 
-const ROW_CLASS = `flex w-full min-w-0 items-center gap-2 rounded-sm px-1 py-1 text-left text-xs text-foreground/90`
+export const ROW_CLASS = `flex w-full min-w-0 items-center gap-2 rounded-sm px-1 py-1 text-left text-xs text-foreground/90`
 const ACTION_ROW_CLASS = `cursor-pointer outline-none transition-colors duration-fast hover:bg-glass-active focus-visible:ring-[3px] focus-visible:ring-ring/50`
 
 export function ContextWindowBlock({

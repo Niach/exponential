@@ -152,7 +152,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
              "v120_device_sandbox", "v121_device_models", "v122_apps_express",
-             "v123_design_systems"]
+             "v123_design_systems", "v124_cloud_devices"]
         )
     }
 
@@ -226,7 +226,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
              "v120_device_sandbox", "v121_device_models", "v122_apps_express",
-             "v123_design_systems"]
+             "v123_design_systems", "v124_cloud_devices"]
         )
     }
 
@@ -772,7 +772,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
              "v120_device_sandbox", "v121_device_models", "v122_apps_express",
-             "v123_design_systems"]
+             "v123_design_systems", "v124_cloud_devices"]
         )
         let teamIdColumn = try pool.read { db in
             try db.columns(in: "notifications").first { $0.name == "team_id" }
@@ -894,7 +894,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
              "v120_device_sandbox", "v121_device_models", "v122_apps_express",
-             "v123_design_systems"]
+             "v123_design_systems", "v124_cloud_devices"]
         )
         let emailColumn = try pool.read { db in
             try db.columns(in: "team_invites").first { $0.name == "email" }
@@ -1843,7 +1843,8 @@ final class DatabaseMigrationTests: XCTestCase {
                       "issue_drafts", "sessions", "session_issues", "messages",
                       "pull_requests", "pull_request_issues", "pull_request_checks", "ci_runs", "ci_jobs",
                       "sidebar_layout", "repositories", "merge_trains", "merge_train_events",
-                      "design_systems", "design_system_versions", "design_system_defaults", "electric_offsets"] {
+                      "design_systems", "design_system_versions", "design_system_defaults", "cloud_devices",
+                      "electric_offsets"] {
             let exists = try pool.read { db in try db.tableExists(table) }
             XCTAssertTrue(exists, "missing table \(table)")
         }
@@ -2013,6 +2014,13 @@ final class DatabaseMigrationTests: XCTestCase {
             try columnNames(pool, "repositories"),
             ["id", "team_id", "provider", "full_name", "slug", "description", "sync", "default_branch",
              "default_branch_override", "private", "inaccessible_at", "shared_by_user_id", "sort_order",
+             "created_at", "updated_at"]
+        )
+        // #EXP-2363: the cloud-devices allowlist, column for column.
+        XCTAssertEqual(
+            try columnNames(pool, "cloud_devices"),
+            ["id", "user_id", "device_row_id", "tier", "state", "queued", "step", "image_version",
+             "period_start", "active_seconds", "egress_bytes", "disk_bytes", "last_active_at",
              "created_at", "updated_at"]
         )
         // #EXP-2329: the design system allowlists, column for column.

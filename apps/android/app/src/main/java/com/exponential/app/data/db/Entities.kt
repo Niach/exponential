@@ -1557,3 +1557,33 @@ data class DesignSystemDefaultEntity(
     @ColumnInfo(name = "created_at") @SerialName("created_at") @JsonNames("createdAt") val createdAt: String = "",
     @ColumnInfo(name = "updated_at") @SerialName("updated_at") @JsonNames("updatedAt") val updatedAt: String = "",
 )
+
+// #EXP-2363 (cloud-device.json, the 36th shape): the member's cloud device,
+// member-only (the owner's row, and a row whose devices row is shared with one
+// of the caller's teams; a `deleted` row drops out server-side). The server's
+// columns (host_id, flags, vm_state, auth_session_id, shared_team_ids) stay
+// behind the proxy's allowlist. `tier` s | m; `state` creating | running |
+// suspended | resetting | failed | deleted; `queued` = waiting for a host;
+// `step` = the create/reset progress step. Every field but the PK defaults.
+@Entity(
+    tableName = "cloud_devices",
+    indices = [Index(value = ["user_id"])],
+)
+@Serializable
+data class CloudDeviceEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "user_id") @SerialName("user_id") @JsonNames("userId") val userId: String = "",
+    @ColumnInfo(name = "device_row_id") @SerialName("device_row_id") @JsonNames("deviceRowId") val deviceRowId: String? = null,
+    val tier: String = "s",
+    val state: String = "creating",
+    val queued: PgBool = false,
+    val step: String? = null,
+    @ColumnInfo(name = "image_version") @SerialName("image_version") @JsonNames("imageVersion") val imageVersion: String? = null,
+    @ColumnInfo(name = "period_start") @SerialName("period_start") @JsonNames("periodStart") val periodStart: String = "",
+    @ColumnInfo(name = "active_seconds") @SerialName("active_seconds") @JsonNames("activeSeconds") val activeSeconds: Int = 0,
+    @ColumnInfo(name = "egress_bytes") @SerialName("egress_bytes") @JsonNames("egressBytes") val egressBytes: Long = 0,
+    @ColumnInfo(name = "disk_bytes") @SerialName("disk_bytes") @JsonNames("diskBytes") val diskBytes: Long = 0,
+    @ColumnInfo(name = "last_active_at") @SerialName("last_active_at") @JsonNames("lastActiveAt") val lastActiveAt: String? = null,
+    @ColumnInfo(name = "created_at") @SerialName("created_at") @JsonNames("createdAt") val createdAt: String = "",
+    @ColumnInfo(name = "updated_at") @SerialName("updated_at") @JsonNames("updatedAt") val updatedAt: String = "",
+)

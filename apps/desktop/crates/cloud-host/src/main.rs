@@ -28,6 +28,13 @@ fn main() -> Result<()> {
             let key = Arc::new(HostKey::load_or_create(&cfg.key_path)?);
             let host = Arc::new(Host::open(cfg, Arc::new(SystemPlatform))?);
             host.setup_host()?;
+            // The miner watchdog + egress cap run on the host's own clock,
+            // whether or not the server is connected (#EXP-2367).
+            let watched = host.clone();
+            std::thread::Builder::new().name("watchdog".into()).spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(watched.cfg.watchdog.sample_secs.max(1)));
+                watched.watch_all();
+            })?;
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(cloud_host::client::run(host, key))
         }

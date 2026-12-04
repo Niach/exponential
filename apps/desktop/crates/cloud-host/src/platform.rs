@@ -85,6 +85,8 @@ pub trait Platform: Send + Sync {
     /// Host-initiated vsock exchange: connect, send, read one reply line.
     fn vsock_exchange(&self, uds: &Path, port: u32, msg: &VsockMessage, timeout: Duration) -> Result<VsockMessage>;
     fn read_to_string(&self, path: &Path) -> Result<String>;
+    /// Overwrite a (cgroup) file, e.g. `cpu.max`.
+    fn write_file(&self, path: &Path, contents: &str) -> Result<()>;
     /// Listen on `socket` for Firecracker's UFFD handshake and serve the
     /// guest's page faults from `mem_file` (a thread; ends with the VMM).
     fn serve_uffd(&self, socket: &Path, mem_file: &Path) -> Result<()>;
@@ -186,6 +188,10 @@ impl Platform for SystemPlatform {
             .with_context(|| format!("open {}", path.display()))?
             .read_to_string(&mut s)?;
         Ok(s)
+    }
+
+    fn write_file(&self, path: &Path, contents: &str) -> Result<()> {
+        std::fs::write(path, contents).with_context(|| format!("write {}", path.display()))
     }
 
     fn serve_uffd(&self, socket: &Path, mem_file: &Path) -> Result<()> {

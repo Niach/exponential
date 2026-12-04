@@ -13,12 +13,13 @@ import { and, eq, isNotNull, or, sql, type SQL } from "drizzle-orm"
 import type { PgColumn } from "drizzle-orm/pg-core"
 import { db } from "@/db/connection"
 import { accounts } from "@/db/auth-schema"
-import { appHooks, ciSecrets, mcpCredentials, mcpOauthClients, mcpOauthFlows, repositories } from "@/db/schema"
+import { appHooks, ciSecrets, cloudDevices, mcpCredentials, mcpOauthClients, mcpOauthFlows, repositories } from "@/db/schema"
 import { hookSlot } from "@/lib/apps/hook-slot"
 import { reportSchedulerRun } from "@/lib/metrics/registry"
 import {
   accountSlot,
   ciSecretSlot,
+  cloudDiskKeySlot,
   clientSecretSlot,
   credentialSlot,
   flowVerifierSlot,
@@ -145,6 +146,30 @@ export async function sweepSyncTokens(database: Db = db): Promise<VaultSweepResu
           .update(repositories)
           .set({ syncTokenCiphertext: next })
           .where(and(eq(repositories.id, row.id), eq(repositories.syncTokenCiphertext, row.secret)))
+      }
+      return tally(next)
+    }
+  )
+}
+
+/** #EXP-2366: the cloud devices' disk keys (always `ev1`). */
+export async function sweepCloudDiskKeys(database: Db = db): Promise<VaultSweepResult> {
+  return sweepTable(
+    (after) =>
+      database
+        .select({ id: cloudDevices.id, secret: sql<string>`${cloudDevices.diskKeyCiphertext}` })
+        .from(cloudDevices)
+        .where(and(staleCondition(cloudDevices.diskKeyCiphertext), sql`${cloudDevices.id}::text > ${after}`))
+        .orderBy(sql`${cloudDevices.id}::text`)
+        .limit(BATCH),
+    async (row) => {
+      const plain = isSealed(row.secret) ? openSecret(row.secret, cloudDiskKeySlot(row.id)) : null
+      const next = plain === null ? null : sealSecret(plain, cloudDiskKeySlot(row.id))
+      if (next !== null) {
+        await database
+          .update(cloudDevices)
+          .set({ diskKeyCiphertext: next })
+          .where(and(eq(cloudDevices.id, row.id), eq(cloudDevices.diskKeyCiphertext, row.secret)))
       }
       return tally(next)
     }
@@ -288,6 +313,7 @@ export async function runVaultSweep(database: Db = db): Promise<VaultSweepResult
     app_hooks: await sweepAppHooks(database),
     ci_secrets: await sweepCiSecrets(database),
     repositories: await sweepSyncTokens(database),
+    cloud_devices: await sweepCloudDiskKeys(database),
   }
   const values = Object.values(byTable)
   return {
