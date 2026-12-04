@@ -467,11 +467,12 @@ describe.skipIf(!ready.ok)(`the bus: watchers (wakeOn) and answers`, () => {
     // Its turns wake the agent (#FEED-194) ...
     await w.host.reply({ sessionId: chat, body: `CSV path covered.` })
     expect(await turns()).toMatchObject([{ body: `CSV path covered.`, consumedAt: null }])
-    // ... and an AUTOMATIC end (no summary: its last reply) reports to it.
-    expect(await endHostedSessions([chat])).toEqual([chat])
+    // ... and an AUTOMATIC end (its share went: #EXP-2335, its end line) reports to it.
+    const keyReset = `Ended: An instance admin reset box's key, which removed its share with this team.`
+    expect(await endHostedSessions([chat], { actorId: w.owner, deviceLabel: `box`, cause: `admin` })).toEqual([chat])
     expect((await reports()).map((m) => [m.body, m.consumedAt])).toEqual([
       [`Export fixed.`, null],
-      [`CSV path covered.`, null],
+      [keyReset, null],
     ])
     expect((await watchedSessionIds(conversation))).toEqual([])
 
@@ -489,7 +490,7 @@ describe.skipIf(!ready.ok)(`the bus: watchers (wakeOn) and answers`, () => {
       [`CSV path covered.`, null],
       [`Docs drafted.`, null],
     ])
-    expect((await reports()).map((m) => m.body)).toEqual([`Export fixed.`, `CSV path covered.`, `Docs done.`])
+    expect((await reports()).map((m) => m.body)).toEqual([`Export fixed.`, keyReset, `Docs done.`])
     expect((await reports()).every((m) => m.consumedAt === null)).toBe(true)
   })
 

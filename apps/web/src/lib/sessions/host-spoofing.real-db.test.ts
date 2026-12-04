@@ -40,7 +40,7 @@ vi.mock(`@/lib/sessions/lifecycle`, async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/sessions/lifecycle")>()
   return {
     ...actual,
-    endHostedSessions: async (ids: string[], reason?: Parameters<typeof actual.endHostedSessions>[1]) => {
+    endHostedSessions: async (ids: string[], reason: Parameters<typeof actual.endHostedSessions>[1]) => {
       const before = endHook.before
       endHook.before = null
       if (before) await before(ids)

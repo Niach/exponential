@@ -1433,6 +1433,21 @@ fn report(ctx: &mut Ctx, data: ReportData) -> Step<StepResult> {
         // #FEED-253: a run its device ended reports why, never a stale mid-work reply nor the fallback.
         let reason = data.end_reason.as_deref().and_then(|reason| rules().report.reasons.get(reason));
         let named = reason.map(|reason| Named { id: &row.id, summary: Some(reason.as_str()), summary_sealed: false });
+        // #EXP-2335: without a reason the row itself says why it ended; its report stays its own.
+        if reason.is_none() && !is_subagent(&row) {
+            post(
+                ctx,
+                &row.id,
+                Post {
+                    author_kind: AuthorKind::System,
+                    author_session_id: None,
+                    body: copy::text(&["endProcessGone"]).to_string(),
+                    card: None,
+                    sealed: false,
+                    waking: false,
+                },
+            );
+        }
         ended_ids.extend(end_rows(ctx, std::slice::from_ref(&row.id), named));
         return Ok(StepResult { ended_ids: Some(ended_ids), ..StepResult::session(&row.id) });
     }

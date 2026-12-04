@@ -6,6 +6,7 @@ import { agents, conversations, messages, sessionIssues, sessions, teamMembers, 
 import { inSession, pendingInput } from "@/lib/sessions/messages"
 import { hidePrivateLinesInTx } from "@/lib/sessions/private-lines"
 import { dropNonReaderKeysInTx } from "@/lib/sessions/tree-keys"
+import { END_LINES, KILL_REASONS, postEndLinesInTx } from "@/lib/sessions/end-reasons"
 import type { Tx } from "@/lib/sessions/tx"
 import { agentGroupChatsOn } from "./group-chat-switch"
 
@@ -71,7 +72,12 @@ export async function restampTreesInTx(tx: Tx, rootIds: string[], shared: boolea
  * private, so it stays readable only by the member who had it. Returns the
  * roots it took.
  */
-export async function endPrivateConversationsInTx(tx: Tx, agentId?: string): Promise<string[]> {
+export async function endPrivateConversationsInTx(
+  tx: Tx,
+  agentId?: string,
+  /** #EXP-2335: collects the session ids this ended (their kills, after commit). */
+  endedOut?: string[]
+): Promise<string[]> {
   const rows = await tx
     .select({ id: sessions.id })
     .from(sessions)
@@ -102,6 +108,9 @@ export async function endPrivateConversationsInTx(tx: Tx, agentId?: string): Pro
     })
     .where(and(inArray(sessions.rootId, rootIds), ne(sessions.status, `ended`)))
     .returning({ id: sessions.id })
+  // #EXP-2335: each ended row says why.
+  await postEndLinesInTx(tx, ended.map((row) => row.id), END_LINES.groupChatMove)
+  endedOut?.push(...ended.map((row) => row.id))
   // #FEED-299: an ended run's waiting cards (and their mirrors) close with it.
   await closeAskMirrorsOf(tx, ended.map((row) => row.id), now)
   // Detached: no cascade takes the tree with its agent, and it reads as an
@@ -171,8 +180,15 @@ type Runner = Pick<typeof db, `transaction`>
  *  booting at once queue; the second finds nobody left). No-op while off. */
 export async function runGroupChatMove(database: Runner = db): Promise<string[]> {
   if (!agentGroupChatsOn()) return []
-  return database.transaction(async (tx) => {
+  const endedIds: string[] = []
+  const roots = await database.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('exp1990-group-chat-move'))`)
-    return endPrivateConversationsInTx(tx)
+    return endPrivateConversationsInTx(tx, undefined, endedIds)
   })
+  // #EXP-2335: what still ran there is killed, saying why (lifecycle imports this module's importers).
+  if (endedIds.length > 0) {
+    const { relayKillSessionsBestEffort } = await import(`@/lib/sessions/lifecycle`)
+    await relayKillSessionsBestEffort(endedIds, KILL_REASONS.groupChatMove).catch(() => {})
+  }
+  return roots
 }

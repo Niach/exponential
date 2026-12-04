@@ -1507,6 +1507,17 @@
               "to": "c1",
               "authorKind": "system",
               "authorSessionId": null,
+              "body": "Ended: its process went away on its device before the session ended itself.",
+              "card": null,
+              "sealed": false,
+              "waking": false
+            },
+            {
+              "kind": "post",
+              "messageId": "m2",
+              "to": "c1",
+              "authorKind": "system",
+              "authorSessionId": null,
               "body": "",
               "card": {
                 "kind": "event",
@@ -1518,7 +1529,7 @@
             },
             {
               "kind": "post",
-              "messageId": "m2",
+              "messageId": "m3",
               "to": "r1",
               "authorKind": "agent",
               "authorSessionId": "c1",
@@ -1556,7 +1567,18 @@
           "effects": [
             {
               "kind": "post",
-              "messageId": "m3",
+              "messageId": "m4",
+              "to": "c2",
+              "authorKind": "system",
+              "authorSessionId": null,
+              "body": "Ended: its process went away on its device before the session ended itself.",
+              "card": null,
+              "sealed": false,
+              "waking": false
+            },
+            {
+              "kind": "post",
+              "messageId": "m5",
               "to": "c2",
               "authorKind": "system",
               "authorSessionId": null,
@@ -1571,7 +1593,7 @@
             },
             {
               "kind": "post",
-              "messageId": "m4",
+              "messageId": "m6",
               "to": "r1",
               "authorKind": "agent",
               "authorSessionId": "c2",
