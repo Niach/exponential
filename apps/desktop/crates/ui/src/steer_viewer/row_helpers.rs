@@ -304,29 +304,6 @@ pub(crate) fn drop_silent_rows(
 /// rows, the compaction divider, "Working…". 12/18. The 11px `text_2xs`
 /// captions that hang UNDER one of these (a tool's argument, a subagent's
 /// status) stay where EXP-698 put them.
-/// #NEW-49: the watches sheet's cancel: `sessions.unwatch {sessionId,
-/// ids: [watch]}`; the synced row drops it, a refusal = the failed toast.
-pub(super) fn unwatch(session_id: &str, watch_id: &str, cx: &mut App) {
-    // `Couldn't stop waiting` (dock.json `copy.cancelWatch`).
-    let (verb, what) = ("stop", "waiting");
-    let Some(trpc) = crate::queries::trpc_client(cx) else {
-        crate::action_error::failed_action(verb, what, None, cx);
-        return;
-    };
-    let session_id = session_id.to_string();
-    let ids = vec![watch_id.to_string()];
-    cx.spawn(async move |cx| {
-        let result = cx
-            .background_executor()
-            .spawn(async move { api::sessions::unwatch(&trpc, &session_id, &ids) })
-            .await;
-        if let Err(err) = result {
-            let _ = cx.update(|cx| crate::action_error::failed_action_err(verb, what, &err, cx));
-        }
-    })
-    .detach();
-}
-
 pub(super) fn tool_text<E: Styled>(element: E) -> E {
     element
         .text_size(px(transcript::TOOL_SIZE))

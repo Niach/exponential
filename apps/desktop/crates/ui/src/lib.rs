@@ -266,6 +266,8 @@ pub mod session_bus;
 mod session_extras;
 mod session_bar;
 mod session_data;
+/// #EXP-2443: THE "Waiting on" sheet (waits.json) as a genUI document.
+mod session_waits;
 // #FEED-237: a session composer's outbox (persisted, WhatsApp-style bubbles).
 mod session_outbox;
 mod snapshot_writer;

@@ -107,7 +107,7 @@ fn harness(cx: &mut gpui::TestAppContext) -> Harness<'_> {
         theme::init(cx);
     });
     let watches = (0..ROWS).map(|i| DockWatch { id: format!("w{i}"), label: "Untitled".into() }).collect();
-    let row = dock_rows(&[DockSource::Watches { watches }]).into_iter().next().expect("a Waiting on card");
+    let row = dock_rows(&[DockSource::Watches { watches, strip: None }]).into_iter().next().expect("a Waiting on card");
     let page_presses = Rc::new(Cell::new(0));
     let dismissed = Rc::new(Cell::new(0));
     let slot = Rc::new(std::cell::RefCell::new(None));

@@ -74,6 +74,7 @@
     "./issue-move": "./src/issue-move.ts",
     "./trace": "./src/trace.ts",
     "./task-queue": "./src/task-queue.ts",
+    "./waits": "./src/waits.ts",
     "./ask-dock": "./src/ask-dock.ts",
     "./waiting-cards": "./src/waiting-cards.ts",
     "./repo-page": "./src/repo-page.ts",
