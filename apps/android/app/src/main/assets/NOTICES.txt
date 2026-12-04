@@ -32,7 +32,7 @@ CONTENTS
 1. Open-source components
 ==============================================================================
 
-234 third-party components are distributed as part of this build. They are
+232 third-party components are distributed as part of this build. They are
 grouped below by the licence text that applies to them; each group reproduces
 that text once, in full, and lists every component it covers together with
 that component's own copyright notice.
@@ -46,7 +46,7 @@ section for the policy.
 Apache-2.0
 ------------------------------------------------------------------------------
 
-Applies to the following 218 components:
+Applies to the following 216 components:
 
   androidx.activity:activity 1.13.0
   androidx.activity:activity-compose 1.13.0
@@ -78,7 +78,6 @@ Applies to the following 218 components:
   androidx.compose.ui:ui-geometry 1.12.1
   androidx.compose.ui:ui-graphics 1.12.1
   androidx.compose.ui:ui-text 1.12.1
-  androidx.compose.ui:ui-tooling-preview 1.12.1
   androidx.compose.ui:ui-unit 1.12.1
   androidx.compose.ui:ui-util 1.12.1
   androidx.compose:compose-bom 2026.09.00
@@ -209,7 +208,6 @@ Applies to the following 218 components:
   io.coil-kt.coil3:coil-core 3.6.3
   io.coil-kt.coil3:coil-network-core 3.6.3
   io.coil-kt.coil3:coil-network-ktor3 3.6.3
-  io.ktor:ktor-client-auth 3.6.1
   io.ktor:ktor-client-content-negotiation 3.6.1
   io.ktor:ktor-client-core 3.6.1
   io.ktor:ktor-client-logging 3.6.1

@@ -12,9 +12,6 @@ import com.exponential.app.ui.markdown.model.ListType
 import com.exponential.app.ui.markdown.model.ParagraphAttrs
 import com.exponential.app.ui.markdown.model.PendingImage
 import com.exponential.app.ui.markdown.model.TableCell
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 
 /**
  * Single source of truth for the block markdown editor — the Compose analog of
@@ -839,9 +836,6 @@ class EditorModel {
 
     // -- Images + inline media (EXP-824) ----------------------------------------
 
-    fun insertImage(image: PendingImage): String =
-        doInsertEmbed(EditorRow.Image(url = draftUrl(), alt = "image"), pending = image)
-
     /**
      * Insert an image with a caller-supplied URL (real `/api/attachments/...` or a
      * `draft://` placeholder), preserving the existing `onUploadImage` contract.
@@ -1043,70 +1037,11 @@ class EditorModel {
         if (isDraftUrl(img.url)) pendingImages.remove(img.url)
     }
 
-    /**
-     * Upload all draft images concurrently and swap their URLs to the returned
-     * attachment paths. Returns true only if every draft resolved (all-or-nothing,
-     * matching iOS). On failure, failed drafts keep their bytes for retry.
-     */
-    suspend fun commitPendingImages(uploader: suspend (PendingImage) -> String?): Boolean {
-        removeDanglingDrafts()
-        val drafts = rows.filterIsInstance<EditorRow.Embed>()
-            .filter { isDraftUrl(it.url) && pendingImages[it.url] != null }
-        if (drafts.isEmpty()) return !hasUncommittedDrafts
-
-        drafts.forEach { uploadStates[it.id] = ImageUploadState.Uploading }
-
-        val results = coroutineScope {
-            drafts.map { d ->
-                async {
-                    d to runCatching { uploader(pendingImages[d.url]!!) }
-                        // Keep the reason so the Failed badge can explain WHY
-                        // (e.g. the neutral storage-full message) instead of a
-                        // bare retry state.
-                        .onFailure { error -> uploadErrors[d.id] = trpcErrorMessage(error, "Upload failed") }
-                        .getOrNull()
-                }
-            }.awaitAll()
-        }
-
-        var allOk = true
-        for ((row, realUrl) in results) {
-            if (realUrl != null) {
-                setImageUrl(row.id, realUrl)
-                pendingImages.remove(row.url)
-                uploadStates[row.id] = ImageUploadState.Idle
-                uploadErrors.remove(row.id)
-            } else {
-                uploadStates[row.id] = ImageUploadState.Failed
-                allOk = false
-            }
-        }
-        return allOk && !hasUncommittedDrafts
-    }
-
     private fun setImageUrl(rowId: String, url: String) {
         val idx = rows.indexOfFirst { it.id == rowId }
         if (idx < 0) return
         val img = rows[idx] as? EditorRow.Embed ?: return
         replaceRow(idx, img.withUrl(url))
-    }
-
-    private fun removeDanglingDrafts() {
-        val next = rows.toMutableList()
-        var changed = false
-        for (i in next.indices.reversed()) {
-            val r = next[i]
-            if (r is EditorRow.Embed && isDraftUrl(r.url) && pendingImages[r.url] == null) {
-                uploadStates.remove(r.id)
-                uploaders.remove(r.id)
-                next.removeAt(i)
-                changed = true
-            }
-        }
-        if (changed) {
-            rows = EditorRows.normalize(next)
-            bumpAll()
-        }
     }
 
     // -- Internals --------------------------------------------------------------

@@ -1874,19 +1874,6 @@ class AgentSessionViewModel @AssistedInject constructor(
         }
     }
 
-    /** EXP-1291: revoke one of the viewer's held messages (`sessions.unqueue`). */
-    fun unqueueMessage(messageId: String) {
-        viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
-            try {
-                sessionsApi.unqueue(accountId, messageId)
-            } catch (t: Throwable) {
-                if (t is CancellationException) throw t
-                _sendError.value = trpcErrorMessage(t, "")
-            }
-        }
-    }
-
     fun addPendingImage(uri: Uri, bytes: ByteArray, filename: String, mime: String) =
         connection.addPendingImage(uri, bytes, filename, mime)
 
@@ -1964,11 +1951,6 @@ class AgentSessionViewModel @AssistedInject constructor(
         stopHandingBackQueue(connection) { delivered = sessionsApi.stop(accountId, codingSessionId).delivered }
         // chats.json `copy.stopTurn.notDelivered`: the relay reached no device.
         if (!delivered) _killError.value = Chats.Copy.STOP_TURN_NOT_DELIVERED
-    }
-
-    /** End the session for good (`sessions.end`; a root ends its tree). */
-    fun endSession() = sessionCall("Couldn't end the session") { accountId ->
-        sessionsApi.end(accountId, codingSessionId)
     }
 
     /**

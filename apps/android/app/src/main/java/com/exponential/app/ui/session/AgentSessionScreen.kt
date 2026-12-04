@@ -3541,17 +3541,6 @@ private fun AnswerCardRowBody(row: AgentFeedRow, cards: AnswerCards) {
         else -> Unit
     }
 }
-/** THE ask dock ×session view: the ONE card row waiting on this viewer (the
- *  newest stepper or question/plan card with an active step), drawn in the
- *  composer's slot; null = nothing waits. */
-internal fun dockedAskRow(rows: List<AgentFeedRow>, active: Set<Long>): AgentFeedRow? =
-    rows.lastOrNull { row ->
-        when (row) {
-            is AgentFeedRow.QuestionStepper -> row.steps.any { it.id in active }
-            is AgentFeedRow.Single -> (row.item as? AgentFeedItem.Question)?.id?.let { it in active } == true
-            else -> false
-        }
-    }
 
 /** Whether [row] is the docked card row (a stepper by its ask, a card by id). */
 private fun isSameAskRow(row: AgentFeedRow, docked: AgentFeedRow): Boolean = when {
@@ -3642,38 +3631,6 @@ private fun AgentTabChip(
             null
         },
     )
-}
-
-// #EXP-1736: a subagent's prose in its own tab = THE message bubble on the
-// incoming side, under the subagent's avatar + name ([laneTranscriptLayout]),
-// like the main stream's prose.
-@Composable
-private fun NarrationBubble(
-    text: String,
-    /** The bubble's name line (the group's first bubble only). */
-    author: String? = null,
-    /** #EXP-1864: the first fragment's relay stamp (ms); null = no footer. */
-    at: Long? = null,
-    /** Inside a subagent group, where the surrounding rows keep their own
-     *  compact rhythm — the feed's rows get theirs from the gap ladder
-     *  (EXP-787), so a top-level bubble carries no outer padding. */
-    nested: Boolean = false,
-    /** #EXP-1876: the bubble's tail (a group's first message). */
-    tail: Boolean = false,
-) {
-    // MarkdownView renders nothing for blank input.
-    if (TranscriptGrouping.isBlankText(text)) return
-    // EXP-440: GFM; EXP-430 bare URLs stay tappable.
-    MessageBubble(
-        own = false,
-        time = at?.let(::feedClock),
-        author = author,
-        modifier = if (nested) Modifier.padding(vertical = 5.dp) else Modifier,
-        testTag = "session-agent-narration",
-        tail = tail,
-    ) {
-        MarkdownView(text, softBreaksAsNewlines = true)
-    }
 }
 
 /**

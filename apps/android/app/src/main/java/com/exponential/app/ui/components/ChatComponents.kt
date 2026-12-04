@@ -713,13 +713,6 @@ fun chatMenuIcon(entry: Chats.ChatMenuEntry): ImageVector = when (entry) {
     Chats.ChatMenuEntry.Delete -> ExpIcons.uiDelete
 }
 
-/** The icon CONCEPT of an agent menu entry (`agentMenuCases`). */
-fun agentMenuIcon(entry: Chats.AgentMenuEntry): ImageVector = when (entry) {
-    Chats.AgentMenuEntry.Compact -> ExpIcons.codingCompact
-    Chats.AgentMenuEntry.NewConversation -> ExpIcons.uiClean
-    Chats.AgentMenuEntry.Settings -> ExpIcons.navSettings
-}
-
 /**
  * THE chat menu on a phone (chats.json MENUS ×4: Android's long-press =
  * combinedClickable + this glass menu sheet), titled with the chat's (or
@@ -827,23 +820,6 @@ fun chatMenuItems(
     )
 }
 
-/** The agent menu's entries ([Chats.agentMenuEntries]) with copy + icon. */
-fun agentMenuItems(
-    entries: List<Chats.AgentMenuEntry>,
-    onPick: (Chats.AgentMenuEntry) -> Unit,
-): List<ChatMenuItem> {
-    val firstApart = entries.indexOfFirst { it == Chats.AgentMenuEntry.Settings }
-    return entries.mapIndexed { index, entry ->
-        ChatMenuItem(
-            label = Chats.agentMenuLabel(entry),
-            icon = agentMenuIcon(entry),
-            onClick = { onPick(entry) },
-            testTag = "agent-menu-${entry.wire}",
-            dividerBefore = index > 0 && index == firstApart,
-        )
-    }
-}
-
 /** Delete asks first ×4 (`copy.confirmDelete`; the destructive confirm =
  *  `copy.menu.delete`). */
 @Composable
@@ -918,19 +894,3 @@ const val LOCKED_DIVIDER_PREFIX = "locked-"
 
 /** EXP-1459: the locked pill's test tag (component tests, captures). */
 const val SEALED_LOCKED_TEST_ID = "sealed-locked"
-
-/** A day pill over the transcript (`Today`, `Yesterday`, a date). */
-@Composable
-fun TranscriptDayPill(label: String, modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(GlassTokens.CardFill, CircleShape)
-                .padding(horizontal = 12.dp, vertical = 5.dp),
-        )
-    }
-}

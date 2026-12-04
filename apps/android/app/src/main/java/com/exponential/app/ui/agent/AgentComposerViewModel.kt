@@ -897,10 +897,6 @@ class AgentComposerViewModel @Inject constructor(
         return startCandidates.value.filter { it.id in picked }.mapNotNull { it.repositoryId }.toSet().size > 1
     }
 
-    fun setResume(value: Boolean) {
-        _resume.value = value
-    }
-
     /**
      * Queue a picked image or file (EXP-511 semantics, wave D: any type): an
      * image drops its `[Image #k]` marker at the caret (the composer counts

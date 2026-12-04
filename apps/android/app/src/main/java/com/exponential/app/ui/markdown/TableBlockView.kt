@@ -21,11 +21,9 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.exponential.app.ui.markdown.model.ParagraphAttrs
-import com.exponential.app.ui.markdown.model.TableAlignment
 import com.exponential.app.ui.markdown.model.TableCell
 import com.exponential.app.ui.markdown.model.TableData
 
@@ -119,13 +117,6 @@ private fun TableCellField(model: EditorModel, cell: TableCell, header: Boolean 
             vertical = MdStyle.tableCellPadY,
         ),
     )
-}
-
-private fun TableAlignment.toTextAlign(): TextAlign = when (this) {
-    TableAlignment.Left -> TextAlign.Start
-    TableAlignment.Center -> TextAlign.Center
-    TableAlignment.Right -> TextAlign.End
-    TableAlignment.None -> TextAlign.Unspecified
 }
 
 /** The measured grid, handed from [TableGridLayout]'s layout pass to its painter. */
