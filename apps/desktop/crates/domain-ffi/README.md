@@ -20,8 +20,13 @@ Rules of the surface:
 
 * Pure functions over value records, one call per screen recompute, never per
   row; the clock is an argument.
-* #EXP-2452: the CI page's recompute is `ci_page_snapshot` (one tab's
-  sections in one call): the rows cross once, not once per section.
+* #EXP-2452: a screen that recomputes over many synced rows keeps them on
+  the Rust side: the CI page holds a `DcCiPageIndex` (a UniFFI object), and
+  a recompute is ONE call, `snapshot(query, patch)`, carrying the tab, the
+  filter, the clock and only the rows that changed since the last call
+  (edits by id; the order only when rows moved). A patch that does not fit
+  fails whole with `DcError::Stale` and the caller resends every table.
+  `ci_page_snapshot` is the one-shot form (every row crosses).
 * Every type is `Dc…`: the Swift binding compiles into ExpCore beside the
   hand ports (`CiRun`, `Diff`, `RunnerSettings`…).
 * Server JSON the ports keep as Codable/serializable values (the Code tab's
