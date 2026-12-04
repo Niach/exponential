@@ -1133,6 +1133,38 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect(runs.map((r) => r.state)).toEqual([`error`, `landed`])
   })
 
+  it(`#EXP-2438: a landing no read confirmed is Merged on the next pass while its re-run still tests it`, async () => {
+    const w = await world()
+    const a = await w.pr(888)
+    const b = await w.pr(889)
+    await w.idle()
+    await pass(w.repoId)
+    // The landing pass's confirmation and its own look miss; it composes the re-run.
+    fake.staleReads = confirmReads() + 1
+    await pass(w.repoId)
+    const landed = `train-${fake.dispatches[0]!.inputs.train_id.slice(0, 8)}`
+    expect(fake.branch.get(`main`)).toBe(landed)
+    expect(fake.dispatches).toHaveLength(2)
+    expect((await prRow(a)).mergeState).toBe(`testing`)
+    // The re-run's pipeline takes its time (#3936: 20 minutes); the base reads true now.
+    fake.hold = true
+    await pass(w.repoId)
+    for (const id of [a, b]) {
+      expect(await prRow(id)).toMatchObject({ state: `merged`, mergeState: `merged`, mergeTrainId: null })
+    }
+    expect([...fake.closed].sort((x, y) => x.number - y.number)).toEqual([
+      { number: 888, sha: landed },
+      { number: 889, sha: landed },
+    ])
+    expect((await lines(w.children[888]!)).map(outcomeOf)).toEqual([`merged`])
+    expect((await lines(w.children[889]!)).map(outcomeOf)).toEqual([`merged`])
+    // The re-run lost its units: cancelled, nothing composes again.
+    await pass(w.repoId, 2)
+    expect(fake.dispatches).toHaveLength(2)
+    const runs = await db.select({ state: mergeTrains.state }).from(mergeTrains).where(eq(mergeTrains.repositoryId, w.repoId)).orderBy(asc(mergeTrains.createdAt))
+    expect(runs.map((r) => r.state)).toEqual([`error`, `cancelled`])
+  })
+
   it(`#FEED-222: a head pushed since the unconfirmed landing never lands from it`, async () => {
     const w = await world()
     const a = await w.pr(885)

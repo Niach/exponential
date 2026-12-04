@@ -853,12 +853,15 @@ async function landedEarlier(
   return found
 }
 
-/** #FEED-222 (merge-train.json `landed_earlier`): a live PR out of any run
- *  whose exact head an unconfirmed run already landed is merged here, before
- *  a batch composes it again (onto the moved base it would read as a
- *  conflict, or compose nothing). */
+/** #FEED-222 (merge-train.json `landed_earlier`): a live PR whose exact head
+ *  an unconfirmed run already landed is merged here, before a batch composes
+ *  it again (onto the moved base it would read as a conflict, or compose
+ *  nothing). #EXP-2438: a PR a re-run is testing again counts too (the
+ *  compare lagged past the landing pass, which composed the re-run): the
+ *  first pass that sees the base hold it merges it, never the re-run's
+ *  pipeline 20 minutes later; the re-run, pulled, is cancelled. */
 async function landEarlierLandings(repo: RepoRow, prs: PrRow[], forge: Forge, now: Date): Promise<void> {
-  const candidates = prs.filter((pr) => pr.mergeState !== `testing` && pr.mergeHeadSha && pr.state === `open`)
+  const candidates = prs.filter((pr) => pr.mergeHeadSha && pr.state === `open`)
   for (const base of new Set(candidates.map((pr) => pr.base))) {
     const heads = new Map(candidates.filter((pr) => pr.base === base).map((pr) => [pr.id, pr.mergeHeadSha!]))
     for (const [sha, ids] of await landedEarlier(repo, base, heads, forge, now)) {
