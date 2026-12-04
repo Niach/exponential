@@ -1,0 +1,382 @@
+//! The unified-diff model (`domain::diff`, fixtures/diff/cases.json +
+//! summary.json) and its file tree (`domain::diff_tree`, diff/tree.json).
+//! Ports: iOS `Diff` + `DiffTree`, Android `Diff` + `DiffTree`.
+//!
+//! Counts and line numbers are 32-bit (the ports' `Int`): the model clamps
+//! every count to `diffLineMax` = `i32::MAX`.
+
+use domain::diff as d;
+use domain::diff_tree as t;
+
+use crate::{guard, int, DcResult};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum DcDiffStatus {
+    Added,
+    Removed,
+    Modified,
+    Renamed,
+    Copied,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum DcDiffLineKind {
+    Add,
+    Del,
+    Context,
+    Meta,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DcDiffLine {
+    pub kind: DcDiffLineKind,
+    pub old_no: Option<i32>,
+    pub new_no: Option<i32>,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DcDiffHunk {
+    pub old_start: i32,
+    pub old_lines: i32,
+    pub new_start: i32,
+    pub new_lines: i32,
+    pub header: String,
+    pub lines: Vec<DcDiffLine>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DcDiffFile {
+    pub path: String,
+    pub previous_path: Option<String>,
+    pub status: DcDiffStatus,
+    pub additions: i32,
+    pub deletions: i32,
+    pub binary: bool,
+    pub hunks: Vec<DcDiffHunk>,
+}
+
+/// A parsed diff (iOS `Diff.Parsed`).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DcDiffParsed {
+    pub files: Vec<DcDiffFile>,
+    pub truncated_lines: Option<i32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DcDiffTotals {
+    pub files: i64,
+    pub additions: i32,
+    pub deletions: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum DcDiffTreeKind {
+    Dir,
+    File,
+}
+
+/// A tree row: a directory (possibly a compacted chain) or a file.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DcDiffTreeNode {
+    pub kind: DcDiffTreeKind,
+    pub path: String,
+    pub name: String,
+    pub additions: i32,
+    pub deletions: i32,
+    pub files: i64,
+    /// The index into the input files; None for a directory.
+    pub index: Option<i64>,
+    pub children: Vec<DcDiffTreeNode>,
+}
+
+// ── conversions ──────────────────────────────────────────────────────────
+
+/// A model count (≤ `DIFF_LINE_MAX` = `i32::MAX`) for the binding.
+fn n32(n: u32) -> i32 {
+    i32::try_from(n).unwrap_or(i32::MAX)
+}
+
+/// A binding count back (a negative one is 0).
+fn u(n: i32) -> u32 {
+    n.max(0) as u32
+}
+
+impl From<d::DiffStatus> for DcDiffStatus {
+    fn from(s: d::DiffStatus) -> Self {
+        match s {
+            d::DiffStatus::Added => Self::Added,
+            d::DiffStatus::Removed => Self::Removed,
+            d::DiffStatus::Modified => Self::Modified,
+            d::DiffStatus::Renamed => Self::Renamed,
+            d::DiffStatus::Copied => Self::Copied,
+        }
+    }
+}
+
+impl From<DcDiffStatus> for d::DiffStatus {
+    fn from(s: DcDiffStatus) -> Self {
+        match s {
+            DcDiffStatus::Added => Self::Added,
+            DcDiffStatus::Removed => Self::Removed,
+            DcDiffStatus::Modified => Self::Modified,
+            DcDiffStatus::Renamed => Self::Renamed,
+            DcDiffStatus::Copied => Self::Copied,
+        }
+    }
+}
+
+impl From<d::DiffLineKind> for DcDiffLineKind {
+    fn from(k: d::DiffLineKind) -> Self {
+        match k {
+            d::DiffLineKind::Add => Self::Add,
+            d::DiffLineKind::Del => Self::Del,
+            d::DiffLineKind::Context => Self::Context,
+            d::DiffLineKind::Meta => Self::Meta,
+        }
+    }
+}
+
+impl From<DcDiffLineKind> for d::DiffLineKind {
+    fn from(k: DcDiffLineKind) -> Self {
+        match k {
+            DcDiffLineKind::Add => Self::Add,
+            DcDiffLineKind::Del => Self::Del,
+            DcDiffLineKind::Context => Self::Context,
+            DcDiffLineKind::Meta => Self::Meta,
+        }
+    }
+}
+
+impl From<d::DiffLine> for DcDiffLine {
+    fn from(l: d::DiffLine) -> Self {
+        let d::DiffLine { kind, old_no, new_no, text } = l;
+        DcDiffLine { kind: kind.into(), old_no: old_no.map(n32), new_no: new_no.map(n32), text }
+    }
+}
+
+impl From<DcDiffLine> for d::DiffLine {
+    fn from(l: DcDiffLine) -> Self {
+        let DcDiffLine { kind, old_no, new_no, text } = l;
+        d::DiffLine { kind: kind.into(), old_no: old_no.map(u), new_no: new_no.map(u), text }
+    }
+}
+
+impl From<d::DiffHunk> for DcDiffHunk {
+    fn from(h: d::DiffHunk) -> Self {
+        let d::DiffHunk { old_start, old_lines, new_start, new_lines, header, lines } = h;
+        DcDiffHunk {
+            old_start: n32(old_start),
+            old_lines: n32(old_lines),
+            new_start: n32(new_start),
+            new_lines: n32(new_lines),
+            header,
+            lines: lines.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<DcDiffHunk> for d::DiffHunk {
+    fn from(h: DcDiffHunk) -> Self {
+        let DcDiffHunk { old_start, old_lines, new_start, new_lines, header, lines } = h;
+        d::DiffHunk {
+            old_start: u(old_start),
+            old_lines: u(old_lines),
+            new_start: u(new_start),
+            new_lines: u(new_lines),
+            header,
+            lines: lines.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<d::DiffFile> for DcDiffFile {
+    fn from(f: d::DiffFile) -> Self {
+        let d::DiffFile { path, previous_path, status, additions, deletions, binary, hunks } = f;
+        DcDiffFile {
+            path,
+            previous_path,
+            status: status.into(),
+            additions: n32(additions),
+            deletions: n32(deletions),
+            binary,
+            hunks: hunks.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<DcDiffFile> for d::DiffFile {
+    fn from(f: DcDiffFile) -> Self {
+        let DcDiffFile { path, previous_path, status, additions, deletions, binary, hunks } = f;
+        d::DiffFile {
+            path,
+            previous_path,
+            status: status.into(),
+            additions: u(additions),
+            deletions: u(deletions),
+            binary,
+            hunks: hunks.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<d::Diff> for DcDiffParsed {
+    fn from(p: d::Diff) -> Self {
+        let d::Diff { files, truncated_lines } = p;
+        DcDiffParsed { files: files.into_iter().map(Into::into).collect(), truncated_lines: truncated_lines.map(n32) }
+    }
+}
+
+impl From<DcDiffParsed> for d::Diff {
+    fn from(p: DcDiffParsed) -> Self {
+        let DcDiffParsed { files, truncated_lines } = p;
+        d::Diff { files: files.into_iter().map(Into::into).collect(), truncated_lines: truncated_lines.map(u) }
+    }
+}
+
+impl From<t::DiffTreeNode> for DcDiffTreeNode {
+    fn from(n: t::DiffTreeNode) -> Self {
+        let t::DiffTreeNode { kind, path, name, additions, deletions, files, index, children } = n;
+        DcDiffTreeNode {
+            kind: match kind {
+                t::DiffTreeKind::Dir => DcDiffTreeKind::Dir,
+                t::DiffTreeKind::File => DcDiffTreeKind::File,
+            },
+            path,
+            name,
+            additions: n32(additions),
+            deletions: n32(deletions),
+            files: int(files),
+            index: index.map(int),
+            children: children.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<DcDiffTreeNode> for t::DiffTreeNode {
+    fn from(n: DcDiffTreeNode) -> Self {
+        let DcDiffTreeNode { kind, path, name, additions, deletions, files, index, children } = n;
+        t::DiffTreeNode {
+            kind: match kind {
+                DcDiffTreeKind::Dir => t::DiffTreeKind::Dir,
+                DcDiffTreeKind::File => t::DiffTreeKind::File,
+            },
+            path,
+            name,
+            additions: u(additions),
+            deletions: u(deletions),
+            files: files.max(0) as usize,
+            index: index.map(|i| i.max(0) as usize),
+            children: children.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+fn files_of(files: Vec<DcDiffFile>) -> Vec<d::DiffFile> {
+    files.into_iter().map(Into::into).collect()
+}
+
+// ── exports ──────────────────────────────────────────────────────────────
+
+/// `diffLineMax`: every count clamps to it.
+#[uniffi::export]
+pub fn diff_line_max() -> DcResult<i32> {
+    guard(|| Ok(n32(d::DIFF_LINE_MAX)))
+}
+
+/// `parse`: a unified diff (git or plain), truncation marker honoured.
+#[uniffi::export]
+pub fn diff_parse(text: String) -> DcResult<DcDiffParsed> {
+    guard(|| Ok(d::parse_diff(&text).into()))
+}
+
+/// `parsePatch`: one file's hunks (a GitHub PullFile's `patch`).
+#[uniffi::export]
+pub fn diff_parse_patch(path: String, status: DcDiffStatus, patch: Option<String>) -> DcResult<DcDiffFile> {
+    guard(|| Ok(d::parse_patch(&path, status.into(), patch.as_deref()).into()))
+}
+
+/// `fromPullFile`: one GitHub PullFile.
+#[uniffi::export]
+pub fn diff_from_pull_file(
+    filename: String,
+    previous_filename: Option<String>,
+    status: String,
+    additions: i64,
+    deletions: i64,
+    patch: Option<String>,
+) -> DcResult<DcDiffFile> {
+    guard(|| Ok(d::from_pull_file(&filename, previous_filename.as_deref(), &status, additions, deletions, patch.as_deref()).into()))
+}
+
+/// `totals`: files, additions, deletions.
+#[uniffi::export]
+pub fn diff_totals(files: Vec<DcDiffFile>) -> DcResult<DcDiffTotals> {
+    guard(|| {
+        let d::Totals { files, additions, deletions } = d::totals(&files_of(files));
+        Ok(DcDiffTotals { files: int(files), additions: n32(additions), deletions: n32(deletions) })
+    })
+}
+
+/// `mergeFilesByPath`: one file per path, hunks in order.
+#[uniffi::export]
+pub fn diff_merge_files_by_path(files: Vec<DcDiffFile>) -> DcResult<Vec<DcDiffFile>> {
+    guard(|| Ok(d::merge_files_by_path(&files_of(files)).into_iter().map(Into::into).collect()))
+}
+
+/// The unchanged lines before a file's first hunk.
+#[uniffi::export]
+pub fn diff_unchanged_before(first: DcDiffHunk) -> DcResult<i32> {
+    guard(|| Ok(n32(d::unchanged_before(&first.into()))))
+}
+
+/// The unchanged lines between two hunks.
+#[uniffi::export]
+pub fn diff_unchanged_between(prev: DcDiffHunk, next: DcDiffHunk) -> DcResult<i32> {
+    guard(|| Ok(n32(d::unchanged_between(&prev.into(), &next.into()))))
+}
+
+/// `12 unchanged lines`.
+#[uniffi::export]
+pub fn diff_unchanged_label(n: i32) -> DcResult<String> {
+    guard(|| Ok(d::unchanged_label(u(n))))
+}
+
+/// `+12`.
+#[uniffi::export]
+pub fn diff_additions_label(n: i32) -> DcResult<String> {
+    guard(|| Ok(d::additions_label(u(n))))
+}
+
+/// `−3` (a real minus).
+#[uniffi::export]
+pub fn diff_deletions_label(n: i32) -> DcResult<String> {
+    guard(|| Ok(d::deletions_label(u(n))))
+}
+
+/// `3 files +12 −3` (contract's no-changes line at 0 files).
+#[uniffi::export]
+pub fn diff_summary_label(files: i64, additions: i32, deletions: i32) -> DcResult<String> {
+    guard(|| Ok(d::summary_label(files.max(0) as usize, u(additions), u(deletions))))
+}
+
+/// `render`: the fixture's canonical lines of a parsed diff.
+#[uniffi::export]
+pub fn diff_render(parsed: DcDiffParsed) -> DcResult<Vec<String>> {
+    guard(|| Ok(d::render_diff(&parsed.into())))
+}
+
+/// `fileTree`: the files as a tree (or, with a query, the flat matches).
+#[uniffi::export]
+pub fn diff_file_tree(files: Vec<DcDiffFile>, query: String) -> DcResult<Vec<DcDiffTreeNode>> {
+    guard(|| Ok(t::diff_file_tree(&files_of(files), &query).into_iter().map(Into::into).collect()))
+}
+
+/// `render` of a tree: the fixture's canonical lines.
+#[uniffi::export]
+pub fn diff_render_tree(nodes: Vec<DcDiffTreeNode>) -> DcResult<Vec<String>> {
+    guard(|| {
+        let nodes: Vec<t::DiffTreeNode> = nodes.into_iter().map(Into::into).collect();
+        Ok(t::render_diff_tree(&nodes))
+    })
+}

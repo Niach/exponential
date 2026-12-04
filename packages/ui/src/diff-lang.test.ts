@@ -1,7 +1,14 @@
 // EXP-895: the diff view's private highlighter. Not barrel-exported, so this is
 // the only thing keeping the extension table and the fallbacks honest.
-import { describe, expect, it } from "vitest"
-import { EXT_TO_LANG, highlightLine, languageFor } from "./diff-lang"
+import { beforeAll, describe, expect, it } from "vitest"
+import { EXT_TO_LANG, highlightLine, languageFor, loadLowlight } from "./diff-lang"
+
+// #EXP-2422: the grammars load on demand (the first diff); load them up front.
+let registered: (lang: string) => boolean = () => false
+beforeAll(async () => {
+  const lowlight = await loadLowlight()
+  registered = (lang) => lowlight.registered(lang)
+})
 
 describe(`languageFor`, () => {
   it(`maps a path's extension to a registered grammar`, () => {
@@ -27,7 +34,9 @@ describe(`languageFor`, () => {
   it(`every entry of the table is a grammar lowlight actually registered`, () => {
     for (const ext of Object.keys(EXT_TO_LANG)) {
       expect(languageFor(`x.${ext}`), `.${ext} resolves`).not.toBeNull()
+      expect(registered(EXT_TO_LANG[ext]), `${EXT_TO_LANG[ext]} is registered`).toBe(true)
     }
+    expect(registered(`makefile`)).toBe(true)
   })
 })
 

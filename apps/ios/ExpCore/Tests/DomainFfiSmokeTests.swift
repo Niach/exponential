@@ -1,0 +1,304 @@
+@testable import ExpCore
+import Foundation
+import XCTest
+
+// #EXP-2444 (P4a of #EXP-2408): every export of the domain core's facade
+// (`domain-ffi`, module `ExponentialDomainFFI`, compiled into ExpCore when
+// the mobile library is built: `ENET_NODE`) called once THROUGH the Swift
+// binding. This catches what the Rust replays cannot: names, optionals,
+// enums, nested lists and Unicode crossing the C ABI. The behaviour itself is
+// the fixtures' (replayed in `domain` and through the exports in
+// `domain-ffi`); a case here asserts one representative answer.
+// `testEveryExportHasASmokeCase` fails when `exports.json` names an export
+// this table does not exercise (or the table names one that is gone).
+// Mirrors Android's DomainFfiSmokeTest case for case.
+
+#if ENET_NODE
+final class DomainFfiSmokeTests: XCTestCase {
+    let now = "2026-11-27T10:30:00.000Z"
+    let jobNowMs: Int64 = 1_794_564_600_000 // 2026-11-13T10:10:00Z
+
+    lazy var scenario: DcCiPageInput = try! ciPageScenario()
+    func run(_ id: String) -> DcCiPageRun { scenario.runs.first { $0.id == id }! }
+    let anyFilter = DcCiRunFilter(status: nil, repositoryId: nil, source: nil)
+
+    let job = DcCiJob(
+        id: "j1", check: "test (linux)", position: 0, status: "completed", conclusion: "failure", reason: nil,
+        runnerLabel: "mint", startedAt: "2026-11-13T10:00:00.000Z", completedAt: "2026-11-13T10:08:25.000Z"
+    )
+    var passed: DcCiJob {
+        var job = self.job
+        job.id = "j0"
+        job.check = "build"
+        job.conclusion = "success"
+        job.position = 1
+        return job
+    }
+    let ciRun = DcCiRun(
+        id: "r12", number: 12, name: "ci", state: "failure", error: nil, sha: "8f3c2a9d1e7b4c6a5f0e9d8c7b6a5f4e3d2c1b0a",
+        startedAt: "2026-11-13T10:00:00.000Z", completedAt: "2026-11-13T10:12:40.000Z", refName: "exp/APP-33",
+        provider: "exponential", externalUrl: nil, externalAccess: nil, title: nil, createdAt: nil
+    )
+
+    let route = DcCodeRoute(kind: .blob, refName: "main", path: "docs/README.md", selection: nil, plain: false)
+    let repo = DcCodeRepo(fullName: "acme/engine", cloneUrl: "exp://acme/engine")
+    let commit = #"{"sha":"8f3c2a9d1e7b","message":"Fix the café","authorName":"Mara Lind","authorLogin":"mara","authoredAt":"2026-11-29T09:00:00.000Z"}"#
+
+    let patch = "@@ -1,2 +1,3 @@\n a\n-b\n+c\n+d"
+    var unified: String { "diff --git a/src/café.rs b/src/café.rs\n--- a/src/café.rs\n+++ b/src/café.rs\n\(patch)\n" }
+    lazy var file: DcDiffFile = try! diffParsePatch(path: "src/café.rs", status: .modified, patch: patch)
+
+    func json(_ text: String) -> Any { try! JSONSerialization.jsonObject(with: Data(text.utf8), options: [.fragmentsAllowed]) }
+
+    // swiftlint:disable:next function_body_length
+    func smokes() -> [String: () throws -> Void] {
+        [
+            // ── ci_page ──
+            "ci_page_copy": { XCTAssertEqual(try ciPageCopy(path: "title"), "CI") },
+            "ci_page_test_id": { XCTAssertEqual(try ciPageTestId(key: "page"), "ci-page") },
+            "ci_page_tab_label": { XCTAssertEqual(try ciPageTabLabel(tab: .train, phone: true), "Queue") },
+            "ci_page_kind_filter_label": {
+                XCTAssertEqual(try ciPageKindFilterLabel(kind: nil), "All kinds")
+                XCTAssertEqual(try ciPageKindFilterLabel(kind: .pullRequest), "Pull requests")
+            },
+            "ci_page_source": { XCTAssertEqual(try ciPageSource(provider: "github"), .github) },
+            "ci_page_status_tone": { XCTAssertEqual(try ciPageStatusTone(status: .running), DcCiStatusTone(glyph: "ci-running", tone: "info")) },
+            "ci_page_is_mine": {
+                XCTAssertFalse(try ciPageIsMine(run: self.run("r483"), viewerId: "nobody", pullRequests: self.scenario.pullRequests, sessions: self.scenario.sessions))
+            },
+            "ci_page_run_kind": { XCTAssertEqual(try ciPageRunKind(run: self.run("r483"), repos: self.scenario.repos), .pullRequest) },
+            "ci_page_repo_name": { XCTAssertEqual(try ciPageRepoName(repos: self.scenario.repos, id: "repo-engine"), "acme/engine") },
+            "ci_page_run_row": {
+                let row = try ciPageRunRow(run: self.run("r483"), input: self.scenario)
+                XCTAssertEqual(row.id, "r483")
+                XCTAssertEqual(row.refName, "exp/APP-32")
+                XCTAssertEqual(row.kind, .pullRequest)
+            },
+            "ci_page_run_list": {
+                XCTAssertEqual(try ciPageRunList(input: self.scenario, filter: self.anyFilter, kinds: nil).count, self.scenario.runs.count)
+                let failed = try ciPageRunList(input: self.scenario, filter: DcCiRunFilter(status: .failed, repositoryId: nil, source: nil), kinds: nil)
+                XCTAssertTrue(!failed.isEmpty && failed.allSatisfy { $0.status == "failed" })
+            },
+            "ci_page_day_title": { XCTAssertEqual(try ciPageDayTitle(day: "2026-11-27", now: self.now, utcOffsetMinutes: 60), "Today") },
+            "ci_page_run_groups": {
+                let groups = try ciPageRunGroups(input: self.scenario, filter: self.anyFilter, kinds: [.release])
+                XCTAssertTrue(!groups.isEmpty && groups.allSatisfy { $0.rows.allSatisfy { $0.kind == .release } })
+            },
+            "ci_page_repo_options": { XCTAssertEqual(try ciPageRepoOptions(input: self.scenario).first, DcOption(label: "All repositories", value: "all")) },
+            "ci_page_runner_chip": { XCTAssertEqual(try ciPageRunnerChip(input: self.scenario), DcCiRunnerChip(label: "2 of 3 runners", online: true)) },
+            "ci_page_runner_labels": { XCTAssertTrue(try ciPageRunnerLabels(runner: self.scenario.runners[0]).contains("linux")) },
+            "ci_page_runner_rows": { XCTAssertEqual(try ciPageRunnerRows(input: self.scenario).count, self.scenario.runners.count) },
+            "ci_page_tab_counts": { XCTAssertEqual(try ciPageTabCounts(input: self.scenario), DcCiTabCounts(overview: 2, train: 5, runners: 3)) },
+            "ci_page_needs_you": { XCTAssertEqual(try ciPageNeedsYou(input: self.scenario).count, 2) },
+            "ci_page_badge": { XCTAssertEqual(try ciPageBadge(input: self.scenario), DcCountBadge(count: 2, tone: "attention")) },
+            "ci_page_running_now": { XCTAssertEqual(try ciPageRunningNow(input: self.scenario, repositoryId: nil).first?.id, "train.train-91") },
+            "ci_page_typical_train_ms": {
+                XCTAssertEqual(try ciPageTypicalTrainMs(input: self.scenario, repositoryId: "repo-engine"), 420_000)
+                XCTAssertNil(try ciPageTypicalTrainMs(input: self.scenario, repositoryId: "repo-mobile"))
+            },
+            "ci_page_train_eta": { XCTAssertEqual(try ciPageTrainEta(typicalMs: 420_000, elapsedMs: 100_000), DcCiTrainEta(eta: "about 6 min left", progress: 23)) },
+            "ci_page_queue": { XCTAssertTrue(try ciPageQueue(input: self.scenario).contains { $0.repositoryId == "repo-engine" }) },
+            "ci_page_run_context": {
+                let context = try ciPageRunContext(run: self.run("r91"), input: self.scenario)
+                XCTAssertEqual(context.kind, .train)
+                XCTAssertEqual(context.title, "Testing #211, #212, #213 together")
+            },
+            "ci_page_scenario": { XCTAssertEqual(self.scenario.viewerId, "u-me") },
+            // ── ci_run ──
+            "ci_run_copy": { XCTAssertEqual(try ciRunCopy(path: "title"), "Run #{number}") },
+            "ci_run_test_id": { XCTAssertEqual(try ciRunTestId(key: "page"), "ci-run") },
+            "ci_run_limits": { XCTAssertEqual(try ciRunLimits().logMaxLinesPhone, 20) },
+            "ci_run_title": { XCTAssertEqual(try ciRunTitle(number: 482), "Run #482") },
+            "ci_run_status": { XCTAssertEqual(try ciRunStatus(state: "failure", jobs: [self.job, self.passed]), .failed) },
+            "ci_run_status_tone": { XCTAssertEqual(try ciRunStatusTone(status: .running), .info) },
+            "ci_run_job_status": { XCTAssertEqual(try ciRunJobStatus(status: "queued", conclusion: nil), .queued) },
+            "ci_run_job_rows": {
+                let rows = try ciRunJobRows(jobs: [self.job, self.passed], nowMs: self.jobNowMs)
+                XCTAssertEqual(rows.map(\.id), ["j1", "j0"])
+                XCTAssertEqual(rows.first?.glyph, .failed)
+            },
+            "ci_run_jobs_caption": { XCTAssertEqual(try ciRunJobsCaption(jobs: [self.job, self.passed]), "1 failed · 1 passed") },
+            "ci_run_job_summary": { XCTAssertEqual(try ciRunJobSummary(job: self.job, nowMs: self.jobNowMs), "Failed after 8m 25s on mint") },
+            "ci_run_chips": {
+                let chips = try ciRunChips(run: self.ciRun, jobs: [self.job], pullRequest: DcCiPullRequest(number: 213, base: "main"), author: "Mara Lind", nowMs: self.jobNowMs)
+                XCTAssertEqual(chips.first { $0.id == "ref" }?.label, "exp/APP-33 → main")
+                XCTAssertEqual(chips.first { $0.id == "runner" }?.label, "mint")
+            },
+            "ci_run_failure_summary": {
+                XCTAssertEqual(try ciRunFailureSummary(check: "build", log: "ok\n##[error]Error: boom\n"), DcCiFailureSummary(title: "Failed in build", message: "Error: boom"))
+            },
+            "ci_run_default_job": { XCTAssertEqual(try ciRunDefaultJob(jobs: [self.passed, self.job], requested: nil), "j1") },
+            "ci_run_steps_of": {
+                let steps = try ciRunStepsOf(stepsJson: #"[{"name":"Checkout","status":"completed","conclusion":"success","startedAt":1,"completedAt":4001},{"bad":1}]"#)
+                XCTAssertEqual(steps, [DcCiStep(name: "Checkout", status: "completed", conclusion: "success", startedAt: 1, completedAt: 4001)])
+            },
+            "ci_run_steps": {
+                let items = try ciRunSteps(steps: [DcCiStep(name: "Checkout", status: "completed", conclusion: "success", startedAt: 0, completedAt: 4000)], nowMs: 5000)
+                XCTAssertEqual(items, [DcCiTraceItem(title: "Checkout", status: .done, description: "4s")])
+            },
+            "ci_run_log_view": { XCTAssertEqual(try ciRunLogView(text: "ok\n##[error]boom\n").highlight, [2]) },
+            "ci_run_actions": { XCTAssertEqual(try ciRunActions(run: self.ciRun), DcCiRunActions(primary: .rerunFailed, fix: true, menu: ["rerunAll"])) },
+            "ci_run_fix_prompt": {
+                XCTAssertTrue(try ciRunFixPrompt(run: self.ciRun, repository: "acme/engine", job: "test (linux)", log: "boom").hasPrefix("CI run #12 (ci) failed on acme/engine"))
+            },
+            "ci_run_link": {
+                XCTAssertEqual(try ciRunLink(path: "/t/acme/ci/r1?job=j2"), DcCiRunLink(teamSlug: "acme", runId: "r1", jobId: "j2"))
+                XCTAssertNil(try ciRunLink(path: "/t/acme/issues"))
+            },
+            "runner_copy": { XCTAssertFalse(try runnerCopy(path: "section").isEmpty) },
+            "runner_test_id": { XCTAssertEqual(try runnerTestId(key: "section"), "runner-settings") },
+            "runner_settings": {
+                let settings = try runnerSettings(runnerJson: #"{"enabled":true,"labels":["gpu"]}"#)
+                XCTAssertTrue(settings.enabled)
+                XCTAssertEqual(settings.labels, ["gpu"])
+                XCTAssertFalse(try runnerSettings(runnerJson: nil).enabled)
+            },
+            "runner_limits": { XCTAssertEqual(try runnerLimits().labels, 16) },
+            "runner_timeout_options": { XCTAssertFalse(try runnerTimeoutOptions().isEmpty) },
+            "runner_memory_options": { XCTAssertFalse(try runnerMemoryOptions().isEmpty) },
+            "runner_normalize_label": {
+                XCTAssertEqual(try runnerNormalizeLabel(input: "  Big-Disk "), "big-disk")
+                XCTAssertNil(try runnerNormalizeLabel(input: "-no"))
+            },
+            "runner_unsupported": { XCTAssertTrue(try runnerUnsupported(kind: "desktop", platform: "macos")) },
+            "runner_notice": { XCTAssertEqual(try runnerNotice(client: "ios", caps: ["ci-runner"], kind: "desktop", platform: "linux"), .phone) },
+            "runner_onboarding_label": { XCTAssertFalse(try runnerOnboardingLabel().isEmpty) },
+            "runner_onboarding_rows": {
+                let rows = try runnerOnboardingRows(devices: [
+                    DcRunnerDevice(id: "d1", label: "mint", kind: "desktop", platform: "linux", caps: ["ci-runner"], runnerJson: #"{"enabled":true}"#),
+                    DcRunnerDevice(id: "d2", label: "phone", kind: "phone", platform: "ios", caps: [], runnerJson: nil),
+                ])
+                XCTAssertEqual(rows, [DcRunnerOnboardingRow(deviceId: "d1", title: "mint", notice: nil, checked: true, disabled: false)])
+            },
+            "runner_os_label": { XCTAssertEqual(try runnerOsLabel(platform: "darwin"), "mac") },
+            "runner_recent_jobs": {
+                let jobs = [DcRunnerJob(id: "j", runnerDeviceId: "d1", check: "build", runNumber: 7, repo: "engine", status: "completed",
+                                        conclusion: "success", startedAt: "2026-11-13T10:00:00.000Z", completedAt: "2026-11-13T10:01:00.000Z")]
+                XCTAssertEqual(try runnerRecentJobs(deviceId: "d1", jobs: jobs, nowMs: self.jobNowMs).map(\.id), ["j"])
+            },
+            // ── code_view ──
+            "code_view_copy": { XCTAssertEqual(try codeViewCopy(path: "ref"), "Branch or tag") },
+            "code_view_events": { XCTAssertTrue(try codeViewEvents().contains("code-open")) },
+            "code_view_screen": {
+                var root = self.route
+                root.kind = .tree
+                root.path = ""
+                let screen = try codeViewScreen(input: DcCodeViewInput(
+                    repo: self.repo, route: root, phone: true, now: self.now, refsJson: nil, refMatchesJson: nil, folderJson: nil,
+                    lastCommitsJson: nil, readmeJson: nil, blobJson: nil, blameJson: nil, filesJson: nil, expanded: [], query: "",
+                    commitCount: nil, pending: ["refs"]
+                ))
+                XCTAssertEqual(screen.title, "acme/engine")
+                XCTAssertTrue(screen.tabs)
+                XCTAssertNotNil((self.json(screen.treeJson) as? [String: Any])?["component"])
+            },
+            "code_commits_tree": {
+                let tree = try codeCommitsTree(input: DcCodeCommitsInput(
+                    repo: self.repo, refName: "main", path: "", phone: false, utcOffsetMinutes: 60, refsJson: nil, refMatchesJson: nil,
+                    logJson: #"{"commits":[\#(self.commit)],"next":null}"#, loadingMore: false, pending: []
+                ))
+                XCTAssertEqual((self.json(tree) as? [String: Any])?["id"] as? String, "commits")
+            },
+            "code_rank_goto_paths": { XCTAssertEqual(try codeRankGotoPaths(paths: ["docs/main.md", "src/main.rs"], query: "main.rs"), ["src/main.rs"]) },
+            "code_base_name": { XCTAssertEqual(try codeBaseName(path: "docs/README.md"), "README.md") },
+            "code_parent_path": { XCTAssertEqual(try codeParentPath(path: "docs/README.md"), "docs") },
+            "code_splat_candidates": { XCTAssertEqual(try codeSplatCandidates(splat: "a/b"), ["a/b", "a"]) },
+            "code_parse_splat": { XCTAssertEqual(try codeParseSplat(splat: "release/0.4/src", refNames: ["release/0.4"]), DcCodeSplat(refName: "release/0.4", path: "src")) },
+            "code_href": { XCTAssertEqual(try codeHref(kind: "tree", refName: "main", path: "src/pack", selection: nil), "tree/main/src/pack") },
+            "code_format_bytes": { XCTAssertEqual(try codeFormatBytes(bytes: 612), "612 B") },
+            "code_group_thousands": { XCTAssertEqual(try codeGroupThousands(value: 12345), "12,345") },
+            "code_loc": { XCTAssertEqual(try codeLoc(text: "a\n\n b\n"), 2) },
+            "code_short_age": { XCTAssertFalse(try codeShortAge(at: "2026-11-26T10:30:00.000Z", now: self.now).isEmpty) },
+            "code_is_markdown_path": { XCTAssertTrue(try codeIsMarkdownPath(path: "docs/README.md")) },
+            "code_short_sha": { XCTAssertEqual(try codeShortSha(sha: "8f3c2a9d1e7b"), "8f3c2a9") },
+            "code_commit_author": { XCTAssertEqual(try codeCommitAuthor(commitJson: self.commit), "Mara Lind") },
+            "code_blob_info": {
+                let blob = #"{"commit":"c","path":"README.md","sha":"s","size":467,"rawUrl":"","downloadUrl":"","kind":"text","text":"a\n","lines":1}"#
+                XCTAssertTrue(try codeBlobInfo(blobJson: blob).contains("467 B"))
+            },
+            "code_commit_days": {
+                let days = try codeCommitDays(commitsJson: "[\(self.commit)]", utcOffsetMinutes: 60)
+                XCTAssertEqual(days.count, 1)
+                XCTAssertEqual((self.json(days[0].commitsJson[0]) as? [String: Any])?["message"] as? String, "Fix the café")
+            },
+            "code_has_commits": {
+                XCTAssertEqual(try codeHasCommits(refsJson: #"{"refs":[]}"#), false)
+                XCTAssertNil(try codeHasCommits(refsJson: nil))
+            },
+            "code_tree_items": {
+                let items = self.json(try codeTreeItems(paths: ["src/a.rs", "README.md"], open: ["src"])) as? [[String: Any]]
+                XCTAssertEqual(items?.first?["id"] as? String, "src")
+            },
+            "code_tree_open": { XCTAssertEqual(try codeTreeOpen(route: self.route, expanded: ["x"]), ["docs", "x"]) },
+            "code_file_modes": {
+                let modes = try codeFileModes(route: self.route)
+                XCTAssertEqual(modes.items.map(\.value), ["preview", "code", "blame"])
+                XCTAssertEqual(modes.value, "preview")
+            },
+            "code_splat_max_candidates": { XCTAssertEqual(try codeSplatMaxCandidates(), 16) },
+            // ── diff ──
+            "diff_line_max": { XCTAssertEqual(try diffLineMax(), Int32.max) },
+            "diff_parse": {
+                let parsed = try diffParse(text: self.unified)
+                XCTAssertEqual(parsed.files.map(\.path), ["src/café.rs"])
+                XCTAssertEqual(parsed.files.first?.additions, 2)
+            },
+            "diff_parse_patch": { XCTAssertEqual(self.file.hunks.first?.lines.map(\.kind), [.context, .del, .add, .add]) },
+            "diff_from_pull_file": {
+                let pulled = try diffFromPullFile(filename: "b.rs", previousFilename: "a.rs", status: "renamed", additions: 3, deletions: 1, patch: nil)
+                XCTAssertEqual(pulled.status, .renamed)
+                XCTAssertEqual(pulled.previousPath, "a.rs")
+                XCTAssertEqual(pulled.additions, 3)
+            },
+            "diff_totals": { XCTAssertEqual(try diffTotals(files: [self.file, self.file]), DcDiffTotals(files: 2, additions: 4, deletions: 2)) },
+            "diff_merge_files_by_path": { XCTAssertEqual(try diffMergeFilesByPath(files: [self.file, self.file]).first?.hunks.count, 2) },
+            "diff_unchanged_before": { XCTAssertEqual(try diffUnchangedBefore(first: self.file.hunks[0]), 0) },
+            "diff_unchanged_between": {
+                var later = self.file.hunks[0]
+                later.newStart = 10
+                XCTAssertEqual(try diffUnchangedBetween(prev: self.file.hunks[0], next: later), 6)
+            },
+            "diff_unchanged_label": { XCTAssertEqual(try diffUnchangedLabel(n: 1), "1 unchanged line") },
+            "diff_additions_label": { XCTAssertEqual(try diffAdditionsLabel(n: 12), "+12") },
+            "diff_deletions_label": { XCTAssertEqual(try diffDeletionsLabel(n: 3), "−3") },
+            "diff_summary_label": { XCTAssertEqual(try diffSummaryLabel(files: 1, additions: 2, deletions: 1), "1 file +2 −1") },
+            "diff_render": { XCTAssertFalse(try diffRender(parsed: diffParse(text: self.unified)).isEmpty) },
+            "diff_file_tree": {
+                let tree = try diffFileTree(files: [self.file], query: "")
+                XCTAssertEqual(tree.first?.kind, .dir)
+                XCTAssertEqual(tree.first?.children.first?.index, 0)
+            },
+            "diff_render_tree": { XCTAssertFalse(try diffRenderTree(nodes: diffFileTree(files: [self.file], query: "")).isEmpty) },
+        ]
+    }
+
+    func exports() throws -> [String] {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("../../../desktop/crates/domain-ffi/exports.json")
+            .standardizedFileURL
+        let object = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
+        return object?["functions"] as? [String] ?? []
+    }
+
+    func testEveryExportHasASmokeCase() throws {
+        let exports = try exports()
+        let smokes = smokes()
+        XCTAssertFalse(exports.isEmpty)
+        XCTAssertEqual(exports.filter { smokes[$0] == nil }, [], "exports without a smoke case")
+        XCTAssertEqual(smokes.keys.filter { !exports.contains($0) }.sorted(), [], "smoke cases for no export")
+    }
+
+    func testEveryExportAnswersThroughTheBinding() {
+        for (name, smoke) in smokes().sorted(by: { $0.key < $1.key }) {
+            XCTAssertNoThrow(try smoke(), name)
+        }
+    }
+
+    func testAMalformedArgumentIsAnErrorNotACrash() {
+        XCTAssertThrowsError(try codeCommitAuthor(commitJson: "{")) { error in
+            guard case DcError.Json = error else { return XCTFail("\(error)") }
+        }
+    }
+}
+#endif

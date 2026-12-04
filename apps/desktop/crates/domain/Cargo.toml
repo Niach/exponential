@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
+# #EXP-2444: the phones' slim copies of the runtime fixtures (build.rs).
+build = "build.rs"
 
 [dependencies]
 # #EDE-65 lane O: `chat_document` shapes the shared chat model's rows (serde only, no gpui).
@@ -27,3 +29,7 @@ unicode-normalization = "0.1"
 # resolves the same names as web, iOS and Android.
 jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
 
+
+[build-dependencies]
+# #EXP-2444: build.rs keeps the runtime keys of a fixture (key order kept).
+serde_json = { workspace = true, features = ["preserve_order"] }

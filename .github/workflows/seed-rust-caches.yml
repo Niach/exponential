@@ -203,6 +203,7 @@ jobs:
           cargo build -p exponential-net-ffi --release --features cli --locked
           cargo build -p eengine-ffi --release --features cli --locked
           cargo build -p chat-store-ffi --release --locked
+          cargo build -p domain-ffi --release --locked
       - name: Build the Android bundle test
         working-directory: apps/desktop
         run: cargo test --no-run --locked -p eengine-bundle --test android

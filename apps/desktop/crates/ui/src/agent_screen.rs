@@ -1417,7 +1417,9 @@ impl AgentScreenView {
                                     }
                                 },
                             )
-                            .icon(row.menu_icon()),
+                            .icon(row.menu_icon())
+                            // #FEED-345: a switch row flips and the menu stays open.
+                            .keep_open(true),
                         )
                     }
                     _ => menu,

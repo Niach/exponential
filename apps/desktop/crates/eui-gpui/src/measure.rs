@@ -1169,12 +1169,14 @@ impl<'a> GpuiMeasure<'a> {
             self.para(&text, &field_ts, Some(fw), None).1
         } else {
             // The typed text: the field's own rows (a long URL or hash
-            // wraps by character, as the Textarea draws it).
+            // wraps by character, as the Textarea draws it), at the width
+            // its text has (#EXP-2442).
             let font = self.fonts.for_style(&field_ts);
             let mut s = self.shaper();
-            let rows = s.field_lines(&value, &font, fs, fw).len();
+            let rows = s.field_lines(&value, &font, fs, field_text_width(fw)).len();
             self.shaped += s.calls;
-            rows as f32 * lh
+            // #EXP-2442: every row at the editor's own line height.
+            rows as f32 * editor_line_height(f32::from(self.window.rem_size()))
         };
         if flat {
             // The field's text starts its recipe's paddingTop below the row's
@@ -1643,10 +1645,39 @@ impl Measure for GpuiMeasure<'_> {
     }
 }
 
+/// #EXP-2442: gpui-base's text element keeps this margin right of a soft-
+/// wrapped line (`input::base::element::RIGHT_MARGIN`, not exported).
+const EDITOR_RIGHT_MARGIN: f32 = 10.0;
+
+/// #EXP-2442: the width a Composer field `field_w` wide wraps its text at:
+/// gpui-component's multi-line editor insets its text by `input_px` on both
+/// sides, and gpui-base wraps [`EDITOR_RIGHT_MARGIN`] short of that. Measured
+/// at the whole field width (and at the recipe's line height, see
+/// [`editor_line_height`]), the composer stayed rows short and its last rows
+/// drew below its frame.
+pub(crate) fn field_text_width(field_w: f32) -> f32 {
+    (field_w - 2.0 * f32::from(gpui_component::Size::Medium.input_px()) - EDITOR_RIGHT_MARGIN).max(1.0)
+}
+
+/// #EXP-2442: the line height gpui-component's editor draws a Composer's
+/// rows at (`Input`'s `LINE_HEIGHT`, 1.25 rem), whatever the recipe's
+/// `lineHeight`: the rows the composer grows by.
+pub(crate) fn editor_line_height(rem: f32) -> f32 {
+    1.25 * rem
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_composer_wraps_its_text_inside_the_editor_insets() {
+        // gpui-component's multi-line editor paddings (`set_editor_paddings`).
+        assert_eq!(field_text_width(400.0), 370.0);
+        assert_eq!(field_text_width(10.0), 1.0, "never below one pixel");
+        assert_eq!(editor_line_height(16.0), 20.0, "gpui-component's 1.25 rem");
+    }
 
     #[test]
     fn control_boxes_wrap_the_content() {

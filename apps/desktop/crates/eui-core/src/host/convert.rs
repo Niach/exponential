@@ -443,6 +443,8 @@ fn coded(path: &str, code: &str, detail: Option<&str>) -> Value {
 struct Param {
     name: String,
     ty: String,
+    /// A list param's bound (express-convert.json: params take the field rule, #VAPP-338).
+    max: Option<u64>,
 }
 
 impl Ctx {
@@ -529,7 +531,7 @@ impl Ctx {
     fn params7(&mut self, schema: Option<&Value>, at: &str) -> Vec<Param> {
         let Some(s) = schema.and_then(Value::as_object) else { return vec![] };
         let fields = self.fields7(s, at, None, &mut Vec::new());
-        fields.iter().map(|(name, f)| Param { name: name.clone(), ty: f["type"].as_str().unwrap_or("").into() }).collect()
+        fields.iter().map(|(name, f)| Param { name: name.clone(), ty: f["type"].as_str().unwrap_or("").into(), max: f.get("max").and_then(Value::as_u64) }).collect()
     }
 
     /// A format 6 literal or CEL slot → format 7 CEL.
@@ -966,7 +968,7 @@ impl Ctx {
         }
         for n in &scope.inputs {
             let name = names.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()).unwrap();
-            params.push(Param { name: name.clone(), ty: lookup(ACTION_INPUTS, n).unwrap_or("").into() });
+            params.push(Param { name: name.clone(), ty: lookup(ACTION_INPUTS, n).unwrap_or("").into(), max: None });
             self.warn(at, "inputParam", Some(&name));
         }
         lets.extend(steps);
@@ -1258,7 +1260,15 @@ fn js_number(text: &str) -> Option<f64> {
 }
 
 fn params_json(params: &[Param]) -> Value {
-    Value::Array(params.iter().map(|p| json!({ "name": p.name, "type": p.ty })).collect())
+    Value::Array(
+        params
+            .iter()
+            .map(|p| match p.max {
+                Some(max) => json!({ "name": p.name, "type": p.ty, "max": max }),
+                None => json!({ "name": p.name, "type": p.ty }),
+            })
+            .collect(),
+    )
 }
 
 /// Upstream tools the templates read (`upstream:<server>/<tool>…`).
@@ -1576,6 +1586,16 @@ impl Ctx {
             let mut given = Map::new();
             given.insert("state".into(), Value::Object(state.into_iter().map(|(k, rows)| (k, Value::Array(rows.into_iter().map(Value::Object).collect()))).collect()));
             if !inputs.is_empty() {
+                // Port answers name seeded rows by their format 7 ids too (#VAPP-338).
+                let inputs = inputs
+                    .into_iter()
+                    .map(|mut x| {
+                        if let Some(r) = x.get_mut("result") {
+                            *r = map_ids(r, &ids);
+                        }
+                        x
+                    })
+                    .collect();
                 given.insert("inputs".into(), Value::Array(inputs));
             }
             let test_name = t.get("name").and_then(Value::as_str).map_or(format!("test {i}"), String::from);
@@ -1811,7 +1831,7 @@ pub fn convert_package6(input: &Value) -> Value {
                     };
                     if let Some(change) = change {
                         on = Some(json!({ "record": { "kind": k7, "change": change } }));
-                        params.push(Param { name: "record".into(), ty: format!("Ref<{k7}>") });
+                        params.push(Param { name: "record".into(), ty: format!("Ref<{k7}>"), max: None });
                         roots.push(("record".into(), "record.".into()));
                     }
                 }

@@ -48,6 +48,21 @@ pub struct WaitingCardsTestIds {
     pub menu: String,
 }
 
+/// #FEED-344: `withdraw` (the withdrawn line's copy, the reason cap).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingCardsWithdraw {
+    pub copy: WaitingCardsWithdrawCopy,
+    pub reason_max: usize,
+    /// The specimens' withdrawn plan's reason.
+    pub specimen_reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct WaitingCardsWithdrawCopy {
+    pub withdrawn: String,
+}
+
 /// `fixtures/waiting-cards.json` minus its cases.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +71,7 @@ pub struct WaitingCardsSpec {
     pub icons: WaitingCardsIcons,
     pub constants: WaitingCardsConstants,
     pub test_ids: WaitingCardsTestIds,
+    pub withdraw: WaitingCardsWithdraw,
 }
 
 pub static WAITING_CARDS: LazyLock<WaitingCardsSpec> =
@@ -89,6 +105,33 @@ pub fn card_state(card: &Value, answered_at: Option<&str>) -> Option<CardState> 
     }
     let answered = answered_at.is_some() || card.get("answer").is_some_and(Value::is_string);
     Some(if answered { CardState::Answered } else { CardState::Waiting })
+}
+
+/// #FEED-344 (`dismissedLineCases`): THE dismissed line's label
+/// (`Withdrawn` for a card its session withdrew, else `Dismissed`) and the
+/// withdrawal's reason (`None` = none).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DismissedLine {
+    pub label: String,
+    pub reason: Option<String>,
+}
+
+pub fn dismissed_line(withdrawn: bool, reason: Option<&str>) -> DismissedLine {
+    if !withdrawn {
+        return DismissedLine { label: WAITING_CARDS.copy.dismissed.clone(), reason: None };
+    }
+    DismissedLine {
+        label: WAITING_CARDS.withdraw.copy.withdrawn.clone(),
+        reason: reason.filter(|reason| !reason.is_empty()).map(str::to_string),
+    }
+}
+
+/// [`dismissed_line`] of a raw card (`withdrawn`, `withdrawnReason`).
+pub fn dismissed_line_of(card: &Value) -> DismissedLine {
+    dismissed_line(
+        card.get("withdrawn").and_then(Value::as_bool) == Some(true),
+        card.get("withdrawnReason").and_then(Value::as_str),
+    )
 }
 
 /// One waiting card (a chat's `chat_pending_asks`, the session view's
@@ -271,6 +314,14 @@ mod tests {
         assert_eq!(WAITING_CARDS.copy.dismiss, "Dismiss");
         assert_eq!(WAITING_CARDS.icons.dismiss, "ui-close");
         assert_eq!(WAITING_CARDS.constants.highlight_ms, 1600);
+    }
+
+    #[test]
+    fn dismissed_line_cases() {
+        for case in cases("dismissedLineCases") {
+            let got = dismissed_line_of(&case["card"]);
+            assert_eq!(serde_json::to_value(got).unwrap(), case["expected"], "{}", case["name"]);
+        }
     }
 
     #[test]

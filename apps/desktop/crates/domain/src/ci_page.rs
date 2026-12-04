@@ -20,7 +20,7 @@ use crate::merge_train::{ordinal, MERGE_TRAIN};
 use crate::nav_badges::{CountBadgeTone, CountBadgeValue};
 use crate::pr_checks::format_check_duration;
 
-const CI_PAGE_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/ci-page.json");
+runtime_fixture! { const CI_PAGE_JSON = "ci-page.json"; }
 
 /// ci-page.json as parsed once.
 pub static CI_PAGE: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(CI_PAGE_JSON).expect("ci-page.json parses"));
@@ -452,10 +452,24 @@ fn newest_first(runs: &[CiPageRun]) -> Vec<&CiPageRun> {
     sorted
 }
 
-fn status_of(run: &CiPageRun, jobs: &[CiPageJob]) -> CiRunStatus {
-    let jobs: Vec<(&str, Option<&str>)> =
-        jobs.iter().filter(|job| job.run_id == run.id).map(|job| (job.status.as_str(), job.conclusion.as_deref())).collect();
-    ci_run_status_of(&run.state, &jobs)
+/// #EXP-2441: every run's jobs (status, conclusion) in their order, from ONE
+/// pass over the jobs. A run's status scanned every job of every run
+/// (O(runs × jobs): ~1,600 × ~42,000 on a large account, a third of a
+/// second per CI page render).
+struct JobIndex<'a>(HashMap<&'a str, Vec<(&'a str, Option<&'a str>)>>);
+
+impl<'a> JobIndex<'a> {
+    fn new(jobs: &'a [CiPageJob]) -> Self {
+        let mut index: HashMap<&str, Vec<(&str, Option<&str>)>> = HashMap::new();
+        for job in jobs {
+            index.entry(job.run_id.as_str()).or_default().push((job.status.as_str(), job.conclusion.as_deref()));
+        }
+        Self(index)
+    }
+
+    fn status(&self, run: &CiPageRun) -> CiRunStatus {
+        ci_run_status_of(&run.state, self.0.get(run.id.as_str()).map(Vec::as_slice).unwrap_or(&[]))
+    }
 }
 
 /// ci-page.json `statusTones`: THE status table (glyph, tone); running is
@@ -584,8 +598,12 @@ fn queue_run_title(run: &CiPageRun, input: &CiPageInput) -> Option<String> {
 
 /// `ciRunRow`: one row of the list.
 pub fn ci_run_row(run: &CiPageRun, input: &CiPageInput) -> CiRunListRow {
+    run_row(run, input, &JobIndex::new(&input.jobs))
+}
+
+fn run_row(run: &CiPageRun, input: &CiPageInput, jobs: &JobIndex) -> CiRunListRow {
     let at = ms_of(Some(&input.now)).unwrap_or(0);
-    let status = status_of(run, &input.jobs);
+    let status = jobs.status(run);
     let source = ci_source(&run.provider);
     let started = ms_of(run.started_at.as_deref());
     let repository = repo_name(&input.repos, &run.repository_id);
@@ -646,12 +664,13 @@ pub fn ci_run_row(run: &CiPageRun, input: &CiPageInput) -> CiRunListRow {
 /// given), newest first, at most `limits.runs`.
 pub fn ci_run_list(input: &CiPageInput, filter: &CiRunFilter, kinds: Option<&[CiRunKind]>) -> Vec<CiRunListRow> {
     let max = limit("runs").max(0) as usize;
+    let jobs = JobIndex::new(&input.jobs);
     let mut rows = Vec::new();
     for run in newest_first(&input.runs) {
         if kinds.is_some_and(|kinds| !kinds.contains(&ci_run_kind(run, &input.repos))) {
             continue;
         }
-        let status = status_of(run, &input.jobs);
+        let status = jobs.status(run);
         let source = ci_source(&run.provider);
         if filter.repository_id.as_deref().is_some_and(|id| id != run.repository_id) {
             continue;
@@ -668,7 +687,7 @@ pub fn ci_run_list(input: &CiPageInput, filter: &CiRunFilter, kinds: Option<&[Ci
         if !keep {
             continue;
         }
-        rows.push(ci_run_row(run, input));
+        rows.push(run_row(run, input, &jobs));
         if rows.len() >= max {
             break;
         }
@@ -1146,9 +1165,10 @@ fn train_durations(input: &CiPageInput, repository_id: &str) -> Vec<i64> {
         by_train.entry(train).or_default().push(run);
     }
     let mut spans: Vec<(i64, i64)> = Vec::new();
+    let jobs = JobIndex::new(&input.jobs);
     for train in order {
         let runs = &by_train[train];
-        if !runs.iter().all(|run| status_of(run, &input.jobs) == CiRunStatus::Passed) {
+        if !runs.iter().all(|run| jobs.status(run) == CiRunStatus::Passed) {
             continue;
         }
         let starts: Option<Vec<i64>> = runs.iter().map(|run| ms_of(run.started_at.as_deref())).collect();
@@ -1230,6 +1250,7 @@ fn sha7(sha: &str) -> String {
 /// THE MERGE QUEUE TAB (`ciQueue`, ci-page.json `queueCases`; the TS doc
 /// comment is the rule), per repository by name.
 pub fn ci_queue<'a>(input: &'a CiPageInput) -> Vec<CiQueueRepo> {
+    let jobs = JobIndex::new(&input.jobs);
     let now = ms_of(Some(&input.now)).unwrap_or(0);
     let since = now - limit("historyHours") * 3_600_000;
     let today = local_day(now, input.utc_offset_minutes);
@@ -1278,7 +1299,7 @@ pub fn ci_queue<'a>(input: &'a CiPageInput) -> Vec<CiQueueRepo> {
                     .collect();
                 let own: Vec<CiPageRun> = input.runs.iter().filter(|run| run.merge_train_id.as_deref() == Some(train.id.as_str())).cloned().collect();
                 let runs = newest_first(&own);
-                let statuses: Vec<(&CiPageRun, CiRunStatus)> = runs.iter().map(|run| (*run, status_of(run, &input.jobs))).collect();
+                let statuses: Vec<(&CiPageRun, CiRunStatus)> = runs.iter().map(|run| (*run, jobs.status(run))).collect();
                 let status = rolled_up(&statuses.iter().map(|(_, s)| *s).collect::<Vec<_>>());
                 let deciding = statuses.iter().find(|(_, s)| *s == status).map(|(run, _)| run.id.clone());
                 let started = runs.iter().filter_map(|run| ms_of(run.started_at.as_deref())).min();
@@ -1672,8 +1693,12 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// The FULL file (its cases): `CI_PAGE` may be the slim copy (#EXP-2444).
     fn fixture() -> &'static Value {
-        &CI_PAGE
+        static FULL: LazyLock<Value> = LazyLock::new(|| {
+            serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/ci-page.json")).expect("ci-page.json parses")
+        });
+        &FULL
     }
 
     fn filter_of(case: &Value) -> CiRunFilter {

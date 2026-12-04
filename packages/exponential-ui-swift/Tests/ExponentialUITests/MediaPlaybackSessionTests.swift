@@ -1,5 +1,6 @@
 import XCTest
 import AVFoundation
+import ExponentialUIPrimitives
 @testable import ExponentialUI
 
 /// FEED-346 (fixtures/audio-session.json): AudioPlayer plays one at a time
@@ -72,17 +73,17 @@ final class MediaPlaybackSessionTests: XCTestCase {
             video.stop()
         }
         await video.play(dataRequest("AAAAIGZ0eXBpc29t", mime: "video/mp4"), muted: true)
-        XCTAssertNil(MediaPlayback.audioSession.playing, "Video is not in the audio session")
+        XCTAssertNil(AudioSessionPlayer.app.playing, "Video is not in the audio session")
         await a.play(wav(tag: 1))
         XCTAssertTrue(a.playing)
-        XCTAssertTrue(MediaPlayback.audioSession.playing === a)
+        XCTAssertTrue(AudioSessionPlayer.app.playing === a.sessionPlayer)
 
         await b.play(wav(tag: 2))
         XCTAssertTrue(b.playing)
         XCTAssertFalse(a.playing, "the first player paused")
         XCTAssertEqual(a.player?.rate ?? 0, 0)
         XCTAssertNotNil(a.player, "it keeps its player (and position) for a resume")
-        XCTAssertTrue(MediaPlayback.audioSession.playing === b)
+        XCTAssertTrue(AudioSessionPlayer.app.playing === b.sessionPlayer)
 
         // Resuming the first pauses the second again.
         await a.play(wav(tag: 1))
@@ -91,11 +92,34 @@ final class MediaPlaybackSessionTests: XCTestCase {
 
         // A press on the playing one: none plays.
         a.pause()
-        XCTAssertNil(MediaPlayback.audioSession.playing)
+        XCTAssertNil(AudioSessionPlayer.app.playing)
         // Leaving the screen leaves the session.
         await b.play(wav(tag: 2))
         b.stop()
-        XCTAssertNil(MediaPlayback.audioSession.playing)
+        XCTAssertNil(AudioSessionPlayer.app.playing)
+    }
+
+    /// The session is the APP's: a host's own audio player (the iOS app's
+    /// attachment rows) joins it beside genUI's, and each pauses the other.
+    func testAHostPlayerSharesTheSession() async throws {
+        let a = MediaPlayback(kind: .audio)
+        var hostPlaying = false
+        let host = AudioSessionPlayer { hostPlaying = false }
+        defer {
+            a.stop()
+            host.stop()
+        }
+        host.start()
+        hostPlaying = true
+        await a.play(wav(tag: 4))
+        XCTAssertTrue(a.playing)
+        XCTAssertFalse(hostPlaying, "genUI's player paused the host's")
+        XCTAssertTrue(AudioSessionPlayer.app.playing === a.sessionPlayer)
+
+        host.start()
+        hostPlaying = true
+        XCTAssertFalse(a.playing, "the host's player paused genUI's")
+        XCTAssertTrue(AudioSessionPlayer.app.playing === host)
     }
 
     func testAPauseWhileTheSourceOpensDropsTheOpen() async throws {
@@ -128,6 +152,6 @@ final class MediaPlaybackSessionTests: XCTestCase {
         XCTAssertFalse(slow.playing, "the slow open never starts behind the newer player")
         XCTAssertFalse(slow.loading)
         XCTAssertNil(slow.player)
-        XCTAssertTrue(MediaPlayback.audioSession.playing === fast)
+        XCTAssertTrue(AudioSessionPlayer.app.playing === fast.sessionPlayer)
     }
 }

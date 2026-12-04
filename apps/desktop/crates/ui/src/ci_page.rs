@@ -935,8 +935,45 @@ pub(crate) struct CiPageView {
     state: PageState,
     view: Entity<SurfaceView>,
     last: Value,
+    /// #EXP-2441: what the last tree was built from and its tabs. A render
+    /// with the same inputs (a row's hover, the page's scroll, a frame the
+    /// window asked for) reuses them: the build reads every run and job.
+    built: Option<(TreeKey, bool, Vec<crate::controls::PageTab>)>,
     scroll: gpui::ScrollHandle,
     _subscriptions: Vec<Subscription>,
+}
+
+/// #EXP-2441: everything [`page_tree`] reads: the page's state, each synced
+/// table's revision, the viewer and the clock's second (a running row's
+/// duration).
+#[derive(Clone, PartialEq)]
+struct TreeKey {
+    state: PageState,
+    revisions: Vec<u64>,
+    viewer: String,
+    second: i64,
+}
+
+fn tree_key(source: Source, state: &PageState, cx: &App) -> TreeKey {
+    let revisions = match (source, Store::try_global(cx)) {
+        (Source::Live, Some(store)) => {
+            let c = store.collections();
+            vec![
+                c.ci_runs.read(cx).revision(),
+                c.ci_jobs.read(cx).revision(),
+                c.pull_requests.read(cx).revision(),
+                c.merge_trains.read(cx).revision(),
+                c.merge_train_events.read(cx).revision(),
+                c.sessions.read(cx).revision(),
+                c.devices.read(cx).revision(),
+                c.users.read(cx).revision(),
+                c.repositories.read(cx).revision(),
+            ]
+        }
+        _ => Vec::new(),
+    };
+    let viewer = if source == Source::Live { crate::session_data::signed_in_user(cx).unwrap_or_default() } else { String::new() };
+    TreeKey { state: state.clone(), revisions, viewer, second: chrono::Utc::now().timestamp() }
 }
 
 impl CiPageView {
@@ -973,7 +1010,7 @@ impl CiPageView {
                 subscriptions.push(cx.observe(&collections.merge_train_events, |_, _, cx| cx.notify()));
             }
         }
-        Self { source, state: PageState::default(), view, last: Value::Null, scroll: gpui::ScrollHandle::new(), _subscriptions: subscriptions }
+        Self { source, state: PageState::default(), view, last: Value::Null, built: None, scroll: gpui::ScrollHandle::new(), _subscriptions: subscriptions }
     }
 
     fn on_action(&mut self, event: ActionEvent, cx: &mut Context<Self>) {
@@ -1100,15 +1137,21 @@ pub(crate) fn open_pull_request(pr_id: &str, cx: &mut App) {
 impl Render for CiPageView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "CiPageView").entered();
-        let input = self.input(cx);
-        if input.is_some() {
+        let key = tree_key(self.source, &self.state, cx);
+        if self.built.as_ref().is_none_or(|(built, _, _)| *built != key) {
+            let _span = tracing::trace_span!("ci_page.build").entered();
+            let input = self.input(cx);
+            let tree = input
+                .as_ref()
+                .map(|input| page_tree(input, &self.state))
+                .unwrap_or_else(|| json!({"id": model::test_id("page"), "component": "Skeleton", "props": {"rows": 6}}));
+            crate::ci_run::show(&self.view, &mut self.last, tree, cx);
+            self.built = Some((key, input.is_some(), page_tabs(input.as_ref())));
+        }
+        let (has_input, page_tabs) = self.built.as_ref().map(|(_, has, tabs)| (*has, tabs.clone())).unwrap_or_default();
+        if has_input {
             crate::tab_probe::content("ci", window);
         }
-        let tree = input
-            .as_ref()
-            .map(|input| page_tree(input, &self.state))
-            .unwrap_or_else(|| json!({"id": model::test_id("page"), "component": "Skeleton", "props": {"rows": 6}}));
-        crate::ci_run::show(&self.view, &mut self.last, tree, cx);
         let weak = cx.entity().downgrade();
         let on_pick: Rc<dyn Fn(String, &mut Window, &mut App)> = Rc::new(move |value, _, cx| {
             let _ = weak.update(cx, |this, cx| {
@@ -1118,7 +1161,7 @@ impl Render for CiPageView {
                 }
             });
         });
-        let tabs = crate::controls::page_tabs(model::test_id("tabs"), page_tabs(input.as_ref()), self.state.tab.id(), on_pick, cx);
+        let tabs = crate::controls::page_tabs(model::test_id("tabs"), page_tabs, self.state.tab.id(), on_pick, cx);
         // #EXP-2169 ("one look"): the device page's column and entity heading
         // (`nav-ci` + "CI").
         let heading = crate::scroll_pane::page_heading(gpui_component::Icon::new(crate::icons::registry::NAV_CI), model::copy("title").into(), cx);
@@ -1231,4 +1274,43 @@ mod tests {
             assert!(errors.is_empty(), "{errors:?}");
         }
     }
+
+    /// #EXP-2441: a render with nothing new (a row's hover, the page's
+    /// scroll, a frame another view asked for) reuses the built tree; a
+    /// synced change builds it again. The build read every run and job (a
+    /// third of a second at ~42,000 jobs) on every hover.
+    #[gpui::test]
+    fn a_render_with_the_same_inputs_reuses_the_tree(cx: &mut gpui::TestAppContext) {
+        let (spans, _spans) = crate::span_clock::SpanClock::install();
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+            crate::init(cx);
+            let store = Store::open(cx, None, None);
+            cx.set_global(store);
+        });
+        let (view, vcx) = cx.add_window_view(|window, cx| CiPageView::new(window, cx));
+        vcx.run_until_parked();
+        let builds = || spans.entries("ci_page.build");
+        let first = builds();
+        assert!(first >= 1, "the first render builds");
+        for _ in 0..5 {
+            view.update(vcx, |_, cx| cx.notify());
+            vcx.run_until_parked();
+        }
+        // The clock's second may tick once meanwhile (a running row's duration).
+        assert!(builds() <= first + 1, "renders with the same inputs built {} times", builds() - first);
+        let settled = builds();
+        vcx.update(|_, cx| {
+            let runs = Store::global(cx).collections().ci_runs.clone();
+            runs.update(cx, |runs, cx| {
+                let row: domain::rows::CiRunRow = serde_json::from_value(json!({"id": "run1", "name": "test", "sha": "abc", "state": "running"})).unwrap();
+                runs.seed(sync::ShapeRow::key(&row), row);
+                cx.notify();
+            });
+        });
+        vcx.run_until_parked();
+        assert!(builds() > settled, "a synced run builds the tree again");
+    }
+
 }
