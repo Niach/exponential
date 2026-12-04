@@ -724,6 +724,8 @@ struct AgentDeviceRow: View {
     let devices: [SteerDevice]
     let canEdit: Bool
     let title: String
+    /// #EXP-2369: a cloud device by its state (`devicePresence`).
+    @Environment(\.cloudDeviceSource) private var cloudSource
 
     private var device: SteerDevice? {
         devices.first { $0.deviceId == draft.deviceId }
@@ -733,8 +735,11 @@ struct AgentDeviceRow: View {
     /// `Offline`, disabled unless bound; a bound id no device matches by its id.
     private var rows: [DevicePickerDevice] {
         let byId = Dictionary(devices.map { ($0.deviceId, $0) }, uniquingKeysWith: { a, _ in a })
+        // #EXP-2369 (`devicePresence`): a cloud device that is not running is
+        // never the muted `Offline` row; its state badge's label says why.
+        let presence = Dictionary(devices.map { ($0.deviceId, cloudSource.presence($0)) }, uniquingKeysWith: { a, _ in a })
         return AgentSettings.runsOnRows(
-            devices.map { (deviceId: $0.deviceId, kind: $0.kind, online: $0.isOnline) },
+            devices.map { (deviceId: $0.deviceId, kind: $0.kind, online: presence[$0.deviceId]?.muted == false) },
             boundId: draft.deviceId,
             assistant: false
         ).map { row in
@@ -744,7 +749,7 @@ struct AgentDeviceRow: View {
                 id: base.id,
                 name: base.name,
                 icon: base.icon,
-                description: row.description ?? base.description,
+                description: presence[row.id]?.badge?.label ?? row.description ?? base.description,
                 disabled: row.disabled,
                 tag: base.tag
             )

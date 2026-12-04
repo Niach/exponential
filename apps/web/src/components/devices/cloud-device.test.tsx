@@ -11,6 +11,9 @@ const calls = vi.hoisted(() => ({ failedAction: vi.fn() }))
 vi.mock(`@/lib/action-error`, () => ({ failedAction: calls.failedAction, SKIP_ERROR_TOAST: {} }))
 vi.mock(`@/lib/collections`, () => ({ cloudDeviceCollection: {}, deviceCollection: {}, sessionCollection: {} }))
 vi.mock(`@/lib/trpc-client`, () => ({ trpc: {} }))
+vi.mock(`@/components/session-account-switch`, () => ({
+  SessionAccountSwitchButton: ({ label }: { label: string }) => <button data-action="ownAccount">{label}</button>,
+}))
 const {
   CloudDeviceBadges,
   CloudDeviceCard,
@@ -21,6 +24,9 @@ const {
   LIVE_CLOUD_SOURCE,
   cloudMenuEntries,
   cloudViewFromRow,
+  useSessionLimitAlert,
+  useDevicePresence,
+  CloudPresenceBadge,
 } = await import(`./cloud-device`)
 
 beforeEach(() => calls.failedAction.mockReset())
@@ -146,5 +152,55 @@ describe(`cloud device`, () => {
     const expected = CLOUD_DEVICE.menuCases.find((c) => c.state === `suspended`)!.expected
     expect(items.slice(0, 4).map((e) => [e.id, !e.disabled])).toEqual(expected.map((m) => [m.key, m.enabled]))
     expect(items.at(-1)!.id).toBe(`settings`)
+  })
+
+  // sessionAlertCases at the composer: the cloud Alert wins THE Dock slot.
+  function SessionSlot({ deviceId, weekly }: { deviceId: string; weekly: boolean }) {
+    const limit = useSessionLimitAlert(
+      { id: `s-1`, deviceId } as never,
+      weekly ? <div data-testid="weekly-alert" /> : null
+    )
+    return (
+      <div data-send-disabled={limit.sendDisabled}>
+        {limit.node}
+      </div>
+    )
+  }
+  const sessionSource = (view: unknown) => ({ ...LIVE_CLOUD_SOURCE, machine: (id: string) => (id === `cloud-1` ? (view as never) : null) })
+
+  it(`a session on a cloud device with its hours used up: the cloud Alert over the weekly one, Send disabled`, () => {
+    const { container } = render(
+      <CloudDeviceSourceProvider source={sessionSource(CLOUD_SPECIMEN.limit)}>
+        <SessionSlot deviceId="cloud-1" weekly />
+      </CloudDeviceSourceProvider>
+    )
+    expect(screen.getByTestId(`cloud-device-limit`).textContent).toContain(`Active hours used up · resets Jan 3`)
+    expect(screen.queryByTestId(`weekly-alert`)).toBeNull()
+    expect([...container.querySelectorAll(`[data-action]`)].map((b) => b.textContent)).toEqual([COPY.upgrade, COPY.ownAccount])
+    expect(container.firstElementChild?.getAttribute(`data-send-disabled`)).toBe(`true`)
+  })
+
+  it(`hours left or another device: the weekly Alert keeps its slot`, () => {
+    render(
+      <CloudDeviceSourceProvider source={sessionSource(CLOUD_SPECIMEN.page)}>
+        <SessionSlot deviceId="cloud-1" weekly />
+        <SessionSlot deviceId="mac" weekly={false} />
+      </CloudDeviceSourceProvider>
+    )
+    expect(screen.queryByTestId(`cloud-device-limit`)).toBeNull()
+    expect(screen.getAllByTestId(`weekly-alert`)).toHaveLength(1)
+  })
+
+  it(`presence: a suspended cloud device says Suspended, never online`, () => {
+    function Presence() {
+      const presence = useDevicePresence()(`cloud-1`, true)
+      return presence.badge ? <CloudPresenceBadge badge={presence.badge} /> : <span>online</span>
+    }
+    render(
+      <CloudDeviceSourceProvider source={sessionSource(CLOUD_SPECIMEN.limit)}>
+        <Presence />
+      </CloudDeviceSourceProvider>
+    )
+    expect(screen.getByTestId(`cloud-device-presence`).textContent).toBe(`Suspended`)
   })
 })

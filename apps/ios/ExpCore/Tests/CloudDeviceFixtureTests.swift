@@ -243,4 +243,27 @@ final class CloudDeviceFixtureTests: XCTestCase {
             XCTAssertEqual(CloudDevice.createCard(state: opt(c, "state"), step: opt(c, "step")), try str(c, "expected"), name(c))
         }
     }
+
+    func testSessionAlertCases() throws {
+        for c in try cases("sessionAlertCases") {
+            let cloud = try (c["cloud"] as? Object).map {
+                (tier: try str($0, "tier"), activeSeconds: try int64($0, "activeSeconds"), periodEnd: try str($0, "periodEnd"))
+            }
+            let e = try XCTUnwrap(c["expected"] as? Object)
+            let want = CloudDevice.SessionAlert(alert: opt(e, "alert"), sendDisabled: try bool(e, "sendDisabled"))
+            XCTAssertEqual(CloudDevice.sessionAlert(cloud: cloud, weeklyAlert: try bool(c, "weeklyAlert")), want, name(c))
+        }
+    }
+
+    func testPresenceCases() throws {
+        for c in try cases("presenceCases") {
+            let cloud = try (c["cloud"] as? Object).map { (state: try str($0, "state"), queued: try bool($0, "queued")) }
+            let e = try XCTUnwrap(c["expected"] as? Object)
+            let want = CloudDevice.Presence(
+                online: try bool(e, "online"), muted: try bool(e, "muted"),
+                badge: (e["badge"] as? [String: String]).map { CloudDevice.Badge(label: $0["label"]!, tone: $0["tone"]!) }
+            )
+            XCTAssertEqual(CloudDevice.devicePresence(online: try bool(c, "online"), cloud: cloud), want, name(c))
+        }
+    }
 }

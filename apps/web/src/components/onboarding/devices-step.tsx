@@ -218,7 +218,7 @@ export function DevicesStep({
                         </div>
                       )}
                     </div>
-                    <DeviceStatusLine online={deviceIsOnline(device)} lastSeenAt={device.lastSeenAt} />
+                    <DeviceStatusLine online={deviceIsOnline(device)} lastSeenAt={device.lastSeenAt} deviceId={device.deviceId} />
                   </label>
                   <Switch
                     id={id}

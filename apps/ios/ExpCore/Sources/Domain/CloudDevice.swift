@@ -338,6 +338,49 @@ public enum CloudDevice {
         return badges[state == "creating" && queued ? "queued" : state]
     }
 
+    public struct SessionAlert: Equatable, Sendable {
+        /// `cloud` | `weekly` | nil (none).
+        public let alert: String?
+        public let sendDisabled: Bool
+
+        public init(alert: String?, sendDisabled: Bool) {
+            self.alert = alert
+            self.sendDisabled = sendDisabled
+        }
+    }
+
+    /// At a session (`sessionAlertCases`): which inline Alert the Dock band
+    /// over the composer draws (the cloud one wins) and whether Send is
+    /// disabled. `cloud` nil = not a cloud device.
+    public static func sessionAlert(
+        cloud: (tier: String, activeSeconds: Int64, periodEnd: String)?, weeklyAlert: Bool
+    ) -> SessionAlert {
+        let isCloud = cloud.map { limitAlert(tier: $0.tier, activeSeconds: $0.activeSeconds, periodEnd: $0.periodEnd) != nil } ?? false
+        let alert: String? = isCloud ? "cloud" : weeklyAlert ? "weekly" : nil
+        return SessionAlert(alert: alert, sendDisabled: alert != nil)
+    }
+
+    public struct Presence: Equatable, Sendable {
+        /// Draw the live dot.
+        public let online: Bool
+        public let muted: Bool
+        public let badge: Badge?
+
+        public init(online: Bool, muted: Bool, badge: Badge?) {
+            self.online = online
+            self.muted = muted
+            self.badge = badge
+        }
+    }
+
+    /// A device row in a list (`presenceCases`): a cloud device that is not
+    /// running shows its state badge, never online or offline. `cloud` nil =
+    /// not a cloud device (or its row is not synced).
+    public static func devicePresence(online: Bool, cloud: (state: String, queued: Bool)?) -> Presence {
+        guard let cloud, cloud.state != "running" else { return Presence(online: online, muted: !online, badge: nil) }
+        return Presence(online: false, muted: false, badge: stateBadge(state: cloud.state, queued: cloud.queued))
+    }
+
     public struct ProgressStep: Equatable, Sendable {
         public let key: String
         public let label: String
@@ -435,5 +478,21 @@ public enum CloudDevice {
         public static let page = View(tier: "s", state: "running", queued: false, step: nil, activeSeconds: 44640, diskBytes: 3_100_000_000, busySessions: 1, periodEnd: "2027-01-03T00:00:00Z")
         public static let limit = View(tier: "s", state: "suspended", queued: false, step: nil, activeSeconds: 216_000, diskBytes: 3_100_000_000, busySessions: 0, periodEnd: "2027-01-03T00:00:00Z")
         public static let all: [String: View?] = ["create": create, "progress": progress, "queued": queued, "page": page, "limit": limit]
+    }
+}
+
+extension CloudDevice.LimitAlert {
+    /// #EXP-2369 (AT A SESSION): this Alert in THE inline Alert slot over the
+    /// composer, drawn by the weekly Alert's own tree (`WeeklyUsage.alertTree`
+    /// with `testId` `cloud-device-limit`): the same keys (`upgrade`,
+    /// `ownAccount`), the same buttons.
+    public var composerAlert: WeeklyAlert {
+        WeeklyAlert(
+            title: title,
+            detail: nil,
+            actions: actions.compactMap { action in
+                WeeklyAlertAction.Id(rawValue: action.key).map { WeeklyAlertAction(id: $0, label: action.label) }
+            }
+        )
     }
 }

@@ -343,17 +343,42 @@ struct CloudDeviceBadges: View {
         HStack(spacing: 6) {
             DeviceTag(CloudDevice.tiers[view.tier]?.label ?? view.tier.uppercased())
             if let badge = CloudDevice.stateBadge(state: view.state, queued: view.queued) {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(CloudDeviceTone.color(badge.tone))
-                        .frame(width: 6, height: 6)
-                    Text(badge.label)
-                }
-                .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
-                .accessibilityIdentifier("cloud-device-state")
+                CloudStateBadge(badge: badge)
             }
         }
+    }
+}
+
+/// THE state badge (`stateBadge`): the tone dot + its label, the card's
+/// status line and, in every device list, a cloud device that is not
+/// running (`devicePresence`) in place of the live dot or `Offline`.
+struct CloudStateBadge: View {
+    let badge: CloudDevice.Badge
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(CloudDeviceTone.color(badge.tone))
+                .frame(width: 6, height: 6)
+            Text(badge.label)
+        }
+        .font(.expCaption)
+        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+        .accessibilityIdentifier("cloud-device-state")
+    }
+}
+
+extension CloudDeviceSource {
+    /// #EXP-2369 (PRESENCE IN LISTS, `devicePresence`): a listed device by
+    /// its cloud state; a device that is not a cloud device (or whose row is
+    /// not synced) keeps the heartbeat. `rowId` = its `devices` row.
+    func presence(rowId: String?, online: Bool) -> CloudDevice.Presence {
+        let cloud = rowId.flatMap { view($0) }
+        return CloudDevice.devicePresence(online: online, cloud: cloud.map { (state: $0.state, queued: $0.queued) })
+    }
+
+    func presence(_ device: SteerDevice) -> CloudDevice.Presence {
+        presence(rowId: device.rowId, online: device.isOnline)
     }
 }
 
@@ -366,6 +391,8 @@ struct CloudDeviceUsage: View {
     var onOwnAccount: () -> Void = {}
 
     static let alertEvent = "cloud-device-alert"
+    /// The limit Alert's testId, here and in the session's composer slot.
+    static let limitTestId = "cloud-device-limit"
 
     var body: some View {
         CiSurface(surfaceId: "cloud-device-usage", tree: Self.tree(view)) { name, context, _ in
@@ -397,7 +424,7 @@ struct CloudDeviceUsage: View {
     static func tree(_ view: CloudDevice.View) -> CardJSON {
         var children: [CardJSON] = []
         if let alert = CloudDevice.limitAlert(tier: view.tier, activeSeconds: view.activeSeconds, periodEnd: view.periodEnd) {
-            children.append(node("cloud-device-limit", "Alert", ["type": .string("warning"), "title": .string(alert.title)]))
+            children.append(node(limitTestId, "Alert", ["type": .string("warning"), "title": .string(alert.title)]))
             children.append(node("cloud-device-limit-actions", "Toolbar", [:], children: alert.actions.enumerated().map { i, action in
                 node("cloud-device-limit-\(action.key)", "Button", [
                     "label": .string(action.label), "size": .string("sm"), "variant": .string(i == 0 ? "default" : "outline"),
