@@ -1674,8 +1674,11 @@ fn x11_apps_draw_at_the_outputs_scale() {
     };
     wait("Xft.dpi 192", Box::new(|| resources(&conn).contains("Xft.dpi:\t192")));
     let atom = conn.intern_atom(false, b"_XWAYLAND_GLOBAL_OUTPUT_SCALE").unwrap().reply().unwrap().atom;
-    let global = conn.get_property(false, root, atom, AtomEnum::CARDINAL, 0, 1).unwrap().reply().unwrap();
-    assert_eq!(global.value32().and_then(|mut v| v.next()), Some(2));
+    // The compositor writes RESOURCE_MANAGER first and the scale atom after a
+    // round trip (scaling.rs `write_root_resources`): wait for it too, or a
+    // slow runner reads it before it lands.
+    let global_scale = |conn: &x11rb::rust_connection::RustConnection| conn.get_property(false, root, atom, AtomEnum::CARDINAL, 0, 1).unwrap().reply().unwrap().value32().and_then(|mut v| v.next());
+    wait("_XWAYLAND_GLOBAL_OUTPUT_SCALE 2", Box::new(|| global_scale(&conn) == Some(2)));
     wait("the root in physical pixels", Box::new(|| conn.get_geometry(root).unwrap().reply().unwrap().width == 1280));
 
     let win = map_x11(&h, &conn, None);
