@@ -25,7 +25,7 @@ import { getPersonalTeamId, getUserTeamIds } from "@/lib/auth/membership"
 import { resolveMcpCredential } from "@/lib/auth/resolve-bearer"
 import { jsonResponse } from "@/lib/emcp/helpers"
 import { auditedRequests, auditRows, recordMcpCalls, type AuditOptions } from "@/lib/emcp/audit"
-import { resolveMcpToolGates, type McpToolGates } from "@/lib/emcp/gates"
+import { deviceHistoryOn, resolveMcpToolGates, type McpToolGates } from "@/lib/emcp/gates"
 import { MCP_SESSION_HEADER, parseMcpSessionHeader } from "@/lib/emcp/session-header"
 import { actingSession } from "@exp/emcp/access"
 import { createExponentialMcpServer, type McpUser } from "@/lib/emcp/server"
@@ -265,7 +265,8 @@ export async function authenticateMcpRequest(
     ).catch(() => {})
   }
   // EXP-660: which conditional tool families this caller gets to see.
-  const gates = await inSpace(() => resolveMcpToolGates(user.id, access, sessionId))
+  // #EXP-2341: + whether the device gateway reports a history index.
+  const gates = { ...(await inSpace(() => resolveMcpToolGates(user.id, access, sessionId))), deviceHistory: deviceHistoryOn(request) }
   const grant = grantOf({ clientId: resolved.clientId, keyId: resolved.key?.id ?? null })
   return { caller: { user, access, clientId: resolved.clientId, sessionId, gates, grant }, request, ...(space ? { space } : {}) }
 }

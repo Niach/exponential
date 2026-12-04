@@ -71,6 +71,7 @@ the config at `/etc/exponential-cloud-host/config.json`:
 {
   "hostId": "fsn1-ax102-1",
   "serverUrl": "wss://exponential.at/api/cloud-hosts/ws",
+  "serverPublicKey": "<the server's ed25519 public key, 64 hex>",
   "guestServerUrl": "https://exponential.at",
   "dataDir": "/srv/exp-cloud",
   "keyPath": "/etc/exponential-cloud-host/host.key",
@@ -91,8 +92,17 @@ the config at `/etc/exponential-cloud-host/config.json`:
 ```
 
 `exponential-cloud-host public-key` prints the host key for `cloud_hosts.public_key`;
-`exponential-cloud-host run` is the systemd unit. The server protocol
-(`protocol.rs`, `client.rs`) is a stub until package 5.
+`exponential-cloud-host run` is the systemd unit.
+
+## Server protocol (v2, `protocol.rs`, `client.rs`)
+
+The host dials out; its `hello` carries a fresh `nonce` (32 random bytes,
+hex) per connection. Host frames are `{payload, ts, sig}`, signed by the host
+key over `payload\nts`. Server frames are `{payload, ts, seq, sig}`, signed by
+the server key (`serverPublicKey`) over `payload\nts\nseq\nnonce`; the host
+drops (and logs) any frame that is unsigned, badly signed, bound to another
+connection's nonce, more than 5 minutes off its clock, or whose `seq` does
+not strictly increase.
 
 ## Tests
 

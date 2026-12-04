@@ -1746,6 +1746,17 @@
         "result": "list"
       },
       {
+        "name": "sessions_history",
+        "title": "Search session history",
+        "blurb": "Searches, reads or queries past session transcripts on the device, plus issues, comments and pull requests.",
+        "progressive": "Searching session history",
+        "done": "Searched session history",
+        "progressiveMany": "Searching session history {n} times",
+        "doneMany": "Searched session history {n} times",
+        "subjectKey": "query",
+        "result": "none"
+      },
+      {
         "name": "sessions_link",
         "title": "Link issues to chat",
         "blurb": "Links issues to a chat so its sessions and pull requests work on them.",
@@ -2544,6 +2555,7 @@
       { "name": "mcp_servers_delete", "refs": "" },
       { "name": "sessions_get", "refs": "session@root" },
       { "name": "sessions_list", "refs": "list:session@" },
+      { "name": "sessions_history", "refs": "" },
       { "name": "sessions_link", "refs": "session@ issue@$issueIds[]" },
       { "name": "sessions_unlink", "refs": "session@ issue@$issueId" },
       { "name": "sessions_configure", "refs": "session@" },
