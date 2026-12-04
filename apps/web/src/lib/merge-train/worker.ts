@@ -573,6 +573,34 @@ function failingAt(checks: TrainCheck[], required: string[]): Array<{ name: stri
   })
 }
 
+/** Train heads whose own-CI run is settled (started, or the pipeline does
+ *  not fire on `merge_train`): not asked again by this process. */
+const ownTrainRuns = new Set<string>()
+
+/** #EXP-2377: a GitHub repo's train ref gets our CI's `merge_train` run from
+ *  the worker, not from a push webhook (the App's push deliveries never
+ *  planned one). Retried each poll while no runner is online, so a required
+ *  `ecode …` check waits for the desktop runner instead of never coming. */
+async function startOwnTrainRun(repo: RepoRow, trainId: string, head: string): Promise<void> {
+  const key = `${repo.id}:${head}`
+  if (ownTrainRuns.has(key)) return
+  const [existing] = await db
+    .select({ id: ciRuns.id })
+    .from(ciRuns)
+    .where(and(eq(ciRuns.repositoryId, repo.id), eq(ciRuns.sha, head), eq(ciRuns.trigger, `merge_train`), eq(ciRuns.provider, `exponential`)))
+    .limit(1)
+  if (existing) {
+    ownTrainRuns.add(key)
+    return
+  }
+  const { startRun } = await import(`@/lib/ci/runs`)
+  const result = await startRun({ repositoryId: repo.id, sha: head, trigger: `merge_train`, ref: `${TRAIN_REF_PREFIX}${trainId}` }).catch((err) => {
+    console.warn(`[merge-train] ${repo.fullName}: our CI's merge_train run did not start`, err)
+    return null
+  })
+  if (result && (result.started || result.reason !== `no_runner`)) ownTrainRuns.add(key)
+}
+
 async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Promise<boolean> {
   const fr = forgeRepo(repo)
   const units = run.units
@@ -600,6 +628,7 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
     await db.update(mergeTrains).set({ testedSha: outcome.head, state: `testing` }).where(eq(mergeTrains.id, run.id))
   }
   const dispatched = outcome.checks === `dispatched` && !!outcome.head
+  if (dispatched && repo.provider === `github`) await startOwnTrainRun(repo, run.id, outcome.head!)
   const checks = dispatched ? ((await readCommitChecks(forge, fr, outcome.head!)) ?? []) : []
   // #FEED-221: unreadable is no verdict (an empty list would read as green).
   const forgeRequired = dispatched ? await forge.requiredChecks(fr, run.base).catch(() => null) : []
