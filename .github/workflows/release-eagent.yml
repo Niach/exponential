@@ -2,10 +2,9 @@ name: release-eagent
 
 # EXP-1420: publishes eAgent (the server-free agent core, EXP-1426) on
 # `eagent-v<semver>` tags, the eUI pattern (release-eui.yml): the tag is
-# checked against the crates' Cargo.toml first. Crates: eagent and, for ONE
-# release, the `exponential-agent-runtime` re-export shim (#EXP-1505, which
+# checked against the crates' Cargo.toml first. Crate: eagent (#EXP-1505
 # renamed release-agent-runtime.yml; the old `agent-runtime-v*` tags still
-# trigger it for that release, then drop the pattern and the shim together).
+# trigger it).
 # Not on crates.io (publish = false): consumers depend on the tag with git = + tag =.
 # A dispatched dry run tests and stops before publishing anything.
 
@@ -41,7 +40,7 @@ jobs:
           ref="${GITHUB_REF_NAME#eagent-v}"
           v="${VERSION:-${ref#agent-runtime-v}}"
           echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "not a semver version: $v"; exit 1; }
-          for c in eagent exponential-agent-runtime; do
+          for c in eagent; do
             crate=$(grep -m1 '^version' "apps/desktop/crates/$c/Cargo.toml" | cut -d'"' -f2)
             [ "$crate" = "$v" ] || { echo "apps/desktop/crates/$c/Cargo.toml is $crate, the tag says $v: bump it first"; exit 1; }
           done
@@ -66,9 +65,9 @@ jobs:
       - uses: ./.github/actions/cargo-fetch
         with:
           restore: 'false'
-      - name: Cargo tests (eAgent + the shim)
+      - name: Cargo tests (eAgent)
         working-directory: apps/desktop
-        run: cargo test --no-fail-fast --locked -p eagent -p exponential-agent-runtime
+        run: cargo test --no-fail-fast --locked -p eagent
       - name: A git consumer builds (docs/libraries.md, the git-tag policy)
         run: scripts/libs/git-consumer-smoke.sh eagent "$GITHUB_SHA"
 
@@ -88,7 +87,6 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           printf '%s\n\n' "eAgent $V. Install: a git dependency (not on crates.io: the crate compiles repo fixtures in with include_str!)." > notes.md
           printf '```toml\n%b\n```\n\n' "eagent = { git = \"https://github.com/Niach/exponential\", tag = \"$tag\" }" >> notes.md
-          printf '%s\n' "Renamed from exponential-agent-runtime: that crate is a deprecated re-export shim in this release only (docs/libraries.md, Migrating)." >> notes.md
           cat notes.md
       - name: GitHub release
         uses: softprops/action-gh-release@v2

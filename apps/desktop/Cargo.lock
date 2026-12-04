@@ -362,7 +362,6 @@ dependencies = [
  "dirs 6.0.0",
  "domain",
  "embed-resource",
- "epilot",
  "etalk",
  "etalk-engine",
  "flume 0.11.1",
@@ -1837,7 +1836,6 @@ dependencies = [
 name = "coding"
 version = "0.14.193"
 dependencies = [
- "anyhow",
  "api",
  "chrono",
  "codemode",
@@ -1852,7 +1850,6 @@ dependencies = [
  "etalk",
  "eui-core",
  "exp-http",
- "flate2",
  "git-remote-exp",
  "libc",
  "log",
@@ -3043,14 +3040,12 @@ dependencies = [
 name = "ede-shell"
 version = "0.14.193"
 dependencies = [
- "anyhow",
  "api",
  "base64 0.22.1",
  "blocking",
  "chrono",
  "data-encoding",
  "domain",
- "eagent",
  "ede-observability",
  "ede-protocol",
  "ede-services",
@@ -3139,7 +3134,6 @@ dependencies = [
  "flate2",
  "image",
  "resvg 0.45.1",
- "serde",
  "serde_json",
  "sha2 0.10.9",
  "tar",
@@ -3389,13 +3383,11 @@ name = "engine"
 version = "0.14.193"
 dependencies = [
  "agent-client-protocol",
- "anyhow",
  "api",
  "coding",
  "domain",
  "eagent",
  "flume 0.11.1",
- "libc",
  "log",
  "serde",
  "serde_json",
@@ -3488,7 +3480,6 @@ dependencies = [
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
- "serde",
  "serde_json",
  "uuid",
  "wayland-client",
@@ -3522,7 +3513,6 @@ dependencies = [
  "objc2-screen-capture-kit",
  "pipewire",
  "rusqlite",
- "serde",
  "serde_json",
  "uuid",
  "webp",
@@ -3652,7 +3642,6 @@ dependencies = [
  "libc",
  "libloading",
  "log",
- "reqwest",
  "sha2 0.10.9",
  "tar",
  "zip",
@@ -3871,7 +3860,6 @@ dependencies = [
  "eengine-bundle",
  "enet-core",
  "engine",
- "epilot",
  "etalk",
  "etalk-engine",
  "eui-motion",
@@ -3900,13 +3888,6 @@ version = "0.14.193"
 dependencies = [
  "reqwest",
  "rustls",
-]
-
-[[package]]
-name = "exponential-agent-runtime"
-version = "0.2.0"
-dependencies = [
- "eagent",
 ]
 
 [[package]]
@@ -7918,7 +7899,6 @@ version = "0.14.193"
 dependencies = [
  "ipstack",
  "libc",
- "log",
  "serde",
  "serde_json",
  "tokio",
@@ -13034,7 +13014,6 @@ dependencies = [
  "gpui-pre-platform",
  "image",
  "log",
- "portable-pty",
  "rio-graphics",
  "rio-vt",
  "theme",
@@ -14295,7 +14274,6 @@ version = "0.14.193"
 dependencies = [
  "ede-protocol",
  "libc",
- "serde",
  "serde_json",
  "tempfile",
  "uicore-model",
