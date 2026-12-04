@@ -17,7 +17,7 @@ import {
   CollapsibleTrigger,
 } from "./collapsible"
 import { DiffCounts, DiffPath, DiffStatusLetter } from "./diff-counts"
-import { highlightLine, languageFor } from "./diff-lang"
+import { highlightLine, languageFor, useLowlight } from "./diff-lang"
 import { GLASS_SURFACE } from "./glass-rows"
 import { conceptIcon } from "./icons.generated"
 
@@ -204,7 +204,9 @@ export function FileDiffCard({
   // Reset the reveal cap when the file's hunks themselves change (a refresh).
   useEffect(() => setVisibleCount(LINE_CHUNK), [file.hunks])
 
-  const doHighlight = lang !== null && lineTotal <= HIGHLIGHT_LIMIT
+  const highlightable = lang !== null && lineTotal <= HIGHLIGHT_LIMIT
+  // #EXP-2422: the grammars load with the first diff that highlights.
+  const doHighlight = useLowlight(highlightable) && highlightable
 
   // Rows are built only while expanded — a collapsed large file costs nothing.
   const body = useMemo(() => {
