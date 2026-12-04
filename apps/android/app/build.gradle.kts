@@ -166,6 +166,8 @@ android {
             it.systemProperty("exponential.ecore.fixture", File(repoRoot, "packages/ecore/fixtures/ecore.json").absolutePath)
             // #VAPP-324: the v7 time tracker (AppExpressTest).
             it.systemProperty("exponential.apps.timeTracker7", File(repoRoot, "samples/apps/v7/time-tracker/package.json").absolutePath)
+            // #VAPP-340: the host boundary's `portEnvelope` (AppExpressPortsTest).
+            it.systemProperty("exponential.apps.expressHost", File(repoRoot, "packages/eengine/fixtures/express-host.json").absolutePath)
         }
     }
 

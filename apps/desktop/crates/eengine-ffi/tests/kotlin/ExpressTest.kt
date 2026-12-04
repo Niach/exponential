@@ -217,6 +217,16 @@ fun main(args: Array<String>) {
         val got = parse(expressHostArgs(Json.write(mapOf("body" to host["body"], "action" to c["action"], "args" to c["args"], "inputs" to c["inputs"]))))
         check(got == c["expect"]) { "${c["id"]}: args ${Json.write(got)}" }
     }
+    // #VAPP-340: the `exponential` port: the kinds a synced host serves, a call → its function, the outbox → ui + calls
+    check(parse(expressHostPortKinds()).keys == list(host["servedKinds"]).filter { it != "ui" }.toSet()) { "portKinds ${expressHostPortKinds().take(80)}" }
+    for (c in list(host["portCallCases"]).map(::obj)) {
+        val got = parse(expressHostPortCall(Json.write(mapOf("body" to host["portBody"], "port" to c["port"], "op" to c["op"], "args" to c["args"]))))
+        check(got == c["expect"]) { "${c["id"]}: portCall ${Json.write(got)}" }
+    }
+    for (c in list(host["outboxCases"]).map(::obj)) {
+        val got = parse(expressHostOutbox(Json.write(mapOf("body" to host["portBody"], "outbox" to c["outbox"]))))
+        check(got == c["expect"]) { "${c["id"]}: outbox ${Json.write(got)}" }
+    }
     for (c in list(host["storedKindCases"]).map(::obj)) {
         check(expressHostStoredKind(c["kind"] as String, list(c["stored"]).map { it as String }) == c["expect"]) { "storedKind ${c["kind"]}" }
     }
