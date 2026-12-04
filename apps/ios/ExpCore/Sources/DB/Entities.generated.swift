@@ -3327,7 +3327,10 @@ public struct MergeTrainEventEntity: Codable, FetchableRecord, PersistableRecord
 /// and rows whose device is shared with one of the member's teams; a deleted one never syncs.
 /// Mirrors the shape allowlist `CLOUD_DEVICE_COLUMNS` (`host_id`, `flags`, `vm_state` and the
 /// `shared_team_ids` mirror stay server-side). `device_row_id` = its `devices` row once registered.
-/// Every non-PK field decodes permissively; bigint counters arrive as Postgres text.
+/// `user_id` decodes REQUIRED: a changed-columns-only update then fails the full decode and takes
+/// the column-wise `.partialUpdate` path instead of overwriting the absent columns with defaults
+/// (#EXP-2369). Every other non-PK field decodes permissively; bigint counters arrive as Postgres
+/// text.
 public struct CloudDeviceEntity: Codable, FetchableRecord, PersistableRecord, Identifiable, Equatable, Sendable {
     public static let databaseTableName = "cloud_devices"
 
@@ -3402,7 +3405,7 @@ public struct CloudDeviceEntity: Codable, FetchableRecord, PersistableRecord, Id
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        userId = try c.decodeIfPresent(String.self, forKey: .userId) ?? ""
+        userId = try c.decode(String.self, forKey: .userId)
         deviceRowId = try c.decodeIfPresent(String.self, forKey: .deviceRowId)
         tier = try c.decodeIfPresent(String.self, forKey: .tier) ?? "s"
         state = try c.decodeIfPresent(String.self, forKey: .state) ?? "creating"

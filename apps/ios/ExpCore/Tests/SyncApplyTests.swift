@@ -778,6 +778,12 @@ final class SyncApplyTests: XCTestCase {
         )
         let stored = try await pool.read { try CloudDeviceEntity.fetchOne($0, key: "c1") }
         XCTAssertEqual(stored, device)
+        // #EXP-2369: a changed-columns-only update never decodes as a whole
+        // row (user_id is required), so it takes the column-wise path below
+        // instead of blanking device_row_id / period_start.
+        XCTAssertThrowsError(try JSONDecoder().decode(
+            CloudDeviceEntity.self, from: Data(#"{"id":"c1","state":"suspended","active_seconds":"7200"}"#.utf8)
+        ))
         let partial = ShapeMessage<CloudDeviceEntity>.partialUpdate(
             key: #""public"."cloud_devices"/"c1""#,
             columns: columns([

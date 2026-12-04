@@ -428,9 +428,9 @@
     },
     "cloud_devices": {
       "struct": "CloudDeviceEntity",
-      "doc": "The member's cloud device (the cloud-devices shape, fixtures/cloud-device.json): the owner's row and rows whose device is shared with one of the member's teams; a deleted one never syncs. Mirrors the shape allowlist `CLOUD_DEVICE_COLUMNS` (`host_id`, `flags`, `vm_state` and the `shared_team_ids` mirror stay server-side). `device_row_id` = its `devices` row once registered. Every non-PK field decodes permissively; bigint counters arrive as Postgres text.",
+      "doc": "The member's cloud device (the cloud-devices shape, fixtures/cloud-device.json): the owner's row and rows whose device is shared with one of the member's teams; a deleted one never syncs. Mirrors the shape allowlist `CLOUD_DEVICE_COLUMNS` (`host_id`, `flags`, `vm_state` and the `shared_team_ids` mirror stay server-side). `device_row_id` = its `devices` row once registered. `user_id` decodes REQUIRED: a changed-columns-only update then fails the full decode and takes the column-wise `.partialUpdate` path instead of overwriting the absent columns with defaults (#EXP-2369). Every other non-PK field decodes permissively; bigint counters arrive as Postgres text.",
       "columns": {
-        "user_id": {"preset": "strOr", "init": null, "sql": "TEXT NOT NULL"},
+        "user_id": {"preset": "str", "init": null, "sql": "TEXT NOT NULL"},
         "tier": {"preset": "strOr", "default": "\"s\""},
         "state": {"preset": "strOr", "default": "\"creating\""},
         "period_start": "strOr",
