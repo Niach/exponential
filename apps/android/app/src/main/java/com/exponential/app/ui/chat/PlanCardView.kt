@@ -296,6 +296,7 @@ internal fun ColumnScope.PlanAskCard(
                                         modifier = Modifier.padding(top = PlanCard.Look.BLOCK_GAP.dp),
                                     )
                                 }
+                                PageSurfaces(row, inert = !live)
                             }
                             if (!stepped) blocks.forEach { block ->
                                 if (plan == null && block.options.isEmpty() && !block.custom) return@forEach
@@ -427,6 +428,7 @@ internal fun ColumnScope.PlanAskCard(
                                 modifier = Modifier.padding(top = PlanCard.Look.BLOCK_GAP.dp),
                             )
                         }
+                        PageSurfaces(row, inert = !live)
                     }
                     blocks.forEach { block ->
                         if (plan == null && block.options.isEmpty() && !block.custom) return@forEach
@@ -554,6 +556,18 @@ internal fun ColumnScope.PlanAskCard(
 }
 
 /** The answer on its way: the small spinner + `copy.answering`. */
+/** #EXP-2374: the pages' own views (the legacy body has no pages) in THE
+ *  card surface frame, after the card's: live, their data never answered. */
+@Composable
+private fun PageSurfaces(row: SessionTree.SessionChatRow, inert: Boolean) {
+    val pages = (row as? SessionTree.SessionChatRow.Plan)?.pages ?: (row as? SessionTree.SessionChatRow.Question)?.pages ?: return
+    pages.forEachIndexed { index, page ->
+        val surface = page.surface ?: return@forEachIndexed
+        val handle = remember(row.id, index) { CardSurfaceHandle() }
+        CardSurfaceView(surface, handle, inert = inert, modifier = Modifier.padding(top = PlanCard.Look.BLOCK_GAP.dp))
+    }
+}
+
 @Composable
 internal fun AnsweringLine() {
     Row(
@@ -908,6 +922,9 @@ internal fun CardTextField(
     textStyle: TextStyle,
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
+    maxLines: Int = 6,
+    /** Centre a short value vertically (a growing one-line row). */
+    centered: Boolean = singleLine,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -917,7 +934,7 @@ internal fun CardTextField(
         onValueChange = onValueChange,
         enabled = enabled,
         singleLine = singleLine,
-        maxLines = if (singleLine) 1 else 6,
+        maxLines = if (singleLine) 1 else maxLines,
         textStyle = textStyle.copy(color = color),
         cursorBrush = SolidColor(color),
         interactionSource = interaction,
@@ -935,9 +952,9 @@ internal fun CardTextField(
         decorationBox = { inner ->
             Row(
                 Modifier.heightIn(min = minHeight).padding(start = 12.dp, end = if (trailing != null) 4.dp else 12.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
+                verticalAlignment = if (centered) Alignment.CenterVertically else Alignment.Top,
             ) {
-                Box(Modifier.weight(1f), contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart) {
+                Box(Modifier.weight(1f), contentAlignment = if (centered) Alignment.CenterStart else Alignment.TopStart) {
                     if (value.text.isEmpty()) {
                         Text(placeholder, style = textStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

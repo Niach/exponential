@@ -199,6 +199,9 @@ pub(crate) struct CardDraft {
     /// THE feedback field (multi-line, `card.fieldMinHeight`).
     pub(crate) feedback: Option<Entity<TextareaState>>,
     surface: Option<Entity<SurfaceView>>,
+    /// #EXP-2374: each page's own view by page index (an entry = attempted;
+    /// `None` = it did not parse). Live, never answered.
+    page_surfaces: HashMap<usize, Option<Entity<SurfaceView>>>,
     /// A `Window::defer` creating the missing pieces is on its way.
     building: bool,
     /// The surface view was attempted (a surface that does not parse is
@@ -595,15 +598,52 @@ pub(crate) fn surface_block(message_id: &str, surface: &CardSurface, cx: &App) -
 /// elicitation card draws none) and `inert` = read-only (web `inert` +
 /// `opacity-80`: an answered elicitation card's surface).
 pub(crate) fn surface_frame(message_id: &str, surface: &CardSurface, with_caption: bool, inert: bool, cx: &App) -> AnyElement {
+    let view = draft(message_id, cx).and_then(|draft| draft.surface.clone());
+    let id = SharedString::from(format!("{}-{message_id}", model::test_ids().surface));
+    framed_surface(id, message_id, surface, view, with_caption, inert, cx)
+}
+
+/// #EXP-2374 (plan-card.json `pages`): page `index`'s own view in THE card
+/// surface frame (the `Preview` caption above), under the page's text and
+/// pictures, above its question. Live (built on the next frame, kept in the
+/// card's draft) but never answered: only the card surface's data rides
+/// `surfaceData`. `inert` = read-only (a decided card).
+pub(crate) fn page_surface_block(message_id: &str, index: usize, raw: &Value, inert: bool, window: &Window, cx: &mut App) -> Option<AnyElement> {
+    let surface = domain::session_tree::card_surface(Some(raw))?;
+    let tried = draft(message_id, cx).is_some_and(|draft| draft.page_surfaces.contains_key(&index));
+    if !tried && surface.readable() {
+        draft_mut(message_id, cx).page_surfaces.insert(index, None);
+        let (id, built) = (message_id.to_string(), surface.clone());
+        window.defer(cx, move |window, cx| {
+            let host = Rc::new(CardSurfaceHost::new(cx));
+            let view = card_surface_view(&format!("plan-card-{id}-page-{index}"), &built, host, window, cx);
+            draft_mut(&id, cx).page_surfaces.insert(index, view);
+            cx.refresh_windows();
+        });
+    }
+    let view = draft(message_id, cx).and_then(|draft| draft.page_surfaces.get(&index).cloned().flatten());
+    let id = SharedString::from(format!("{}-{message_id}-page-{index}", model::test_ids().surface));
+    Some(framed_surface(id, &format!("{message_id}-page-{index}"), &surface, view, true, inert, cx))
+}
+
+#[allow(clippy::too_many_arguments)] // one frame's facts
+fn framed_surface(
+    id: SharedString,
+    marker_key: &str,
+    surface: &CardSurface,
+    view: Option<Entity<SurfaceView>>,
+    with_caption: bool,
+    inert: bool,
+    cx: &App,
+) -> AnyElement {
     let copy = model::copy();
     let card = model::card();
     if !surface.readable() {
-        let marker = crate::surface_card::unread_marker(message_id, cx);
+        let marker = crate::surface_card::unread_marker(marker_key, cx);
         return div().mt(px(card.block_gap)).w_full().min_w_0().child(marker).into_any_element();
     }
-    let view = draft(message_id, cx).and_then(|draft| draft.surface.clone());
     v_flex()
-        .id(SharedString::from(format!("{}-{message_id}", model::test_ids().surface)))
+        .id(id)
         .mt(px(card.block_gap))
         .w_full()
         .min_w_0()
