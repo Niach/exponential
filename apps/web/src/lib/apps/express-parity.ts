@@ -103,38 +103,158 @@ export function actionParams(body: unknown, action: string): ParamSpec[] {
 /** The fixed clock both runners get (fields stamped from `now` stay equal). */
 export const PARITY_NOW = `2026-12-01T09:00:00.000Z`
 
-/** Deterministic inputs, as a form submits them. `create`: every optional
- *  left empty (a Text or Date field's "", a number's null, a Switch's
- *  false), so the empty-value paths are compared; a choice (an enum, or a
- *  Text whose format 6 param lists an `enum`) takes its first value, as a
- *  Select with its default does. `edit`: every param filled, other values
- *  than the create's. `refs` = a row id per kind (the edit's target among
- *  them); `six` = the format 6 action's params schema (its `enum`s). */
-export function parityArgs(params: readonly ParamSpec[], phase: `create` | `edit`, refs: Record<string, string> = {}, six?: unknown): Record<string, unknown> {
-  const edit = phase === `edit`
+/** #VAPP-337: a uuid-shaped Text value (a member id: some Better Auth ids
+ *  are uuids). The host must leave it as text; a row id it is not. */
+export const PARITY_UUID = `7c9e6679-7425-40de-944b-e07fc1f90ae7`
+
+/** The action inputs a converted action declares (`now`, `today`, `me`, or `_<input>`). */
+const HOST_INPUTS: Record<string, string> = { now: `DateTime`, today: `Date`, me: `Text` }
+
+/** A param that names a row by id (`id`, `entry`, `userId`, `ids`,
+ *  `selected`…): the port phase passes the created row's stored id there. */
+const ID_NAME = /^(id|ids|selected|selection|row|rows)$|(Id|Ids|_id|_ids)$/
+/** A Text param that holds a person (`userId`, `member`, `who`…): a uuid-shaped member id. */
+const PERSON_NAME = /^(user|member|owner|assignee|author|person|who|me)(Id|_id)?$/i
+
+/** Deterministic inputs, as a form submits them, REALISTIC where the
+ *  converters could slip (#VAPP-337): a decimal with cents, dates at month
+ *  ends, a uuid-shaped Text (`PARITY_UUID`) for every person param and for
+ *  every plain Text of an edit. `create`: every optional left empty (a Text
+ *  field's "", a number's null, a Switch's false), so the empty-value paths
+ *  are compared, but an optional Date holds the run's day (a date field's
+ *  default; `opts.emptyDates` leaves it "", the submit pass's separate
+ *  empty-date phase); a choice (an enum, or a Text whose
+ *  format 6 param lists an `enum`) takes its first value, as a Select with
+ *  its default does. `edit`: every param filled, other values than the
+ *  create's. `port` (an action that calls a port, `portAction`): as `edit`,
+ *  with an id-named Text or List<Text> param (`ids`, `entry`, `userId`…
+ *  not a person) holding the created row's stored id (`refs.row`), as a
+ *  Table's select passes it. `refs` = a row id per kind (the edit's target
+ *  among them); `six` = the format 6 action's params schema (its `enum`s).
+ *  The host's inputs (`now`, `today`, `me`, `_<input>` of their types) stay
+ *  unset: the host fills them. */
+export function parityArgs(params: readonly ParamSpec[], phase: `create` | `edit` | `port`, refs: Record<string, string> = {}, six?: unknown, opts: { emptyDates?: boolean } = {}): Record<string, unknown> {
+  const edit = phase !== `create`
   const props = isObject(six) && isObject(six.properties) ? six.properties : {}
   const out: Record<string, unknown> = {}
   for (const p of params) {
     const b = bare(p.type)
+    // The host's action inputs (`hostArgs` fills them: the clock, the member): never pressed.
+    if (HOST_INPUTS[p.name.replace(/^_/, ``)] === p.type.trim()) continue
     const hinted = isObject(props[p.name]) && Array.isArray((props[p.name] as Record<string, unknown>).enum) ? ((props[p.name] as Record<string, unknown>).enum as unknown[]).map(String) : null
     const values = enumValues(p.type) ?? (b === `Text` ? hinted : null)
     const ref = refKind(p.type)
-    if (!edit && optional(p.type) && !ref && !values) {
+    const person = PERSON_NAME.test(p.name)
+    const rowId = phase === `port` && !person && refs.row !== undefined && (ID_NAME.test(p.name) || Object.keys(refs).some((k) => k.toLowerCase() === p.name.toLowerCase())) ? refs.row : undefined
+    // (b) An optional Date is the run's day, as a date field defaults to it
+    // (`emptyDates` leaves it "", the empty-form case of a separate phase).
+    if (!edit && optional(p.type) && b === `Date` && !opts.emptyDates) {
+      out[p.name] = PARITY_NOW.slice(0, 10)
+      continue
+    }
+    if (!edit && optional(p.type) && !ref && !values && !person) {
       out[p.name] = b === `Dec` || b === `Int` || b === `Money` ? null : b === `Bool` ? false : b.startsWith(`List<`) ? [] : ``
       continue
     }
     if (ref) out[p.name] = refs[ref] ?? ``
     else if (values) out[p.name] = values[edit && values.length > 1 ? 1 : 0]
-    else if (b === `Text`) out[p.name] = `Parity ${p.name}${edit ? ` edited` : ``}`
-    else if (b === `Dec` || b === `Money`) out[p.name] = edit ? 3.75 : 2.5
+    else if (b === `Text`) out[p.name] = rowId ?? (person || edit ? PARITY_UUID : `Parity ${p.name}`)
+    else if (b === `Dec` || b === `Money`) out[p.name] = edit ? 0.1 : 7.25
     else if (b === `Int`) out[p.name] = edit ? 4 : 3
     else if (b === `Bool`) out[p.name] = true
-    else if (b === `Date`) out[p.name] = edit ? `2026-12-02` : `2026-12-01`
-    else if (b === `DateTime`) out[p.name] = edit ? `2026-12-02T10:30:00.000Z` : `2026-12-01T09:30:00.000Z`
-    else if (b === `List<Text>`) out[p.name] = [`Parity ${p.name} 1`]
+    else if (b === `Date`) out[p.name] = edit ? `2026-12-31` : `2026-02-28`
+    else if (b === `DateTime`) out[p.name] = edit ? `2026-12-31T23:30:00.250Z` : `2026-02-28T09:30:00.000Z`
+    else if (b === `List<Text>`) out[p.name] = rowId !== undefined ? [rowId] : edit ? [PARITY_UUID] : [`Parity ${p.name} 1`]
     else out[p.name] = null
   }
   return out
+}
+
+/** #VAPP-337: the first action besides the main create and edit that
+ *  inserts nothing and whose steps call a port (a `ui` effect, a device or network port) and whose params
+ *  the check can fill (a Ref only to the created kind): `pick`, `open_edit`,
+ *  `refresh`… The submit pass presses it on the row each path created. */
+export function portAction(body: unknown, main: MainActions): { action: string } | null {
+  if (!main.create) return null
+  const kind = main.create.kind
+  const actions = isObject(body) && isObject(body.actions) ? body.actions : {}
+  for (const a of shapes(body)) {
+    if (a.name === main.create.action || a.name === main.edit?.action) continue
+    const def = actions[a.name]
+    const steps = isObject(def) && Array.isArray(def.steps) ? def.steps : []
+    if (!steps.some((s) => isObject(s) && s.op === `port`)) continue
+    // Not a second create: both paths write into the same app, so a create's
+    // uniqueness check would see the other path's row.
+    if (a.inserts.length > 0) continue
+    if (a.params.every((p) => refKind(p.type) === kind || fillable(p, {}))) return { action: a.name }
+  }
+  return null
+}
+
+/** One screen write (`set` in format 6, `ui.setSurface` in format 7). */
+export interface ScreenSet {
+  path: string
+  value: unknown
+}
+
+/** #VAPP-337: every difference between the screen writes of the two paths,
+ *  one line each: the count, each write's path, and its value with its JSON
+ *  type (a Dec as text where format 6 wrote a number; an engine id where
+ *  format 6 wrote the stored uuid). `rows6`/`rows7` = the ids each path's
+ *  own rows have (the same row on both sides): the same in place. */
+export function screenDiff(six: readonly ScreenSet[], seven: readonly ScreenSet[], rows6: readonly string[] = [], rows7: readonly string[] = []): string[] {
+  const out: string[] = []
+  const norm = (v: unknown, ids: readonly string[]): unknown => {
+    if (typeof v === `string`) {
+      const i = ids.indexOf(v)
+      return i >= 0 ? `(row ${i + 1})` : v
+    }
+    if (Array.isArray(v)) return v.map((x) => norm(x, ids))
+    if (isObject(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, norm(x, ids)]))
+    return v
+  }
+  if (six.length !== seven.length) out.push(`screen writes: format 6 ${six.length} ≠ format 7 ${seven.length}`)
+  for (const [i, a] of six.entries()) {
+    const b = seven[i]
+    if (!b) break
+    if (a.path !== b.path) out.push(`screen write ${i + 1}: path format 6 ${show(a.path)} ≠ format 7 ${show(b.path)}`)
+    const va = norm(a.value, rows6)
+    const vb = norm(b.value, rows7)
+    if (!sameJson(va, vb)) out.push(`screen ${a.path}: format 6 ${show(va)} ≠ format 7 ${show(vb)}`)
+  }
+  return out
+}
+
+/** Whether `params` have an optional Date (the submit pass's empty-date phase runs then). */
+export const hasOptionalDate = (params: readonly ParamSpec[]): boolean => params.some((p) => optional(p.type) && bare(p.type) === `Date`)
+
+/** A difference the flag day accepts: shown in the report as a named note,
+ *  never a failure. Matched by app id (any spelling: `exponential.standup`
+ *  = `exponential-standup`), action, the phase it shows in and a field the
+ *  difference line names. */
+export interface KnownDifference {
+  app: string
+  action: string
+  phase: `create` | `create-empty` | `edit` | `port`
+  field: string
+  reason: string
+}
+
+export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
+  {
+    app: `exponential.standup`,
+    action: `post`,
+    phase: `create-empty`,
+    field: `date`,
+    reason: `standup post: format 6 refuses an empty optional date; format 7 applies the app's own \`_today\` fallback`,
+  },
+]
+
+const sameAppId = (a: string, b: string) => a.toLowerCase().replace(/[^a-z0-9]+/g, `-`) === b.toLowerCase().replace(/[^a-z0-9]+/g, `-`)
+
+/** The known difference a diff line of `app`'s `action` in `phase` is, else null. */
+export function knownDifference(app: string, action: string, phase: KnownDifference[`phase`], line: string, known: readonly KnownDifference[] = KNOWN_DIFFERENCES): KnownDifference | null {
+  return known.find((k) => sameAppId(k.app, app) && k.action === action && k.phase === phase && new RegExp(`(^|[^A-Za-z0-9_])${k.field}([^A-Za-z0-9_]|$)`).test(line)) ?? null
 }
 
 /** One stored row as `apps.records.list` returns it (computed fields in `data`). */
@@ -180,56 +300,6 @@ export function rowDiff(six: ReadRow, seven: ReadRow, ignore: readonly string[] 
     const b = Object.hasOwn(seven.data, k) ? seven.data[k] : undefined
     if (a === undefined && b === undefined) continue
     if (a === undefined || b === undefined || !sameJson(a, b)) out.push(`data.${k}: format 6 ${show(a)} ≠ format 7 ${show(b)}`)
-  }
-  return out
-}
-
-// ─── port actions (#VAPP-340) ───────────────────────────────────────────────
-
-/** The id the port-action pass passes for a Text param: a uuid, as a screen
- *  passes a device, member or issue id (the value format 6 sends on as is). */
-export const PARITY_UUID = `4b3c2d1e-0f9a-4b8c-8d7e-6f5a4b3c2d1e`
-
-/** The actions whose steps call a port that is neither `ui` nor `seq`
- *  (declaration order), with their params, when the check can fill them. */
-export function portActions(body: unknown): { action: string; params: ParamSpec[] }[] {
-  const ports = isObject(body) && isObject(body.ports) ? body.ports : {}
-  const outside = (name: unknown) => typeof name === `string` && isObject(ports[name]) && ![`ui`, `seq`].includes(String((ports[name] as Record<string, unknown>).kind))
-  const actions = isObject(body) && isObject(body.actions) ? body.actions : {}
-  return shapes(body)
-    .filter((a) => {
-      const raw = actions[a.name]
-      return isObject(raw) && Array.isArray(raw.uses) && raw.uses.some(outside) && a.params.every((p) => fillable(p, {}))
-    })
-    .map((a) => ({ action: a.name, params: a.params }))
-}
-
-/** A port action's inputs: every param filled as the edit fills it, a Text
- *  one with `PARITY_UUID` (an id a screen passes through to the call). */
-export function portArgs(params: readonly ParamSpec[], six?: unknown): Record<string, unknown> {
-  const out = parityArgs(params, `edit`, {}, six)
-  for (const p of params) if (bare(p.type) === `Text` && typeof out[p.name] === `string` && out[p.name]!.toString().startsWith(`Parity `)) out[p.name] = PARITY_UUID
-  return out
-}
-
-/** One call a runner made or planned: the function and its args. */
-export type ParityCall = { name: string; args: Record<string, unknown> }
-
-/** Every difference between the Exponential calls format 6 planned and
- *  format 7 released, one line each (count, then per call the function and
- *  each arg: absent vs null, the JSON type, the value). */
-export function callDiff(six: readonly ParityCall[], seven: readonly ParityCall[]): string[] {
-  const out: string[] = []
-  if (six.length !== seven.length) out.push(`calls: format 6 ${six.map((c) => c.name).join(`, `) || `none`} ≠ format 7 ${seven.map((c) => c.name).join(`, `) || `none`}`)
-  for (const [i, a] of six.entries()) {
-    const b = seven[i]
-    if (!b) break
-    if (a.name !== b.name) out.push(`call ${i + 1}: format 6 ${a.name} ≠ format 7 ${b.name}`)
-    for (const k of [...new Set([...Object.keys(a.args), ...Object.keys(b.args)])].sort()) {
-      const x = Object.hasOwn(a.args, k) ? a.args[k] : undefined
-      const y = Object.hasOwn(b.args, k) ? b.args[k] : undefined
-      if (!(x === undefined && y === undefined) && (x === undefined || y === undefined || !sameJson(x, y))) out.push(`call ${i + 1} ${a.name}.${k}: format 6 ${show(x)} ≠ format 7 ${show(y)}`)
-    }
   }
   return out
 }

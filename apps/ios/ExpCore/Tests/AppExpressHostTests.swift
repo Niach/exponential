@@ -105,10 +105,10 @@ final class AppExpressHostTests: XCTestCase {
         ))
         let rowsJson = #"[{"id":"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0","kind":"entry","data":{"hours":7.5}}]"#
         XCTAssertEqual(fake.requests["state"], #"{"body":\#(app.body),"rows":\#(rowsJson)}"#)
-        XCTAssertEqual(fake.requests["args"], #"{"body":\#(app.body),"action":"log","args":{"hours":2}}"#)
+        XCTAssertEqual(fake.requests["args"], #"{"body":\#(app.body),"action":"log","args":{"hours":2},"rows":\#(rowsJson)}"#)
         XCTAssertEqual(
             fake.requests["run"],
-            #"{"package":"tt","body":\#(app.engineBody),"portKinds":{"exponential":{"ops":{}}},"state":{"Entry":[{"id":"0f1e","hours":"7.5"}]},"invocation":{"action":"log","args":{"hours":"2"},"origin":"gesture","now":"2025-12-02T10:00:00.500Z","rand":"ab","device":"ios-1"}}"#
+            #"{"package":"tt","body":\#(app.engineBody),"portKinds":{"exponential":{"ops":{}}},"state":{"Entry":[{"id":"0f1e","hours":"7.5"}]},"invocation":{"action":"log","args":{"hours":"2"},"origin":"gesture","now":"2025-12-02T10:00:00.500Z","rand":"ab","device":"ios-1"},"screenForms":true}"#
         )
         // The outbox goes to the boundary verbatim, in step order.
         XCTAssertEqual(

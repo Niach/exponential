@@ -37,6 +37,7 @@ interface Contract {
   teamRole: Section
   boardIcon: Section
   deviceIcon: Section
+  deviceKind: Section
   commentKind: Section
   commentSource: Section
   commentAudience: Section
@@ -538,6 +539,7 @@ ${swiftStringArray("issueEstimationValues", contract.issueEstimation.values)}
 ${swiftStringArray("teamRoleValues", contract.teamRole.values)}
 ${swiftStringArray("boardIconValues", contract.boardIcon.values)}
 ${swiftStringArray("deviceIconValues", contract.deviceIcon.values)}
+${swiftStringArray("deviceKindValues", contract.deviceKind.values)}
 ${swiftStringArray("commentKindValues", contract.commentKind.values)}
 ${swiftStringArray("commentSourceValues", contract.commentSource.values)}
 ${swiftStringArray("commentAudienceValues", contract.commentAudience.values)}
@@ -720,6 +722,7 @@ ${kotlinStringArray("issueEstimationValues", contract.issueEstimation.values)}
 ${kotlinStringArray("teamRoleValues", contract.teamRole.values)}
 ${kotlinStringArray("boardIconValues", contract.boardIcon.values)}
 ${kotlinStringArray("deviceIconValues", contract.deviceIcon.values)}
+${kotlinStringArray("deviceKindValues", contract.deviceKind.values)}
 ${kotlinStringArray("commentKindValues", contract.commentKind.values)}
 ${kotlinStringArray("commentSourceValues", contract.commentSource.values)}
 ${kotlinStringArray("commentAudienceValues", contract.commentAudience.values)}
@@ -904,6 +907,7 @@ ${rustStrSlice("issueEstimationValues", contract.issueEstimation.values)}
 ${rustStrSlice("teamRoleValues", contract.teamRole.values)}
 ${rustStrSlice("boardIconValues", contract.boardIcon.values)}
 ${rustStrSlice("deviceIconValues", contract.deviceIcon.values)}
+${rustStrSlice("deviceKindValues", contract.deviceKind.values)}
 ${rustStrSlice("commentKindValues", contract.commentKind.values)}
 ${rustStrSlice("commentSourceValues", contract.commentSource.values)}
 ${rustStrSlice("commentAudienceValues", contract.commentAudience.values)}

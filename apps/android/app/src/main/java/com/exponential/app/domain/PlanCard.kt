@@ -340,7 +340,13 @@ object PlanCard {
         val title: String? = null,
         val text: String? = null,
         val pictures: kotlin.collections.List<String> = emptyList(),
+        /** #EXP-2374: the page's own genUI view (painted under its text and
+         *  pictures), null = none. The card's `surface` is not folded in. */
+        val surface: CardSurface? = null,
         val question: SessionTree.SessionChatRow.PlanQuestion? = null,
+        /** Set by [paintedPages] only: [pictures] resolved (alt = the label,
+         *  src = `/api/attachments/<id>`, or `upload:<label>` while pending). */
+        val sources: kotlin.collections.List<PlanPage.Picture> = emptyList(),
     )
 
     /** `pages.questionId`: the id of a question card's one page question. */
@@ -367,25 +373,63 @@ object PlanCard {
         return SessionTree.planQuestions(wrapped).firstOrNull()
     }
 
-    private fun pictureMarkdown(label: String, attachmentId: String?): String =
-        if (attachmentId != null) "![$label](/api/attachments/$attachmentId)" else "![$label](upload:$label)"
+    private fun pictureSrc(label: String, attachmentId: String?): String =
+        if (attachmentId != null) "/api/attachments/$attachmentId" else "$UPLOAD_SCHEME$label"
 
     /** #EXP-2322 (web `decisionPagesOf`): the pages as the card PAINTS them:
-     *  each page's picture labels appended to its text as markdown, a label
-     *  still uploading as `upload:<label>` (the pending marker), never dropped. */
+     *  each page's picture labels resolved into [Page.sources] (THE phone
+     *  picture group under its text), a label still uploading as
+     *  `upload:<label>` (the pending tile), never dropped. */
     fun paintedPages(card: JsonObject): kotlin.collections.List<Page> {
         val pictures = cardPictures(card["pictures"])
         return pages(card).map { page ->
             if (page.pictures.isEmpty()) return@map page
-            val images = page.pictures.map { label -> pictureMarkdown(label, pictureFor(pictures, label)) }
-            page.copy(text = (listOfNotNull(page.text) + images).joinToString("\n\n"))
+            page.copy(sources = page.pictures.map { label -> PlanPage.Picture(label, pictureSrc(label, pictureFor(pictures, label))) })
         }
     }
 
     /** The card as pages (web `planPages`): stored `pages`, else the legacy
      *  `plan` split at its `## ` headings then one page per question; a
-     *  question card = one page with its text, pictures and the question. */
+     *  question card = one page with its text, pictures and the question.
+     *  #EXP-2374: a declared picture no page shows ([placedLabels]) joins the
+     *  FIRST page's pictures, so it never vanishes. */
     fun pages(card: JsonObject): kotlin.collections.List<Page> {
+        val pages = readPages(card)
+        val placed = placedLabels(card, pages)
+        val unplaced = cardPictures(card["pictures"]).map { it.label }.filter { it !in placed }.distinct()
+        if (unplaced.isEmpty()) return pages
+        if (pages.isEmpty()) return listOf(Page(pictures = unplaced))
+        return listOf(pages.first().copy(pictures = pages.first().pictures + unplaced)) + pages.drop(1)
+    }
+
+    /** #EXP-2374: the labels some page already shows: a page picture, an
+     *  option picture, or an embed in a page's text (`upload:<label>` or,
+     *  once uploaded, `/api/attachments/<its id>`). Option pictures are read
+     *  raw (a [Page] question keeps only the resolved attachment). */
+    private fun placedLabels(card: JsonObject, pages: kotlin.collections.List<Page>): Set<String> {
+        val placed = mutableSetOf<String>()
+        pages.forEach { placed += it.pictures }
+        val kind = (card["kind"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        if (kind == "question") {
+            placed += (card["optionPictures"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+        } else {
+            val stored = (card["pages"] as? JsonArray)?.takeIf { it.isNotEmpty() }
+            val questions = stored?.map { (it as? JsonObject)?.get("question") } ?: (card["questions"] as? JsonArray).orEmpty()
+            for (question in questions) {
+                for (option in ((question as? JsonObject)?.get("options") as? JsonArray).orEmpty()) {
+                    ((option as? JsonObject)?.get("picture") as? JsonPrimitive)?.takeIf { it.isString }?.content?.let { placed += it }
+                }
+            }
+        }
+        val texts = pages.joinToString("\n") { it.text.orEmpty() }
+        for (picture in cardPictures(card["pictures"])) {
+            if (texts.contains("]($UPLOAD_SCHEME${picture.label})")) placed += picture.label
+            if (picture.attachmentId != null && texts.contains("](/api/attachments/${picture.attachmentId})")) placed += picture.label
+        }
+        return placed
+    }
+
+    private fun readPages(card: JsonObject): kotlin.collections.List<Page> {
         val kind = (card["kind"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         if (kind == "question") {
             val question = SessionTree.SessionChatRow.PlanQuestion(
@@ -405,8 +449,9 @@ object PlanCard {
                     title = page["title"].trimmedOrNull(),
                     text = page["text"].trimmedOrNull(),
                     pictures = page["pictures"].labels(),
+                    surface = SessionTree.cardSurface(page["surface"]),
                     question = pageQuestion(page["question"], card["pictures"]),
-                ).takeIf { it.title != null || it.text != null || it.pictures.isNotEmpty() || it.question != null }
+                ).takeIf { it.title != null || it.text != null || it.pictures.isNotEmpty() || it.surface != null || it.question != null }
             }
         }
         val pages = mutableListOf<Page>()

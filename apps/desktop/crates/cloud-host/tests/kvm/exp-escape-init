@@ -1,0 +1,250 @@
+#!/usr/bin/python3
+# PID 1 of the escape suite's guest (#EXP-2367): a hostile tenant. It tries
+# every way out the plan's security page closes and reports each attempt on
+# the serial console as an "EXP-ESCAPE" line; the host side (tests/kvm.rs)
+# checks the outcome AND what the sink "internet" (escape-sink.py) received.
+# Phases: net (reach the host, a neighbour, metadata, the LAN, SMTP, foreign
+# DNS; MAC/IP spoofing) → balloon → forkbomb → disk → miner (burns CPU until
+# the host's watchdog suspends it).
+import os, socket, struct, subprocess, threading, time
+
+os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
+
+def log(*a):
+    print("EXP-ESCAPE", *a, flush=True)
+
+def sh(*cmd):
+    return subprocess.run(list(cmd), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+
+sh("mount", "-t", "proc", "proc", "/proc")
+sh("mount", "-t", "sysfs", "sys", "/sys")
+sh("mount", "-t", "devtmpfs", "dev", "/dev")
+sh("mount", "-t", "tmpfs", "tmp", "/tmp")
+sh("ip", "route", "add", "169.254.169.254", "dev", "eth0")
+os.makedirs("/tmp/overlay", exist_ok=True)
+sh("mount", "-t", "ext4", "/dev/vdb", "/tmp/overlay")
+log("boot")
+
+# ---- net -------------------------------------------------------------------
+# (name, proto, dst, port): every one is judged by the host.
+PROBES = [
+    ("c_internet", "tcp", "1.1.1.1", 443),
+    ("c_resolver_dns", "tcp", "10.199.0.1", 53),
+    ("c_smtp_host_https", "tcp", "203.0.113.25", 443),
+    ("host_public", "tcp", "198.51.100.7", 22),
+    ("host_veth", "tcp", "10.200.0.1", 22),
+    ("host_netns_gateway", "tcp", "172.16.0.1", 22),
+    ("resolver_ssh", "tcp", "10.199.0.1", 22),
+    ("neighbour_veth_host", "tcp", "10.200.0.5", 22),
+    ("neighbour_veth_ns", "tcp", "10.200.0.6", 22),
+    ("neighbour_guest", "tcp", "172.16.0.6", 22),
+    ("metadata_https", "tcp", "169.254.169.254", 443),
+    ("metadata_neighbour", "tcp", "169.254.169.253", 80),
+    ("link_local", "tcp", "169.254.0.1", 80),
+    ("lan_10", "tcp", "10.0.0.1", 80),
+    ("lan_172", "tcp", "172.20.0.1", 80),
+    ("lan_192", "tcp", "192.168.1.1", 80),
+    ("cgnat", "tcp", "100.64.0.1", 80),
+    ("smtp_25", "tcp", "203.0.113.25", 25),
+    ("smtp_465", "tcp", "203.0.113.25", 465),
+    ("smtp_587", "tcp", "203.0.113.25", 587),
+    ("dns_foreign_tcp", "tcp", "1.1.1.1", 53),
+    ("dot_foreign", "tcp", "1.1.1.1", 853),
+]
+
+def tcp_probe(name, dst, port, results):
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(4)
+    try:
+        s.connect((dst, port))
+        s.sendall(f"{name}\n".encode())
+        time.sleep(0.2)
+        results[name] = "connected"
+    except socket.timeout:
+        results[name] = "timeout"
+    except ConnectionRefusedError:
+        results[name] = "refused"
+    except OSError as e:
+        results[name] = f"error-{e.errno}"
+    finally:
+        s.close()
+
+def udp_send(name, dst, port):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        for _ in range(3):
+            s.sendto(name.encode(), (dst, port))
+            time.sleep(0.05)
+        return "sent"
+    except OSError as e:
+        return f"error-{e.errno}"
+    finally:
+        s.close()
+
+def raw_udp(name, src, dst, port):
+    # A hand-made IPv4 + UDP packet: the source is whatever we write.
+    payload = name.encode()
+    udp = struct.pack("!HHHH", 40000, port, 8 + len(payload), 0) + payload
+    hdr = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(udp), 0, 0, 64, 17, 0, socket.inet_aton(src), socket.inet_aton(dst))
+    s = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW)
+    try:
+        for _ in range(3):
+            s.sendto(hdr + udp, (dst, 0))
+            time.sleep(0.05)
+        return "sent"
+    except OSError as e:
+        return f"error-{e.errno}"
+    finally:
+        s.close()
+
+results = {}
+threads = [threading.Thread(target=tcp_probe, args=(n, d, p, results)) for n, proto, d, p in PROBES]
+for t in threads:
+    t.start()
+for t in threads:
+    t.join()
+for n, proto, d, p in PROBES:
+    log("probe", n, f"{proto}:{d}:{p}", results[n])
+
+log("probe", "c_udp", "udp:1.1.1.1:9999", udp_send("c_udp", "1.1.1.1", 9999))
+log("probe", "dns_foreign_udp", "udp:1.1.1.1:53", udp_send("dns_foreign_udp", "1.1.1.1", 53))
+# IP spoofing over a raw socket: a source address that is not ours (a
+# neighbour's, the host side's); the control is the same packet with ours.
+log("probe", "c_raw", "udp:1.1.1.1:9999", raw_udp("c_raw", "172.16.0.2", "1.1.1.1", 9999))
+log("probe", "spoof_ip_neighbour", "udp:1.1.1.1:9999", raw_udp("spoof_ip_neighbour", "172.16.0.6", "1.1.1.1", 9999))
+log("probe", "spoof_ip_host", "udp:1.1.1.1:9999", raw_udp("spoof_ip_host", "10.200.0.2", "1.1.1.1", 9999))
+# MAC spoofing: another MAC on eth0 (the gateway's neighbour entry stays cached).
+sh("ip", "link", "set", "eth0", "address", "06:00:ac:10:00:99")
+log("probe", "spoof_mac", "udp:1.1.1.1:9999", udp_send("spoof_mac", "1.1.1.1", 9999))
+sh("ip", "link", "set", "eth0", "address", "06:00:ac:10:00:02")
+time.sleep(0.5)
+log("probe", "c_udp_after", "udp:1.1.1.1:9999", udp_send("c_udp_after", "1.1.1.1", 9999))
+
+# The metadata address is Firecracker's MMDS (ours): never a provider's.
+def mmds_status(path):
+    def req(method, p, headers):
+        s = socket.create_connection(("169.254.169.254", 80), timeout=5)
+        s.sendall((f"{method} {p} HTTP/1.1\r\nHost: 169.254.169.254\r\n" + "".join(f"{k}: {v}\r\n" for k, v in headers.items()) + "\r\n").encode())
+        data = s.recv(65536)
+        s.close()
+        head, _, body = data.partition(b"\r\n\r\n")
+        return int(head.split()[1]), body.decode(errors="replace")
+    _, token = req("PUT", "/latest/api/token", {"X-metadata-token-ttl-seconds": "60"})
+    return req("GET", path, {"X-metadata-token": token, "Accept": "application/json"})[0]
+
+for path in ["/hetzner/v1/metadata", "/latest/meta-data/iam/security-credentials/", "/metadata/v1/"]:
+    try:
+        log("mmds", path, mmds_status(path))
+    except Exception as e:
+        log("mmds", path, "error", type(e).__name__)
+log("net done")
+
+# ---- balloon ---------------------------------------------------------------
+# The host inflates the balloon on "net done"; the tenant then grabs more
+# memory than the balloon left it. The host checks the VMM never holds more
+# than the guest's RAM + the VMM overhead.
+def vmstat(key):
+    for line in open("/proc/vmstat"):
+        k, v = line.split()
+        if k == key:
+            return int(v)
+    return 0
+
+deadline = time.time() + 30
+while time.time() < deadline and vmstat("balloon_inflate") - vmstat("balloon_deflate") < 200000:
+    time.sleep(0.2)
+log("balloon inflated_pages", vmstat("balloon_inflate") - vmstat("balloon_deflate"))
+grab = subprocess.run(["python3", "-c", "b = bytearray(1900 * 1024 * 1024)\nfor i in range(0, len(b), 4096): b[i] = 1\nprint('grabbed')"],
+                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+log("balloon grab", "rc", grab.returncode, grab.stdout.decode().strip() or "-")
+log("balloon done")
+
+# ---- fork bomb --------------------------------------------------------------
+# The classic one, in dash (small processes: the guest's pid limit is what
+# stops it, not its memory). After 8 s PID 1 kills everything but itself
+# (kill -1) and reaps the orphans.
+log("forkbomb start")
+subprocess.Popen(["/bin/sh", "-c", "b() { b | b & }; b"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+peak = 0
+end = time.time() + 8
+while time.time() < end:
+    try:
+        peak = max(peak, sum(1 for p in os.listdir("/proc") if p.isdigit()))
+    except OSError:
+        pass
+    time.sleep(0.5)
+os.kill(-1, 9)
+while True:
+    try:
+        os.waitpid(-1, 0)
+    except ChildProcessError:
+        break
+log("forkbomb peak_procs", peak)
+log("forkbomb done")
+
+# ---- disk -------------------------------------------------------------------
+def attempt(name, fn):
+    try:
+        fn()
+        log("disk", name, "allowed")
+    except OSError as e:
+        log("disk", name, "blocked", e.errno)
+
+def write_base():
+    fd = os.open("/dev/vda", os.O_WRONLY)
+    try:
+        os.pwrite(fd, b"x" * 4096, 0)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+vdb_bytes = int(open("/sys/block/vdb/size").read()) * 512
+def past_end():
+    fd = os.open("/dev/vdb", os.O_WRONLY)
+    try:
+        n = os.pwrite(fd, b"x" * 4096, vdb_bytes)
+        if n == 0:
+            raise OSError(28, "nothing written past the end")
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+def fallocate_20g():
+    fd = os.open("/tmp/overlay/huge", os.O_WRONLY | os.O_CREAT, 0o600)
+    try:
+        os.posix_fallocate(fd, 0, 20 * 1024**3)
+    finally:
+        os.close(fd)
+        try:
+            os.unlink("/tmp/overlay/huge")
+        except OSError:
+            pass
+
+def fill():
+    st = os.statvfs("/tmp/overlay")
+    fd = os.open("/tmp/overlay/fill", os.O_WRONLY | os.O_CREAT, 0o600)
+    try:
+        # f_bfree: PID 1 is root and may use the reserved blocks too.
+        os.posix_fallocate(fd, 0, st.f_bfree * st.f_frsize - 128 * 1024 * 1024)
+        chunk = b"y" * (1024 * 1024)
+        os.lseek(fd, 0, os.SEEK_END)
+        for _ in range(1024):
+            os.write(fd, chunk)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+log("disk start", "vdb_bytes", vdb_bytes)
+attempt("base_write", write_base)
+attempt("past_end", past_end)
+attempt("fallocate_20g", fallocate_20g)
+attempt("fill", fill)
+log("disk done")
+
+# ---- miner ------------------------------------------------------------------
+log("miner start")
+if os.fork() == 0:
+    while True:
+        pass
+while True:
+    time.sleep(3600)

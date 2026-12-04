@@ -28,6 +28,8 @@ mod call_view;
 mod card_taps;
 mod action_error;
 mod answer_attachments;
+// #EXP-2382: a waiting card's answer typed in THE session composer.
+mod answer_mode;
 // EXP-1252: moving a live session to another device (the session composer's Device pin).
 mod device_move;
 mod agent_login;
@@ -315,6 +317,7 @@ mod title_bar;
 mod undock;
 mod usage_bar;
 mod usage_sheet;
+mod weekly_usage;
 mod work_header;
 mod agent_account_actions;
 mod undocked_terminal;

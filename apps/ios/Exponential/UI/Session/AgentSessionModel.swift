@@ -1838,24 +1838,6 @@ final class AgentSessionModel {
         Task { await sendMessage(message) }
     }
 
-    /// EXP-746: switch to one of the modes `config_state.modes[]` advertised.
-    ///
-    /// Fire-and-forget — the publisher re-emits `config_state` once it
-    /// applied, and THAT repaint is the confirmation, so there is no lock and
-    /// no expiry task (unlike `sendAnswer`). An agent that refuses simply
-    /// re-emits the old mode and the chip snaps back.
-    ///
-    /// Gated on `canSteer`, not merely `connected`, so the chip dims as
-    /// honestly as the send button on a paused or ended run.
-    ///
-    /// EXP-772 retired the `set_config` sender with the option chips: model
-    /// and effort are launch decisions now, and the engine publishes an empty
-    /// `config_state.options` to say so.
-    func sendMode(id: String) {
-        guard !id.isEmpty, canSteer else { return }
-        send(frame: ["t": "set_mode", "id": id])
-    }
-
     /// EXP-790/EXP-1295: stop the agent's current turn (`sessions.stop`) —
     /// the header's Stop and the composer's Stop glyph while the agent works
     /// and the field is empty. The turn's own `idle` edge is the
@@ -2427,6 +2409,47 @@ final class AgentSessionModel {
             )
         }
     }
+
+    // MARK: - Weekly limit (#EXP-2370)
+
+    /// weekly-usage.json: the `billing.weeklyUsage` feed of this session;
+    /// nil (none, or a failed read) = nothing draws.
+    private(set) var weeklyFeed: WeeklyUsageFeed?
+
+    /// THE weekly view (the usage sheet's first section, the Alert over the
+    /// composer, Send disabled), in the viewer's own zone.
+    var weeklyView: WeeklyUsageView? {
+        WeeklyUsage.view(
+            feed: weeklyFeed, now: activityNow, utcOffsetMinutes: TimeZone.current.secondsFromGMT(for: activityNow) / 60
+        )
+    }
+
+    /// The week is used up on the Exponential AI account: Send is disabled
+    /// (Stop still stops).
+    var weeklySendDisabled: Bool { weeklyView?.sendDisabled ?? false }
+
+    /// Read the feed (the composer on screen: once, then every minute, and
+    /// as the usage sheet opens). An error keeps nothing drawn.
+    func refreshWeeklyUsage() async {
+        #if DEBUG
+        // Capture/dev only: `-weeklyUsageStub <preset>` = the fixture's
+        // stub, as the server's `USAGE_WEEKLY_STUB` answers it.
+        if let preset = Self.weeklyStubPreset {
+            weeklyFeed = WeeklyUsage.stub(preset, now: Date())
+            return
+        }
+        #endif
+        let feed = try? await sessionsApi.weeklyUsage(accountId: accountId, sessionId: sessionId)
+        if feed != weeklyFeed { weeklyFeed = feed }
+    }
+
+    #if DEBUG
+    static var weeklyStubPreset: String? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-weeklyUsageStub"), index + 1 < arguments.endIndex else { return nil }
+        return arguments[index + 1]
+    }
+    #endif
 
     // MARK: - Composer autocomplete (EXP-802)
 

@@ -8,6 +8,7 @@ import {
 } from "@/lib/billing"
 import { isCloudInstance } from "@/lib/bootstrap-cloud"
 import { resolveTeamAccess } from "@/lib/team-membership"
+import { weeklyUsageStub } from "@/lib/weekly-usage-stub"
 
 // #EXP-2251: nothing is sold any more. `teamPlan` is the team's limits and
 // usage (the Storage meter, the app-records count); the name and shape stay
@@ -53,4 +54,10 @@ export const billingRouter = router({
         subscription: null,
       }
     }),
+  // #EXP-2370: the Exponential AI account's weekly figures for a session's
+  // composer (weekly-usage.json). A STUB until the gateway meters usage
+  // (#EXP-2287): null unless `USAGE_WEEKLY_STUB` names a fixture preset.
+  weeklyUsage: authedProcedure
+    .input(z.object({ sessionId: z.string().uuid().optional() }))
+    .query(() => weeklyUsageStub(process.env.USAGE_WEEKLY_STUB, new Date())),
 })

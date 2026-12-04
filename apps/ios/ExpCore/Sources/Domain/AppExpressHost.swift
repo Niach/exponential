@@ -212,7 +212,7 @@ public enum AppExpressHost {
     /// The engine request of one press (`{package, body, portKinds, state, invocation}`).
     public static func runRequest(app: App, state: String, action: String, args: String, now: Date, rand: String, device: String, portKinds: String = "{}") -> String {
         let invocation = "{\"action\":\(JSONRaw.string(action)),\"args\":\(args),\"origin\":\"gesture\",\"now\":\(JSONRaw.string(isoMillis(now))),\"rand\":\(JSONRaw.string(rand)),\"device\":\(JSONRaw.string(device))}"
-        return "{\"package\":\(JSONRaw.string(app.id)),\"body\":\(app.engineBody),\"portKinds\":\(portKinds),\"state\":\(state),\"invocation\":\(invocation)}"
+        return "{\"package\":\(JSONRaw.string(app.id)),\"body\":\(app.engineBody),\"portKinds\":\(portKinds),\"state\":\(state),\"invocation\":\(invocation),\"screenForms\":true}"
     }
 
     /// The engine's ports for one run that REPLAYS answered reads (the web's
@@ -279,7 +279,7 @@ public enum AppExpressHost {
         let hostArgs: String
         do {
             state = try engine.state("{\"body\":\(app.body),\"rows\":\(rowsJson)}")
-            hostArgs = try engine.args("{\"body\":\(app.body),\"action\":\(JSONRaw.string(action)),\"args\":\(args.isEmpty ? "{}" : args)}")
+            hostArgs = try engine.args("{\"body\":\(app.body),\"action\":\(JSONRaw.string(action)),\"args\":\(args.isEmpty ? "{}" : args),\"rows\":\(rowsJson)}")
         } catch {
             return .failed("\(error)")
         }

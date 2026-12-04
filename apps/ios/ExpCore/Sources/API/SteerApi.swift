@@ -18,8 +18,7 @@ public struct DeviceOwner: Decodable, Sendable {
 
 /// EXP-437: one agent's saved launch options on a machine, as reported in
 /// the device row's `launch_defaults`. `model`/`effort` are always sent — `""` means "CLI
-/// default / omit the flag", which is a real choice, not an absence — while
-/// `planMode` is serialized only when true (absent = false).
+/// default / omit the flag", which is a real choice, not an absence.
 /// Everything is optional here anyway: the sender is a desktop of unknown
 /// vintage, and an older one may still send the EXP-690-removed skip-
 /// permissions key — Codable ignores unknown keys.
@@ -28,7 +27,6 @@ public struct DeviceOwner: Decodable, Sendable {
 public struct AgentLaunchDefaults: Decodable, Equatable, Sendable {
     public let model: String?
     public let effort: String?
-    public let planMode: Bool?
     /// EXP-1082 §6 / EXP-1005: rotate to another logged-in account of this
     /// agent when the active one hits its usage wall. The desktop owns the
     /// toggle; this client only ECHOES the stored value back on a save (see
@@ -38,12 +36,10 @@ public struct AgentLaunchDefaults: Decodable, Equatable, Sendable {
     public init(
         model: String? = nil,
         effort: String? = nil,
-        planMode: Bool? = nil,
         autoRotateAccounts: Bool? = nil
     ) {
         self.model = model
         self.effort = effort
-        self.planMode = planMode
         self.autoRotateAccounts = autoRotateAccounts
     }
 }

@@ -394,7 +394,14 @@ public final class AttachmentsApi: Sendable {
         return URL(string: base + urlString)
     }
 
-    static func isSameOrigin(_ url: URL, as base: URL?) -> Bool {
+    /// Whether `url` shares the signed-in instance's origin (scheme + host +
+    /// effective port), i.e. whether the account's bearer may ride the
+    /// request. Mirrors Android's `InstanceUrlInterceptor.resolveToken`: a URL
+    /// on any other host, even one whose path contains "/api/", is fetched
+    /// anonymously, or the session token leaks to that host. THE one copy:
+    /// the downloader, the media headers, the markdown image loader and the
+    /// attachment-link parser all ask here.
+    public static func isSameOrigin(_ url: URL, as base: URL?) -> Bool {
         guard let base,
               let scheme = url.scheme?.lowercased(),
               scheme == base.scheme?.lowercased(),

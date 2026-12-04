@@ -1,5 +1,4 @@
 import { TRPCError } from "@trpc/server"
-import { z } from "zod"
 import { PR_BODY_MAX } from "@/lib/pr-body"
 import { ForgeError, forgeFor } from "@/lib/ecode/forge"
 import { forgeRepoOf } from "@/lib/ecode/provider-config"
@@ -19,25 +18,9 @@ import { forgeRepoOf } from "@/lib/ecode/provider-config"
 export const PR_TITLE_MAX = 255
 export { PR_BODY_MAX }
 
-export const prUpdateFields = {
-  title: z.string().trim().min(1).max(PR_TITLE_MAX).optional(),
-  body: z.string().max(PR_BODY_MAX).optional(),
-}
-
 export type PrUpdateFields = {
   title?: string
   body?: string
-}
-
-/** Nothing to change is a caller mistake, not a no-op: GitHub would accept an
- *  empty PATCH and the agent would believe the description changed. */
-export function assertPrUpdateHasFields(fields: PrUpdateFields): void {
-  if (fields.title === undefined && fields.body === undefined) {
-    throw new TRPCError({
-      code: `BAD_REQUEST`,
-      message: `Pass a title, a body, or both.`,
-    })
-  }
 }
 
 export async function patchPullDescription(opts: {

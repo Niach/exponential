@@ -368,7 +368,7 @@ for c in host["changeCases"].l {
     check(call(c["id"].s ?? "", { try expressHostChanges(requestJson: req.text) }) == c["expect"], "\(c["id"].text): changes")
 }
 for c in host["argsCases"].l {
-    let req = obj(("body", host["body"]), ("action", c["action"]), ("args", c["args"]), ("inputs", c["inputs"]))
+    let req = obj(("body", host["body"]), ("action", c["action"]), ("args", c["args"]), ("inputs", c["inputs"]), ("rows", c["rows"]))
     check(call(c["id"].s ?? "", { try expressHostArgs(requestJson: req.text) }) == c["expect"], "\(c["id"].text): args")
 }
 // #VAPP-340: the `exponential` port's calls and a committed run's outbox.

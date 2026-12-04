@@ -15,31 +15,6 @@ enum AttachmentURL {
             : baseURL.absoluteString
         return URL(string: base + urlString)
     }
-
-    /// Whether `url` shares the signed-in instance's origin (scheme + host +
-    /// port), i.e. whether the account's Better-Auth bearer may ride the
-    /// request. Mirrors Android's `InstanceUrlInterceptor.resolveToken`
-    /// instance-URL match: a markdown image pointing at any other host — even
-    /// one whose path contains "/api/" — must be fetched anonymously, or the
-    /// session token leaks to that host.
-    static func isSameOrigin(_ url: URL, as base: URL?) -> Bool {
-        guard let base,
-              let scheme = url.scheme?.lowercased(),
-              scheme == base.scheme?.lowercased(),
-              let host = url.host?.lowercased(),
-              host == base.host?.lowercased()
-        else { return false }
-        return effectivePort(of: url) == effectivePort(of: base)
-    }
-
-    private static func effectivePort(of url: URL) -> Int? {
-        if let port = url.port { return port }
-        switch url.scheme?.lowercased() {
-        case "https": return 443
-        case "http": return 80
-        default: return nil
-        }
-    }
 }
 
 /// Process-wide decoded-image cache, keyed by resolved absolute URL string.
@@ -107,7 +82,7 @@ struct AttachmentImageLoader {
 
     private func fetch(_ resolved: URL, urlString: String) async throws -> Data {
         if urlString.contains("/api/"),
-           AttachmentURL.isSameOrigin(resolved, as: baseURL),
+           AttachmentsApi.isSameOrigin(resolved, as: baseURL),
            let httpClient, !accountId.isEmpty {
             return try await httpClient.get(resolved, accountId: accountId).0
         }

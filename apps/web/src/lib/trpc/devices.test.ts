@@ -178,6 +178,13 @@ vi.mock(`@/lib/trpc/voice`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/trpc/voice")>()),
   stopMeetingUnlessPrivate: h.stopMeetingUnlessPrivate,
 }))
+// #EXP-2363: which cloud device a session's install token belongs to.
+const cloud = vi.hoisted(() => ({ ofSession: vi.fn(), link: vi.fn() }))
+vi.mock(`@/lib/cloud/devices`, async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/cloud/devices")>()),
+  cloudDeviceOfSession: cloud.ofSession,
+  linkCloudDevice: cloud.link,
+}))
 vi.mock(`@/lib/client-version`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/client-version")>()),
   versionPayload: () => ({
@@ -777,6 +784,40 @@ describe(`devices.remove`, () => {
     }
     expect(order[0]).toBe(`transaction`)
     expect(h.pauseDeviceTriggers).toHaveBeenCalledWith(expect.anything(), [TEAM_A], `dev-1`)
+  })
+})
+
+describe(`devices.register — the cloud kind (#EXP-2363)`, () => {
+  const guest = devicesRouter.createCaller({
+    session: { user: { id: `actor`, name: `Actor`, email: `a@example.com` }, session: { id: `sid-1` } },
+    db: h.db,
+    request: new Request(`http://localhost/`),
+  } as never)
+
+  it(`refuses \`cloud\` from a session no cloud device's token made, and writes nothing`, async () => {
+    cloud.ofSession.mockResolvedValue(null)
+    await expect(
+      guest.register({ doctor: DOCTOR, deviceId: `vm-1`, label: `vm`, kind: `cloud` })
+    ).rejects.toMatchObject({ code: `FORBIDDEN`, message: `Only a cloud device registers as cloud` })
+    expect(cloud.ofSession).toHaveBeenCalledWith(h.db, `actor`, `sid-1`)
+    expect(h.state.inserted).toHaveLength(0)
+  })
+
+  it(`a cloud token's session registers \`cloud\` whatever it claims and links the cloud device`, async () => {
+    cloud.ofSession.mockResolvedValue(`cd-1`)
+    h.state.insertReturning = [[{ id: `row-9`, launchDefaults: null, launchDefaultsUpdatedAt: null }]]
+    const result = await guest.register({ doctor: DOCTOR, deviceId: `vm-1`, label: `vm`, kind: `server` })
+    expect(result).toMatchObject({ ok: true })
+    expect(h.state.inserted[0]).toMatchObject({ deviceId: `vm-1`, kind: `cloud` })
+    expect(h.state.upserts[0]).toMatchObject({ set: { kind: `cloud` } })
+    expect(cloud.link).toHaveBeenCalledWith(h.db, `cd-1`, `row-9`)
+  })
+
+  it(`an ordinary sign-in keeps its claimed kind and links nothing`, async () => {
+    cloud.ofSession.mockResolvedValue(null)
+    await guest.register({ doctor: DOCTOR, deviceId: `box-1`, label: `box`, kind: `server` })
+    expect(h.state.inserted[0]).toMatchObject({ kind: `server` })
+    expect(cloud.link).not.toHaveBeenCalled()
   })
 })
 

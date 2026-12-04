@@ -5,7 +5,7 @@ import Foundation
 /// member-only, so the player has to carry the account's token itself — but
 /// ONLY when the resolved URL sits on the account's own instance. A markdown
 /// link pointing at any other host is streamed anonymously, or the session
-/// token would leak to that host (the `AttachmentURL.isSameOrigin` rule the
+/// token would leak to that host (the `AttachmentsApi.isSameOrigin` rule the
 /// image loader already enforces).
 ///
 /// Foundation-only so the rule is unit-tested here; the AVFoundation call

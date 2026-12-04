@@ -112,19 +112,22 @@ pub fn port_call_json(request: &Value) -> Value {
 
 /// A committed run's outbox → `{ui: [{op, args}], calls: [{function, args,
 /// key}]}` in step order, or `{error: portUnavailable, port}` for a port this
-/// host does not serve (express-host.json `outboxCases`).
+/// host does not serve (express-host.json `outboxCases`). An entry's
+/// `screenArgs` (#VAPP-337, stored forms) win over its `args`.
 pub fn outbox(body: &Value, outbox: &Value) -> Value {
     let mut ui = Vec::new();
     let mut calls = Vec::new();
     for e in outbox.as_array().into_iter().flatten() {
         let port = e["port"].as_str().unwrap_or_default();
         let op = e["op"].as_str().unwrap_or_default();
+        // #VAPP-337: `screenArgs` (stored forms) win over the engine's args.
+        let given = e.get("screenArgs").filter(|a| !a.is_null()).unwrap_or(&e["args"]);
         if port_kind(body, port) == Some("ui") {
-            let args = if e["args"].is_object() { e["args"].clone() } else { json!({}) };
+            let args = if given.is_object() { given.clone() } else { json!({}) };
             ui.push(json!({ "op": op, "args": args }));
             continue;
         }
-        match port_call(body, port, op, &e["args"]) {
+        match port_call(body, port, op, given) {
             Ok(mut call) => {
                 call["key"] = Value::String(e["key"].as_str().unwrap_or_default().to_string());
                 calls.push(call);

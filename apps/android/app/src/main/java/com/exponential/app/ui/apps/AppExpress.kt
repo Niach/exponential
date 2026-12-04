@@ -226,7 +226,7 @@ object AppExpress {
         val pkg = (projected.envelope["id"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val stored = JsonArray(rows)
         val state = json.parseToJsonElement(engine.state(buildJsonObject { put("body", body); put("rows", stored) }.toString()))
-        val engineArgs = json.parseToJsonElement(engine.args(buildJsonObject { put("body", body); put("action", action); put("args", args) }.toString()))
+        val engineArgs = json.parseToJsonElement(engine.args(buildJsonObject { put("body", body); put("action", action); put("args", args); put("rows", stored) }.toString()))
         val request = buildJsonObject {
             put("package", pkg)
             put("body", projected.engineBody)
@@ -243,6 +243,8 @@ object AppExpress {
                     put("device", inputs.device)
                 },
             )
+            // #VAPP-337: the ui effects in the screens' forms (`screenArgs`).
+            put("screenForms", true)
         }
         val ports = ReplayPorts(engine, body, answers)
         val answer = json.parseToJsonElement(engine.run(request.toString(), ports)).jsonObject

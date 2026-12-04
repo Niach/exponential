@@ -214,7 +214,7 @@ fun main(args: Array<String>) {
         check(got == c["expect"]) { "${c["id"]}: changes ${Json.write(got)}" }
     }
     for (c in list(host["argsCases"]).map(::obj)) {
-        val got = parse(expressHostArgs(Json.write(mapOf("body" to host["body"], "action" to c["action"], "args" to c["args"], "inputs" to c["inputs"]))))
+        val got = parse(expressHostArgs(Json.write(mapOf("body" to host["body"], "action" to c["action"], "args" to c["args"], "inputs" to c["inputs"], "rows" to c["rows"]))))
         check(got == c["expect"]) { "${c["id"]}: args ${Json.write(got)}" }
     }
     // #VAPP-340: the `exponential` port: the kinds a synced host serves, a call → its function, the outbox → ui + calls

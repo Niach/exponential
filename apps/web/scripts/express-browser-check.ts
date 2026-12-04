@@ -15,10 +15,12 @@
  * imported as the flag day leaves a migrated app (v1 = its format 6 package,
  * the envelope to check published over it), a PLAIN MEMBER joins the team
  * through an invite link, and presses the app's main create and edit action
- * once through both runners (format 6 `runAction` on `apps.package`, format
- * 7 engine on `apps.express`) with the same inputs; the stored rows are
- * compared field by field. Any difference FAILS the app. `--no-walk` skips
- * the screen walk.
+ * and its first port action (#VAPP-337: a stub port where the check holds
+ * no grant) once through both runners (format 6 `runAction` on
+ * `apps.package`, format 7 engine on `apps.express`) with the same realistic
+ * inputs (a uuid-shaped Text, decimals, month-end dates); the stored rows
+ * and the screen writes are compared field by field. Any difference FAILS
+ * the app. `--no-walk` skips the screen walk.
  *
  * `export`: one JSON per app from a database (one READ-ONLY transaction, no
  * records): the format 7 envelopes it serves (`express`, `express_draft`),
@@ -536,10 +538,8 @@ async function runCheck(args: string[]): Promise<number> {
           a.result.submit = s
           if (s.skipped) a.result.notes.push(`submit: ${s.skipped}`)
           for (const n of s.notes) a.result.notes.push(`submit: ${n}`)
-          for (const p of [s.create, s.edit]) if (p) for (const d of p.diff) a.result.findings.push({ formFactor: `submit`, step: `${p === s.create ? `create` : `edit`} ${p.action}`, kind: `parity`, detail: d })
-          // #VAPP-340: a port action's calls (format 6 planned vs format 7 released).
-          for (const p of s.ports ?? []) for (const d of p.diff) a.result.findings.push({ formFactor: `submit`, step: `port ${p.action}`, kind: `parity`, detail: d })
-          console.log([s.create, s.edit, ...(s.ports ?? [])].some((p) => p?.diff.length) ? `DIFFERS` : s.skipped ? `skipped` : `same`)
+          for (const p of [s.create, s.createEmpty, s.edit, s.port]) if (p) for (const d of p.diff) a.result.findings.push({ formFactor: `submit`, step: `${p === s.create ? `create` : p === s.createEmpty ? `create (empty dates)` : p === s.edit ? `edit` : `port`} ${p.action}`, kind: `parity`, detail: d })
+          console.log(s.skipped ? `skipped` : [s.create, s.createEmpty, s.edit, s.port].some((p) => p?.diff.length) ? `DIFFERS` : `same`)
         } catch (error) {
           a.result.findings.push({ formFactor: `submit`, step: `submit`, kind: `parity`, detail: error instanceof Error ? error.message.split(`\n`)[0]! : String(error) })
           console.log(`error`)
@@ -574,7 +574,7 @@ async function runCheck(args: string[]): Promise<number> {
   const failed = results.filter((r) => !r.ok)
   console.log(``)
   for (const r of results) {
-    const sub = r.submit && !r.submit.skipped ? `; submit ${[r.submit.create, r.submit.edit].filter(Boolean).map((p) => `${p!.action}:${p!.diff.length ? `differs` : p!.six.ok ? `same` : `both refused`}`).join(` `)}` : ``
+    const sub = r.submit && !r.submit.skipped ? `; submit ${[r.submit.create, r.submit.createEmpty, r.submit.edit, r.submit.port].filter(Boolean).map((p) => `${p!.action}${p === r.submit!.createEmpty ? `(empty dates)` : ``}:${p!.diff.length ? `differs` : p!.known?.length ? `known difference` : p!.note ? `not compared` : p!.six.ok ? `same` : `both refused`}`).join(` `)}` : ``
     console.log(`${r.ok ? `ok    ` : `FAILED`} ${r.label}${r.slug ? ` (${r.slug})` : ``}: ${r.screens} screen(s), forms ${r.forms.map((f) => `${f.action}:${f.kind}`).join(` `) || `none`}${sub}${r.held.length ? `; HELD by the flag day: ${r.held.join(`; `)}` : ``}`)
     const grouped = new Map<string, number>()
     for (const f of r.findings) {

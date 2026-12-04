@@ -494,11 +494,6 @@ function scoreRow(prepared: Prepared, tokens: string[]): Scored | null {
   return { total, exact }
 }
 
-/** The row's total score for `tokens`, or null when any token misses. */
-export function issueSearchScore(row: IssueSearchRow, tokens: string[]): number | null {
-  return scoreRow(preparedOf(row), tokens)?.total ?? null
-}
-
 function timeOf(value: string | Date | null | undefined): number {
   if (value == null) return Number.NEGATIVE_INFINITY
   const ms = value instanceof Date ? value.getTime() : Date.parse(value)

@@ -31,11 +31,21 @@ name: pick-runner
 # no queue). Any API error = no overflow (the online-only pick).
 # The dry run: .github/scripts/pick-runner.test.sh (test.yml `actionlint`).
 #
+# No GitHub runners on the Mint (#EXP-2377, 2026-12-03): `linux-self-hosted`
+# defaults to false, so every Linux job takes the GitHub-hosted fallback even
+# if an `exp-linux` runner shows up online (free: the repo is public). The
+# Linux jobs move to Exponential CI in the desktop app instead, which stops
+# when the app closes. The Macs keep their self-hosted pick.
+#
 # Outputs are JSON for `runs-on: ${{ fromJSON(needs.pick.outputs.linux) }}`.
 
 on:
   workflow_call:
     inputs:
+      linux-self-hosted:
+        description: Let Linux jobs take an online exp-linux runner (#EXP-2377 = off)
+        type: boolean
+        default: false
       linux-fallback:
         type: string
         default: ubuntu-latest
@@ -72,6 +82,7 @@ jobs:
       - id: pick
         env:
           GH_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+          LINUX_SELF_HOSTED: ${{ inputs.linux-self-hosted }}
           LINUX_FALLBACK: ${{ inputs.linux-fallback }}
           MAC_FALLBACK: ${{ inputs.mac-fallback }}
           LINUX_OVERFLOW: ${{ inputs.linux-overflow }}
@@ -87,6 +98,7 @@ jobs:
           fi
           # The runners of a label: `online`, or `idle` (online and not busy).
           count() {
+            if [ "$1" = exp-linux ] && [ "$LINUX_SELF_HOSTED" != true ]; then echo 0; return; fi
             jq --arg l "$1" --arg w "$2" '[.runners[] | select(.status == "online" and ($w == "online" or (.busy | not)) and any(.labels[]; .name == $l))] | length' <<<"$runners"
           }
           # The jobs waiting for a runner, "<exp-linux> <exp-mac>": the queued

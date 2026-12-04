@@ -12,10 +12,7 @@ import com.exponential.app.data.db.accountDatabaseFlow
 import com.exponential.app.data.db.scopedQuery
 import com.exponential.app.domain.SidebarFolders
 import com.exponential.app.domain.SidebarTree
-import dagger.hilt.EntryPoint
-import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
-import dagger.hilt.components.SingletonComponent
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -142,17 +139,7 @@ class SidebarFoldersStore @Inject constructor(
             context.sidebarFolderDataStore.edit { it[key] = !(it[key] ?: true) }
         }
     }
-
-    @EntryPoint
-    @InstallIn(SingletonComponent::class)
-    interface Access {
-        fun sidebarFoldersStore(): SidebarFoldersStore
-    }
 }
-
-/** No stored flag = open. */
-fun Map<String, Boolean>.isFolderOpen(teamId: String, folderId: String): Boolean =
-    this[SidebarFolders.openKey(teamId, folderId)] ?: true
 
 fun Map<String, Boolean>.isTeamOpen(teamId: String): Boolean = this[SidebarTree.teamOpenKey(teamId)] ?: true
 

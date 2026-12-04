@@ -119,7 +119,7 @@ pub(crate) fn plan(app_id: &str, envelope: &Value, rows: &[Value], action: &str,
     let package = envelope.get("id").and_then(Value::as_str).unwrap_or_default();
     let rows = Value::Array(rows.to_vec());
     let state = host::state(&json!({ "body": body, "rows": rows }))?;
-    let args = host::args(&json!({ "body": body, "action": action, "args": args }))?;
+    let args = host::args(&json!({ "body": body, "action": action, "args": args, "rows": rows }))?;
     let request = json!({
         "package": package,
         "body": projected.engine_body,
@@ -133,6 +133,8 @@ pub(crate) fn plan(app_id: &str, envelope: &Value, rows: &[Value], action: &str,
             "rand": inputs.rand_hex,
             "device": inputs.device,
         },
+        // #VAPP-337: the ui effects in the screens' forms (`screenArgs`).
+        "screenForms": true,
     });
     let mut ports = Ports(express_ports::Replay::new(body.clone(), answers.to_vec()));
     let answer: Value = serde_json::from_str(&eengine_express::run(&request.to_string(), &mut ports)?).map_err(|e| e.to_string())?;

@@ -137,26 +137,6 @@ internal fun rememberDecisionAttach(draft: DecisionDraft, enabled: Boolean, drop
     return remember(picker, drop, draft) { DecisionAttach(picker, drop, draft) }
 }
 
-/** THE ghost icon-xs paperclip inside an answer field's row; its press
- *  opens the composer's Camera | Photos | File menu anchored at it. */
-@Composable
-internal fun DecisionAttachButton(attach: DecisionAttach, field: String, enabled: Boolean) {
-    Box {
-        Box(
-            modifier = Modifier
-                .size(24.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .clickable(enabled = enabled, role = Role.Button) { attach.open(field) }
-                .semantics { contentDescription = DecisionCard.Copy.ATTACH }
-                .testTag(DecisionCard.TestIds.ATTACH),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(ExpIcons.uiAttach, contentDescription = null, modifier = Modifier.size(14.dp), tint = DesignTokens.Palette.MutedForeground)
-        }
-        if (attach.menuAt(field)) ComposerAttachMenu(attach.picker)
-    }
-}
-
 /** THE composer's strip, between the card's body and its footer; drawn only
  *  while it holds something. */
 @Composable

@@ -304,7 +304,7 @@ fn shell_tab_bar_frames() {
 }
 
 /// The app's assets from the source tree, gpui-component's behind them.
-struct Assets;
+pub(crate) struct Assets;
 
 fn asset_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")

@@ -643,6 +643,35 @@ fn state_of(body: &Json, rows: &[Row<'_>]) -> BTreeMap<String, Vec<Json>> {
     state
 }
 
+/// The engine ids (32 hex) of the stored rows [`state`] keeps as records
+/// with their own id: declared kinds, not singletons.
+fn stored_ids(body: &Json, rows: &[Row<'_>]) -> BTreeSet<String> {
+    let empty = Map::new();
+    let kinds = kinds_of(body).unwrap_or(&empty);
+    rows.iter()
+        .filter(|r| is_uuid(r.id) && kinds.get(&kind_name7(r.kind)).is_some_and(|k| !is_singleton(k)))
+        .map(|r| ref_of(r.id))
+        .collect()
+}
+
+/// A run's typed value → the screens' (format 6) JSON form (#VAPP-337): a
+/// Dec → a JSON number (as [`changes`] writes it), a Ref → the stored uuid,
+/// a Text naming a record of the run (`ids`: the engine ids, 32 hex) → its
+/// stored uuid (a screen compares it with the uuids its sources show; any
+/// other Text stays), lists and maps per item, everything else its engine
+/// JSON form.
+pub fn screen_value(v: &eengine_core::value::Value, ids: &BTreeSet<String>) -> Json {
+    use eengine_core::value::Value;
+    match v {
+        Value::Dec(d) => js_parse_number(&d.to_text()),
+        Value::Ref(_, id) => Json::String(uuid_of(id)),
+        Value::Text(t) if is_hex32(t) && ids.contains(t) => Json::String(uuid_of(t)),
+        Value::List(l) => Json::Array(l.iter().map(|x| screen_value(x, ids)).collect()),
+        Value::Record(r) => Json::Object(r.iter().map(|(k, x)| (k.clone(), screen_value(x, ids))).collect()),
+        other => eengine_core::value::to_json(other),
+    }
+}
+
 /// Stored rows → the engine state of `body` (`{body, rows}` → `{Kind: [records]}`).
 pub fn state(request: &Json) -> Result<Json, Bad> {
     let body = request.get("body").unwrap_or(&Json::Null);
@@ -746,14 +775,16 @@ pub fn changes(request: &Json) -> Result<Json, Bad> {
     Ok(json!({ "changes": out }))
 }
 
-/// An action's arguments in the engine's JSON forms (`{body, action, args}` →
-/// the args): each declared param converted like [`state`] converts a field
-/// (a Dec as a JSON number → Dec text, a Ref uuid → hex, a DateTime → ms Z,
-/// per List item); undeclared args unchanged, an unknown action = the args
-/// unchanged (the engine refuses it); a Text param holding a uuid → its
-/// 32 hex (a converted `id == (param)` query compares engine ids); an
-/// optional param holding "" → null (format 6's VAPP-206 rule). A screen's controls hold numbers and
-/// stored ids; the engine reads a Dec only as text.
+/// An action's arguments in the engine's JSON forms (`{body, action, args,
+/// rows?}` → the args): each declared param converted like [`state`]
+/// converts a field (a Dec as a JSON number → Dec text, a Ref uuid → hex
+/// always, a DateTime → ms Z, per List item); undeclared args unchanged, an
+/// unknown action = the args unchanged (the engine refuses it); #VAPP-337: a
+/// Text param (or a `List<Text>` item) holding a uuid → its 32 hex ONLY when
+/// it names a stored row of `rows` (a converted `id == (param)` query
+/// compares engine ids), any other uuid (a member id) stays text; an
+/// optional param holding "" → null (format 6's VAPP-206 rule). A screen's
+/// controls hold numbers and stored ids; the engine reads a Dec only as text.
 pub fn args(request: &Json) -> Result<Json, Bad> {
     let action = request.get("action").and_then(Json::as_str).ok_or("`action`: a string")?;
     let mut args = match request.get("args") {
@@ -762,17 +793,25 @@ pub fn args(request: &Json) -> Result<Json, Bad> {
         _ => return Err("`args`: an object".to_owned()),
     };
     let params = request.get("body").and_then(|b| b.get("actions")).and_then(|a| a.get(action)).and_then(|a| a.get("params")).and_then(Json::as_array);
+    let ids = stored_ids(request.get("body").unwrap_or(&Json::Null), &rows_of(request.get("rows").unwrap_or(&Json::Null))?);
+    // A stored row's id (any spelling of its uuid) → the engine's id; anything else unchanged.
+    let row_ref = |v: &Json| match v {
+        Json::String(s) if is_uuid(s) && ids.contains(&ref_of(s)) => Json::String(ref_of(s)),
+        _ => v.clone(),
+    };
     for p in params.into_iter().flatten() {
         let (Some(name), Some(ty)) = (p.get("name").and_then(Json::as_str), p.get("type").and_then(Json::as_str)) else { continue };
         if let Some(v) = args.get(name) {
-            // A Text param holding a stored record id (a format 6 screen
-            // passes the row's uuid): the engine's ids are 32 hex, so a
-            // converted `id == (param)` query matches.
+            // A Text param holding a stored record's id (a format 6 screen
+            // passes the row's uuid; a Table's select a list of them): the
+            // engine's ids are 32 hex, so `id == (param)` matches. Any other
+            // uuid (a member id) is text.
             // An optional param left "" (an unpicked Select, an emptied
             // Input) is no value, as format 6 passed it (VAPP-206).
             let converted = match v {
                 Json::String(s) if s.is_empty() && ty.ends_with('?') => Json::Null,
-                Json::String(s) if bare(ty) == "Text" && is_uuid(s) => Json::String(ref_of(s)),
+                _ if bare(ty) == "Text" => row_ref(v),
+                Json::Array(items) if bare(ty) == "List<Text>" => Json::Array(items.iter().map(row_ref).collect()),
                 _ => to_engine(ty, Some(v)),
             };
             args.insert(name.to_owned(), converted);

@@ -18,16 +18,14 @@
 use std::rc::Rc;
 
 use gpui::{
-    div, px, AnyElement, App, Entity, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
+    div, AnyElement, App, Entity, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Stateful, Styled as _, Window,
 };
 use gpui_component::input::{InputState, TextareaState};
-use gpui_component::{Icon, Sizable as _};
 
 use domain::decision_card::DECISION_CARD;
 
 use crate::composer_images::{self, PendingImages, StagedFile};
-use crate::icons::registry;
 use crate::markdown::ImageCache;
 use crate::plan_card as card;
 use crate::session_chat::ChatText;
@@ -108,6 +106,12 @@ pub(crate) fn stage(message_id: &str, key: Option<&str>, files: Vec<StagedFile>,
     if files.is_empty() {
         return;
     }
+    // #EXP-2382: while the composer answers this card the card's strip IS
+    // the composer's (a drop on the card stages there, at its caret).
+    if let Some(view) = crate::answer_mode::active_view(message_id, cx) {
+        view.update(cx, |this, cx| this.stage_images(files, window, cx));
+        return;
+    }
     let field = key.and_then(|key| field_of(message_id, key, cx));
     let (text, caret) = field.as_ref().map(|field| field.draft(cx)).unwrap_or_default();
     let outcome = card::draft_mut(message_id, cx).attachments.stage_text(files, &text, caret);
@@ -132,59 +136,6 @@ pub(crate) fn remove(message_id: &str, key: u64, window: &mut Window, cx: &mut A
         }
     }
     cx.refresh_windows();
-}
-
-/// THE attach button of a field (`icons.attach`, ghost icon-xs, `copy.attach`):
-/// the platform's picker, any file, several at once.
-pub(crate) fn attach_button(message_id: &str, key: &str, cx: &App) -> AnyElement {
-    let copy = &DECISION_CARD.copy;
-    let (id, field) = (message_id.to_string(), key.to_string());
-    crate::controls::ghost_icon_button(
-        SharedString::from(format!("{}-{message_id}-{key}", DECISION_CARD.test_ids.attach)),
-        Icon::new(registry::UI_ATTACH).xsmall(),
-        cx,
-    )
-    .size(px(24.))
-    .tooltip(copy.attach.clone())
-    .accessibility_label(copy.attach.clone())
-    .on_click(move |_, window, cx| {
-        cx.stop_propagation();
-        pick(id.clone(), field.clone(), window, cx);
-    })
-    .into_any_element()
-}
-
-/// The picker (no type filter), staged into the field `key`.
-fn pick(message_id: String, key: String, window: &mut Window, cx: &mut App) {
-    let receiver = crate::file_picker::prompt_for_paths(cx, gpui::PathPromptOptions {
-        files: true,
-        directories: false,
-        multiple: true,
-        prompt: Some(DECISION_CARD.copy.attach.clone().into()),
-    });
-    window
-        .spawn(cx, async move |cx| {
-            let Ok(Ok(Some(paths))) = receiver.await else {
-                return;
-            };
-            let read: Vec<StagedFile> = paths.iter().filter_map(|path| composer_images::read_pick(path)).collect();
-            let _ = cx.update(|window, cx| stage(&message_id, Some(&key), read, window, cx));
-        })
-        .detach();
-}
-
-/// A field's wrapper: a paste carrying files (a screenshot, a Finder copy)
-/// stages them at its caret; text pastes fall through to the field.
-pub(crate) fn pastes_files(el: Stateful<gpui::Div>, message_id: &str, key: &str) -> Stateful<gpui::Div> {
-    let (id, field) = (message_id.to_string(), key.to_string());
-    el.capture_action(move |_: &gpui_component::input::Paste, window, cx| {
-        let files = composer_images::clipboard_images(cx);
-        if files.is_empty() {
-            return;
-        }
-        cx.stop_propagation();
-        stage(&id, Some(&field), files, window, cx);
-    })
 }
 
 /// THE card as a drop target: THE composer card's drop look while files

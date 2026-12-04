@@ -14,6 +14,11 @@
 //!   buildSurfaceCard and the show tool's checks) and sent as
 //!   `{sealedCard, kind, replace?, result?}`.
 //! - `exponential_sessions {op: "end", summary}` → `{sealedReport, copies}`.
+//! - `exponential_sessions {op: "history"}` (#EXP-2341, `sessions-history.json`):
+//!   NOT sealed but answered HERE: the call goes up with `reach` (the sessions
+//!   this device's history index could answer from), the server keeps the
+//!   ones the caller may see, and the result is the index's answer over
+//!   those, merged with the server's own hits. Transcripts never leave.
 //! - `exponential_sessions {op: "escalate"}` → `+ sealedCard` for the target.
 //! - `exponential_session_self {op: "suggest"}` → `{sealed}`.
 //!
@@ -66,7 +71,22 @@ pub struct SealingTransform {
     new_roots: Mutex<HashMap<String, NewRootSeal>>,
     /// #FEED-311: the PERSON's own client on this device, no session.
     outside: bool,
+    /// #EXP-2341: this session's `history` calls, for the trial counters.
+    history: Mutex<HistoryCalls>,
 }
+
+/// #EXP-2341 (`sessions-history.json` `stats`): what the counters need of
+/// one session's `history` calls, in memory only.
+#[derive(Default)]
+struct HistoryCalls {
+    /// The refs its searches returned (a later `read` of one = a hit used).
+    seen: HashSet<String>,
+    /// Calls sent upstream and not yet answered: the arguments sent, when.
+    started: Vec<(String, std::time::Instant)>,
+}
+
+/// Unanswered history calls kept for their latency, at most.
+const HISTORY_IN_FLIGHT: usize = 32;
 
 impl SealingTransform {
     /// `root_id` = the session's root (itself for a root).
@@ -76,13 +96,27 @@ impl SealingTransform {
             service.keyring().note_root(session_id, root_id);
             service.keyring().note_root(root_id, root_id);
         }
-        Self { session_id: session_id.to_string(), root_id: root_id.to_string(), trpc, new_roots: Mutex::default(), outside: false }
+        Self {
+            session_id: session_id.to_string(),
+            root_id: root_id.to_string(),
+            trpc,
+            new_roots: Mutex::default(),
+            outside: false,
+            history: Mutex::default(),
+        }
     }
 
     /// #FEED-311: the transform of the person's own MCP client or script on
     /// this device (`client_mcp`): no session, so no tree of its own.
     pub fn outside(trpc: Option<Arc<TrpcClient>>) -> Self {
-        Self { session_id: String::new(), root_id: String::new(), trpc, new_roots: Mutex::default(), outside: true }
+        Self {
+            session_id: String::new(),
+            root_id: String::new(),
+            trpc,
+            new_roots: Mutex::default(),
+            outside: true,
+            history: Mutex::default(),
+        }
     }
 
     /// #FEED-311: what an outside client may not send. A session's own tools
@@ -802,6 +836,11 @@ impl SealingTransform {
 }
 
 impl GatewayTransform for SealingTransform {
+    /// #EXP-2341: the history switch header, re-read per request.
+    fn upstream_headers(&self) -> Vec<(String, String)> {
+        history_headers(history_index::history::shared_index().is_some())
+    }
+
     fn request(&self, tool: &str, args: Value) -> Result<Value, String> {
         let op = args.get("op").and_then(Value::as_str).unwrap_or_default().to_string();
         match (tool, op.as_str()) {
@@ -809,6 +848,7 @@ impl GatewayTransform for SealingTransform {
             (SHOW_TOOL, _) => self.seal_show(args),
             (SESSIONS_TOOL | SESSIONS_WRITE_TOOL, "end") => self.seal_end(args),
             (SELF_TOOL, "suggest") => self.seal_suggest(args),
+            (SESSIONS_TOOL, HISTORY_OP) => self.history_up(args),
             _ => Ok(args),
         }
     }
@@ -834,6 +874,26 @@ impl GatewayTransform for SealingTransform {
 
     fn result(&self, tool: &str, args_sent: &Value, mut result: Value) -> Value {
         let failed = result.get("isError") == Some(&Value::Bool(true));
+        if tool == SESSIONS_TOOL && args_sent.get("op").and_then(Value::as_str) == Some(HISTORY_OP) {
+            let ms = self.history_elapsed(args_sent);
+            let mode = history_index::history::parse(args_sent).ok().map(|args| args.mode);
+            if failed {
+                self.count_history(HistoryCall { mode, ms, outcome: HistoryOutcome::Error(HistoryError::Server) });
+            } else {
+                let out = history_result(args_sent, result);
+                let text = out.pointer("/content/0/text").and_then(Value::as_str).unwrap_or_default();
+                let outcome = if out.get("isError") == Some(&Value::Bool(true)) {
+                    HistoryOutcome::Error(HistoryError::of(text, HistoryError::Index))
+                } else {
+                    match (mode, serde_json::from_str::<Value>(text)) {
+                        (Some(mode), Ok(answer)) => crate::history_stats::outcome_of(mode, args_sent, &answer),
+                        _ => HistoryOutcome::Error(HistoryError::Index),
+                    }
+                };
+                self.count_history(HistoryCall { mode, ms, outcome });
+                return out;
+            }
+        }
         // #EXP-2123 (`keyMaker`): the server refused a new root's inline key
         // (this install waits for approval): the send failed with the
         // no-key refusal, never the raw text; its seal is dropped.
@@ -882,6 +942,105 @@ impl GatewayTransform for SealingTransform {
             *structured = self.open_tree(taken, &self.root_id, 0);
         }
         result
+    }
+}
+
+/// #EXP-2341: the sessions noun's op the gateway answers from the device.
+pub const HISTORY_OP: &str = "history";
+
+/// #EXP-2341 (`sessions-history.json` `surface`): the header that tells the
+/// server this device keeps a history index, so it lists the `history` op.
+pub const HISTORY_HEADER: &str = "X-Exp-History-Index";
+pub const HISTORY_HEADER_ON: &str = "on";
+
+/// The headers every forwarded request carries for the history index:
+/// the switch header while this host keeps one, else none.
+pub fn history_headers(index_present: bool) -> Vec<(String, String)> {
+    if index_present {
+        vec![(HISTORY_HEADER.to_string(), HISTORY_HEADER_ON.to_string())]
+    } else {
+        Vec::new()
+    }
+}
+
+use crate::history_stats::{Call as HistoryCall, ErrorKind as HistoryError, Outcome as HistoryOutcome};
+
+impl SealingTransform {
+    /// [`history_request`], counted when refused and timed when sent.
+    fn history_up(&self, args: Value) -> Result<Value, String> {
+        let mode = history_index::history::parse(&args).ok().map(|args| args.mode);
+        match history_request(args) {
+            Ok(sent) => {
+                let mut calls = self.history.lock().unwrap_or_else(|p| p.into_inner());
+                if calls.started.len() >= HISTORY_IN_FLIGHT {
+                    calls.started.remove(0);
+                }
+                calls.started.push((sent.to_string(), std::time::Instant::now()));
+                Ok(sent)
+            }
+            Err(text) => {
+                let outcome = HistoryOutcome::Error(HistoryError::of(&text, HistoryError::Invalid));
+                self.count_history(HistoryCall { mode, ms: None, outcome });
+                Err(text)
+            }
+        }
+    }
+
+    /// Milliseconds since `args_sent` went up (None when it never did here).
+    fn history_elapsed(&self, args_sent: &Value) -> Option<u64> {
+        let key = args_sent.to_string();
+        let mut calls = self.history.lock().unwrap_or_else(|p| p.into_inner());
+        let at = calls.started.iter().position(|(sent, _)| *sent == key)?;
+        let (_, started) = calls.started.remove(at);
+        Some(started.elapsed().as_millis() as u64)
+    }
+
+    /// Adds one call to the host's counters (`history_stats`).
+    fn count_history(&self, call: HistoryCall) {
+        let mut calls = self.history.lock().unwrap_or_else(|p| p.into_inner());
+        crate::history_stats::record(&call, &mut calls.seen);
+    }
+}
+
+/// The `history` call on its way up: checked, `reach` = the sessions the
+/// device index could answer from (an agent's own `reach` is dropped). No
+/// index on this host: a search still asks the server for its own hits;
+/// read and query are refused.
+fn history_request(mut args: Value) -> Result<Value, String> {
+    use history_index::history;
+    let parsed = history::parse(&args)?;
+    if let Some(obj) = args.as_object_mut() {
+        obj.remove("reach");
+    }
+    let Some(path) = history::shared_index() else {
+        return match parsed.mode {
+            history::Mode::Search => Ok(args),
+            _ => Err(format!("history {}: this device keeps no history index.", parsed.mode.as_str())),
+        };
+    };
+    let conn = history::open_read_only(&path).map_err(|err| format!("history: the index could not be opened ({err})."))?;
+    args["reach"] = json!(history::reach(&conn, &parsed)?);
+    Ok(args)
+}
+
+/// The `history` result on its way back: the device's answer over the
+/// sessions the server kept (`sessions-history.json` `device`).
+fn history_result(args_sent: &Value, result: Value) -> Value {
+    use history_index::history;
+    let Some(server) = result_json(&result) else { return result };
+    let answer = if args_sent.get("reach").is_some() {
+        history::parse(args_sent).and_then(|parsed| {
+            let path = history::shared_index().ok_or_else(|| history::NO_INDEX.to_string())?;
+            let mut conn =
+                history::open_read_only(&path).map_err(|err| format!("history: the index could not be opened ({err})."))?;
+            history::answer(&mut conn, &parsed, &server)
+        })
+    } else {
+        Ok(history::without_index(server))
+    };
+    match answer {
+        Ok(out) => json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&out).unwrap_or_default() }] }),
+        Err(text) => json!({ "content": [{ "type": "text", "text": text }], "isError": true }),
     }
 }
 
@@ -1359,6 +1518,8 @@ pub struct PageInput {
     pub title: Option<String>,
     pub text: Option<String>,
     pub pictures: Vec<String>,
+    /// #EXP-2374: the page's own genUI view (stored only when set).
+    pub surface: Option<Value>,
     pub question: Option<QuestionInput>,
 }
 
@@ -1498,22 +1659,23 @@ fn parse_options(value: Option<&Value>, path: &str, max: usize) -> Result<Vec<Op
         .collect()
 }
 
+/// A `surface` argument (strict `{version, root, data?}`), at `path`.
+fn parse_surface(value: Option<&Value>, path: &str) -> Result<Option<Value>, String> {
+    let Some(surface) = value.filter(|v| !v.is_null()) else { return Ok(None) };
+    let s = strict(surface, path, &["version", "root", "data"])?;
+    if !s.get("root").is_some_and(Value::is_object) {
+        return Err(format!("{path}.root: expected an object"));
+    }
+    if s.get("data").is_some_and(|d| !d.is_object() && !d.is_null()) {
+        return Err(format!("{path}.data: expected an object"));
+    }
+    Ok(Some(surface.clone()))
+}
+
 impl ShowInput {
     pub fn parse(args: &Value) -> Result<ShowInput, String> {
         let obj = strict(args, "arguments", &["surface", "title", "replace", "ask", "plan", "pictures", "description", "result"])?;
-        let surface = match obj.get("surface") {
-            None | Some(Value::Null) => None,
-            Some(surface) => {
-                let s = strict(surface, "surface", &["version", "root", "data"])?;
-                if !s.get("root").is_some_and(Value::is_object) {
-                    return Err("surface.root: expected an object".into());
-                }
-                if s.get("data").is_some_and(|d| !d.is_object() && !d.is_null()) {
-                    return Err("surface.data: expected an object".into());
-                }
-                Some(surface.clone())
-            }
-        };
+        let surface = parse_surface(obj.get("surface"), "surface")?;
         let title = trimmed(opt_str(obj, "title", "arguments")?, "title", SURFACE_CARD_TITLE_MAX)?;
         let ask = match obj.get("ask") {
             None | Some(Value::Null) => None,
@@ -1557,11 +1719,12 @@ impl ShowInput {
                             .enumerate()
                             .map(|(i, item)| {
                                 let at = format!("plan.pages[{i}]");
-                                let page = strict(item, &at, &["title", "text", "pictures", "question"])?;
+                                let page = strict(item, &at, &["title", "text", "pictures", "surface", "question"])?;
                                 Ok(PageInput {
                                     title: trimmed_optional(opt_str(page, "title", &at)?, &format!("{at}.title"), PLAN_CARD_PROMPT_MAX)?,
                                     text: trimmed_optional(opt_str(page, "text", &at)?, &format!("{at}.text"), MESSAGE_BODY_MAX)?,
                                     pictures: parse_labels(page.get("pictures"), &format!("{at}.pictures"))?,
+                                    surface: parse_surface(page.get("surface"), &format!("{at}.surface"))?,
                                     question: match page.get("question") {
                                         None | Some(Value::Null) => None,
                                         Some(question) => Some(parse_question(question, &format!("{at}.question"))?),
@@ -1755,9 +1918,20 @@ pub fn build_plan_card(input: &PlanInput, pictures: Option<&[PictureInput]>, sur
         for (index, page) in pages.iter().enumerate() {
             let place = format!("plan.pages[{index}]");
             let text = page.text.as_deref().map(str::trim).filter(|t| !t.is_empty());
-            if text.is_none() && page.pictures.is_empty() && page.question.is_none() {
-                return Err(format!("{place} is empty: give it text, pictures or a question"));
+            if text.is_none() && page.pictures.is_empty() && page.surface.is_none() && page.question.is_none() {
+                return Err(format!("{place} is empty: give it text, pictures, a surface or a question"));
             }
+            // #EXP-2374: the page's view answers to the card surface's rules.
+            let surface = match &page.surface {
+                Some(surface) => {
+                    let valid = validate_card_surface(Some(surface)).map_err(|e| format!("{place}.{e}"))?;
+                    if let Some(problem) = show_surface_problem(surface, false) {
+                        return Err(format!("{place}.surface: {problem}"));
+                    }
+                    Some(valid)
+                }
+                None => None,
+            };
             for label in text.map(upload_embeds).unwrap_or_default() {
                 assert_declared(&declared, &label, &format!("{place}.text's ![…](upload:{label})"))?;
             }
@@ -1777,6 +1951,7 @@ pub fn build_plan_card(input: &PlanInput, pictures: Option<&[PictureInput]>, sur
                 title: page.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string),
                 text: text.map(str::to_string),
                 pictures: page.pictures.clone(),
+                surface,
                 question,
             });
         }
@@ -2015,6 +2190,89 @@ mod tests {
     }
     use crate::sealing::test_support::{install_fake, serial};
     use crate::sealing::Keyring;
+
+    /// #EXP-2341 (`sessions-history.json`): `history` goes up with the
+    /// device's `reach` and comes back as the index's answer over the
+    /// sessions the server kept, merged with the server's own hits.
+    #[test]
+    fn history_is_answered_on_the_device() {
+        let dir = std::env::temp_dir().join(format!("exp-gateway-history-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = history_index::index_path(&dir);
+        let (mine, theirs) = ("5f0c2a1e-0000-4000-8000-000000000001", "5f0c2a1e-0000-4000-8000-000000000003");
+        {
+            let index = history_index::HistoryIndex::open(&path).unwrap();
+            let conn = index.connection();
+            for (id, session) in [(1, mine), (2, theirs)] {
+                conn.execute_batch(&format!(
+                    "INSERT INTO sources(id, path, agent, session_id, last_at) VALUES({id}, '/j/{session}.jsonl', 'journal', '{session}', {id});
+                     INSERT INTO turns(id, source_id, line, byte_start, byte_len, at, role, kind, text, truncated)
+                       VALUES({id}, {id}, 0, 0, 0, {id}, 'assistant', 'prose', 'the relay backoff, row {id}', 0);
+                     INSERT INTO turns_fts(rowid, text) SELECT id, text FROM turns WHERE id = {id};"
+                ))
+                .unwrap();
+            }
+        }
+        history_index::history::note_index(path.clone());
+        let gateway = SealingTransform::new(mine, mine, None);
+        let sent = gateway
+            .request(SESSIONS_TOOL, json!({ "op": "history", "mode": "search", "query": "backoff", "reach": [theirs] }))
+            .unwrap();
+        assert_eq!(sent["reach"], json!([theirs, mine]), "the device names the reach, never the agent");
+        let server = json!({ "mode": "search", "hits": [{ "source": "issue", "ref": "EXP-1" }], "more": false, "reach": [mine] });
+        let reply = json!({ "content": [{ "type": "text", "text": server.to_string() }] });
+        let out = gateway.result(SESSIONS_TOOL, &sent, reply);
+        let text = out["content"][0]["text"].as_str().unwrap();
+        let answer: Value = serde_json::from_str(text).unwrap();
+        let refs: Vec<&str> = answer["hits"].as_array().unwrap().iter().map(|h| h["ref"].as_str().unwrap()).collect();
+        assert_eq!(refs, ["t1", "EXP-1"], "only the kept session, then the tracker");
+        assert!(!text.contains("row 2"), "a dropped session's text never reaches the agent");
+        assert!(answer.get("reach").is_none());
+        // Refused before anything is sent: an unknown row.
+        let refused = gateway.request(SESSIONS_TOOL, json!({ "op": "history", "mode": "read", "ref": "t9" }));
+        assert_eq!(refused, Err("history: no row t9 on this device.".to_string()));
+        // A read of the search's hit: a hit used.
+        let sent = gateway.request(SESSIONS_TOOL, json!({ "op": "history", "mode": "read", "ref": "t1" })).unwrap();
+        let server = json!({ "mode": "read", "reach": [mine] });
+        let out = gateway.result(SESSIONS_TOOL, &sent, json!({ "content": [{ "type": "text", "text": server.to_string() }] }));
+        assert_ne!(out["isError"], json!(true), "{out}");
+        // `sessions-history.json` `surface.gateway`: the switch header rides
+        // every forwarded request while the index is here.
+        assert_eq!(gateway.upstream_headers(), vec![("X-Exp-History-Index".to_string(), "on".to_string())]);
+        // `stats`: counts only, owner-only, beside the index.
+        let stats_path = path.parent().unwrap().join(crate::history_stats::FILE);
+        assert_eq!(crate::history_stats::path().as_deref(), Some(stats_path.as_path()));
+        let raw = std::fs::read_to_string(&stats_path).unwrap();
+        assert!(!raw.contains("backoff") && !raw.contains("t1") && !raw.contains(mine), "counts only: {raw}");
+        let stats: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(stats["calls"], json!({ "search": 1, "read": 2, "query": 0 }));
+        assert_eq!((stats["hits"].clone(), stats["hitsUsed"].clone()), (json!(2), json!(1)));
+        assert_eq!(stats["errors"], json!({ "noRow": 1 }));
+        assert_eq!(stats["latencyMs"]["counts"].as_array().unwrap().iter().map(|n| n.as_u64().unwrap()).sum::<u64>(), 2);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&stats_path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `sessions-history.json` `surface.gateway`.
+    #[test]
+    fn the_history_header_follows_the_index() {
+        let fx: Value =
+            serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/sessions-history.json")).unwrap();
+        assert_eq!(fx["surface"]["header"], HISTORY_HEADER);
+        assert_eq!(fx["surface"]["value"], HISTORY_HEADER_ON);
+        for case in fx["surface"]["gateway"].as_array().unwrap() {
+            let headers = history_headers(case["index"].as_bool().unwrap());
+            let expected: Vec<(String, String)> = case["header"]
+                .as_str()
+                .map(|value| vec![(HISTORY_HEADER.to_string(), value.to_string())])
+                .unwrap_or_default();
+            assert_eq!(headers, expected, "{}", case["name"]);
+        }
+    }
 
     fn fixture() -> Value {
         serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/sealed-content.json")).unwrap()
@@ -2895,7 +3153,7 @@ mod tests {
         let both = ShowInput::parse(&json!({ "plan": { "text": "p", "pages": [{ "text": "x" }] } })).unwrap();
         assert_eq!(build_show_card(&both).unwrap_err(), "plan: pass text (+ questions) or pages, not both");
         let empty = ShowInput::parse(&json!({ "plan": { "pages": [{ "title": "Only a title" }] } })).unwrap();
-        assert_eq!(build_show_card(&empty).unwrap_err(), "plan.pages[0] is empty: give it text, pictures or a question");
+        assert_eq!(build_show_card(&empty).unwrap_err(), "plan.pages[0] is empty: give it text, pictures, a surface or a question");
         let undeclared = ShowInput::parse(&json!({ "plan": { "pages": [{ "pictures": ["web-b"] }] } })).unwrap();
         assert!(build_show_card(&undeclared).unwrap_err().contains("\"web-b\""));
         let ask = ShowInput::parse(&json!({
@@ -2906,6 +3164,40 @@ mod tests {
         let card = build_show_card(&ask).unwrap();
         assert_eq!(card["text"], json!("Two drafts."));
         assert_eq!(card["textPictures"], json!(["web-a"]));
+    }
+
+    #[test]
+    fn a_page_surface_is_validated_and_stored_only_when_set() {
+        let input = ShowInput::parse(&json!({
+            "plan": { "title": "Paged", "pages": [
+                { "title": "Layout", "text": "The card.", "surface": stack() },
+                { "surface": stack() },
+                { "text": "No view." },
+            ] },
+        }))
+        .unwrap();
+        let card = build_show_card(&input).unwrap();
+        let stored = validate_card_surface(Some(&stack())).unwrap();
+        assert_eq!(
+            card["pages"],
+            json!([
+                { "title": "Layout", "text": "The card.", "pictures": [], "surface": stored, "question": null },
+                { "title": null, "text": null, "pictures": [], "surface": stored, "question": null },
+                { "title": null, "text": "No view.", "pictures": [], "question": null },
+            ])
+        );
+        // Never in the legacy markdown; a surface-only page is a page.
+        assert_eq!(card["plan"], json!("## Layout\n\nThe card.\n\nNo view."));
+        let pages = domain::plan_card::plan_pages(&card);
+        assert_eq!(pages.len(), 3);
+        assert_eq!(pages[1].surface.as_ref(), Some(&stored));
+        assert_eq!(pages[2].surface, None);
+        let strict = ShowInput::parse(&json!({ "plan": { "pages": [{ "surface": { "version": "1.0", "root": {}, "extra": 1 } }] } }));
+        assert_eq!(strict.unwrap_err(), "plan.pages[0].surface: unrecognized key \"extra\"");
+        let card_root = ShowInput::parse(&json!({ "plan": { "pages": [{ "text": "x" }, { "surface": { "version": "1.0", "root": { "id": "c", "component": "Card" } } }] } })).unwrap();
+        assert_eq!(build_show_card(&card_root).unwrap_err(), format!("plan.pages[1].surface: {SHOW_CARD_ROOT_ERROR}"));
+        let old = ShowInput::parse(&json!({ "plan": { "pages": [{ "surface": { "root": { "id": "s", "component": "Stack" } } }] } })).unwrap();
+        assert!(build_show_card(&old).unwrap_err().starts_with("plan.pages[0].surface"));
     }
 
     #[test]

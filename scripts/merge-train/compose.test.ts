@@ -55,7 +55,8 @@ const CHANGELOG = `export const CHANGELOG = [\n  { v: 1 },\n]\n`
 const POLICY: TrainRepoConfig = {
   ci: { workflows: [`ci.yml`] },
   generated: [
-    { name: `changelog`, paths: [`changelog.ts`, `changelog.rs`], strategy: `prepend-union` },
+    { name: `changelog`, paths: [`changelog.ts`], strategy: `prepend-union` },
+    { name: `desktop changelog`, paths: [`changelog.rs`], strategy: `take-later` },
     { name: `bindings`, paths: [`gen/**`], strategy: `regenerate`, command: `cp src/enum.txt gen/enum.txt` },
     { name: `migrations`, paths: [`db/*.sql`, `db/meta/**`], strategy: `renumber`, command: `bash gen-migration.sh`, verify: [`db/*.sql`] },
     { name: `index`, paths: [`shots/index.json`], strategy: `json-union` },
@@ -85,17 +86,19 @@ describe(`compose: a sibling in the way is no bounce (#EXP-1711)`, () => {
 
 describe(`compose: changelogs prepended at one spot (#LOGS-2)`, () => {
   const web = (ids: string[]) => webChangelog(ids)
-  const rs = (id: string) => rustChangelog(id, [[233, `a`], [232, `z`]])
+  // #EXP-2406: the desktop mirror keeps only LATEST, replaced in place
+  const rs = (id: string) => rustChangelog(id, [])
+  const BOTH = [`changelog`, `desktop changelog`]
   const files = (id: string) => ({ "changelog.ts": web([id, `a`]), "changelog.rs": rs(id) })
-  const BASE = { "changelog.ts": web([`a`]), "changelog.rs": rustChangelog(`a`, [[232, `z`]]) }
+  const BASE = { "changelog.ts": web([`a`]), "changelog.rs": rustChangelog(`a`, []) }
 
-  it(`three units = three whole entries, newest first, the mirror renumbered`, () => {
+  it(`three units = three whole entries, newest first, the mirror the latest unit's`, () => {
     const r = repo(BASE, POLICY)
     const [b, c, d] = [`b`, `c`, `d`].map((id) => r.branch(files(id)))
     const { outcome } = compose({ dir: r.dir, trainId: `t`, baseSha: r.base, mode: `test`, units: [{ prs: [pr(1, b!)] }, { prs: [pr(2, c!)] }, { prs: [pr(3, d!)] }] })
-    expect(outcome.units.map((u) => [u.outcome, u.resolved])).toEqual([[`composed`, []], [`composed`, [`changelog`]], [`composed`, [`changelog`]]])
+    expect(outcome.units.map((u) => [u.outcome, u.resolved])).toEqual([[`composed`, []], [`composed`, BOTH], [`composed`, BOTH]])
     expect(r.read(`changelog.ts`)).toBe(web([`d`, `c`, `b`, `a`]))
-    expect(r.read(`changelog.rs`)).toBe(rustChangelog(`d`, [[235, `c`], [234, `b`], [233, `a`], [232, `z`]]))
+    expect(r.read(`changelog.rs`)).toBe(rustChangelog(`d`, []))
     // the old resolver, a line union, fused them into one object
     const dir = mkdtempSync(join(tmpdir(), `union-`))
     dirs.push(dir)
@@ -118,7 +121,7 @@ describe(`compose: changelogs prepended at one spot (#LOGS-2)`, () => {
     const landed = r.branch(files(`b`))
     const c = r.branch(files(`c`))
     const resolved = compose({ dir: r.dir, trainId: `t`, baseSha: landed, mode: `untested`, units: [{ prs: [pr(2, c)] }] })
-    expect(resolved.outcome.units[0]!.resolved).toEqual([`changelog`])
+    expect(resolved.outcome.units[0]!.resolved).toEqual(BOTH)
     expect([resolved.outcome.checks, resolved.dispatch]).toEqual([`dispatched`, [`ci.yml`]])
     const clean = compose({ dir: r.dir, trainId: `t`, baseSha: r.base, mode: `untested`, units: [{ prs: [pr(2, c)] }] })
     expect([clean.outcome.checks, clean.dispatch]).toEqual([`skipped`, []])

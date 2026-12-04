@@ -3,6 +3,7 @@ import { assertAssistantHasDevice, assertStaysOnSpace, assertTreeHasDevice } fro
 import { AsyncLocalStorage } from "node:async_hooks"
 import { isPersistent, linksIssues } from "@exp/domain-contract/session-kind"
 import { isBlankText } from "@exp/domain-contract/transcript-grouping"
+import { wakeCloudDeviceAfterSend, wakeCloudDeviceForSend } from "@/lib/cloud/wake"
 import { TRPCError } from "@trpc/server"
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm"
 import { chatRepository } from "@/lib/coding-readiness"
@@ -124,6 +125,7 @@ import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
 import { fireAndForgetSessionMessageNotify } from "@/lib/integrations/notifications"
 import { copyChatIntoCall } from "@/lib/sessions/call-chat"
 import { pickOfTeam } from "@/lib/agents/team-picks"
+import { impliedRootTeam } from "@/lib/sessions/root-team"
 import { findDesignSystemEditorSession, loadDesignSystem } from "@/lib/design-systems"
 import { DESIGN_SYSTEM_PAGES_COPY, editorTitle as designSystemEditorTitle } from "@exp/domain-contract/design-system-pages"
 
@@ -216,6 +218,13 @@ async function sendTargetTeam(input: SessionsSendInput, caller: Session | null):
   }
   if (input.parentId) return sessionTeam(input.parentId)
   return input.teamId ?? caller?.teamId ?? null
+}
+
+/** #FEED-341: a new root's `teamId` filled from what it names. */
+async function withImpliedRootTeam(userId: string, input: SessionsSendInput): Promise<SessionsSendInput> {
+  if (input.teamId || input.sessionId || input.agentId || input.appId || input.designSystemId || input.parentId) return input
+  const teamId = await impliedRootTeam(userId, input)
+  return teamId ? { ...input, teamId } : input
 }
 
 /** #EXP-1383: a caller speaking for a session sends into, and starts
@@ -1090,7 +1099,10 @@ async function sendSessionAs(
   }
   const starter = effectiveStarter(args.userId, caller)
   const uploaderIds = [...new Set([args.userId, starter])]
-  const { input } = args
+  // #FEED-341 (tree.json): a new root naming no team takes the one its
+  // repository, issues and prompt name (several = refused), before the
+  // caller's default and before the tree-team check reads it.
+  const input = await withImpliedRootTeam(starter, args.input)
   // #FEED-342: in the vocabulary of the agent the picks name (a start
   // decides it in full, `startCli`).
   if (!input.sessionId && !input.agentId) {
@@ -1106,6 +1118,10 @@ async function sendSessionAs(
   }
   let extras = args.meeting ? withMeetingExpiry(args.extras ?? {}) : (args.extras ?? {})
   if (clientMessageId) extras = withClientMessageId(extras, clientMessageId)
+  // #EXP-2366 (cloud-device.json WAKE): a send to a suspended cloud device
+  // wakes it, or is refused with the spec's refusal before anything posts.
+  const cloudTarget = await sendTargetDevice(input)
+  const cloudWake = await wakeCloudDeviceForSend(starter, cloudTarget)
   let outcome: SendOutcome
   try {
     if (input.sessionId) {
@@ -1153,7 +1169,10 @@ async function sendSessionAs(
     : null
   // #FEED-319: a message into a live session whose host is offline waits; the sender hears it now.
   const offline = outcome.messageId && outcome.sessionId ? await hostOfflineWarning(outcome.sessionId) : null
-  const warning = [outcome.warning, disk, overlap, offline].filter(Boolean).join(` `)
+  // #EXP-2366: a device only known now (an agent's, a root's default) wakes too.
+  const cloud =
+    cloudWake === `none` && outcome.sessionId ? await wakeSessionDeviceAfterSend(starter, outcome.sessionId, cloudTarget) : null
+  const warning = [outcome.warning, disk, overlap, offline, cloud].filter(Boolean).join(` `)
   return {
     sessionId: outcome.sessionId,
     messageId: outcome.messageId,
@@ -1162,6 +1181,30 @@ async function sendSessionAs(
     ...(warning ? { warning } : {}),
     deliverTo: await deliverTo(outcome.sessionId),
   }
+}
+
+const SEND_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+async function sessionDeviceId(id: string | null | undefined): Promise<string | null> {
+  if (!id || !SEND_UUID.test(id)) return null
+  const [row] = await db.select({ deviceId: sessions.deviceId }).from(sessions).where(eq(sessions.id, id)).limit(1)
+  return row?.deviceId ?? null
+}
+
+/** #EXP-2366: the device a send runs on, when it is known before it posts
+ *  (a named device, the session messaged, a child's parent). */
+async function sendTargetDevice(input: SessionsSendInput): Promise<string | null> {
+  if (input.deviceId) return input.deviceId
+  if (input.agentId || input.appId || input.designSystemId) return null
+  if (input.sessionId) return sessionDeviceId(input.sessionId)
+  if (input.parentId) return sessionDeviceId(input.parentId)
+  return null
+}
+
+async function wakeSessionDeviceAfterSend(starter: string, sessionId: string, known: string | null): Promise<string | null> {
+  const deviceId = await sessionDeviceId(sessionId)
+  if (!deviceId || deviceId === known) return null
+  return wakeCloudDeviceAfterSend(starter, deviceId)
 }
 
 /** #FEED-319 (eagent watchdog.json OFFLINE INPUT, server only): a live

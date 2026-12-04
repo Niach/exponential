@@ -17,9 +17,6 @@ const AppLayout = lazy(() =>
 // anew). The root renders it once around its outlet instead; the two
 // routes only gate (`beforeLoad`) and render their outlet.
 
-/** The layout routes the chrome wraps. */
-export const SHELL_ROUTE_IDS = [`/_app`, `/t/$teamSlug`] as const
-
 export interface ShellPlace {
   /** The team the providers and work tabs read (`AppLayout`'s `teamSlug`). */
   teamSlug: string

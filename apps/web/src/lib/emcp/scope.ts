@@ -210,14 +210,6 @@ export async function resolveMcpAccessClampedToTeams(
   return clampMcpAccessToTeams(access, teamIds, map, origin)
 }
 
-/** `clampMcpAccessToTeam` with the granted boards' teams looked up. */
-export async function resolveMcpAccessClampedToTeam(
-  access: McpAccess,
-  teamId: string
-): Promise<McpAccess> {
-  return resolveMcpAccessClampedToTeams(access, [teamId])
-}
-
 /**
  * NEW-85: the REPORTER fallback (an issue the caller reported through a
  * widget, read and answered outside any team) is not covered by a grant's
@@ -381,20 +373,4 @@ export interface GrantScopeRow {
   teamId: string | null
   boardId: string | null
   userId?: string | null
-}
-
-/** The row-level twin of `grantScopeFilter` — same three arms, same order. */
-export function isRowGranted(
-  access: McpAccess,
-  row: GrantScopeRow,
-  callerUserId?: string
-): boolean {
-  if (access.full) return true
-  if (grantsNothing(access)) return false
-  if (!row.teamId) return false
-  if (row.boardId) return isBoardGranted(access, row.boardId, row.teamId)
-  if (isTeamFullyGranted(access, row.teamId)) return true
-  if (!callerUserId) return false
-  const own = row.userId === callerUserId
-  return own && isTeamVisible(access, row.teamId)
 }
