@@ -31,15 +31,15 @@ describe(`answeredCard`, () => {
   })
 
   it(`a plan takes the decision and the trimmed feedback, blank = null`, () => {
-    expect(answeredCard({ kind: `plan`, plan: `1. x` }, { decision: `rejected`, feedback: ` not yet ` })).toEqual({
+    expect(answeredCard({ kind: `plan`, pages: [] }, { decision: `rejected`, feedback: ` not yet ` })).toEqual({
       ok: true,
-      card: { kind: `plan`, plan: `1. x`, decision: `rejected`, fresh: false, feedback: `not yet` },
+      card: { kind: `plan`, pages: [], decision: `rejected`, fresh: false, feedback: `not yet` },
     })
-    expect(answeredCard({ kind: `plan`, plan: `1. x` }, { decision: `approved`, feedback: `` })).toEqual({
+    expect(answeredCard({ kind: `plan`, pages: [] }, { decision: `approved`, feedback: `` })).toEqual({
       ok: true,
-      card: { kind: `plan`, plan: `1. x`, decision: `approved`, fresh: false, feedback: null },
+      card: { kind: `plan`, pages: [], decision: `approved`, fresh: false, feedback: null },
     })
-    expect(answeredCard({ kind: `plan`, plan: `1. x` }, {})).toMatchObject({
+    expect(answeredCard({ kind: `plan`, pages: [] }, {})).toMatchObject({
       ok: false,
       message: PLAN_CARD_COPY.answerIssues.decision,
     })
@@ -54,13 +54,13 @@ describe(`answeredCard`, () => {
   })
 
   it(`a fresh-context approval stamps fresh; a rejection never does`, () => {
-    expect(answeredCard({ kind: `plan`, plan: `1. x` }, { decision: `approved`, fresh: true })).toEqual({
+    expect(answeredCard({ kind: `plan`, pages: [] }, { decision: `approved`, fresh: true })).toEqual({
       ok: true,
-      card: { kind: `plan`, plan: `1. x`, decision: `approved`, fresh: true, feedback: null },
+      card: { kind: `plan`, pages: [], decision: `approved`, fresh: true, feedback: null },
     })
-    expect(answeredCard({ kind: `plan`, plan: `1. x` }, { decision: `rejected`, fresh: true })).toEqual({
+    expect(answeredCard({ kind: `plan`, pages: [] }, { decision: `rejected`, fresh: true })).toEqual({
       ok: true,
-      card: { kind: `plan`, plan: `1. x`, decision: `rejected`, fresh: false, feedback: null },
+      card: { kind: `plan`, pages: [], decision: `rejected`, fresh: false, feedback: null },
     })
   })
 })
@@ -70,10 +70,10 @@ describe(`answeredCard`, () => {
 describe(`answeredCard — EXP-1280 rich cards`, () => {
   const plan: MessageCard = {
     kind: `plan`,
-    plan: `1. Build it`,
-    questions: [
-      { id: `layout`, prompt: `Layout?`, multi: false, custom: false, options: [{ label: `Grid` }, { label: `List` }] },
-      { id: `extras`, prompt: `Extras?`, multi: true, custom: true, options: [{ label: `Dark` }, { label: `RTL` }] },
+    pages: [
+      { title: null, text: `1. Build it`, pictures: [], question: null },
+      { title: null, text: null, pictures: [], question: { id: `layout`, prompt: `Layout?`, multi: false, custom: false, options: [{ label: `Grid` }, { label: `List` }] } },
+      { title: null, text: null, pictures: [], question: { id: `extras`, prompt: `Extras?`, multi: true, custom: true, options: [{ label: `Dark` }, { label: `RTL` }] } },
     ],
     surface: { root: { id: `r`, component: `Text` }, data: null },
   }
@@ -231,7 +231,7 @@ describe(`answeredCard (dismissed)`, () => {
       answeredCard({ kind: `question`, question: `Q`, options: [`A`] } as MessageCard, { dismissed: true, answer: `A` })
     ).toMatchObject({ ok: false, code: `BAD_REQUEST` })
     expect(
-      answeredCard({ kind: `plan`, plan: `1.` } as MessageCard, { dismissed: true, decision: `approved` })
+      answeredCard({ kind: `plan`, pages: [] } as MessageCard, { dismissed: true, decision: `approved` })
     ).toMatchObject({ ok: false, code: `BAD_REQUEST` })
   })
 })

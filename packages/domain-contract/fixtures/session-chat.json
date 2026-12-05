@@ -848,7 +848,14 @@
             "body": "",
             "card": {
               "kind": "plan",
-              "plan": "1. Close stale issues",
+              "pages": [
+                {
+                  "title": null,
+                  "text": "1. Close stale issues",
+                  "pictures": [],
+                  "question": null
+                }
+              ],
               "decision": "approved"
             },
             "answeredAt": "2026-10-13T10:01:00.000Z",
@@ -996,7 +1003,17 @@
             "surface": null,
             "answers": null,
             "feedback": null,
-            "surfaceData": null
+            "surfaceData": null,
+            "pages": [
+              {
+                "title": null,
+                "text": "1. Close stale issues",
+                "pictures": [],
+                "surface": null,
+                "questionId": null
+              }
+            ],
+            "title": null
           },
           {
             "type": "subagent",
@@ -2684,7 +2701,14 @@
             "body": "",
             "card": {
               "kind": "plan",
-              "plan": "1. Lift the partition",
+              "pages": [
+                {
+                  "title": null,
+                  "text": "1. Lift the partition",
+                  "pictures": [],
+                  "question": null
+                }
+              ],
               "decision": "approved"
             },
             "answeredAt": "2026-10-13T10:08:00.000Z",
@@ -2852,7 +2876,17 @@
             "fresh": false,
             "answers": null,
             "feedback": null,
-            "surfaceData": null
+            "surfaceData": null,
+            "pages": [
+              {
+                "title": null,
+                "text": "1. Lift the partition",
+                "pictures": [],
+                "surface": null,
+                "questionId": null
+              }
+            ],
+            "title": null
           }
         ],
         "composer": {
@@ -3094,7 +3128,14 @@
             "body": "",
             "card": {
               "kind": "plan",
-              "plan": "1. Lift the partition",
+              "pages": [
+                {
+                  "title": null,
+                  "text": "1. Lift the partition",
+                  "pictures": [],
+                  "question": null
+                }
+              ],
               "decision": "approved"
             },
             "answeredAt": "2026-10-13T10:08:00.000Z",
@@ -3251,7 +3292,17 @@
             "fresh": false,
             "answers": null,
             "feedback": null,
-            "surfaceData": null
+            "surfaceData": null,
+            "pages": [
+              {
+                "title": null,
+                "text": "1. Lift the partition",
+                "pictures": [],
+                "surface": null,
+                "questionId": null
+              }
+            ],
+            "title": null
           }
         ],
         "composer": {
@@ -3398,7 +3449,65 @@
             "body": "",
             "card": {
               "kind": "plan",
-              "plan": "# Plan\n\n1. Lift the partition\n\n![before](/api/attachments/att-1)\n\n![after](upload:after)",
+              "pages": [
+                {
+                  "title": null,
+                  "text": "# Plan\n\n1. Lift the partition\n\n![before](/api/attachments/att-1)\n\n![after](upload:after)",
+                  "pictures": [],
+                  "question": null
+                },
+                {
+                  "title": null,
+                  "text": null,
+                  "pictures": [],
+                  "question": {
+                    "id": "layout",
+                    "prompt": "Which layout?",
+                    "multi": false,
+                    "custom": false,
+                    "options": [
+                      {
+                        "label": "Two columns",
+                        "description": "Pictures beside the text",
+                        "picture": "two"
+                      },
+                      {
+                        "label": "One column",
+                        "description": null,
+                        "picture": "one"
+                      },
+                      {
+                        "label": "Neither",
+                        "description": null,
+                        "picture": null
+                      }
+                    ]
+                  }
+                },
+                {
+                  "title": null,
+                  "text": null,
+                  "pictures": [],
+                  "question": {
+                    "id": "platforms",
+                    "prompt": "Platforms",
+                    "multi": true,
+                    "custom": true,
+                    "options": [
+                      {
+                        "label": "iOS",
+                        "description": null,
+                        "picture": null
+                      },
+                      {
+                        "label": "Android",
+                        "description": null,
+                        "picture": null
+                      }
+                    ]
+                  }
+                }
+              ],
               "pictures": [
                 {
                   "label": "before",
@@ -3426,47 +3535,6 @@
                   "width": null,
                   "height": null
                 }
-              ],
-              "questions": [
-                {
-                  "id": "layout",
-                  "prompt": "Which layout?",
-                  "multi": false,
-                  "custom": false,
-                  "options": [
-                    {
-                      "label": "Two columns",
-                      "description": "Pictures beside the text",
-                      "picture": "two"
-                    },
-                    {
-                      "label": "One column",
-                      "picture": "one"
-                    },
-                    {
-                      "label": "Neither"
-                    }
-                  ]
-                },
-                {
-                  "id": "platforms",
-                  "prompt": "Platforms",
-                  "multi": true,
-                  "options": [
-                    {
-                      "label": "iOS"
-                    },
-                    {
-                      "label": "Android",
-                      "description": ""
-                    }
-                  ]
-                },
-                {
-                  "id": "broken",
-                  "options": []
-                },
-                "junk"
               ],
               "surface": {
                 "version": "1.0",
@@ -3577,7 +3645,32 @@
             "body": "",
             "card": {
               "kind": "plan",
-              "plan": "1. Old",
+              "pages": [
+                {
+                  "title": null,
+                  "text": "1. Old",
+                  "pictures": [],
+                  "question": null
+                },
+                {
+                  "title": null,
+                  "text": null,
+                  "pictures": [],
+                  "question": {
+                    "id": "q",
+                    "prompt": "Go?",
+                    "multi": false,
+                    "custom": true,
+                    "options": [
+                      {
+                        "label": "Yes",
+                        "description": null,
+                        "picture": null
+                      }
+                    ]
+                  }
+                }
+              ],
               "decision": "approved",
               "fresh": false,
               "feedback": "Go.",
@@ -3587,19 +3680,6 @@
                   7
                 ]
               },
-              "questions": [
-                {
-                  "id": "q",
-                  "prompt": "Go?",
-                  "multi": false,
-                  "custom": true,
-                  "options": [
-                    {
-                      "label": "Yes"
-                    }
-                  ]
-                }
-              ],
               "surface": {
                 "nope": true
               }
@@ -3721,7 +3801,31 @@
             "fresh": false,
             "answers": null,
             "feedback": null,
-            "surfaceData": null
+            "surfaceData": null,
+            "pages": [
+              {
+                "title": null,
+                "text": "# Plan\n\n1. Lift the partition\n\n![before](/api/attachments/att-1)\n\n![after](upload:after)",
+                "pictures": [],
+                "surface": null,
+                "questionId": null
+              },
+              {
+                "title": null,
+                "text": null,
+                "pictures": [],
+                "surface": null,
+                "questionId": "layout"
+              },
+              {
+                "title": null,
+                "text": null,
+                "pictures": [],
+                "surface": null,
+                "questionId": "platforms"
+              }
+            ],
+            "title": null
           },
           {
             "type": "question",
@@ -3787,7 +3891,24 @@
               ]
             },
             "feedback": "Go.",
-            "surfaceData": null
+            "surfaceData": null,
+            "pages": [
+              {
+                "title": null,
+                "text": "1. Old",
+                "pictures": [],
+                "surface": null,
+                "questionId": null
+              },
+              {
+                "title": null,
+                "text": null,
+                "pictures": [],
+                "surface": null,
+                "questionId": "q"
+              }
+            ],
+            "title": null
           }
         ],
         "composer": {
@@ -4245,7 +4366,14 @@
             "body": "",
             "card": {
               "kind": "plan",
-              "plan": "Draw the mirror as the origin card."
+              "pages": [
+                {
+                  "title": null,
+                  "text": "Draw the mirror as the origin card.",
+                  "pictures": [],
+                  "question": null
+                }
+              ]
             },
             "answeredAt": null,
             "consumedAt": "2026-10-27T09:00:00.000Z",
@@ -4470,7 +4598,17 @@
             "fresh": false,
             "answers": null,
             "feedback": null,
-            "surfaceData": null
+            "surfaceData": null,
+            "pages": [
+              {
+                "title": null,
+                "text": "Draw the mirror as the origin card.",
+                "pictures": [],
+                "surface": null,
+                "questionId": null
+              }
+            ],
+            "title": null
           },
           {
             "type": "session",
@@ -5072,7 +5210,14 @@
             "body": "",
             "card": {
               "kind": "plan",
-              "plan": "1. One",
+              "pages": [
+                {
+                  "title": null,
+                  "text": "1. One",
+                  "pictures": [],
+                  "question": null
+                }
+              ],
               "decision": "dismissed",
               "fresh": false,
               "dismissed": true
@@ -5136,7 +5281,17 @@
             "fresh": false,
             "answers": null,
             "feedback": null,
-            "surfaceData": null
+            "surfaceData": null,
+            "pages": [
+              {
+                "title": null,
+                "text": "1. One",
+                "pictures": [],
+                "surface": null,
+                "questionId": null
+              }
+            ],
+            "title": null
           }
         ],
         "composer": {

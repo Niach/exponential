@@ -640,6 +640,36 @@ RETURNS text AS $$
     FROM (SELECT string_to_array(body, E'\n') AS lines) a) x
 $$ LANGUAGE sql IMMUTABLE;
 
+-- #EXP-2296 (chats.ts `digestPlan`): a plaintext plan card's digest text,
+-- read from its PAGES alone (cards hold pages only since the backfill): each
+-- page's `## {title}` and text (JS-trimmed, empty = none; pictures left out),
+-- blocks and pages joined by a blank line; none = the trimmed title, else ''.
+CREATE OR REPLACE FUNCTION conversation_digest_plan(card jsonb)
+RETURNS text AS $$
+  SELECT COALESCE(
+    (SELECT string_agg(b.block, E'\n\n' ORDER BY b.n) FROM (
+      SELECT p.n, array_to_string(ARRAY[
+          CASE WHEN v.t <> '' THEN '## ' || v.t END,
+          CASE WHEN v.x <> '' THEN v.x END], E'\n\n') AS block
+      FROM jsonb_array_elements(CASE WHEN jsonb_typeof(card->'pages') = 'array' THEN card->'pages' ELSE '[]'::jsonb END)
+        WITH ORDINALITY AS p(page, n),
+        LATERAL (SELECT
+          btrim(CASE WHEN jsonb_typeof(p.page->'title') = 'string' THEN p.page->>'title' ELSE '' END, conversation_digest_ws() || E'\n') AS t,
+          btrim(CASE WHEN jsonb_typeof(p.page->'text') = 'string' THEN p.page->>'text' ELSE '' END, conversation_digest_ws() || E'\n') AS x) v
+      WHERE jsonb_typeof(p.page) = 'object') b
+     WHERE b.block <> ''),
+    btrim(CASE WHEN jsonb_typeof(card->'title') = 'string' THEN card->>'title' ELSE '' END, conversation_digest_ws() || E'\n'))
+$$ LANGUAGE sql IMMUTABLE;
+
+-- #EXP-2296: the questions over a plaintext plan's pages (planQuestions).
+CREATE OR REPLACE FUNCTION conversation_digest_plan_questions(card jsonb)
+RETURNS integer AS $$
+  SELECT count(*)::integer
+  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(card->'pages') = 'array' THEN card->'pages' ELSE '[]'::jsonb END) AS p(page)
+  WHERE jsonb_typeof(p.page) = 'object' AND jsonb_typeof(p.page->'question') = 'object'
+    AND jsonb_typeof(p.page->'question'->'id') = 'string' AND jsonb_typeof(p.page->'question'->'prompt') = 'string'
+$$ LANGUAGE sql IMMUTABLE;
+
 CREATE OR REPLACE FUNCTION conversation_digest_message(m messages, body text)
 RETURNS jsonb AS $$
   SELECT jsonb_build_object(
@@ -652,11 +682,11 @@ RETURNS jsonb AS $$
       ELSE jsonb_strip_nulls(jsonb_build_object(
       'kind', m.card->>'kind',
       'question', CASE WHEN jsonb_typeof(m.card->'question') = 'string' THEN left(conversation_digest_text(m.card->>'question'), 500) END,
-      'plan', CASE WHEN jsonb_typeof(m.card->'plan') = 'string' THEN left(conversation_digest_text(m.card->>'plan'), 500) END,
+      'plan', CASE WHEN m.card->>'kind' = 'plan' THEN left(conversation_digest_text(conversation_digest_plan(m.card)), 500) END,
       'title', CASE WHEN jsonb_typeof(m.card->'title') = 'string' THEN left(m.card->>'title', 500) END,
       -- #EXP-2293 (decision-card.json): a paged plan's page and question counts (Needs you's meta).
       'pageCount', CASE WHEN jsonb_typeof(m.card->'pages') = 'array' AND jsonb_array_length(m.card->'pages') > 0 THEN jsonb_array_length(m.card->'pages') END,
-      'questionCount', CASE WHEN m.card->>'kind' = 'plan' AND jsonb_typeof(m.card->'questions') = 'array' AND jsonb_array_length(m.card->'questions') > 0 THEN jsonb_array_length(m.card->'questions') END,
+      'questionCount', CASE WHEN m.card->>'kind' = 'plan' AND conversation_digest_plan_questions(m.card) > 0 THEN conversation_digest_plan_questions(m.card) END,
       'sessionId', CASE WHEN m.card->>'kind' = 'ask' AND jsonb_typeof(m.card->'sessionId') = 'string' THEN m.card->>'sessionId' END,
       'messageId', CASE WHEN m.card->>'kind' = 'ask' AND jsonb_typeof(m.card->'messageId') = 'string' THEN m.card->>'messageId' END)) END,
     'answeredAt', CASE WHEN m.answered_at IS NULL THEN NULL ELSE conversation_digest_ms(m.answered_at) END,

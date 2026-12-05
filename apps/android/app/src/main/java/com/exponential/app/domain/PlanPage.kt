@@ -260,17 +260,18 @@ object PlanPage {
     /** Every picture of a plan in document order (THE lightbox's list). */
     fun pictures(markdown: String): List<Picture> = blocks(markdown).flatMap(::picturesIn)
 
-    /** A plan card's counts (`countCases`): its h2 sections, its RESOLVED
-     *  pictures (attachmentId set), its questions. */
+    /** A plan card's counts (`countCases`): the h2 sections of its
+     *  `planMarkdown`, its RESOLVED pictures (attachmentId set), its
+     *  `planQuestions` (#EXP-2296: read through the pages). */
     fun counts(card: JsonObject?): Counts {
-        val plan = (card?.get("plan") as? JsonPrimitive)?.takeIf { it.isString }?.content ?: ""
+        val plan = card?.let { PlanCard.planMarkdown(JsonObject(it + ("kind" to JsonPrimitive("plan")))) } ?: ""
         val pictures = (card?.get("pictures") as? JsonArray).orEmpty().count { raw ->
             ((raw as? JsonObject)?.get("attachmentId") as? JsonPrimitive)?.isString == true
         }
         return Counts(
             sections = outline(plan).size,
             pictures = pictures,
-            questions = (card?.get("questions") as? JsonArray)?.size ?: 0,
+            questions = card?.let { PlanCard.planQuestions(JsonObject(it + ("kind" to JsonPrimitive("plan")))).size } ?: 0,
         )
     }
 

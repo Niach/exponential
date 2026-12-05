@@ -17,7 +17,8 @@ import org.junit.Test
 
 /**
  * EXP-1280: fixtures/plan-card.json ×4 — every `answerIssueCases`,
- * `pictureForCases` and `optionRowsCases` entry runs here (TS
+ * `pictureForCases`, `optionRowsCases`, `planPagesCases` and (#EXP-2296)
+ * `planMarkdownCases` entry runs here (TS
  * `plan-card.test.ts`, desktop `domain::plan_card`, iOS `PlanCardTests`);
  * the embedded copy / test ids / tile geometry equal the fixture's.
  */
@@ -31,7 +32,7 @@ class PlanCardTest {
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
     private fun card(json: JsonObject): PlanCard.Card = when (json.str("kind")) {
-        "plan" -> PlanCard.Card.Plan(SessionTree.planQuestions(json))
+        "plan" -> PlanCard.Card.Plan(PlanCard.planQuestions(json))
         else -> PlanCard.Card.Question(
             options = SessionTree.questionOptions(json).map { it.label },
             multi = (json["multi"] as? JsonPrimitive)?.boolean == true,
@@ -84,13 +85,7 @@ class PlanCardTest {
             val card = case.getValue("card").jsonObject
             val expected = case.getValue("expected").jsonArray.map { raw ->
                 val page = raw.jsonObject
-                val question = (page["question"] as? JsonObject)?.let { q ->
-                    val wrapped = buildMap<String, JsonElement> {
-                        put("questions", JsonArray(listOf(q)))
-                        card["pictures"]?.let { put("pictures", it) }
-                    }
-                    SessionTree.planQuestions(JsonObject(wrapped)).first()
-                }
+                val question = (page["question"] as? JsonObject)?.let { q -> PlanCard.pageQuestion(q, card["pictures"])!! }
                 assertTrue("${case.str("name")}: expected pages spell out surface", page.containsKey("surface"))
                 PlanCard.Page(
                     page.str("title"),
@@ -102,6 +97,27 @@ class PlanCardTest {
             }
             assertEquals(case.str("name"), expected, PlanCard.pages(card))
         }
+    }
+
+    /** #EXP-2296: `planMarkdownCases`, card -> the WHOLE string. */
+    @Test
+    fun `planMarkdown matches every fixture case`() {
+        val cases = cases("planMarkdownCases")
+        assertTrue(cases.isNotEmpty())
+        for (case in cases) {
+            assertEquals(case.str("name"), case.str("expected"), PlanCard.planMarkdown(case.getValue("card").jsonObject))
+        }
+    }
+
+    /** #EXP-2296: a page-only card's markdown splits back through the sealed
+     *  fallback into the same text pages (TS round-trip test). */
+    @Test
+    fun `planMarkdown round-trips through the sealed fallback for text pages`() {
+        val card = cases("planPagesCases")[1].getValue("card").jsonObject
+        val pages = PlanCard.pages(card)
+        val plan = PlanCard.planMarkdown(card)
+        val sealed = JsonObject(mapOf("kind" to JsonPrimitive("plan"), "plan" to JsonPrimitive(plan)))
+        assertEquals(pages, PlanCard.pages(sealed))
     }
 
     @Test

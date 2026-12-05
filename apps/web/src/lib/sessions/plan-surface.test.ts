@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { isPrPictureCard } from "@exp/domain-contract/results-tab"
-import { PLAN_CARD_COPY, planPages, type AskCardLike } from "@exp/domain-contract/plan-card"
+import { PLAN_CARD_COPY, planMarkdown, planPages, type AskCardLike } from "@exp/domain-contract/plan-card"
 import { buildPlanCard, buildQuestionCard, buildSurfaceCard, nextWithUploads } from "@/lib/sessions/plan"
 
 // A surface card may carry screenshots and a result flag.
@@ -67,21 +67,22 @@ describe(`buildSurfaceCard (Motion)`, () => {
   })
 })
 
-// #EXP-2294 (plan-card.json `pages`): a paged plan is stored as its pages AND
-// the legacy `plan` + `questions` join, so old clients still render it.
+// #EXP-2294 (plan-card.json `pages`): a plan is stored as its pages;
+// #EXP-2296: pages only, no joined `plan` + `questions` copy.
 describe(`buildPlanCard (pages)`, () => {
   const question = { id: `q`, prompt: `Pick?`, options: [{ label: `A` }] }
   const normalized = { id: `q`, prompt: `Pick?`, multi: false, custom: true, options: [{ label: `A`, description: null, picture: null }] }
 
-  it(`stores the pages and writes the legacy join`, () => {
+  it(`stores the pages only`, () => {
     const card = buildPlanCard({
       title: ` Paged `,
       pages: [{ title: `Layout`, text: ` The card. `, pictures: [`web-a`] }, { question }],
       pictures: [{ label: `web-a` }],
     })
     expect(card.title).toBe(`Paged`)
-    expect(card.plan).toBe(`## Layout\n\nThe card.\n\n![web-a](upload:web-a)`)
-    expect(card.questions).toEqual([normalized])
+    expect(card).not.toHaveProperty(`plan`)
+    expect(card).not.toHaveProperty(`questions`)
+    expect(planMarkdown(card as AskCardLike)).toBe(`## Layout\n\nThe card.\n\n![web-a](upload:web-a)`)
     expect(card.pages).toEqual([
       { title: `Layout`, text: `The card.`, pictures: [`web-a`], question: null },
       { title: null, text: null, pictures: [], question: normalized },
@@ -97,24 +98,17 @@ describe(`buildPlanCard (pages)`, () => {
     expect(card.pages![0]!.surface?.root).toEqual(view.root)
     expect(card.pages![1]).toMatchObject({ title: null, text: null, pictures: [], question: null })
     expect(card.pages![1]!.surface?.root).toEqual(view.root)
-    expect(card.plan).toBe(`## Layout\n\nThe card.`)
+    expect(planMarkdown(card as AskCardLike)).toBe(`## Layout\n\nThe card.`)
     expect(card.surface).toBeNull()
     expect(planPages(card as AskCardLike).map((page) => page.surface?.root ?? null)).toEqual([view.root, view.root])
     expect(() => buildPlanCard({ pages: [{ text: `x`, surface: { version: `1.0`, root: { id: `s` } } as never }] })).toThrow(`plan.pages[0].surface`)
   })
 
-  it(`refuses mixed forms, empty pages, undeclared pictures and duplicate ids`, () => {
-    expect(() => buildPlanCard({ plan: `p`, pages: [{ text: `x` }] })).toThrow(`not both`)
+  it(`refuses empty pages, undeclared pictures and duplicate ids`, () => {
     expect(() => buildPlanCard({ pages: [] })).toThrow(`at least one page`)
     expect(() => buildPlanCard({ pages: [{ title: `Only a title` }] })).toThrow(`plan.pages[0] is empty`)
     expect(() => buildPlanCard({ pages: [{ pictures: [`web-b`] }] })).toThrow(`"web-b"`)
-    expect(() => buildPlanCard({ pages: [{ question }, { question }] })).toThrow(`the id "q" is used twice`)
-  })
-
-  it(`a legacy plan keeps its shape (no pages)`, () => {
-    const card = buildPlanCard({ plan: `## One\n\nText.`, questions: [question] })
-    expect(card.pages).toBeUndefined()
-    expect(card.questions).toEqual([normalized])
+    expect(() => buildPlanCard({ pages: [{ question }, { question }] })).toThrow(`"q" is used twice`)
   })
 
   it(`an ask carries its text and pictures`, () => {

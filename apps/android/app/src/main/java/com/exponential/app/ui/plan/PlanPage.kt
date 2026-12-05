@@ -153,9 +153,10 @@ fun PlanPageContent(
     val draft = remember(row.id) { DecisionDrafts.of(row.id) }
     var step by rememberSaveable(row.id) { mutableIntStateOf(initialStep) }
     val surfaceHandle = remember(row.id) { CardSurfaceHandle() }
-    // THE lightbox: the page groups' loaded pictures, then the plan's inline ones.
-    val pictures = remember(row.plan, model) {
-        (model.pages.flatMap { it.pictures }.filterNot { it.src.startsWith(PlanCard.UPLOAD_SCHEME) } + PlanPage.pictures(row.plan))
+    // THE lightbox: the page groups' loaded pictures, then the pages' inline ones.
+    val pictures = remember(model) {
+        val inline = PlanPage.pictures(model.pages.mapNotNull { it.text }.joinToString("\n\n"))
+        (model.pages.flatMap { it.pictures }.filterNot { it.src.startsWith(PlanCard.UPLOAD_SCHEME) } + inline)
             .distinctBy { it.src }
     }
     var lightbox by remember { mutableStateOf<Int?>(null) }

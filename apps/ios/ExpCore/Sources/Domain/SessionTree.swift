@@ -381,12 +381,14 @@ public struct TreeMessageCard: Equatable, Sendable {
     public let multi: Bool
     public let custom: Bool
     public let labels: [String]?
-    /// plan.
+    /// plan (#EXP-2296): its one-line-preview source, `PlanCard.previewText`
+    /// (a digest's cut `plan`, else the pages as one markdown).
     public let plan: String?
     public let decision: String?
     /// An approval that started in a fresh context (ask-dock.json).
     public let fresh: Bool
-    /// EXP-1280 plan: the choice questions, the picked labels per question,
+    /// EXP-1280 plan: the choice questions (#EXP-2296: `PlanCard.questions`,
+    /// its pages' questions in page order), the picked labels per question,
     /// the note.
     public let questions: [ChatPlanQuestion]
     public let planAnswers: [String: [String]]?
@@ -446,8 +448,9 @@ public struct TreeMessageCard: Equatable, Sendable {
     public let actionSurfaceId: String?
     public let actionBlock: String?
     public let actionContext: [String: CardJSON]?
-    /// #EXP-2293 (#EXP-2294) plan: a paged card's stored pages, their
-    /// picture labels resolved through `pictures` (nil = a legacy card).
+    /// #EXP-2293 (#EXP-2294) plan: the card's pages (`PlanCard.pages`), their
+    /// picture labels resolved through `pictures`; #EXP-2296: always set on a
+    /// plan (nil = another kind).
     public let pages: [ChatPlanPage]?
     /// #EXP-2293 digest plan: the page and question counts (nil = none).
     public let pageCount: Int?
@@ -598,11 +601,13 @@ public struct TreeMessageCard: Equatable, Sendable {
             multi: CardJSON.isTrue(object["multi"]),
             custom: !CardJSON.isFalse(object["custom"]),
             labels: (object["answers"] as? [Any]).map { $0.compactMap { $0 as? String } },
-            plan: loose("plan"),
+            // #EXP-2296: a plan reads through its pages (`PlanCard`); the
+            // raw `plan` only as a digest's preview / the sealed fallback.
+            plan: text("kind") == "plan" ? PlanCard.previewText(object) : loose("plan"),
             decision: text("decision"),
             // `card.fresh === true` in the reference.
             fresh: (object["fresh"] as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false,
-            questions: ChatPlanQuestion.list(object["questions"], pictures: pictures),
+            questions: text("kind") == "plan" ? PlanCard.questions(object) : [],
             planAnswers: (object["answers"] as? [String: Any]).map { raw in
                 var answers: [String: [String]] = [:]
                 for (id, labels) in raw {
@@ -675,7 +680,7 @@ public struct TreeMessageCard: Equatable, Sendable {
             actionContext: text("kind") == "action"
                 ? (object["context"] as? [String: Any]).flatMap(CardJSON.init(any:))?.objectValue
                 : nil,
-            pages: ChatPlanPage.paged(object, pictures: pictures),
+            pages: text("kind") == "plan" ? ChatPlanPage.list(object, pictures: pictures) : nil,
             pageCount: count("pageCount"),
             questionCount: count("questionCount"),
             answerAttachments: PlanCard.AnswerAttachment.list(object["answerAttachments"])
@@ -1111,10 +1116,14 @@ public enum SessionChatRow: Equatable, Sendable {
                 withdrawnReason: card.withdrawn ? card.withdrawnReason : nil
             ))
         case "plan":
+            // #EXP-2296: pages + title always set; `plan` = the pages as one
+            // markdown (web `planMarkdown`), no client splits it.
+            let pages = card.pages ?? []
+            let title = card.title.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
             return .plan(ChatPlanRow(
                 id: message.id,
                 sessionId: message.sessionId,
-                plan: card.plan ?? "",
+                plan: PlanCard.markdown(pages: pages, title: title),
                 questions: card.questions,
                 surface: card.surface,
                 decision: card.decision,
@@ -1122,8 +1131,8 @@ public enum SessionChatRow: Equatable, Sendable {
                 answers: card.planAnswers,
                 feedback: card.feedback,
                 surfaceData: card.surfaceData,
-                title: card.pages == nil ? nil : card.title.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 },
-                pages: card.pages,
+                title: title,
+                pages: pages,
                 answerAttachments: card.answerAttachments,
                 withdrawn: card.withdrawn ? true : nil,
                 withdrawnReason: card.withdrawn ? card.withdrawnReason : nil
@@ -1243,8 +1252,11 @@ public struct ChatQuestionRow: Equatable, Sendable, Identifiable {
 public struct ChatPlanRow: Equatable, Sendable, Identifiable {
     public let id: String
     public let sessionId: String
+    /// #EXP-2296: the pages as ONE markdown (`PlanCard.markdown`: previews,
+    /// a fresh approval); never split back into pages.
     public let plan: String
-    /// EXP-1280: the choice questions, the inline surface.
+    /// EXP-1280: the choice questions (`PlanCard.questions`, page order),
+    /// the inline surface.
     public let questions: [ChatPlanQuestion]
     public let surface: CardSurface?
     public let decision: String?
@@ -1254,10 +1266,10 @@ public struct ChatPlanRow: Equatable, Sendable, Identifiable {
     public let feedback: String?
     /// EXP-1280: the surface's data model as the person answered it.
     public let surfaceData: CardJSON?
-    /// #EXP-2293: a paged card's stored title (trimmed, empty = nil) and
-    /// pages (nil = a legacy card: its `plan` split, then its questions).
+    /// #EXP-2293: the card's title (trimmed, empty = nil) and its pages
+    /// (`PlanCard.pages`, pictures resolved; #EXP-2296: always set).
     public let title: String?
-    public let pages: [ChatPlanPage]?
+    public let pages: [ChatPlanPage]
     /// #EXP-2324: the answer's pictures and files (read-only once decided).
     public let answerAttachments: [PlanCard.AnswerAttachment]
     /// #FEED-344 (waiting-cards.json WITHDRAW): its session withdrew it
@@ -1277,7 +1289,7 @@ public struct ChatPlanRow: Equatable, Sendable, Identifiable {
         feedback: String? = nil,
         surfaceData: CardJSON? = nil,
         title: String? = nil,
-        pages: [ChatPlanPage]? = nil,
+        pages: [ChatPlanPage] = [],
         answerAttachments: [PlanCard.AnswerAttachment] = [],
         withdrawn: Bool? = nil,
         withdrawnReason: String? = nil
@@ -1330,20 +1342,13 @@ public struct ChatPlanPage: Equatable, Sendable {
     }
 
     /// #EXP-2294 + #EXP-2374 (TS `pagedFields`): the row's pages =
-    /// `PlanCard.pages` over the card (its pictures resolved) when it has
-    /// stored pages, or when a declared picture no page showed had to join
-    /// the first page (a legacy card then reads paged, so the picture never
-    /// vanishes); else nil (the legacy `plan` splits).
-    public static func paged(_ card: [String: Any], pictures: [PlanCardPicture]) -> [ChatPlanPage]? {
-        guard card["kind"] as? String == "plan" else { return nil }
-        let paged = ((card["pages"] as? [Any])?.isEmpty == false)
-        var read: [String: Any] = ["kind": "plan", "plan": (card["plan"] as? String) ?? ""]
-        if paged { read["pages"] = card["pages"] }
-        if let questions = card["questions"] as? [Any] { read["questions"] = questions }
-        if let raw = card["pictures"] as? [Any] { read["pictures"] = raw }
-        let pages = PlanCard.pages(read)
-        if !paged && !pages.contains(where: { !$0.pictures.isEmpty }) { return nil }
-        return pages.map { page in
+    /// `PlanCard.pages` over the card, its pictures resolved. #EXP-2296:
+    /// always set; a sealed card from before pages splits inside
+    /// `PlanCard.pages` (the one fallback), so no client splits `plan`.
+    public static func list(_ card: [String: Any], pictures: [PlanCardPicture]) -> [ChatPlanPage] {
+        var read = card
+        read["kind"] = "plan"
+        return PlanCard.pages(read).map { page in
             ChatPlanPage(
                 title: page.title,
                 text: page.text,

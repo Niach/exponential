@@ -866,7 +866,7 @@ mod tests {
         assert_eq!(opened["answers"], serde_json::json!(["A"]));
         assert_eq!(opened["question"], "Which?");
 
-        let plan_card = AnswerPlan { root_id: Some("r1".into()), card: Some(serde_json::json!({"kind": "plan", "plan": "p"})), locked: false };
+        let plan_card = AnswerPlan { root_id: Some("r1".into()), card: Some(serde_json::json!({"kind": "plan", "pages": [{"text": "p"}]})), locked: false };
         let decide = AnswerInput { message_id: "m2".into(), decision: Some("rejected".into()), feedback: Some("no".into()), ..AnswerInput::default() };
         let sealed = seal_answer(&writer, &decide, &plan_card).unwrap();
         assert_eq!((sealed.decision.as_deref(), sealed.feedback.as_deref()), (Some("rejected"), None));

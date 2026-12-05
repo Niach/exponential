@@ -387,10 +387,15 @@ pub fn plan_counts(card: &Value) -> PlanCounts {
         .get("pictures")
         .and_then(Value::as_array)
         .map_or(0, |list| list.iter().filter(|p| p.get("attachmentId").is_some_and(Value::is_string)).count());
+    let mut plan = card.clone();
+    if let Some(object) = plan.as_object_mut() {
+        object.insert("kind".into(), Value::String("plan".into()));
+    }
     PlanCounts {
-        sections: plan_outline(card.get("plan").and_then(Value::as_str).unwrap_or_default()).len(),
+        // #EXP-2296: the pages as one markdown, the pages' questions.
+        sections: plan_outline(&crate::plan_card::plan_markdown(&plan)).len(),
         pictures,
-        questions: card.get("questions").and_then(Value::as_array).map_or(0, Vec::len),
+        questions: crate::plan_card::plan_questions(&plan).len(),
     }
 }
 

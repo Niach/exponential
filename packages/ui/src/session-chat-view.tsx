@@ -1496,7 +1496,7 @@ function usePlanForm(
     return out
   }, [row.questions, picks, custom])
   const approveIssue = answerIssue(
-    { kind: `plan`, plan: row.plan, questions: row.questions },
+    { kind: `plan`, pages: row.questions.map((question) => ({ question })) },
     { decision: `approved`, answers }
   )
   const decide = (option: PlanOption) => {
@@ -1628,7 +1628,7 @@ export function ChatPlanSheet({
   const form = usePlanForm(row, busy, onDecide)
   const [step, setStep] = useState(0)
   const [rejecting, setRejecting] = useState(false)
-  const stepped = !form.decided && stepperApplies({ kind: `plan`, plan: row.plan, questions: row.questions })
+  const stepped = !form.decided && stepperApplies({ kind: `plan`, pages: row.questions.map((question) => ({ question })) })
   const count = row.questions.length
   const lead = questionsOnly ? 0 : 1
   const pages = stepped ? lead + count : 1

@@ -66,7 +66,7 @@ import { askText as busAskText } from "@/lib/sessions/bus"
 import { NOTIFICATION_ACTIONS } from "@exp/domain-contract/notification-actions"
 import { kickLiveActivities } from "@/lib/integrations/live-activities"
 import { readCardNotificationsInTx } from "@/lib/notification-dismiss"
-import { planPages, type AskCardLike } from "@exp/domain-contract/plan-card"
+import { planQuestions, type AskCardLike } from "@exp/domain-contract/plan-card"
 import { reporterFacingText } from "@/lib/reporter/report-text"
 import type { CodingSessionBlocked, MessageCard } from "@exp/db-schema/domain"
 import type { NotificationType } from "@/lib/domain"
@@ -1124,7 +1124,7 @@ export function notificationActionData(
   if (card.kind === `plan`) {
     // #EXP-2292: a paged plan's questions; exactly one single-pick question
     // rides along so its options answer and approve from the push.
-    const questions = planPages(card as AskCardLike).flatMap((page) => (page.question ? [page.question] : []))
+    const questions = planQuestions(card as AskCardLike)
     const one = questions.length === 1 && !questions[0]!.multi ? questions[0]! : null
     return {
       ...data,

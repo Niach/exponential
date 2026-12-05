@@ -133,7 +133,7 @@ describe.skipIf(!ready.ok)(`conversation digest: SQL = TS on long bodies`, () =>
         const rows: TreeMessage[] = [
           { id: crypto.randomUUID(), sessionId, authorKind: `user`, authorId: userId, authorSessionId: null, body: c.body, card: null, answeredAt: null, consumedAt: null, createdAt: at(1) },
           { id: crypto.randomUUID(), sessionId, authorKind: `agent`, authorId: null, authorSessionId: null, body: c.body, card: null, answeredAt: null, consumedAt: null, createdAt: at(2) },
-          { id: crypto.randomUUID(), sessionId, authorKind: `agent`, authorId: null, authorSessionId: null, body: ``, card: { kind: `plan`, plan: c.body }, answeredAt: null, consumedAt: null, createdAt: at(3) },
+          { id: crypto.randomUUID(), sessionId, authorKind: `agent`, authorId: null, authorSessionId: null, body: ``, card: { kind: `plan`, pages: [{ title: null, text: c.body, pictures: [], question: null }] }, answeredAt: null, consumedAt: null, createdAt: at(3) },
         ]
         for (const m of rows) {
           await tx.execute(sql`

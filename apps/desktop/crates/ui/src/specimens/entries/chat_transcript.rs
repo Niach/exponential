@@ -76,6 +76,7 @@ fn plan(id: &str, text: &str, decision: Option<&str>) -> SessionChatRow {
         session_id: "sg-chat".into(),
         plan: text.into(),
         questions: Vec::new(),
+        pages: vec![domain::session_tree::ChatPlanPage::text(None, text)],
         surface: None,
         decision: decision.map(str::to_string),
         fresh: false,

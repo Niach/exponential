@@ -87,17 +87,22 @@ pub(crate) fn strip_pending_uploads(markdown: &str) -> String {
     out
 }
 
-/// The card JSON `answer_issue` reads, rebuilt from a plan row.
+/// The card JSON `answer_issue` reads, rebuilt from a plan row: one page
+/// per question (#EXP-2296: `planQuestions` reads the pages).
 pub(crate) fn plan_card_json(questions: &[PlanQuestion]) -> Value {
     json!({
         "kind": "plan",
-        "plan": "",
-        "questions": questions.iter().map(|question| json!({
-            "id": question.id,
-            "prompt": question.prompt,
-            "multi": question.multi,
-            "custom": question.custom,
-            "options": question.options.iter().map(|option| json!({"label": option.label})).collect::<Vec<_>>(),
+        "pages": questions.iter().map(|question| json!({
+            "title": null,
+            "text": null,
+            "pictures": [],
+            "question": {
+                "id": question.id,
+                "prompt": question.prompt,
+                "multi": question.multi,
+                "custom": question.custom,
+                "options": question.options.iter().map(|option| json!({"label": option.label})).collect::<Vec<_>>(),
+            },
         })).collect::<Vec<_>>(),
     })
 }
