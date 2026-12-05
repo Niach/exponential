@@ -18,6 +18,7 @@ import {
   SheetTitle,
   conceptIcon,
   useIsMobile,
+  LiveDot,
 } from "@exp/ui"
 import { failedAction } from "@/lib/action-error"
 import {
@@ -96,7 +97,7 @@ export function ReadinessCaption({
       onClick={onClick}
       data-testid="coding-readiness-caption"
     >
-      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-yellow-400" />
+      <LiveDot tone="attention" aria-hidden className="size-1.5 shrink-0" />
       <span className="truncate">{caption}</span>
     </Button>
   )

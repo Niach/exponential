@@ -1,3 +1,4 @@
+import type React from "react"
 import { cn } from "./cn"
 
 // EXP-887 — the ONE status dot. Half a dozen surfaces drew the same 8px disc
@@ -32,7 +33,8 @@ export function LiveDot({
   ping = false,
   label,
   className,
-}: {
+  ...rest
+}: Omit<React.ComponentProps<`span`>, `children` | `role`> & {
   tone: LiveDotTone
   /** The pulsing halo behind the disc. */
   ping?: boolean
@@ -50,6 +52,7 @@ export function LiveDot({
         data-slot="live-dot"
         role={label ? `img` : undefined}
         aria-label={label}
+        {...rest}
         className={cn(`inline-flex size-2 rounded-full`, core, className)}
       />
     )
@@ -60,6 +63,7 @@ export function LiveDot({
       data-ping="true"
       role={label ? `img` : undefined}
       aria-label={label}
+      {...rest}
       className={cn(`relative flex size-2`, className)}
     >
       <span
