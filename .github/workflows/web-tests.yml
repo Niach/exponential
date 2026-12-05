@@ -5,10 +5,16 @@ name: web-tests
 # package tests run in release-suite.yml (`extras`).
 
 on:
-  workflow_call: {}
+  workflow_call:
+    inputs:
+      typecheck:
+        description: "Run the typecheck here (#EXP-2377: the PR gate's runs on Exponential CI as ecode typecheck)"
+        type: boolean
+        default: true
 
 jobs:
   typecheck:
+    if: inputs.typecheck
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
