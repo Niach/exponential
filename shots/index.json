@@ -1608,8 +1608,8 @@
         "file": "shots/chat-screen/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 61194,
-        "sha256": "935f7b3848e6e61968e6e76560df8d354fe26f397649c0c9326c30cd3303c6d8"
+        "bytes": 82146,
+        "sha256": "9cbca0a4f26d6140cb1919f75fdc9f1c2490a1294851cf77963c5df0e5e4b7c1"
       },
       "ios": {
         "file": "shots/chat-screen/ios.webp",
