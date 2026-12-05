@@ -42,6 +42,8 @@ pub mod ci_run;
 pub mod code_view;
 pub mod diff;
 pub mod dock;
+pub mod fast;
+mod fast_gen;
 pub mod prompts;
 
 #[cfg(test)]

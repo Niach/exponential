@@ -90,6 +90,52 @@ fn exports_json_lists_every_export() {
     );
 }
 
+/// #EXP-2500: the fast transport (`gen-fast.ts`) dispatches every top-level
+/// export: regenerate it with the bindings (`generate-bindings.sh`).
+#[test]
+fn fast_transport_dispatches_every_export() {
+    let mut fast: Vec<String> = crate::fast_gen::EXPORTS.iter().map(|name| name.to_string()).collect();
+    fast.sort();
+    let top_level: Vec<String> = exported_functions().into_iter().filter(|name| !name.contains('.')).collect();
+    assert_eq!(fast, top_level, "src/fast_gen.rs is stale: run generate-bindings.sh (it runs gen-fast.ts)");
+}
+
+/// A frame through [`crate::fast::call`]: arguments in UniFFI's encoding, the
+/// answer back the same way; an answer past the buffer waits for `take`.
+#[test]
+fn fast_transport_round_trips_a_frame() {
+    fn frame(id: &str, args: &[&[u8]], cap: usize) -> (i32, Vec<u8>) {
+        let id = crate::fast_gen::EXPORTS.iter().position(|name| *name == id).expect("an export") as i32;
+        let mut buf: Vec<u8> = args.concat();
+        let len = buf.len() as i32;
+        buf.resize(cap.max(buf.len()), 0);
+        let n = unsafe { crate::fast::call(id, buf.as_mut_ptr() as i64, len, cap as i32) };
+        (n, buf)
+    }
+    fn string(s: &str) -> Vec<u8> {
+        [&(s.len() as i32).to_be_bytes()[..], s.as_bytes()].concat()
+    }
+    // agent_model_value(model: Option<String> = None, cli: Option<String> = Some("codex")) -> String
+    let opt_none: Vec<u8> = [&1i32.to_be_bytes()[..], &[0u8]].concat();
+    let codex = string("codex");
+    let opt_codex: Vec<u8> = [&((codex.len() + 1) as i32).to_be_bytes()[..], &[1u8], &codex[..]].concat();
+    let (n, out) = frame("agent_model_value", &[&opt_none, &opt_codex], 256);
+    assert!(n > 5, "answered: {n}");
+    assert_eq!(out[0], 0, "status ok");
+    let len = i32::from_be_bytes(out[1..5].try_into().unwrap()) as usize;
+    let direct = crate::agent_settings::agent_model_value(None, Some("codex".into())).expect("answers");
+    assert_eq!(std::str::from_utf8(&out[5..5 + len]).unwrap(), direct);
+    // Too small a buffer (the spec is kilobytes): minus the length, then take.
+    let (n, _) = frame("agent_settings_spec", &[], 16);
+    assert!(n < -1000, "did not fit: {n}");
+    let mut big = vec![0u8; (-n) as usize];
+    assert_eq!(unsafe { crate::fast::take(big.as_mut_ptr() as i64, -n) }, -n);
+    assert_eq!(big[0], 0, "status ok");
+    // A short frame is an unexpected error (status 2), never a crash.
+    let (_, out) = frame("agent_model_value", &[&opt_none], 256);
+    assert_eq!(out[0], 2);
+}
+
 // ── panics and bad JSON ──────────────────────────────────────────────────
 
 #[test]

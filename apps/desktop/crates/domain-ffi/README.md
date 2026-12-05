@@ -20,9 +20,9 @@ P4b (Android) and P4c (iOS) are call-site swaps:
 
 | module | exports | replaces |
 |---|---|---|
-| `agent_settings` | `agent_settings_spec` (the page's copy, fields, Assistant presets, MCP / Lead rows, the voice block, read once) and `agent_*`: trigger texts, Check in, the form, Account, Runs on, Model, MCP value, the agents' and members' orders, the chat teams, an agent's voice, the wake phrases | Android `AgentSettings` (+ `AgentVoiceSection`, `AgentWake`) |
-| `dock` | `dock_spec`, `dock_rows`, `dock_layout` (ids in, the band out), `dock_auto_open`, `dock_suggestion_sources`, the chat Queue probe (`dock_chat_*`) | Android `Dock` |
-| `prompts` | `prompts_render` (one request enum per builder), `prompts_specs`, `prompts_destructive_tool` | Android `Prompts` |
+| `agent_settings` | `agent_settings_spec` (the page's copy, fields, Assistant presets, MCP / Lead rows, the voice block, read once) and `agent_*`: trigger texts, Check in, the form, Account, Runs on, Model, MCP value, the agents' and members' orders, the chat teams, an agent's voice, the wake phrases | Android: the trigger texts and `AgentWake` (the rest stays Kotlin, below) |
+| `dock` | `dock_spec`, `dock_rows`, `dock_layout` (ids in, the band out), `dock_auto_open`, `dock_suggestion_sources`, the chat Queue probe (`dock_chat_*`) | Android: `Dock.dockRows` |
+| `prompts` | `prompts_render` (one request enum per builder), `prompts_specs`, `prompts_destructive_tool` | none on Android yet (below) |
 
 No JSON crosses (#EXP-2480): a stored trigger is a `DcAgentTrigger`, an
 agent a `DcAgentRef`, a voice a `DcAgentVoice`. Orders come back as INDICES
@@ -32,6 +32,32 @@ predicates a row filter calls per row (`visibleAgent`, `issueActor`, the MCP
 row's visibility; a crossing costs more than the rule), the scan over every
 synced session (`agentChatOf`, until the session tree moves in P6), the
 Android picker's clip-type rule, and copy no fixture holds.
+
+#EXP-2500, the equal-or-faster rule: Android moves a rule only where the
+release build on the emulator measured it no slower than its Kotlin port
+(#4078 lists every wrapper). The trigger texts, the wake phrases and the Dock's
+rows moved (2-6× faster); everything that costs Kotlin under ~8 µs (the
+agents' and members' orders, Check in, the form, Account, Runs on, Model,
+MCP, voices, chat teams, the Dock's layout and probes, every prompt) stays a
+Kotlin port: a crossing plus Rust's allocations cost more than the rule. The
+exports stay (fixture-replayed, smoke-tested) for iOS and a later move.
+
+**The Android transport (#EXP-2500).** UniFFI's Kotlin calls cost ~4 µs
+empty and ~1 µs per string argument: a `RustBuffer` struct crosses JNA per
+argument and its string writer builds a `CharsetEncoder` per string (a
+50-row list: 212 µs). The crossing itself is not the cost (a JNI or JNA
+direct-mapped no-op: 0.04-0.06 µs). `gen-fast.ts` (run by
+`generate-bindings.sh`) reads UniFFI's generated Kotlin and emits `DcFast`
+(`bindings/kotlin/.../DcFast.kt`): every top-level export with the same
+signature, writing its arguments with copies of UniFFI's own converters
+(`Fc…`, over a string codec that writes ASCII straight into the frame) into
+one buffer per thread, crossing ONCE through a plain JNI function
+([`src/fast.rs`](src/fast.rs)) that calls UniFFI's own scaffolding symbol
+in-process (`src/fast_gen.rs`). Same bytes, same errors and panics; one
+small record round-trips in 0.8 µs, the 50 rows in 18 µs. Android wrappers
+import `at.exponential.domain.ffi.DcFast.<export>`; objects
+(`DcCiPageIndex`) stay on UniFFI. iOS calls the C functions directly and
+does not need it.
 
 Rules of the surface:
 

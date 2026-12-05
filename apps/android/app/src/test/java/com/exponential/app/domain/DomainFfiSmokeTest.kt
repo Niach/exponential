@@ -1,6 +1,138 @@
 package com.exponential.app.domain
 
 import at.exponential.domain.ffi.*
+import at.exponential.domain.ffi.DcFast.agentAccountValue
+import at.exponential.domain.ffi.DcFast.agentAssigneeOrder
+import at.exponential.domain.ffi.DcFast.agentChatMemberOrder
+import at.exponential.domain.ffi.DcFast.agentChatTeams
+import at.exponential.domain.ffi.DcFast.agentCheckIn
+import at.exponential.domain.ffi.DcFast.agentInTeam
+import at.exponential.domain.ffi.DcFast.agentLeadOrder
+import at.exponential.domain.ffi.DcFast.agentMcpServersValue
+import at.exponential.domain.ffi.DcFast.agentModelValue
+import at.exponential.domain.ffi.DcFast.agentOrdered
+import at.exponential.domain.ffi.DcFast.agentPick
+import at.exponential.domain.ffi.DcFast.agentRunsOnRows
+import at.exponential.domain.ffi.DcFast.agentSettingsSpec
+import at.exponential.domain.ffi.DcFast.agentTriggerTexts
+import at.exponential.domain.ffi.DcFast.agentValidateForm
+import at.exponential.domain.ffi.DcFast.agentVoiceOf
+import at.exponential.domain.ffi.DcFast.agentWakeListeners
+import at.exponential.domain.ffi.DcFast.agentWakeRow
+import at.exponential.domain.ffi.DcFast.agentWakeToggle
+import at.exponential.domain.ffi.DcFast.agentWithCheckIn
+import at.exponential.domain.ffi.DcFast.ciPageBadge
+import at.exponential.domain.ffi.DcFast.ciPageCopy
+import at.exponential.domain.ffi.DcFast.ciPageDayTitle
+import at.exponential.domain.ffi.DcFast.ciPageIsMine
+import at.exponential.domain.ffi.DcFast.ciPageKindFilterLabel
+import at.exponential.domain.ffi.DcFast.ciPageNeedsYou
+import at.exponential.domain.ffi.DcFast.ciPageQueue
+import at.exponential.domain.ffi.DcFast.ciPageRepoName
+import at.exponential.domain.ffi.DcFast.ciPageRepoOptions
+import at.exponential.domain.ffi.DcFast.ciPageRunContext
+import at.exponential.domain.ffi.DcFast.ciPageRunGroups
+import at.exponential.domain.ffi.DcFast.ciPageRunKind
+import at.exponential.domain.ffi.DcFast.ciPageRunList
+import at.exponential.domain.ffi.DcFast.ciPageRunRow
+import at.exponential.domain.ffi.DcFast.ciPageRunnerChip
+import at.exponential.domain.ffi.DcFast.ciPageRunnerLabels
+import at.exponential.domain.ffi.DcFast.ciPageRunnerRows
+import at.exponential.domain.ffi.DcFast.ciPageRunningNow
+import at.exponential.domain.ffi.DcFast.ciPageScenario
+import at.exponential.domain.ffi.DcFast.ciPageSnapshot
+import at.exponential.domain.ffi.DcFast.ciPageSource
+import at.exponential.domain.ffi.DcFast.ciPageStatusTone
+import at.exponential.domain.ffi.DcFast.ciPageTabCounts
+import at.exponential.domain.ffi.DcFast.ciPageTabLabel
+import at.exponential.domain.ffi.DcFast.ciPageTestId
+import at.exponential.domain.ffi.DcFast.ciPageTrainEta
+import at.exponential.domain.ffi.DcFast.ciPageTypicalTrainMs
+import at.exponential.domain.ffi.DcFast.ciRunActions
+import at.exponential.domain.ffi.DcFast.ciRunChips
+import at.exponential.domain.ffi.DcFast.ciRunCopy
+import at.exponential.domain.ffi.DcFast.ciRunDefaultJob
+import at.exponential.domain.ffi.DcFast.ciRunFailureSummary
+import at.exponential.domain.ffi.DcFast.ciRunFixPrompt
+import at.exponential.domain.ffi.DcFast.ciRunJobRows
+import at.exponential.domain.ffi.DcFast.ciRunJobStatus
+import at.exponential.domain.ffi.DcFast.ciRunJobSummary
+import at.exponential.domain.ffi.DcFast.ciRunJobsCaption
+import at.exponential.domain.ffi.DcFast.ciRunLimits
+import at.exponential.domain.ffi.DcFast.ciRunLink
+import at.exponential.domain.ffi.DcFast.ciRunLogView
+import at.exponential.domain.ffi.DcFast.ciRunPage
+import at.exponential.domain.ffi.DcFast.ciRunStatus
+import at.exponential.domain.ffi.DcFast.ciRunStatusTone
+import at.exponential.domain.ffi.DcFast.ciRunSteps
+import at.exponential.domain.ffi.DcFast.ciRunStepsOf
+import at.exponential.domain.ffi.DcFast.ciRunTestId
+import at.exponential.domain.ffi.DcFast.ciRunTitle
+import at.exponential.domain.ffi.DcFast.codeBaseName
+import at.exponential.domain.ffi.DcFast.codeBlobInfo
+import at.exponential.domain.ffi.DcFast.codeCommitAuthor
+import at.exponential.domain.ffi.DcFast.codeCommitDays
+import at.exponential.domain.ffi.DcFast.codeCommitsTree
+import at.exponential.domain.ffi.DcFast.codeFileModes
+import at.exponential.domain.ffi.DcFast.codeFormatBytes
+import at.exponential.domain.ffi.DcFast.codeGroupThousands
+import at.exponential.domain.ffi.DcFast.codeHasCommits
+import at.exponential.domain.ffi.DcFast.codeHref
+import at.exponential.domain.ffi.DcFast.codeIsMarkdownPath
+import at.exponential.domain.ffi.DcFast.codeLoc
+import at.exponential.domain.ffi.DcFast.codeParentPath
+import at.exponential.domain.ffi.DcFast.codeParseSplat
+import at.exponential.domain.ffi.DcFast.codeRankGotoPaths
+import at.exponential.domain.ffi.DcFast.codeShortAge
+import at.exponential.domain.ffi.DcFast.codeShortSha
+import at.exponential.domain.ffi.DcFast.codeSplatCandidates
+import at.exponential.domain.ffi.DcFast.codeSplatMaxCandidates
+import at.exponential.domain.ffi.DcFast.codeTreeItems
+import at.exponential.domain.ffi.DcFast.codeTreeOpen
+import at.exponential.domain.ffi.DcFast.codeViewCopy
+import at.exponential.domain.ffi.DcFast.codeViewEvents
+import at.exponential.domain.ffi.DcFast.codeViewScreen
+import at.exponential.domain.ffi.DcFast.diffAdditionsLabel
+import at.exponential.domain.ffi.DcFast.diffDeletionsLabel
+import at.exponential.domain.ffi.DcFast.diffFileTree
+import at.exponential.domain.ffi.DcFast.diffFileTreeCompact
+import at.exponential.domain.ffi.DcFast.diffFromPullFile
+import at.exponential.domain.ffi.DcFast.diffLineMax
+import at.exponential.domain.ffi.DcFast.diffMergeFilesByPath
+import at.exponential.domain.ffi.DcFast.diffParse
+import at.exponential.domain.ffi.DcFast.diffParseCompact
+import at.exponential.domain.ffi.DcFast.diffParsePatch
+import at.exponential.domain.ffi.DcFast.diffRender
+import at.exponential.domain.ffi.DcFast.diffRenderTree
+import at.exponential.domain.ffi.DcFast.diffSummaryLabel
+import at.exponential.domain.ffi.DcFast.diffTotals
+import at.exponential.domain.ffi.DcFast.diffUnchangedBefore
+import at.exponential.domain.ffi.DcFast.diffUnchangedBetween
+import at.exponential.domain.ffi.DcFast.diffUnchangedLabel
+import at.exponential.domain.ffi.DcFast.dockAutoOpen
+import at.exponential.domain.ffi.DcFast.dockChatDockQueue
+import at.exponential.domain.ffi.DcFast.dockChatQueueChildState
+import at.exponential.domain.ffi.DcFast.dockChatQueueProbe
+import at.exponential.domain.ffi.DcFast.dockLayout
+import at.exponential.domain.ffi.DcFast.dockRows
+import at.exponential.domain.ffi.DcFast.dockSpec
+import at.exponential.domain.ffi.DcFast.dockSuggestionSources
+import at.exponential.domain.ffi.DcFast.promptsDestructiveTool
+import at.exponential.domain.ffi.DcFast.promptsRender
+import at.exponential.domain.ffi.DcFast.promptsSpecs
+import at.exponential.domain.ffi.DcFast.runnerCopy
+import at.exponential.domain.ffi.DcFast.runnerLimits
+import at.exponential.domain.ffi.DcFast.runnerMemoryOptions
+import at.exponential.domain.ffi.DcFast.runnerNormalizeLabel
+import at.exponential.domain.ffi.DcFast.runnerNotice
+import at.exponential.domain.ffi.DcFast.runnerOnboardingLabel
+import at.exponential.domain.ffi.DcFast.runnerOnboardingRows
+import at.exponential.domain.ffi.DcFast.runnerOsLabel
+import at.exponential.domain.ffi.DcFast.runnerRecentJobs
+import at.exponential.domain.ffi.DcFast.runnerSettings
+import at.exponential.domain.ffi.DcFast.runnerTestId
+import at.exponential.domain.ffi.DcFast.runnerTimeoutOptions
+import at.exponential.domain.ffi.DcFast.runnerUnsupported
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -537,6 +669,22 @@ class DomainFfiSmokeTest {
             runCatching(smoke).exceptionOrNull()?.let { "$name: $it" }
         }
         assertEquals(emptyList<String>(), failures)
+    }
+
+    /**
+     * #EXP-2500: the cases above call through `DcFast` (the app's transport);
+     * the same answers come back through UniFFI's own functions, including
+     * Unicode, an answer larger than the thread's first frame, and an argument
+     * larger than it.
+     */
+    @Test
+    fun theFastTransportAnswersAsUniffi() {
+        val names = List(3000) { "server ü $it ✓" }
+        assertEquals(at.exponential.domain.ffi.agentMcpServersValue(names), agentMcpServersValue(names))
+        assertEquals(at.exponential.domain.ffi.ciPageScenario(), ciPageScenario())
+        assertEquals(at.exponential.domain.ffi.agentSettingsSpec(), agentSettingsSpec())
+        assertEquals(at.exponential.domain.ffi.diffParsePatch("src/café.rs", DcDiffStatus.MODIFIED, patch), file)
+        assertTrue(DcFastCall.INITIAL < names.sumOf { it.length })
     }
 
     @Test

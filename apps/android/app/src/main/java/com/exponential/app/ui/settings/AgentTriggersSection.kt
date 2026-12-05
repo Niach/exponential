@@ -104,7 +104,8 @@ fun AgentTriggersSection(
     // The editor: null = closed; [TriggerSheet.editing] null = a new trigger.
     var sheet by remember { mutableStateOf<TriggerSheet?>(null) }
     var deleting by remember { mutableStateOf<AgentTrigger?>(null) }
-    val (checkIn, listed) = remember(triggers) { AgentSettings.checkIn(triggers) }
+    val checkIn = AgentSettings.checkInOf(triggers)
+    val listed = AgentSettings.listedTriggers(triggers)
 
     Column(modifier = modifier.testTag(agentId?.let { "agent-triggers-$it" } ?: "agent-triggers")) {
         SectionHeader(AgentSettings.Copy.TRIGGERS, modifier = Modifier.padding(horizontal = 16.dp)) {

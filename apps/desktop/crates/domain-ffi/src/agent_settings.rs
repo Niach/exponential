@@ -534,11 +534,11 @@ pub struct DcAgentRef {
     pub sort_order: f64,
 }
 
-fn def_row(agent: &DcAgentRef) -> AgentDefRow {
+fn def_row(agent: DcAgentRef) -> AgentDefRow {
     AgentDefRow {
-        id: agent.id.clone(),
-        team_id: agent.team_id.clone(),
-        name: Some(agent.name.clone()),
+        id: agent.id,
+        team_id: agent.team_id,
+        name: Some(agent.name),
         icon: None,
         color: None,
         triggers: None,
@@ -549,9 +549,9 @@ fn def_row(agent: &DcAgentRef) -> AgentDefRow {
         skill_ids: Vec::new(),
         mcp_server_ids: Vec::new(),
         voice: d::AgentVoice::default(),
-        owner_id: agent.owner_id.clone(),
+        owner_id: agent.owner_id,
         sort_order: Some(agent.sort_order),
-        role: agent.role.clone().unwrap_or_else(|| "agent".to_string()),
+        role: agent.role.unwrap_or_else(|| "agent".to_string()),
         instructions_updated_at: None,
         group_chat_id: None,
         created_at: None,
@@ -572,7 +572,7 @@ fn indices(rows: &[AgentDefRow], picked: &[&AgentDefRow]) -> Vec<u32> {
 #[uniffi::export]
 pub fn agent_ordered(agents: Vec<DcAgentRef>, me: Option<String>) -> DcResult<Vec<u32>> {
     guard(|| {
-        let rows: Vec<AgentDefRow> = agents.iter().map(def_row).collect();
+        let rows: Vec<AgentDefRow> = agents.into_iter().map(def_row).collect();
         Ok(indices(&rows, &d::ordered_agents(&rows, me.as_deref())))
     })
 }
@@ -581,7 +581,7 @@ pub fn agent_ordered(agents: Vec<DcAgentRef>, me: Option<String>) -> DcResult<Ve
 #[uniffi::export]
 pub fn agent_in_team(agents: Vec<DcAgentRef>, team_id: String, team_ids: Vec<String>, me: Option<String>) -> DcResult<Vec<u32>> {
     guard(|| {
-        let rows: Vec<AgentDefRow> = agents.iter().map(def_row).collect();
+        let rows: Vec<AgentDefRow> = agents.into_iter().map(def_row).collect();
         let team_ids: Vec<&str> = team_ids.iter().map(String::as_str).collect();
         Ok(indices(&rows, &d::agents_in_team(&rows, &team_id, &team_ids, me.as_deref())))
     })
@@ -598,7 +598,7 @@ pub fn agent_pick(
     page_agent_id: Option<String>,
 ) -> DcResult<Option<String>> {
     guard(|| {
-        let rows: Vec<AgentDefRow> = agents.iter().map(def_row).collect();
+        let rows: Vec<AgentDefRow> = agents.into_iter().map(def_row).collect();
         let team_ids: Vec<&str> = team_ids.iter().map(String::as_str).collect();
         Ok(d::assistant_pick_agent(&rows, &team_id, &team_ids, me.as_deref(), page_agent_id.as_deref()).map(str::to_string))
     })

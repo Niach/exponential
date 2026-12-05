@@ -351,16 +351,27 @@ pub fn assignee_options(member_ids: &[String], agents: &[(String, String, f64)])
 /// The order of `(id, name, sortOrder)` agents in the assignee picker, as
 /// indices: sortOrder, then name, then id.
 pub fn assignee_agent_order(agents: &[(String, String, f64)]) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..agents.len()).collect();
-    order.sort_by(|&a, &b| {
+    sort_by_lower((0..agents.len()).collect(), |&i| agents[i].1.to_lowercase(), |&a, al, &b, bl| {
         let (a, b) = (&agents[a], &agents[b]);
         a.2.partial_cmp(&b.2)
             .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
+            .then_with(|| al.cmp(bl))
             .then_with(|| a.1.cmp(&b.1))
             .then_with(|| a.0.cmp(&b.0))
-    });
-    order
+    })
+}
+
+/// `items` sorted (stably) by `cmp`, which gets each item's lowercased
+/// `lower` key beside it: computed once per item, not per comparison (#EXP-2500:
+/// the phones call these per recompute).
+fn sort_by_lower<T>(
+    items: Vec<T>,
+    lower: impl Fn(&T) -> String,
+    cmp: impl Fn(&T, &str, &T, &str) -> std::cmp::Ordering,
+) -> Vec<T> {
+    let mut keyed: Vec<(String, T)> = items.into_iter().map(|item| (lower(&item), item)).collect();
+    keyed.sort_by(|(al, a), (bl, b)| cmp(a, al, b, bl));
+    keyed.into_iter().map(|(_, item)| item).collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -810,11 +821,11 @@ pub fn ordered_agents<'a>(
     agents: impl IntoIterator<Item = &'a crate::rows::AgentDefRow>,
     me: Option<&str>,
 ) -> Vec<&'a crate::rows::AgentDefRow> {
-    let mut visible: Vec<&crate::rows::AgentDefRow> = agents
+    let visible: Vec<&crate::rows::AgentDefRow> = agents
         .into_iter()
         .filter(|agent| visible_agent(Some(agent.role.as_str()), agent.owner_id.as_deref(), me))
         .collect();
-    visible.sort_by(|a, b| {
+    sort_by_lower(visible, |a| a.name.as_deref().unwrap_or("").to_lowercase(), |a, al, b, bl| {
         (!a.is_assistant())
             .cmp(&!b.is_assistant())
             .then_with(|| {
@@ -823,12 +834,8 @@ pub fn ordered_agents<'a>(
                     .partial_cmp(&b.sort_order.unwrap_or(0.0))
                     .unwrap_or(std::cmp::Ordering::Equal)
             })
-            .then_with(|| {
-                let (an, bn) = (a.name.as_deref().unwrap_or(""), b.name.as_deref().unwrap_or(""));
-                an.to_lowercase().cmp(&bn.to_lowercase()).then_with(|| an.cmp(bn))
-            })
-    });
-    visible
+            .then_with(|| al.cmp(bl).then_with(|| a.name.as_deref().unwrap_or("").cmp(b.name.as_deref().unwrap_or(""))))
+    })
 }
 
 /// #EXP-1714 (TS `agentsInTeam`, `assistant.teamAgentsCases`): the agents a
@@ -1090,18 +1097,14 @@ pub fn is_coordinator_role(role: Option<&str>) -> bool {
 pub fn coordinator_options<'a>(
     agents: impl IntoIterator<Item = &'a crate::rows::AgentDefRow>,
 ) -> Vec<&'a crate::rows::AgentDefRow> {
-    let mut team: Vec<&crate::rows::AgentDefRow> = agents.into_iter().filter(|agent| !agent.is_assistant()).collect();
-    team.sort_by(|a, b| {
+    let team: Vec<&crate::rows::AgentDefRow> = agents.into_iter().filter(|agent| !agent.is_assistant()).collect();
+    sort_by_lower(team, |a| a.name.as_deref().unwrap_or("").to_lowercase(), |a, al, b, bl| {
         a.sort_order
             .unwrap_or(0.0)
             .partial_cmp(&b.sort_order.unwrap_or(0.0))
             .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| {
-                let (an, bn) = (a.name.as_deref().unwrap_or(""), b.name.as_deref().unwrap_or(""));
-                an.to_lowercase().cmp(&bn.to_lowercase()).then_with(|| an.cmp(bn))
-            })
-    });
-    team
+            .then_with(|| al.cmp(bl).then_with(|| a.name.as_deref().unwrap_or("").cmp(b.name.as_deref().unwrap_or(""))))
+    })
 }
 
 /// TS `coordinatorOf` (`valueCases`): the team's coordinator id, or `None`.
@@ -1157,16 +1160,10 @@ pub const LEAD_NONE: &str = "none";
 /// [`LEAD_NONE`]: the team's members by display name, then user id.
 /// `member` maps an item to its `(user_id, display_name)`.
 pub fn lead_options<T>(members: impl IntoIterator<Item = T>, member: impl Fn(&T) -> (&str, &str)) -> Vec<T> {
-    let mut sorted: Vec<T> = members.into_iter().collect();
-    sorted.sort_by(|a, b| {
+    sort_by_lower(members.into_iter().collect(), |m| member(m).1.to_lowercase(), |a, al, b, bl| {
         let ((a_id, a_name), (b_id, b_name)) = (member(a), member(b));
-        a_name
-            .to_lowercase()
-            .cmp(&b_name.to_lowercase())
-            .then_with(|| a_name.cmp(b_name))
-            .then_with(|| a_id.cmp(b_id))
-    });
-    sorted
+        al.cmp(bl).then_with(|| a_name.cmp(b_name)).then_with(|| a_id.cmp(b_id))
+    })
 }
 
 // ---------------------------------------------------------------------------

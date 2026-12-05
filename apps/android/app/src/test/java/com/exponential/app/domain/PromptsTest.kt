@@ -11,11 +11,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * EXP-1215 / #EXP-2493: every confirm/choice prompt's wording, locked against
- * `prompts.json` THROUGH [Prompts] (a thin wrapper over the Rust domain core,
- * whose own tests lock the same fixture): the entry set, every title/body
- * template, the params, the actions (id, label, role, display order), the
- * focus and the builders' variants.
+ * EXP-1215: every confirm/choice prompt's wording, locked against
+ * `prompts.json` (web `prompts.test.ts`, iOS `PromptsTests`): the entry set,
+ * every title/body template, the params, the actions (id, label, role, display
+ * order) and the focus.
  */
 class PromptsTest {
 
@@ -123,7 +122,7 @@ class PromptsTest {
             Prompts.RemovePasskey.prompt(null),
             Prompts.DeleteAccount.prompt("Cloud"),
             Prompts.RemoveServer.prompt("Cloud"),
-            Prompts.exponentialUiConsent("exponential_issues_list", destructive = false),
+            Prompts.ExponentialUiConsent.prompt("exponential_issues_list"),
         )
         for (prompt in rendered) {
             assertTrue(prompt.title, '{' !in prompt.title && '{' !in (prompt.body ?: ""))
