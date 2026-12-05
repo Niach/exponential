@@ -697,8 +697,6 @@ pub struct SessionReadRow {
     #[serde(default)]
     pub archived_at: Option<String>,
     #[serde(default)]
-    pub story_seen_at: Option<String>,
-    #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]
     pub updated_at: Option<String>,
@@ -1211,6 +1209,10 @@ pub struct CiJobRow {
     pub external_id: Option<String>,
     #[serde(default)]
     pub external_url: Option<String>,
+    #[serde(default)]
+    pub held_by: Option<String>,
+    #[serde(default)]
+    pub held_reason: Option<String>,
     #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]

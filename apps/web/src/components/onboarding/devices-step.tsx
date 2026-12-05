@@ -36,10 +36,25 @@ import { StepBody, StepCard, StepNav } from "@/components/onboarding/step-card"
 
 const COPY = TEAM_SETUP_COPY.devices
 
+// #EXP-2502 (one card level): the sandbox notice is an inline row of the
+// step card (the info glyph, the title over the muted body), never a framed
+// box of its own (desktop `team_setup.rs` draws the same tree).
 const SANDBOX_ALERT: NestedNode = {
   id: `team-setup-sandbox-alert`,
-  component: `Alert`,
-  props: { title: COPY.sandboxTitle, message: COPY.sandboxBody, type: `info` },
+  component: `Box`,
+  style: { display: `flex`, flexDirection: `row`, alignItems: `flex-start`, gap: `$spacing.sm` },
+  children: [
+    { id: `team-setup-sandbox-icon`, component: `Icon`, props: { name: `ui-info`, size: `sm`, tone: `info` } },
+    {
+      id: `team-setup-sandbox-body`,
+      component: `Box`,
+      style: { display: `flex`, flexDirection: `column`, gap: `$spacing.xxs`, flexGrow: 1, minWidth: 0 },
+      children: [
+        { id: `team-setup-sandbox-title`, component: `Text`, props: { text: COPY.sandboxTitle, variant: `label` } },
+        { id: `team-setup-sandbox-message`, component: `Text`, props: { text: COPY.sandboxBody, variant: `muted` } },
+      ],
+    },
+  ],
 }
 
 /** #EXP-2349 (team-setup.json DEVICES): the row's sandbox badge = the
@@ -192,7 +207,8 @@ export function DevicesStep({
         {rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">{COPY.none}</p>
         ) : (
-          <GlassGroup>
+          // #EXP-2502: the step card's rows, hairline-divided (no group frame).
+          <GlassGroup bare>
             {rows.map((row) => {
               const device = byId.get(row.deviceId)
               if (!device) return null

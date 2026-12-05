@@ -4,8 +4,11 @@ import Foundation
 /// (`packages/domain-contract/fixtures/plan-card.json`, TS reference
 /// `src/plan-card.ts`; desktop `domain::plan_card`, Android
 /// `domain/PlanCard.kt`). The render rules live in the fixture's `$comment`;
-/// `PlanCardTests` replays `answerIssueCases`, `pictureForCases` and
-/// `optionRowsCases` and pins the constants below to the fixture.
+/// `PlanCardTests` replays `answerIssueCases`, `pictureForCases`,
+/// `optionRowsCases`, `planPagesCases` and `planMarkdownCases` and pins the
+/// constants below to the fixture. #EXP-2296: a plan is its `pages` only
+/// (`pages`, `questions`, `markdown`); the one read of a card's `plan` /
+/// `questions` is `pages`' permanent sealed fallback.
 /// (`resolveUpload` is the server's and the device's; `answerText` is
 /// mirrored for #EXP-2324's attachment block.)
 public enum PlanCard {
@@ -361,18 +364,18 @@ public enum PlanCard {
         if isPlan {
             if card["decision"] as? String == "approved" {
                 parts.append(CardJSON.isTrue(card["fresh"])
-                    ? t.approvedFresh.replacingOccurrences(of: "{plan}", with: string("plan"))
+                    ? t.approvedFresh.replacingOccurrences(of: "{plan}", with: markdown(card))
                     : t.approved)
             } else {
                 parts.append(t.rejected)
             }
             let answers = card["answers"] as? [String: Any] ?? [:]
-            let lines = (card["questions"] as? [Any] ?? []).compactMap { raw -> String? in
-                guard let question = raw as? [String: Any], let id = question["id"] as? String else { return nil }
-                let picked = (answers[id] as? [Any] ?? []).compactMap { $0 as? String }
+            // #EXP-2296: the questions of the card's pages, in page order.
+            let lines = questions(card).compactMap { question -> String? in
+                let picked = (answers[question.id] as? [Any] ?? []).compactMap { $0 as? String }
                 guard !picked.isEmpty else { return nil }
                 return t.answerLine
-                    .replacingOccurrences(of: "{prompt}", with: question["prompt"] as? String ?? "")
+                    .replacingOccurrences(of: "{prompt}", with: question.prompt)
                     .replacingOccurrences(of: "{answer}", with: picked.joined(separator: t.joiner))
             }
             if !lines.isEmpty { parts.append(([t.answers] + lines).joined(separator: "\n")) }
@@ -449,9 +452,14 @@ extension PlanCard {
         return line.count - rest.count <= 3 && (rest.hasPrefix("```") || rest.hasPrefix("~~~"))
     }
 
-    /// The card as pages (web `planPages`): stored `pages`, else the legacy
-    /// `plan` split at its `## ` headings then one page per question; a
-    /// question card = one page with its text, pictures and the question.
+    /// The card as pages (web `planPages`): stored `pages`; a question card
+    /// = one page with its text, pictures and the question.
+    /// #EXP-2296 SEALED FALLBACK (permanent): a plan without pages (a SEALED
+    /// card from before #EXP-2294 holds only the markdown `plan` + its
+    /// `questions` inside its ciphertext, which the server cannot rewrite)
+    /// = its `plan` split at its `## ` headings, then one page per question.
+    /// That branch (`readPages`, `placedLabels`) is the ONLY place a card's
+    /// `plan` / `questions` are read; a plaintext card never carries them.
     /// #EXP-2374: a declared picture no page shows joins the FIRST page's
     /// pictures, so it never vanishes.
     public static func pages(_ card: [String: Any]) -> [PlanCardPage] {
@@ -488,6 +496,7 @@ extension PlanCard {
         } else if let stored = card["pages"] as? [Any], !stored.isEmpty {
             for raw in stored { placed.formUnion(optionPictures((raw as? [String: Any])?["question"])) }
         } else {
+            // #EXP-2296 sealed fallback: a pre-pages sealed card's questions.
             for raw in (card["questions"] as? [Any]) ?? [] { placed.formUnion(optionPictures(raw)) }
         }
         let texts = pages.map { $0.text ?? "" }.joined(separator: "\n")
@@ -534,6 +543,9 @@ extension PlanCard {
                 return empty ? nil : built
             }
         }
+        // #EXP-2296 SEALED FALLBACK (permanent): no pages = a sealed card
+        // from before #EXP-2294: its `plan` (absent = "") split at its `## `
+        // headings, then one page per entry of its `questions`.
         var pages: [PlanCardPage] = []
         var title: String?
         var lines: [String] = []
@@ -559,6 +571,61 @@ extension PlanCard {
             pages.append(PlanCardPage(question: question))
         }
         return pages
+    }
+
+    /// #EXP-2296 (web `planQuestions`): the questions of the card's pages in
+    /// page order (a question card's: its one question), each option's
+    /// picture resolved. What answers are keyed by.
+    public static func questions(_ card: [String: Any]) -> [ChatPlanQuestion] {
+        pages(card).compactMap(\.question)
+    }
+
+    /// #EXP-2296 (web `planMarkdown`, `planMarkdownCases`): the plan as ONE
+    /// markdown text (a fresh approval, every one-line preview). A question
+    /// card = "".
+    public static func markdown(_ card: [String: Any]) -> String {
+        guard card["kind"] as? String == "plan" else { return "" }
+        let pictures = PlanCardPicture.list(card["pictures"])
+        let rows = pages(card).map { page in
+            ChatPlanPage(
+                title: page.title,
+                text: page.text,
+                pictures: page.pictures.map { ChatPlanPage.Picture(label: $0, attachmentId: pictureFor(pictures, label: $0)) }
+            )
+        }
+        return markdown(pages: rows, title: card["title"] as? String)
+    }
+
+    /// `planMarkdown` over pages already in the row form: each page gives
+    /// `## {title}`, its text and one embed per picture
+    /// (`![{label}](/api/attachments/{id})` once uploaded, else
+    /// `![{label}](upload:{label})`); blocks and pages join by a blank line
+    /// (a question-only page adds nothing); nothing at all = the title
+    /// trimmed, else "".
+    public static func markdown(pages: [ChatPlanPage], title: String?) -> String {
+        let texts = pages.compactMap { page -> String? in
+            var blocks: [String] = []
+            if let heading = page.title, !heading.isEmpty { blocks.append("## \(heading)") }
+            if let text = page.text, !text.isEmpty { blocks.append(text) }
+            for picture in page.pictures {
+                let target = picture.attachmentId.flatMap { $0.isEmpty ? nil : "/api/attachments/\($0)" }
+                    ?? "\(uploadScheme)\(picture.label)"
+                blocks.append("![\(picture.label)](\(target))")
+            }
+            return blocks.isEmpty ? nil : blocks.joined(separator: "\n\n")
+        }
+        let joined = texts.joined(separator: "\n\n")
+        return joined.isEmpty ? (title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "") : joined
+    }
+
+    /// #EXP-2296 (web `planPreviewText`): a plan's one-line-preview source: a
+    /// DIGEST card's cut `plan` (no `pages` array rides a digest), else
+    /// `markdown(card)`.
+    public static func previewText(_ card: [String: Any]) -> String {
+        if let plan = card["plan"] as? String, !(card["pages"] is [Any]) { return plan }
+        var plan = card
+        plan["kind"] = "plan"
+        return markdown(plan)
     }
 }
 

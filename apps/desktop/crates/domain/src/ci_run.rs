@@ -863,6 +863,8 @@ pub fn fixture_jobs(jobs: &Value) -> Vec<CiJobRow> {
                         provider: text("provider"),
                         external_id: None,
                         external_url: None,
+                        held_by: text("heldBy"),
+                        held_reason: text("heldReason"),
                         created_at: None,
                         updated_at: None,
                     }

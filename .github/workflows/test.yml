@@ -150,7 +150,9 @@ jobs:
           # generator that writes Kotlin into it, the fixtures and vectors its
           # unit tests read, the eNet / eUI facades (committed Kotlin bindings +
           # the host library the tests load through JNA).
-          android='^(apps/android/|packages/(domain-contract|ecode|ecore|etalk|exponential-ui-compose|icons|design-tokens|emoji)/|packages/exponential-ui/fixtures/|packages/ui/exponential-ui/extension\.json$|apps/desktop/crates/(exponential-net-ffi|enet-core|exponential-ui-ffi|eengine|eengine-ffi|exponential-mobile-ffi|domain|domain-ffi)/|apps/desktop/Cargo\.lock$|\.github/workflows/test\.yml$)'
+          # #EXP-2499: every crate the five JVM host libs link (cargo metadata's
+          # path deps of each -ffi) and every fixture or sample the suite reads.
+          android='^(apps/android/|packages/(domain-contract|ecode|ecore|etalk|eengine|emcp|exponential-ui-compose|icons|design-tokens|emoji)/|packages/exponential-ui/(fixtures|samples)/|packages/ui/exponential-ui/extension\.json$|samples/apps/|apps/desktop/crates/(exponential-net-ffi|enet-core|exponential-ui-ffi|eui-core|eui-motion|eengine|eengine-core|eengine-express|eengine-ffi|chat-store|chat-store-ffi|exponential-mobile-ffi|domain|domain-ffi|uicore-model)/|apps/desktop/vendor/iroh/|apps/desktop/Cargo\.lock$|\.github/workflows/test\.yml$)'
           echo "android=$(grep -qE "$android" <<<"$rfiles" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # #VAPP-267: the Android runner, the modules it builds from (eUI
           # Compose, the Engine AAR + its facade and core) and the fixtures its
@@ -200,9 +202,17 @@ jobs:
           contract_ts='^(packages/(domain-contract|etalk|steer-ticket)/|apps/desktop/crates/(domain/src/rows|sync/src/shapes)\.generated\.rs$|apps/android/app/src/main/java/com/exponential/app/data/db/Entities\.generated\.kt$|apps/ios/ExpCore/Sources/DB/Entities\.generated\.swift$|apps/steer-relay/|package\.json$|bun\.lock$|\.github/workflows/test\.yml$)'
           echo "contract_ts=$(grep -qE "$contract_ts" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
 
+  # #EXP-2377 (cutover step 4, Danny 2026-12-05): the typecheck and the
+  # cheap bun legs (contract-ts, merge-train, release-scripts, rewrite-gaps,
+  # shots, uicore-ts, gpui-revs, engine-ts, actionlint) run on Exponential CI
+  # (.exponential/ci.json, the `ecode …` checks the merge train requires);
+  # this gate keeps what only GitHub covers: Postgres, sudo, Rust/Android,
+  # the web unit shards, Mac and Windows.
   web:
     needs: pick
     uses: ./.github/workflows/web-tests.yml
+    with:
+      typecheck: false
 
   # #EXP-1677: the Dockerfile's build step. The typecheck and vitest never bundle
   # for the browser, so #1803's `node:crypto` in the client bundle went green
@@ -868,35 +878,6 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-  # #EXP-1870 (#EXP-1866): the shot store's own tests (the view catalog's
-  # drift gates, the store writer, the lanes) and `shots:check` (every
-  # declared view/platform pair captured, nothing stray) on a PR that adds
-  # or changes a view; both ran only in release-suite.yml.
-  shots:
-    needs: [pick, changes]
-    if: needs.changes.outputs.shots == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-bun
-      - uses: ./.github/actions/bun-install
-      - run: bun run test:shots
-      - run: bun run shots:check
-
-  # #EDE-65: packages/uicore's TS side (the shell and chat reducers the
-  # Rust crates replay): its tests and its typecheck, which had rotted
-  # unseen until #2303.
-  uicore-ts:
-    needs: [pick, changes]
-    if: needs.changes.outputs.ede_shell == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-bun
-      - uses: ./.github/actions/bun-install
-      - run: bun test ./src && bunx tsc -p tsconfig.json --noEmit
-        working-directory: packages/uicore
-
   # T1 eUI parity (2026-10-30): every renderer's conformance runner + the
   # `conformant` check on every PR that touches eUI (exponential-ui.yml with
   # conformance_only; the full suite stays in release-suite.yml).
@@ -946,19 +927,6 @@ jobs:
     secrets:
       RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
 
-  # EXP-1429: the gpui version policy (the gpui-pre snapshot, the
-  # gpui-component release, the toolchain) agrees across the desktop workspace, the
-  # painter's README, the gpui guide app and its install snippet. Text only,
-  # well under a second.
-  gpui-revs:
-    needs: [pick, changes]
-    if: needs.changes.outputs.desktop == 'true' || needs.changes.outputs.eui == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-bun
-      - run: bun packages/exponential-ui/release/check-gpui-revs.ts
-
   # exponential.at (apps/site, ~1 min): the Astro build, then dist served
   # with its production headers and checked in Chromium: no CSP or console
   # errors, the build-time eUI HTML, hydrated islands, every Motion tile
@@ -990,114 +958,6 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-  # The eUI rewrite-gap list must classify every view in the catalog exactly
-  # once. views.json lives outside the eui path filter, so this runs on every
-  # PR (bun:test over two JSON files, no install, ~1 s): a new view can't land
-  # without its rewrite-gaps.json row, and a merge race that doubles a row
-  # reddens the next PR instead of only eUI ones.
-  rewrite-gaps:
-    needs: [pick, changes]
-    if: needs.changes.outputs.gaps == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-bun
-      - run: bun test eval/gaps.test.ts
-        working-directory: packages/exponential-ui
-
-  # Every workflow file parses and type-checks (expressions, `needs`,
-  # inputs, runner labels, action inputs): #1614 merged a release-suite.yml
-  # GitHub could not parse, and nothing noticed until a release tag (#1639).
-  # actionlint is a pinned, checksummed binary (~1 s). ShellCheck and pyflakes
-  # stay off: this gate catches broken workflows, not script style.
-  actionlint:
-    needs: [pick, changes]
-    if: needs.changes.outputs.workflows == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: The release trust boundary (EXP-2151)
-        run: bash .github/scripts/release-trust.sh
-      - name: pick-runner's dry run (overflow, train runs skip the Mac legs)
-        run: bash .github/scripts/pick-runner.test.sh
-      - env:
-          VERSION: 1.7.12
-          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
-        run: |
-          set -euo pipefail
-          # github.com's release download down = the same tag from Go's
-          # module proxy (sumdb-verified), built with the runner's Go.
-          if curl -fsSL --retry 2 -o /tmp/actionlint.tgz "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/actionlint_${VERSION}_linux_amd64.tar.gz" &&
-            echo "${SHA256}  /tmp/actionlint.tgz" | sha256sum -c -; then
-            tar xzf /tmp/actionlint.tgz -C /tmp actionlint
-          else
-            echo "::warning::the actionlint release download failed; building v${VERSION} from Go's module proxy"
-            GOBIN=/tmp go install "github.com/rhysd/actionlint/cmd/actionlint@v${VERSION}"
-          fi
-          /tmp/actionlint -color -shellcheck= -pyflakes=
-
-  # #EXP-1708: the merge train's engine against real git repos and its
-  # contract (no install, ~2 s).
-  merge-train:
-    needs: [pick, changes]
-    if: needs.changes.outputs.merge_train == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-bun
-      - run: bun run test:merge-train
-
-  # #VAPP-269: the Engine's TS twin (packages/eengine: the reducers, the
-  # AppInstance, the web stores with fakes) and the web runner (its
-  # controller's suite, its typecheck and its static export), ~1 min.
-  engine-ts:
-    needs: [pick, changes]
-    if: needs.changes.outputs.engine_ts == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-bun
-      - uses: ./.github/actions/bun-install
-      - run: bun test ./src
-        working-directory: packages/eengine
-      - run: bun test ./src && bunx tsc --noEmit && bunx vite build
-        working-directory: apps/runner/web
-
-  # #EDE-65: packages/domain-contract's own suite (the fixtures every client
-  # replays, their TS references) on a PR that touches it, so a fixture
-  # change can't reach master unchecked (it ran only in release-suite.yml).
-  contract-ts:
-    needs: [pick, changes]
-    if: needs.changes.outputs.contract_ts == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-bun
-      - uses: ./.github/actions/bun-install
-      - run: bun test ./src
-        working-directory: packages/domain-contract
-      # #EXP-1941: Voice's contract too (the call seal's vectors replay on the
-      # TS reference in domain-contract; this suite ran only on release tags).
-      - run: bun test ./src
-        working-directory: packages/etalk
-      # #EXP-1941: the steer relay replays both (its wire constants are the
-      # fixtures') and holds the call seal's canary test; its suite was in no
-      # gate job.
-      - run: bun test
-        working-directory: apps/steer-relay
-
-  # The release shepherd's deploy scripts (scripts/release/): a dry run proves a pinned
-  # prod is never moved onto `latest` by an advert or a deploy, plus bash -n on all.
-  release-scripts:
-    needs: [pick, changes]
-    if: needs.changes.outputs.release_scripts == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: bash scripts/release/test-tagkeep.sh
-      # #EXP-2147: which GlitchTip symbols the nightly retention deletes.
-      - run: python3 .github/hetzner/test_glitchtip_maintenance.py
-
   # #NEW-23: the harness adapters. plugin-kit's own suite (the drift gate, the
   # launcher's pinned constants, the view-models), then the Claude plugins
   # against Claude Code itself: its manifest + hooks-module validation and the
@@ -1128,7 +988,7 @@ jobs:
   # gate" ruleset). Green = every job passed or was path-skipped; a fork PR
   # (pick skipped, nothing ran) stays red.
   gate:
-    needs: [pick, changes, web, web-build, migrations, embeddings, desktop, desktop-scope, desktop-sandbox, ede, ede-scope, ede-shell, ede-goldens-lite, shots, uicore-ts, android, runner-android, eui, gpui-revs, rewrite-gaps, actionlint, site, merge-train, engine-ts, contract-ts, release-scripts, plugins, eui-swift]
+    needs: [pick, changes, web, web-build, migrations, embeddings, desktop, desktop-scope, desktop-sandbox, ede, ede-scope, ede-shell, ede-goldens-lite, android, runner-android, eui, site, plugins, eui-swift]
     if: always()
     runs-on: ubuntu-latest
     steps:

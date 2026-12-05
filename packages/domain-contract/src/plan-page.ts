@@ -7,6 +7,7 @@
 
 import fixture from "../fixtures-runtime/plan-page.json" with { type: "json" }
 import { askDockTitle } from "./ask-dock"
+import { planMarkdown, planQuestions, type AskCardLike } from "./plan-card"
 
 export const PLAN_PAGE_COPY = fixture.copy
 export const PLAN_PAGE_LAYOUT = fixture.layout
@@ -234,9 +235,9 @@ export function planCounts(card: unknown): PlanCounts {
     ? c.pictures.filter((p) => p && typeof p === `object` && typeof (p as { attachmentId?: unknown }).attachmentId === `string`).length
     : 0
   return {
-    sections: planOutline(typeof c.plan === `string` ? c.plan : ``).length,
+    sections: planOutline(planMarkdown({ ...c, kind: `plan` } as AskCardLike)).length,
     pictures,
-    questions: Array.isArray(c.questions) ? c.questions.length : 0,
+    questions: planQuestions({ ...c, kind: `plan` } as AskCardLike).length,
   }
 }
 

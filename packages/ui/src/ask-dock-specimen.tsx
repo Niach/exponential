@@ -47,12 +47,22 @@ export const SPECIMEN_QUESTIONS = [
   },
 ]
 
+const page = (title: string | null, text: string | null, questionId: string | null = null) => ({ title, text, pictures: [], surface: null, questionId })
+
 const plan = (id: string): Extract<SessionChatRow, { type: `plan` }> => ({
   type: `plan`,
   id,
   sessionId: `a`,
   plan: SPECIMEN_PLAN_TEXT,
   questions: SPECIMEN_QUESTIONS as never,
+  // #EXP-2296: the pages SPECIMEN_PLAN_TEXT + the questions read as.
+  title: null,
+  pages: [
+    page(null, `# Lazy-load the markdown editor`),
+    page(`Where we are`, SPECIMEN_PLAN_TEXT.split(`\n`)[4]!),
+    page(`The markdown editor`, SPECIMEN_PLAN_TEXT.split(`\n`)[8]!),
+    ...SPECIMEN_QUESTIONS.map((question) => page(null, null, question.id)),
+  ],
   surface: null,
   decision: null,
   fresh: false,

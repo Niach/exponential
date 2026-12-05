@@ -5,27 +5,27 @@ import at.exponential.domain.ffi.DcCodeRepo
 import at.exponential.domain.ffi.DcCodeRoute
 import at.exponential.domain.ffi.DcCodeRouteKind
 import at.exponential.domain.ffi.DcCodeViewInput
-import at.exponential.domain.ffi.codeBaseName
-import at.exponential.domain.ffi.codeBlobInfo
-import at.exponential.domain.ffi.codeCommitAuthor
-import at.exponential.domain.ffi.codeCommitDays
-import at.exponential.domain.ffi.codeCommitsTree as dcCodeCommitsTree
-import at.exponential.domain.ffi.codeFileModes
-import at.exponential.domain.ffi.codeFormatBytes
-import at.exponential.domain.ffi.codeGroupThousands
-import at.exponential.domain.ffi.codeHasCommits as dcCodeHasCommits
-import at.exponential.domain.ffi.codeHref as dcCodeHref
-import at.exponential.domain.ffi.codeIsMarkdownPath
-import at.exponential.domain.ffi.codeLoc as dcCodeLoc
-import at.exponential.domain.ffi.codeParentPath
-import at.exponential.domain.ffi.codeParseSplat
-import at.exponential.domain.ffi.codeRankGotoPaths
-import at.exponential.domain.ffi.codeShortAge
-import at.exponential.domain.ffi.codeShortSha
-import at.exponential.domain.ffi.codeSplatCandidates as dcCodeSplatCandidates
-import at.exponential.domain.ffi.codeTreeItems as dcCodeTreeItems
-import at.exponential.domain.ffi.codeTreeOpen as dcCodeTreeOpen
-import at.exponential.domain.ffi.codeViewScreen as dcCodeViewScreen
+import at.exponential.domain.ffi.DcFast.codeBaseName
+import at.exponential.domain.ffi.DcFast.codeBlobInfo
+import at.exponential.domain.ffi.DcFast.codeCommitAuthor
+import at.exponential.domain.ffi.DcFast.codeCommitDays
+import at.exponential.domain.ffi.DcFast.codeCommitsTree as dcCodeCommitsTree
+import at.exponential.domain.ffi.DcFast.codeFileModes
+import at.exponential.domain.ffi.DcFast.codeFormatBytes
+import at.exponential.domain.ffi.DcFast.codeGroupThousands
+import at.exponential.domain.ffi.DcFast.codeHasCommits as dcCodeHasCommits
+import at.exponential.domain.ffi.DcFast.codeHref as dcCodeHref
+import at.exponential.domain.ffi.DcFast.codeIsMarkdownPath
+import at.exponential.domain.ffi.DcFast.codeLoc as dcCodeLoc
+import at.exponential.domain.ffi.DcFast.codeParentPath
+import at.exponential.domain.ffi.DcFast.codeParseSplat
+import at.exponential.domain.ffi.DcFast.codeRankGotoPaths
+import at.exponential.domain.ffi.DcFast.codeShortAge
+import at.exponential.domain.ffi.DcFast.codeShortSha
+import at.exponential.domain.ffi.DcFast.codeSplatCandidates as dcCodeSplatCandidates
+import at.exponential.domain.ffi.DcFast.codeTreeItems as dcCodeTreeItems
+import at.exponential.domain.ffi.DcFast.codeTreeOpen as dcCodeTreeOpen
+import at.exponential.domain.ffi.DcFast.codeViewScreen as dcCodeViewScreen
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json

@@ -159,7 +159,7 @@ export function AgentOptionsFields(props: AgentOptionsFieldsProps) {
         device={device}
         agent={agent}
         notReady={deviceAgentNotReady(device, agent)}
-        className="block px-4 py-2 text-[0.6875rem] text-muted-foreground"
+        className="block px-4 py-2 text-caption text-muted-foreground"
       />
       <ModelPicker
         triggerVariant="row"

@@ -5,6 +5,7 @@ import type { CodingSessionBlocked, MessageCard, MessageEventKind, SessionVoiceC
 import { contract } from "@exp/domain-contract"
 import { isBlankText } from "@exp/domain-contract/transcript-grouping"
 import { expiredCards } from "@exp/domain-contract/waiting-cards"
+import { planMarkdown, planQuestions, type AskCardLike } from "@exp/domain-contract/plan-card"
 import { sliceUnits } from "@exp/eagent/copy"
 import {
   ASK_PLAN_LEAD,
@@ -410,13 +411,13 @@ export function askText(
       .filter(Boolean)
       .join(`\n`)
   }
-  const questions = (card.questions ?? []).map(
+  const questions = planQuestions(card as AskCardLike).map(
     (question) =>
       `- ${question.id}: ${question.prompt} (${question.options.map((option) => option.label).join(` | `)})`
   )
   return [
     ASK_PLAN_LEAD,
-    clip(card.plan, ASK_PLAN_MAX),
+    clip(planMarkdown(card as AskCardLike), ASK_PLAN_MAX),
     questions.length ? `Questions:\n${questions.join(`\n`)}` : null,
     `Decide with ${send} where answer = {decision: "approved" | "rejected", answers: {"<question id>": ["<option>"]}, feedback: "<text>"} if it is yours to decide; otherwise end your turn, a person decides in the card.`,
   ]

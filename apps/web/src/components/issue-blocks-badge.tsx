@@ -138,7 +138,7 @@ export function IssueBlocksBadge({
           aria-label={label}
           title={label}
           data-testid="issue-blocks-badge"
-          className={`flex h-5 shrink-0 items-center gap-1.5 rounded-full border border-glass-stroke bg-glass-row px-1.5 text-[11px] tabular-nums text-muted-foreground hover:border-glass-stroke-strong ${className ?? ``}`}
+          className={`flex h-5 shrink-0 items-center gap-1.5 rounded-full border border-glass-stroke bg-glass-row px-1.5 text-caption tabular-nums text-muted-foreground hover:border-glass-stroke-strong ${className ?? ``}`}
           // The Radix trigger owns the toggle; this only keeps the click off
           // the row underneath (which would open the issue).
           onClick={(event) => event.stopPropagation()}

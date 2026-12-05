@@ -75,6 +75,8 @@ const ROWS: SessionChatRow[] = [
     sessionId: `s1`,
     plan: `Step 1`,
     questions: [],
+    pages: [{ title: null, text: `Step 1`, pictures: [], surface: null, questionId: null }],
+    title: null,
     surface: null,
     decision: null,
     fresh: false,
@@ -428,6 +430,8 @@ describe(`ChatConversation`, () => {
         sessionId: `s1`,
         plan: `Step 1`,
         questions: [],
+        pages: [{ title: null, text: `Step 1`, pictures: [], surface: null, questionId: null }],
+        title: null,
         surface: null,
         decision: `approved`,
         fresh: true,
@@ -727,10 +731,11 @@ describe(`ChatConversation EXP-1280 rich cards`, () => {
     return { onAnswer, onDecide, renderText }
   }
 
-  it(`paints the markdown without a pending upload, the surface under the first step, then pages through the questions`, () => {
+  it(`paints the markdown (a pending upload left to the renderer's placeholder), the surface under the first step, then pages through the questions`, () => {
     const { renderText, sheet } = renderSheet(rows.filter((row) => row.id === `n1`), `n1`)
     const painted = renderText.mock.calls.map((call) => call[0]).join(`\n`)
-    expect(painted).not.toContain(`upload:`)
+    // #EXP-2296: the page text as stored; the markdown renderer draws THE pending tile.
+    expect(painted).toContain(`![after](upload:after)`)
     const surface = screen.getByTestId(`plan-card-surface`)
     expect(surface.textContent).toContain(`Preview`)
     expect(surface.dataset.disabled).toBeUndefined()
@@ -807,7 +812,7 @@ describe(`ChatConversation EXP-1280 rich cards`, () => {
       custom: false,
       options: [{ label: `x`, description: null, attachmentId: null }],
     })
-    const base = { type: `plan` as const, sessionId: `s1`, plan: `P`, surface: null, fresh: false, feedback: `Go.`, surfaceData: null }
+    const base = { type: `plan` as const, sessionId: `s1`, plan: `P`, pages: [{ title: null, text: `P`, pictures: [], surface: null, questionId: null }], title: null, surface: null, fresh: false, feedback: `Go.`, surfaceData: null }
     const closed = render(
       <PlanRail row={{ ...base, id: `d1`, questions: [q(`a`), q(`b`)], decision: `approved` as const, answers: { a: [`x`], b: [`x`] } }} busy={false} />
     )
@@ -926,6 +931,8 @@ describe(`waiting cards`, () => {
     sessionId: `s1`,
     plan: `## Plan\n\n1. One`,
     questions: [],
+    pages: [{ title: `Plan`, text: `1. One`, pictures: [], surface: null, questionId: null }],
+    title: null,
     surface: null,
     decision: null,
     fresh: false,

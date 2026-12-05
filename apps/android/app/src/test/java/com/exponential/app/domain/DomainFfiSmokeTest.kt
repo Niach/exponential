@@ -1,6 +1,138 @@
 package com.exponential.app.domain
 
 import at.exponential.domain.ffi.*
+import at.exponential.domain.ffi.DcFast.agentAccountValue
+import at.exponential.domain.ffi.DcFast.agentAssigneeOrder
+import at.exponential.domain.ffi.DcFast.agentChatMemberOrder
+import at.exponential.domain.ffi.DcFast.agentChatTeams
+import at.exponential.domain.ffi.DcFast.agentCheckIn
+import at.exponential.domain.ffi.DcFast.agentInTeam
+import at.exponential.domain.ffi.DcFast.agentLeadOrder
+import at.exponential.domain.ffi.DcFast.agentMcpServersValue
+import at.exponential.domain.ffi.DcFast.agentModelValue
+import at.exponential.domain.ffi.DcFast.agentOrdered
+import at.exponential.domain.ffi.DcFast.agentPick
+import at.exponential.domain.ffi.DcFast.agentRunsOnRows
+import at.exponential.domain.ffi.DcFast.agentSettingsSpec
+import at.exponential.domain.ffi.DcFast.agentTriggerTexts
+import at.exponential.domain.ffi.DcFast.agentValidateForm
+import at.exponential.domain.ffi.DcFast.agentVoiceOf
+import at.exponential.domain.ffi.DcFast.agentWakeListeners
+import at.exponential.domain.ffi.DcFast.agentWakeRow
+import at.exponential.domain.ffi.DcFast.agentWakeToggle
+import at.exponential.domain.ffi.DcFast.agentWithCheckIn
+import at.exponential.domain.ffi.DcFast.ciPageBadge
+import at.exponential.domain.ffi.DcFast.ciPageCopy
+import at.exponential.domain.ffi.DcFast.ciPageDayTitle
+import at.exponential.domain.ffi.DcFast.ciPageIsMine
+import at.exponential.domain.ffi.DcFast.ciPageKindFilterLabel
+import at.exponential.domain.ffi.DcFast.ciPageNeedsYou
+import at.exponential.domain.ffi.DcFast.ciPageQueue
+import at.exponential.domain.ffi.DcFast.ciPageRepoName
+import at.exponential.domain.ffi.DcFast.ciPageRepoOptions
+import at.exponential.domain.ffi.DcFast.ciPageRunContext
+import at.exponential.domain.ffi.DcFast.ciPageRunGroups
+import at.exponential.domain.ffi.DcFast.ciPageRunKind
+import at.exponential.domain.ffi.DcFast.ciPageRunList
+import at.exponential.domain.ffi.DcFast.ciPageRunRow
+import at.exponential.domain.ffi.DcFast.ciPageRunnerChip
+import at.exponential.domain.ffi.DcFast.ciPageRunnerLabels
+import at.exponential.domain.ffi.DcFast.ciPageRunnerRows
+import at.exponential.domain.ffi.DcFast.ciPageRunningNow
+import at.exponential.domain.ffi.DcFast.ciPageScenario
+import at.exponential.domain.ffi.DcFast.ciPageSnapshot
+import at.exponential.domain.ffi.DcFast.ciPageSource
+import at.exponential.domain.ffi.DcFast.ciPageStatusTone
+import at.exponential.domain.ffi.DcFast.ciPageTabCounts
+import at.exponential.domain.ffi.DcFast.ciPageTabLabel
+import at.exponential.domain.ffi.DcFast.ciPageTestId
+import at.exponential.domain.ffi.DcFast.ciPageTrainEta
+import at.exponential.domain.ffi.DcFast.ciPageTypicalTrainMs
+import at.exponential.domain.ffi.DcFast.ciRunActions
+import at.exponential.domain.ffi.DcFast.ciRunChips
+import at.exponential.domain.ffi.DcFast.ciRunCopy
+import at.exponential.domain.ffi.DcFast.ciRunDefaultJob
+import at.exponential.domain.ffi.DcFast.ciRunFailureSummary
+import at.exponential.domain.ffi.DcFast.ciRunFixPrompt
+import at.exponential.domain.ffi.DcFast.ciRunJobRows
+import at.exponential.domain.ffi.DcFast.ciRunJobStatus
+import at.exponential.domain.ffi.DcFast.ciRunJobSummary
+import at.exponential.domain.ffi.DcFast.ciRunJobsCaption
+import at.exponential.domain.ffi.DcFast.ciRunLimits
+import at.exponential.domain.ffi.DcFast.ciRunLink
+import at.exponential.domain.ffi.DcFast.ciRunLogView
+import at.exponential.domain.ffi.DcFast.ciRunPage
+import at.exponential.domain.ffi.DcFast.ciRunStatus
+import at.exponential.domain.ffi.DcFast.ciRunStatusTone
+import at.exponential.domain.ffi.DcFast.ciRunSteps
+import at.exponential.domain.ffi.DcFast.ciRunStepsOf
+import at.exponential.domain.ffi.DcFast.ciRunTestId
+import at.exponential.domain.ffi.DcFast.ciRunTitle
+import at.exponential.domain.ffi.DcFast.codeBaseName
+import at.exponential.domain.ffi.DcFast.codeBlobInfo
+import at.exponential.domain.ffi.DcFast.codeCommitAuthor
+import at.exponential.domain.ffi.DcFast.codeCommitDays
+import at.exponential.domain.ffi.DcFast.codeCommitsTree
+import at.exponential.domain.ffi.DcFast.codeFileModes
+import at.exponential.domain.ffi.DcFast.codeFormatBytes
+import at.exponential.domain.ffi.DcFast.codeGroupThousands
+import at.exponential.domain.ffi.DcFast.codeHasCommits
+import at.exponential.domain.ffi.DcFast.codeHref
+import at.exponential.domain.ffi.DcFast.codeIsMarkdownPath
+import at.exponential.domain.ffi.DcFast.codeLoc
+import at.exponential.domain.ffi.DcFast.codeParentPath
+import at.exponential.domain.ffi.DcFast.codeParseSplat
+import at.exponential.domain.ffi.DcFast.codeRankGotoPaths
+import at.exponential.domain.ffi.DcFast.codeShortAge
+import at.exponential.domain.ffi.DcFast.codeShortSha
+import at.exponential.domain.ffi.DcFast.codeSplatCandidates
+import at.exponential.domain.ffi.DcFast.codeSplatMaxCandidates
+import at.exponential.domain.ffi.DcFast.codeTreeItems
+import at.exponential.domain.ffi.DcFast.codeTreeOpen
+import at.exponential.domain.ffi.DcFast.codeViewCopy
+import at.exponential.domain.ffi.DcFast.codeViewEvents
+import at.exponential.domain.ffi.DcFast.codeViewScreen
+import at.exponential.domain.ffi.DcFast.diffAdditionsLabel
+import at.exponential.domain.ffi.DcFast.diffDeletionsLabel
+import at.exponential.domain.ffi.DcFast.diffFileTree
+import at.exponential.domain.ffi.DcFast.diffFileTreeCompact
+import at.exponential.domain.ffi.DcFast.diffFromPullFile
+import at.exponential.domain.ffi.DcFast.diffLineMax
+import at.exponential.domain.ffi.DcFast.diffMergeFilesByPath
+import at.exponential.domain.ffi.DcFast.diffParse
+import at.exponential.domain.ffi.DcFast.diffParseCompact
+import at.exponential.domain.ffi.DcFast.diffParsePatch
+import at.exponential.domain.ffi.DcFast.diffRender
+import at.exponential.domain.ffi.DcFast.diffRenderTree
+import at.exponential.domain.ffi.DcFast.diffSummaryLabel
+import at.exponential.domain.ffi.DcFast.diffTotals
+import at.exponential.domain.ffi.DcFast.diffUnchangedBefore
+import at.exponential.domain.ffi.DcFast.diffUnchangedBetween
+import at.exponential.domain.ffi.DcFast.diffUnchangedLabel
+import at.exponential.domain.ffi.DcFast.dockAutoOpen
+import at.exponential.domain.ffi.DcFast.dockChatDockQueue
+import at.exponential.domain.ffi.DcFast.dockChatQueueChildState
+import at.exponential.domain.ffi.DcFast.dockChatQueueProbe
+import at.exponential.domain.ffi.DcFast.dockLayout
+import at.exponential.domain.ffi.DcFast.dockRows
+import at.exponential.domain.ffi.DcFast.dockSpec
+import at.exponential.domain.ffi.DcFast.dockSuggestionSources
+import at.exponential.domain.ffi.DcFast.promptsDestructiveTool
+import at.exponential.domain.ffi.DcFast.promptsRender
+import at.exponential.domain.ffi.DcFast.promptsSpecs
+import at.exponential.domain.ffi.DcFast.runnerCopy
+import at.exponential.domain.ffi.DcFast.runnerLimits
+import at.exponential.domain.ffi.DcFast.runnerMemoryOptions
+import at.exponential.domain.ffi.DcFast.runnerNormalizeLabel
+import at.exponential.domain.ffi.DcFast.runnerNotice
+import at.exponential.domain.ffi.DcFast.runnerOnboardingLabel
+import at.exponential.domain.ffi.DcFast.runnerOnboardingRows
+import at.exponential.domain.ffi.DcFast.runnerOsLabel
+import at.exponential.domain.ffi.DcFast.runnerRecentJobs
+import at.exponential.domain.ffi.DcFast.runnerSettings
+import at.exponential.domain.ffi.DcFast.runnerTestId
+import at.exponential.domain.ffi.DcFast.runnerTimeoutOptions
+import at.exponential.domain.ffi.DcFast.runnerUnsupported
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -69,7 +201,183 @@ class DomainFfiSmokeTest {
     )
     private val noPatch = DcCiPagePatch(null, null, null, null, null, null, null, null, null, null)
 
+    // #EXP-2493 (P5a): the settings group.
+    private val schedule = DcAgentTrigger(id = "t1", enabled = true, kind = DcTriggerKind.SCHEDULE, cron = "0 9 * * *", tz = null, name = null, record = null, op = null, preset = null, run = null)
+    private val checkInTrigger = schedule.copy(id = "t0", cron = "0 * * * *", preset = "1h")
+    private val agents = listOf(
+        DcAgentRef(id = "b", teamId = "t-a", name = "Triage", role = "agent", ownerId = "u-x", sortOrder = 1.0),
+        DcAgentRef(id = "me", teamId = "t-a", name = "Assistant", role = "assistant", ownerId = "u-me", sortOrder = 5.0),
+        DcAgentRef(id = "a", teamId = "t-a", name = "Ärzte", role = "agent", ownerId = "u-x", sortOrder = 1.0),
+    )
+    private val member = DcMemberVoice(language = "en", voiceFile = "", voiceTranscript = "", wakePhrase = "")
+    private val noVoice = DcAgentVoice(null, null, null, null, null)
+    private val wake = DcWakeInput(
+        voiceDeviceId = "d-mac", agentId = "a-bro", wakeWord = true, wakeAgentIds = listOf("a-tri"), member = member,
+        agents = listOf(
+            DcWakeAgent("a-bro", "assistant", "Bro", noVoice.copy(wakePhrase = "Hey Brother")),
+            DcWakeAgent("a-tri", "agent", "Triage", noVoice.copy(wakePhrase = "Hey Triage")),
+            DcWakeAgent("a-ops", "agent", "Ops", noVoice),
+        ),
+    )
+
     private val smokes: Map<String, () -> Unit> = linkedMapOf(
+        // ── agent_settings ──
+        "agent_settings_spec" to {
+            val spec = agentSettingsSpec()
+            assertEquals("Agents", spec.copy.title)
+            assertEquals("When an issue is created", spec.copy.eventTexts[spec.copy.eventNames.indexOf("issue.created")])
+            assertEquals("1h", spec.assistant.defaultSchedule)
+            assertEquals("Wake word", spec.voice.wakeWord)
+        },
+        "agent_trigger_texts" to {
+            val texts = agentTriggerTexts(listOf(schedule, schedule.copy(enabled = false, run = DcTriggerRun(null, true, "create", "lead", null, null, null))))
+            assertEquals("Every day at 09:00", texts[0].summary)
+            assertNull(texts[0].detail)
+            assertEquals("Every day at 09:00 · Paused", texts[1].summary)
+            assertEquals("Runs records.create lead", texts[1].detail)
+        },
+        "agent_check_in" to {
+            val checkIn = agentCheckIn(listOf(checkInTrigger, schedule))
+            assertEquals("1h", checkIn.value)
+            assertEquals(listOf(1u), checkIn.listed)
+        },
+        "agent_with_check_in" to {
+            val edit = agentWithCheckIn(listOf(schedule, checkInTrigger.copy(tz = "Europe/Vienna")), "daily", "UTC")
+            assertEquals("t0", edit.front?.id)
+            assertEquals("Europe/Vienna", edit.front?.tz)
+            assertEquals("0 9 * * *", edit.front?.cron)
+            assertEquals(listOf(0u), edit.kept)
+            assertNull(agentWithCheckIn(listOf(checkInTrigger), "off", null).front)
+        },
+        "agent_validate_form" to {
+            assertEquals(listOf("identity", "device"), agentValidateForm("  ", null, "").map { it.field })
+            assertTrue(agentValidateForm("Triage", "dev-1", "").isEmpty())
+        },
+        "agent_account_value" to {
+            val options = listOf(DcAccountOption("p-1", "claude", "a@x", true), DcAccountOption("p-2", "codex", "b@x", false))
+            assertEquals(1u, agentAccountValue(options, "p-2", null))
+            assertEquals(0u, agentAccountValue(options, null, null))
+            assertNull(agentAccountValue(emptyList(), null, null))
+        },
+        "agent_runs_on_rows" to {
+            val rows = agentRunsOnRows(listOf(DcRunsOnDevice("d-1", "desktop", false), DcRunsOnDevice("d-2", "server", true)), "gone", true)
+            assertEquals(listOf("gone", "d-1"), rows.map { it.id })
+            assertEquals("Offline", rows[1].description)
+            assertTrue(rows[1].disabled)
+        },
+        "agent_model_value" to { assertEquals("opus", agentModelValue("opus", "claude")) },
+        "agent_mcp_servers_value" to { assertEquals("a, b +1", agentMcpServersValue(listOf("a", "b", "c"))) },
+        "agent_ordered" to { assertEquals(listOf(1u, 0u, 2u), agentOrdered(agents, "u-me")) },
+        "agent_in_team" to { assertEquals(listOf(0u, 1u, 2u), agentInTeam(agents, "t-a", listOf("t-a"), "u-me")) },
+        "agent_pick" to {
+            assertEquals("me", agentPick(agents, "t-a", listOf("t-a"), "u-me", "page"))
+            assertEquals("page", agentPick(agents, "t-b", listOf("t-a", "t-b"), "u-me", "page"))
+        },
+        "agent_assignee_order" to { assertEquals(listOf(0u, 2u, 1u), agentAssigneeOrder(agents)) },
+        "agent_lead_order" to {
+            val members = listOf(DcMemberRef("u3", "Zoe", null), DcMemberRef("u2", "Ann", null), DcMemberRef("u1", "Ann", null))
+            assertEquals(listOf(2u, 1u, 0u), agentLeadOrder(members))
+        },
+        "agent_chat_member_order" to {
+            val members = listOf(DcMemberRef("u-z", null, "zed@x"), DcMemberRef("u-a", "Alex", "alex@x"))
+            assertEquals(listOf(1u, 0u), agentChatMemberOrder(members))
+        },
+        "agent_chat_teams" to {
+            assertEquals(listOf("t-a"), agentChatTeams("t-a", listOf("t-a", "t-b"), listOf("t-b")))
+            assertEquals(listOf("t-b"), agentChatTeams("t-p", listOf("t-a", "t-b"), listOf("t-b")))
+        },
+        "agent_voice_of" to {
+            val voice = agentVoiceOf("agent", "Sloppy", noVoice.copy(clipId = "c-1", clipName = "sloppy.wav"), member)
+            assertEquals(DcVoiceClip.Attachment("c-1"), voice.clip)
+            assertEquals("sloppy.wav", voice.clipLabel)
+            assertEquals("en", voice.language)
+        },
+        "agent_wake_listeners" to { assertEquals(listOf("a-bro", "a-tri"), agentWakeListeners(wake).map { it.agentId }) },
+        "agent_wake_row" to {
+            val row = agentWakeRow(wake, "a-tri")
+            assertTrue(row.on)
+            assertTrue(row.listening)
+            assertNull(row.error)
+            assertFalse(agentWakeRow(wake, "a-ops").on)
+        },
+        "agent_wake_toggle" to {
+            assertEquals(listOf("a-tri", "a-ops"), agentWakeToggle(wake, "a-ops", true).wakeAgentIds)
+            val gone = agentWakeToggle(wake, "a-gone", true)
+            assertEquals(listOf("a-tri"), gone.wakeAgentIds)
+            assertNull(gone.error)
+        },
+        // ── dock ──
+        "dock_spec" to {
+            val spec = dockSpec()
+            assertEquals("{count} queued", spec.queuedMany)
+            assertEquals(3L, spec.stackVisible)
+            assertEquals(1500L, spec.autoOpenGraceMs)
+        },
+        "dock_rows" to {
+            val rows = dockRows(
+                listOf(
+                    DcDockSource.Ask("p1", true, "# Fold the **café** [menu](u)", "Ask dock", 2, 20),
+                    DcDockSource.Queued(listOf(DcDockEntry("m1", "hi"), DcDockEntry("m2", "yo"))),
+                    DcDockSource.Tasks(DcDockQueue("3 to do", listOf(DcDockQueueItem("Measure", "2m")), "1 done"), "Child"),
+                ),
+            )
+            assertEquals(listOf("queued", "tasks", "p1"), rows.map { it.id })
+            assertEquals("2 queued", rows[0].label)
+            assertEquals("Child · 1 done", rows[1].caption)
+            assertEquals("Fold the café menu", rows[2].title)
+            assertEquals("2 questions", rows[2].meta)
+            assertEquals(DcDockTint.PLAN, rows[2].tint)
+        },
+        "dock_layout" to {
+            val cards = listOf("a", "b", "c", "d").map { DcDockCard(it, it != "d") }
+            val pile = dockLayout(cards, false, "d")
+            assertEquals(DcDockMode.PILE, pile.mode)
+            assertEquals("d", pile.frontId)
+            assertNull(pile.openId)
+            assertEquals(1L, pile.hidden)
+            assertEquals(DcDockMode.FANNED, dockLayout(cards, true, "a").mode)
+        },
+        "dock_auto_open" to {
+            assertEquals("q", dockAutoOpen(listOf("p"), listOf(DcDockKindCard("p", DcDockKind.PLAN), DcDockKindCard("q", DcDockKind.QUESTION))))
+        },
+        "dock_suggestion_sources" to {
+            val rows = listOf(DcDockSuggestionsRow("m4", "3 suggested tasks · 1 started", listOf(DcDockEntry("started", "a"), DcDockEntry("open", "b"))))
+            assertEquals(DcDockSource.Suggestions("m4", "3 suggested tasks", "1 started", "b", 1), dockSuggestionSources(rows).single())
+        },
+        "dock_chat_dock_queue" to {
+            val candidates = listOf(
+                DcChatQueueCandidate("a", "A", false, false, 50, true),
+                DcChatQueueCandidate("b", "B", false, false, 70, true),
+            )
+            assertEquals(DcChatDockQueue("b", "B"), dockChatDockQueue(candidates))
+        },
+        "dock_chat_queue_probe" to {
+            val children = listOf(DcChatQueueProbe("a", 100, DcChildQueueState.CLOSED), DcChatQueueProbe("b", 50, DcChildQueueState.UNKNOWN))
+            assertEquals("b", dockChatQueueProbe(false, children))
+            assertNull(dockChatQueueProbe(true, children))
+        },
+        "dock_chat_queue_child_state" to {
+            assertEquals(DcChildQueueState.CLOSED, dockChatQueueChildState(false, false, DcChildStream(DcChildStreamPhase.LIVE, false, 15_000)))
+            assertEquals(DcChildQueueState.UNKNOWN, dockChatQueueChildState(false, false, null))
+        },
+        // ── prompts ──
+        "prompts_render" to {
+            val prompt = promptsRender(DcPromptRequest.DeleteIssues(3))
+            assertEquals("Move 3 issues to trash?", prompt.title)
+            assertEquals(DcPromptRole.DESTRUCTIVE, prompt.actions.last().role)
+            assertEquals("cancel", prompt.focus)
+            assertEquals("Remove the passkey \"Passkey\"?", promptsRender(DcPromptRequest.RemovePasskey(null)).title)
+            assertEquals(DcPromptRole.CANCEL, promptsRender(DcPromptRequest.StopRun).actions.first().role)
+        },
+        "prompts_specs" to {
+            val specs = promptsSpecs()
+            assertEquals("delete-issue", specs.first().id)
+            assertTrue(specs.single { it.id == "delete-issues" }.copyKeys.containsAll(listOf("titleOne", "titleMany")))
+        },
+        "prompts_destructive_tool" to {
+            assertTrue(promptsDestructiveTool("exponential_issues", "delete"))
+            assertFalse(promptsDestructiveTool("exponential_sessions_send", "endless"))
+        },
         // ── ci_page ──
         "ci_page_copy" to { assertEquals("CI", ciPageCopy("title")) },
         "ci_page_test_id" to { assertEquals("ci-page", ciPageTestId("page")) },
@@ -361,6 +669,22 @@ class DomainFfiSmokeTest {
             runCatching(smoke).exceptionOrNull()?.let { "$name: $it" }
         }
         assertEquals(emptyList<String>(), failures)
+    }
+
+    /**
+     * #EXP-2500: the cases above call through `DcFast` (the app's transport);
+     * the same answers come back through UniFFI's own functions, including
+     * Unicode, an answer larger than the thread's first frame, and an argument
+     * larger than it.
+     */
+    @Test
+    fun theFastTransportAnswersAsUniffi() {
+        val names = List(3000) { "server ü $it ✓" }
+        assertEquals(at.exponential.domain.ffi.agentMcpServersValue(names), agentMcpServersValue(names))
+        assertEquals(at.exponential.domain.ffi.ciPageScenario(), ciPageScenario())
+        assertEquals(at.exponential.domain.ffi.agentSettingsSpec(), agentSettingsSpec())
+        assertEquals(at.exponential.domain.ffi.diffParsePatch("src/café.rs", DcDiffStatus.MODIFIED, patch), file)
+        assertTrue(DcFastCall.INITIAL < names.sumOf { it.length })
     }
 
     @Test

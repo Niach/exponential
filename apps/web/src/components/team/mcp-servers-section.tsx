@@ -1445,7 +1445,7 @@ function McpServerDialog({
                 {mcpAuthLine(draft.auth)}
               </p>
               {note && (
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-caption text-muted-foreground">
                   {`Couldn't check the server (${note.replace(/\.$/, ``)}). You can still save it.`}
                 </p>
               )}

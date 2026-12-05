@@ -1,8 +1,8 @@
 {
   "$comment": "Kotlin overrides for the generated Android Room rows (#EXP-2430, domain core P3a): packages/domain-contract/scripts/rows-kotlin.ts turns fixtures/rows.json + this file into apps/android/app/src/main/java/com/exponential/app/data/db/Entities.generated.kt (the synced @Entity + @Serializable classes, fields in manifest order, then `extra`). A column without an override hydrates by its Postgres type: the primary key = `str`, boolean = `bool`, integer = `int`, bigint = `long`, double precision = `double` (strict) / `double0`, jsonb = `json`, arrays = `idList`, everything else = `optStr` when nullable, else `str` (strict tables: a required field) or `string` (\"\" default). A field is the column in camelCase (Room column and serial name = the wire name, @JsonNames = the camelCase alias tRPC rows carry). An override is a preset name or {preset?, type?, default? (null = none), serializer?, field? (the Kotlin name), column? (the Room column, when it differs from the wire name), roomDefault? (@ColumnInfo defaultValue), names? (@JsonNames)}. Per table: `omit` (a manifest table Android does not sync, with the reason), `class`, `doc`, `strict`, `indices`, `implements` (the hand-written *Extras interface in Entities.kt or a domain interface), `override` (columns that interface declares), `skip` (columns the entity does not decode; reasons in RowsManifestDriftTest.kt), `columns`, `extra` (local-only columns), `docs` (per column). `room` = the Room version and the synced-schema hash it was cut at: `generate` bumps the version when the hash moves; add the matching AutoMigration in ExponentialDatabase.",
   "room": {
-    "version": 145,
-    "schemaHash": "3f278ea197abd489"
+    "version": 147,
+    "schemaHash": "d500cc5d4fa28d3f"
   },
   "presets": {
     "str": {
@@ -587,8 +587,7 @@
         "digest": "#EXP-1730 phase A ([MIGRATION_120_121]): the Chats list's digest of this session's messages (domain-contract `conversationDigest`, mirrored server-side from its conversation), raw jsonb TEXT; read through [com.exponential.app.domain.Chats.parseDigest]. The DAO opens its sealed slots with the root's keys.",
         "watching": "#NEW-49 ([MIGRATION_129_130]): what the session waits on, raw jsonb TEXT of `[{id, kind, subjectId, label, at?}]`; NULL = nothing. Read through [com.exponential.app.domain.SessionTree.parseWatching].",
         "clear_tree": "#EDE-97 ([MIGRATION_130_131], sealed-content.json `clearTree`): ROOT rows only, never changes: an outside MCP client started the tree, so it stays in clear for life (writers send plaintext, nobody keys it).",
-        "voice_call": "#EXP-1943 ([MIGRATION_131_132], session-card.json `call`): a call session's call, raw jsonb TEXT of `{callId, startedAt, segmentStartedAt, endedAt, durationMs, summaryPending, readUpTo}`; NULL = not a call. Read through [com.exponential.app.domain.SessionTree.parseVoiceCall].",
-        "ultracode": "kept until #EXP-2307"
+        "voice_call": "#EXP-1943 ([MIGRATION_131_132], session-card.json `call`): a call session's call, raw jsonb TEXT of `{callId, startedAt, segmentStartedAt, endedAt, durationMs, summaryPending, readUpTo}`; NULL = not a call. Read through [com.exponential.app.domain.SessionTree.parseVoiceCall]."
       }
     },
     "agents": {
@@ -814,8 +813,7 @@
         ]
       ],
       "docs": {
-        "archived_at": "#EXP-1388: the viewer archived the chat (per viewer, on the root's row).",
-        "story_seen_at": "Still in the shape for old clients (#FEED-191), read by nothing here; a later migration removes it."
+        "archived_at": "#EXP-1388: the viewer archived the chat (per viewer, on the root's row)."
       }
     },
     "pull_requests": {

@@ -458,7 +458,7 @@ export function AgentLoginOutcome({
           </Button>
         </div>
       )}
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-caption text-muted-foreground">
         {code
           ? `Open the link on any device and enter the code on the machine.`
           : wantsCodeBack

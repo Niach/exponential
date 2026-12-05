@@ -518,11 +518,8 @@ impl CloudCard {
             .min_w_0()
             .items_center()
             .gap_3()
-            .px_3()
-            .py_2()
-            .rounded(px(theme::tokens::radius::MD))
-            .border_1()
-            .border_color(theme::tokens::glass::STROKE_CARD.to_hsla())
+            // #EXP-2502: a plain row of the card, no box of its own.
+            .py_1()
             .child(Icon::new(registry::UI_REPOSITORY).size_4().flex_shrink_0().text_color(theme.muted_foreground))
             .child(div().flex_1().min_w_0().truncate().text_sm().text_color(theme.foreground).child(remote));
         let live = self.specimen.is_none();

@@ -33,7 +33,7 @@ import { cn } from "@/lib/utils"
 
 /** The overlay's section-title style — the same 11px caps the account and
  *  windows sections carry. */
-export const TITLE_CLASS = `text-[11px] uppercase tracking-wide text-muted-foreground`
+export const TITLE_CLASS = `text-caption uppercase tracking-wide text-muted-foreground`
 
 /** The legend row's inside, shared by the static rows and the one that acts. */
 function LegendRowBody({ row }: { row: ContextLegendRow }) {
@@ -46,7 +46,7 @@ function LegendRowBody({ row }: { row: ContextLegendRow }) {
       <span className="min-w-0 shrink-0 truncate">{row.label}</span>
       {row.detail && (
         <span
-          className="min-w-0 truncate text-[11px] text-muted-foreground"
+          className="min-w-0 truncate text-caption text-muted-foreground"
           title={row.detail}
         >
           {row.detail}
@@ -110,7 +110,7 @@ export function ContextWindowBlock({
           <span className="shrink-0 tabular-nums text-xs text-foreground">
             {view.headline}
           </span>
-          {cost && <span className="shrink-0 text-[11px]">{cost}</span>}
+          {cost && <span className="shrink-0 text-caption">{cost}</span>}
         </DisclosureHeader>
         <SegmentedBar
           segments={view.bar}

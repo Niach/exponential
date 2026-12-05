@@ -1331,6 +1331,46 @@ pub struct PlanQuestion {
     pub options: Vec<QuestionOption>,
 }
 
+/// #EXP-2293: one page of a plan in the row form (the TS `ChatPlanPage`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatPlanPage {
+    pub title: Option<String>,
+    pub text: Option<String>,
+    /// The page's pictures (their labels resolved; unresolved = `None`).
+    pub pictures: Vec<ChatPlanPicture>,
+    /// #EXP-2374: the page's own genUI view, else `None`.
+    pub surface: Option<CardSurface>,
+    /// The id of the page's question (in the row's `questions`), else `None`.
+    pub question_id: Option<String>,
+}
+
+impl ChatPlanPage {
+    /// A text page (specimens, tests).
+    pub fn text(title: Option<&str>, text: &str) -> Self {
+        ChatPlanPage {
+            title: title.map(str::to_string),
+            text: Some(text.to_string()).filter(|text| !text.trim().is_empty()),
+            pictures: Vec::new(),
+            surface: None,
+            question_id: None,
+        }
+    }
+
+    /// A page holding only the question `id` (specimens, tests).
+    pub fn question(id: &str) -> Self {
+        ChatPlanPage { title: None, text: None, pictures: Vec::new(), surface: None, question_id: Some(id.to_string()) }
+    }
+}
+
+/// One picture of a [`ChatPlanPage`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatPlanPicture {
+    pub label: String,
+    pub attachment_id: Option<String>,
+}
+
 /// EXP-1280: a card's inline Exponential UI surface (`root` = a core
 /// NestedNode, `data` = its initial data model).
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1363,48 +1403,57 @@ pub fn card_surface(raw: Option<&Value>) -> Option<CardSurface> {
     })
 }
 
-/// A plan card's `questions` in the row form; a malformed question (no
-/// string id/prompt) or option (no string label) drops. An option's
-/// `picture` label resolves through the card's `pictures`.
+/// EXP-1280: a plan card's questions in the row form: `plan_questions` of
+/// plan_card.rs (its pages' questions in page order, #EXP-2296), each
+/// option's `picture` label resolved through the card's `pictures`.
 fn plan_questions(card: &Value) -> Vec<PlanQuestion> {
-    let Some(questions) = card.get("questions").and_then(Value::as_array) else {
-        return Vec::new();
-    };
     let pictures = card.get("pictures");
-    questions
-        .iter()
-        .filter_map(|question| {
-            let id = question.get("id")?.as_str()?;
-            let prompt = question.get("prompt")?.as_str()?;
-            let options = question
-                .get("options")
-                .and_then(Value::as_array)
-                .map(Vec::as_slice)
-                .unwrap_or(&[])
-                .iter()
-                .filter_map(|option| {
-                    let label = option.get("label")?.as_str()?;
-                    Some(QuestionOption {
-                        label: label.to_string(),
-                        description: option
-                            .get("description")
-                            .and_then(Value::as_str)
-                            .filter(|text| !text.is_empty())
-                            .map(str::to_string),
-                        attachment_id: crate::plan_card::picture_for(
-                            pictures,
-                            option.get("picture").and_then(Value::as_str),
-                        ),
-                    })
+    crate::plan_card::plan_questions(&plan_kind(card))
+        .into_iter()
+        .map(|question| PlanQuestion {
+            id: question.id,
+            prompt: question.prompt,
+            multi: question.multi,
+            custom: question.custom,
+            options: question
+                .options
+                .into_iter()
+                .map(|option| QuestionOption {
+                    attachment_id: crate::plan_card::picture_for(pictures, option.picture.as_deref()),
+                    label: option.label,
+                    description: option.description,
                 })
-                .collect();
-            Some(PlanQuestion {
-                id: id.to_string(),
-                prompt: prompt.to_string(),
-                multi: question.get("multi").and_then(Value::as_bool) == Some(true),
-                custom: question.get("custom").and_then(Value::as_bool) != Some(false),
-                options,
-            })
+                .collect(),
+        })
+        .collect()
+}
+
+/// The card read as a plan (`{ ...card, kind: "plan" }`).
+fn plan_kind(card: &Value) -> Value {
+    let mut card = card.clone();
+    if let Some(object) = card.as_object_mut() {
+        object.insert("kind".into(), Value::String(MESSAGE_CARD_KIND_PLAN.into()));
+    }
+    card
+}
+
+/// #EXP-2294 + #EXP-2374: the row's pages = `plan_pages(card)`, its
+/// pictures resolved (#EXP-2296: always set; a sealed card from before
+/// pages splits there, the one fallback, so no client splits `plan`).
+fn plan_row_pages(card: &Value) -> Vec<ChatPlanPage> {
+    let pictures = card.get("pictures");
+    crate::plan_card::plan_pages(&plan_kind(card))
+        .into_iter()
+        .map(|page| ChatPlanPage {
+            pictures: page
+                .pictures
+                .iter()
+                .map(|label| ChatPlanPicture { label: label.clone(), attachment_id: crate::plan_card::picture_for(pictures, Some(label)) })
+                .collect(),
+            surface: card_surface(page.surface.as_ref()),
+            question_id: page.question.map(|question| question.id),
+            title: page.title,
+            text: page.text,
         })
         .collect()
 }
@@ -1502,8 +1551,10 @@ pub fn ask_card_row(message: &MessageRow) -> Option<SessionChatRow> {
         Some(MESSAGE_CARD_KIND_PLAN) => SessionChatRow::Plan {
             id: message.id.clone(),
             session_id: message.session_id.clone(),
-            plan: js_string(card.get("plan")),
+            // #EXP-2296: the pages as one markdown (previews, a fresh approval).
+            plan: crate::plan_card::plan_markdown(&plan_kind(card)),
             questions: plan_questions(card),
+            pages: plan_row_pages(card),
             surface: card_surface(card.get("surface")),
             decision: card_str(card, "decision").map(str::to_string),
             fresh: card.get("fresh").and_then(Value::as_bool) == Some(true),
@@ -1512,7 +1563,7 @@ pub fn ask_card_row(message: &MessageRow) -> Option<SessionChatRow> {
             surface_data: card.get("surfaceData").filter(|data| data.is_object()).cloned(),
             withdrawn: withdrawn_flag(card),
             withdrawn_reason: withdrawn_reason(card),
-            title: card_str(card, "title").map(str::to_string),
+            title: card_str(card, "title").map(str::trim).filter(|title| !title.is_empty()).map(str::to_string),
         },
         _ => return None,
     })
@@ -1672,9 +1723,15 @@ pub enum SessionChatRow {
     Plan {
         id: String,
         session_id: String,
+        /// #EXP-2296: `plan_markdown(card)` (previews, a fresh approval);
+        /// never split: `pages` are the pages.
         plan: String,
-        /// EXP-1280: the choice questions, the inline surface.
+        /// EXP-1280: the choice questions (`plan_questions`, page order),
+        /// the inline surface.
         questions: Vec<PlanQuestion>,
+        /// #EXP-2294/#EXP-2293: the card's pages (`plan_pages`), their
+        /// pictures resolved; #EXP-2296: always set.
+        pages: Vec<ChatPlanPage>,
         surface: Option<CardSurface>,
         decision: Option<String>,
         /// An approval that started in a fresh context (ask-dock.json).
@@ -1690,9 +1747,8 @@ pub enum SessionChatRow {
         withdrawn: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         withdrawn_reason: Option<String>,
-        /// #EXP-2327: the card's own title (`planCardTitle`); absent when
-        /// unset, like the reference (session-chat.json).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        /// #EXP-2327: the card's own title (`planCardTitle`), trimmed; null
+        /// when unset (session-chat.json).
         title: Option<String>,
     },
     Subagent { id: String, title: String, status: String },

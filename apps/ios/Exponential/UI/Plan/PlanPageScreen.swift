@@ -153,9 +153,9 @@ struct PlanPageBody: View {
     }
 
     private func openLightbox(src: String) {
-        // Every page's pictures (a paged card's, an unshown one included).
+        // Every page's pictures (an unshown one included: #EXP-2296 pages only).
         let pages = DecisionCard.pages(card).compactMap(\.text)
-        let all = PlanPage.pictures(pages.isEmpty ? card.plan : pages.joined(separator: "\n\n"))
+        let all = PlanPage.pictures(pages.joined(separator: "\n\n"))
         let items = all.map { entry in
             let id = Self.attachmentId(entry.src)
             return PictureViewerItem(id: id.isEmpty ? entry.src : id, src: entry.src, label: entry.alt)

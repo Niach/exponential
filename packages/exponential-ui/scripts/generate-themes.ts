@@ -57,6 +57,11 @@ interface DesignTokens {
 }
 
 /** A design-tokens group without its `$comment`. */
+function withoutCaption(group: Record<string, number>): Record<string, number> {
+  const { caption: _caption, ...rest } = group
+  return rest
+}
+
 function numbers(group: Record<string, unknown>): Record<string, number> {
   return Object.fromEntries(Object.entries(group).filter(([k, v]) => !k.startsWith(`$`) && typeof v === `number`)) as Record<string, number>
 }
@@ -206,8 +211,11 @@ export function composeExponential(): ThemeSource {
       spacing: { none: 0, ...numbers(design.spacing), xl3: 48 },
       radius: { none: 0, ...numbers(design.radius), full: 9999 },
       type: {
-        size: { ...numbers(design.type.size), xl3: 30 },
-        lineHeight: { ...numbers(design.type.lineHeight), xl3: 36 },
+        // #EXP-2429: the app's `caption` step (11/16) is not a genUI type
+        // token yet (the catalog's scale is xs…xl3): left out until the
+        // catalog adopts it ×5.
+        size: { ...withoutCaption(numbers(design.type.size)), xl3: 30 },
+        lineHeight: { ...withoutCaption(numbers(design.type.lineHeight)), xl3: 36 },
         weight: numbers(design.type.weight),
         family: { sans: design.type.fontFamily, mono, serif },
       },

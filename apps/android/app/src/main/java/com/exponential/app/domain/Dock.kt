@@ -1,5 +1,14 @@
 package com.exponential.app.domain
 
+import at.exponential.domain.ffi.DcDockEntry
+import at.exponential.domain.ffi.DcDockKind
+import at.exponential.domain.ffi.DcDockQueue
+import at.exponential.domain.ffi.DcDockQueueItem
+import at.exponential.domain.ffi.DcDockSource
+import at.exponential.domain.ffi.DcDockStrip
+import at.exponential.domain.ffi.DcDockTint
+import at.exponential.domain.ffi.DcFast.dockRows as dcDockRows
+
 /**
  * N-12: THE Dock ×4 (fixtures/dock.json; TS reference
  * `packages/domain-contract/src/dock.ts`, desktop `domain::dock`, iOS ExpCore
@@ -9,6 +18,10 @@ package com.exponential.app.domain
  * pile like the toasts ([ToastStack.stackLayout] with [STACK]); a tap opens
  * a card's bottom sheet. `DockTest` replays the fixture and compares whole
  * objects. The Compose half lives in `ui/components/Dock.kt`.
+ * #EXP-2493/#EXP-2500 (P5a of #EXP-2408): [dockRows] (the ask titles'
+ * markdown, the order) runs in the Rust core (`domain-ffi`'s `dock_rows`)
+ * through the fast transport; the rest (the layout, the probes: a few
+ * comparisons each) costs less here than any crossing (#4078's table).
  */
 object Dock {
 
@@ -157,115 +170,68 @@ object Dock {
         val hidden: Int,
     )
 
-    private fun counted(n: Int, one: String, many: String): String =
-        if (n == 1) one else many.replace("{count}", n.toString())
+    private fun tint(tint: Tint): DcDockTint = when (tint) {
+        Tint.Plan -> DcDockTint.PLAN
+        Tint.Question -> DcDockTint.QUESTION
+        Tint.Muted -> DcDockTint.MUTED
+        Tint.Warning -> DcDockTint.WARNING
+    }
 
-    private fun order(kind: Kind): Int = ORDER.indexOf(if (kind.isAsk) "ask" else kind.wire)
+    private fun tint(tint: DcDockTint): Tint = when (tint) {
+        DcDockTint.PLAN -> Tint.Plan
+        DcDockTint.QUESTION -> Tint.Question
+        DcDockTint.MUTED -> Tint.Muted
+        DcDockTint.WARNING -> Tint.Warning
+    }
 
-    /** The cards in the Dock's order (queued, tasks, suggestions, banners, then the asks
-     *  oldest first, ties by id). An empty queue or no queued message draws nothing. */
-    fun dockRows(sources: List<Source>): List<Row> {
-        val rows = mutableListOf<Pair<Row, Long>>()
-        for (source in sources) {
-            when (source) {
-                is Source.Queued -> {
-                    val first = source.messages.firstOrNull() ?: continue
-                    rows += Row(
-                        id = "queued",
-                        kind = Kind.Queued,
-                        tint = Tint.Muted,
-                        icon = Icons.QUEUED,
-                        label = counted(source.messages.size, Copy.QUEUED_ONE, Copy.QUEUED_MANY),
-                        caption = null,
-                        meta = null,
-                        title = first.text,
-                        expandable = true,
-                        action = null,
-                    ) to 0L
-                }
-                is Source.Tasks -> {
-                    val queue = source.queue ?: continue
-                    val first = queue.todo.items.firstOrNull() ?: continue
-                    rows += Row(
-                        id = "tasks",
-                        kind = Kind.Tasks,
-                        tint = Tint.Muted,
-                        icon = Icons.TASKS,
-                        label = queue.todo.title,
-                        caption = listOfNotNull(source.sessionName, queue.completed?.title)
-                            .joinToString(" · ")
-                            .ifEmpty { null },
-                        meta = first.description,
-                        title = first.label,
-                        expandable = true,
-                        action = null,
-                    ) to 0L
-                }
-                is Source.Watches -> {
-                    if (source.watches.isEmpty()) continue
-                    rows += Row(
-                        id = "watches",
-                        kind = Kind.Watches,
-                        tint = Tint.Muted,
-                        icon = Icons.WATCHES,
-                        label = Copy.WATCHES,
-                        caption = source.strip?.caption,
-                        meta = if (source.strip != null) source.strip.meta else if (source.watches.size > 1) source.watches.size.toString() else null,
-                        title = source.strip?.title ?: source.watches.joinToString(", ") { it.label },
-                        expandable = true,
-                        action = null,
-                    ) to 0L
-                }
-                is Source.Suggestions -> rows += Row(
-                    id = source.id,
-                    kind = Kind.Suggestions,
-                    tint = Tint.Muted,
-                    icon = Icons.SUGGESTIONS,
-                    label = source.label,
-                    caption = source.caption,
-                    meta = null,
-                    title = source.title,
-                    expandable = true,
-                    action = null,
-                ) to 0L
-                is Source.Banner -> rows += Row(
-                    id = "banner:${source.id}",
-                    kind = Kind.Banner,
-                    tint = source.tone,
-                    icon = source.icon,
-                    label = source.label,
-                    caption = null,
-                    meta = null,
-                    title = source.text,
-                    expandable = false,
-                    action = source.action,
-                ) to 0L
-                is Source.Ask -> {
-                    val plan = source.kind == AskDock.Kind.Plan
-                    val label = AskDock.label(source.kind)
-                    val title = AskDock.askDockTitle(source.text)
-                    rows += Row(
-                        id = source.id,
-                        kind = if (plan) Kind.Plan else Kind.Question,
-                        tint = if (plan) Tint.Plan else Tint.Question,
-                        icon = if (plan) Icons.PLAN else Icons.QUESTION,
-                        label = label,
-                        caption = source.sessionName,
-                        meta = if (plan && source.questions > 0) {
-                            counted(source.questions, Copy.QUESTIONS_ONE, Copy.QUESTIONS_MANY)
-                        } else {
-                            null
-                        },
-                        title = title.ifEmpty { label },
-                        expandable = true,
-                        action = null,
-                    ) to source.createdAt
-                }
-            }
+    private fun kind(kind: DcDockKind): Kind = when (kind) {
+        DcDockKind.PLAN -> Kind.Plan
+        DcDockKind.QUESTION -> Kind.Question
+        DcDockKind.TASKS -> Kind.Tasks
+        DcDockKind.QUEUED -> Kind.Queued
+        DcDockKind.WATCHES -> Kind.Watches
+        DcDockKind.SUGGESTIONS -> Kind.Suggestions
+        DcDockKind.BANNER -> Kind.Banner
+    }
+
+    private fun source(source: Source): DcDockSource = when (source) {
+        is Source.Ask -> DcDockSource.Ask(
+            source.id,
+            source.kind == AskDock.Kind.Plan,
+            source.text,
+            source.sessionName,
+            source.questions.toLong(),
+            source.createdAt,
+        )
+        is Source.Tasks -> DcDockSource.Tasks(
+            source.queue?.let { queue ->
+                DcDockQueue(
+                    queue.todo.title,
+                    queue.todo.items.map { DcDockQueueItem(it.label, it.description) },
+                    queue.completed?.title,
+                )
+            },
+            source.sessionName,
+        )
+        is Source.Queued -> DcDockSource.Queued(source.messages.map { DcDockEntry(it.id, it.text) })
+        is Source.Watches -> DcDockSource.Watches(
+            source.watches.map { DcDockEntry(it.id, it.label) },
+            source.strip?.let { DcDockStrip(it.caption, it.title, it.meta) },
+        )
+        is Source.Suggestions -> DcDockSource.Suggestions(source.id, source.label, source.caption, source.title, source.open.toLong())
+        is Source.Banner -> DcDockSource.Banner(source.id, source.icon, source.label, source.text, tint(source.tone), source.action)
+    }
+
+    private val rowMemo = DomainMemo<List<Source>, List<Row>>()
+
+    /** The cards in the Dock's order (queued, tasks, watches, suggestions,
+     *  banners, then the asks oldest first, ties by id). An empty queue or no
+     *  queued message draws nothing. The last answers are kept: a
+     *  recomposition over equal sources does not cross. */
+    fun dockRows(sources: List<Source>): List<Row> = rowMemo.get(sources) { list ->
+        dcDockRows(list.map(::source)).map {
+            Row(it.id, kind(it.kind), tint(it.tint), it.icon, it.label, it.caption, it.meta, it.title, it.expandable, it.action)
         }
-        return rows
-            .sortedWith(compareBy<Pair<Row, Long>>({ order(it.first.kind) }, { it.second }, { it.first.id }))
-            .map { it.first }
     }
 
     /** The band: the pile (or the fan while [expanded]), the front card, the open sheet. */

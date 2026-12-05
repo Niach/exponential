@@ -74,6 +74,35 @@ final class DomainFfiSmokeTests: XCTestCase {
         viewerId: nil, runs: nil, jobs: nil, repos: nil, pullRequests: nil, sessions: nil, runners: nil, users: nil, trains: nil, trainEvents: nil
     )
 
+    // #EXP-2493 (P5a): the settings group.
+    let schedule = DcAgentTrigger(id: "t1", enabled: true, kind: .schedule, cron: "0 9 * * *", tz: nil, name: nil, record: nil, op: nil, preset: nil, run: nil)
+    var checkInTrigger: DcAgentTrigger {
+        var trigger = schedule
+        trigger.id = "t0"
+        trigger.cron = "0 * * * *"
+        trigger.preset = "1h"
+        return trigger
+    }
+    let agents = [
+        DcAgentRef(id: "b", teamId: "t-a", name: "Triage", role: "agent", ownerId: "u-x", sortOrder: 1),
+        DcAgentRef(id: "me", teamId: "t-a", name: "Assistant", role: "assistant", ownerId: "u-me", sortOrder: 5),
+        DcAgentRef(id: "a", teamId: "t-a", name: "Ärzte", role: "agent", ownerId: "u-x", sortOrder: 1),
+    ]
+    let member = DcMemberVoice(language: "en", voiceFile: "", voiceTranscript: "", wakePhrase: "")
+    func voice(wakePhrase: String? = nil, clipId: String? = nil, clipName: String? = nil) -> DcAgentVoice {
+        DcAgentVoice(language: nil, clipId: clipId, clipName: clipName, transcript: nil, wakePhrase: wakePhrase)
+    }
+    var wake: DcWakeInput {
+        DcWakeInput(
+            voiceDeviceId: "d-mac", agentId: "a-bro", wakeWord: true, wakeAgentIds: ["a-tri"], member: member,
+            agents: [
+                DcWakeAgent(id: "a-bro", role: "assistant", name: "Bro", voice: voice(wakePhrase: "Hey Brother")),
+                DcWakeAgent(id: "a-tri", role: "agent", name: "Triage", voice: voice(wakePhrase: "Hey Triage")),
+                DcWakeAgent(id: "a-ops", role: "agent", name: "Ops", voice: voice()),
+            ]
+        )
+    }
+
     // swiftlint:disable:next function_body_length
     func smokes() -> [String: () throws -> Void] {
         [
@@ -356,6 +385,174 @@ final class DomainFfiSmokeTests: XCTestCase {
                 XCTAssertEqual(tree.first?.children.first?.index, 0)
             },
             "diff_render_tree": { XCTAssertFalse(try diffRenderTree(nodes: diffFileTree(files: [self.file], query: "")).isEmpty) },
+            // ── agent_settings ──
+            "agent_settings_spec": {
+                let spec = try agentSettingsSpec()
+                XCTAssertEqual(spec.copy.title, "Agents")
+                XCTAssertEqual(spec.copy.eventTexts[spec.copy.eventNames.firstIndex(of: "issue.created")!], "When an issue is created")
+                XCTAssertEqual(spec.assistant.defaultSchedule, "1h")
+                XCTAssertEqual(spec.voice.wakeWord, "Wake word")
+            },
+            "agent_trigger_texts": {
+                var paused = self.schedule
+                paused.enabled = false
+                paused.run = DcTriggerRun(agent: nil, records: true, recordsOp: "create", recordsKind: "lead", action: nil, upstream: nil, tool: nil)
+                let texts = try agentTriggerTexts(triggers: [self.schedule, paused])
+                XCTAssertEqual(texts[0].summary, "Every day at 09:00")
+                XCTAssertNil(texts[0].detail)
+                XCTAssertEqual(texts[1].summary, "Every day at 09:00 · Paused")
+                XCTAssertEqual(texts[1].detail, "Runs records.create lead")
+            },
+            "agent_check_in": {
+                let checkIn = try agentCheckIn(triggers: [self.checkInTrigger, self.schedule])
+                XCTAssertEqual(checkIn.value, "1h")
+                XCTAssertEqual(checkIn.listed, [1])
+            },
+            "agent_with_check_in": {
+                var zoned = self.checkInTrigger
+                zoned.tz = "Europe/Vienna"
+                let edit = try agentWithCheckIn(triggers: [self.schedule, zoned], id: "daily", tz: "UTC")
+                XCTAssertEqual(edit.front?.id, "t0")
+                XCTAssertEqual(edit.front?.tz, "Europe/Vienna")
+                XCTAssertEqual(edit.front?.cron, "0 9 * * *")
+                XCTAssertEqual(edit.kept, [0])
+                XCTAssertNil(try agentWithCheckIn(triggers: [self.checkInTrigger], id: "off", tz: nil).front)
+            },
+            "agent_validate_form": {
+                XCTAssertEqual(try agentValidateForm(name: "  ", deviceId: nil, instructions: "").map(\.field), ["identity", "device"])
+                XCTAssertTrue(try agentValidateForm(name: "Triage", deviceId: "dev-1", instructions: "").isEmpty)
+            },
+            "agent_account_value": {
+                let options = [
+                    DcAccountOption(id: "p-1", agent: "claude", email: "a@x", isLastUsed: true),
+                    DcAccountOption(id: "p-2", agent: "codex", email: "b@x", isLastUsed: false),
+                ]
+                XCTAssertEqual(try agentAccountValue(options: options, account: "p-2", cli: nil), 1)
+                XCTAssertEqual(try agentAccountValue(options: options, account: nil, cli: nil), 0)
+                XCTAssertNil(try agentAccountValue(options: [], account: nil, cli: nil))
+            },
+            "agent_runs_on_rows": {
+                let rows = try agentRunsOnRows(
+                    devices: [DcRunsOnDevice(deviceId: "d-1", kind: "desktop", online: false), DcRunsOnDevice(deviceId: "d-2", kind: "server", online: true)],
+                    boundId: "gone", assistant: true
+                )
+                XCTAssertEqual(rows.map(\.id), ["gone", "d-1"])
+                XCTAssertEqual(rows[1].description, "Offline")
+                XCTAssertTrue(rows[1].disabled)
+            },
+            "agent_model_value": { XCTAssertEqual(try agentModelValue(model: "opus", cli: "claude"), "opus") },
+            "agent_mcp_servers_value": { XCTAssertEqual(try agentMcpServersValue(names: ["a", "b", "c"]), "a, b +1") },
+            "agent_ordered": { XCTAssertEqual(try agentOrdered(agents: self.agents, me: "u-me"), [1, 0, 2]) },
+            "agent_in_team": { XCTAssertEqual(try agentInTeam(agents: self.agents, teamId: "t-a", teamIds: ["t-a"], me: "u-me"), [0, 1, 2]) },
+            "agent_pick": {
+                XCTAssertEqual(try agentPick(agents: self.agents, teamId: "t-a", teamIds: ["t-a"], me: "u-me", pageAgentId: "page"), "me")
+                XCTAssertEqual(try agentPick(agents: self.agents, teamId: "t-b", teamIds: ["t-a", "t-b"], me: "u-me", pageAgentId: "page"), "page")
+            },
+            "agent_assignee_order": { XCTAssertEqual(try agentAssigneeOrder(agents: self.agents), [0, 2, 1]) },
+            "agent_lead_order": {
+                let members = [DcMemberRef(id: "u3", name: "Zoe", email: nil), DcMemberRef(id: "u2", name: "Ann", email: nil), DcMemberRef(id: "u1", name: "Ann", email: nil)]
+                XCTAssertEqual(try agentLeadOrder(members: members), [2, 1, 0])
+            },
+            "agent_chat_member_order": {
+                let members = [DcMemberRef(id: "u-z", name: nil, email: "zed@x"), DcMemberRef(id: "u-a", name: "Alex", email: "alex@x")]
+                XCTAssertEqual(try agentChatMemberOrder(members: members), [1, 0])
+            },
+            "agent_chat_teams": {
+                XCTAssertEqual(try agentChatTeams(ownTeamId: "t-a", syncedTeamIds: ["t-a", "t-b"], pickedTeamIds: ["t-b"]), ["t-a"])
+                XCTAssertEqual(try agentChatTeams(ownTeamId: "t-p", syncedTeamIds: ["t-a", "t-b"], pickedTeamIds: ["t-b"]), ["t-b"])
+            },
+            "agent_voice_of": {
+                let resolved = try agentVoiceOf(role: "agent", name: "Sloppy", voice: self.voice(clipId: "c-1", clipName: "sloppy.wav"), member: self.member)
+                XCTAssertEqual(resolved.clip, .attachment(attachmentId: "c-1"))
+                XCTAssertEqual(resolved.clipLabel, "sloppy.wav")
+                XCTAssertEqual(resolved.language, "en")
+            },
+            "agent_wake_listeners": { XCTAssertEqual(try agentWakeListeners(input: self.wake).map(\.agentId), ["a-bro", "a-tri"]) },
+            "agent_wake_row": {
+                let row = try agentWakeRow(input: self.wake, agentId: "a-tri")
+                XCTAssertTrue(row.on)
+                XCTAssertTrue(row.listening)
+                XCTAssertNil(row.error)
+                XCTAssertFalse(try agentWakeRow(input: self.wake, agentId: "a-ops").on)
+            },
+            "agent_wake_toggle": {
+                XCTAssertEqual(try agentWakeToggle(input: self.wake, agentId: "a-ops", on: true).wakeAgentIds, ["a-tri", "a-ops"])
+                let gone = try agentWakeToggle(input: self.wake, agentId: "a-gone", on: true)
+                XCTAssertEqual(gone.wakeAgentIds, ["a-tri"])
+                XCTAssertNil(gone.error)
+            },
+            // ── dock ──
+            "dock_spec": {
+                let spec = try dockSpec()
+                XCTAssertEqual(spec.queuedMany, "{count} queued")
+                XCTAssertEqual(spec.stackVisible, 3)
+                XCTAssertEqual(spec.stackScaleStep, 0.05)
+                XCTAssertEqual(spec.autoOpenGraceMs, 1500)
+            },
+            "dock_rows": {
+                let rows = try dockRows(sources: [
+                    .ask(id: "p1", plan: true, text: "# Fold the **café** [menu](u)", sessionName: "Ask dock", questions: 2, createdAt: 20),
+                    .queued(messages: [DcDockEntry(id: "m1", text: "hi"), DcDockEntry(id: "m2", text: "yo")]),
+                    .tasks(queue: DcDockQueue(todoTitle: "3 to do", items: [DcDockQueueItem(label: "Measure", description: "2m")], completedTitle: "1 done"), sessionName: "Child"),
+                ])
+                XCTAssertEqual(rows.map(\.id), ["queued", "tasks", "p1"])
+                XCTAssertEqual(rows[0].label, "2 queued")
+                XCTAssertEqual(rows[1].caption, "Child · 1 done")
+                XCTAssertEqual(rows[2].title, "Fold the café menu")
+                XCTAssertEqual(rows[2].meta, "2 questions")
+                XCTAssertEqual(rows[2].tint, .plan)
+            },
+            "dock_layout": {
+                let cards = ["a", "b", "c", "d"].map { DcDockCard(id: $0, expandable: $0 != "d") }
+                let pile = try dockLayout(cards: cards, expanded: false, openId: "d")
+                XCTAssertEqual(pile.mode, .pile)
+                XCTAssertEqual(pile.frontId, "d")
+                XCTAssertNil(pile.openId)
+                XCTAssertEqual(pile.hidden, 1)
+                XCTAssertEqual(try dockLayout(cards: cards, expanded: true, openId: "a").mode, .fanned)
+            },
+            "dock_auto_open": {
+                let cards = [DcDockKindCard(id: "p", kind: .plan), DcDockKindCard(id: "q", kind: .question)]
+                XCTAssertEqual(try dockAutoOpen(previous: ["p"], cards: cards), "q")
+            },
+            "dock_suggestion_sources": {
+                let rows = [DcDockSuggestionsRow(id: "m4", header: "3 suggested tasks · 1 started", items: [DcDockEntry(id: "started", text: "a"), DcDockEntry(id: "open", text: "b")])]
+                XCTAssertEqual(try dockSuggestionSources(rows: rows), [.suggestions(id: "m4", label: "3 suggested tasks", caption: "1 started", title: "b", open: 1)])
+            },
+            "dock_chat_dock_queue": {
+                let candidates = [
+                    DcChatQueueCandidate(sessionId: "a", name: "A", root: false, ended: false, activeAt: 50, open: true),
+                    DcChatQueueCandidate(sessionId: "b", name: "B", root: false, ended: false, activeAt: 70, open: true),
+                ]
+                XCTAssertEqual(try dockChatDockQueue(candidates: candidates), DcChatDockQueue(sessionId: "b", sessionName: "B"))
+            },
+            "dock_chat_queue_probe": {
+                let children = [DcChatQueueProbe(sessionId: "a", activeAt: 100, state: .closed), DcChatQueueProbe(sessionId: "b", activeAt: 50, state: .unknown)]
+                XCTAssertEqual(try dockChatQueueProbe(rootOpen: false, children: children), "b")
+                XCTAssertNil(try dockChatQueueProbe(rootOpen: true, children: children))
+            },
+            "dock_chat_queue_child_state": {
+                XCTAssertEqual(try dockChatQueueChildState(open: false, remembered: false, stream: DcChildStream(phase: .live, replayed: false, attachedMs: 15000)), .closed)
+                XCTAssertEqual(try dockChatQueueChildState(open: false, remembered: false, stream: nil), .unknown)
+            },
+            // ── prompts ──
+            "prompts_render": {
+                let prompt = try promptsRender(request: .deleteIssues(count: 3))
+                XCTAssertEqual(prompt.title, "Move 3 issues to trash?")
+                XCTAssertEqual(prompt.actions.last?.role, .destructive)
+                XCTAssertEqual(prompt.focus, "cancel")
+                XCTAssertEqual(try promptsRender(request: .removePasskey(name: nil)).title, "Remove the passkey \"Passkey\"?")
+                XCTAssertEqual(try promptsRender(request: .stopRun).actions.first?.role, .cancel)
+            },
+            "prompts_specs": {
+                let specs = try promptsSpecs()
+                XCTAssertEqual(specs.first?.id, "delete-issue")
+                XCTAssertTrue(specs.first { $0.id == "delete-issues" }!.copyKeys.contains("titleMany"))
+            },
+            "prompts_destructive_tool": {
+                XCTAssertTrue(try promptsDestructiveTool(tool: "exponential_issues", op: "delete"))
+                XCTAssertFalse(try promptsDestructiveTool(tool: "exponential_sessions_send", op: "endless"))
+            },
         ]
     }
 

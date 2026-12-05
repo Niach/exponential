@@ -18,7 +18,12 @@ struct ShareRootView: View {
     var body: some View {
         Group {
             if loading {
-                ProgressView().controlSize(.large)
+                // #EXP-2481: the Share to rows' placeholder, not a spinner.
+                VStack(spacing: 0) {
+                    SkeletonRows(rows: 3, rowHeight: 52)
+                    Spacer(minLength: 0)
+                }
+                .padding(16)
             } else if let payload {
                 ShareFlowView(
                     deps: deps, payload: payload, directShareId: directShareId,

@@ -70,7 +70,7 @@ private const val LaterChevronAlpha = 0.45f
  * the list language: the group band (title, "N of M", the meter, Docs as a
  * ghost icon button) over flat hairline-divided rows in the fixture's order.
  * A done row is muted with a green check (still tappable: do it again); the
- * ONE next row is expanded (the active fill, its `why` and ONE primary
+ * ONE next row is expanded (the active fill, its `why` and ONE outline
  * button labelled `cta`); later rows are plain with a quiet chevron. Rows are
  * at least `row.heightPhone` tall; the block is at most [maxWidth] wide (null
  * = the phone sheet's full width) and never scrolls sideways. Pure UI:
@@ -253,6 +253,8 @@ private fun NextRow(entry: GettingStartedEntry, onClick: () -> Unit) {
                 GettingStartedCopy.cta(entry.key),
                 onClick = onClick,
                 size = SubmitSize.Small,
+                // #EXP-2429: outline; the screen's one primary is its own.
+                outline = true,
                 modifier = Modifier.testTag(GettingStartedCopy.CTA_TEST_ID),
             )
         }

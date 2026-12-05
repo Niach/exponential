@@ -43,7 +43,7 @@ const ChevronDownGlyph = conceptIcon(`ui-chevron-down`)
  *  invisible to a reader who scrolls at human speed. */
 const MOUNT_ROOT_MARGIN = `1200px`
 
-/** The rendered height of one diff line, in px (`text-[0.6875rem]` at
+/** The rendered height of one diff line, in px (`text-caption` at
  *  `leading-relaxed`) — what an unmounted body reserves per line, so the page
  *  height, the scrollbar and a `scrollIntoView` target stay put. */
 const ESTIMATED_LINE_HEIGHT = 18
@@ -357,7 +357,7 @@ export function FileDiffCard({
             <DiffCounts additions={file.additions} deletions={file.deletions} />
           )}
           {state === `failed` && (
-            <span className="shrink-0 text-[0.6875rem]">failed</span>
+            <span className="shrink-0 text-caption">failed</span>
           )}
           {/* EXP-706: the disclosure chevron trails the row (native parity) —
               pointing down when collapsed, flipped when open. EXP-916: a
@@ -381,7 +381,7 @@ export function FileDiffCard({
       <CollapsibleContent>
         {file.hunks.length > 0 ? (
           <>
-            <div className="diff-code overflow-x-auto font-mono text-[0.6875rem] leading-relaxed">
+            <div className="diff-code overflow-x-auto font-mono text-caption leading-relaxed">
               {near ? (
                 <div className="w-max min-w-full py-0.5">{body}</div>
               ) : (

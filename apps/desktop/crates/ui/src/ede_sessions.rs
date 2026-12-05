@@ -59,7 +59,8 @@ pub(crate) fn ask_of(message_id: &str, kind: &str, title: &str, card: Option<&Va
     let sealed = field("sealed").is_some();
     let surface = field("surface").is_some_and(Value::is_object);
     let options: Vec<Value> = match kind {
-        "plan" if !sealed && !surface && field("questions").and_then(Value::as_array).is_none_or(Vec::is_empty) && card.is_some() => {
+        // #EXP-2296: the pages' questions (a digest's `questionCount`).
+        "plan" if !sealed && !surface && card.is_some_and(|card| domain::plan_card::plan_questions(card).is_empty()) && field("questionCount").and_then(Value::as_u64).unwrap_or(0) == 0 => {
             vec![json!({"decision": "approved"}), json!({"decision": "rejected"})]
         }
         "question" if !sealed && !surface && field("multi").and_then(Value::as_bool) != Some(true) => field("options")
@@ -279,10 +280,12 @@ mod tests {
 
     #[test]
     fn a_plan_without_questions_is_approved_in_place_a_question_by_its_options() {
-        let plan = ask_of("m1", "plan", "Plan ready", Some(&json!({"kind": "plan", "plan": "Do it"})));
+        let plan = ask_of("m1", "plan", "Plan ready", Some(&json!({"kind": "plan", "pages": [{"text": "Do it"}]})));
         assert_eq!(plan["options"], json!([{"decision": "approved"}, {"decision": "rejected"}]));
-        let with_questions = ask_of("m1", "plan", "Plan", Some(&json!({"kind": "plan", "questions": [{"id": "q", "prompt": "?"}]})));
+        let with_questions = ask_of("m1", "plan", "Plan", Some(&json!({"kind": "plan", "pages": [{"question": {"id": "q", "prompt": "?"}}]})));
         assert_eq!(with_questions["options"], json!([]));
+        let digest = ask_of("m1", "plan", "Plan", Some(&json!({"kind": "plan", "plan": "Do it", "questionCount": 1})));
+        assert_eq!(digest["options"], json!([]));
         let question = ask_of("m2", "question", "Run it?", Some(&json!({"kind": "question", "options": [{"label": "Allow"}, {"label": " "}, {"label": "Decline"}]})));
         assert_eq!(question["options"], json!([{"answer": "Allow"}, {"answer": "Decline"}]));
         assert_eq!(question["messageId"], "m2");

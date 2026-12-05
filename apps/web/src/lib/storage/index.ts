@@ -12,6 +12,7 @@ import {
   S3Client,
   S3ServiceException,
   type GetObjectCommandOutput,
+  type S3ClientConfig,
 } from "@aws-sdk/client-s3"
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner"
 import { StorageThrottledError } from "@/lib/storage/errors"
@@ -22,8 +23,33 @@ const storageRegion = process.env.S3_REGION || `garage`
 
 let bucketReadyPromise: Promise<void> | null = null
 
-function createStorageClient(endpoint = storageEndpoint, opts: { presign?: boolean } = {}) {
-  return new S3Client({
+/** #PERF-33: every limit on a storage request, in one place. The SDK's own
+ *  defaults (`@aws-sdk/client-s3` 3.1045, `@smithy/node-http-handler` 4.7,
+ *  `@smithy/util-retry` 4.4): NO connection timeout, NO request timeout
+ *  (`requestTimeout` 0, and a set one only logs a warning unless
+ *  `throwOnRequestTimeout`), the `standard` retry mode with 3 attempts
+ *  (100 ms base backoff, 20 s cap). A request to a stalled store therefore
+ *  waited as long as the store did (PERF-33: ~54 s per PUT).
+ *  - every request: a 5 s connect timeout and an explicit 3 attempts. No
+ *    whole-request clock: an attachment (up to 72 MB) or a pack may take
+ *    longer than any short bound while the store is healthy.
+ *  - `short` requests (CI log chunks, at most 256 KB): each attempt is cut
+ *    at 5 s, so a call ends within ~3 × 5 s plus the retry backoff. */
+export const STORAGE_REQUEST_LIMITS = {
+  connectionTimeoutMs: 5_000,
+  maxAttempts: 3,
+  shortRequestTimeoutMs: 5_000,
+} as const
+
+export type StorageRequestLimits = { connectionTimeoutMs: number; maxAttempts: number; shortRequestTimeoutMs: number }
+
+/** The S3 client options every storage client is built with. */
+export function storageClientConfig(
+  endpoint = storageEndpoint,
+  opts: { presign?: boolean; limits?: StorageRequestLimits } = {}
+): S3ClientConfig {
+  const limits = opts.limits ?? STORAGE_REQUEST_LIMITS
+  return {
     endpoint,
     // #EXP-1617: a presigned PUT must not carry the SDK's default
     // `x-amz-checksum-crc32` of an EMPTY body: Garage verifies it against
@@ -32,6 +58,10 @@ function createStorageClient(endpoint = storageEndpoint, opts: { presign?: boole
     ...(opts.presign ? { requestChecksumCalculation: `WHEN_REQUIRED` as const } : {}),
     region: storageRegion,
     forcePathStyle: true,
+    maxAttempts: limits.maxAttempts,
+    // A per-request `requestTimeout` (the `short` calls) throws instead of
+    // only warning; no request sets one by default.
+    requestHandler: { connectionTimeout: limits.connectionTimeoutMs, throwOnRequestTimeout: true },
     credentials:
       process.env.S3_ACCESS_KEY && process.env.S3_SECRET_KEY
         ? {
@@ -39,7 +69,17 @@ function createStorageClient(endpoint = storageEndpoint, opts: { presign?: boole
             secretAccessKey: process.env.S3_SECRET_KEY,
           }
         : undefined,
-  })
+  }
+}
+
+function createStorageClient(endpoint = storageEndpoint, opts: { presign?: boolean } = {}) {
+  return new S3Client(storageClientConfig(endpoint, opts))
+}
+
+/** The extra `send` arguments of a request: `short` = cut each attempt at
+ *  `shortRequestTimeoutMs`. */
+export function storageSendArgs(short: boolean | undefined, limits: StorageRequestLimits = STORAGE_REQUEST_LIMITS): [] | [{ requestTimeout: number }] {
+  return short ? [{ requestTimeout: limits.shortRequestTimeoutMs }] : []
 }
 
 const storageClient = createStorageClient()
@@ -159,6 +199,8 @@ export async function uploadObject(options: {
   contentLength: number
   contentType: string
   key: string
+  /** #PERF-33: a small object: each attempt is cut short (STORAGE_REQUEST_LIMITS). */
+  short?: boolean
 }) {
   await ensureBucketReady()
   await sendWithThrottleRetry(() =>
@@ -169,14 +211,15 @@ export async function uploadObject(options: {
         Body: options.body,
         ContentLength: options.contentLength,
         ContentType: options.contentType,
-      })
+      }),
+      ...storageSendArgs(options.short)
     )
   )
 }
 
 export async function getObject(
   key: string,
-  options?: { range?: string }
+  options?: { range?: string; short?: boolean }
 ): Promise<GetObjectCommandOutput | null> {
   await ensureBucketReady()
 
@@ -190,7 +233,8 @@ export async function getObject(
           // validated single-range `Range` header so media players and
           // resumable downloads work against the attachment route.
           Range: options?.range,
-        })
+        }),
+        ...storageSendArgs(options?.short)
       )
     )
   } catch (error) {

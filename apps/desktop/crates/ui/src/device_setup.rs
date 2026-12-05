@@ -29,7 +29,7 @@
 use std::time::Duration;
 
 use gpui::{
-    div, px, App, AppContext as _, ClipboardItem, Entity, IntoElement, ParentElement, Render,
+    div, App, AppContext as _, ClipboardItem, Entity, IntoElement, ParentElement, Render,
     SharedString, Styled, Subscription, Task, Window,
 };
 use gpui_component::{
@@ -179,8 +179,11 @@ fn card_description(text: &'static str, cx: &App) -> impl IntoElement {
         .child(text)
 }
 
+/// #EXP-2502 (one card level): every block is a plain SECTION of its host's
+/// card (the team-setup step card, the Add device dialog), never a card of
+/// its own (web `device-setup.tsx`).
 pub(crate) fn card_shell() -> gpui::Div {
-    crate::surface::glass_row_card().p_3().flex().flex_col().gap_3()
+    div().w_full().min_w_0().flex().flex_col().gap_3()
 }
 
 /// The desktop card's secondary button (web `device-setup.tsx`).
@@ -397,8 +400,8 @@ impl ServerCard {
         .detach();
     }
 
-    /// The command box (the EXP-725 box's look): mono lines, copy control
-    /// in its top-right corner.
+    /// The install command: mono lines, the copy control in the top-right
+    /// corner (#EXP-2502: no box).
     fn command_box(&self, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let origin = crate::machines::server_install_origin(cx);
         let lines = install_command_lines(&origin, self.token.as_deref());
@@ -407,13 +410,11 @@ impl ServerCard {
         } else {
             registry::UI_COPY
         };
+        // #EXP-2502: plain mono lines, no box of their own.
         div()
             .relative()
-            .p_2()
+            .py_1p5()
             .pr_8()
-            .rounded(px(theme::tokens::radius::SM))
-            .border_1()
-            .border_color(theme::tokens::glass::STROKE_CARD.to_hsla())
             .text_xs()
             .font_family(theme::terminal::FONT_FAMILY)
             .text_color(cx.theme().foreground)
@@ -502,20 +503,29 @@ pub(crate) fn runner_switches_tree(rows: &[domain::ci_run::RunnerOnboardingRow])
             let mut children = Vec::new();
             if let Some(notice) = row.notice {
                 let key = format!("notice.{}", notice.id());
+                // #EXP-2511 (one card level): an inline row of the host card
+                // (the type's glyph and tone, the title over the muted
+                // message), never a framed Alert (web `runnerInlineNotice`).
+                let nid = format!("{id}-notice");
+                let warning = model::runner_copy(&format!("{key}.type")) == "warning";
                 children.push(json!({
-                    "id": format!("{id}-notice"),
-                    "component": "Alert",
-                    "props": {
-                        "type": model::runner_copy(&format!("{key}.type")),
-                        "title": model::runner_copy(&format!("{key}.title")),
-                        "message": model::runner_copy(&format!("{key}.message")),
-                    },
+                    "id": nid,
+                    "component": "Box",
+                    "style": {"display": "flex", "flexDirection": "row", "alignItems": "flex-start", "gap": "$spacing.sm", "paddingHorizontal": "$spacing.lg"},
+                    "children": [
+                        {"id": format!("{nid}-icon"), "component": "Icon", "props": {"name": if warning { "ui-warning" } else { "ui-info" }, "size": "sm", "tone": if warning { "warning" } else { "info" }}},
+                        {"id": format!("{nid}-body"), "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": "$spacing.xxs", "flexGrow": 1, "minWidth": 0}, "children": [
+                            {"id": format!("{nid}-title"), "component": "Text", "props": {"text": model::runner_copy(&format!("{key}.title")), "variant": "label"}},
+                            {"id": format!("{nid}-message"), "component": "Text", "props": {"text": model::runner_copy(&format!("{key}.message")), "variant": "muted"}},
+                        ]},
+                    ],
                 }));
             }
             children.push(json!({
                 "id": format!("{id}-row"),
                 "component": "SettingsRow",
-                "props": {"label": model::runner_onboarding_label()},
+                // The switch trails its label on every width (never its own line).
+                "props": {"label": model::runner_onboarding_label(), "stackBelow": "never"},
                 "children": [{
                     "id": format!("{id}-switch"),
                     "component": "Switch",
@@ -765,7 +775,10 @@ mod tests {
         assert!(row["props"].get("description").is_none());
         assert_eq!(row["children"][0]["props"]["checked"], true);
         assert_eq!(row["children"][0]["on"]["change"]["event"]["name"], "runner-onboarding.d1");
-        assert_eq!(sections[1]["children"][0]["component"], "Alert");
+        // #EXP-2511: the notice is an inline row, never a framed Alert.
+        assert_eq!(sections[1]["children"][0]["component"], "Box");
+        assert_eq!(sections[1]["children"][0]["children"][0]["props"]["name"], "ui-info");
+        assert_eq!(row["props"]["stackBelow"], "never");
         assert_eq!(sections[1]["children"][1]["children"][0]["props"]["disabled"], true);
     }
 

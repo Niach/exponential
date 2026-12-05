@@ -194,7 +194,7 @@ export function PictureCarousel({
         {count > 1 && (
           <span
             data-slot="carousel-counter"
-            className="pointer-events-none absolute top-2 left-2 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white tabular-nums"
+            className="pointer-events-none absolute top-2 left-2 rounded-full bg-black/65 px-2 py-0.5 text-caption font-medium text-white tabular-nums"
           >
             {at + 1} / {count}
           </span>

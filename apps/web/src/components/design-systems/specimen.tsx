@@ -143,7 +143,7 @@ export function DesignSystemProvenance({
                     <WarningIcon className="size-3.5 shrink-0 text-warning" />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-xs">{warning.message}</div>
-                      <div className="truncate font-mono text-[0.6875rem] text-muted-foreground">{warning.path}</div>
+                      <div className="truncate font-mono text-caption text-muted-foreground">{warning.path}</div>
                     </div>
                   </ListRow>
                 ))}

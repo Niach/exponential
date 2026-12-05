@@ -1354,12 +1354,21 @@ impl Render for CreateBoardDialogView {
         // EXP-862: one grouped form — identity (icon, colour, name) in ONE
         // row, then the prefix; the repository block brings its own group.
         // No captions above any field (web `create-board-dialog.tsx`).
+        // #EXP-2502 (one card level): in the team-setup step card the rows are
+        // the card's, hairline-divided, with no group frame of their own.
+        let rows = vec![self.identity_row(window, cx), self.prefix_row(window, cx)];
+        let group = if self.setup.is_some() {
+            v_flex().w_full().min_w_0().children(
+                rows.into_iter()
+                    .enumerate()
+                    .map(|(ix, row)| if ix == 0 { row } else { crate::surface::glass_row_divider(row) }),
+            )
+        } else {
+            crate::surface::glass_group_rows(rows)
+        };
         let mut form = v_flex()
             .gap_4()
-            .child(crate::surface::glass_group_rows(vec![
-                self.identity_row(window, cx),
-                self.prefix_row(window, cx),
-            ]))
+            .child(group)
             .child(if self.setup.is_some() { self.setup_code_field(cx) } else { self.repository_field(cx) });
 
         if let Some(message) = self.field_error.clone() {

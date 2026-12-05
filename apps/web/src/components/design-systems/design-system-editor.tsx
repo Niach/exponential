@@ -18,6 +18,7 @@ import { DESIGN_SYSTEM_ERRORS, emptyDesignSystemDocument, type DesignSystemDocum
 import {
   Button,
   EmptyState,
+  FAB_CLEARANCE_CLASS,
   FAB_LANE_CLASS,
   GlassGroup,
   GlassSectionHeader,
@@ -340,7 +341,8 @@ export function DesignSystemEditor({
         <div className="min-h-0 border-r border-glass-stroke">{chat}</div>
         <div className="flex min-h-0 flex-col">
           <div className="shrink-0 px-4 pt-3 pb-2">{tabs}</div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">{body(shownTab)}</div>
+          {/* #EXP-2429: the preview pane's last rows scroll clear of the Assistant FAB. */}
+          <div className={`min-h-0 flex-1 overflow-y-auto px-4 pb-6 ${FAB_CLEARANCE_CLASS}`}>{body(shownTab)}</div>
         </div>
       </div>
     </div>

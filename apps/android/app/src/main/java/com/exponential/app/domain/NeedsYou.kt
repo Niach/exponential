@@ -139,7 +139,7 @@ object NeedsYou {
                 kind = if (plan) Kind.Plan else Kind.Question,
                 opens = if (plan) Opens.Plan else Opens.Card,
                 title = if (plan) {
-                    PlanPage.planRowLabel(card.str("plan") ?: "")
+                    PlanPage.planRowLabel(PlanCard.planPreviewText(card))
                 } else {
                     AskDock.askDockTitle(card.str("question") ?: "").ifEmpty { AskDock.label(AskDock.Kind.Question) }
                 },

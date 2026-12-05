@@ -1156,21 +1156,23 @@ function DryRunPanel({ result }: { result: DryRunResult }) {
           )
         }
       />
+      {/* #EXP-2502 (one card level): the blockers' Alert is its own banner
+          above the group, never a box inside it. */}
+      {result.blockers.length > 0 && (
+        <Alert variant="destructive">
+          <AlertTitle>Fix these before starting</AlertTitle>
+          <AlertDescription>
+            <ul className="list-disc space-y-1 pl-4">
+              {result.blockers.map((blocker) => (
+                <li key={blocker}>{blocker}</li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
       <GlassGroup>
         <div className="space-y-3 p-4 text-sm">
           <p className="text-muted-foreground">{summary.join(` · `)}</p>
-          {result.blockers.length > 0 && (
-            <Alert variant="destructive">
-              <AlertTitle>Fix these before starting</AlertTitle>
-              <AlertDescription>
-                <ul className="list-disc space-y-1 pl-4">
-                  {result.blockers.map((blocker) => (
-                    <li key={blocker}>{blocker}</li>
-                  ))}
-                </ul>
-              </AlertDescription>
-            </Alert>
-          )}
           {result.warnings.length > 0 && (
             <ul className="space-y-1 text-xs text-muted-foreground">
               {result.warnings.map((warning) => (

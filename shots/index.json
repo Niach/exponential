@@ -198,8 +198,8 @@
         "file": "shots/app-calendar/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 29638,
-        "sha256": "cb34b841db97016233ab1f63e351d25d846738f28fb23ec5ad35f792ece9de5a"
+        "bytes": 29652,
+        "sha256": "b8ad9d7f88e70cd7c93262d9ace92cb30e5a8289a4299b2285c7482731fecc0c"
       },
       "web": {
         "file": "shots/app-calendar/web.webp",
@@ -6871,36 +6871,36 @@
         "file": "shots/pr-checks/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 36198,
-        "sha256": "41f08cd2425d2e48da02c89c4ccc237ba12d314b361ccc5da0f56b0aebdf6695"
+        "bytes": 46818,
+        "sha256": "f62e0168865ec848d2c0e063846543773ce853c9419e15dfba5ded9752d920dc"
       },
       "desktop": {
         "file": "shots/pr-checks/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 48934,
-        "sha256": "bde57b3e7b4103a6f02f68dba8a75e21cbffaec69c4d5b3371f0370bc44da5b9"
+        "bytes": 54930,
+        "sha256": "f920c898070e4a420122e1f3e85a08b75c43b9b092501e6676b5f71cce0004fb"
       },
       "ios": {
         "file": "shots/pr-checks/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 35862,
-        "sha256": "5c1140539502bb8f5060665a91b37cf068985c3b51d9a34f6768f1c73381a759"
+        "bytes": 45504,
+        "sha256": "76381485b7eb58ab45fabb09989888a621b6ab5429859b834b5a9848ed073d14"
       },
       "web": {
         "file": "shots/pr-checks/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 53626,
-        "sha256": "bac66ccc715850a073d967534eeee2c6a95ffa9f1040a6ec06b12e30905301aa"
+        "bytes": 61654,
+        "sha256": "558de0970d941556f10c0fcac571659676c2106d5650c4fe1a59457b18f0dcd5"
       },
       "web-mobile": {
         "file": "shots/pr-checks/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 35344,
-        "sha256": "7e772aec5e24c23df2de09f2fcf067f14099ccbbec351ba0e2ce468c31494228"
+        "bytes": 44418,
+        "sha256": "854fb0814a75d057fda98adac004da81be7f9ec2939e31e645dde30f642e6437"
       }
     },
     "pr-row": {

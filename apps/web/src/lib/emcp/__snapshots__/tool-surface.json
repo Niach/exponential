@@ -1415,9 +1415,6 @@
           "computerUse": {
             "type": "boolean"
           },
-          "ultracode": {
-            "type": "boolean"
-          },
           "mcpServerIds": {
             "type": "array",
             "items": {
@@ -1758,9 +1755,6 @@
           },
           "computerUse": {
             "type": "boolean"
-          },
-          "ultracode": {
-            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -2028,19 +2022,6 @@
           "plan": {
             "type": "object",
             "properties": {
-              "text": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 65536
-              },
-              "questions": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {},
-                  "additionalProperties": {}
-                }
-              },
               "title": {
                 "type": "string",
                 "maxLength": 500
@@ -2054,7 +2035,7 @@
                 }
               }
             },
-            "additionalProperties": false
+            "additionalProperties": {}
           },
           "pictures": {
             "maxItems": 10,
@@ -3321,7 +3302,7 @@
     {
       "name": "exponential_repositories_configure_ci",
       "title": null,
-      "description": "Switch Exponential's own CI on or off for a team repository (enabled); actionsRunners = the team's runner devices also serve its GitHub Actions. The member who shared the repository or a team owner. Logged as a repository.ci_configured team event.",
+      "description": "Switch Exponential's own CI on or off for a team repository (enabled); actionsRunners = the team's runner devices also serve its GitHub Actions; requiredChecks = check names the merge train also requires (replaces the list). The member who shared the repository or a team owner. Logged as a repository.ci_configured team event.",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -3336,6 +3317,15 @@
           },
           "actionsRunners": {
             "type": "boolean"
+          },
+          "requiredChecks": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
           }
         },
         "required": [
@@ -6390,19 +6380,6 @@
               "plan": {
                 "type": "object",
                 "properties": {
-                  "text": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 65536
-                  },
-                  "questions": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {},
-                      "additionalProperties": {}
-                    }
-                  },
                   "title": {
                     "type": "string",
                     "maxLength": 500
@@ -6416,7 +6393,7 @@
                     }
                   }
                 },
-                "additionalProperties": false
+                "additionalProperties": {}
               },
               "pictures": {
                 "maxItems": 10,
@@ -7351,9 +7328,6 @@
           "computerUse": {
             "type": "boolean"
           },
-          "ultracode": {
-            "type": "boolean"
-          },
           "mcpServerIds": {
             "type": "array",
             "items": {
@@ -7552,19 +7526,6 @@
           "plan": {
             "type": "object",
             "properties": {
-              "text": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 65536
-              },
-              "questions": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {},
-                  "additionalProperties": {}
-                }
-              },
               "title": {
                 "type": "string",
                 "maxLength": 500
@@ -7578,7 +7539,7 @@
                 }
               }
             },
-            "additionalProperties": false
+            "additionalProperties": {}
           },
           "pictures": {
             "maxItems": 10,
@@ -8022,7 +7983,7 @@
     {
       "name": "exponential_repositories_write",
       "title": "Change repositories",
-      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup. Reads: exponential_repositories. op = create{teamId, fullName, provider?, defaultBranch?, private?, installationId?, sync?} | credentials{repositoryId, boardId?} | configure_ci{repositoryId, enabled, actionsRunners?} | rerun{runId, failedOnly?} | restore{repositoryId, backupId?, force?}",
+      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup. Reads: exponential_repositories. op = create{teamId, fullName, provider?, defaultBranch?, private?, installationId?, sync?} | credentials{repositoryId, boardId?} | configure_ci{repositoryId, enabled, actionsRunners?, requiredChecks?} | rerun{runId, failedOnly?} | restore{repositoryId, backupId?, force?}",
       "annotations": {
         "title": "Change repositories",
         "readOnlyHint": false,
@@ -8451,7 +8412,7 @@
     {
       "name": "exponential_sessions_write",
       "title": "Change sessions",
-      "description": "Sessions (roots, agents, children): get a tree (no id = yours; each session's watching = what it waits on, exponential_sessions_send {wakeOn: [\"-<id>\"]} cancels one), list, link/unlink issues, configure (model, account, effort; no message), escalate a waiting card to the managing agent's conversation, end one. Reads: exponential_sessions. op = link{issueIds, sessionId?} | unlink{issueId, sessionId?} | configure{sessionId?, model?, account?, effort?, computerUse?, ultracode?} | escalate{messageId, sealedCard?} | end{id?, summary?, sealedReport?, copies?}",
+      "description": "Sessions (roots, agents, children): get a tree (no id = yours; each session's watching = what it waits on, exponential_sessions_send {wakeOn: [\"-<id>\"]} cancels one), list, link/unlink issues, configure (model, account, effort; no message), escalate a waiting card to the managing agent's conversation, end one. Reads: exponential_sessions. op = link{issueIds, sessionId?} | unlink{issueId, sessionId?} | configure{sessionId?, model?, account?, effort?, computerUse?} | escalate{messageId, sealedCard?} | end{id?, summary?, sealedReport?, copies?}",
       "annotations": {
         "title": "Change sessions",
         "readOnlyHint": false,

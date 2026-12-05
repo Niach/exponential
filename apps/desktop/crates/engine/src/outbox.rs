@@ -312,26 +312,18 @@ pub(crate) fn ask_text(session_id: &str, card: &Value) -> Option<String> {
             Some(lines.join("\n"))
         }
         "plan" => {
-            let plan = str_of(card, "plan");
+            // #EXP-2296: the pages as one markdown and their questions.
+            let plan = domain::plan_card::plan_markdown(card);
             let plan = if plan.chars().count() > ASK_PLAN_MAX {
                 format!("{}…", plan.chars().take(ASK_PLAN_MAX - 1).collect::<String>().trim_end())
             } else {
                 plan
             };
-            let questions: Vec<String> = card
-                .get("questions")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
+            let questions: Vec<String> = domain::plan_card::plan_questions(card)
+                .iter()
                 .map(|question| {
-                    let labels: Vec<String> = question
-                        .get("options")
-                        .and_then(Value::as_array)
-                        .into_iter()
-                        .flatten()
-                        .map(|option| str_of(option, "label"))
-                        .collect();
-                    format!("- {}: {} ({})", str_of(question, "id"), str_of(question, "prompt"), labels.join(" | "))
+                    let labels: Vec<&str> = question.options.iter().map(|option| option.label.as_str()).collect();
+                    format!("- {}: {} ({})", question.id, question.prompt, labels.join(" | "))
                 })
                 .collect();
             let mut blocks = vec![copy.ask_plan_lead.clone(), plan];

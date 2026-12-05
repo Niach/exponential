@@ -422,7 +422,7 @@ fn a_cards_row_is_the_one_with_its_question_id_never_the_newest_open_card() {
     // the newest open row, whichever kind.
     let messages = vec![
         row("m-old", serde_json::json!({"kind": "question", "question": "Which?", "questionId": "q-1"}), true),
-        row("m-new", serde_json::json!({"kind": "plan", "plan": "# Plan", "questionId": "q-1"}), false),
+        row("m-new", serde_json::json!({"kind": "plan", "pages": [{"text": "# Plan"}], "questionId": "q-1"}), false),
         row("m-text", serde_json::json!({"kind": "text", "questionId": "q-1"}), false),
     ];
     assert_eq!(card_row_id(&messages, "q-1").as_deref(), Some("m-new"));

@@ -26,7 +26,27 @@ const RUNTIME_KEYS: &[(&str, &[&str])] = &[
     ("code-view.json", &["copy"]),
     ("merge-train.json", &["limits", "copy", "testIds"]),
     ("repo-ci.json", &["copy", "limits", "testIds"]),
+    // #EXP-2493 (P5a): the agent settings, dock and prompt group. Their
+    // nested blocks carry test vectors too: `prune` drops every `*Cases` /
+    // `cases` key and `$comment` below the kept keys.
+    ("agent-settings.json", &["fields", "copy", "testIds", "mcpRow", "assistant", "coordinator", "lead", "voice"]),
+    ("dock.json", &["copy", "icons", "testIds", "stack", "sheet", "motion", "order", "autoOpenGraceMs"]),
+    ("ask-dock.json", &["copy", "icons", "planOptions"]),
+    ("schedule-picker.json", &["repeatValues", "dayOfMonthMax", "everyValues", "defaults", "copy", "testIds"]),
 ];
+
+/// Drops the test vectors (`*Cases`, `cases`) and the spec prose
+/// (`$comment`) nested anywhere under a kept key.
+fn prune(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            map.retain(|key, _| !(key.ends_with("Cases") || key == "cases" || key == "$comment"));
+            map.values_mut().for_each(prune);
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(prune),
+        _ => {}
+    }
+}
 
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(domain_slim_fixtures)");
@@ -45,7 +65,9 @@ fn main() {
         let mut slim = serde_json::Map::new();
         for key in *keys {
             let value = full.get(*key).unwrap_or_else(|| panic!("{name} has no top-level `{key}` (build.rs RUNTIME_KEYS)"));
-            slim.insert((*key).to_string(), value.clone());
+            let mut value = value.clone();
+            prune(&mut value);
+            slim.insert((*key).to_string(), value);
         }
         fs::write(out.join(name), serde_json::to_string(&slim).expect("serialize")).expect("write slim fixture");
     }

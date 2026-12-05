@@ -35,52 +35,43 @@ import {
   eventEmitterValues,
   type GuideEntry,
   type MessageCard,
-  messageAuthorKindSchema,
   messageAuthorKindValues,
   conversationKindValues,
   agentRoleValues,
   type AgentRole,
   conversationKindSchema,
   type ConversationKind,
-  sessionIssueSourceSchema,
   sessionIssueSourceValues,
-  sessionStatusSchema,
   sessionStatusValues,
-  commentBodyWithAttachmentsSchema,
   commentAudienceValues,
   commentSourceValues,
-  issueDescriptionSchema,
-  issueEventTypeSchema,
   issueEventTypeValues,
   issueRelationTypeValues,
   issueRelationSourceValues,
-  issueRelationTypeSchema,
-  issueRelationSourceSchema,
-  issuePrioritySchema,
   issuePriorityValues,
-  issueSourceSchema,
   issueSourceValues,
-  issueStatusCategorySchema,
   issueStatusCategoryValues,
-  issueStatusSchema,
   type IssueStatus,
   mcpAuthSchema,
   mcpTransportSchema,
   type NotificationType,
   notificationTypeValues,
-  prStateSchema,
   prStateValues,
   prChecksStateValues,
   prCheckStatusValues,
   prCheckConclusionValues,
   prMergeStateValues,
-  subscriberSourceSchema,
   subscriberSourceValues,
-  teamRoleSchema,
   teamRoleValues,
 } from "./domain"
 
 export * from "./auth-schema"
+export * from "./device-json"
+import {
+  deviceAgentProfileSchema,
+  displayIdLength,
+  displayIdSchema,
+} from "./device-json"
 import { users, oauthClients } from "./auth-schema"
 
 const { createInsertSchema, createSelectSchema } = createSchemaFactory({
@@ -1137,45 +1128,6 @@ export interface DeviceLaunchDefaults {
   computerUseDisplayId?: string | null
   agents?: Record<string, DeviceAgentLaunchDefaults>
 }
-/** #FEED-164: a display id's length in Unicode code points, as the device
- * counts it (Rust `chars()`), never UTF-16 units (work-screen.json). */
-export const displayIdLength = (id: string): number => [...id].length
-/** #FEED-164: a display id, 1..128 code points. */
-const displayIdSchema = z
-  .string()
-  .refine((id) => displayIdLength(id) >= 1 && displayIdLength(id) <= 128, {
-    message: `A display id is 1 to 128 characters.`,
-  })
-// Every field is `.nullish()`, not `.optional()`: an explicit `null` clears
-// a field (EXP-495). `clampLaunchDefaults` strips the nulls; stored copies
-// stay null-free.
-// Plain `z.object` (strip mode) on purpose — never `.strict()`: an unknown
-// key from a newer or older client is dropped, not a reason to 400 the
-// register.
-export const deviceLaunchDefaultsSchema = z.object({
-  defaultAgent: z.string().min(1).max(32).nullish(),
-  // EXP-1196: see DeviceLaunchDefaults.computerUse.
-  computerUse: z.boolean().nullish(),
-  // EXP-1236: see DeviceLaunchDefaults.computerUseModel.
-  computerUseModel: z.string().max(32).nullish(),
-  // NEW-59 / #FEED-161: see DeviceLaunchDefaults.computerUseDisplayId.
-  computerUseDisplayId: displayIdSchema.nullish(),
-  agents: z
-    .record(
-      z.string().min(1).max(32),
-      z.object({
-        model: z.string().max(64).nullish(),
-        effort: z.string().max(64).nullish(),
-        // #EXP-1734: old devices may still send subagentModel/threadModel
-        // (and pre-S-3 ones planMode, #EXP-2306 ultracode); z.object
-        // strips them (the settings are gone, every model = opus).
-        // EXP-1082 §6: see DeviceAgentLaunchDefaults.autoRotateAccounts.
-        autoRotateAccounts: z.boolean().nullish(),
-      })
-    )
-    .refine((agents) => Object.keys(agents).length <= 16)
-    .nullish(),
-})
 
 // EXP-484: the machine's READ-ONLY per-agent auth + usage status, collected
 // locally by the device (it never holds, copies or refreshes a credential)
@@ -1260,107 +1212,6 @@ export interface DeviceAgentUsage {
 }
 export type DeviceAgentUsageMap = Record<string, DeviceAgentUsage>
 
-// Every field is `.nullish()` for the same reason the launch defaults are
-// (EXP-495): a client serializing an absent field as explicit `null` must
-// degrade that field, never 400 the whole register and leave the machine
-// invisible. Structural bounds only — `clampAgentAccounts`/`clampAgentUsage`
-// (lib/trpc/devices.ts) own the vocabulary and the stored copies stay
-// null-free.
-// EXP-792 (EXP-747 B5): N accounts per agent ride the SAME jsonb value —
-// `signedIn`/`email`/`plan`/`checkedAt` stay the ACTIVE profile (old clients
-// see exactly the pre-profile payload), `profiles` lists every profile the
-// device holds (≤`MAX_AGENT_PROFILES`, exactly its profile dirs; a login is
-// named by its email, never a label). No new column: an unknown devices
-// column bricks older native sync.
-export const deviceAgentProfileSchema = z.object({
-  id: z.string().max(64),
-  signedIn: z.boolean().nullish(),
-  email: z.string().max(320).nullish(),
-  plan: z.string().max(64).nullish(),
-  active: z.boolean().nullish(),
-  checkedAt: z.string().max(64).nullish(),
-  // When a sign-in or import last COMMITTED into this profile (ISO).
-  lastLoginAt: z.string().max(64).nullish(),
-  // EXP-849: a STRING, not a z.enum — a device reporting a health value this
-  // build has no name for must lose the field in the clamp, not 400 the
-  // whole register (`clampAgentAccounts` owns the vocabulary).
-  health: z.string().max(32).nullish(),
-  // EXP-849: the device collects no usage for this login (it sits past its
-  // own probe cap) — the row is identity-only, and the clients say so rather
-  // than rendering an empty bar as "0%".
-  unmonitored: z.boolean().nullish(),
-  // EXP-1533: the long-lived claude login's expiry (ISO).
-  tokenExpiresAt: z.string().max(64).nullish(),
-  // EXP-1626: where a persisted login's usage comes from (a STRING, so an
-  // unknown value loses the field in the clamp instead of 400ing).
-  usageSource: z.string().max(16).nullish(),
-  usage: z
-    .object({
-      fetchedAt: z.string().max(64).nullish(),
-      stale: z.boolean().nullish(),
-      windows: z
-        .array(
-          z
-            .object({
-              key: z.string().max(64).nullish(),
-              label: z.string().max(64).nullish(),
-              percent: z.number().nullish(),
-              resetsAt: z.string().max(64).nullish(),
-            })
-            .nullish()
-        )
-        .nullish(),
-    })
-    .nullish(),
-})
-/** EXP-849: how many profiles per agent one device may report. A machine
- * reports EVERY login it holds, not just the ones it probes (the ones past
- * the desktop's usage-probe cap `coding::agent_usage::MAX_USAGE_PROFILES`
- * ride along flagged `unmonitored`), so this ceiling has to sit well above
- * that cap — silently dropping profiles here would hide logins the account
- * pickers are supposed to offer. */
-export const MAX_AGENT_PROFILES = 24
-
-export const deviceAgentAccountsSchema = z.record(
-  z.string(),
-  z
-    .object({
-      signedIn: z.boolean().nullish(),
-      email: z.string().max(320).nullish(),
-      plan: z.string().max(64).nullish(),
-      checkedAt: z.string().max(64).nullish(),
-      // EXP-849: see `deviceAgentProfileSchema.health`.
-      health: z.string().max(32).nullish(),
-      profiles: z.array(deviceAgentProfileSchema.nullish()).nullish(),
-      // The install's CLI version (`DeviceAgentAccount.version`).
-      version: z.string().max(64).nullish(),
-      // EXP-1532: an old device's retired `importable` is stripped (zod
-      // objects drop unknown keys).
-    })
-    .nullish()
-)
-
-export const deviceAgentUsageSchema = z.record(
-  z.string(),
-  z
-    .object({
-      fetchedAt: z.string().max(64).nullish(),
-      stale: z.boolean().nullish(),
-      windows: z
-        .array(
-          z
-            .object({
-              key: z.string().max(64).nullish(),
-              label: z.string().max(64).nullish(),
-              percent: z.number().nullish(),
-              resetsAt: z.string().max(64).nullish(),
-            })
-            .nullish()
-        )
-        .nullish(),
-    })
-    .nullish()
-)
 
 // EXP-1196/1218/1219: the device's readiness report (`coding::device_doctor`),
 // shipped on register + heartbeat and rendered by every client as ONE block
@@ -2663,8 +2514,6 @@ export const sessions = pgTable(
     // (`CLAUDE_CODE_SUBAGENT_MODEL`); NULL = the device's own default.
     subagentModel: varchar(`subagent_model`, { length: 64 }),
     computerUse: boolean(`computer_use`).notNull().default(false),
-    // #EXP-2306: never set, kept for old clients until #EXP-2307.
-    ultracode: boolean().notNull().default(false),
     // SERVER-ONLY (EXP-1140): the team MCP servers this session picked —
     // the only ids `mcpServers.resolveForLaunch` hands credentials for.
     mcpServerIds: jsonb(`mcp_server_ids`).$type<string[]>(),
@@ -4136,7 +3985,8 @@ export const ciRuns = pgTable(
 // `needs` = job ids of this run. `steps` = [{name, status, conclusion,
 // startedAt, completedAt}] as the runner reports them (the run page's
 // trace). The log lives in the bucket as chunks under `log_key`
-// (`lib/ci/logs.ts`); `log_bytes` counts toward the team's storage. Server
+// (`lib/ci/logs.ts`; #PERF-33: chunks not uploaded yet wait in `ci_log_tail`);
+// `log_bytes` counts toward the team's storage. Server
 // only (outside the shape allowlist): `spec` (the planned steps with their
 // scripts, env and secret NAMES), the job token's hash, the dispatch and
 // beat stamps and the chunk index.
@@ -4184,6 +4034,14 @@ export const ciJobs = pgTable(
     // #EXP-2193: when a lost or quitting runner handed it back (once; the
     // next loss fails it `runner_lost`).
     requeuedAt: timestamp(`requeued_at`, { withTimezone: true }),
+    // #EXP-2512: why a queued job waits — a runner declined it (pr-checks.json
+    // HELD): `held_reason` game | fullscreen | update | other, `held_by` =
+    // that device's label when it declined (synced: a viewer may not see
+    // the device row), `held_device_id` the device (server-only). Cleared
+    // when a runner claims the job.
+    heldDeviceId: uuid(`held_device_id`).references(() => devices.id, { onDelete: `set null` }),
+    heldBy: varchar(`held_by`, { length: 255 }),
+    heldReason: varchar(`held_reason`, { length: 16 }),
     // Byte length of each log chunk object, in order.
     logChunks: jsonb(`log_chunks`).$type<number[]>().notNull().default([]),
     // #EXP-2172: `github` = a GitHub Actions job (`workflow_job` webhook):
@@ -4377,9 +4235,10 @@ export const composerDrafts = pgTable(
 // and the placement of every board, agent and app they dragged in the Boards,
 // Agents and Apps groups. #EXP-2027 (sidebar-tree.json): section `team` = ONE
 // mixed list per team (boards, agents, apps and the root sessions the member
-// placed; the target's table is resolved from its uuid, never stored); the
-// per-kind sections stay its projection for older clients (sidebar-compat.json:
-// a per-kind FOLDER links the team folder it mirrors in `target_id`). Per USER like the drafts (the shape is the static
+// placed; the target's table is resolved from its uuid, never stored). The
+// per-kind sections (board, agent, app) were its projection for older clients
+// until floor step B (#EXP-2504): the server writes `team` only, and the
+// CHECK keeps the old values for rows a contract step deletes. Per USER like the drafts (the shape is the static
 // `user_id = me`), team-scoped for the cascade and for grouping. One row per
 // node: a FOLDER (`name`, top level only: two layers max) or an ITEM placing
 // `target_id` (a board / repository / agent / app / session id; no FK, the section names the table:
@@ -4634,6 +4493,26 @@ export const repoPackIndexes = pgTable(`repo_pack_indexes`, {
   data: bytea().notNull(),
   createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
 })
+
+// #PERF-33 (SERVER-ONLY, never a shape): a CI log chunk the runner appended
+// that is not in the bucket yet. `ci.appendLog` writes it here (one row, no
+// object-storage round trip), a background flush uploads it as the chunk
+// object `<log_key>/<seq>` (`lib/ci/logs.ts`) and only then deletes the row;
+// a read takes a chunk from here first, else from the bucket. Goes with its
+// job (cascade).
+export const ciLogTail = pgTable(
+  `ci_log_tail`,
+  {
+    logKey: text(`log_key`).notNull(),
+    seq: integer().notNull(),
+    jobId: uuid(`job_id`)
+      .notNull()
+      .references(() => ciJobs.id, { onDelete: `cascade` }),
+    body: bytea().notNull(),
+    createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.logKey, table.seq] }), index(`idx_ci_log_tail_job`).on(table.jobId), index(`idx_ci_log_tail_created`).on(table.createdAt)]
+)
 
 // #EXP-2226 (SERVER-ONLY): every commit of an `ecode` repo, written at push
 // (`lib/ecode/code/commit-index.ts`), so the Code tab's last commit per
@@ -5750,32 +5629,21 @@ export const importIdMap = pgTable(
 // Zod schemas
 // ---------------------------------------------------------------------------
 
-export const selectTeamSchema = createSelectSchema(teams)
+export * from "./rows"
+import type { selectSyncedCloudDeviceSchema } from "./rows"
+
 export const createTeamSchema = createInsertSchema(teams).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
 })
 
-export const selectTeamMemberSchema = createSelectSchema(teamMembers, {
-  role: teamRoleSchema,
-})
-export const selectTeamInviteSchema = createSelectSchema(teamInvites, {
-  role: teamRoleSchema,
-})
-export const selectBoardSchema = createSelectSchema(boards)
 export const createBoardSchema = createInsertSchema(boards).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
 })
 
-export const selectIssueSchema = createSelectSchema(issues, {
-  description: issueDescriptionSchema.nullable(),
-  priority: issuePrioritySchema,
-  status: issueStatusSchema,
-  source: issueSourceSchema,
-})
 export const createIssueSchema = createInsertSchema(issues).omit({
   id: true,
   number: true,
@@ -5788,219 +5656,31 @@ export const createIssueSchema = createInsertSchema(issues).omit({
   updatedAt: true,
 })
 
-export const selectLabelSchema = createSelectSchema(labels)
 export const createLabelSchema = createInsertSchema(labels).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
 })
 
-// Named *Row* to keep clear of the IssueStatus ENUM type in domain.ts.
-export const selectIssueStatusRowSchema = createSelectSchema(issueStatuses, {
-  category: issueStatusCategorySchema,
-  builtinKey: issueStatusSchema.nullable(),
-})
-
-export const selectIssueLabelSchema = createSelectSchema(issueLabels)
-
-export const selectIssueRelationSchema = createSelectSchema(issueRelations, {
-  type: issueRelationTypeSchema,
-  source: issueRelationSourceSchema,
-})
-
-export const selectUserSchema = createSelectSchema(users)
-
-export const selectCommentSchema = createSelectSchema(comments, {
-  body: commentBodyWithAttachmentsSchema,
-})
 export const createCommentSchema = createInsertSchema(comments).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
 })
 
-export const selectAttachmentSchema = createSelectSchema(attachments)
-
-export const selectNotificationSchema = createSelectSchema(notifications)
-
-export const selectIssueDraftSchema = createSelectSchema(issueDrafts, {
-  priority: issuePrioritySchema,
-})
-
-export const selectComposerDraftSchema = createSelectSchema(composerDrafts)
-
-export const selectSidebarLayoutSchema = createSelectSchema(sidebarLayout)
-
-export const selectIssueSubscriberSchema = createSelectSchema(
-  issueSubscribers,
-  {
-    source: subscriberSourceSchema,
-  }
-)
-
-export const selectIssueEventSchema = createSelectSchema(issueEvents, {
-  type: issueEventTypeSchema,
-})
-
-
-export const selectRepositorySchema = createSelectSchema(repositories)
-// #EXP-2171: the 34th shape's projection (routes/api/shapes/repositories.ts):
-// the server's columns stay behind the allowlist. A tolerant `sync` read (a
-// future mode must never brick the collection).
-export const selectSyncedRepositorySchema = createSelectSchema(repositories, {
-  sync: z.custom<RepositorySync>((value) => typeof value === `object` && value !== null),
-}).omit({
-  providerConfig: true,
-  remoteUrl: true,
-  ciConfig: true,
-  prSequence: true,
-  archivedAt: true,
-})
 export type SyncedRepository = Omit<
   InferSelectModel<typeof repositories>,
   `providerConfig` | `remoteUrl` | `ciConfig` | `prSequence` | `archivedAt`
 >
 
-// EXP-1291: the synced projections of the session tree. Tolerant jsonb reads
-// (a future card kind or trigger must never brick a collection).
-export const selectSessionSchema = createSelectSchema(sessions, {
-  status: sessionStatusSchema,
-  guide: z.custom<GuideEntry[]>((value) => value === null || Array.isArray(value)),
-  mcpServerIds: z.array(z.string()).nullable(),
-  skillIds: z.array(z.string()).nullable(),
-  watching: z.custom<SessionWatchingJson[]>((value) => value === null || value === undefined || Array.isArray(value)),
-})
-export const selectSyncedSessionSchema = selectSessionSchema.omit({
-  mcpServerIds: true,
-  skillIds: true,
-  // EXP-1374: the stuck rule's clock, server-only.
-  lastActivityAt: true,
-  // EXP-1413 / #EXP-1402: server-only, outside the shape's columns.
-  stoppedAt: true,
-  continuedFromId: true,
-})
-
-// NEW-2: agents, events, prompts.
-export const selectAgentSchema = createSelectSchema(agents, {
-  triggers: z.custom<AgentTrigger[]>((value) => Array.isArray(value)),
-  triggerState: z.custom<AgentTriggerState>((value) => value !== null && typeof value === `object`),
-  skillIds: z.custom<string[]>((value) => Array.isArray(value)),
-  voice: z.custom<AgentVoice>((value) => value !== null && typeof value === `object`),
-})
-export const selectSyncedAgentSchema = selectAgentSchema.omit({
-  instructions: true,
-  triggerState: true,
-})
-export const selectEventSchema = createSelectSchema(events, {
-  emittedBy: z.enum(eventEmitterValues),
-  payload: z.custom<Record<string, unknown>>((value) => value !== null && typeof value === `object`),
-})
-export const selectPromptSchema = createSelectSchema(prompts)
 // NEW-3
 export const selectConversationSchema = createSelectSchema(conversations, {
   kind: conversationKindSchema,
 })
+
 export const selectSyncedConversationSchema = selectConversationSchema.omit({
   shared: true,
   ownerId: true,
-})
-export const selectSyncedPromptSchema = selectPromptSchema.omit({ body: true })
-// #EXP-1656
-export const selectSkillSchema = createSelectSchema(skills)
-export const selectSyncedSkillSchema = selectSkillSchema.omit({ body: true })
-// #EXP-2328: design systems (the draft rides along), their published versions
-// (the document stays server-side) and the defaults.
-export const selectDesignSystemSchema = createSelectSchema(designSystems, {
-  draft: z.custom<DesignSystemDocumentJson | null>((value) => value === null || (typeof value === `object` && !Array.isArray(value))),
-})
-export const selectDesignSystemVersionSchema = createSelectSchema(designSystemVersions, {
-  document: z.custom<DesignSystemDocumentJson>((value) => typeof value === `object` && value !== null && !Array.isArray(value)),
-})
-export const selectSyncedDesignSystemVersionSchema = selectDesignSystemVersionSchema.omit({ document: true })
-export const selectDesignSystemDefaultSchema = createSelectSchema(designSystemDefaults)
-// VAPP-110: apps (the head package rides along) and their versions (the
-// package stays server-side).
-export const selectAppSchema = createSelectSchema(apps, {
-  package: z.custom<AppPackageJson | null>((value) => value === null || (typeof value === `object` && !Array.isArray(value))),
-})
-export const selectAppVersionSchema = createSelectSchema(appVersions, {
-  package: z.custom<AppPackageJson>((value) => typeof value === `object` && value !== null && !Array.isArray(value)),
-})
-export const selectSyncedAppVersionSchema = selectAppVersionSchema.omit({ package: true })
-// VAPP-122: records (the app mirror stays behind the shape).
-export const selectAppRecordSchema = createSelectSchema(appRecords, {
-  data: z.custom<AppRecordData>((value) => typeof value === `object` && value !== null && !Array.isArray(value)),
-})
-export const selectSyncedAppRecordSchema = selectAppRecordSchema.omit({ appDeletedAt: true })
-export const selectSessionIssueSchema = createSelectSchema(sessionIssues, {
-  source: sessionIssueSourceSchema,
-})
-export const selectSyncedSessionIssueSchema = selectSessionIssueSchema.omit({
-  boardId: true,
-  boardDeletedAt: true,
-  boardArchivedAt: true,
-  shared: true,
-  ownerId: true,
-})
-export const selectMessageSchema = createSelectSchema(messages, {
-  authorKind: messageAuthorKindSchema,
-  card: z.custom<MessageCard>((value) => value === null || typeof value === `object`).nullable(),
-})
-export const selectSyncedMessageSchema = selectMessageSchema.omit({
-  shared: true,
-  ownerId: true,
-  // #NEW-57: server-only (the meeting prune), never synced.
-  expiresAt: true,
-  // F21: server-only (the send's idempotency key), never synced.
-  clientMessageId: true,
-})
-export const selectSessionReadSchema = createSelectSchema(sessionReads)
-// FEED-160: `provider_updated_at` is server-only (outside the shape allowlist).
-export const selectPullRequestSchema = createSelectSchema(pullRequests, {
-  state: prStateSchema,
-}).omit({ providerUpdatedAt: true })
-// EXP-1610: `queued_flagged_at` is server-only (outside the shape allowlist).
-export const selectPullRequestCheckSchema = createSelectSchema(pullRequestChecks).omit({
-  queuedFlaggedAt: true,
-})
-export const selectPullRequestIssueSchema = createSelectSchema(pullRequestIssues)
-// #EXP-1617: the synced projections of eCode's CI (server-only columns omitted).
-const ciStepStateSchema = z.object({
-  name: z.string(),
-  status: z.string(),
-  conclusion: z.string().nullable(),
-  startedAt: z.number().nullable(),
-  completedAt: z.number().nullable(),
-})
-export const selectCiRunSchema = createSelectSchema(ciRuns)
-// #EXP-2214: the merge queue's synced projections (server-only columns omitted).
-export const selectMergeTrainSchema = createSelectSchema(mergeTrains, {
-  units: z.array(z.array(z.string())),
-  pending: z.array(z.array(z.array(z.string()))),
-}).omit({ heads: true, runRef: true, conflicts: true, error: true })
-export const selectMergeTrainEventSchema = createSelectSchema(mergeTrainEvents, {
-  checks: z.array(z.string()),
-  files: z.array(z.string()),
-})
-export const selectCiJobSchema = createSelectSchema(ciJobs, {
-  runsOn: z.array(z.string()),
-  needs: z.array(z.string()),
-  matrix: z.record(z.string(), z.string()),
-  steps: z.array(ciStepStateSchema),
-}).omit({
-  spec: true,
-  jobTokenHash: true,
-  secretsFetchedAt: true,
-  dispatchedDeviceId: true,
-  dispatchedAt: true,
-  lastBeatAt: true,
-  queuedFlaggedAt: true,
-  logChunks: true,
-})
-export const selectSyncedPullRequestIssueSchema = selectPullRequestIssueSchema.omit({
-  boardId: true,
-  boardDeletedAt: true,
-  boardArchivedAt: true,
 })
 
 export const selectMcpServerSchema = createSelectSchema(mcpServers, {
@@ -6023,73 +5703,6 @@ export const selectWidgetSubmissionSchema = createSelectSchema(
     customData: z.record(z.string(), z.unknown()).nullable(),
   }
 )
-
-export const selectDeviceSchema = createSelectSchema(devices, {
-  // #EXP-1617: tolerant like `doctor` (clients skip what they cannot name).
-  runner: z
-    .custom<DeviceRunnerSettings>((value) => typeof value === `object` && value !== null)
-    .nullable(),
-  agents: z.array(z.string()),
-  caps: z.array(z.string()),
-  unauthedAgents: z.array(z.string()),
-  acpAgents: z.array(z.string()).nullable(),
-  launchDefaults: deviceLaunchDefaultsSchema.nullable(),
-  agentAccounts: deviceAgentAccountsSchema.nullable(),
-  agentUsage: deviceAgentUsageSchema.nullable(),
-  // EXP-1196: stored rows are already clamped server-side; the synced copy
-  // is taken as-is (no transforms in a collection schema) — clients skip
-  // vocabulary they cannot name.
-  doctor: z
-    .custom<DeviceDoctor>(
-      (value) =>
-        typeof value === `object` &&
-        value !== null &&
-        Array.isArray((value as { items?: unknown }).items)
-    )
-    .nullable(),
-  // #EXP-2248: taken as-is like `doctor`.
-  models: z
-    .custom<DeviceModels>(
-      (value) =>
-        typeof value === `object` &&
-        value !== null &&
-        Array.isArray((value as { items?: unknown }).items)
-    )
-    .nullable(),
-})
-
-export const selectDeviceWorktreeSchema = createSelectSchema(deviceWorktrees, {
-  agents: z.array(z.string()).nullable(),
-})
-
-// The shape-synced projection: the device-worktrees shape pins a columns
-// allowlist that EXCLUDES the trigger-maintained scoping mirrors (the where
-// clause filters on them server-side).
-export const selectSyncedDeviceWorktreeSchema = selectDeviceWorktreeSchema.omit(
-  {
-    userId: true,
-    sharedTeamIds: true,
-  }
-)
-
-// #EXP-2363: the cloud-devices shape's projection (its allowlist): the
-// host, the flags, the host's VM state, the guest's auth session, the
-// delete stamp and the share mirror stay server-only.
-export const selectSyncedCloudDeviceSchema = createSelectSchema(cloudDevices).omit({
-  sharedTeamIds: true,
-  hostId: true,
-  vmState: true,
-  flags: true,
-  authSessionId: true,
-  deletedAt: true,
-  diskKeyCiphertext: true,
-  meterSeconds: true,
-  meterEgressBytes: true,
-  hostPeriodStart: true,
-  restorePending: true,
-  lastBackupAt: true,
-  backupDeferred: true,
-})
 
 // ---------------------------------------------------------------------------
 // Types

@@ -29,6 +29,9 @@ class MergeTrainTest {
 
     private fun JsonObject.str(key: String): String? = this[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.contentOrNull
     private fun JsonObject.intOrNull(key: String): Int? = this[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.intOrNull
+    /** #EXP-2512: a case's `held` (null = none). */
+    private fun held(input: JsonObject): PrChecks.Held? =
+        (input["held"]?.takeIf { it !is JsonNull } as? JsonObject)?.let { PrChecks.Held(it.str("runner"), it.str("reason")!!) }
     private fun JsonElement.strings(): Map<String, String> = jsonObject.mapValues { it.value.jsonPrimitive.content }
 
     private fun cases(key: String): List<JsonObject> =
@@ -132,6 +135,7 @@ class MergeTrainTest {
                     holdReason = input.str("holdReason"),
                     stack = input.getValue("stack").jsonPrimitive.boolean,
                     checks = input.getValue("checks").jsonPrimitive.int,
+                    held = held(input),
                 ),
             )
             assertEquals(
@@ -161,6 +165,7 @@ class MergeTrainTest {
                 holdReason = input.str("holdReason"),
                 stack = input.getValue("stack").jsonPrimitive.boolean,
                 checks = input.getValue("checks").jsonPrimitive.int,
+                held = held(input),
             )
         }
         assertEquals(inputs, MergeTrain.SPECIMEN)

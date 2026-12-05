@@ -181,9 +181,11 @@ export function BoardStep({
   return (
     <StepCard title={COPY.title} testId="onboarding-board-step">
       <StepBody>
-        {/* EXP-862: the board form is ONE glass group on every client —
-            identity (icon, colour, name) in one row, then the prefix. */}
-        <GlassGroup>
+        {/* EXP-862: the board form is ONE group on every client — identity
+            (icon, colour, name) in one row, then the prefix. #EXP-2502: in
+            the step card its rows are the card's, hairline-divided (no
+            group frame of their own). */}
+        <GlassGroup bare>
           <BoardIdentityRow
             name={name}
             onNameChange={handleNameChange}

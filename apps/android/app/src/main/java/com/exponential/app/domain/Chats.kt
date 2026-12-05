@@ -823,7 +823,8 @@ object Chats {
         val card = message.card!!
         fun question(text: String) = ChatPreview("question", Copy.PREVIEW_QUESTION.replace("{text}", text))
         fun plan(text: String) = ChatPreview("plan", Copy.PREVIEW_PLAN.replace("{text}", text))
-        if (card.kind() == DomainContract.messageCardKindPlan) return plan(plainLine(card.textOf("plan")))
+        // #EXP-2296: a digest's cut `plan`, else the pages as one markdown.
+        if (card.kind() == DomainContract.messageCardKindPlan) return plan(plainLine(PlanCard.planPreviewText(card)))
         if (card.kind() != DomainContract.messageCardKindAsk) return question(plainLine(card.textOf("question")))
         val body = message.body.trim()
         val isPlan = body.startsWith(Copy.PREVIEW_ASK_PLAN_LEAD) || body.startsWith(Copy.PREVIEW_ASK_PRIVATE_PLAN_LEAD)

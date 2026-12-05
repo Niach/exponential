@@ -16,6 +16,7 @@ import {
   type TreeSession,
   type TreeSessionRead,
 } from "./session-tree"
+import { planPages, planPreviewText, planQuestions, type AskCardLike } from "./plan-card"
 import { SEALED_BODY_PREFIX, SEALED_PLACEHOLDER, type LockedReason } from "./sealed-content"
 import { titleLine, usableTitleLine } from "./session-title"
 import { isBlankText, TRANSCRIPT_COPY } from "./transcript-grouping"
@@ -188,7 +189,7 @@ export function askPreview(
 ): { kind: `plan` | `question`; text: string } {
   const copy = fixture.copy.preview
   const card = message.card!
-  if (card.kind === `plan`) return { kind: `plan`, text: copy.plan.replace(`{text}`, plainLine(String(card.plan ?? ``))) }
+  if (card.kind === `plan`) return { kind: `plan`, text: copy.plan.replace(`{text}`, () => plainLine(planPreviewText(card))) }
   if (card.kind !== `ask`) {
     return { kind: `question`, text: copy.question.replace(`{text}`, plainLine(String(card.question ?? ``))) }
   }
@@ -780,6 +781,21 @@ export function digestText(text: string): string {
 // (never line-split or cut: the client opens it, then applies the line and
 // length rules); a sealed card is copied whole (its clear fields + `sealed`,
 // which is all it holds).
+/** #EXP-2296: a plaintext plan's digest text and question count, read from
+ *  its PAGES alone (0001_triggers.sql `conversation_digest_plan`): each
+ *  page's `## {title}` and text (pictures left out: a preview line never
+ *  shows them), blocks and pages joined by a blank line; none = the title. */
+function digestPlan(card: Record<string, unknown>): { text: string; questions: number } {
+  const paged = { kind: `plan`, title: card.title, pages: Array.isArray(card.pages) ? card.pages : [] } as AskCardLike
+  const text = planPages(paged)
+    .flatMap((page) => {
+      const blocks = [...(page.title ? [`## ${page.title}`] : []), ...(page.text ? [page.text] : [])]
+      return blocks.length > 0 ? [blocks.join(`\n\n`)] : []
+    })
+    .join(`\n\n`)
+  return { text: text || (typeof card.title === `string` ? card.title.trim() : ``), questions: planQuestions(paged).length }
+}
+
 function digestMessage(m: TreeMessage, body: string = digestText(m.body)): DigestMessage {
   const sealedBody = m.body.startsWith(SEALED_BODY_PREFIX)
   const card = m.card
@@ -788,11 +804,12 @@ function digestMessage(m: TreeMessage, body: string = digestText(m.body)): Diges
       : {
         kind: String(m.card.kind),
         ...(typeof m.card.question === `string` ? { question: cut(digestText(m.card.question)) } : {}),
-        ...(typeof m.card.plan === `string` ? { plan: cut(digestText(m.card.plan)) } : {}),
+        // #EXP-2296: a plan's digest `plan` = its pages' text (`digestPlan`), cut.
+        ...(m.card.kind === `plan` ? { plan: cut(digestText(digestPlan(m.card).text)) } : {}),
         ...(typeof m.card.title === `string` ? { title: cut(m.card.title) } : {}),
         // #EXP-2293: a paged plan's counts (Needs you's `N pages · M questions`).
         ...(Array.isArray(m.card.pages) && m.card.pages.length > 0 ? { pageCount: m.card.pages.length } : {}),
-        ...(m.card.kind === `plan` && Array.isArray(m.card.questions) && m.card.questions.length > 0 ? { questionCount: m.card.questions.length } : {}),
+        ...(m.card.kind === `plan` && digestPlan(m.card).questions > 0 ? { questionCount: digestPlan(m.card).questions } : {}),
         // #FEED-191: an `ask` mirror names its origin card (needs-you.json).
         ...(m.card.kind === `ask` && typeof m.card.sessionId === `string` ? { sessionId: m.card.sessionId } : {}),
         ...(m.card.kind === `ask` && typeof m.card.messageId === `string` ? { messageId: m.card.messageId } : {}),

@@ -261,6 +261,15 @@ final class SessionTreeTests: XCTestCase {
                 "surface": json(row.surface), "decision": json(row.decision), "fresh": row.fresh,
                 "answers": row.answers.map { $0 as Any } ?? NSNull(), "feedback": json(row.feedback),
                 "surfaceData": row.surfaceData?.any ?? NSNull(),
+                // #EXP-2296: pages + title always set.
+                "pages": row.pages.map { page -> [String: Any] in
+                    [
+                        "title": json(page.title), "text": json(page.text),
+                        "pictures": page.pictures.map { ["label": $0.label, "attachmentId": json($0.attachmentId)] as [String: Any] },
+                        "surface": json(page.surface), "questionId": json(page.questionId),
+                    ]
+                },
+                "title": json(row.title),
             ]
         case let .subagent(id, title, status):
             ["type": "subagent", "id": id, "title": title, "status": status]
@@ -1134,26 +1143,28 @@ final class SessionTreeTests: XCTestCase {
     }
 
 
-    /// #EXP-2374 (TS `pagedFields`): stored pages carry their surface; a
-    /// legacy card reads paged only when an unshown picture joined its first
-    /// page.
+    /// #EXP-2374 + #EXP-2296 (TS `pagedFields`): stored pages carry their
+    /// surface; the pages are ALWAYS read (a sealed card from before pages
+    /// splits in `PlanCard.pages`, its unshown picture joining its first
+    /// page), and the row's `plan` is their markdown.
     func testPlanRowPagesCarrySurfacesAndUnshownPictures() {
         let surface: [String: Any] = ["version": "1.0", "root": ["id": "r", "component": "Text", "props": ["text": "Hi"]]]
         let stored: [String: Any] = [
-            "kind": "plan", "plan": "legacy",
+            "kind": "plan",
             "pages": [["title": "One", "text": "x", "pictures": [], "surface": surface, "question": NSNull()]],
         ]
-        let pages = ChatPlanPage.paged(stored, pictures: [])
-        XCTAssertEqual(pages?.count, 1)
-        XCTAssertEqual(pages?.first?.surface, CardSurface.parse(surface))
+        let pages = ChatPlanPage.list(stored, pictures: [])
+        XCTAssertEqual(pages.count, 1)
+        XCTAssertEqual(pages.first?.surface, CardSurface.parse(surface))
 
-        let legacy: [String: Any] = ["kind": "plan", "plan": "## Architecture\n\nThe loop."]
-        XCTAssertNil(ChatPlanPage.paged(legacy, pictures: []))
+        // The sealed fallback: a pre-#EXP-2294 sealed card's `plan` splits.
+        let sealed: [String: Any] = ["kind": "plan", "plan": "## Architecture\n\nThe loop."]
+        XCTAssertEqual(ChatPlanPage.list(sealed, pictures: []), [ChatPlanPage(title: "Architecture", text: "The loop.")])
 
-        var pictured = legacy
+        var pictured = sealed
         pictured["pictures"] = [["label": "architecture", "attachmentId": "att-1"]]
         let resolved = PlanCardPicture.list(pictured["pictures"])
-        XCTAssertEqual(ChatPlanPage.paged(pictured, pictures: resolved), [
+        XCTAssertEqual(ChatPlanPage.list(pictured, pictures: resolved), [
             ChatPlanPage(
                 title: "Architecture", text: "The loop.",
                 pictures: [ChatPlanPage.Picture(label: "architecture", attachmentId: "att-1")]
@@ -1162,6 +1173,18 @@ final class SessionTreeTests: XCTestCase {
 
         var shown = pictured
         shown["plan"] = "## Architecture\n\n![a](/api/attachments/att-1)"
-        XCTAssertNil(ChatPlanPage.paged(shown, pictures: resolved))
+        XCTAssertEqual(ChatPlanPage.list(shown, pictures: resolved), [
+            ChatPlanPage(title: "Architecture", text: "![a](/api/attachments/att-1)"),
+        ])
+
+        let message = TreeMessage(
+            id: "m", sessionId: "s", authorKind: "agent", authorId: nil, body: "",
+            card: TreeMessageCard(object: pictured), answeredAt: nil, consumedAt: nil,
+            createdAt: "2026-12-01T00:00:00Z"
+        )
+        guard case let .plan(row)? = SessionChatRow.askCard(message) else { return XCTFail("not a plan") }
+        XCTAssertEqual(row.pages.count, 1)
+        XCTAssertNil(row.title)
+        XCTAssertEqual(row.plan, "## Architecture\n\nThe loop.\n\n![architecture](/api/attachments/att-1)")
     }
 }

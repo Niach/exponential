@@ -686,8 +686,7 @@ internal fun needsYouRead(
         val card = cards[row.messageId]
         if (row.kind != NeedsYou.Kind.Plan || row.meta.isNotEmpty() || card == null) return@map row
         val pageCount = (card["pageCount"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
-        val questionCount = (card["questionCount"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
-            ?: (card["questions"] as? kotlinx.serialization.json.JsonArray)?.size ?: 0
+        val questionCount = (card["questionCount"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0
         row.copy(meta = com.exponential.app.domain.DecisionCard.countsLine(pageCount, questionCount))
     }
     return NeedsYouRead(

@@ -197,4 +197,96 @@ public enum PrChecks {
             return nil
         }
     }
+
+    // MARK: - #EXP-2512 HELD (fixture `copy.held`, `ciHeldText`, `prHeld`)
+
+    /// Why a queued job waits: the declining runner's label (nil = unknown)
+    /// and the reason kind (game | fullscreen | update | other).
+    public struct Held: Equatable, Sendable {
+        public let runner: String?
+        public let reason: String
+
+        public init(runner: String?, reason: String) {
+            self.runner = runner
+            self.reason = reason
+        }
+    }
+
+    public enum HeldCopy {
+        public static let runner = "Waiting for {runner}'s runner ({why})"
+        public static let anyRunner = "Waiting for a paused runner ({why})"
+        public static let why: [String: String] = [
+            "game": "paused: game",
+            "fullscreen": "paused: full screen",
+            "update": "paused: update",
+            "other": "paused",
+        ]
+    }
+
+    /// `Waiting for mint's runner (paused: game)`.
+    public static func heldText(_ held: Held) -> String {
+        let why = HeldCopy.why[held.reason] ?? HeldCopy.why["other"]!
+        let runner = held.runner?.trimmingCharacters(in: .whitespaces) ?? ""
+        let template = runner.isEmpty ? HeldCopy.anyRunner : HeldCopy.runner.replacingOccurrences(of: "{runner}", with: runner)
+        return template.replacingOccurrences(of: "{why}", with: why)
+    }
+
+    /// A synced `ci_runs` row as `prHeld` reads it.
+    public struct HeldRun: Equatable, Sendable {
+        public let id: String
+        public let pullRequestId: String?
+        public let mergeTrainId: String?
+        public let state: String
+
+        public init(id: String, pullRequestId: String?, mergeTrainId: String?, state: String) {
+            self.id = id
+            self.pullRequestId = pullRequestId
+            self.mergeTrainId = mergeTrainId
+            self.state = state
+        }
+    }
+
+    /// A synced `ci_jobs` row as `prHeld` reads it.
+    public struct HeldJob: Equatable, Sendable {
+        public let runId: String
+        public let status: String
+        public let position: Int
+        public let heldBy: String?
+        public let heldReason: String?
+
+        public init(runId: String, status: String, position: Int, heldBy: String?, heldReason: String?) {
+            self.runId = runId
+            self.status = status
+            self.position = position
+            self.heldBy = heldBy
+            self.heldReason = heldReason
+        }
+    }
+
+    /// The PR's held wait: merge state `testing` = the jobs of its train's
+    /// runs, `checks` = the jobs of its own pending runs, else none; the
+    /// first queued job (run order, then position) carrying a held reason.
+    public static func prHeld(
+        state: String, pullRequestId: String, mergeTrainId: String?, runs: [HeldRun], jobs: [HeldJob]
+    ) -> Held? {
+        let mine: [HeldRun]
+        switch state {
+        case "testing":
+            guard let mergeTrainId else { return nil }
+            mine = runs.filter { $0.mergeTrainId == mergeTrainId }
+        case "checks":
+            mine = runs.filter { $0.pullRequestId == pullRequestId && $0.state == "pending" }
+        default:
+            return nil
+        }
+        for run in mine {
+            let held = jobs
+                .filter { $0.runId == run.id && $0.status == "queued" && !($0.heldReason ?? "").isEmpty }
+                .min { $0.position < $1.position }
+            if let held, let reason = held.heldReason {
+                return Held(runner: held.heldBy, reason: ["game", "fullscreen", "update"].contains(reason) ? reason : "other")
+            }
+        }
+        return nil
+    }
 }

@@ -63,7 +63,7 @@ export const AttachmentMediaPlayer = forwardRef<
             {attachment.filename}
           </span>
           {durationMs !== null && durationMs > 0 ? (
-            <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+            <span className="shrink-0 text-caption text-muted-foreground tabular-nums">
               {formatDuration(durationMs)}
             </span>
           ) : null}

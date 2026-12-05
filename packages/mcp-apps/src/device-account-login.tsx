@@ -95,7 +95,7 @@ export function AddAccountRow({
       <Button
         variant="ghost"
         size="sm"
-        className="h-6 w-fit px-1 text-[11px] text-muted-foreground"
+        className="h-6 w-fit px-1 text-caption text-muted-foreground"
         onClick={() => {
           // One agent: nothing to ask, the sign-in starts at once.
           if (agents.length === 1) setTarget({})
@@ -115,7 +115,7 @@ export function AddAccountRow({
       <Button
         variant="glass"
         size="sm"
-        className="h-6 px-2 text-[11px]"
+        className="h-6 px-2 text-caption"
         disabled={!agent}
         onClick={() => setTarget({})}
         data-testid="add-account-continue"
@@ -125,7 +125,7 @@ export function AddAccountRow({
       <Button
         variant="ghost"
         size="sm"
-        className="h-6 px-1 text-[11px] text-muted-foreground"
+        className="h-6 px-1 text-caption text-muted-foreground"
         onClick={() => {
           setOpen(false)
           onClose?.()
@@ -351,7 +351,7 @@ export function AccountLoginFlow({
               </Button>
             </div>
           )}
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-caption text-muted-foreground">
             {phase.code
               ? `Open the link on any device and enter the code on the machine.`
               : `Open the link on any device, then paste the code it shows here.`}
@@ -359,7 +359,7 @@ export function AccountLoginFlow({
         </>
       )}
       {phase.kind !== `signed` && (
-        <Button variant="ghost" size="sm" className="h-6 w-fit px-1 text-[11px] text-muted-foreground" onClick={onDone}>
+        <Button variant="ghost" size="sm" className="h-6 w-fit px-1 text-caption text-muted-foreground" onClick={onDone}>
           Cancel
         </Button>
       )}

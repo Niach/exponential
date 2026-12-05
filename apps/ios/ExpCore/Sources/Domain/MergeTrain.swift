@@ -138,7 +138,8 @@ public enum MergeTrain {
         batchSize: Int? = nil,
         holdReason: String? = nil,
         stack: Bool,
-        checks: Int
+        checks: Int,
+        held: PrChecks.Held? = nil
     ) -> StatusPill {
         func status(_ label: String, _ glyph: StatusPill.Glyph, _ tone: StatusPill.Tone = .muted) -> StatusPill {
             StatusPill(label: label, glyph: glyph, tone: tone, primary: false, tap: checks > 0 ? .checks : nil, confirm: nil)
@@ -154,6 +155,8 @@ public enum MergeTrain {
             }
             return status(Copy.Pill.queued, .ciQueued)
         case DomainContract.prMergeStateTesting:
+            // #EXP-2512: a runner declined the train run's job.
+            if let held { return status(PrChecks.heldText(held), .ciQueued) }
             let others = (batchSize ?? 1) - 1
             return status(
                 others > 0 ? Copy.Pill.testingWith.replacingOccurrences(of: "{count}", with: "\(others)") : Copy.Pill.testing,
@@ -176,7 +179,9 @@ public enum MergeTrain {
                     tap: .approve, confirm: stack ? .stack : .merge
                 )
             }
-            return status(wait == "session" ? Copy.Pill.sessionWorking : Copy.Pill.checksRunning, .spinner)
+            if wait == "session" { return status(Copy.Pill.sessionWorking, .spinner) }
+            if let held { return status(PrChecks.heldText(held), .ciQueued) }
+            return status(Copy.Pill.checksRunning, .spinner)
         }
     }
 
@@ -212,10 +217,11 @@ public enum MergeTrain {
         public let holdReason: String?
         public let stack: Bool
         public let checks: Int
+        public let held: PrChecks.Held?
 
         public init(
             state: String, wait: String? = nil, position: Int? = nil, batchSize: Int? = nil,
-            holdReason: String? = nil, stack: Bool = false, checks: Int = 3
+            holdReason: String? = nil, stack: Bool = false, checks: Int = 3, held: PrChecks.Held? = nil
         ) {
             self.state = state
             self.wait = wait
@@ -224,12 +230,13 @@ public enum MergeTrain {
             self.holdReason = holdReason
             self.stack = stack
             self.checks = checks
+            self.held = held
         }
 
         public var pill: StatusPill {
             MergeTrain.statusPill(
                 state: state, wait: wait, position: position, batchSize: batchSize,
-                holdReason: holdReason, stack: stack, checks: checks
+                holdReason: holdReason, stack: stack, checks: checks, held: held
             )
         }
     }
@@ -255,6 +262,10 @@ public enum MergeTrain {
         PillInput(state: "checks", wait: "approval", checks: 0),
         PillInput(state: "checks", wait: "approval", stack: true),
         PillInput(state: "queued", wait: "forge", position: 1),
+        // #EXP-2512: a runner's hold.
+        PillInput(state: "checks", wait: "checks", checks: 10, held: PrChecks.Held(runner: "mint", reason: "game")),
+        PillInput(state: "testing", batchSize: 3, checks: 10, held: PrChecks.Held(runner: "mint", reason: "fullscreen")),
+        PillInput(state: "checks", wait: "session", checks: 10, held: PrChecks.Held(runner: "mint", reason: "game")),
     ]
 
     // MARK: - The `…` menu

@@ -123,8 +123,6 @@ export function registerSessionTools(scope: ToolScope) {
         model: z.string().optional(),
         effort: z.string().optional(),
         computerUse: z.boolean().optional(),
-        // #EXP-2306: undocumented, accepted and ignored until #EXP-2307 (strict input).
-        ultracode: z.boolean().optional(),
         // Caps live in sessionsSendInputSchema (a sealed text runs longer).
         mcpServerIds: z.array(uuidString).optional(),
         name: z.string().optional(),
@@ -443,8 +441,6 @@ export function registerSessionTools(scope: ToolScope) {
         account: z.string().min(1).max(64).optional(),
         effort: z.string().max(32).optional(),
         computerUse: z.boolean().optional(),
-        // #EXP-2306: undocumented, accepted and ignored until #EXP-2307 (strict input).
-        ultracode: z.boolean().optional(),
       }),
     },
     async ({ sessionId: sessionIdArg, ...picks }) => {
@@ -622,15 +618,16 @@ export function registerSessionTools(scope: ToolScope) {
       })
       .optional(),
     plan: z
-      .strictObject({
-        // Legacy: text (+ questions). #EXP-2294: or title + pages.
-        text: z.string().trim().min(1).max(MESSAGE_BODY_MAX).optional(),
-        // questions + pages: typed loosely here (show is always loaded:
-        // the context budget), strictly in the handler (showPlanInput).
-        questions: z.array(z.object({}).passthrough()).optional(),
+      // #EXP-2296: title + pages only. Loose, so a client on a cached tool
+      // list still passing the old text/questions reaches the handler's
+      // error naming pages (`strictPlan`) instead of a bare unknown key.
+      .object({
         title: z.string().trim().max(PLAN_CARD_PROMPT_MAX).optional(),
+        // Typed loosely here (show is always loaded: the context budget),
+        // strictly in the handler (showPlanInput).
         pages: z.array(z.object({}).passthrough()).optional(),
       })
+      .passthrough()
       .optional(),
     pictures: cardPicturesInput,
     description: z.string().optional(),
@@ -694,8 +691,7 @@ export function registerSessionTools(scope: ToolScope) {
           const shown = surface ?? picturesOnlySurface(title, pictures ?? [])
           const card = plan
             ? buildPlanCard({
-                ...strictPlan(plan.questions, plan.pages),
-                plan: plan.text,
+                ...strictPlan(plan),
                 title: plan.title,
                 pictures,
                 surface,

@@ -442,7 +442,7 @@ pub fn send_rows(input: &Row, ctx: &SendContext, next_id: &mut dyn FnMut() -> St
                 "id": session_id, "team_id": ctx.team_id, "parent_id": null, "root_id": session_id, "depth": 0,
                 "agent_id": s("agentId"), "app_id": s("appId"), "user_id": ctx.identity.user_id, "device_id": ctx.device_id,
                 "cli": s("cli"), "account": s("account"), "model": s("model"), "effort": s("effort"),
-                "plan_mode": b("planMode"), "computer_use": b("computerUse"), "ultracode": false, "subagent_model": s("subagentModel"),
+                "plan_mode": b("planMode"), "computer_use": b("computerUse"), "subagent_model": s("subagentModel"),
                 "repository_id": null, "branch": null, "status": "queued", "busy": false, "needs_input": false, "blocked": null,
                 "started_at": null, "last_turn_at": null, "ended_at": null, "agent_instructions_at": null, "started_by_agent_id": null,
                 "shared": false, "title": session_title(str_of(input, "name"), str_of(input, "text")),

@@ -24,10 +24,10 @@ describe(`reviewRows`, () => {
   for (const entry of fixture.reviewCases) test(entry.name, () => expect(reviewRows(entry.pages, entry.answers)).toEqual(entry.expected))
 })
 describe(`planTitle`, () => {
-  for (const entry of fixture.titleCases) test(entry.name, () => expect(planTitle(entry.pages, entry.plan)).toBe(entry.expected))
+  for (const entry of fixture.titleCases) test(entry.name, () => expect(planTitle(entry.pages)).toBe(entry.expected))
 })
 describe(`planCardTitle`, () => {
-  for (const entry of fixture.cardTitleCases) test(entry.name, () => expect(planCardTitle(entry.title, entry.pages, entry.plan)).toBe(entry.expected))
+  for (const entry of fixture.cardTitleCases) test(entry.name, () => expect(planCardTitle(entry.title, entry.pages)).toBe(entry.expected))
 })
 describe(`decisionHeadline`, () => {
   for (const entry of fixture.headlineCases)

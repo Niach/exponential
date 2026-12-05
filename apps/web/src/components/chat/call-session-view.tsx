@@ -1,5 +1,5 @@
 import { useMemo } from "react"
-import { CHAT_COLUMN_CLASS, CallViewBody, WORK_GUTTER_CLASS, userMessageTime } from "@exp/ui"
+import { CHAT_COLUMN_CLASS, CallViewBody, FAB_CLEARANCE_CLASS, WORK_GUTTER_CLASS, userMessageTime } from "@exp/ui"
 import { callRunning, callView, type CallView } from "@exp/domain-contract/session-tree"
 import type { ActionEvent, ActionOrigin } from "@exp/domain-contract/chat-express"
 import { renderChatText } from "@/components/chat/chat-markdown"
@@ -63,7 +63,7 @@ export function CallSessionBody({
     [actionTarget?.teamId, actionTarget?.sessionId]
   )
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="call-session">
+    <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${FAB_CLEARANCE_CLASS}`} data-testid="call-session">
       <CallViewBody
         className={cn(CHAT_COLUMN_CLASS, WORK_GUTTER_CLASS, `py-4`)}
         view={view}

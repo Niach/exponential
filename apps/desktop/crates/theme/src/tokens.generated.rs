@@ -113,6 +113,7 @@ pub mod size {
     pub const CONTROL_SM: f32 = 24.0;
     pub const INPUT_HEIGHT: f32 = 36.0;
     pub const ROW_HEIGHT: f32 = 32.0;
+    pub const HAIRLINE: f32 = 1.0;
     pub const PILL_PADDING_SM: f32 = 8.0;
     pub const PILL_PADDING_MD: f32 = 12.0;
     pub const PILL_GAP_SM: f32 = 4.0;
@@ -208,6 +209,7 @@ pub mod typography {
     pub const BASE_SIZE: f32 = 16.0;
 
     pub mod size {
+        pub const CAPTION: f32 = 11.0;
         pub const XS: f32 = 12.0;
         pub const SM: f32 = 14.0;
         pub const BASE: f32 = 16.0;
@@ -217,6 +219,7 @@ pub mod typography {
     }
 
     pub mod line_height {
+        pub const CAPTION: f32 = 16.0;
         pub const XS: f32 = 16.0;
         pub const SM: f32 = 20.0;
         pub const BASE: f32 = 24.0;

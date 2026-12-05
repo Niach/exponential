@@ -8,6 +8,7 @@ import {
   ciRunTree,
   EMPTY_LOG,
   runnerLabelsFrom,
+  runnerOnboardingTree,
   runnerSectionTree,
   runnerSettingsAfter,
   runnerSettingsOf,
@@ -213,5 +214,22 @@ describe(`the trees are valid core-catalog surfaces`, () => {
       expect(store.issues).toEqual([])
       expect(store.root).not.toBeNull()
     }
+  })
+})
+
+describe(`runnerOnboardingTree (#EXP-2511 one card level)`, () => {
+  it(`draws the notice as an inline row, never a framed Alert, and keeps the switch on the label's line`, () => {
+    const tree = runnerOnboardingTree([
+      { deviceId: `d1`, title: `mint`, notice: null, checked: true, disabled: false },
+      { deviceId: `d2`, title: `MacBook`, notice: `unsupported`, checked: false, disabled: true },
+      { deviceId: `d3`, title: `old`, notice: `update`, checked: false, disabled: true },
+    ])
+    const sections = tree.children as NestedNode[]
+    expect(JSON.stringify(tree)).not.toContain(`"Alert"`)
+    const notice = (sections[1]!.children as NestedNode[])[0]!
+    expect(notice.component).toBe(`Box`)
+    expect((notice.children as NestedNode[])[0]!.props).toMatchObject({ name: `ui-info`, tone: `info` })
+    expect(((sections[2]!.children as NestedNode[])[0]!.children as NestedNode[])[0]!.props).toMatchObject({ name: `ui-warning`, tone: `warning` })
+    expect((sections[0]!.children as NestedNode[])[0]!.props).toMatchObject({ stackBelow: `never` })
   })
 })

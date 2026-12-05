@@ -294,7 +294,6 @@ pub const SESSIONS: &[&str] = &[
     "model",
     "effort",
     "computer_use",
-    "ultracode",
     "subagent_model",
     "repository_id",
     "branch",
@@ -380,7 +379,6 @@ pub const SESSION_READS: &[&str] = &[
     "session_id",
     "read_at",
     "archived_at",
-    "story_seen_at",
     "created_at",
     "updated_at",
 ];
@@ -662,6 +660,8 @@ pub const CI_JOBS: &[&str] = &[
     "provider",
     "external_id",
     "external_url",
+    "held_by",
+    "held_reason",
     "created_at",
     "updated_at",
 ];

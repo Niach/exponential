@@ -116,7 +116,7 @@ describe.skipIf(!ready.ok)(`clear trees (startCases)`, () => {
     const again = await sendSession({ userId: w.owner, input: { sessionId: outside.sessionId, text: `more` }, viaMcp: true })
     expect((await message(again.messageId!)).body).toBe(`more`)
     // Plaintext cards stay legal there (the clear tree's agent posts in clear).
-    const plan = buildPlanCard({ plan: `Do it` })
+    const plan = buildPlanCard({ pages: [{ text: `Do it` }] })
     await expect(postShowCard({ userId: w.owner, sessionId: outside.sessionId, card: plan, replace: false })).resolves.toBeTruthy()
   })
 })
@@ -169,7 +169,7 @@ describe.skipIf(!ready.ok)(`cards (cardCases)`, () => {
   it(`a plaintext plan into a keyed tree is refused, a sealed one lands, a keyless tree takes plaintext`, async () => {
     const w = await world()
     const r = await w.keyedServerRoot()
-    const plan = buildPlanCard({ plan: `Do it` })
+    const plan = buildPlanCard({ pages: [{ text: `Do it` }] })
     await expect(postShowCard({ userId: w.owner, sessionId: r.rootId, card: plan, replace: false })).rejects.toThrow(
       /end-to-end encrypted/
     )
@@ -188,7 +188,7 @@ describe.skipIf(!ready.ok)(`cards (cardCases)`, () => {
     await expect(postSuggestions({ userId: w.owner, callerSessionId: r.rootId, tasks })).rejects.toThrow(refused)
     await expect(postReplies({ userId: w.owner, callerSessionId: r.rootId, replies })).rejects.toThrow(refused)
     await expect(
-      postShowCard({ userId: w.owner, sessionId: r.rootId, card: buildPlanCard({ plan: `CLEAR-2118` }), replace: false })
+      postShowCard({ userId: w.owner, sessionId: r.rootId, card: buildPlanCard({ pages: [{ text: `CLEAR-2118` }] }), replace: false })
     ).rejects.toThrow(refused)
     const rows = await db.select().from(messages).where(eq(messages.sessionId, r.rootId))
     expect(JSON.stringify(rows)).not.toContain(`CLEAR-2118`)

@@ -118,6 +118,9 @@ public struct GlassSubmitButton: View {
     var pendingWord: String?
     var compact: Bool = false
     var small: Bool = false
+    /// Web's `variant="outline"` (GlassSubmitLabel `outline`): a secondary
+    /// action beside the screen's one primary (#EXP-2429).
+    var outline: Bool = false
     let action: () -> Void
 
     public init(
@@ -127,6 +130,7 @@ public struct GlassSubmitButton: View {
         pendingWord: String? = nil,
         compact: Bool = false,
         small: Bool = false,
+        outline: Bool = false,
         action: @escaping () -> Void
     ) {
         self.label = label
@@ -135,13 +139,15 @@ public struct GlassSubmitButton: View {
         self.pendingWord = pendingWord
         self.compact = compact
         self.small = small
+        self.outline = outline
         self.action = action
     }
 
     public var body: some View {
         Button(action: action) {
             GlassSubmitLabel(
-                label, enabled: enabled, loading: loading, pendingWord: pendingWord, compact: compact, small: small
+                label, enabled: enabled, loading: loading, pendingWord: pendingWord, compact: compact, small: small,
+                outline: outline
             )
                 .contentShape(Rectangle())
         }
@@ -153,15 +159,20 @@ public struct GlassSubmitButton: View {
 
 // MARK: - Destructive
 
-/// The pinned geometry of THE destructive button (web `Button
-/// variant="destructive" size="xs"`: h-6, px-1.5 beside a glyph, gap-1,
-/// text-xs, a 12px glyph, rounded-md).
+/// The pinned geometry of THE destructive button: the shared `xs` button
+/// rung (web `Button variant="destructive" size="xs"`: h-6, px-1.5 beside a
+/// glyph, gap-1, text-xs, a 12px glyph, rounded-md; Android
+/// `SubmitSize.XSmall`). #EXP-2428: the corner is the button ladder's md
+/// rung (10) like every other button, no longer a private 6.
 public enum DestructiveButtonTokens {
-    public static let height: CGFloat = 24
+    public static let height: CGFloat = DesignTokens.Size.controlSm
     public static let horizontalPadding: CGFloat = 6
-    public static let spacing: CGFloat = 4
+    public static let spacing: CGFloat = DesignTokens.Spacing.xs
     public static let glyph: CGFloat = 12
-    public static let radius: CGFloat = 6
+    public static let radius: CGFloat = DesignTokens.Radius.md
+    /// #EXP-2303: the 24pt face answers taps over 44pt (10 either side),
+    /// without growing its look.
+    public static let hitOutset: CGFloat = 10
     /// `dark:bg-destructive/60`.
     public static let fillOpacity: Double = 0.6
 }
@@ -212,7 +223,7 @@ public struct DestructiveButton: View {
                 DesignTokens.Palette.destructive.opacity(DestructiveButtonTokens.fillOpacity),
                 in: RoundedRectangle(cornerRadius: DestructiveButtonTokens.radius)
             )
-            .contentShape(RoundedRectangle(cornerRadius: DestructiveButtonTokens.radius))
+            .contentShape(Rectangle().inset(by: -DestructiveButtonTokens.hitOutset))
             .opacity(enabled ? 1 : 0.5)
         }
         .buttonStyle(.pressScale)

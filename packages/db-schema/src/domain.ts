@@ -1322,16 +1322,13 @@ export const planCardAnswersSchema = z.record(
 )
 
 /** The `plan` card as the tool posts it and as it is read back. Passthrough
- *  like `messageCardSchema` (`questionId` rides along on a legacy row). */
+ *  like `messageCardSchema`. #EXP-2296: pages only (plan-card.json `pages`). */
 export const planCardSchema = z
   .object({
     kind: z.literal(`plan`),
-    plan: z.string(),
-    // #EXP-2294: a paged plan; `plan` + `questions` stay its legacy join.
     title: z.string().nullish(),
-    pages: z.array(planPageSchema).max(PLAN_CARD_PAGES_MAX).nullish(),
+    pages: z.array(planPageSchema).max(PLAN_CARD_PAGES_MAX),
     pictures: z.array(planCardPictureSchema).max(PLAN_CARD_PICTURES_MAX).nullish(),
-    questions: z.array(planCardQuestionSchema).max(PLAN_CARD_QUESTIONS_MAX).nullish(),
     surface: cardSurfaceSchema.nullish(),
     // FEED-140: `superseded` = the agent replaced the waiting plan with a
     // newer `plan` call (server-written, never a person's pick).
@@ -1342,10 +1339,13 @@ export const planCardSchema = z
     surfaceData: z.record(z.string(), z.unknown()).nullish(),
   })
   .passthrough()
-  .refine((card) => new Set((card.questions ?? []).map((q) => q.id)).size === (card.questions ?? []).length, {
-    message: `question ids must be unique`,
-    path: [`questions`],
-  })
+  .refine(
+    (card) => {
+      const ids = card.pages.flatMap((page) => (page.question ? [page.question.id] : []))
+      return new Set(ids).size === ids.length
+    },
+    { message: `question ids must be unique`, path: [`pages`] }
+  )
   .refine((card) => new Set((card.pictures ?? []).map((p) => p.label)).size === (card.pictures ?? []).length, {
     message: `picture labels must be unique`,
     path: [`pictures`],
@@ -1450,14 +1450,13 @@ export type MessageCard =
       kind: `plan`
       /** #EXP-2119: the person who answered (server-written, clear). */
       answeredBy?: string | null
-      /** #EXP-2294: on a paged plan, the legacy join of `pages` (old clients). */
-      plan: string
-      /** #EXP-2294: a paged plan's title and pages (plan-card.json `pages`). */
+      /** #EXP-2294: the plan's title and pages (plan-card.json `pages`);
+       *  #EXP-2296: pages only, the markdown `plan` + `questions` are gone
+       *  (a sealed card from before keeps them INSIDE its ciphertext). */
       title?: string | null
-      pages?: PlanPage[] | null
-      /** EXP-1280: the upload namespace, the choice questions, the inline surface. */
+      pages: PlanPage[]
+      /** EXP-1280: the upload namespace, the inline surface. */
       pictures?: PlanCardPicture[] | null
-      questions?: PlanCardQuestion[] | null
       surface?: CardSurface | null
       /** results-tab.json: false keeps the card out of the PR pictures. */
       result?: boolean | null
@@ -1816,8 +1815,6 @@ export const sessionsSendInputSchema = z
     // EXP-1583: claude only, a NEW session's subagent model (fixed at start).
     subagentModel: z.string().max(64).optional(),
     computerUse: z.boolean().optional(),
-    // #EXP-2306: accepted, ignored until #EXP-2307 (old clients send it).
-    ultracode: z.boolean().optional(),
     mcpServerIds: z.array(sendUuid).max(20).optional(),
     // #EXP-1656: the team skills the session runs with (fixtures/skills.json
     // limits.perSession); a child without one inherits its parent's.
@@ -1945,7 +1942,6 @@ export const sessionsSendInputSchema = z
         !input.model?.trim() &&
         input.effort === undefined &&
         input.computerUse === undefined &&
-        input.ultracode === undefined &&
         input.mcpServerIds === undefined &&
         input.skillIds === undefined
       )
@@ -1984,9 +1980,6 @@ export const sessionsConfigureInputSchema = z
     // switches at once (`/model`), a resume launches on it.
     model: z.string().min(1).max(64).optional(),
     effort: z.string().max(32).nullable().optional(),
-    // #EXP-2306: accepted, ignored until #EXP-2307 (an ultracode-only
-    // configure from an old client is a successful no-op).
-    ultracode: z.boolean().optional(),
     computerUse: z.boolean().optional(),
     mcpServerIds: z.array(sendUuid).max(20).optional(),
     skillIds: z.array(sendUuid).max(SKILLS_PER_SESSION_MAX).optional(),
@@ -1995,7 +1988,6 @@ export const sessionsConfigureInputSchema = z
     (input) =>
       input.model !== undefined ||
       input.effort !== undefined ||
-      input.ultracode !== undefined ||
       input.computerUse !== undefined ||
       input.mcpServerIds !== undefined ||
       input.skillIds !== undefined,

@@ -241,7 +241,11 @@ pub(crate) fn complete(trpc: &TrpcClient, command_id: &str, ok: bool, message: &
     }
 }
 
-/// Why this runner declines a job right now, before claiming it.
+/// Why this runner declines a job right now, before claiming it. #EXP-2512: the
+/// server reads these texts as the job's held reason (domain-contract
+/// pr-checks.json `ciHeldReason`: `Paused: a game …` game, `Paused: a full-screen …`
+/// fullscreen, `An update is waiting` update, any other `Paused:` or a failure
+/// other); keep their prefixes.
 fn decline(runner: &Runner, command: &JobCommand) -> Option<(bool, String)> {
     if draining() {
         return Some((true, "An update is waiting: this runner takes no new jobs.".to_string()));

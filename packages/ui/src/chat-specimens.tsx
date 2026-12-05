@@ -364,6 +364,8 @@ const TRANSCRIPT_ROWS: SessionChatRow[] = [
     sessionId: `r`,
     plan: `# Plan\nProfile first`,
     questions: [],
+    title: null,
+    pages: [{ title: null, text: `# Plan\nProfile first`, pictures: [], surface: null, questionId: null }],
     surface: null,
     decision: `superseded`,
     fresh: false,

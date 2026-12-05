@@ -77,6 +77,17 @@ export const CONTRACT_STEPS: ContractStep[] = [
     drops: [{ table: `email_deliveries`, column: `notification_id` }],
     sql: `ALTER TABLE "email_deliveries" DROP COLUMN IF EXISTS "notification_id"`,
   },
+  // #EXP-2307: ultracode left every client with #EXP-2306; floor step B
+  // (iOS 0.14.151, Android 0.14.167, desktop/CLI 0.14.195) refuses every
+  // build that still wrote or synced it. #EXP-2504: the same floor retired
+  // the per-kind sidebar sections (board, agent, app: the projection of
+  // `team` for older clients, sidebar-compat.json); their rows go here, after
+  // the grace, so a still-serving older release cannot re-project them.
+  {
+    id: `0329_drop_sessions_ultracode`,
+    drops: [{ table: `sessions`, column: `ultracode` }],
+    sql: `ALTER TABLE "sessions" DROP COLUMN IF EXISTS "ultracode"; DELETE FROM "sidebar_layout" WHERE "section" IN ('board', 'agent', 'app')`,
+  },
 ]
 
 // A statement that breaks the release still serving during a rollout.

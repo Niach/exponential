@@ -279,7 +279,7 @@ function AdminTeamDetail() {
           </>
         }
       >
-        <div className="rounded-md border">
+        <div>
           <div className="hidden md:grid grid-cols-[1fr_90px_120px_120px] items-center gap-3 border-b px-3 py-2 text-xs font-medium text-muted-foreground">
             <div>Member</div>
             <div>Role</div>
@@ -335,7 +335,7 @@ function AdminTeamDetail() {
         {detail.boards.length === 0 ? (
           <ListEmpty>No boards</ListEmpty>
         ) : (
-          <div className="rounded-md border">
+          <div>
             <div className="hidden md:grid grid-cols-[1fr_80px_120px] items-center gap-3 border-b px-3 py-2 text-xs font-medium text-muted-foreground">
               <div>Board</div>
               <div>Issues</div>
@@ -428,7 +428,7 @@ function AdminTeamDetail() {
         {detail.emailDeliveries.length === 0 ? (
           <ListEmpty>No emails sent</ListEmpty>
         ) : (
-          <EmailDeliveriesTable rows={detail.emailDeliveries} showSubject />
+          <EmailDeliveriesTable rows={detail.emailDeliveries} showSubject bare />
         )}
       </AdminCard>
 

@@ -66,7 +66,8 @@ object GlassTokens {
     /** The heaviest non-active hairline — bars, composers, segmented capsules. */
     val StrokeStrong = DesignTokens.Glass.StrokeStrong
     val StrokeActive = DesignTokens.Glass.StrokeActive
-    val Hairline = 0.5.dp
+    /** #EXP-2428: web's 1px `border`, one dp (was 0.5, half web's line). */
+    val Hairline = DesignTokens.Size.Hairline
 
     /**
      * The filled portion of a progress/usage track (the agent rate-limit bar).

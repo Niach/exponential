@@ -55,6 +55,37 @@ class PrChecksTest {
         val ids = fixture.getValue("testIds").jsonObject
         assertEquals(ids.str("checksMenu"), PrChecks.TEST_ID_CHECKS_MENU)
         assertEquals(ids.str("checkRow"), PrChecks.TEST_ID_CHECK_ROW)
+        val held = copy.getValue("held").jsonObject
+        assertEquals(held.str("runner"), PrChecks.HeldCopy.RUNNER)
+        assertEquals(held.str("anyRunner"), PrChecks.HeldCopy.ANY_RUNNER)
+        assertEquals(held.getValue("why").jsonObject.mapValues { it.value.jsonPrimitive.content }, PrChecks.HeldCopy.WHY)
+    }
+
+    private fun held(json: JsonElement?): PrChecks.Held? =
+        (json?.takeIf { it !is JsonNull } as? JsonObject)?.let { PrChecks.Held(it.str("runner"), it.str("reason")!!) }
+
+    @Test
+    fun `EXP-2512 every ciHeldText case matches the fixture`() {
+        for (case in fixture.getValue("ciHeldText").jsonArray.map { it.jsonObject }) {
+            assertEquals(case.str("expected"), PrChecks.heldText(held(case["held"])!!))
+        }
+    }
+
+    @Test
+    fun `EXP-2512 every prHeld case matches the fixture`() {
+        for (case in fixture.getValue("prHeld").jsonArray.map { it.jsonObject }) {
+            val input = case.getValue("input").jsonObject
+            val runs = case.getValue("runs").jsonArray.map { it.jsonObject }.map {
+                PrChecks.HeldRun(it.str("id")!!, it.str("pullRequestId"), it.str("mergeTrainId"), it.str("state")!!)
+            }
+            val jobs = case.getValue("jobs").jsonArray.map { it.jsonObject }.map {
+                PrChecks.HeldJob(
+                    it.str("runId")!!, it.str("status")!!, it.str("position")?.toInt() ?: 0, it.str("heldBy"), it.str("heldReason"),
+                )
+            }
+            val got = PrChecks.prHeld(input.str("state")!!, input.str("pullRequestId")!!, input.str("mergeTrainId"), runs, jobs)
+            assertEquals(case.str("name"), held(case["expected"]), got)
+        }
     }
 
     @Test

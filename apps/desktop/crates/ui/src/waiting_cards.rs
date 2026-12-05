@@ -224,6 +224,7 @@ mod tests {
                 session_id: "c1".into(),
                 plan: "# Plan: one".into(),
                 questions: Vec::new(),
+                pages: vec![domain::session_tree::ChatPlanPage::text(None, "# Plan: one")],
                 surface: None,
                 decision: None,
                 fresh: false,

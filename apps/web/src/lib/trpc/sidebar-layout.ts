@@ -1,16 +1,11 @@
 import { z } from "zod"
 import { and, eq, inArray, sql } from "drizzle-orm"
 import { TRPCError } from "@trpc/server"
-import {
-  SIDEBAR_FOLDER_NAME_MAX,
-  SIDEBAR_SECTIONS,
-  sidebarFolderName,
-} from "@exp/domain-contract/sidebar-folders"
+import { SIDEBAR_FOLDER_NAME_MAX, sidebarFolderName } from "@exp/domain-contract/sidebar-folders"
 import { router, authedProcedure, generateTxId } from "@/lib/trpc"
 import { sidebarLayout } from "@/db/schema"
 import { resolveTeamAccess } from "@/lib/team-membership"
 import { assertSidebarTargetsInTeam } from "@/lib/sidebar-targets"
-import { renameLinkedTeamFolder, syncSidebarSections } from "@/lib/sidebar-compat-sync"
 
 // #EXP-1832 (fixture `sidebar-folders.json`): the member's own sidebar layout.
 // The client runs the pure `sidebarMove` / `sidebarUngroup` over its synced
@@ -23,7 +18,10 @@ import { renameLinkedTeamFolder, syncSidebarSections } from "@/lib/sidebar-compa
 /** A section never holds more rows than a sidebar shows. */
 export const SIDEBAR_LAYOUT_MAX_WRITES = 500
 
-const sectionSchema = z.enum(SIDEBAR_SECTIONS as [`team`, `board`, `agent`, `app`])
+// #EXP-2504: every client at the floor (iOS 0.14.151, Android 0.14.167,
+// desktop/CLI 0.14.195) writes the one mixed `team` list (sidebar-tree.json);
+// the per-kind sections and their projection (#EXP-2027) are gone.
+const sectionSchema = z.literal(`team`)
 
 const writeSchema = z
   .object({
@@ -81,10 +79,8 @@ export const sidebarLayoutRouter = router({
             throw new TRPCError({ code: `BAD_REQUEST`, message: `An item's parent must be a folder of this section` })
           }
         }
-        if (input.section === `team`) {
-          const targets = input.upserts.flatMap((write) => (write.kind === `item` && write.targetId ? [write.targetId] : []))
-          await assertSidebarTargetsInTeam(tx, userId, input.teamId, targets)
-        }
+        const targets = input.upserts.flatMap((write) => (write.kind === `item` && write.targetId ? [write.targetId] : []))
+        await assertSidebarTargetsInTeam(tx, userId, input.teamId, targets)
         for (const id of input.deletes) {
           const row = mine.get(id)
           if (row && (row.kind !== `folder` || row.teamId !== input.teamId || row.section !== input.section)) {
@@ -125,7 +121,6 @@ export const sidebarLayoutRouter = router({
               )
             )
         }
-        await syncSidebarSections(tx, userId, input.teamId, input.section)
         return { txId }
       })
     }),
@@ -139,7 +134,7 @@ export const sidebarLayoutRouter = router({
       const userId = ctx.session.user.id
       return await ctx.db.transaction(async (tx) => {
         const txId = await generateTxId(tx)
-        const removed = await tx
+        await tx
           .delete(sidebarLayout)
           .where(
             and(
@@ -149,8 +144,6 @@ export const sidebarLayoutRouter = router({
               eq(sidebarLayout.targetId, input.targetId)
             )
           )
-          .returning({ teamId: sidebarLayout.teamId })
-        for (const teamId of new Set(removed.map((row) => row.teamId))) await syncSidebarSections(tx, userId, teamId, `team`)
         return { txId }
       })
     }),
@@ -167,11 +160,8 @@ export const sidebarLayoutRouter = router({
           .update(sidebarLayout)
           .set({ name, updatedAt: new Date() })
           .where(and(eq(sidebarLayout.id, input.id), eq(sidebarLayout.userId, userId), eq(sidebarLayout.kind, `folder`)))
-          .returning({ id: sidebarLayout.id, teamId: sidebarLayout.teamId, section: sidebarLayout.section, targetId: sidebarLayout.targetId })
-        const folder = updated[0]
-        if (!folder) throw new TRPCError({ code: `NOT_FOUND`, message: `No such folder` })
-        if (folder.section !== `team`) await renameLinkedTeamFolder(tx, userId, folder.targetId, name)
-        await syncSidebarSections(tx, userId, folder.teamId, `team`)
+          .returning({ id: sidebarLayout.id })
+        if (!updated[0]) throw new TRPCError({ code: `NOT_FOUND`, message: `No such folder` })
         return { txId, name }
       })
     }),

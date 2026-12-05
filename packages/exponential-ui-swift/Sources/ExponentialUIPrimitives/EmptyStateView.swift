@@ -20,24 +20,34 @@ public enum EmptyStateSize: String, Sendable, CaseIterable {
     public var gap: CGFloat { self == .page ? 12 : 6 }
 }
 
-/// The fonts an empty state sets its text in. The default is fixed-size
-/// (the painter's); an embedding app passes its Dynamic Type styles.
+/// The fonts an empty state sets its text in. The default is fixed-size,
+/// the tokens' sans at the theme's type scale (#EXP-2421; web
+/// `EMPTY_STATE_CLASSES`): the page title `type.size.lg` semibold (Inter 18
+/// / 600), the description and the list line `type.size.sm` (Inter 14 /
+/// 400). An embedding app passes its Dynamic Type styles.
 public struct EmptyStateFonts {
     public var title: Font
     public var description: Font
     public var listTitle: Font
 
     public init(
-        title: Font = .system(size: 17, weight: .semibold),
-        description: Font = .system(size: 14),
-        listTitle: Font = .system(size: 14)
+        title: Font = EmptyStateFonts(.system).title,
+        description: Font = EmptyStateFonts(.system).description,
+        listTitle: Font = EmptyStateFonts(.system).listTitle
     ) {
         self.title = title
         self.description = description
         self.listTitle = listTitle
     }
 
-    public static let standard = EmptyStateFonts()
+    /// The fonts on `tokens` (their sans and type scale).
+    public init(_ tokens: PrimitiveTokens) {
+        self.title = tokens.sans(tokens.type.lg, weight: tokens.type.semibold)
+        self.description = tokens.sans(tokens.type.sm, weight: tokens.type.regular)
+        self.listTitle = tokens.sans(tokens.type.sm, weight: tokens.type.regular)
+    }
+
+    public static let standard = EmptyStateFonts(.system)
 }
 
 /// The empty state every client draws (the catalog `EmptyState` macro's
@@ -48,7 +58,8 @@ public struct EmptyStateView<Icon: View, Actions: View>: View {
     let title: String
     let description: String?
     let size: EmptyStateSize
-    let fonts: EmptyStateFonts
+    /// nil = `EmptyStateFonts(tokens)`, the environment's tokens.
+    let fonts: EmptyStateFonts?
     let icon: Icon
     let actions: Actions
     /// Whether the actions row draws (a single-button slot with no label or
@@ -60,7 +71,7 @@ public struct EmptyStateView<Icon: View, Actions: View>: View {
         title: String,
         description: String? = nil,
         size: EmptyStateSize = .page,
-        fonts: EmptyStateFonts = .standard,
+        fonts: EmptyStateFonts? = nil,
         @ViewBuilder icon: () -> Icon,
         @ViewBuilder actions: () -> Actions
     ) {
@@ -73,7 +84,7 @@ public struct EmptyStateView<Icon: View, Actions: View>: View {
         self.hasActions = Actions.self != EmptyView.self
     }
 
-    init(title: String, description: String?, size: EmptyStateSize, fonts: EmptyStateFonts, icon: Icon, actions: Actions, hasActions: Bool) {
+    init(title: String, description: String?, size: EmptyStateSize, fonts: EmptyStateFonts?, icon: Icon, actions: Actions, hasActions: Bool) {
         self.title = title
         self.description = description
         self.size = size
@@ -84,6 +95,8 @@ public struct EmptyStateView<Icon: View, Actions: View>: View {
     }
 
     @Environment(\.primitiveTokens) private var tokens
+
+    private var resolvedFonts: EmptyStateFonts { fonts ?? EmptyStateFonts(tokens) }
 
     public var body: some View {
         switch size {
@@ -101,12 +114,12 @@ public struct EmptyStateView<Icon: View, Actions: View>: View {
                     .foregroundStyle(tokens.mutedForeground)
             }
             Text(title)
-                .font(fonts.title)
+                .font(resolvedFonts.title)
                 .foregroundStyle(tokens.foreground)
                 .multilineTextAlignment(.center)
             if let description {
                 Text(description)
-                    .font(fonts.description)
+                    .font(resolvedFonts.description)
                     .foregroundStyle(tokens.mutedForeground)
                     .multilineTextAlignment(.center)
             }
@@ -128,7 +141,7 @@ public struct EmptyStateView<Icon: View, Actions: View>: View {
                     .accessibilityHidden(true)
             }
             Text(title)
-                .font(fonts.listTitle)
+                .font(resolvedFonts.listTitle)
                 .foregroundStyle(tokens.mutedForeground)
                 .multilineTextAlignment(.center)
         }
@@ -138,7 +151,9 @@ public struct EmptyStateView<Icon: View, Actions: View>: View {
     }
 }
 
-/// The labelled button the catalog's `EmptyState` action paints.
+/// The labelled button the catalog's `EmptyState` action paints: the
+/// Button recipe's label (sans `type.size.sm` medium, Inter 14 / 500) on
+/// Button `sm`'s geometry (`$control.buttonSm` = pill + 8, `$spacing.md` sides).
 public struct EmptyStateButton: View {
     let label: String
     let action: () -> Void
@@ -153,7 +168,7 @@ public struct EmptyStateButton: View {
     public var body: some View {
         Button(label, action: action)
             .buttonStyle(.plain)
-            .font(.system(size: 13, weight: .medium))
+            .font(tokens.sans(tokens.type.sm, weight: tokens.type.medium))
             .padding(.horizontal, 12)
             .frame(height: tokens.pillHeight + 8)
             .background(tokens.card, in: Capsule())
@@ -169,7 +184,7 @@ extension EmptyStateView where Actions == EmptyStateButtonSlot {
         title: String,
         description: String? = nil,
         size: EmptyStateSize = .page,
-        fonts: EmptyStateFonts = .standard,
+        fonts: EmptyStateFonts? = nil,
         actionLabel: String? = nil,
         action: (() -> Void)? = nil,
         @ViewBuilder icon: () -> Icon
@@ -191,7 +206,7 @@ extension EmptyStateView where Icon == EmptyView, Actions == EmptyStateButtonSlo
         title: String,
         description: String? = nil,
         size: EmptyStateSize = .page,
-        fonts: EmptyStateFonts = .standard,
+        fonts: EmptyStateFonts? = nil,
         actionLabel: String? = nil,
         action: (() -> Void)? = nil
     ) {
@@ -307,9 +322,9 @@ public struct DisclosureTitle: View {
     @Environment(\.primitiveTokens) private var tokens
 
     public var body: some View {
-        Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(tokens.foreground).lineLimit(1)
+        Text(title).font(tokens.sans(tokens.type.sm, weight: tokens.type.medium)).foregroundStyle(tokens.foreground).lineLimit(1)
         if let count {
-            Text("\(count)").font(.system(size: 12)).foregroundStyle(tokens.mutedForeground)
+            Text("\(count)").font(tokens.sans(tokens.type.xs, weight: tokens.type.regular)).foregroundStyle(tokens.mutedForeground)
         }
     }
 }

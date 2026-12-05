@@ -575,15 +575,18 @@ private struct SessionTabsSpecimens: View {
 private struct AskDockSpecimens: View {
     private static let planPage = ChatPlanRow(
         id: "specimen-plan-page", sessionId: "a",
-        plan: DecisionCardSpecimens.plan.plan, questions: DecisionCardSpecimens.plan.questions
+        plan: DecisionCardSpecimens.plan.plan, questions: DecisionCardSpecimens.plan.questions,
+        pages: DecisionCardSpecimens.plan.pages
     )
     private static let planReview = ChatPlanRow(
         id: "specimen-plan-review", sessionId: "a",
-        plan: DecisionCardSpecimens.plan.plan, questions: DecisionCardSpecimens.plan.questions
+        plan: DecisionCardSpecimens.plan.plan, questions: DecisionCardSpecimens.plan.questions,
+        pages: DecisionCardSpecimens.plan.pages
     )
     private static let folded = ChatPlanRow(
         id: "specimen-plan-folded", sessionId: "a",
-        plan: DecisionCardSpecimens.plan.plan, questions: DecisionCardSpecimens.plan.questions
+        plan: DecisionCardSpecimens.plan.plan, questions: DecisionCardSpecimens.plan.questions,
+        pages: DecisionCardSpecimens.plan.pages
     )
 
     private static let state: [Dock.Source] = [
@@ -741,17 +744,22 @@ private struct DockCardSpecimens: View {
 /// plan's row.
 private struct PlanCardSpecimens: View {
     private static let pending = #"""
-    {"kind":"plan","plan":"# Plan\n\n1. Lift the partition\n\n![before](/api/attachments/att-1)\n\n![after](upload:after)",
+    {"kind":"plan",
+     "pages":[{"title":null,"text":"# Plan\n\n1. Lift the partition\n\n![before](/api/attachments/att-1)\n\n![after](upload:after)",
+               "pictures":[],"question":null},
+              {"title":null,"text":null,"pictures":[],
+               "question":{"id":"layout","prompt":"Which layout?","multi":false,"custom":false,
+                           "options":[{"label":"Two columns","description":"Pictures beside the text","picture":"two"},
+                                      {"label":"One column","description":null,"picture":"one"},
+                                      {"label":"Neither","description":null,"picture":null}]}},
+              {"title":null,"text":null,"pictures":[],
+               "question":{"id":"platforms","prompt":"Platforms","multi":true,"custom":true,
+                           "options":[{"label":"iOS","description":null,"picture":null},
+                                      {"label":"Android","description":null,"picture":null}]}}],
      "pictures":[{"label":"before","attachmentId":"att-1","width":1440,"height":900,"caption":"Before"},
                  {"label":"after","attachmentId":null,"width":null,"height":null,"caption":null},
                  {"label":"two","attachmentId":"att-2","width":800,"height":500},
                  {"label":"one","attachmentId":null,"width":null,"height":null}],
-     "questions":[{"id":"layout","prompt":"Which layout?","multi":false,"custom":false,
-                   "options":[{"label":"Two columns","description":"Pictures beside the text","picture":"two"},
-                              {"label":"One column","picture":"one"},{"label":"Neither"}]},
-                  {"id":"platforms","prompt":"Platforms","multi":true,
-                   "options":[{"label":"iOS"},{"label":"Android","description":""}]},
-                  {"id":"broken","options":[]},"junk"],
      "surface":{"version":"1.0","root":{"id":"s","component":"Stack","props":{"direction":"vertical","gap":"sm"},
                         "children":[{"id":"t","component":"Text","props":{"text":"Pick the accent"}},
                                     {"id":"c","component":"ChoiceTiles","props":{"name":"accent",
@@ -770,9 +778,12 @@ private struct PlanCardSpecimens: View {
     """#
 
     private static let approved = #"""
-    {"kind":"plan","plan":"1. Old","decision":"approved","fresh":false,"feedback":"Go.",
+    {"kind":"plan","decision":"approved","fresh":false,"feedback":"Go.",
      "answers":{"q":["Yes",7]},
-     "questions":[{"id":"q","prompt":"Go?","multi":false,"custom":true,"options":[{"label":"Yes"}]}],
+     "pages":[{"title":null,"text":"1. Old","pictures":[],"question":null},
+              {"title":null,"text":null,"pictures":[],
+               "question":{"id":"q","prompt":"Go?","multi":false,"custom":true,
+                           "options":[{"label":"Yes","description":null,"picture":null}]}}],
      "surface":{"nope":true}}
     """#
 
@@ -783,12 +794,12 @@ private struct PlanCardSpecimens: View {
     """#
 
     private static let dismissedPlan = #"""
-    {"kind":"plan","plan":"1. One","decision":"dismissed","fresh":false,"dismissed":true}
+    {"kind":"plan","pages":[{"title":null,"text":"1. One","pictures":[],"question":null}],"decision":"dismissed","fresh":false,"dismissed":true}
     """#
 
     /// #FEED-344 (waiting-cards.json WITHDRAW): the same plan, withdrawn.
     private static let withdrawnPlan = #"""
-    {"kind":"plan","plan":"1. One","decision":"dismissed","fresh":false,"dismissed":true,"withdrawn":true,
+    {"kind":"plan","pages":[{"title":null,"text":"1. One","pictures":[],"question":null}],"decision":"dismissed","fresh":false,"dismissed":true,"withdrawn":true,
      "withdrawnReason":"\#(WaitingCards.Withdraw.specimenReason)"}
     """#
 

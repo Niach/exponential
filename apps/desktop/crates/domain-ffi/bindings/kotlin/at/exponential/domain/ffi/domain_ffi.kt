@@ -676,6 +676,46 @@ internal object IntegrityCheckingUniffiLib {
     }
 
     internal fun ensureInitialized() = Unit
+    external fun uniffi_domain_ffi_checksum_func_agent_account_value(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_agent_assignee_order(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_agent_chat_member_order(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_agent_chat_teams(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_agent_check_in(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_agent_in_team(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_agent_lead_order(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_agent_mcp_servers_value(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_agent_model_value(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_agent_ordered(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_agent_pick(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_agent_runs_on_rows(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_agent_settings_spec(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_agent_trigger_texts(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_agent_validate_form(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_agent_voice_of(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_agent_wake_listeners(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_agent_wake_row(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_agent_wake_toggle(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_agent_with_check_in(
+    ): Int
     external fun uniffi_domain_ffi_checksum_func_ci_page_badge(
     ): Int
     external fun uniffi_domain_ffi_checksum_func_ci_page_copy(
@@ -878,6 +918,28 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_domain_ffi_checksum_func_diff_unchanged_label(
     ): Int
+    external fun uniffi_domain_ffi_checksum_func_dock_auto_open(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_dock_chat_dock_queue(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_dock_chat_queue_child_state(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_dock_chat_queue_probe(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_dock_layout(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_dock_rows(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_dock_spec(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_dock_suggestion_sources(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_prompts_destructive_tool(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_prompts_render(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_prompts_specs(
+    ): Int
     external fun uniffi_domain_ffi_checksum_method_dccipageindex_snapshot(
     ): Int
     external fun uniffi_domain_ffi_checksum_constructor_dccipageindex_new(
@@ -909,6 +971,46 @@ internal object UniffiLib {
     external fun uniffi_domain_ffi_fn_constructor_dccipageindex_new(uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_domain_ffi_fn_method_dccipageindex_snapshot(`ptr`: Long,`query`: RustBuffer.ByValue,`patch`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_agent_account_value(`options`: RustBuffer.ByValue,`account`: RustBuffer.ByValue,`cli`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_agent_assignee_order(`agents`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_agent_chat_member_order(`members`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_agent_chat_teams(`ownTeamId`: RustBuffer.ByValue,`syncedTeamIds`: RustBuffer.ByValue,`pickedTeamIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_agent_check_in(`triggers`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_agent_in_team(`agents`: RustBuffer.ByValue,`teamId`: RustBuffer.ByValue,`teamIds`: RustBuffer.ByValue,`me`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_agent_lead_order(`members`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_agent_mcp_servers_value(`names`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_agent_model_value(`model`: RustBuffer.ByValue,`cli`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_agent_ordered(`agents`: RustBuffer.ByValue,`me`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_agent_pick(`agents`: RustBuffer.ByValue,`teamId`: RustBuffer.ByValue,`teamIds`: RustBuffer.ByValue,`me`: RustBuffer.ByValue,`pageAgentId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_agent_runs_on_rows(`devices`: RustBuffer.ByValue,`boundId`: RustBuffer.ByValue,`assistant`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_agent_settings_spec(uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_agent_trigger_texts(`triggers`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_agent_validate_form(`name`: RustBuffer.ByValue,`deviceId`: RustBuffer.ByValue,`instructions`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_agent_voice_of(`role`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`voice`: RustBuffer.ByValue,`member`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_agent_wake_listeners(`input`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_agent_wake_row(`input`: RustBuffer.ByValue,`agentId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_agent_wake_toggle(`input`: RustBuffer.ByValue,`agentId`: RustBuffer.ByValue,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_agent_with_check_in(`triggers`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`tz`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_page_badge(`input`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1111,6 +1213,28 @@ internal object UniffiLib {
     external fun uniffi_domain_ffi_fn_func_diff_unchanged_between(`prev`: RustBuffer.ByValue,`next`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     external fun uniffi_domain_ffi_fn_func_diff_unchanged_label(`n`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_dock_auto_open(`previous`: RustBuffer.ByValue,`cards`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_dock_chat_dock_queue(`candidates`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_dock_chat_queue_child_state(`open`: Byte,`remembered`: Byte,`stream`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_dock_chat_queue_probe(`rootOpen`: Byte,`children`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_dock_layout(`cards`: RustBuffer.ByValue,`expanded`: Byte,`openId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_dock_rows(`sources`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_dock_spec(uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_dock_suggestion_sources(`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_prompts_destructive_tool(`tool`: RustBuffer.ByValue,`op`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
+    external fun uniffi_domain_ffi_fn_func_prompts_render(`request`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_prompts_specs(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun ffi_domain_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1451,6 +1575,29 @@ public object FfiConverterLong: FfiConverter<Long, Long> {
 
     override fun write(value: Long, buf: ByteBuffer) {
         buf.putLong(value)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterFloat: FfiConverter<Float, Float> {
+    override fun lift(value: Float): Float {
+        return value
+    }
+
+    override fun read(buf: ByteBuffer): Float {
+        return buf.getFloat()
+    }
+
+    override fun lower(value: Float): Float {
+        return value
+    }
+
+    override fun allocationSize(value: Float) = 4UL
+
+    override fun write(value: Float, buf: ByteBuffer) {
+        buf.putFloat(value)
     }
 }
 
@@ -1862,6 +2009,1249 @@ public object FfiConverterTypeDcCiPageIndex: FfiConverter<DcCiPageIndex, Long> {
 
     override fun write(value: DcCiPageIndex, buf: ByteBuffer) {
         buf.putLong(lower(value))
+    }
+}
+
+
+
+data class DcAccountOption (
+    var `id`: kotlin.String
+    , 
+    var `agent`: kotlin.String
+    , 
+    var `email`: kotlin.String
+    , 
+    var `isLastUsed`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcAccountOption: FfiConverterRustBuffer<DcAccountOption> {
+    override fun read(buf: ByteBuffer): DcAccountOption {
+        return DcAccountOption(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcAccountOption) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`agent`) +
+            FfiConverterString.allocationSize(value.`email`) +
+            FfiConverterBoolean.allocationSize(value.`isLastUsed`)
+    )
+
+    override fun write(value: DcAccountOption, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`agent`, buf)
+            FfiConverterString.write(value.`email`, buf)
+            FfiConverterBoolean.write(value.`isLastUsed`, buf)
+    }
+}
+
+
+
+data class DcAgentField (
+    var `key`: kotlin.String
+    , 
+    var `label`: kotlin.String
+    , 
+    var `control`: kotlin.String
+    , 
+    var `required`: kotlin.Boolean
+    , 
+    var `ownerOnly`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcAgentField: FfiConverterRustBuffer<DcAgentField> {
+    override fun read(buf: ByteBuffer): DcAgentField {
+        return DcAgentField(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcAgentField) = (
+            FfiConverterString.allocationSize(value.`key`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterString.allocationSize(value.`control`) +
+            FfiConverterBoolean.allocationSize(value.`required`) +
+            FfiConverterBoolean.allocationSize(value.`ownerOnly`)
+    )
+
+    override fun write(value: DcAgentField, buf: ByteBuffer) {
+            FfiConverterString.write(value.`key`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterString.write(value.`control`, buf)
+            FfiConverterBoolean.write(value.`required`, buf)
+            FfiConverterBoolean.write(value.`ownerOnly`, buf)
+    }
+}
+
+
+
+data class DcAgentFormError (
+    var `field`: kotlin.String
+    , 
+    var `message`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcAgentFormError: FfiConverterRustBuffer<DcAgentFormError> {
+    override fun read(buf: ByteBuffer): DcAgentFormError {
+        return DcAgentFormError(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcAgentFormError) = (
+            FfiConverterString.allocationSize(value.`field`) +
+            FfiConverterString.allocationSize(value.`message`)
+    )
+
+    override fun write(value: DcAgentFormError, buf: ByteBuffer) {
+            FfiConverterString.write(value.`field`, buf)
+            FfiConverterString.write(value.`message`, buf)
+    }
+}
+
+
+
+/**
+ * `mcpRow`, `coordinator` and `lead` (label, the "none" word, refusals,
+ * the row's test id).
+ */
+data class DcAgentPickRows (
+    var `mcpId`: kotlin.String
+    , 
+    var `mcpLabel`: kotlin.String
+    , 
+    var `mcpAfter`: kotlin.String
+    , 
+    var `mcpNone`: kotlin.String
+    , 
+    var `mcpMax`: kotlin.Long
+    , 
+    var `coordinatorLabel`: kotlin.String
+    , 
+    var `coordinatorNone`: kotlin.String
+    , 
+    var `coordinatorRefusedOwner`: kotlin.String
+    , 
+    var `coordinatorRefusedAgent`: kotlin.String
+    , 
+    var `coordinatorTestId`: kotlin.String
+    , 
+    var `leadLabel`: kotlin.String
+    , 
+    var `leadNone`: kotlin.String
+    , 
+    var `leadRefusedOwner`: kotlin.String
+    , 
+    var `leadRefusedMember`: kotlin.String
+    , 
+    var `leadNoAssistant`: kotlin.String
+    , 
+    var `leadTestId`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcAgentPickRows: FfiConverterRustBuffer<DcAgentPickRows> {
+    override fun read(buf: ByteBuffer): DcAgentPickRows {
+        return DcAgentPickRows(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcAgentPickRows) = (
+            FfiConverterString.allocationSize(value.`mcpId`) +
+            FfiConverterString.allocationSize(value.`mcpLabel`) +
+            FfiConverterString.allocationSize(value.`mcpAfter`) +
+            FfiConverterString.allocationSize(value.`mcpNone`) +
+            FfiConverterLong.allocationSize(value.`mcpMax`) +
+            FfiConverterString.allocationSize(value.`coordinatorLabel`) +
+            FfiConverterString.allocationSize(value.`coordinatorNone`) +
+            FfiConverterString.allocationSize(value.`coordinatorRefusedOwner`) +
+            FfiConverterString.allocationSize(value.`coordinatorRefusedAgent`) +
+            FfiConverterString.allocationSize(value.`coordinatorTestId`) +
+            FfiConverterString.allocationSize(value.`leadLabel`) +
+            FfiConverterString.allocationSize(value.`leadNone`) +
+            FfiConverterString.allocationSize(value.`leadRefusedOwner`) +
+            FfiConverterString.allocationSize(value.`leadRefusedMember`) +
+            FfiConverterString.allocationSize(value.`leadNoAssistant`) +
+            FfiConverterString.allocationSize(value.`leadTestId`)
+    )
+
+    override fun write(value: DcAgentPickRows, buf: ByteBuffer) {
+            FfiConverterString.write(value.`mcpId`, buf)
+            FfiConverterString.write(value.`mcpLabel`, buf)
+            FfiConverterString.write(value.`mcpAfter`, buf)
+            FfiConverterString.write(value.`mcpNone`, buf)
+            FfiConverterLong.write(value.`mcpMax`, buf)
+            FfiConverterString.write(value.`coordinatorLabel`, buf)
+            FfiConverterString.write(value.`coordinatorNone`, buf)
+            FfiConverterString.write(value.`coordinatorRefusedOwner`, buf)
+            FfiConverterString.write(value.`coordinatorRefusedAgent`, buf)
+            FfiConverterString.write(value.`coordinatorTestId`, buf)
+            FfiConverterString.write(value.`leadLabel`, buf)
+            FfiConverterString.write(value.`leadNone`, buf)
+            FfiConverterString.write(value.`leadRefusedOwner`, buf)
+            FfiConverterString.write(value.`leadRefusedMember`, buf)
+            FfiConverterString.write(value.`leadNoAssistant`, buf)
+            FfiConverterString.write(value.`leadTestId`, buf)
+    }
+}
+
+
+
+/**
+ * One agent as the orders and team lists read it.
+ */
+data class DcAgentRef (
+    var `id`: kotlin.String
+    , 
+    var `teamId`: kotlin.String?
+    , 
+    var `name`: kotlin.String
+    , 
+    var `role`: kotlin.String?
+    , 
+    var `ownerId`: kotlin.String?
+    , 
+    var `sortOrder`: kotlin.Double
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcAgentRef: FfiConverterRustBuffer<DcAgentRef> {
+    override fun read(buf: ByteBuffer): DcAgentRef {
+        return DcAgentRef(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterDouble.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcAgentRef) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterOptionalString.allocationSize(value.`teamId`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterOptionalString.allocationSize(value.`role`) +
+            FfiConverterOptionalString.allocationSize(value.`ownerId`) +
+            FfiConverterDouble.allocationSize(value.`sortOrder`)
+    )
+
+    override fun write(value: DcAgentRef, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterOptionalString.write(value.`teamId`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterOptionalString.write(value.`role`, buf)
+            FfiConverterOptionalString.write(value.`ownerId`, buf)
+            FfiConverterDouble.write(value.`sortOrder`, buf)
+    }
+}
+
+
+
+data class DcAgentSettingsCopy (
+    var `title`: kotlin.String
+    , 
+    var `newAgent`: kotlin.String
+    , 
+    var `namePlaceholder`: kotlin.String
+    , 
+    var `instructionsPlaceholder`: kotlin.String
+    , 
+    var `addTrigger`: kotlin.String
+    , 
+    var `noSchedule`: kotlin.String
+    , 
+    var `paused`: kotlin.String
+    , 
+    var `deleteConfirm`: kotlin.String
+    , 
+    /**
+     * `events` (builtin event name → sentence), fixture order.
+     */
+    var `eventNames`: List<kotlin.String>
+    , 
+    var `eventTexts`: List<kotlin.String>
+    , 
+    var `event`: kotlin.String
+    , 
+    var `errorNameRequired`: kotlin.String
+    , 
+    var `errorNameTooLong`: kotlin.String
+    , 
+    var `errorDeviceRequired`: kotlin.String
+    , 
+    var `errorInstructionsTooLong`: kotlin.String
+    , 
+    var `accountLastUsed`: kotlin.String
+    , 
+    var `triggers`: kotlin.String
+    , 
+    var `runsOn`: kotlin.String
+    , 
+    var `checkIn`: kotlin.String
+    , 
+    var `record`: kotlin.String
+    , 
+    /**
+     * `recordOps` (op → word), fixture order.
+     */
+    var `recordOpKeys`: List<kotlin.String>
+    , 
+    var `recordOpTexts`: List<kotlin.String>
+    , 
+    var `webhook`: kotlin.String
+    , 
+    var `runs`: kotlin.String
+    , 
+    var `handsOff`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcAgentSettingsCopy: FfiConverterRustBuffer<DcAgentSettingsCopy> {
+    override fun read(buf: ByteBuffer): DcAgentSettingsCopy {
+        return DcAgentSettingsCopy(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcAgentSettingsCopy) = (
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`newAgent`) +
+            FfiConverterString.allocationSize(value.`namePlaceholder`) +
+            FfiConverterString.allocationSize(value.`instructionsPlaceholder`) +
+            FfiConverterString.allocationSize(value.`addTrigger`) +
+            FfiConverterString.allocationSize(value.`noSchedule`) +
+            FfiConverterString.allocationSize(value.`paused`) +
+            FfiConverterString.allocationSize(value.`deleteConfirm`) +
+            FfiConverterSequenceString.allocationSize(value.`eventNames`) +
+            FfiConverterSequenceString.allocationSize(value.`eventTexts`) +
+            FfiConverterString.allocationSize(value.`event`) +
+            FfiConverterString.allocationSize(value.`errorNameRequired`) +
+            FfiConverterString.allocationSize(value.`errorNameTooLong`) +
+            FfiConverterString.allocationSize(value.`errorDeviceRequired`) +
+            FfiConverterString.allocationSize(value.`errorInstructionsTooLong`) +
+            FfiConverterString.allocationSize(value.`accountLastUsed`) +
+            FfiConverterString.allocationSize(value.`triggers`) +
+            FfiConverterString.allocationSize(value.`runsOn`) +
+            FfiConverterString.allocationSize(value.`checkIn`) +
+            FfiConverterString.allocationSize(value.`record`) +
+            FfiConverterSequenceString.allocationSize(value.`recordOpKeys`) +
+            FfiConverterSequenceString.allocationSize(value.`recordOpTexts`) +
+            FfiConverterString.allocationSize(value.`webhook`) +
+            FfiConverterString.allocationSize(value.`runs`) +
+            FfiConverterString.allocationSize(value.`handsOff`)
+    )
+
+    override fun write(value: DcAgentSettingsCopy, buf: ByteBuffer) {
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`newAgent`, buf)
+            FfiConverterString.write(value.`namePlaceholder`, buf)
+            FfiConverterString.write(value.`instructionsPlaceholder`, buf)
+            FfiConverterString.write(value.`addTrigger`, buf)
+            FfiConverterString.write(value.`noSchedule`, buf)
+            FfiConverterString.write(value.`paused`, buf)
+            FfiConverterString.write(value.`deleteConfirm`, buf)
+            FfiConverterSequenceString.write(value.`eventNames`, buf)
+            FfiConverterSequenceString.write(value.`eventTexts`, buf)
+            FfiConverterString.write(value.`event`, buf)
+            FfiConverterString.write(value.`errorNameRequired`, buf)
+            FfiConverterString.write(value.`errorNameTooLong`, buf)
+            FfiConverterString.write(value.`errorDeviceRequired`, buf)
+            FfiConverterString.write(value.`errorInstructionsTooLong`, buf)
+            FfiConverterString.write(value.`accountLastUsed`, buf)
+            FfiConverterString.write(value.`triggers`, buf)
+            FfiConverterString.write(value.`runsOn`, buf)
+            FfiConverterString.write(value.`checkIn`, buf)
+            FfiConverterString.write(value.`record`, buf)
+            FfiConverterSequenceString.write(value.`recordOpKeys`, buf)
+            FfiConverterSequenceString.write(value.`recordOpTexts`, buf)
+            FfiConverterString.write(value.`webhook`, buf)
+            FfiConverterString.write(value.`runs`, buf)
+            FfiConverterString.write(value.`handsOff`, buf)
+    }
+}
+
+
+
+/**
+ * agent-settings.json minus its cases, read once by the platform.
+ */
+data class DcAgentSettingsSpec (
+    var `fields`: List<DcAgentField>
+    , 
+    var `copy`: DcAgentSettingsCopy
+    , 
+    var `testIdList`: kotlin.String
+    , 
+    var `testIdPage`: kotlin.String
+    , 
+    var `picks`: DcAgentPickRows
+    , 
+    var `assistant`: DcAssistantSpec
+    , 
+    var `voice`: DcAgentVoiceSpec
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcAgentSettingsSpec: FfiConverterRustBuffer<DcAgentSettingsSpec> {
+    override fun read(buf: ByteBuffer): DcAgentSettingsSpec {
+        return DcAgentSettingsSpec(
+            FfiConverterSequenceTypeDcAgentField.read(buf),
+            FfiConverterTypeDcAgentSettingsCopy.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeDcAgentPickRows.read(buf),
+            FfiConverterTypeDcAssistantSpec.read(buf),
+            FfiConverterTypeDcAgentVoiceSpec.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcAgentSettingsSpec) = (
+            FfiConverterSequenceTypeDcAgentField.allocationSize(value.`fields`) +
+            FfiConverterTypeDcAgentSettingsCopy.allocationSize(value.`copy`) +
+            FfiConverterString.allocationSize(value.`testIdList`) +
+            FfiConverterString.allocationSize(value.`testIdPage`) +
+            FfiConverterTypeDcAgentPickRows.allocationSize(value.`picks`) +
+            FfiConverterTypeDcAssistantSpec.allocationSize(value.`assistant`) +
+            FfiConverterTypeDcAgentVoiceSpec.allocationSize(value.`voice`)
+    )
+
+    override fun write(value: DcAgentSettingsSpec, buf: ByteBuffer) {
+            FfiConverterSequenceTypeDcAgentField.write(value.`fields`, buf)
+            FfiConverterTypeDcAgentSettingsCopy.write(value.`copy`, buf)
+            FfiConverterString.write(value.`testIdList`, buf)
+            FfiConverterString.write(value.`testIdPage`, buf)
+            FfiConverterTypeDcAgentPickRows.write(value.`picks`, buf)
+            FfiConverterTypeDcAssistantSpec.write(value.`assistant`, buf)
+            FfiConverterTypeDcAgentVoiceSpec.write(value.`voice`, buf)
+    }
+}
+
+
+
+/**
+ * One stored agent trigger (`agents.triggers[]`).
+ */
+data class DcAgentTrigger (
+    var `id`: kotlin.String?
+    , 
+    var `enabled`: kotlin.Boolean
+    , 
+    var `kind`: DcTriggerKind
+    , 
+    /**
+     * schedule: the cron and its zone.
+     */
+    var `cron`: kotlin.String?
+    , 
+    var `tz`: kotlin.String?
+    , 
+    /**
+     * event / webhook: the name.
+     */
+    var `name`: kotlin.String?
+    , 
+    /**
+     * record: the kind and op.
+     */
+    var `record`: kotlin.String?
+    , 
+    var `op`: kotlin.String?
+    , 
+    /**
+     * The Check in preset (`assistant.schedules` id), else none.
+     */
+    var `preset`: kotlin.String?
+    , 
+    var `run`: DcTriggerRun?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcAgentTrigger: FfiConverterRustBuffer<DcAgentTrigger> {
+    override fun read(buf: ByteBuffer): DcAgentTrigger {
+        return DcAgentTrigger(
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterTypeDcTriggerKind.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypeDcTriggerRun.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcAgentTrigger) = (
+            FfiConverterOptionalString.allocationSize(value.`id`) +
+            FfiConverterBoolean.allocationSize(value.`enabled`) +
+            FfiConverterTypeDcTriggerKind.allocationSize(value.`kind`) +
+            FfiConverterOptionalString.allocationSize(value.`cron`) +
+            FfiConverterOptionalString.allocationSize(value.`tz`) +
+            FfiConverterOptionalString.allocationSize(value.`name`) +
+            FfiConverterOptionalString.allocationSize(value.`record`) +
+            FfiConverterOptionalString.allocationSize(value.`op`) +
+            FfiConverterOptionalString.allocationSize(value.`preset`) +
+            FfiConverterOptionalTypeDcTriggerRun.allocationSize(value.`run`)
+    )
+
+    override fun write(value: DcAgentTrigger, buf: ByteBuffer) {
+            FfiConverterOptionalString.write(value.`id`, buf)
+            FfiConverterBoolean.write(value.`enabled`, buf)
+            FfiConverterTypeDcTriggerKind.write(value.`kind`, buf)
+            FfiConverterOptionalString.write(value.`cron`, buf)
+            FfiConverterOptionalString.write(value.`tz`, buf)
+            FfiConverterOptionalString.write(value.`name`, buf)
+            FfiConverterOptionalString.write(value.`record`, buf)
+            FfiConverterOptionalString.write(value.`op`, buf)
+            FfiConverterOptionalString.write(value.`preset`, buf)
+            FfiConverterOptionalTypeDcTriggerRun.write(value.`run`, buf)
+    }
+}
+
+
+
+/**
+ * An agent's stored voice (`agents.voice`).
+ */
+data class DcAgentVoice (
+    var `language`: kotlin.String?
+    , 
+    var `clipId`: kotlin.String?
+    , 
+    var `clipName`: kotlin.String?
+    , 
+    var `transcript`: kotlin.String?
+    , 
+    var `wakePhrase`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcAgentVoice: FfiConverterRustBuffer<DcAgentVoice> {
+    override fun read(buf: ByteBuffer): DcAgentVoice {
+        return DcAgentVoice(
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcAgentVoice) = (
+            FfiConverterOptionalString.allocationSize(value.`language`) +
+            FfiConverterOptionalString.allocationSize(value.`clipId`) +
+            FfiConverterOptionalString.allocationSize(value.`clipName`) +
+            FfiConverterOptionalString.allocationSize(value.`transcript`) +
+            FfiConverterOptionalString.allocationSize(value.`wakePhrase`)
+    )
+
+    override fun write(value: DcAgentVoice, buf: ByteBuffer) {
+            FfiConverterOptionalString.write(value.`language`, buf)
+            FfiConverterOptionalString.write(value.`clipId`, buf)
+            FfiConverterOptionalString.write(value.`clipName`, buf)
+            FfiConverterOptionalString.write(value.`transcript`, buf)
+            FfiConverterOptionalString.write(value.`wakePhrase`, buf)
+    }
+}
+
+
+
+/**
+ * `voice` minus its cases (#EXP-1847, #EXP-1859).
+ */
+data class DcAgentVoiceSpec (
+    var `rows`: List<kotlin.String>
+    , 
+    var `label`: kotlin.String
+    , 
+    var `language`: kotlin.String
+    , 
+    var `clip`: kotlin.String
+    , 
+    var `clipBuiltIn`: kotlin.String
+    , 
+    var `clipUpload`: kotlin.String
+    , 
+    var `clipRemove`: kotlin.String
+    , 
+    var `transcript`: kotlin.String
+    , 
+    var `transcriptPlaceholder`: kotlin.String
+    , 
+    var `wakePhrase`: kotlin.String
+    , 
+    var `wakePhrasePlaceholder`: kotlin.String
+    , 
+    var `errorClipType`: kotlin.String
+    , 
+    var `errorClipSize`: kotlin.String
+    , 
+    var `clipRoute`: kotlin.String
+    , 
+    var `clipAccept`: List<kotlin.String>
+    , 
+    var `clipMaxBytes`: kotlin.Long
+    , 
+    var `limitTranscript`: kotlin.Long
+    , 
+    var `limitWakePhrase`: kotlin.Long
+    , 
+    var `limitWakePhraseMinLetters`: kotlin.Long
+    , 
+    var `wakeMaxListeners`: kotlin.Long
+    , 
+    var `wakeMaxIds`: kotlin.Long
+    , 
+    var `wakeWord`: kotlin.String
+    , 
+    var `errorWakeTooShort`: kotlin.String
+    , 
+    var `errorWakeClash`: kotlin.String
+    , 
+    var `errorWakeCap`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcAgentVoiceSpec: FfiConverterRustBuffer<DcAgentVoiceSpec> {
+    override fun read(buf: ByteBuffer): DcAgentVoiceSpec {
+        return DcAgentVoiceSpec(
+            FfiConverterSequenceString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcAgentVoiceSpec) = (
+            FfiConverterSequenceString.allocationSize(value.`rows`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterString.allocationSize(value.`language`) +
+            FfiConverterString.allocationSize(value.`clip`) +
+            FfiConverterString.allocationSize(value.`clipBuiltIn`) +
+            FfiConverterString.allocationSize(value.`clipUpload`) +
+            FfiConverterString.allocationSize(value.`clipRemove`) +
+            FfiConverterString.allocationSize(value.`transcript`) +
+            FfiConverterString.allocationSize(value.`transcriptPlaceholder`) +
+            FfiConverterString.allocationSize(value.`wakePhrase`) +
+            FfiConverterString.allocationSize(value.`wakePhrasePlaceholder`) +
+            FfiConverterString.allocationSize(value.`errorClipType`) +
+            FfiConverterString.allocationSize(value.`errorClipSize`) +
+            FfiConverterString.allocationSize(value.`clipRoute`) +
+            FfiConverterSequenceString.allocationSize(value.`clipAccept`) +
+            FfiConverterLong.allocationSize(value.`clipMaxBytes`) +
+            FfiConverterLong.allocationSize(value.`limitTranscript`) +
+            FfiConverterLong.allocationSize(value.`limitWakePhrase`) +
+            FfiConverterLong.allocationSize(value.`limitWakePhraseMinLetters`) +
+            FfiConverterLong.allocationSize(value.`wakeMaxListeners`) +
+            FfiConverterLong.allocationSize(value.`wakeMaxIds`) +
+            FfiConverterString.allocationSize(value.`wakeWord`) +
+            FfiConverterString.allocationSize(value.`errorWakeTooShort`) +
+            FfiConverterString.allocationSize(value.`errorWakeClash`) +
+            FfiConverterString.allocationSize(value.`errorWakeCap`)
+    )
+
+    override fun write(value: DcAgentVoiceSpec, buf: ByteBuffer) {
+            FfiConverterSequenceString.write(value.`rows`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterString.write(value.`language`, buf)
+            FfiConverterString.write(value.`clip`, buf)
+            FfiConverterString.write(value.`clipBuiltIn`, buf)
+            FfiConverterString.write(value.`clipUpload`, buf)
+            FfiConverterString.write(value.`clipRemove`, buf)
+            FfiConverterString.write(value.`transcript`, buf)
+            FfiConverterString.write(value.`transcriptPlaceholder`, buf)
+            FfiConverterString.write(value.`wakePhrase`, buf)
+            FfiConverterString.write(value.`wakePhrasePlaceholder`, buf)
+            FfiConverterString.write(value.`errorClipType`, buf)
+            FfiConverterString.write(value.`errorClipSize`, buf)
+            FfiConverterString.write(value.`clipRoute`, buf)
+            FfiConverterSequenceString.write(value.`clipAccept`, buf)
+            FfiConverterLong.write(value.`clipMaxBytes`, buf)
+            FfiConverterLong.write(value.`limitTranscript`, buf)
+            FfiConverterLong.write(value.`limitWakePhrase`, buf)
+            FfiConverterLong.write(value.`limitWakePhraseMinLetters`, buf)
+            FfiConverterLong.write(value.`wakeMaxListeners`, buf)
+            FfiConverterLong.write(value.`wakeMaxIds`, buf)
+            FfiConverterString.write(value.`wakeWord`, buf)
+            FfiConverterString.write(value.`errorWakeTooShort`, buf)
+            FfiConverterString.write(value.`errorWakeClash`, buf)
+            FfiConverterString.write(value.`errorWakeCap`, buf)
+    }
+}
+
+
+
+data class DcAssistantSchedule (
+    var `id`: kotlin.String
+    , 
+    var `label`: kotlin.String
+    , 
+    var `cron`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcAssistantSchedule: FfiConverterRustBuffer<DcAssistantSchedule> {
+    override fun read(buf: ByteBuffer): DcAssistantSchedule {
+        return DcAssistantSchedule(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcAssistantSchedule) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterOptionalString.allocationSize(value.`cron`)
+    )
+
+    override fun write(value: DcAssistantSchedule, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterOptionalString.write(value.`cron`, buf)
+    }
+}
+
+
+
+data class DcAssistantSpec (
+    var `title`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    var `runsOn`: kotlin.String
+    , 
+    var `checkIn`: kotlin.String
+    , 
+    var `voice`: kotlin.String
+    , 
+    var `noDevice`: kotlin.String
+    , 
+    var `deleteRefused`: kotlin.String
+    , 
+    var `scheduleRefused`: kotlin.String
+    , 
+    var `promptFixed`: kotlin.String
+    , 
+    var `legacyInstructions`: kotlin.String
+    , 
+    var `sections`: List<kotlin.String>
+    , 
+    var `schedules`: List<DcAssistantSchedule>
+    , 
+    var `defaultSchedule`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcAssistantSpec: FfiConverterRustBuffer<DcAssistantSpec> {
+    override fun read(buf: ByteBuffer): DcAssistantSpec {
+        return DcAssistantSpec(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypeDcAssistantSchedule.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcAssistantSpec) = (
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`runsOn`) +
+            FfiConverterString.allocationSize(value.`checkIn`) +
+            FfiConverterString.allocationSize(value.`voice`) +
+            FfiConverterString.allocationSize(value.`noDevice`) +
+            FfiConverterString.allocationSize(value.`deleteRefused`) +
+            FfiConverterString.allocationSize(value.`scheduleRefused`) +
+            FfiConverterString.allocationSize(value.`promptFixed`) +
+            FfiConverterString.allocationSize(value.`legacyInstructions`) +
+            FfiConverterSequenceString.allocationSize(value.`sections`) +
+            FfiConverterSequenceTypeDcAssistantSchedule.allocationSize(value.`schedules`) +
+            FfiConverterString.allocationSize(value.`defaultSchedule`)
+    )
+
+    override fun write(value: DcAssistantSpec, buf: ByteBuffer) {
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`runsOn`, buf)
+            FfiConverterString.write(value.`checkIn`, buf)
+            FfiConverterString.write(value.`voice`, buf)
+            FfiConverterString.write(value.`noDevice`, buf)
+            FfiConverterString.write(value.`deleteRefused`, buf)
+            FfiConverterString.write(value.`scheduleRefused`, buf)
+            FfiConverterString.write(value.`promptFixed`, buf)
+            FfiConverterString.write(value.`legacyInstructions`, buf)
+            FfiConverterSequenceString.write(value.`sections`, buf)
+            FfiConverterSequenceTypeDcAssistantSchedule.write(value.`schedules`, buf)
+            FfiConverterString.write(value.`defaultSchedule`, buf)
+    }
+}
+
+
+
+data class DcChatDockQueue (
+    var `sessionId`: kotlin.String
+    , 
+    var `sessionName`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChatDockQueue: FfiConverterRustBuffer<DcChatDockQueue> {
+    override fun read(buf: ByteBuffer): DcChatDockQueue {
+        return DcChatDockQueue(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcChatDockQueue) = (
+            FfiConverterString.allocationSize(value.`sessionId`) +
+            FfiConverterOptionalString.allocationSize(value.`sessionName`)
+    )
+
+    override fun write(value: DcChatDockQueue, buf: ByteBuffer) {
+            FfiConverterString.write(value.`sessionId`, buf)
+            FfiConverterOptionalString.write(value.`sessionName`, buf)
+    }
+}
+
+
+
+data class DcChatQueueCandidate (
+    var `sessionId`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    var `root`: kotlin.Boolean
+    , 
+    var `ended`: kotlin.Boolean
+    , 
+    var `activeAt`: kotlin.Long?
+    , 
+    var `open`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChatQueueCandidate: FfiConverterRustBuffer<DcChatQueueCandidate> {
+    override fun read(buf: ByteBuffer): DcChatQueueCandidate {
+        return DcChatQueueCandidate(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcChatQueueCandidate) = (
+            FfiConverterString.allocationSize(value.`sessionId`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterBoolean.allocationSize(value.`root`) +
+            FfiConverterBoolean.allocationSize(value.`ended`) +
+            FfiConverterOptionalLong.allocationSize(value.`activeAt`) +
+            FfiConverterBoolean.allocationSize(value.`open`)
+    )
+
+    override fun write(value: DcChatQueueCandidate, buf: ByteBuffer) {
+            FfiConverterString.write(value.`sessionId`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterBoolean.write(value.`root`, buf)
+            FfiConverterBoolean.write(value.`ended`, buf)
+            FfiConverterOptionalLong.write(value.`activeAt`, buf)
+            FfiConverterBoolean.write(value.`open`, buf)
+    }
+}
+
+
+
+data class DcChatQueueProbe (
+    var `sessionId`: kotlin.String
+    , 
+    var `activeAt`: kotlin.Long?
+    , 
+    var `state`: DcChildQueueState
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChatQueueProbe: FfiConverterRustBuffer<DcChatQueueProbe> {
+    override fun read(buf: ByteBuffer): DcChatQueueProbe {
+        return DcChatQueueProbe(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterTypeDcChildQueueState.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcChatQueueProbe) = (
+            FfiConverterString.allocationSize(value.`sessionId`) +
+            FfiConverterOptionalLong.allocationSize(value.`activeAt`) +
+            FfiConverterTypeDcChildQueueState.allocationSize(value.`state`)
+    )
+
+    override fun write(value: DcChatQueueProbe, buf: ByteBuffer) {
+            FfiConverterString.write(value.`sessionId`, buf)
+            FfiConverterOptionalLong.write(value.`activeAt`, buf)
+            FfiConverterTypeDcChildQueueState.write(value.`state`, buf)
+    }
+}
+
+
+
+/**
+ * The Check in row (`checkIn`): its value, the listed triggers' indices.
+ */
+data class DcCheckIn (
+    var `value`: kotlin.String
+    , 
+    var `listed`: List<kotlin.UInt>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcCheckIn: FfiConverterRustBuffer<DcCheckIn> {
+    override fun read(buf: ByteBuffer): DcCheckIn {
+        return DcCheckIn(
+            FfiConverterString.read(buf),
+            FfiConverterSequenceUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcCheckIn) = (
+            FfiConverterString.allocationSize(value.`value`) +
+            FfiConverterSequenceUInt.allocationSize(value.`listed`)
+    )
+
+    override fun write(value: DcCheckIn, buf: ByteBuffer) {
+            FfiConverterString.write(value.`value`, buf)
+            FfiConverterSequenceUInt.write(value.`listed`, buf)
+    }
+}
+
+
+
+/**
+ * A Check in pick (`withCheckInCases`): the new preset trigger to put in
+ * FRONT (none for `off`), then the caller's triggers at `kept`, in order.
+ */
+data class DcCheckInEdit (
+    var `front`: DcAgentTrigger?
+    , 
+    var `kept`: List<kotlin.UInt>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcCheckInEdit: FfiConverterRustBuffer<DcCheckInEdit> {
+    override fun read(buf: ByteBuffer): DcCheckInEdit {
+        return DcCheckInEdit(
+            FfiConverterOptionalTypeDcAgentTrigger.read(buf),
+            FfiConverterSequenceUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcCheckInEdit) = (
+            FfiConverterOptionalTypeDcAgentTrigger.allocationSize(value.`front`) +
+            FfiConverterSequenceUInt.allocationSize(value.`kept`)
+    )
+
+    override fun write(value: DcCheckInEdit, buf: ByteBuffer) {
+            FfiConverterOptionalTypeDcAgentTrigger.write(value.`front`, buf)
+            FfiConverterSequenceUInt.write(value.`kept`, buf)
+    }
+}
+
+
+
+data class DcChildStream (
+    var `phase`: DcChildStreamPhase
+    , 
+    var `replayed`: kotlin.Boolean
+    , 
+    var `attachedMs`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChildStream: FfiConverterRustBuffer<DcChildStream> {
+    override fun read(buf: ByteBuffer): DcChildStream {
+        return DcChildStream(
+            FfiConverterTypeDcChildStreamPhase.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcChildStream) = (
+            FfiConverterTypeDcChildStreamPhase.allocationSize(value.`phase`) +
+            FfiConverterBoolean.allocationSize(value.`replayed`) +
+            FfiConverterLong.allocationSize(value.`attachedMs`)
+    )
+
+    override fun write(value: DcChildStream, buf: ByteBuffer) {
+            FfiConverterTypeDcChildStreamPhase.write(value.`phase`, buf)
+            FfiConverterBoolean.write(value.`replayed`, buf)
+            FfiConverterLong.write(value.`attachedMs`, buf)
     }
 }
 
@@ -6109,6 +7499,724 @@ public object FfiConverterTypeDcDiffTreeNode: FfiConverterRustBuffer<DcDiffTreeN
 
 
 /**
+ * A card as the band reads it: its id and whether a tap opens its sheet.
+ */
+data class DcDockCard (
+    var `id`: kotlin.String
+    , 
+    var `expandable`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcDockCard: FfiConverterRustBuffer<DcDockCard> {
+    override fun read(buf: ByteBuffer): DcDockCard {
+        return DcDockCard(
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcDockCard) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterBoolean.allocationSize(value.`expandable`)
+    )
+
+    override fun write(value: DcDockCard, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterBoolean.write(value.`expandable`, buf)
+    }
+}
+
+
+
+data class DcDockEntry (
+    var `id`: kotlin.String
+    , 
+    var `text`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcDockEntry: FfiConverterRustBuffer<DcDockEntry> {
+    override fun read(buf: ByteBuffer): DcDockEntry {
+        return DcDockEntry(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcDockEntry) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`text`)
+    )
+
+    override fun write(value: DcDockEntry, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`text`, buf)
+    }
+}
+
+
+
+data class DcDockKindCard (
+    var `id`: kotlin.String
+    , 
+    var `kind`: DcDockKind
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcDockKindCard: FfiConverterRustBuffer<DcDockKindCard> {
+    override fun read(buf: ByteBuffer): DcDockKindCard {
+        return DcDockKindCard(
+            FfiConverterString.read(buf),
+            FfiConverterTypeDcDockKind.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcDockKindCard) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterTypeDcDockKind.allocationSize(value.`kind`)
+    )
+
+    override fun write(value: DcDockKindCard, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterTypeDcDockKind.write(value.`kind`, buf)
+    }
+}
+
+
+
+/**
+ * `dock(rows, expanded, openId)` without the rows (the caller keeps its
+ * own): the mode, the open sheet's card, the piled cards out of sight.
+ */
+data class DcDockLayout (
+    var `mode`: DcDockMode
+    , 
+    var `frontId`: kotlin.String?
+    , 
+    var `openId`: kotlin.String?
+    , 
+    var `hidden`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcDockLayout: FfiConverterRustBuffer<DcDockLayout> {
+    override fun read(buf: ByteBuffer): DcDockLayout {
+        return DcDockLayout(
+            FfiConverterTypeDcDockMode.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcDockLayout) = (
+            FfiConverterTypeDcDockMode.allocationSize(value.`mode`) +
+            FfiConverterOptionalString.allocationSize(value.`frontId`) +
+            FfiConverterOptionalString.allocationSize(value.`openId`) +
+            FfiConverterLong.allocationSize(value.`hidden`)
+    )
+
+    override fun write(value: DcDockLayout, buf: ByteBuffer) {
+            FfiConverterTypeDcDockMode.write(value.`mode`, buf)
+            FfiConverterOptionalString.write(value.`frontId`, buf)
+            FfiConverterOptionalString.write(value.`openId`, buf)
+            FfiConverterLong.write(value.`hidden`, buf)
+    }
+}
+
+
+
+/**
+ * THE Queue's collapsed facts (task-queue.json `taskQueue`): the todo
+ * group's title and items, the completed group's title.
+ */
+data class DcDockQueue (
+    var `todoTitle`: kotlin.String
+    , 
+    var `items`: List<DcDockQueueItem>
+    , 
+    var `completedTitle`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcDockQueue: FfiConverterRustBuffer<DcDockQueue> {
+    override fun read(buf: ByteBuffer): DcDockQueue {
+        return DcDockQueue(
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeDcDockQueueItem.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcDockQueue) = (
+            FfiConverterString.allocationSize(value.`todoTitle`) +
+            FfiConverterSequenceTypeDcDockQueueItem.allocationSize(value.`items`) +
+            FfiConverterOptionalString.allocationSize(value.`completedTitle`)
+    )
+
+    override fun write(value: DcDockQueue, buf: ByteBuffer) {
+            FfiConverterString.write(value.`todoTitle`, buf)
+            FfiConverterSequenceTypeDcDockQueueItem.write(value.`items`, buf)
+            FfiConverterOptionalString.write(value.`completedTitle`, buf)
+    }
+}
+
+
+
+data class DcDockQueueItem (
+    var `label`: kotlin.String
+    , 
+    var `description`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcDockQueueItem: FfiConverterRustBuffer<DcDockQueueItem> {
+    override fun read(buf: ByteBuffer): DcDockQueueItem {
+        return DcDockQueueItem(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcDockQueueItem) = (
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterOptionalString.allocationSize(value.`description`)
+    )
+
+    override fun write(value: DcDockQueueItem, buf: ByteBuffer) {
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterOptionalString.write(value.`description`, buf)
+    }
+}
+
+
+
+data class DcDockRow (
+    var `id`: kotlin.String
+    , 
+    var `kind`: DcDockKind
+    , 
+    var `tint`: DcDockTint
+    , 
+    var `icon`: kotlin.String
+    , 
+    var `label`: kotlin.String
+    , 
+    var `caption`: kotlin.String?
+    , 
+    var `meta`: kotlin.String?
+    , 
+    var `title`: kotlin.String
+    , 
+    var `expandable`: kotlin.Boolean
+    , 
+    var `action`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcDockRow: FfiConverterRustBuffer<DcDockRow> {
+    override fun read(buf: ByteBuffer): DcDockRow {
+        return DcDockRow(
+            FfiConverterString.read(buf),
+            FfiConverterTypeDcDockKind.read(buf),
+            FfiConverterTypeDcDockTint.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcDockRow) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterTypeDcDockKind.allocationSize(value.`kind`) +
+            FfiConverterTypeDcDockTint.allocationSize(value.`tint`) +
+            FfiConverterString.allocationSize(value.`icon`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterOptionalString.allocationSize(value.`caption`) +
+            FfiConverterOptionalString.allocationSize(value.`meta`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterBoolean.allocationSize(value.`expandable`) +
+            FfiConverterOptionalString.allocationSize(value.`action`)
+    )
+
+    override fun write(value: DcDockRow, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterTypeDcDockKind.write(value.`kind`, buf)
+            FfiConverterTypeDcDockTint.write(value.`tint`, buf)
+            FfiConverterString.write(value.`icon`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterOptionalString.write(value.`caption`, buf)
+            FfiConverterOptionalString.write(value.`meta`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterBoolean.write(value.`expandable`, buf)
+            FfiConverterOptionalString.write(value.`action`, buf)
+    }
+}
+
+
+
+/**
+ * dock.json minus its cases: copy, icon concepts, test ids, the pile, the
+ * sheet, the card order and the timings.
+ */
+data class DcDockSpec (
+    var `queuedOne`: kotlin.String
+    , 
+    var `queuedMany`: kotlin.String
+    , 
+    var `questionsOne`: kotlin.String
+    , 
+    var `questionsMany`: kotlin.String
+    , 
+    var `close`: kotlin.String
+    , 
+    var `showAll`: kotlin.String
+    , 
+    var `watches`: kotlin.String
+    , 
+    var `cancelWatch`: kotlin.String
+    , 
+    var `iconPlan`: kotlin.String
+    , 
+    var `iconQuestion`: kotlin.String
+    , 
+    var `iconTasks`: kotlin.String
+    , 
+    var `iconQueued`: kotlin.String
+    , 
+    var `iconOpen`: kotlin.String
+    , 
+    var `iconClose`: kotlin.String
+    , 
+    var `iconSuggestions`: kotlin.String
+    , 
+    var `iconWatches`: kotlin.String
+    , 
+    var `testIdDock`: kotlin.String
+    , 
+    var `testIdPile`: kotlin.String
+    , 
+    var `testIdCard`: kotlin.String
+    , 
+    var `testIdSheet`: kotlin.String
+    , 
+    var `testIdSheetBody`: kotlin.String
+    , 
+    var `testIdSheetFooter`: kotlin.String
+    , 
+    var `testIdClose`: kotlin.String
+    , 
+    var `stackPeek`: kotlin.Double
+    , 
+    var `stackScaleStep`: kotlin.Double
+    , 
+    var `stackVisible`: kotlin.Long
+    , 
+    var `stackGap`: kotlin.Double
+    , 
+    var `sheetMaxHeightFraction`: kotlin.Float
+    , 
+    var `sheetRadius`: kotlin.Float
+    , 
+    var `order`: List<kotlin.String>
+    , 
+    var `autoOpenGraceMs`: kotlin.Long
+    , 
+    var `probeDeadlineMs`: kotlin.Long
+    , 
+    var `closedQueueTtlMs`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcDockSpec: FfiConverterRustBuffer<DcDockSpec> {
+    override fun read(buf: ByteBuffer): DcDockSpec {
+        return DcDockSpec(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcDockSpec) = (
+            FfiConverterString.allocationSize(value.`queuedOne`) +
+            FfiConverterString.allocationSize(value.`queuedMany`) +
+            FfiConverterString.allocationSize(value.`questionsOne`) +
+            FfiConverterString.allocationSize(value.`questionsMany`) +
+            FfiConverterString.allocationSize(value.`close`) +
+            FfiConverterString.allocationSize(value.`showAll`) +
+            FfiConverterString.allocationSize(value.`watches`) +
+            FfiConverterString.allocationSize(value.`cancelWatch`) +
+            FfiConverterString.allocationSize(value.`iconPlan`) +
+            FfiConverterString.allocationSize(value.`iconQuestion`) +
+            FfiConverterString.allocationSize(value.`iconTasks`) +
+            FfiConverterString.allocationSize(value.`iconQueued`) +
+            FfiConverterString.allocationSize(value.`iconOpen`) +
+            FfiConverterString.allocationSize(value.`iconClose`) +
+            FfiConverterString.allocationSize(value.`iconSuggestions`) +
+            FfiConverterString.allocationSize(value.`iconWatches`) +
+            FfiConverterString.allocationSize(value.`testIdDock`) +
+            FfiConverterString.allocationSize(value.`testIdPile`) +
+            FfiConverterString.allocationSize(value.`testIdCard`) +
+            FfiConverterString.allocationSize(value.`testIdSheet`) +
+            FfiConverterString.allocationSize(value.`testIdSheetBody`) +
+            FfiConverterString.allocationSize(value.`testIdSheetFooter`) +
+            FfiConverterString.allocationSize(value.`testIdClose`) +
+            FfiConverterDouble.allocationSize(value.`stackPeek`) +
+            FfiConverterDouble.allocationSize(value.`stackScaleStep`) +
+            FfiConverterLong.allocationSize(value.`stackVisible`) +
+            FfiConverterDouble.allocationSize(value.`stackGap`) +
+            FfiConverterFloat.allocationSize(value.`sheetMaxHeightFraction`) +
+            FfiConverterFloat.allocationSize(value.`sheetRadius`) +
+            FfiConverterSequenceString.allocationSize(value.`order`) +
+            FfiConverterLong.allocationSize(value.`autoOpenGraceMs`) +
+            FfiConverterLong.allocationSize(value.`probeDeadlineMs`) +
+            FfiConverterLong.allocationSize(value.`closedQueueTtlMs`)
+    )
+
+    override fun write(value: DcDockSpec, buf: ByteBuffer) {
+            FfiConverterString.write(value.`queuedOne`, buf)
+            FfiConverterString.write(value.`queuedMany`, buf)
+            FfiConverterString.write(value.`questionsOne`, buf)
+            FfiConverterString.write(value.`questionsMany`, buf)
+            FfiConverterString.write(value.`close`, buf)
+            FfiConverterString.write(value.`showAll`, buf)
+            FfiConverterString.write(value.`watches`, buf)
+            FfiConverterString.write(value.`cancelWatch`, buf)
+            FfiConverterString.write(value.`iconPlan`, buf)
+            FfiConverterString.write(value.`iconQuestion`, buf)
+            FfiConverterString.write(value.`iconTasks`, buf)
+            FfiConverterString.write(value.`iconQueued`, buf)
+            FfiConverterString.write(value.`iconOpen`, buf)
+            FfiConverterString.write(value.`iconClose`, buf)
+            FfiConverterString.write(value.`iconSuggestions`, buf)
+            FfiConverterString.write(value.`iconWatches`, buf)
+            FfiConverterString.write(value.`testIdDock`, buf)
+            FfiConverterString.write(value.`testIdPile`, buf)
+            FfiConverterString.write(value.`testIdCard`, buf)
+            FfiConverterString.write(value.`testIdSheet`, buf)
+            FfiConverterString.write(value.`testIdSheetBody`, buf)
+            FfiConverterString.write(value.`testIdSheetFooter`, buf)
+            FfiConverterString.write(value.`testIdClose`, buf)
+            FfiConverterDouble.write(value.`stackPeek`, buf)
+            FfiConverterDouble.write(value.`stackScaleStep`, buf)
+            FfiConverterLong.write(value.`stackVisible`, buf)
+            FfiConverterDouble.write(value.`stackGap`, buf)
+            FfiConverterFloat.write(value.`sheetMaxHeightFraction`, buf)
+            FfiConverterFloat.write(value.`sheetRadius`, buf)
+            FfiConverterSequenceString.write(value.`order`, buf)
+            FfiConverterLong.write(value.`autoOpenGraceMs`, buf)
+            FfiConverterLong.write(value.`probeDeadlineMs`, buf)
+            FfiConverterLong.write(value.`closedQueueTtlMs`, buf)
+    }
+}
+
+
+
+/**
+ * waits.json `waitsView(..).strip`.
+ */
+data class DcDockStrip (
+    var `caption`: kotlin.String
+    , 
+    var `title`: kotlin.String
+    , 
+    var `meta`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcDockStrip: FfiConverterRustBuffer<DcDockStrip> {
+    override fun read(buf: ByteBuffer): DcDockStrip {
+        return DcDockStrip(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcDockStrip) = (
+            FfiConverterString.allocationSize(value.`caption`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterOptionalString.allocationSize(value.`meta`)
+    )
+
+    override fun write(value: DcDockStrip, buf: ByteBuffer) {
+            FfiConverterString.write(value.`caption`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterOptionalString.write(value.`meta`, buf)
+    }
+}
+
+
+
+/**
+ * One suggestions row: its id, header and items as (state, title).
+ */
+data class DcDockSuggestionsRow (
+    var `id`: kotlin.String
+    , 
+    var `header`: kotlin.String
+    , 
+    var `items`: List<DcDockEntry>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcDockSuggestionsRow: FfiConverterRustBuffer<DcDockSuggestionsRow> {
+    override fun read(buf: ByteBuffer): DcDockSuggestionsRow {
+        return DcDockSuggestionsRow(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeDcDockEntry.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcDockSuggestionsRow) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`header`) +
+            FfiConverterSequenceTypeDcDockEntry.allocationSize(value.`items`)
+    )
+
+    override fun write(value: DcDockSuggestionsRow, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`header`, buf)
+            FfiConverterSequenceTypeDcDockEntry.write(value.`items`, buf)
+    }
+}
+
+
+
+/**
+ * A member as the Lead Assistant and `@` lists read them.
+ */
+data class DcMemberRef (
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String?
+    , 
+    var `email`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcMemberRef: FfiConverterRustBuffer<DcMemberRef> {
+    override fun read(buf: ByteBuffer): DcMemberRef {
+        return DcMemberRef(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcMemberRef) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterOptionalString.allocationSize(value.`name`) +
+            FfiConverterOptionalString.allocationSize(value.`email`)
+    )
+
+    override fun write(value: DcMemberRef, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterOptionalString.write(value.`name`, buf)
+            FfiConverterOptionalString.write(value.`email`, buf)
+    }
+}
+
+
+
+/**
+ * The member's voice settings (`voice.get`).
+ */
+data class DcMemberVoice (
+    var `language`: kotlin.String
+    , 
+    var `voiceFile`: kotlin.String
+    , 
+    var `voiceTranscript`: kotlin.String
+    , 
+    var `wakePhrase`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcMemberVoice: FfiConverterRustBuffer<DcMemberVoice> {
+    override fun read(buf: ByteBuffer): DcMemberVoice {
+        return DcMemberVoice(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcMemberVoice) = (
+            FfiConverterString.allocationSize(value.`language`) +
+            FfiConverterString.allocationSize(value.`voiceFile`) +
+            FfiConverterString.allocationSize(value.`voiceTranscript`) +
+            FfiConverterString.allocationSize(value.`wakePhrase`)
+    )
+
+    override fun write(value: DcMemberVoice, buf: ByteBuffer) {
+            FfiConverterString.write(value.`language`, buf)
+            FfiConverterString.write(value.`voiceFile`, buf)
+            FfiConverterString.write(value.`voiceTranscript`, buf)
+            FfiConverterString.write(value.`wakePhrase`, buf)
+    }
+}
+
+
+
+/**
  * A pick: `label` shown, `value` sent (filters, runner options, file modes).
  */
 data class DcOption (
@@ -6144,6 +8252,220 @@ public object FfiConverterTypeDcOption: FfiConverterRustBuffer<DcOption> {
     override fun write(value: DcOption, buf: ByteBuffer) {
             FfiConverterString.write(value.`label`, buf)
             FfiConverterString.write(value.`value`, buf)
+    }
+}
+
+
+
+/**
+ * A rendered prompt: `actions` in display order, `focus` = an action id.
+ */
+data class DcPrompt (
+    var `id`: kotlin.String
+    , 
+    var `title`: kotlin.String
+    , 
+    var `body`: kotlin.String?
+    , 
+    var `actions`: List<DcPromptAction>
+    , 
+    var `focus`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcPrompt: FfiConverterRustBuffer<DcPrompt> {
+    override fun read(buf: ByteBuffer): DcPrompt {
+        return DcPrompt(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceTypeDcPromptAction.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcPrompt) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterOptionalString.allocationSize(value.`body`) +
+            FfiConverterSequenceTypeDcPromptAction.allocationSize(value.`actions`) +
+            FfiConverterString.allocationSize(value.`focus`)
+    )
+
+    override fun write(value: DcPrompt, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterOptionalString.write(value.`body`, buf)
+            FfiConverterSequenceTypeDcPromptAction.write(value.`actions`, buf)
+            FfiConverterString.write(value.`focus`, buf)
+    }
+}
+
+
+
+data class DcPromptAction (
+    var `id`: kotlin.String
+    , 
+    var `label`: kotlin.String
+    , 
+    var `role`: DcPromptRole
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcPromptAction: FfiConverterRustBuffer<DcPromptAction> {
+    override fun read(buf: ByteBuffer): DcPromptAction {
+        return DcPromptAction(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeDcPromptRole.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcPromptAction) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterTypeDcPromptRole.allocationSize(value.`role`)
+    )
+
+    override fun write(value: DcPromptAction, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterTypeDcPromptRole.write(value.`role`, buf)
+    }
+}
+
+
+
+/**
+ * One fixture entry: its `title*`/`body*` templates as (key, template) in
+ * fixture order, its params, actions and focus.
+ */
+data class DcPromptSpec (
+    var `id`: kotlin.String
+    , 
+    var `copyKeys`: List<kotlin.String>
+    , 
+    var `copyTexts`: List<kotlin.String>
+    , 
+    var `params`: List<kotlin.String>
+    , 
+    var `actions`: List<DcPromptAction>
+    , 
+    var `focus`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcPromptSpec: FfiConverterRustBuffer<DcPromptSpec> {
+    override fun read(buf: ByteBuffer): DcPromptSpec {
+        return DcPromptSpec(
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypeDcPromptAction.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcPromptSpec) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterSequenceString.allocationSize(value.`copyKeys`) +
+            FfiConverterSequenceString.allocationSize(value.`copyTexts`) +
+            FfiConverterSequenceString.allocationSize(value.`params`) +
+            FfiConverterSequenceTypeDcPromptAction.allocationSize(value.`actions`) +
+            FfiConverterString.allocationSize(value.`focus`)
+    )
+
+    override fun write(value: DcPromptSpec, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterSequenceString.write(value.`copyKeys`, buf)
+            FfiConverterSequenceString.write(value.`copyTexts`, buf)
+            FfiConverterSequenceString.write(value.`params`, buf)
+            FfiConverterSequenceTypeDcPromptAction.write(value.`actions`, buf)
+            FfiConverterString.write(value.`focus`, buf)
+    }
+}
+
+
+
+data class DcResolvedVoice (
+    var `language`: kotlin.String
+    , 
+    var `clip`: DcVoiceClip?
+    , 
+    var `clipLabel`: kotlin.String
+    , 
+    var `transcript`: kotlin.String
+    , 
+    var `wakePhrase`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcResolvedVoice: FfiConverterRustBuffer<DcResolvedVoice> {
+    override fun read(buf: ByteBuffer): DcResolvedVoice {
+        return DcResolvedVoice(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalTypeDcVoiceClip.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcResolvedVoice) = (
+            FfiConverterString.allocationSize(value.`language`) +
+            FfiConverterOptionalTypeDcVoiceClip.allocationSize(value.`clip`) +
+            FfiConverterString.allocationSize(value.`clipLabel`) +
+            FfiConverterString.allocationSize(value.`transcript`) +
+            FfiConverterString.allocationSize(value.`wakePhrase`)
+    )
+
+    override fun write(value: DcResolvedVoice, buf: ByteBuffer) {
+            FfiConverterString.write(value.`language`, buf)
+            FfiConverterOptionalTypeDcVoiceClip.write(value.`clip`, buf)
+            FfiConverterString.write(value.`clipLabel`, buf)
+            FfiConverterString.write(value.`transcript`, buf)
+            FfiConverterString.write(value.`wakePhrase`, buf)
     }
 }
 
@@ -6449,6 +8771,448 @@ public object FfiConverterTypeDcRunnerSettings: FfiConverterRustBuffer<DcRunnerS
 
 
 
+data class DcRunsOnDevice (
+    var `deviceId`: kotlin.String
+    , 
+    var `kind`: kotlin.String?
+    , 
+    var `online`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcRunsOnDevice: FfiConverterRustBuffer<DcRunsOnDevice> {
+    override fun read(buf: ByteBuffer): DcRunsOnDevice {
+        return DcRunsOnDevice(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcRunsOnDevice) = (
+            FfiConverterString.allocationSize(value.`deviceId`) +
+            FfiConverterOptionalString.allocationSize(value.`kind`) +
+            FfiConverterBoolean.allocationSize(value.`online`)
+    )
+
+    override fun write(value: DcRunsOnDevice, buf: ByteBuffer) {
+            FfiConverterString.write(value.`deviceId`, buf)
+            FfiConverterOptionalString.write(value.`kind`, buf)
+            FfiConverterBoolean.write(value.`online`, buf)
+    }
+}
+
+
+
+data class DcRunsOnRow (
+    var `id`: kotlin.String
+    , 
+    var `description`: kotlin.String?
+    , 
+    var `disabled`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcRunsOnRow: FfiConverterRustBuffer<DcRunsOnRow> {
+    override fun read(buf: ByteBuffer): DcRunsOnRow {
+        return DcRunsOnRow(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcRunsOnRow) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterOptionalString.allocationSize(value.`description`) +
+            FfiConverterBoolean.allocationSize(value.`disabled`)
+    )
+
+    override fun write(value: DcRunsOnRow, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterOptionalString.write(value.`description`, buf)
+            FfiConverterBoolean.write(value.`disabled`, buf)
+    }
+}
+
+
+
+/**
+ * A `run` binding's facts the Triggers row reads (`records.op/kind`, the
+ * action, `upstream/tool`, a hand-off's agent).
+ */
+data class DcTriggerRun (
+    var `agent`: kotlin.String?
+    , 
+    /**
+     * `records` is an object: its `op` and `kind`.
+     */
+    var `records`: kotlin.Boolean
+    , 
+    var `recordsOp`: kotlin.String?
+    , 
+    var `recordsKind`: kotlin.String?
+    , 
+    var `action`: kotlin.String?
+    , 
+    var `upstream`: kotlin.String?
+    , 
+    var `tool`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcTriggerRun: FfiConverterRustBuffer<DcTriggerRun> {
+    override fun read(buf: ByteBuffer): DcTriggerRun {
+        return DcTriggerRun(
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcTriggerRun) = (
+            FfiConverterOptionalString.allocationSize(value.`agent`) +
+            FfiConverterBoolean.allocationSize(value.`records`) +
+            FfiConverterOptionalString.allocationSize(value.`recordsOp`) +
+            FfiConverterOptionalString.allocationSize(value.`recordsKind`) +
+            FfiConverterOptionalString.allocationSize(value.`action`) +
+            FfiConverterOptionalString.allocationSize(value.`upstream`) +
+            FfiConverterOptionalString.allocationSize(value.`tool`)
+    )
+
+    override fun write(value: DcTriggerRun, buf: ByteBuffer) {
+            FfiConverterOptionalString.write(value.`agent`, buf)
+            FfiConverterBoolean.write(value.`records`, buf)
+            FfiConverterOptionalString.write(value.`recordsOp`, buf)
+            FfiConverterOptionalString.write(value.`recordsKind`, buf)
+            FfiConverterOptionalString.write(value.`action`, buf)
+            FfiConverterOptionalString.write(value.`upstream`, buf)
+            FfiConverterOptionalString.write(value.`tool`, buf)
+    }
+}
+
+
+
+/**
+ * One Triggers row: its sentence and second line.
+ */
+data class DcTriggerText (
+    var `summary`: kotlin.String
+    , 
+    var `detail`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcTriggerText: FfiConverterRustBuffer<DcTriggerText> {
+    override fun read(buf: ByteBuffer): DcTriggerText {
+        return DcTriggerText(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcTriggerText) = (
+            FfiConverterString.allocationSize(value.`summary`) +
+            FfiConverterOptionalString.allocationSize(value.`detail`)
+    )
+
+    override fun write(value: DcTriggerText, buf: ByteBuffer) {
+            FfiConverterString.write(value.`summary`, buf)
+            FfiConverterOptionalString.write(value.`detail`, buf)
+    }
+}
+
+
+
+data class DcWakeAgent (
+    var `id`: kotlin.String
+    , 
+    var `role`: kotlin.String?
+    , 
+    var `name`: kotlin.String
+    , 
+    var `voice`: DcAgentVoice
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcWakeAgent: FfiConverterRustBuffer<DcWakeAgent> {
+    override fun read(buf: ByteBuffer): DcWakeAgent {
+        return DcWakeAgent(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeDcAgentVoice.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcWakeAgent) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterOptionalString.allocationSize(value.`role`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterTypeDcAgentVoice.allocationSize(value.`voice`)
+    )
+
+    override fun write(value: DcWakeAgent, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterOptionalString.write(value.`role`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterTypeDcAgentVoice.write(value.`voice`, buf)
+    }
+}
+
+
+
+/**
+ * The member's voice settings and their agents, as the wake rules read them.
+ */
+data class DcWakeInput (
+    var `voiceDeviceId`: kotlin.String?
+    , 
+    var `agentId`: kotlin.String?
+    , 
+    var `wakeWord`: kotlin.Boolean
+    , 
+    var `wakeAgentIds`: List<kotlin.String>
+    , 
+    var `member`: DcMemberVoice
+    , 
+    var `agents`: List<DcWakeAgent>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcWakeInput: FfiConverterRustBuffer<DcWakeInput> {
+    override fun read(buf: ByteBuffer): DcWakeInput {
+        return DcWakeInput(
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterTypeDcMemberVoice.read(buf),
+            FfiConverterSequenceTypeDcWakeAgent.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcWakeInput) = (
+            FfiConverterOptionalString.allocationSize(value.`voiceDeviceId`) +
+            FfiConverterOptionalString.allocationSize(value.`agentId`) +
+            FfiConverterBoolean.allocationSize(value.`wakeWord`) +
+            FfiConverterSequenceString.allocationSize(value.`wakeAgentIds`) +
+            FfiConverterTypeDcMemberVoice.allocationSize(value.`member`) +
+            FfiConverterSequenceTypeDcWakeAgent.allocationSize(value.`agents`)
+    )
+
+    override fun write(value: DcWakeInput, buf: ByteBuffer) {
+            FfiConverterOptionalString.write(value.`voiceDeviceId`, buf)
+            FfiConverterOptionalString.write(value.`agentId`, buf)
+            FfiConverterBoolean.write(value.`wakeWord`, buf)
+            FfiConverterSequenceString.write(value.`wakeAgentIds`, buf)
+            FfiConverterTypeDcMemberVoice.write(value.`member`, buf)
+            FfiConverterSequenceTypeDcWakeAgent.write(value.`agents`, buf)
+    }
+}
+
+
+
+data class DcWakeListener (
+    var `agentId`: kotlin.String
+    , 
+    var `phrase`: kotlin.String
+    , 
+    var `language`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcWakeListener: FfiConverterRustBuffer<DcWakeListener> {
+    override fun read(buf: ByteBuffer): DcWakeListener {
+        return DcWakeListener(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcWakeListener) = (
+            FfiConverterString.allocationSize(value.`agentId`) +
+            FfiConverterString.allocationSize(value.`phrase`) +
+            FfiConverterString.allocationSize(value.`language`)
+    )
+
+    override fun write(value: DcWakeListener, buf: ByteBuffer) {
+            FfiConverterString.write(value.`agentId`, buf)
+            FfiConverterString.write(value.`phrase`, buf)
+            FfiConverterString.write(value.`language`, buf)
+    }
+}
+
+
+
+/**
+ * One agent's `wake-word` row and whether it listens now.
+ */
+data class DcWakeRow (
+    var `on`: kotlin.Boolean
+    , 
+    var `error`: kotlin.String?
+    , 
+    var `listening`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcWakeRow: FfiConverterRustBuffer<DcWakeRow> {
+    override fun read(buf: ByteBuffer): DcWakeRow {
+        return DcWakeRow(
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcWakeRow) = (
+            FfiConverterBoolean.allocationSize(value.`on`) +
+            FfiConverterOptionalString.allocationSize(value.`error`) +
+            FfiConverterBoolean.allocationSize(value.`listening`)
+    )
+
+    override fun write(value: DcWakeRow, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`on`, buf)
+            FfiConverterOptionalString.write(value.`error`, buf)
+            FfiConverterBoolean.write(value.`listening`, buf)
+    }
+}
+
+
+
+data class DcWakeToggle (
+    var `wakeWord`: kotlin.Boolean
+    , 
+    var `wakeAgentIds`: List<kotlin.String>
+    , 
+    /**
+     * The refusal's copy; none when it goes, or when the agent is no team
+     * agent of the member's (the server's NOT_FOUND: unchanged).
+     */
+    var `error`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcWakeToggle: FfiConverterRustBuffer<DcWakeToggle> {
+    override fun read(buf: ByteBuffer): DcWakeToggle {
+        return DcWakeToggle(
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcWakeToggle) = (
+            FfiConverterBoolean.allocationSize(value.`wakeWord`) +
+            FfiConverterSequenceString.allocationSize(value.`wakeAgentIds`) +
+            FfiConverterOptionalString.allocationSize(value.`error`)
+    )
+
+    override fun write(value: DcWakeToggle, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`wakeWord`, buf)
+            FfiConverterSequenceString.write(value.`wakeAgentIds`, buf)
+            FfiConverterOptionalString.write(value.`error`, buf)
+    }
+}
+
+
+
 /**
  * A check's glyph (pr-checks.json), in list order.
  */
@@ -6516,6 +9280,78 @@ public object FfiConverterTypeDcCheckTone: FfiConverterRustBuffer<DcCheckTone> {
     override fun allocationSize(value: DcCheckTone) = 4UL
 
     override fun write(value: DcCheckTone, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class DcChildQueueState {
+    
+    OPEN,
+    CLOSED,
+    UNKNOWN;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChildQueueState: FfiConverterRustBuffer<DcChildQueueState> {
+    override fun read(buf: ByteBuffer) = try {
+        DcChildQueueState.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: DcChildQueueState) = 4UL
+
+    override fun write(value: DcChildQueueState, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class DcChildStreamPhase {
+    
+    CONNECTING,
+    LIVE,
+    STARTING,
+    CLOSED,
+    ENDED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcChildStreamPhase: FfiConverterRustBuffer<DcChildStreamPhase> {
+    override fun read(buf: ByteBuffer) = try {
+        DcChildStreamPhase.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: DcChildStreamPhase) = 4UL
+
+    override fun write(value: DcChildStreamPhase, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -6957,6 +9793,369 @@ public object FfiConverterTypeDcDiffTreeKind: FfiConverterRustBuffer<DcDiffTreeK
 
 
 
+enum class DcDockKind {
+    
+    PLAN,
+    QUESTION,
+    TASKS,
+    QUEUED,
+    WATCHES,
+    SUGGESTIONS,
+    BANNER;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcDockKind: FfiConverterRustBuffer<DcDockKind> {
+    override fun read(buf: ByteBuffer) = try {
+        DcDockKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: DcDockKind) = 4UL
+
+    override fun write(value: DcDockKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class DcDockMode {
+    
+    NONE,
+    SINGLE,
+    PILE,
+    FANNED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcDockMode: FfiConverterRustBuffer<DcDockMode> {
+    override fun read(buf: ByteBuffer) = try {
+        DcDockMode.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: DcDockMode) = 4UL
+
+    override fun write(value: DcDockMode, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * What a host hands the Dock.
+ */
+sealed class DcDockSource {
+    
+    /**
+     * A waiting plan (`plan`) or question; `questions` = a plan's count.
+     */
+    data class Ask(
+        val `id`: kotlin.String, 
+        val `plan`: kotlin.Boolean, 
+        val `text`: kotlin.String, 
+        val `sessionName`: kotlin.String?, 
+        val `questions`: kotlin.Long, 
+        val `createdAt`: kotlin.Long) : DcDockSource()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Tasks(
+        val `queue`: at.exponential.domain.ffi.DcDockQueue?, 
+        val `sessionName`: kotlin.String?) : DcDockSource()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Queued(
+        val `messages`: List<at.exponential.domain.ffi.DcDockEntry>) : DcDockSource()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * `watches` = (id, label) of each watch.
+     */
+    data class Watches(
+        val `watches`: List<at.exponential.domain.ffi.DcDockEntry>, 
+        val `strip`: at.exponential.domain.ffi.DcDockStrip?) : DcDockSource()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Suggestions(
+        val `id`: kotlin.String, 
+        val `label`: kotlin.String, 
+        val `caption`: kotlin.String?, 
+        val `title`: kotlin.String, 
+        val `open`: kotlin.Long) : DcDockSource()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Banner(
+        val `id`: kotlin.String, 
+        val `icon`: kotlin.String, 
+        val `label`: kotlin.String, 
+        val `text`: kotlin.String, 
+        val `tone`: at.exponential.domain.ffi.DcDockTint, 
+        val `action`: kotlin.String?) : DcDockSource()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcDockSource : FfiConverterRustBuffer<DcDockSource>{
+    override fun read(buf: ByteBuffer): DcDockSource {
+        return when(buf.getInt()) {
+            1 -> DcDockSource.Ask(
+                FfiConverterString.read(buf),
+                FfiConverterBoolean.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterLong.read(buf),
+                FfiConverterLong.read(buf),
+                )
+            2 -> DcDockSource.Tasks(
+                FfiConverterOptionalTypeDcDockQueue.read(buf),
+                FfiConverterOptionalString.read(buf),
+                )
+            3 -> DcDockSource.Queued(
+                FfiConverterSequenceTypeDcDockEntry.read(buf),
+                )
+            4 -> DcDockSource.Watches(
+                FfiConverterSequenceTypeDcDockEntry.read(buf),
+                FfiConverterOptionalTypeDcDockStrip.read(buf),
+                )
+            5 -> DcDockSource.Suggestions(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterLong.read(buf),
+                )
+            6 -> DcDockSource.Banner(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterTypeDcDockTint.read(buf),
+                FfiConverterOptionalString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: DcDockSource): ULong = when(value) {
+        is DcDockSource.Ask -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`id`)
+                + FfiConverterBoolean.allocationSize(value.`plan`)
+                + FfiConverterString.allocationSize(value.`text`)
+                + FfiConverterOptionalString.allocationSize(value.`sessionName`)
+                + FfiConverterLong.allocationSize(value.`questions`)
+                + FfiConverterLong.allocationSize(value.`createdAt`)
+            )
+        }
+        is DcDockSource.Tasks -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalTypeDcDockQueue.allocationSize(value.`queue`)
+                + FfiConverterOptionalString.allocationSize(value.`sessionName`)
+            )
+        }
+        is DcDockSource.Queued -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterSequenceTypeDcDockEntry.allocationSize(value.`messages`)
+            )
+        }
+        is DcDockSource.Watches -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterSequenceTypeDcDockEntry.allocationSize(value.`watches`)
+                + FfiConverterOptionalTypeDcDockStrip.allocationSize(value.`strip`)
+            )
+        }
+        is DcDockSource.Suggestions -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`id`)
+                + FfiConverterString.allocationSize(value.`label`)
+                + FfiConverterOptionalString.allocationSize(value.`caption`)
+                + FfiConverterString.allocationSize(value.`title`)
+                + FfiConverterLong.allocationSize(value.`open`)
+            )
+        }
+        is DcDockSource.Banner -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`id`)
+                + FfiConverterString.allocationSize(value.`icon`)
+                + FfiConverterString.allocationSize(value.`label`)
+                + FfiConverterString.allocationSize(value.`text`)
+                + FfiConverterTypeDcDockTint.allocationSize(value.`tone`)
+                + FfiConverterOptionalString.allocationSize(value.`action`)
+            )
+        }
+    }
+
+    override fun write(value: DcDockSource, buf: ByteBuffer) {
+        when(value) {
+            is DcDockSource.Ask -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`id`, buf)
+                FfiConverterBoolean.write(value.`plan`, buf)
+                FfiConverterString.write(value.`text`, buf)
+                FfiConverterOptionalString.write(value.`sessionName`, buf)
+                FfiConverterLong.write(value.`questions`, buf)
+                FfiConverterLong.write(value.`createdAt`, buf)
+                Unit
+            }
+            is DcDockSource.Tasks -> {
+                buf.putInt(2)
+                FfiConverterOptionalTypeDcDockQueue.write(value.`queue`, buf)
+                FfiConverterOptionalString.write(value.`sessionName`, buf)
+                Unit
+            }
+            is DcDockSource.Queued -> {
+                buf.putInt(3)
+                FfiConverterSequenceTypeDcDockEntry.write(value.`messages`, buf)
+                Unit
+            }
+            is DcDockSource.Watches -> {
+                buf.putInt(4)
+                FfiConverterSequenceTypeDcDockEntry.write(value.`watches`, buf)
+                FfiConverterOptionalTypeDcDockStrip.write(value.`strip`, buf)
+                Unit
+            }
+            is DcDockSource.Suggestions -> {
+                buf.putInt(5)
+                FfiConverterString.write(value.`id`, buf)
+                FfiConverterString.write(value.`label`, buf)
+                FfiConverterOptionalString.write(value.`caption`, buf)
+                FfiConverterString.write(value.`title`, buf)
+                FfiConverterLong.write(value.`open`, buf)
+                Unit
+            }
+            is DcDockSource.Banner -> {
+                buf.putInt(6)
+                FfiConverterString.write(value.`id`, buf)
+                FfiConverterString.write(value.`icon`, buf)
+                FfiConverterString.write(value.`label`, buf)
+                FfiConverterString.write(value.`text`, buf)
+                FfiConverterTypeDcDockTint.write(value.`tone`, buf)
+                FfiConverterOptionalString.write(value.`action`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+
+enum class DcDockTint {
+    
+    PLAN,
+    QUESTION,
+    MUTED,
+    WARNING;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcDockTint: FfiConverterRustBuffer<DcDockTint> {
+    override fun read(buf: ByteBuffer) = try {
+        DcDockTint.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: DcDockTint) = 4UL
+
+    override fun write(value: DcDockTint, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
 
 /**
  * What a call can fail with.
@@ -7073,6 +10272,791 @@ public object FfiConverterTypeDcError : FfiConverterRustBuffer<DcException> {
 
 
 
+/**
+ * Which prompt, with its params (one per builder; Android
+ * `Prompts.<Entry>.prompt(…)`).
+ */
+sealed class DcPromptRequest {
+    
+    data class DeleteIssue(
+        val `identifier`: kotlin.String) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class PurgeIssue(
+        val `identifier`: kotlin.String) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class DeleteIssues(
+        val `count`: kotlin.Long) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class DeleteFile(
+        val `filename`: kotlin.String) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class MoveIssue(
+        val `identifier`: kotlin.String, 
+        val `board`: kotlin.String) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class MergeIssuePr(
+        val `number`: kotlin.Long?, 
+        val `issueCount`: kotlin.Long) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class MergeRunPr(
+        val `number`: kotlin.Long?) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class MergeNowPr(
+        val `number`: kotlin.Long?, 
+        val `stack`: kotlin.Boolean) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    object StopRun : DcPromptRequest()
+    
+    
+    data class ResumeRun(
+        val `device`: kotlin.String?) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    object DeleteTrigger : DcPromptRequest()
+    
+    
+    data class DeleteAction(
+        val `name`: kotlin.String) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class RemoveDevice(
+        val `name`: kotlin.String) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class RemoveDeviceShare(
+        val `name`: kotlin.String) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class DeleteTeam(
+        val `name`: kotlin.String) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class TrashBoard(
+        val `name`: kotlin.String) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class DeleteLabel(
+        val `name`: kotlin.String) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class RemoveMember(
+        val `name`: kotlin.String) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class LeaveTeam(
+        val `name`: kotlin.String) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class MakeOwner(
+        val `name`: kotlin.String) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class MakeMember(
+        val `name`: kotlin.String) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class RemoveRepository(
+        val `fullName`: kotlin.String) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class UnlinkSignInMethod(
+        val `provider`: kotlin.String) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    object RemovePassword : DcPromptRequest()
+    
+    
+    data class RemovePasskey(
+        val `name`: kotlin.String?) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class DeleteAccount(
+        val `server`: kotlin.String?) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class RemoveServer(
+        val `server`: kotlin.String) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class RotateWebhookSecret(
+        val `hook`: kotlin.String) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class RevokeMcpClient(
+        val `client`: kotlin.String) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class ExponentialUiConsent(
+        val `tool`: kotlin.String, 
+        val `destructive`: kotlin.Boolean) : DcPromptRequest()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcPromptRequest : FfiConverterRustBuffer<DcPromptRequest>{
+    override fun read(buf: ByteBuffer): DcPromptRequest {
+        return when(buf.getInt()) {
+            1 -> DcPromptRequest.DeleteIssue(
+                FfiConverterString.read(buf),
+                )
+            2 -> DcPromptRequest.PurgeIssue(
+                FfiConverterString.read(buf),
+                )
+            3 -> DcPromptRequest.DeleteIssues(
+                FfiConverterLong.read(buf),
+                )
+            4 -> DcPromptRequest.DeleteFile(
+                FfiConverterString.read(buf),
+                )
+            5 -> DcPromptRequest.MoveIssue(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            6 -> DcPromptRequest.MergeIssuePr(
+                FfiConverterOptionalLong.read(buf),
+                FfiConverterLong.read(buf),
+                )
+            7 -> DcPromptRequest.MergeRunPr(
+                FfiConverterOptionalLong.read(buf),
+                )
+            8 -> DcPromptRequest.MergeNowPr(
+                FfiConverterOptionalLong.read(buf),
+                FfiConverterBoolean.read(buf),
+                )
+            9 -> DcPromptRequest.StopRun
+            10 -> DcPromptRequest.ResumeRun(
+                FfiConverterOptionalString.read(buf),
+                )
+            11 -> DcPromptRequest.DeleteTrigger
+            12 -> DcPromptRequest.DeleteAction(
+                FfiConverterString.read(buf),
+                )
+            13 -> DcPromptRequest.RemoveDevice(
+                FfiConverterString.read(buf),
+                )
+            14 -> DcPromptRequest.RemoveDeviceShare(
+                FfiConverterString.read(buf),
+                )
+            15 -> DcPromptRequest.DeleteTeam(
+                FfiConverterString.read(buf),
+                )
+            16 -> DcPromptRequest.TrashBoard(
+                FfiConverterString.read(buf),
+                )
+            17 -> DcPromptRequest.DeleteLabel(
+                FfiConverterString.read(buf),
+                )
+            18 -> DcPromptRequest.RemoveMember(
+                FfiConverterString.read(buf),
+                )
+            19 -> DcPromptRequest.LeaveTeam(
+                FfiConverterString.read(buf),
+                )
+            20 -> DcPromptRequest.MakeOwner(
+                FfiConverterString.read(buf),
+                )
+            21 -> DcPromptRequest.MakeMember(
+                FfiConverterString.read(buf),
+                )
+            22 -> DcPromptRequest.RemoveRepository(
+                FfiConverterString.read(buf),
+                )
+            23 -> DcPromptRequest.UnlinkSignInMethod(
+                FfiConverterString.read(buf),
+                )
+            24 -> DcPromptRequest.RemovePassword
+            25 -> DcPromptRequest.RemovePasskey(
+                FfiConverterOptionalString.read(buf),
+                )
+            26 -> DcPromptRequest.DeleteAccount(
+                FfiConverterOptionalString.read(buf),
+                )
+            27 -> DcPromptRequest.RemoveServer(
+                FfiConverterString.read(buf),
+                )
+            28 -> DcPromptRequest.RotateWebhookSecret(
+                FfiConverterString.read(buf),
+                )
+            29 -> DcPromptRequest.RevokeMcpClient(
+                FfiConverterString.read(buf),
+                )
+            30 -> DcPromptRequest.ExponentialUiConsent(
+                FfiConverterString.read(buf),
+                FfiConverterBoolean.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: DcPromptRequest): ULong = when(value) {
+        is DcPromptRequest.DeleteIssue -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`identifier`)
+            )
+        }
+        is DcPromptRequest.PurgeIssue -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`identifier`)
+            )
+        }
+        is DcPromptRequest.DeleteIssues -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterLong.allocationSize(value.`count`)
+            )
+        }
+        is DcPromptRequest.DeleteFile -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`filename`)
+            )
+        }
+        is DcPromptRequest.MoveIssue -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`identifier`)
+                + FfiConverterString.allocationSize(value.`board`)
+            )
+        }
+        is DcPromptRequest.MergeIssuePr -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalLong.allocationSize(value.`number`)
+                + FfiConverterLong.allocationSize(value.`issueCount`)
+            )
+        }
+        is DcPromptRequest.MergeRunPr -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalLong.allocationSize(value.`number`)
+            )
+        }
+        is DcPromptRequest.MergeNowPr -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalLong.allocationSize(value.`number`)
+                + FfiConverterBoolean.allocationSize(value.`stack`)
+            )
+        }
+        is DcPromptRequest.StopRun -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is DcPromptRequest.ResumeRun -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalString.allocationSize(value.`device`)
+            )
+        }
+        is DcPromptRequest.DeleteTrigger -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is DcPromptRequest.DeleteAction -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`name`)
+            )
+        }
+        is DcPromptRequest.RemoveDevice -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`name`)
+            )
+        }
+        is DcPromptRequest.RemoveDeviceShare -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`name`)
+            )
+        }
+        is DcPromptRequest.DeleteTeam -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`name`)
+            )
+        }
+        is DcPromptRequest.TrashBoard -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`name`)
+            )
+        }
+        is DcPromptRequest.DeleteLabel -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`name`)
+            )
+        }
+        is DcPromptRequest.RemoveMember -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`name`)
+            )
+        }
+        is DcPromptRequest.LeaveTeam -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`name`)
+            )
+        }
+        is DcPromptRequest.MakeOwner -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`name`)
+            )
+        }
+        is DcPromptRequest.MakeMember -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`name`)
+            )
+        }
+        is DcPromptRequest.RemoveRepository -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`fullName`)
+            )
+        }
+        is DcPromptRequest.UnlinkSignInMethod -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`provider`)
+            )
+        }
+        is DcPromptRequest.RemovePassword -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is DcPromptRequest.RemovePasskey -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalString.allocationSize(value.`name`)
+            )
+        }
+        is DcPromptRequest.DeleteAccount -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalString.allocationSize(value.`server`)
+            )
+        }
+        is DcPromptRequest.RemoveServer -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`server`)
+            )
+        }
+        is DcPromptRequest.RotateWebhookSecret -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`hook`)
+            )
+        }
+        is DcPromptRequest.RevokeMcpClient -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`client`)
+            )
+        }
+        is DcPromptRequest.ExponentialUiConsent -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`tool`)
+                + FfiConverterBoolean.allocationSize(value.`destructive`)
+            )
+        }
+    }
+
+    override fun write(value: DcPromptRequest, buf: ByteBuffer) {
+        when(value) {
+            is DcPromptRequest.DeleteIssue -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`identifier`, buf)
+                Unit
+            }
+            is DcPromptRequest.PurgeIssue -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`identifier`, buf)
+                Unit
+            }
+            is DcPromptRequest.DeleteIssues -> {
+                buf.putInt(3)
+                FfiConverterLong.write(value.`count`, buf)
+                Unit
+            }
+            is DcPromptRequest.DeleteFile -> {
+                buf.putInt(4)
+                FfiConverterString.write(value.`filename`, buf)
+                Unit
+            }
+            is DcPromptRequest.MoveIssue -> {
+                buf.putInt(5)
+                FfiConverterString.write(value.`identifier`, buf)
+                FfiConverterString.write(value.`board`, buf)
+                Unit
+            }
+            is DcPromptRequest.MergeIssuePr -> {
+                buf.putInt(6)
+                FfiConverterOptionalLong.write(value.`number`, buf)
+                FfiConverterLong.write(value.`issueCount`, buf)
+                Unit
+            }
+            is DcPromptRequest.MergeRunPr -> {
+                buf.putInt(7)
+                FfiConverterOptionalLong.write(value.`number`, buf)
+                Unit
+            }
+            is DcPromptRequest.MergeNowPr -> {
+                buf.putInt(8)
+                FfiConverterOptionalLong.write(value.`number`, buf)
+                FfiConverterBoolean.write(value.`stack`, buf)
+                Unit
+            }
+            is DcPromptRequest.StopRun -> {
+                buf.putInt(9)
+                Unit
+            }
+            is DcPromptRequest.ResumeRun -> {
+                buf.putInt(10)
+                FfiConverterOptionalString.write(value.`device`, buf)
+                Unit
+            }
+            is DcPromptRequest.DeleteTrigger -> {
+                buf.putInt(11)
+                Unit
+            }
+            is DcPromptRequest.DeleteAction -> {
+                buf.putInt(12)
+                FfiConverterString.write(value.`name`, buf)
+                Unit
+            }
+            is DcPromptRequest.RemoveDevice -> {
+                buf.putInt(13)
+                FfiConverterString.write(value.`name`, buf)
+                Unit
+            }
+            is DcPromptRequest.RemoveDeviceShare -> {
+                buf.putInt(14)
+                FfiConverterString.write(value.`name`, buf)
+                Unit
+            }
+            is DcPromptRequest.DeleteTeam -> {
+                buf.putInt(15)
+                FfiConverterString.write(value.`name`, buf)
+                Unit
+            }
+            is DcPromptRequest.TrashBoard -> {
+                buf.putInt(16)
+                FfiConverterString.write(value.`name`, buf)
+                Unit
+            }
+            is DcPromptRequest.DeleteLabel -> {
+                buf.putInt(17)
+                FfiConverterString.write(value.`name`, buf)
+                Unit
+            }
+            is DcPromptRequest.RemoveMember -> {
+                buf.putInt(18)
+                FfiConverterString.write(value.`name`, buf)
+                Unit
+            }
+            is DcPromptRequest.LeaveTeam -> {
+                buf.putInt(19)
+                FfiConverterString.write(value.`name`, buf)
+                Unit
+            }
+            is DcPromptRequest.MakeOwner -> {
+                buf.putInt(20)
+                FfiConverterString.write(value.`name`, buf)
+                Unit
+            }
+            is DcPromptRequest.MakeMember -> {
+                buf.putInt(21)
+                FfiConverterString.write(value.`name`, buf)
+                Unit
+            }
+            is DcPromptRequest.RemoveRepository -> {
+                buf.putInt(22)
+                FfiConverterString.write(value.`fullName`, buf)
+                Unit
+            }
+            is DcPromptRequest.UnlinkSignInMethod -> {
+                buf.putInt(23)
+                FfiConverterString.write(value.`provider`, buf)
+                Unit
+            }
+            is DcPromptRequest.RemovePassword -> {
+                buf.putInt(24)
+                Unit
+            }
+            is DcPromptRequest.RemovePasskey -> {
+                buf.putInt(25)
+                FfiConverterOptionalString.write(value.`name`, buf)
+                Unit
+            }
+            is DcPromptRequest.DeleteAccount -> {
+                buf.putInt(26)
+                FfiConverterOptionalString.write(value.`server`, buf)
+                Unit
+            }
+            is DcPromptRequest.RemoveServer -> {
+                buf.putInt(27)
+                FfiConverterString.write(value.`server`, buf)
+                Unit
+            }
+            is DcPromptRequest.RotateWebhookSecret -> {
+                buf.putInt(28)
+                FfiConverterString.write(value.`hook`, buf)
+                Unit
+            }
+            is DcPromptRequest.RevokeMcpClient -> {
+                buf.putInt(29)
+                FfiConverterString.write(value.`client`, buf)
+                Unit
+            }
+            is DcPromptRequest.ExponentialUiConsent -> {
+                buf.putInt(30)
+                FfiConverterString.write(value.`tool`, buf)
+                FfiConverterBoolean.write(value.`destructive`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * The contract's `roles`, in its order.
+ */
+
+enum class DcPromptRole {
+    
+    CANCEL,
+    DEFAULT,
+    PRIMARY,
+    DESTRUCTIVE,
+    QUIET_DESTRUCTIVE;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcPromptRole: FfiConverterRustBuffer<DcPromptRole> {
+    override fun read(buf: ByteBuffer) = try {
+        DcPromptRole.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: DcPromptRole) = 4UL
+
+    override fun write(value: DcPromptRole, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 
 enum class DcRunnerNotice {
     
@@ -7105,6 +11089,157 @@ public object FfiConverterTypeDcRunnerNotice: FfiConverterRustBuffer<DcRunnerNot
 }
 
 
+
+
+
+
+enum class DcTriggerKind {
+    
+    SCHEDULE,
+    EVENT,
+    RECORD,
+    WEBHOOK;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcTriggerKind: FfiConverterRustBuffer<DcTriggerKind> {
+    override fun read(buf: ByteBuffer) = try {
+        DcTriggerKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: DcTriggerKind) = 4UL
+
+    override fun write(value: DcTriggerKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+sealed class DcVoiceClip {
+    
+    data class Attachment(
+        val `attachmentId`: kotlin.String) : DcVoiceClip()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Path(
+        val `path`: kotlin.String) : DcVoiceClip()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcVoiceClip : FfiConverterRustBuffer<DcVoiceClip>{
+    override fun read(buf: ByteBuffer): DcVoiceClip {
+        return when(buf.getInt()) {
+            1 -> DcVoiceClip.Attachment(
+                FfiConverterString.read(buf),
+                )
+            2 -> DcVoiceClip.Path(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: DcVoiceClip): ULong = when(value) {
+        is DcVoiceClip.Attachment -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`attachmentId`)
+            )
+        }
+        is DcVoiceClip.Path -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`path`)
+            )
+        }
+    }
+
+    override fun write(value: DcVoiceClip, buf: ByteBuffer) {
+        when(value) {
+            is DcVoiceClip.Attachment -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`attachmentId`, buf)
+                Unit
+            }
+            is DcVoiceClip.Path -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`path`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalUInt: FfiConverterRustBuffer<kotlin.UInt?> {
+    override fun read(buf: ByteBuffer): kotlin.UInt? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterUInt.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.UInt?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterUInt.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.UInt?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterUInt.write(value, buf)
+        }
+    }
+}
 
 
 
@@ -7230,6 +11365,102 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
         } else {
             buf.put(1)
             FfiConverterString.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcAgentTrigger: FfiConverterRustBuffer<DcAgentTrigger?> {
+    override fun read(buf: ByteBuffer): DcAgentTrigger? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcAgentTrigger.read(buf)
+    }
+
+    override fun allocationSize(value: DcAgentTrigger?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcAgentTrigger.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcAgentTrigger?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcAgentTrigger.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcChatDockQueue: FfiConverterRustBuffer<DcChatDockQueue?> {
+    override fun read(buf: ByteBuffer): DcChatDockQueue? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcChatDockQueue.read(buf)
+    }
+
+    override fun allocationSize(value: DcChatDockQueue?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcChatDockQueue.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcChatDockQueue?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcChatDockQueue.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcChildStream: FfiConverterRustBuffer<DcChildStream?> {
+    override fun read(buf: ByteBuffer): DcChildStream? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcChildStream.read(buf)
+    }
+
+    override fun allocationSize(value: DcChildStream?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcChildStream.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcChildStream?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcChildStream.write(value, buf)
         }
     }
 }
@@ -7720,6 +11951,102 @@ public object FfiConverterOptionalTypeDcCiUsersPatch: FfiConverterRustBuffer<DcC
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeDcDockQueue: FfiConverterRustBuffer<DcDockQueue?> {
+    override fun read(buf: ByteBuffer): DcDockQueue? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcDockQueue.read(buf)
+    }
+
+    override fun allocationSize(value: DcDockQueue?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcDockQueue.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcDockQueue?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcDockQueue.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcDockStrip: FfiConverterRustBuffer<DcDockStrip?> {
+    override fun read(buf: ByteBuffer): DcDockStrip? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcDockStrip.read(buf)
+    }
+
+    override fun allocationSize(value: DcDockStrip?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcDockStrip.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcDockStrip?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcDockStrip.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeDcTriggerRun: FfiConverterRustBuffer<DcTriggerRun?> {
+    override fun read(buf: ByteBuffer): DcTriggerRun? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcTriggerRun.read(buf)
+    }
+
+    override fun allocationSize(value: DcTriggerRun?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcTriggerRun.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcTriggerRun?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcTriggerRun.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeDcCiFilter: FfiConverterRustBuffer<DcCiFilter?> {
     override fun read(buf: ByteBuffer): DcCiFilter? {
         if (buf.get().toInt() == 0) {
@@ -7880,6 +12207,38 @@ public object FfiConverterOptionalTypeDcRunnerNotice: FfiConverterRustBuffer<DcR
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeDcVoiceClip: FfiConverterRustBuffer<DcVoiceClip?> {
+    override fun read(buf: ByteBuffer): DcVoiceClip? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDcVoiceClip.read(buf)
+    }
+
+    override fun allocationSize(value: DcVoiceClip?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDcVoiceClip.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DcVoiceClip?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDcVoiceClip.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalSequenceString: FfiConverterRustBuffer<List<kotlin.String>?> {
     override fun read(buf: ByteBuffer): List<kotlin.String>? {
         if (buf.get().toInt() == 0) {
@@ -7944,6 +12303,34 @@ public object FfiConverterOptionalSequenceTypeDcCiRunKind: FfiConverterRustBuffe
 /**
  * @suppress
  */
+public object FfiConverterSequenceUInt: FfiConverterRustBuffer<List<kotlin.UInt>> {
+    override fun read(buf: ByteBuffer): List<kotlin.UInt> {
+        val len = buf.getInt()
+        return List<kotlin.UInt>(len) {
+            FfiConverterUInt.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.UInt>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterUInt.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.UInt>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterUInt.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceLong: FfiConverterRustBuffer<List<kotlin.Long>> {
     override fun read(buf: ByteBuffer): List<kotlin.Long> {
         val len = buf.getInt()
@@ -7990,6 +12377,230 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterString.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcAccountOption: FfiConverterRustBuffer<List<DcAccountOption>> {
+    override fun read(buf: ByteBuffer): List<DcAccountOption> {
+        val len = buf.getInt()
+        return List<DcAccountOption>(len) {
+            FfiConverterTypeDcAccountOption.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcAccountOption>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcAccountOption.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcAccountOption>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcAccountOption.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcAgentField: FfiConverterRustBuffer<List<DcAgentField>> {
+    override fun read(buf: ByteBuffer): List<DcAgentField> {
+        val len = buf.getInt()
+        return List<DcAgentField>(len) {
+            FfiConverterTypeDcAgentField.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcAgentField>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcAgentField.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcAgentField>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcAgentField.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcAgentFormError: FfiConverterRustBuffer<List<DcAgentFormError>> {
+    override fun read(buf: ByteBuffer): List<DcAgentFormError> {
+        val len = buf.getInt()
+        return List<DcAgentFormError>(len) {
+            FfiConverterTypeDcAgentFormError.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcAgentFormError>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcAgentFormError.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcAgentFormError>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcAgentFormError.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcAgentRef: FfiConverterRustBuffer<List<DcAgentRef>> {
+    override fun read(buf: ByteBuffer): List<DcAgentRef> {
+        val len = buf.getInt()
+        return List<DcAgentRef>(len) {
+            FfiConverterTypeDcAgentRef.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcAgentRef>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcAgentRef.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcAgentRef>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcAgentRef.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcAgentTrigger: FfiConverterRustBuffer<List<DcAgentTrigger>> {
+    override fun read(buf: ByteBuffer): List<DcAgentTrigger> {
+        val len = buf.getInt()
+        return List<DcAgentTrigger>(len) {
+            FfiConverterTypeDcAgentTrigger.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcAgentTrigger>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcAgentTrigger.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcAgentTrigger>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcAgentTrigger.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcAssistantSchedule: FfiConverterRustBuffer<List<DcAssistantSchedule>> {
+    override fun read(buf: ByteBuffer): List<DcAssistantSchedule> {
+        val len = buf.getInt()
+        return List<DcAssistantSchedule>(len) {
+            FfiConverterTypeDcAssistantSchedule.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcAssistantSchedule>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcAssistantSchedule.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcAssistantSchedule>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcAssistantSchedule.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcChatQueueCandidate: FfiConverterRustBuffer<List<DcChatQueueCandidate>> {
+    override fun read(buf: ByteBuffer): List<DcChatQueueCandidate> {
+        val len = buf.getInt()
+        return List<DcChatQueueCandidate>(len) {
+            FfiConverterTypeDcChatQueueCandidate.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcChatQueueCandidate>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcChatQueueCandidate.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcChatQueueCandidate>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcChatQueueCandidate.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcChatQueueProbe: FfiConverterRustBuffer<List<DcChatQueueProbe>> {
+    override fun read(buf: ByteBuffer): List<DcChatQueueProbe> {
+        val len = buf.getInt()
+        return List<DcChatQueueProbe>(len) {
+            FfiConverterTypeDcChatQueueProbe.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcChatQueueProbe>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcChatQueueProbe.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcChatQueueProbe>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcChatQueueProbe.write(it, buf)
         }
     }
 }
@@ -8812,6 +13423,202 @@ public object FfiConverterSequenceTypeDcDiffTreeNode: FfiConverterRustBuffer<Lis
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeDcDockCard: FfiConverterRustBuffer<List<DcDockCard>> {
+    override fun read(buf: ByteBuffer): List<DcDockCard> {
+        val len = buf.getInt()
+        return List<DcDockCard>(len) {
+            FfiConverterTypeDcDockCard.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcDockCard>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcDockCard.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcDockCard>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcDockCard.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcDockEntry: FfiConverterRustBuffer<List<DcDockEntry>> {
+    override fun read(buf: ByteBuffer): List<DcDockEntry> {
+        val len = buf.getInt()
+        return List<DcDockEntry>(len) {
+            FfiConverterTypeDcDockEntry.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcDockEntry>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcDockEntry.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcDockEntry>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcDockEntry.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcDockKindCard: FfiConverterRustBuffer<List<DcDockKindCard>> {
+    override fun read(buf: ByteBuffer): List<DcDockKindCard> {
+        val len = buf.getInt()
+        return List<DcDockKindCard>(len) {
+            FfiConverterTypeDcDockKindCard.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcDockKindCard>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcDockKindCard.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcDockKindCard>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcDockKindCard.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcDockQueueItem: FfiConverterRustBuffer<List<DcDockQueueItem>> {
+    override fun read(buf: ByteBuffer): List<DcDockQueueItem> {
+        val len = buf.getInt()
+        return List<DcDockQueueItem>(len) {
+            FfiConverterTypeDcDockQueueItem.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcDockQueueItem>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcDockQueueItem.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcDockQueueItem>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcDockQueueItem.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcDockRow: FfiConverterRustBuffer<List<DcDockRow>> {
+    override fun read(buf: ByteBuffer): List<DcDockRow> {
+        val len = buf.getInt()
+        return List<DcDockRow>(len) {
+            FfiConverterTypeDcDockRow.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcDockRow>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcDockRow.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcDockRow>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcDockRow.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcDockSuggestionsRow: FfiConverterRustBuffer<List<DcDockSuggestionsRow>> {
+    override fun read(buf: ByteBuffer): List<DcDockSuggestionsRow> {
+        val len = buf.getInt()
+        return List<DcDockSuggestionsRow>(len) {
+            FfiConverterTypeDcDockSuggestionsRow.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcDockSuggestionsRow>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcDockSuggestionsRow.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcDockSuggestionsRow>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcDockSuggestionsRow.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcMemberRef: FfiConverterRustBuffer<List<DcMemberRef>> {
+    override fun read(buf: ByteBuffer): List<DcMemberRef> {
+        val len = buf.getInt()
+        return List<DcMemberRef>(len) {
+            FfiConverterTypeDcMemberRef.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcMemberRef>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcMemberRef.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcMemberRef>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcMemberRef.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeDcOption: FfiConverterRustBuffer<List<DcOption>> {
     override fun read(buf: ByteBuffer): List<DcOption> {
         val len = buf.getInt()
@@ -8830,6 +13637,62 @@ public object FfiConverterSequenceTypeDcOption: FfiConverterRustBuffer<List<DcOp
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeDcOption.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcPromptAction: FfiConverterRustBuffer<List<DcPromptAction>> {
+    override fun read(buf: ByteBuffer): List<DcPromptAction> {
+        val len = buf.getInt()
+        return List<DcPromptAction>(len) {
+            FfiConverterTypeDcPromptAction.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcPromptAction>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcPromptAction.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcPromptAction>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcPromptAction.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcPromptSpec: FfiConverterRustBuffer<List<DcPromptSpec>> {
+    override fun read(buf: ByteBuffer): List<DcPromptSpec> {
+        val len = buf.getInt()
+        return List<DcPromptSpec>(len) {
+            FfiConverterTypeDcPromptSpec.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcPromptSpec>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcPromptSpec.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcPromptSpec>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcPromptSpec.write(it, buf)
         }
     }
 }
@@ -8924,6 +13787,146 @@ public object FfiConverterSequenceTypeDcRunnerOnboardingRow: FfiConverterRustBuf
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeDcRunsOnDevice: FfiConverterRustBuffer<List<DcRunsOnDevice>> {
+    override fun read(buf: ByteBuffer): List<DcRunsOnDevice> {
+        val len = buf.getInt()
+        return List<DcRunsOnDevice>(len) {
+            FfiConverterTypeDcRunsOnDevice.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcRunsOnDevice>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcRunsOnDevice.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcRunsOnDevice>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcRunsOnDevice.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcRunsOnRow: FfiConverterRustBuffer<List<DcRunsOnRow>> {
+    override fun read(buf: ByteBuffer): List<DcRunsOnRow> {
+        val len = buf.getInt()
+        return List<DcRunsOnRow>(len) {
+            FfiConverterTypeDcRunsOnRow.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcRunsOnRow>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcRunsOnRow.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcRunsOnRow>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcRunsOnRow.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcTriggerText: FfiConverterRustBuffer<List<DcTriggerText>> {
+    override fun read(buf: ByteBuffer): List<DcTriggerText> {
+        val len = buf.getInt()
+        return List<DcTriggerText>(len) {
+            FfiConverterTypeDcTriggerText.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcTriggerText>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcTriggerText.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcTriggerText>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcTriggerText.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcWakeAgent: FfiConverterRustBuffer<List<DcWakeAgent>> {
+    override fun read(buf: ByteBuffer): List<DcWakeAgent> {
+        val len = buf.getInt()
+        return List<DcWakeAgent>(len) {
+            FfiConverterTypeDcWakeAgent.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcWakeAgent>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcWakeAgent.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcWakeAgent>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcWakeAgent.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcWakeListener: FfiConverterRustBuffer<List<DcWakeListener>> {
+    override fun read(buf: ByteBuffer): List<DcWakeListener> {
+        val len = buf.getInt()
+        return List<DcWakeListener>(len) {
+            FfiConverterTypeDcWakeListener.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcWakeListener>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcWakeListener.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcWakeListener>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcWakeListener.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeDcCiRunKind: FfiConverterRustBuffer<List<DcCiRunKind>> {
     override fun read(buf: ByteBuffer): List<DcCiRunKind> {
         val len = buf.getInt()
@@ -8970,6 +13973,34 @@ public object FfiConverterSequenceTypeDcCiRunStatus: FfiConverterRustBuffer<List
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeDcCiRunStatus.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDcDockSource: FfiConverterRustBuffer<List<DcDockSource>> {
+    override fun read(buf: ByteBuffer): List<DcDockSource> {
+        val len = buf.getInt()
+        return List<DcDockSource>(len) {
+            FfiConverterTypeDcDockSource.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcDockSource>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcDockSource.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcDockSource>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcDockSource.write(it, buf)
         }
     }
 }
@@ -9029,6 +14060,325 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
         }
     }
 }
+        /**
+         * The Account row's login (`accountValueCases`): its index, none = no login.
+         */
+    @Throws(DcException::class) fun `agentAccountValue`(`options`: List<DcAccountOption>, `account`: kotlin.String?, `cli`: kotlin.String?): kotlin.UInt? {
+            return FfiConverterOptionalUInt.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_agent_account_value(
+    
+        
+        FfiConverterSequenceTypeDcAccountOption.lower(`options`),
+        FfiConverterOptionalString.lower(`account`),
+        FfiConverterOptionalString.lower(`cli`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The assignee picker's agents, in order (`assignee.optionCases`): sortOrder,
+         * then name, then id.
+         */
+    @Throws(DcException::class) fun `agentAssigneeOrder`(`agents`: List<DcAgentRef>): List<kotlin.UInt> {
+            return FfiConverterSequenceUInt.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_agent_assignee_order(
+    
+        
+        FfiConverterSequenceTypeDcAgentRef.lower(`agents`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The `@` list's ONE order (`chatTeams.memberCases`).
+         */
+    @Throws(DcException::class) fun `agentChatMemberOrder`(`members`: List<DcMemberRef>): List<kotlin.UInt> {
+            return FfiConverterSequenceUInt.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_agent_chat_member_order(
+    
+        
+        FfiConverterSequenceTypeDcMemberRef.lower(`members`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The teams a chat's lists read (`chatTeams.cases`).
+         */
+    @Throws(DcException::class) fun `agentChatTeams`(`ownTeamId`: kotlin.String?, `syncedTeamIds`: List<kotlin.String>, `pickedTeamIds`: List<kotlin.String>?): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_agent_chat_teams(
+    
+        
+        FfiConverterOptionalString.lower(`ownTeamId`),
+        FfiConverterSequenceString.lower(`syncedTeamIds`),
+        FfiConverterOptionalSequenceString.lower(`pickedTeamIds`),_status)
+}
+    )
+    }
+    
+
+    @Throws(DcException::class) fun `agentCheckIn`(`triggers`: List<DcAgentTrigger>): DcCheckIn {
+            return FfiConverterTypeDcCheckIn.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_agent_check_in(
+    
+        
+        FfiConverterSequenceTypeDcAgentTrigger.lower(`triggers`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The agents a team lists (`teamAgentsCases`).
+         */
+    @Throws(DcException::class) fun `agentInTeam`(`agents`: List<DcAgentRef>, `teamId`: kotlin.String, `teamIds`: List<kotlin.String>, `me`: kotlin.String?): List<kotlin.UInt> {
+            return FfiConverterSequenceUInt.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_agent_in_team(
+    
+        
+        FfiConverterSequenceTypeDcAgentRef.lower(`agents`),
+        FfiConverterString.lower(`teamId`),
+        FfiConverterSequenceString.lower(`teamIds`),
+        FfiConverterOptionalString.lower(`me`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The Lead Assistant row's members after "None" (`lead.optionCases`): by
+         * display name (`name`), then id.
+         */
+    @Throws(DcException::class) fun `agentLeadOrder`(`members`: List<DcMemberRef>): List<kotlin.UInt> {
+            return FfiConverterSequenceUInt.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_agent_lead_order(
+    
+        
+        FfiConverterSequenceTypeDcMemberRef.lower(`members`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The MCP servers row's value (`mcpValueCases`).
+         */
+    @Throws(DcException::class) fun `agentMcpServersValue`(`names`: List<kotlin.String>): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_agent_mcp_servers_value(
+    
+        
+        FfiConverterSequenceString.lower(`names`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The Assistant's Model row (`modelValueCases`).
+         */
+    @Throws(DcException::class) fun `agentModelValue`(`model`: kotlin.String?, `cli`: kotlin.String?): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_agent_model_value(
+    
+        
+        FfiConverterOptionalString.lower(`model`),
+        FfiConverterOptionalString.lower(`cli`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The agents a member sees, in order (`orderCases`, `visibleCases`): their
+         * Assistant first, then the team agents by sortOrder, then name.
+         */
+    @Throws(DcException::class) fun `agentOrdered`(`agents`: List<DcAgentRef>, `me`: kotlin.String?): List<kotlin.UInt> {
+            return FfiConverterSequenceUInt.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_agent_ordered(
+    
+        
+        FfiConverterSequenceTypeDcAgentRef.lower(`agents`),
+        FfiConverterOptionalString.lower(`me`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The agent a team section of the Assistant's page edits
+         * (`pickAgentCases`), else `page_agent_id`.
+         */
+    @Throws(DcException::class) fun `agentPick`(`agents`: List<DcAgentRef>, `teamId`: kotlin.String, `teamIds`: List<kotlin.String>, `me`: kotlin.String?, `pageAgentId`: kotlin.String?): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_agent_pick(
+    
+        
+        FfiConverterSequenceTypeDcAgentRef.lower(`agents`),
+        FfiConverterString.lower(`teamId`),
+        FfiConverterSequenceString.lower(`teamIds`),
+        FfiConverterOptionalString.lower(`me`),
+        FfiConverterOptionalString.lower(`pageAgentId`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * THE Runs on rows (`runsOnRowCases`).
+         */
+    @Throws(DcException::class) fun `agentRunsOnRows`(`devices`: List<DcRunsOnDevice>, `boundId`: kotlin.String?, `assistant`: kotlin.Boolean): List<DcRunsOnRow> {
+            return FfiConverterSequenceTypeDcRunsOnRow.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_agent_runs_on_rows(
+    
+        
+        FfiConverterSequenceTypeDcRunsOnDevice.lower(`devices`),
+        FfiConverterOptionalString.lower(`boundId`),
+        FfiConverterBoolean.lower(`assistant`),_status)
+}
+    )
+    }
+    
+
+    @Throws(DcException::class) fun `agentSettingsSpec`(): DcAgentSettingsSpec {
+            return FfiConverterTypeDcAgentSettingsSpec.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_agent_settings_spec(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * The Triggers rows' texts, one per trigger (`summaryCases`, `detailCases`).
+         */
+    @Throws(DcException::class) fun `agentTriggerTexts`(`triggers`: List<DcAgentTrigger>): List<DcTriggerText> {
+            return FfiConverterSequenceTypeDcTriggerText.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_agent_trigger_texts(
+    
+        
+        FfiConverterSequenceTypeDcAgentTrigger.lower(`triggers`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Field errors in field order (`validationCases`).
+         */
+    @Throws(DcException::class) fun `agentValidateForm`(`name`: kotlin.String, `deviceId`: kotlin.String?, `instructions`: kotlin.String): List<DcAgentFormError> {
+            return FfiConverterSequenceTypeDcAgentFormError.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_agent_validate_form(
+    
+        
+        FfiConverterString.lower(`name`),
+        FfiConverterOptionalString.lower(`deviceId`),
+        FfiConverterString.lower(`instructions`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The voice an agent speaks with (`voiceOfCases`).
+         */
+    @Throws(DcException::class) fun `agentVoiceOf`(`role`: kotlin.String?, `name`: kotlin.String, `voice`: DcAgentVoice, `member`: DcMemberVoice): DcResolvedVoice {
+            return FfiConverterTypeDcResolvedVoice.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_agent_voice_of(
+    
+        
+        FfiConverterOptionalString.lower(`role`),
+        FfiConverterString.lower(`name`),
+        FfiConverterTypeDcAgentVoice.lower(`voice`),
+        FfiConverterTypeDcMemberVoice.lower(`member`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Who the voice device listens for, in order (`listenersCases`).
+         */
+    @Throws(DcException::class) fun `agentWakeListeners`(`input`: DcWakeInput): List<DcWakeListener> {
+            return FfiConverterSequenceTypeDcWakeListener.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_agent_wake_listeners(
+    
+        
+        FfiConverterTypeDcWakeInput.lower(`input`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A team agent's Wake word row (`rowCases`) and whether it listens.
+         */
+    @Throws(DcException::class) fun `agentWakeRow`(`input`: DcWakeInput, `agentId`: kotlin.String): DcWakeRow {
+            return FfiConverterTypeDcWakeRow.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_agent_wake_row(
+    
+        
+        FfiConverterTypeDcWakeInput.lower(`input`),
+        FfiConverterString.lower(`agentId`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A flip of the row (`toggleCases`).
+         */
+    @Throws(DcException::class) fun `agentWakeToggle`(`input`: DcWakeInput, `agentId`: kotlin.String, `on`: kotlin.Boolean): DcWakeToggle {
+            return FfiConverterTypeDcWakeToggle.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_agent_wake_toggle(
+    
+        
+        FfiConverterTypeDcWakeInput.lower(`input`),
+        FfiConverterString.lower(`agentId`),
+        FfiConverterBoolean.lower(`on`),_status)
+}
+    )
+    }
+    
+
+    @Throws(DcException::class) fun `agentWithCheckIn`(`triggers`: List<DcAgentTrigger>, `id`: kotlin.String, `tz`: kotlin.String?): DcCheckInEdit {
+            return FfiConverterTypeDcCheckInEdit.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_agent_with_check_in(
+    
+        
+        FfiConverterSequenceTypeDcAgentTrigger.lower(`triggers`),
+        FfiConverterString.lower(`id`),
+        FfiConverterOptionalString.lower(`tz`),_status)
+}
+    )
+    }
+    
+
         /**
          * The CI destination's badge (Needs you's count).
          */
@@ -10615,6 +15965,180 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
     
         
         FfiConverterInt.lower(`n`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The ask that just arrived, front-most first (`autoOpenCases`).
+         */
+    @Throws(DcException::class) fun `dockAutoOpen`(`previous`: List<kotlin.String>, `cards`: List<DcDockKindCard>): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_dock_auto_open(
+    
+        
+        FfiConverterSequenceString.lower(`previous`),
+        FfiConverterSequenceTypeDcDockKindCard.lower(`cards`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Whose Queue the chat's Dock shows (`chatQueueCases`).
+         */
+    @Throws(DcException::class) fun `dockChatDockQueue`(`candidates`: List<DcChatQueueCandidate>): DcChatDockQueue? {
+            return FfiConverterOptionalTypeDcChatDockQueue.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_dock_chat_dock_queue(
+    
+        
+        FfiConverterSequenceTypeDcChatQueueCandidate.lower(`candidates`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * One Live child's state for the probe (`childStateCases`).
+         */
+    @Throws(DcException::class) fun `dockChatQueueChildState`(`open`: kotlin.Boolean, `remembered`: kotlin.Boolean, `stream`: DcChildStream?): DcChildQueueState {
+            return FfiConverterTypeDcChildQueueState.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_dock_chat_queue_child_state(
+    
+        
+        FfiConverterBoolean.lower(`open`),
+        FfiConverterBoolean.lower(`remembered`),
+        FfiConverterOptionalTypeDcChildStream.lower(`stream`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The ONE Live child a chat holds a stream on (`chatQueueProbeCases`).
+         */
+    @Throws(DcException::class) fun `dockChatQueueProbe`(`rootOpen`: kotlin.Boolean, `children`: List<DcChatQueueProbe>): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_dock_chat_queue_probe(
+    
+        
+        FfiConverterBoolean.lower(`rootOpen`),
+        FfiConverterSequenceTypeDcChatQueueProbe.lower(`children`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The band (Android `Dock.dock`): only the cards' ids and expandability
+         * cross, never their text.
+         */
+    @Throws(DcException::class) fun `dockLayout`(`cards`: List<DcDockCard>, `expanded`: kotlin.Boolean, `openId`: kotlin.String?): DcDockLayout {
+            return FfiConverterTypeDcDockLayout.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_dock_layout(
+    
+        
+        FfiConverterSequenceTypeDcDockCard.lower(`cards`),
+        FfiConverterBoolean.lower(`expanded`),
+        FfiConverterOptionalString.lower(`openId`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The cards in the Dock's order (Android `Dock.dockRows`).
+         */
+    @Throws(DcException::class) fun `dockRows`(`sources`: List<DcDockSource>): List<DcDockRow> {
+            return FfiConverterSequenceTypeDcDockRow.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_dock_rows(
+    
+        
+        FfiConverterSequenceTypeDcDockSource.lower(`sources`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The whole spec, read once by the platform.
+         */
+    @Throws(DcException::class) fun `dockSpec`(): DcDockSpec {
+            return FfiConverterTypeDcDockSpec.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_dock_spec(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * EXP-1323's rows with an open item as `Suggestions` sources
+         * (`suggestionCases`); in a [`DcDockEntry`] item, `id` = the state and
+         * `text` = the title.
+         */
+    @Throws(DcException::class) fun `dockSuggestionSources`(`rows`: List<DcDockSuggestionsRow>): List<DcDockSource> {
+            return FfiConverterSequenceTypeDcDockSource.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_dock_suggestion_sources(
+    
+        
+        FfiConverterSequenceTypeDcDockSuggestionsRow.lower(`rows`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * VAPP-107: a call that sounds destructive (a word of the tool name or of
+         * its `op` is one of the entry's `variants`).
+         */
+    @Throws(DcException::class) fun `promptsDestructiveTool`(`tool`: kotlin.String, `op`: kotlin.String?): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_prompts_destructive_tool(
+    
+        
+        FfiConverterString.lower(`tool`),
+        FfiConverterOptionalString.lower(`op`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * One prompt, rendered.
+         */
+    @Throws(DcException::class) fun `promptsRender`(`request`: DcPromptRequest): DcPrompt {
+            return FfiConverterTypeDcPrompt.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_prompts_render(
+    
+        
+        FfiConverterTypeDcPromptRequest.lower(`request`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Every entry, fixture order (the lock test and `Prompts.all`).
+         */
+    @Throws(DcException::class) fun `promptsSpecs`(): List<DcPromptSpec> {
+            return FfiConverterSequenceTypeDcPromptSpec.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_prompts_specs(
+    
+        _status)
 }
     )
     }
