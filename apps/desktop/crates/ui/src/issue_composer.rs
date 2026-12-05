@@ -422,8 +422,10 @@ impl IssueComposer {
     /// binding runs.
     fn title_field(&self, window: &mut Window, cx: &mut gpui::Context<Self>) -> gpui::Div {
         // Row scale — the card is already the field's frame.
-        let input = glass_input(&self.title, window, cx)
-            .appearance(false)
+        // #EXP-2428: the bare title keeps its 32/10 line box (the field
+        // rung is 36/12 since then; this one is no field).
+        let input = gpui::Styled::h(glass_input(&self.title, window, cx).appearance(false), gpui::px(32.))
+            .px(gpui::px(10.))
             .text_sm();
         div()
             .flex_1()
