@@ -176,6 +176,9 @@
                 },
                 "destructiveFill": {
                   "$ref": "#/$defs/hex"
+                },
+                "strokeSection": {
+                  "$ref": "#/$defs/hex"
                 }
               }
             },
@@ -349,6 +352,9 @@
                   "$ref": "#/$defs/hex"
                 },
                 "destructiveFill": {
+                  "$ref": "#/$defs/hex"
+                },
+                "strokeSection": {
                   "$ref": "#/$defs/hex"
                 }
               }
@@ -531,6 +537,9 @@
                 },
                 "destructiveFill": {
                   "$ref": "#/$defs/hex"
+                },
+                "strokeSection": {
+                  "$ref": "#/$defs/hex"
                 }
               }
             },
@@ -704,6 +713,9 @@
                   "$ref": "#/$defs/hex"
                 },
                 "destructiveFill": {
+                  "$ref": "#/$defs/hex"
+                },
+                "strokeSection": {
                   "$ref": "#/$defs/hex"
                 }
               }

@@ -47,7 +47,8 @@
         "infoForeground": "#ffffff",
         "successForeground": "#ffffff",
         "destructiveForeground": "#ffffff",
-        "destructiveFill": "#e7000b"
+        "destructiveFill": "#e7000b",
+        "strokeSection": "#e5e5e5"
       },
       "shadow": {
         "none": [],
@@ -170,7 +171,8 @@
         "infoForeground": "#ffffff",
         "successForeground": "#052e16",
         "destructiveForeground": "#ffffff",
-        "destructiveFill": "#ff646799"
+        "destructiveFill": "#ff646799",
+        "strokeSection": "#ffffff14"
       },
       "shadow": {
         "none": [],
@@ -2011,7 +2013,12 @@
       "list": [
         {
           "style": {
-            "backgroundColor": "$color.muted"
+            "backgroundColor": "$color.muted",
+            "borderRadius": "$radius.full",
+            "padding": 3,
+            "gap": 0,
+            "borderWidth": "$border.hairline",
+            "borderColor": "$color.strokeSection"
           }
         },
         {
@@ -2019,14 +2026,19 @@
             "variant": "strip"
           },
           "style": {
-            "backgroundColor": "#00000000"
+            "backgroundColor": "#00000000",
+            "borderWidth": 0
           }
         }
       ],
       "tab": [
         {
           "style": {
-            "height": "$control.pill"
+            "height": 28,
+            "paddingHorizontal": "$spacing.md",
+            "borderRadius": "$radius.full",
+            "borderWidth": "$border.hairline",
+            "borderColor": "#00000000"
           }
         },
         {
@@ -2035,7 +2047,17 @@
           },
           "style": {
             "backgroundColor": "$color.accent",
+            "borderColor": "$color.strokeActive",
             "boxShadow": "$shadow.none"
+          }
+        },
+        {
+          "when": {
+            "variant": "strip"
+          },
+          "style": {
+            "borderWidth": 0,
+            "borderRadius": "$radius.sm"
           }
         },
         {
@@ -2078,6 +2100,18 @@
           "style": {
             "backgroundColor": "$color.card"
           }
+        },
+        {
+          "when": {
+            "variant": "segmented"
+          },
+          "style": {
+            "borderRadius": "$radius.full",
+            "padding": 3,
+            "gap": 0,
+            "borderWidth": "$border.hairline",
+            "borderColor": "$color.strokeSection"
+          }
         }
       ],
       "item": [
@@ -2086,16 +2120,28 @@
             "variant": "segmented"
           },
           "style": {
-            "height": "$control.pill"
+            "height": 28,
+            "paddingHorizontal": "$spacing.md",
+            "borderRadius": "$radius.full",
+            "borderWidth": "$border.hairline",
+            "borderColor": "#00000000"
           }
         },
         {
           "when": {
             "variant": [
               "toggles",
-              "outline",
-              "segmented"
+              "outline"
             ],
+            "size": "sm"
+          },
+          "style": {
+            "height": "$control.pill"
+          }
+        },
+        {
+          "when": {
+            "variant": "segmented",
             "size": "sm"
           },
           "style": {
@@ -2122,6 +2168,7 @@
           },
           "style": {
             "backgroundColor": "$color.accent",
+            "borderColor": "$color.strokeActive",
             "boxShadow": "$shadow.none"
           }
         }
@@ -2149,7 +2196,7 @@
           },
           "style": {
             "backgroundColor": "$color.accent",
-            "borderColor": "$color.ring"
+            "borderColor": "$color.strokeActive"
           }
         },
         {
@@ -2171,6 +2218,17 @@
           "style": {
             "backgroundColor": "$color.accent"
           }
+        },
+        {
+          "when": {
+            "selected": true,
+            "tone": "neutral",
+            "shape": "pill"
+          },
+          "style": {
+            "backgroundColor": "$color.accent",
+            "borderColor": "$color.strokeActive"
+          }
         }
       ],
       "label": [
@@ -2182,7 +2240,19 @@
           "style": {
             "color": "$color.foreground",
             "opacity": 0.7,
-            "fontSize": 10.5
+            "fontSize": "$type.size.xs",
+            "lineHeight": "$type.lineHeight.xs",
+            "fontWeight": "$type.weight.medium"
+          }
+        },
+        {
+          "when": {
+            "selected": true,
+            "tone": "neutral",
+            "shape": "pill"
+          },
+          "style": {
+            "opacity": 1
           }
         }
       ]

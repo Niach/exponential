@@ -2481,8 +2481,8 @@
         "file": "shots/ede-scale/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 9626,
-        "sha256": "61dfc0a73d30413a12775930a69edfde0098c6d697a13294ad1aa96d89a9076a"
+        "bytes": 9596,
+        "sha256": "09813b4bc58e6bbe33cc701c91ebfc6356aa10574a58769433dcef35aa65d363"
       }
     },
     "ede-settings": {
@@ -2499,8 +2499,8 @@
         "file": "shots/ede-settings-module/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 13236,
-        "sha256": "6e274cebd433d7d2905d0ca919de114f089370de8ce277ef5c27423be297e412"
+        "bytes": 13528,
+        "sha256": "a48323350e1ab1ad016ac56602f776724531440a44ae09999039168e3f852ac7"
       }
     },
     "ede-settings-share": {

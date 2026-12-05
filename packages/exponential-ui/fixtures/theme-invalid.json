@@ -750,6 +750,14 @@
           "message": "missing value for $color.destructiveFill"
         },
         {
+          "path": "modes.light.color.strokeSection",
+          "message": "missing value for $color.strokeSection"
+        },
+        {
+          "path": "modes.dark.color.strokeSection",
+          "message": "missing value for $color.strokeSection"
+        },
+        {
           "path": "tokens.spacing.none",
           "message": "missing value for $spacing.none"
         },

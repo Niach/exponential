@@ -571,6 +571,8 @@ function deriveColors(theme: ResolvedTheme): void {
     // #EXP-2419: a secondary / destructive Button's fill = `secondary` / `destructive` when the chain sets none.
     if (color.secondaryFill === undefined && color.secondary !== undefined) color.secondaryFill = color.secondary
     if (color.destructiveFill === undefined && color.destructive !== undefined) color.destructiveFill = color.destructive
+    // #EXP-2420: a segmented capsule's hairline = `border` when the chain sets none.
+    if (color.strokeSection === undefined && color.border !== undefined) color.strokeSection = color.border
     // #EXP-1760: `shadow.popoverRing` = `popover` when the chain sets none.
     const shadow = theme.modes[mode].shadow as Record<string, unknown> | undefined
     if (shadow && shadow.popoverRing === undefined && shadow.popover !== undefined) shadow.popoverRing = shadow.popover

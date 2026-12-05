@@ -1135,7 +1135,8 @@ fn with_alpha(hex: &str, factor: f64) -> String {
 /// `strokeActive` = `ring`, `destructiveHover` = `destructive` at 10 %
 /// alpha in light and 20 % in dark (web's destructive menu item highlight,
 /// `bg-destructive/10` / `dark:bg-destructive/20`); #EXP-2419
-/// `secondaryFill` = `secondary`, `destructiveFill` = `destructive`.
+/// `secondaryFill` = `secondary`, `destructiveFill` = `destructive`; #EXP-2420
+/// `strokeSection` = `border`.
 fn derive_colors(theme: &mut ResolvedTheme) {
     for mode in Mode::ALL {
         let m = theme.modes.get_mut(mode);
@@ -1153,7 +1154,7 @@ fn derive_colors(theme: &mut ResolvedTheme) {
                 }
             }
         }
-        for (name, from) in [("link", "primary"), ("borderStrong", "border"), ("ghostHover", "accent"), ("strokeActive", "ring"), ("bubbleOwn", "popover"), ("sheenFrom", "foreground"), ("sheenTo", "foreground"), ("secondaryFill", "secondary"), ("destructiveFill", "destructive")] {
+        for (name, from) in [("link", "primary"), ("borderStrong", "border"), ("ghostHover", "accent"), ("strokeActive", "ring"), ("bubbleOwn", "popover"), ("sheenFrom", "foreground"), ("sheenTo", "foreground"), ("secondaryFill", "secondary"), ("destructiveFill", "destructive"), ("strokeSection", "border")] {
             if !m.color.contains_key(name) {
                 if let Some(value) = m.color.get(from).cloned() {
                     m.color.insert(name.to_string(), value);
