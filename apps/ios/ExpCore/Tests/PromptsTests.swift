@@ -6,8 +6,9 @@ import XCTest
 // contract fixture `domain-contract/fixtures/prompts.json` (web
 // `prompts.test.ts`, Android `PromptsTest`): the entry key set, every
 // title/body variant, the params, the actions (id, label, role, display
-// order) and the focus. A key added to the fixture without a mirror here
-// fails instead of being silently ignored.
+// order) and the focus. #EXP-2514: the core renders them (`prompts_*`); this
+// replays the fixture through the binding and the wrappers. A key added to
+// the fixture without a wrapper fails instead of being silently ignored.
 final class PromptsTests: XCTestCase {
     private var fixtureURL: URL {
         URL(fileURLWithPath: #filePath)
@@ -36,15 +37,31 @@ final class PromptsTests: XCTestCase {
         XCTAssertEqual(PromptRole.allCases.map(\.rawValue), roles)
     }
 
+    /// #EXP-2514: every entry as the core renders it (`prompts_specs`).
+    private func specs() throws -> [DcPromptSpec] { try promptsSpecs() }
+
+    /// Every wrapper's id, so a fixture entry without one fails.
+    private let wrapperIds: [String] = [
+        Prompts.DeleteIssue.id, Prompts.DeleteIssues.id, Prompts.PurgeIssue.id, Prompts.DeleteFile.id,
+        Prompts.MoveIssue.id, Prompts.MergeIssuePr.id, Prompts.MergeRunPr.id, Prompts.MergeNowPr.id,
+        Prompts.StopRun.id, Prompts.ResumeRun.id, Prompts.DeleteTrigger.id, Prompts.DeleteAction.id,
+        Prompts.RemoveDevice.id, Prompts.RemoveDeviceShare.id, Prompts.DeleteTeam.id, Prompts.TrashBoard.id,
+        Prompts.DeleteLabel.id, Prompts.RemoveMember.id, Prompts.LeaveTeam.id, Prompts.MakeOwner.id,
+        Prompts.MakeMember.id, Prompts.RemoveRepository.id, Prompts.UnlinkSignInMethod.id,
+        Prompts.RemovePassword.id, Prompts.RemovePasskey.id, Prompts.DeleteAccount.id, Prompts.RemoveServer.id,
+        Prompts.RotateWebhookSecret.id, Prompts.RevokeMcpClient.id, Prompts.ExponentialUiConsent.id,
+        Prompts.ExponentialUiConsentDestructive.id,
+    ]
+
     func testEntryKeySet() throws {
-        let ids = Prompts.all.map(\.id)
-        XCTAssertEqual(Set(ids).count, ids.count, "an entry is mirrored twice")
-        XCTAssertEqual(Set(ids), Set(try prompts().keys))
+        XCTAssertEqual(Set(wrapperIds).count, wrapperIds.count, "an entry is wrapped twice")
+        XCTAssertEqual(Set(wrapperIds), Set(try prompts().keys))
+        XCTAssertEqual(Set(try specs().map(\.id)), Set(try prompts().keys))
     }
 
     func testEveryEntryMatchesTheFixture() throws {
         let fixture = try prompts()
-        for entry in Prompts.all {
+        for entry in try specs() {
             let raw = try XCTUnwrap(fixture[entry.id], entry.id)
 
             // Every title*/body* string, and no other copy key.
@@ -52,14 +69,14 @@ final class PromptsTests: XCTestCase {
             for (key, value) in raw where !structuralKeys.contains(key) {
                 texts[key] = try XCTUnwrap(value as? String, "\(entry.id).\(key)")
             }
-            XCTAssertEqual(entry.texts, texts, entry.id)
+            XCTAssertEqual(Dictionary(uniqueKeysWithValues: zip(entry.copyKeys, entry.copyTexts)), texts, entry.id)
 
             let params = try XCTUnwrap(raw["params"] as? [[String: String]], entry.id)
             XCTAssertEqual(entry.params, params.compactMap { $0["name"] }, entry.id)
 
             let actions = try XCTUnwrap(raw["actions"] as? [[String: String]], entry.id)
             XCTAssertEqual(
-                entry.actions.map { [$0.id, $0.label, $0.role.rawValue] },
+                entry.actions.map { [$0.id, $0.label, PromptRole($0.role).rawValue] },
                 actions.map { [$0["id"] ?? "", $0["label"] ?? "", $0["role"] ?? ""] },
                 entry.id
             )
@@ -70,17 +87,17 @@ final class PromptsTests: XCTestCase {
 
     // The fixture's rules every entry keeps.
 
-    func testFocusNeverLandsOnADestructiveAnswer() {
-        for entry in Prompts.all {
-            let focused = entry.actions.first { $0.id == entry.focus }
-            XCTAssertNotEqual(focused?.role, .destructive, entry.id)
-            XCTAssertNotEqual(focused?.role, .quietDestructive, entry.id)
+    func testFocusNeverLandsOnADestructiveAnswer() throws {
+        for entry in try specs() {
+            let focused = entry.actions.first { $0.id == entry.focus }.map { PromptRole($0.role) }
+            XCTAssertNotEqual(focused, .destructive, entry.id)
+            XCTAssertNotEqual(focused, .quietDestructive, entry.id)
         }
     }
 
-    func testNoCurlyQuotesOrEmDashes() {
-        for entry in Prompts.all {
-            for text in Array(entry.texts.values) + entry.actions.map(\.label) {
+    func testNoCurlyQuotesOrEmDashes() throws {
+        for entry in try specs() {
+            for text in entry.copyTexts + entry.actions.map(\.label) {
                 XCTAssertFalse(text.contains { "\u{201C}\u{201D}\u{2018}\u{2019}\u{2014}".contains($0) }, text)
             }
         }
