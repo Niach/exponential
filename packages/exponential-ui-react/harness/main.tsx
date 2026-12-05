@@ -138,6 +138,19 @@ function Geometry() {
   return <ExponentialSurface id="geo" root={root} theme="neutral" mode="light" width={c.width} direction={c.direction} measure={(node: UiNode) => measures[node.id] ?? null} />
 }
 
+/** #EXP-2460 (overlay-geometry.json `sheet`): an open press Menu, a bottom
+ *  sheet on a phone viewport, the anchored popup elsewhere. */
+function Sheet() {
+  const tree: NestedNode = {
+    id: `root`,
+    component: `Box`,
+    style: { padding: 24 },
+    children: [{ id: `m`, component: `Menu`, props: { open: true, items: [{ label: `Open session`, value: `open` }, { label: `Stop waiting`, value: `stop`, destructive: true }] }, children: [{ id: `t`, component: `Button`, props: { label: `More` } }] }],
+  }
+  const { root } = reduceNested(tree, { catalogId: CORE_CATALOG_ID })
+  return <ExponentialSurface id="sheet" root={root} theme={themeId} mode={mode} />
+}
+
 function Overlay() {
   const i = Number(params.get(`case`) ?? 0)
   const c = (overlays.cases as { anchor: { x: number; y: number; width: number; height: number }; size: { width: number; height: number }; viewport: { width: number; height: number }; side: string; align?: string; byId?: boolean; matchAnchorWidth?: boolean; contentWidth?: number }[])[i]
@@ -745,6 +758,7 @@ function App() {
   if (view === `controls`) return <Controls />
   if (view === `geometry`) return <Geometry />
   if (view === `overlay`) return <Overlay />
+  if (view === `sheet`) return <Sheet />
   if (view === `inset`) return <Inset />
   if (view === `catalog`) return <Catalog />
   if (!BUILTIN_THEME_IDS.includes(themeId)) return <div>unknown theme {themeId}</div>

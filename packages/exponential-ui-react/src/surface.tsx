@@ -43,7 +43,7 @@ import { NodeView } from "./node-view"
 import { useMediaQuery } from "./platform"
 import { openAllowed } from "@exponential_app/eui/web"
 import { compiledTheme } from "@exponential_app/eui/web"
-import { layoutSize } from "@exponential_app/eui/web"
+import { attachRowLongPress, layoutSize } from "@exponential_app/eui/web"
 import type { SurfaceState } from "./use-surface"
 
 export type ThemeInput = ResolvedTheme | ThemeSource | string
@@ -482,6 +482,8 @@ export function ExponentialSurface({
   const [rootEl, setRootEl] = useState<HTMLElement | null>(null)
   const [portal, setPortal] = useState<HTMLElement | null>(null)
   const [toastLayer, setToastLayer] = useState<HTMLElement | null>(null)
+  // #EXP-2460: a long-press on a Row opens its trailing press Menu.
+  useEffect(() => (rootEl ? attachRowLongPress(rootEl) : undefined), [rootEl])
   // The box lives in a REF: the ResizeObserver tick updates it and only
   // pokes React when the derived layout (breakpoint + data-xq) changes, so
   // dragging a window edge does not re-render the tree 60 times a second.
