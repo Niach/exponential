@@ -16636,6 +16636,18 @@
             },
             {
               "when": {
+                "type": [
+                  "info",
+                  "success",
+                  "warning"
+                ]
+              },
+              "style": {
+                "borderColor": "$color.border"
+              }
+            },
+            {
+              "when": {
                 "type": "error"
               },
               "style": {
@@ -39019,6 +39031,18 @@
                 "borderRadius": "$radius.md",
                 "paddingVertical": "$spacing.sm",
                 "paddingHorizontal": "$spacing.md"
+              }
+            },
+            {
+              "when": {
+                "type": [
+                  "info",
+                  "success",
+                  "warning"
+                ]
+              },
+              "style": {
+                "borderColor": "$color.border"
               }
             },
             {
