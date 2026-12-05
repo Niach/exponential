@@ -121,6 +121,22 @@ describe.skipIf(!ready.ok)(`MCP repositories configure_ci (real db)`, () => {
     expect(rows[1]!.payload).not.toHaveProperty(`actionsRunners`)
   })
 
+  it(`requiredChecks replaces the repository's own required list and is logged (#EXP-2377)`, async () => {
+    const owner = await user()
+    const teamId = await team(owner)
+    const repositoryId = await repo(teamId)
+    await db.update(repositories).set({ ciConfig: { enabled: true, requiredChecks: [`gate`] } }).where(eq(repositories.id, repositoryId))
+    const call = writeTool(owner)
+    const set = payload(await call({ op: `configure_ci`, repositoryId, enabled: true, requiredChecks: [`ecode typecheck`, `ecode shots`, `ecode shots`] }))
+    expect(set.config).toEqual({ enabled: true, requiredChecks: [`ecode typecheck`, `ecode shots`] })
+    expect((await logged(teamId))[0]!.payload).toMatchObject({ repositoryId, requiredChecks: [`ecode typecheck`, `ecode shots`, `ecode shots`] })
+    // Omitted = untouched; [] = cleared.
+    payload(await call({ op: `configure_ci`, repositoryId, enabled: true }))
+    expect(await configOf(repositoryId)).toEqual({ enabled: true, requiredChecks: [`ecode typecheck`, `ecode shots`] })
+    payload(await call({ op: `configure_ci`, repositoryId, enabled: true, requiredChecks: [] }))
+    expect(await configOf(repositoryId)).toEqual({ enabled: true, requiredChecks: [] })
+  })
+
   it(`the member who shared the repository may switch it`, async () => {
     const owner = await user()
     const sharer = await user()

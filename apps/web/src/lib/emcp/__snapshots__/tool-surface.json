@@ -3321,7 +3321,7 @@
     {
       "name": "exponential_repositories_configure_ci",
       "title": null,
-      "description": "Switch Exponential's own CI on or off for a team repository (enabled); actionsRunners = the team's runner devices also serve its GitHub Actions. The member who shared the repository or a team owner. Logged as a repository.ci_configured team event.",
+      "description": "Switch Exponential's own CI on or off for a team repository (enabled); actionsRunners = the team's runner devices also serve its GitHub Actions; requiredChecks = check names the merge train also requires (replaces the list). The member who shared the repository or a team owner. Logged as a repository.ci_configured team event.",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -3336,6 +3336,15 @@
           },
           "actionsRunners": {
             "type": "boolean"
+          },
+          "requiredChecks": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
           }
         },
         "required": [
@@ -8022,7 +8031,7 @@
     {
       "name": "exponential_repositories_write",
       "title": "Change repositories",
-      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup. Reads: exponential_repositories. op = create{teamId, fullName, provider?, defaultBranch?, private?, installationId?, sync?} | credentials{repositoryId, boardId?} | configure_ci{repositoryId, enabled, actionsRunners?} | rerun{runId, failedOnly?} | restore{repositoryId, backupId?, force?}",
+      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup. Reads: exponential_repositories. op = create{teamId, fullName, provider?, defaultBranch?, private?, installationId?, sync?} | credentials{repositoryId, boardId?} | configure_ci{repositoryId, enabled, actionsRunners?, requiredChecks?} | rerun{runId, failedOnly?} | restore{repositoryId, backupId?, force?}",
       "annotations": {
         "title": "Change repositories",
         "readOnlyHint": false,

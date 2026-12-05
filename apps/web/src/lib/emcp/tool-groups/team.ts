@@ -345,14 +345,16 @@ export function registerTeamTools(scope: ToolScope) {
   server.registerTool(
     `exponential_repositories_configure_ci`,
     {
-      description: `Switch Exponential's own CI on or off for a team repository (enabled); actionsRunners = the team's runner devices also serve its GitHub Actions. The member who shared the repository or a team owner. Logged as a repository.ci_configured team event.`,
+      description: `Switch Exponential's own CI on or off for a team repository (enabled); actionsRunners = the team's runner devices also serve its GitHub Actions; requiredChecks = check names the merge train also requires (replaces the list). The member who shared the repository or a team owner. Logged as a repository.ci_configured team event.`,
       inputSchema: strictInput({
         repositoryId: uuidString,
         enabled: z.boolean(),
         actionsRunners: z.boolean().optional(),
+        // #EXP-2377: the repository's own required checks (ci_config.requiredChecks).
+        requiredChecks: z.array(z.string().min(1).max(255)).max(64).optional(),
       }),
     },
-    async ({ repositoryId, enabled, actionsRunners }) => {
+    async ({ repositoryId, enabled, actionsRunners, requiredChecks }) => {
       try {
         const [repo] = await db
           .select({ teamId: repositories.teamId, fullName: repositories.fullName })
@@ -365,6 +367,7 @@ export function registerTeamTools(scope: ToolScope) {
           repositoryId,
           enabled,
           ...(actionsRunners !== undefined ? { actionsRunners } : {}),
+          ...(requiredChecks !== undefined ? { requiredChecks } : {}),
         })
         const own = await loadCallerSession()
         await db.transaction((tx) =>
@@ -376,6 +379,7 @@ export function registerTeamTools(scope: ToolScope) {
               fullName: repo.fullName,
               enabled,
               ...(actionsRunners !== undefined ? { actionsRunners } : {}),
+              ...(requiredChecks !== undefined ? { requiredChecks } : {}),
               userId: user.id,
               sessionId: own?.id ?? null,
             },
