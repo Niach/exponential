@@ -219,9 +219,17 @@ export function devicePresence(input: { online: boolean; cloud: { state: CloudSt
   online: boolean
   muted: boolean
   badge: { label: string; tone: CloudTone } | null
+  /** A device picker offers it (a send wakes a suspended one). */
+  pickable: boolean
 } {
-  if (!input.cloud || input.cloud.state === `running`) return { online: input.online, muted: !input.online, badge: null }
-  return { online: false, muted: false, badge: stateBadge(input.cloud.state, input.cloud.queued) }
+  if (!input.cloud || input.cloud.state === `running`)
+    return { online: input.online, muted: !input.online, badge: null, pickable: input.online }
+  return {
+    online: false,
+    muted: false,
+    badge: stateBadge(input.cloud.state, input.cloud.queued),
+    pickable: fixture.actions.wake.includes(input.cloud.state),
+  }
 }
 
 export type ProgressStep = { key: string; label: string; status: `done` | `running` | `error` | `pending`; detail: string | null }
