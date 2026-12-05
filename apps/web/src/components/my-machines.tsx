@@ -511,7 +511,7 @@ function DeviceCard({
         `flex min-w-0 flex-col gap-3`,
         // #EXP-2425 (devices-list.json): a dimmed card dims its icons and
         // mutes its name; the version and status keep their tone (AA).
-        dimmed && `[&_[data-slot=device-dim]]:opacity-60`
+        dimmed && `[&_[data-slot=device-dim]]:opacity-60 [&_[data-slot=device-logins]_:is(svg,img)]:opacity-60`
       )}
       style={{ padding: DEVICE_CARD.padding }}
     >
@@ -607,7 +607,7 @@ function DeviceCard({
           <span aria-hidden className="size-7 shrink-0" />
         )}
       </div>
-      <div data-slot="device-dim" className="empty:hidden">
+      <div data-slot="device-logins" className="empty:hidden">
         <DeviceAccountIcons
           device={device}
           rows={logins}
