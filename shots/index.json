@@ -1823,8 +1823,8 @@
         "file": "shots/cloud-device/android.webp",
         "width": 713,
         "height": 1800,
-        "bytes": 33528,
-        "sha256": "bb8ad304aa89410cf3b673a692d8025e3c910c23b70626cda6f3fc10504d3720"
+        "bytes": 33402,
+        "sha256": "c4337c98d4398cc6943c649a5a204de26dd9813253aa127a17fa479629be5c74"
       },
       "desktop": {
         "file": "shots/cloud-device/desktop.webp",
@@ -1844,15 +1844,15 @@
         "file": "shots/cloud-device/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 68936,
-        "sha256": "e9f237adba9e36f0b878fd336ef88ac884504e4d176aafd7e221697bbc757b26"
+        "bytes": 72260,
+        "sha256": "4e9b8ae72cd9842c4a3d47df8dd0f51a6a54e7c89c51a895e243d6f3d3c2cc53"
       },
       "web-mobile": {
         "file": "shots/cloud-device/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 37300,
-        "sha256": "ad32d07f7afa6a7de4d1ce22cdd90ce67214ebde8f5edbe3d1d83106da3ed232"
+        "bytes": 37138,
+        "sha256": "2311e82a5a4a3c84a7e8842c20d5edb73c9110dd007f755e5c8b4fd39d2b041f"
       }
     },
     "cloud-device-page": {

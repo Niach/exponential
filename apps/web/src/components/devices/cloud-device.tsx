@@ -20,7 +20,6 @@ import {
   GlassRow,
   GlassSectionHeader,
   HeaderAction,
-  ListRow,
   Menu,
   Meter,
   Progress,
@@ -516,12 +515,13 @@ export function CloudDeviceCard({
     return (
       <GlassRow className="flex-col items-stretch gap-3" data-testid="cloud-device-first-prompt">
         {title}
-        <ListRow className="px-0 py-1">
+        {/* The tier rows' box, as the natives draw it. */}
+        <div className="flex items-center gap-3 rounded-md border border-glass-stroke px-3 py-2">
           <RepositoryIcon className="size-4 shrink-0 text-foreground/70" />
-          <span className="min-w-0 flex-1 truncate font-mono text-sm" data-testid="cloud-device-starter">
+          <span className="min-w-0 flex-1 truncate text-sm" data-testid="cloud-device-starter">
             {starter.remote}
           </span>
-        </ListRow>
+        </div>
         <div>
           <Button
             size="sm"

@@ -38,7 +38,6 @@ import com.exponential.app.domain.WeeklyUsage
 import com.exponential.app.ui.ci.CiSurface
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.theme.DesignTokens
-import com.exponential.app.ui.theme.ExpMono
 import com.exponential.app.ui.theme.GlassTokens
 import com.exponential.app.ui.theme.TextEmphasis
 import com.exponential.app.ui.theme.glassCard
@@ -254,7 +253,7 @@ private fun StarterRow(remote: String) {
         )
         Text(
             remote,
-            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = ExpMono),
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
