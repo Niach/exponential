@@ -92,6 +92,7 @@ export interface WatchdogRun {
   /** #EXP-1617: our CI's jobs the runner clock moved (timeouts, lost runners, the queued flag). */
   ciJobs: number
   /** #EXP-1617: CI log chunks of deleted teams/jobs removed (hourly). */
+  ciLogsFlushed: number
   ciLogsPruned: number
   /** EXP-1706: live PRs whose state the reconciler re-read. */
   prsReconciled: number
@@ -1086,6 +1087,13 @@ export async function runWatchdog(now: Date = new Date()): Promise<WatchdogRun> 
       .then((m) => m.ciTick(now))
       .catch((err) => {
         console.error(`[watchdog] CI tick failed`, err)
+        return 0
+      }),
+    // #PERF-33: log chunks a lost or failed background flush left in the tail.
+    ciLogsFlushed: await import(`@/lib/ci/logs`)
+      .then((m) => m.flushStaleLogTails(now))
+      .catch((err) => {
+        console.error(`[watchdog] CI log flush failed`, err)
         return 0
       }),
     ciLogsPruned: await import(`@/lib/ci/logs`)
