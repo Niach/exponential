@@ -47,7 +47,7 @@ fun ColorPicker(
     selected: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
-    colors: List<String> = LabelPalette.colors,
+    colors: List<String> = LabelPalette.picker,
 ) {
     var open by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(GlassTokens.RowRadius)
@@ -91,7 +91,7 @@ fun ColorSwatchGrid(
     selected: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
-    colors: List<String> = LabelPalette.colors,
+    colors: List<String> = LabelPalette.picker,
 ) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
