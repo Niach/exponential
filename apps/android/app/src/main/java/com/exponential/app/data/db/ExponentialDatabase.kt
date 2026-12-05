@@ -173,6 +173,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     // v147 (#EXP-2512): ci_jobs.held_by + held_reason (a runner's hold on a
     //      queued job), AutoMigration 146 -> 147; no shape refetches (a hold
     //      arrives as an update of its own).
+    // v148 (#EXP-2516): teams.previous_slugs (a renamed team's old slugs, so
+    //      old links still resolve), AutoMigration 147 -> 148; only the teams
+    //      shape refetches ([RefetchTeams]).
     version = ROOM_SCHEMA_VERSION,
     exportSchema = true,
     autoMigrations = [
@@ -180,6 +183,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutoMigration(from = 144, to = 145, spec = RefetchCloudDevices::class),
         AutoMigration(from = 145, to = 146, spec = DropUltracodeAndStorySeenAt::class),
         AutoMigration(from = 146, to = 147),
+        AutoMigration(from = 147, to = 148, spec = RefetchTeams::class),
     ],
 )
 @TypeConverters(StringListConverters::class)
@@ -238,6 +242,16 @@ class RefetchCloudDevices : AutoMigrationSpec {
         db.execSQL(
             "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
                 "`needs_refetch` = 1 WHERE `shape` = 'cloud_devices'",
+        )
+    }
+}
+
+/** v148 (#EXP-2516): the teams shape refetches so rows re-arrive with `previous_slugs`. */
+class RefetchTeams : AutoMigrationSpec {
+    override fun onPostMigrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
+                "`needs_refetch` = 1 WHERE `shape` = 'teams'",
         )
     }
 }

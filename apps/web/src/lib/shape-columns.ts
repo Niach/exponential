@@ -835,6 +835,9 @@ export const TEAM_COLUMNS = [
   `id`,
   `name`,
   `slug`,
+  // #EXP-2516 — the slugs the team went by before: every client's slug →
+  // team lookup (deep links, in-app links) falls back to them.
+  `previous_slugs`,
   `icon_url`,
   // EXP-319 — PR automation targets: NULL status_id = builtin default,
   // *_automation=false = "do nothing". Synced so clients can render the

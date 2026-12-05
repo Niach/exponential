@@ -206,6 +206,18 @@ export function sessionLinkTeam(
   return row.mine ? linkTeam : null
 }
 
+/** #EXP-2516 (app-link.json `teamSlugCases`): the synced team a link's slug
+ *  names: the team holding it now, else the first that held it before
+ *  (`previous_slugs`), else null. */
+export function linkTeamId(
+  slug: string,
+  teams: readonly { id: string; slug: string; previousSlugs?: readonly string[] | null }[]
+): string | null {
+  const current = teams.find((team) => team.slug === slug)
+  if (current) return current.id
+  return teams.find((team) => team.previousSlugs?.includes(slug))?.id ?? null
+}
+
 /** #EXP-1674: markdown leaving the app (a PR body): every `](~/x)` link target
  *  made absolute. Code spans and fences stay as written, like any code. */
 export function expandTeamLinksInMarkdown(markdown: string, team: string, origin: string): string {

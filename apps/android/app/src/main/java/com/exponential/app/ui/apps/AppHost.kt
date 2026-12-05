@@ -103,6 +103,8 @@ import com.exponential.app.domain.Apps
 import com.exponential.app.domain.LINK_NO_ACCESS
 import com.exponential.app.domain.classifyAppLink
 import com.exponential.app.domain.expandTeamLink
+import com.exponential.app.domain.LinkTeam
+import com.exponential.app.domain.linkTeamId
 import com.exponential.app.ui.components.failedAction
 import com.exponential.app.domain.DeviceLiveness
 import com.exponential.app.domain.Prompts
@@ -564,8 +566,9 @@ private suspend fun crossAppHref(link: AppLink, origin: String, sourceAppId: Str
         else -> return null
     }
     val db = database ?: return null
-    val team = db.teamDao().observeBySlug(teamSlug).first() ?: return null
-    val app = db.appDao().observeByTeam(team.id).first().firstOrNull { it.slug == appSlug } ?: return null
+    // #EXP-2516: a renamed team's old slug still names it.
+    val teamId = linkTeamId(teamSlug, db.teamDao().observeAll().first().map { LinkTeam(it.id, it.slug, it.previousSlugs) }) ?: return null
+    val app = db.appDao().observeByTeam(teamId).first().firstOrNull { it.slug == appSlug } ?: return null
     if (app.id == sourceAppId) return if (screen != null) origin + Apps.screenPath(teamSlug, appSlug, screen, params.orEmpty()) else origin + "/t/" + Uri.encode(teamSlug) + "/apps/" + Uri.encode(appSlug)
     // #VAPP-324: the target's published format 7 envelope, projected (never `package`).
     val published = app.express?.takeIf { (app.publishedVersion ?: 0) > 0 && it.isNotBlank() && it != "null" } ?: return null

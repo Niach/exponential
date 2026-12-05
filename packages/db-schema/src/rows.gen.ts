@@ -889,6 +889,7 @@ export const teamsColumns = {
   id: z.string().uuid(),
   name: z.string().max(255),
   slug: z.string().max(255),
+  previousSlugs: z.array(z.coerce.string()),
   iconUrl: z.string().nullable(),
   compTier: z.string().nullable(),
   storageBonusGb: z.number().min(-2147483648).max(2147483647).int(),
