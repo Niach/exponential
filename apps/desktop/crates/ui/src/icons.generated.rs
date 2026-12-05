@@ -162,6 +162,7 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "arrow-left" => ExpIcon::ArrowLeft,
         "arrow-left-right" => ExpIcon::ArrowLeftRight,
         "arrow-right" => ExpIcon::ArrowRight,
+        "arrow-up" => ExpIcon::ArrowUp,
         "arrow-up-left" => ExpIcon::ArrowUpLeft,
         "arrow-up-right" => ExpIcon::ArrowUpRight,
         "at-sign" => ExpIcon::AtSign,
@@ -239,9 +240,16 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "eye-off" => ExpIcon::EyeOff,
         "fast-forward" => ExpIcon::FastForward,
         "file" => ExpIcon::File,
+        "file-archive" => ExpIcon::FileArchive,
+        "file-audio" => ExpIcon::FileAudio,
+        "file-code" => ExpIcon::FileCode,
         "file-diff" => ExpIcon::FileDiff,
+        "file-image" => ExpIcon::FileImage,
         "file-pen-line" => ExpIcon::FilePenLine,
+        "file-play" => ExpIcon::FilePlay,
+        "file-spreadsheet" => ExpIcon::FileSpreadsheet,
         "file-text" => ExpIcon::FileText,
+        "files" => ExpIcon::Files,
         "fingerprint" => ExpIcon::Fingerprint,
         "flag" => ExpIcon::Flag,
         "flame" => ExpIcon::Flame,
@@ -284,8 +292,10 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "laptop" => ExpIcon::Laptop,
         "layers" => ExpIcon::Layers,
         "layers-2" => ExpIcon::Layers2,
+        "layout-dashboard" => ExpIcon::LayoutDashboard,
         "layout-grid" => ExpIcon::LayoutGrid,
         "leaf" => ExpIcon::Leaf,
+        "life-buoy" => ExpIcon::LifeBuoy,
         "lightbulb" => ExpIcon::Lightbulb,
         "link" => ExpIcon::Link,
         "link-2" => ExpIcon::Link2,
@@ -302,6 +312,7 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "log-out" => ExpIcon::LogOut,
         "mail" => ExpIcon::Mail,
         "mail-open" => ExpIcon::MailOpen,
+        "mail-warning" => ExpIcon::MailWarning,
         "map" => ExpIcon::Map,
         "map-pin" => ExpIcon::MapPin,
         "maximize-2" => ExpIcon::Maximize2,
@@ -318,6 +329,7 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "minus" => ExpIcon::Minus,
         "monitor" => ExpIcon::Monitor,
         "monitor-off" => ExpIcon::MonitorOff,
+        "monitor-up" => ExpIcon::MonitorUp,
         "moon" => ExpIcon::Moon,
         "mountain" => ExpIcon::Mountain,
         "move" => ExpIcon::Move,
@@ -357,6 +369,7 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "puzzle" => ExpIcon::Puzzle,
         "qr-code" => ExpIcon::QrCode,
         "quote" => ExpIcon::Quote,
+        "radio" => ExpIcon::Radio,
         "refresh-cw" => ExpIcon::RefreshCw,
         "remove-formatting" => ExpIcon::RemoveFormatting,
         "repeat" => ExpIcon::Repeat,
@@ -372,6 +385,7 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "settings" => ExpIcon::Settings,
         "share-2" => ExpIcon::Share2,
         "shield" => ExpIcon::Shield,
+        "shield-ban" => ExpIcon::ShieldBan,
         "shield-check" => ExpIcon::ShieldCheck,
         "shield-question-mark" => ExpIcon::ShieldQuestionMark,
         "shopping-bag" => ExpIcon::ShoppingBag,
@@ -404,6 +418,7 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "terminal" => ExpIcon::Terminal,
         "trash-2" => ExpIcon::Trash2,
         "tree-pine" => ExpIcon::TreePine,
+        "trending-up" => ExpIcon::TrendingUp,
         "triangle-alert" => ExpIcon::TriangleAlert,
         "trophy" => ExpIcon::Trophy,
         "truck" => ExpIcon::Truck,
@@ -444,8 +459,38 @@ pub const ACTION_REPOSITORY: ExpIcon = ExpIcon::GitBranch;
 pub const ACTION_RUN: ExpIcon = ExpIcon::Play;
 /// Registry concept `action-suggestion` -> Lucide `lightbulb`.
 pub const ACTION_SUGGESTION: ExpIcon = ExpIcon::Lightbulb;
+/// Registry concept `admin-connections` -> Lucide `radio`.
+pub const ADMIN_CONNECTIONS: ExpIcon = ExpIcon::Radio;
+/// Registry concept `admin-conversions` -> Lucide `trending-up`.
+pub const ADMIN_CONVERSIONS: ExpIcon = ExpIcon::TrendingUp;
+/// Registry concept `admin-email` -> Lucide `mail-warning`.
+pub const ADMIN_EMAIL: ExpIcon = ExpIcon::MailWarning;
+/// Registry concept `admin-overview` -> Lucide `layout-dashboard`.
+pub const ADMIN_OVERVIEW: ExpIcon = ExpIcon::LayoutDashboard;
+/// Registry concept `admin-performance` -> Lucide `activity`.
+pub const ADMIN_PERFORMANCE: ExpIcon = ExpIcon::Activity;
+/// Registry concept `admin-suppress` -> Lucide `shield-ban`.
+pub const ADMIN_SUPPRESS: ExpIcon = ExpIcon::ShieldBan;
+/// Registry concept `admin-suppressed` -> Lucide `shield-check`.
+pub const ADMIN_SUPPRESSED: ExpIcon = ExpIcon::ShieldCheck;
 /// Registry concept `app-editor-chat` -> Lucide `message-square`.
 pub const APP_EDITOR_CHAT: ExpIcon = ExpIcon::MessageSquare;
+/// Registry concept `attachment-archive` -> Lucide `file-archive`.
+pub const ATTACHMENT_ARCHIVE: ExpIcon = ExpIcon::FileArchive;
+/// Registry concept `attachment-audio` -> Lucide `file-audio`.
+pub const ATTACHMENT_AUDIO: ExpIcon = ExpIcon::FileAudio;
+/// Registry concept `attachment-code` -> Lucide `file-code`.
+pub const ATTACHMENT_CODE: ExpIcon = ExpIcon::FileCode;
+/// Registry concept `attachment-file` -> Lucide `file`.
+pub const ATTACHMENT_FILE: ExpIcon = ExpIcon::File;
+/// Registry concept `attachment-image` -> Lucide `file-image`.
+pub const ATTACHMENT_IMAGE: ExpIcon = ExpIcon::FileImage;
+/// Registry concept `attachment-spreadsheet` -> Lucide `file-spreadsheet`.
+pub const ATTACHMENT_SPREADSHEET: ExpIcon = ExpIcon::FileSpreadsheet;
+/// Registry concept `attachment-text` -> Lucide `file-text`.
+pub const ATTACHMENT_TEXT: ExpIcon = ExpIcon::FileText;
+/// Registry concept `attachment-video` -> Lucide `file-play`.
+pub const ATTACHMENT_VIDEO: ExpIcon = ExpIcon::FilePlay;
 /// Registry concept `auth-passkey` -> Lucide `fingerprint`.
 pub const AUTH_PASSKEY: ExpIcon = ExpIcon::Fingerprint;
 /// Registry concept `automation-off` -> Lucide `ban`.
@@ -492,6 +537,8 @@ pub const CODING_NEEDS_INPUT: ExpIcon = ExpIcon::TriangleAlert;
 pub const CODING_PLAN: ExpIcon = ExpIcon::ClipboardList;
 /// Registry concept `coding-running` -> Lucide `play`.
 pub const CODING_RUNNING: ExpIcon = ExpIcon::Play;
+/// Registry concept `coding-start` -> Lucide `monitor-up`.
+pub const CODING_START: ExpIcon = ExpIcon::MonitorUp;
 /// Registry concept `coding-stop` -> Lucide `circle-x`.
 pub const CODING_STOP: ExpIcon = ExpIcon::CircleX;
 /// Registry concept `coding-subagent` -> Lucide `bot`.
@@ -808,6 +855,8 @@ pub const STATUS_IN_PROGRESS: ExpIcon = ExpIcon::Progress24;
 pub const STATUS_IN_REVIEW: ExpIcon = ExpIcon::Progress34;
 /// Registry concept `status-todo` -> Lucide `circle`.
 pub const STATUS_TODO: ExpIcon = ExpIcon::Circle;
+/// Registry concept `support-help` -> Lucide `life-buoy`.
+pub const SUPPORT_HELP: ExpIcon = ExpIcon::LifeBuoy;
 /// Registry concept `support-open` -> Lucide `circle-dot`.
 pub const SUPPORT_OPEN: ExpIcon = ExpIcon::CircleDot;
 /// Registry concept `support-resolved` -> Lucide `circle-check`.
@@ -862,6 +911,8 @@ pub const UI_ARCHIVE: ExpIcon = ExpIcon::Archive;
 pub const UI_ARROW_DOWN: ExpIcon = ExpIcon::ArrowDown;
 /// Registry concept `ui-arrow-right` -> Lucide `arrow-right`.
 pub const UI_ARROW_RIGHT: ExpIcon = ExpIcon::ArrowRight;
+/// Registry concept `ui-arrow-up` -> Lucide `arrow-up`.
+pub const UI_ARROW_UP: ExpIcon = ExpIcon::ArrowUp;
 /// Registry concept `ui-assignee` -> Lucide `circle-user`.
 pub const UI_ASSIGNEE: ExpIcon = ExpIcon::CircleUser;
 /// Registry concept `ui-attach` -> Lucide `paperclip`.
@@ -930,6 +981,8 @@ pub const UI_EXTERNAL_LINK: ExpIcon = ExpIcon::ExternalLink;
 pub const UI_FAVORITE_OFF: ExpIcon = ExpIcon::HeartOff;
 /// Registry concept `ui-file` -> Lucide `file`.
 pub const UI_FILE: ExpIcon = ExpIcon::File;
+/// Registry concept `ui-files` -> Lucide `files`.
+pub const UI_FILES: ExpIcon = ExpIcon::Files;
 /// Registry concept `ui-float` -> Lucide `panel-left-close`.
 pub const UI_FLOAT: ExpIcon = ExpIcon::PanelLeftClose;
 /// Registry concept `ui-folder` -> Lucide `folder`.
@@ -986,6 +1039,10 @@ pub const UI_MINUS: ExpIcon = ExpIcon::Minus;
 pub const UI_MORE: ExpIcon = ExpIcon::Ellipsis;
 /// Registry concept `ui-more-vertical` -> Lucide `ellipsis-vertical`.
 pub const UI_MORE_VERTICAL: ExpIcon = ExpIcon::EllipsisVertical;
+/// Registry concept `ui-move-to-backlog` -> Lucide `list-todo`.
+pub const UI_MOVE_TO_BACKLOG: ExpIcon = ExpIcon::ListTodo;
+/// Registry concept `ui-no-action` -> Lucide `ban`.
+pub const UI_NO_ACTION: ExpIcon = ExpIcon::Ban;
 /// Registry concept `ui-offline` -> Lucide `wifi-off`.
 pub const UI_OFFLINE: ExpIcon = ExpIcon::WifiOff;
 /// Registry concept `ui-organization` -> Lucide `building-2`.
@@ -996,10 +1053,14 @@ pub const UI_OWNER: ExpIcon = ExpIcon::Crown;
 pub const UI_PANE_COLLAPSE: ExpIcon = ExpIcon::PanelRightClose;
 /// Registry concept `ui-permission` -> Lucide `shield-question-mark`.
 pub const UI_PERMISSION: ExpIcon = ExpIcon::ShieldQuestionMark;
+/// Registry concept `ui-personal-account` -> Lucide `user`.
+pub const UI_PERSONAL_ACCOUNT: ExpIcon = ExpIcon::User;
 /// Registry concept `ui-photos` -> Lucide `images`.
 pub const UI_PHOTOS: ExpIcon = ExpIcon::Images;
 /// Registry concept `ui-pin` -> Lucide `pin`.
 pub const UI_PIN: ExpIcon = ExpIcon::Pin;
+/// Registry concept `ui-preview` -> Lucide `eye`.
+pub const UI_PREVIEW: ExpIcon = ExpIcon::Eye;
 /// Registry concept `ui-print` -> Lucide `printer`.
 pub const UI_PRINT: ExpIcon = ExpIcon::Printer;
 /// Registry concept `ui-private` -> Lucide `lock`.
@@ -1106,7 +1167,22 @@ pub fn concept_by_name(name: &str) -> Option<ExpIcon> {
         "action-repository" => ACTION_REPOSITORY,
         "action-run" => ACTION_RUN,
         "action-suggestion" => ACTION_SUGGESTION,
+        "admin-connections" => ADMIN_CONNECTIONS,
+        "admin-conversions" => ADMIN_CONVERSIONS,
+        "admin-email" => ADMIN_EMAIL,
+        "admin-overview" => ADMIN_OVERVIEW,
+        "admin-performance" => ADMIN_PERFORMANCE,
+        "admin-suppress" => ADMIN_SUPPRESS,
+        "admin-suppressed" => ADMIN_SUPPRESSED,
         "app-editor-chat" => APP_EDITOR_CHAT,
+        "attachment-archive" => ATTACHMENT_ARCHIVE,
+        "attachment-audio" => ATTACHMENT_AUDIO,
+        "attachment-code" => ATTACHMENT_CODE,
+        "attachment-file" => ATTACHMENT_FILE,
+        "attachment-image" => ATTACHMENT_IMAGE,
+        "attachment-spreadsheet" => ATTACHMENT_SPREADSHEET,
+        "attachment-text" => ATTACHMENT_TEXT,
+        "attachment-video" => ATTACHMENT_VIDEO,
         "auth-passkey" => AUTH_PASSKEY,
         "automation-off" => AUTOMATION_OFF,
         "call-end" => CALL_END,
@@ -1130,6 +1206,7 @@ pub fn concept_by_name(name: &str) -> Option<ExpIcon> {
         "coding-needs-input" => CODING_NEEDS_INPUT,
         "coding-plan" => CODING_PLAN,
         "coding-running" => CODING_RUNNING,
+        "coding-start" => CODING_START,
         "coding-stop" => CODING_STOP,
         "coding-subagent" => CODING_SUBAGENT,
         "coding-tool" => CODING_TOOL,
@@ -1288,6 +1365,7 @@ pub fn concept_by_name(name: &str) -> Option<ExpIcon> {
         "status-in-progress" => STATUS_IN_PROGRESS,
         "status-in-review" => STATUS_IN_REVIEW,
         "status-todo" => STATUS_TODO,
+        "support-help" => SUPPORT_HELP,
         "support-open" => SUPPORT_OPEN,
         "support-resolved" => SUPPORT_RESOLVED,
         "thread-results" => THREAD_RESULTS,
@@ -1315,6 +1393,7 @@ pub fn concept_by_name(name: &str) -> Option<ExpIcon> {
         "ui-archive" => UI_ARCHIVE,
         "ui-arrow-down" => UI_ARROW_DOWN,
         "ui-arrow-right" => UI_ARROW_RIGHT,
+        "ui-arrow-up" => UI_ARROW_UP,
         "ui-assignee" => UI_ASSIGNEE,
         "ui-attach" => UI_ATTACH,
         "ui-avatar-placeholder" => UI_AVATAR_PLACEHOLDER,
@@ -1349,6 +1428,7 @@ pub fn concept_by_name(name: &str) -> Option<ExpIcon> {
         "ui-external-link" => UI_EXTERNAL_LINK,
         "ui-favorite-off" => UI_FAVORITE_OFF,
         "ui-file" => UI_FILE,
+        "ui-files" => UI_FILES,
         "ui-float" => UI_FLOAT,
         "ui-folder" => UI_FOLDER,
         "ui-folder-open" => UI_FOLDER_OPEN,
@@ -1377,13 +1457,17 @@ pub fn concept_by_name(name: &str) -> Option<ExpIcon> {
         "ui-minus" => UI_MINUS,
         "ui-more" => UI_MORE,
         "ui-more-vertical" => UI_MORE_VERTICAL,
+        "ui-move-to-backlog" => UI_MOVE_TO_BACKLOG,
+        "ui-no-action" => UI_NO_ACTION,
         "ui-offline" => UI_OFFLINE,
         "ui-organization" => UI_ORGANIZATION,
         "ui-owner" => UI_OWNER,
         "ui-pane-collapse" => UI_PANE_COLLAPSE,
         "ui-permission" => UI_PERMISSION,
+        "ui-personal-account" => UI_PERSONAL_ACCOUNT,
         "ui-photos" => UI_PHOTOS,
         "ui-pin" => UI_PIN,
+        "ui-preview" => UI_PREVIEW,
         "ui-print" => UI_PRINT,
         "ui-private" => UI_PRIVATE,
         "ui-properties" => UI_PROPERTIES,

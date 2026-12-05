@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { conceptIcon, FabButton, Pill } from "@exp/ui"
+import { conceptIcon, FabButton, LiveDot, Pill } from "@exp/ui"
 import type { Board, Issue } from "@/db/schema"
 import { cn } from "@/lib/utils"
 import { useOpenComposer } from "@/hooks/use-open-composer"
@@ -109,10 +109,11 @@ export function IssueStartButton({
         >
           <ActionRunIcon className="size-5" />
           {notReady && (
-            <span
+            <LiveDot
+              tone="attention"
               aria-hidden
               data-testid="coding-readiness-badge"
-              className="absolute top-2.5 right-2.5 size-2 rounded-full bg-yellow-400 ring-2 ring-background"
+              className="absolute top-2.5 right-2.5 ring-2 ring-background"
             />
           )}
         </FabButton>

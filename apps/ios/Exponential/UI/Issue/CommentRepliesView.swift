@@ -1085,7 +1085,7 @@ private struct CommentCardContent: View {
                             saving = false
                         }
                     } label: {
-                        if saving { ProgressView().controlSize(.small) } else { Text("Save") }
+                        if saving { InlineSpinner(size: InlineSpinner.compact, color: InlineSpinner.systemColor) } else { Text("Save") }
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)

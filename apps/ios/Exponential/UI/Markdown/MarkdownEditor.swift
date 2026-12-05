@@ -1559,7 +1559,7 @@ private struct BlockImageView: View {
             }
         } else {
             placeholderTile {
-                ProgressView().tint(.white.opacity(0.4))
+                InlineSpinner(size: InlineSpinner.regular, color: .white.opacity(0.4))
             }
         }
     }
@@ -1573,7 +1573,7 @@ private struct BlockImageView: View {
 
     private var uploadingOverlay: some View {
         HStack(spacing: 6) {
-            ProgressView().tint(.white).controlSize(.small)
+            InlineSpinner(size: InlineSpinner.compact, color: .white)
             Text("Uploading…").font(.expCaption).foregroundStyle(.white)
         }
         .padding(.horizontal, 10)

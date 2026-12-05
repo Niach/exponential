@@ -3669,6 +3669,25 @@ public final class DatabaseManager: @unchecked Sendable {
             try createCloudDevicesTable(db)
         }
 
+        // v125 (#EXP-2372, cloud-device.json ZERO-SETUP ONBOARDING):
+        // `cloud_devices.starter_repository_id` (the starter hosted
+        // repository the device cloned); the cloud-devices cursor resets only
+        // when the column was added, so synced rows re-arrive carrying it.
+        migrator.registerMigration("v125_cloud_device_starter") { db in
+            guard try db.tableExists("cloud_devices") else { return }
+            guard try db.columns(in: "cloud_devices").contains(where: { $0.name == "starter_repository_id" }) == false else { return }
+            try db.alter(table: "cloud_devices") { t in
+                t.add(column: "starter_repository_id", .text)
+            }
+            if try db.tableExists("electric_offsets") {
+                try db.execute(sql: """
+                    UPDATE "electric_offsets"
+                    SET "handle" = '', "offset" = '-1', "needs_refetch" = 1, "is_live" = 0
+                    WHERE "shape" = 'cloud-devices'
+                    """)
+            }
+        }
+
         return migrator
     }
 

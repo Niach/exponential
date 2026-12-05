@@ -24,6 +24,8 @@ struct ExponentialApp: App {
         FirebaseApp.configure()
         // #EXP-2215: Inter in the UIKit bars and fields too.
         ExpAppearance.applyInter()
+        // #EXP-2426: ExpUI's sandbox badges = THE catalog outline Badge.
+        CatalogBadge.register()
         // Heal installs whose shared URLCache holds poisoned Electric shape
         // snapshots (shape responses carry `cache-control: public` and older
         // builds fetched them through the default cache — a stale empty

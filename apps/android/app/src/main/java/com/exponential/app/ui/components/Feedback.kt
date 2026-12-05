@@ -92,13 +92,15 @@ fun rememberDelayedFlag(flag: Boolean, delayMs: Long = FeedbackStates.PENDING_DE
  * `pending.spinner`, a pending button's glyph slot). A fixed three-quarter
  * ring that turns, like iOS + web: Material's indeterminate indicator grows
  * its arc from nothing, so at 10dp (and in any frozen frame) it read as a
- * speck. Static under reduce motion.
+ * speck. Static under reduce motion. [strokeWidth] null = iOS's
+ * `max(1.25, size / 8)`; a site that drew its own ring passes its stroke.
  */
 @Composable
 fun InlineSpinner(
     modifier: Modifier = Modifier,
     size: Dp = FeedbackStates.INLINE_SPINNER.dp,
     color: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
+    strokeWidth: Dp? = null,
 ) {
     val reduced = LocalReduceMotion.current
     // Read in the draw phase only: a turning spinner never recomposes its row.
@@ -118,7 +120,7 @@ fun InlineSpinner(
             .semantics { contentDescription = FeedbackStates.WORD_LOADING },
     ) {
         // iOS `max(1.25, size / 8)`, inset by half the stroke so it never clips.
-        val stroke = maxOf(1.25.dp.toPx(), this.size.minDimension / 8f)
+        val stroke = strokeWidth?.toPx() ?: maxOf(1.25.dp.toPx(), this.size.minDimension / 8f)
         val inset = stroke / 2f
         drawArc(
             color = color,

@@ -145,7 +145,8 @@
     }
   },
   "wakeTriggers": [
-    "sessionSend"
+    "sessionSend",
+    "accountLogin"
   ],
   "createSteps": [
     {
@@ -238,7 +239,13 @@
     "deleteBody": "The device, its disk and its backups are deleted.",
     "deleteConfirm": "Delete",
     "create": "Create cloud device",
-    "tierSpec": "{vcpu} vCPU · {ramGb} GB · {diskGb} GB"
+    "tierSpec": "{vcpu} vCPU · {ramGb} GB · {diskGb} GB",
+    "firstPrompt": "Write the first prompt"
+  },
+  "starter": {
+    "name": "hello",
+    "defaultBranch": "main",
+    "remote": "exp://{team}/hello"
   },
   "defaultTier": "s",
   "specimen": {
@@ -282,6 +289,27 @@
       "diskBytes": 3100000000,
       "busySessions": 0,
       "periodEnd": "2027-01-03T00:00:00Z"
-    }
+    },
+    "cloning": {
+      "tier": "s",
+      "state": "running",
+      "queued": false,
+      "step": "repository",
+      "activeSeconds": 120,
+      "diskBytes": 0,
+      "busySessions": 0,
+      "periodEnd": "2027-01-03T00:00:00Z"
+    },
+    "firstPrompt": {
+      "tier": "s",
+      "state": "running",
+      "queued": false,
+      "step": null,
+      "activeSeconds": 180,
+      "diskBytes": 1200000000,
+      "busySessions": 0,
+      "periodEnd": "2027-01-03T00:00:00Z"
+    },
+    "starterRemote": "exp://acme/hello"
   }
 }

@@ -3341,6 +3341,7 @@ public struct CloudDeviceEntity: Codable, FetchableRecord, PersistableRecord, Id
     public let state: String
     public let queued: Bool
     public let step: String?
+    public let starterRepositoryId: String?
     public let imageVersion: String?
     public let periodStart: String
     public let activeSeconds: Int64
@@ -3358,6 +3359,7 @@ public struct CloudDeviceEntity: Codable, FetchableRecord, PersistableRecord, Id
         state: String = "creating",
         queued: Bool = false,
         step: String? = nil,
+        starterRepositoryId: String? = nil,
         imageVersion: String? = nil,
         periodStart: String = "",
         activeSeconds: Int64 = 0,
@@ -3374,6 +3376,7 @@ public struct CloudDeviceEntity: Codable, FetchableRecord, PersistableRecord, Id
         self.state = state
         self.queued = queued
         self.step = step
+        self.starterRepositoryId = starterRepositoryId
         self.imageVersion = imageVersion
         self.periodStart = periodStart
         self.activeSeconds = activeSeconds
@@ -3392,6 +3395,7 @@ public struct CloudDeviceEntity: Codable, FetchableRecord, PersistableRecord, Id
         case state
         case queued
         case step
+        case starterRepositoryId = "starter_repository_id"
         case imageVersion = "image_version"
         case periodStart = "period_start"
         case activeSeconds = "active_seconds"
@@ -3411,6 +3415,7 @@ public struct CloudDeviceEntity: Codable, FetchableRecord, PersistableRecord, Id
         state = try c.decodeIfPresent(String.self, forKey: .state) ?? "creating"
         queued = c.decodeWireBool(forKey: .queued, default: false)
         step = try c.decodeIfPresent(String.self, forKey: .step)
+        starterRepositoryId = try c.decodeIfPresent(String.self, forKey: .starterRepositoryId)
         imageVersion = try c.decodeIfPresent(String.self, forKey: .imageVersion)
         periodStart = try c.decodeIfPresent(String.self, forKey: .periodStart) ?? ""
         activeSeconds = Int64((try? c.decodeWireInt(forKey: .activeSeconds)) ?? 0)
@@ -4329,6 +4334,7 @@ public enum SyncedSchema {
             Column("state", "TEXT", notNull: true, default: "'creating'"),
             Column("queued", "BOOLEAN", notNull: true, default: "0"),
             Column("step", "TEXT", notNull: false, default: nil),
+            Column("starter_repository_id", "TEXT", notNull: false, default: nil),
             Column("image_version", "TEXT", notNull: false, default: nil),
             Column("period_start", "TEXT", notNull: true, default: "''"),
             Column("active_seconds", "INTEGER", notNull: true, default: "0"),

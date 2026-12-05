@@ -176,6 +176,14 @@ class DomainFfiSmokeTest {
             assertEquals(listOf(DcCiTraceItem(title = "Checkout", status = DcCiTraceStatus.DONE, description = "4s")), items)
         },
         "ci_run_log_view" to { assertEquals(listOf(2L), ciRunLogView("ok\n##[error]boom\n").highlight) },
+        // #EXP-2453: the run page's reads in one call (iOS's run page).
+        "ci_run_page" to {
+            val page = ciRunPage(ciRun, listOf(passed, job), null, "Mara Lind", jobNowMs, null, emptyList(), "ok\n##[error]Error: boom\n")
+            assertEquals("j1", page.selected)
+            assertEquals(listOf(DcCiRunStatus.PASSED, DcCiRunStatus.FAILED), page.jobStatuses)
+            assertEquals("Failed after 8m 25s on mint", page.selectedSummary)
+            assertEquals(DcCiFailureSummary(title = "Failed in test (linux)", message = "Error: boom"), page.failureSummary)
+        },
         "ci_run_actions" to {
             assertEquals(DcCiRunActions(primary = DcCiPrimary.RERUN_FAILED, fix = true, menu = listOf("rerunAll")), ciRunActions(ciRun))
         },
@@ -286,6 +294,16 @@ class DomainFfiSmokeTest {
             assertEquals("src/café.rs", parsed.files.single().path)
             assertEquals(2, parsed.files.single().additions)
         },
+        // #EXP-2453: the same parse as one byte payload (iOS's diff screen).
+        "diff_parse_compact" to {
+            val bytes = diffParseCompact(unified)
+            val path = "src/café.rs".toByteArray()
+            val head = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            assertEquals(-1, head.getInt())
+            assertEquals(1, head.getInt())
+            assertEquals(path.size, head.getInt())
+            assertEquals(path.toList(), bytes.copyOfRange(12, 12 + path.size).toList())
+        },
         "diff_parse_patch" to { assertEquals(listOf(DcDiffLineKind.CONTEXT, DcDiffLineKind.DEL, DcDiffLineKind.ADD, DcDiffLineKind.ADD), file.hunks.single().lines.map { it.kind }) },
         "diff_from_pull_file" to {
             val pulled = diffFromPullFile("b.rs", "a.rs", "renamed", 3, 1, null)
@@ -305,6 +323,15 @@ class DomainFfiSmokeTest {
         "diff_deletions_label" to { assertEquals("−3", diffDeletionsLabel(3)) },
         "diff_summary_label" to { assertEquals("1 file +2 −1", diffSummaryLabel(1, 2, 1)) },
         "diff_render" to { assertTrue(diffRender(diffParse(unified)).isNotEmpty()) },
+        // #EXP-2453: the same tree over bytes (iOS's file sheet).
+        "diff_file_tree_compact" to {
+            val path = file.path.toByteArray()
+            val input = java.nio.ByteBuffer.allocate(16 + path.size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .putInt(1).putInt(path.size).put(path).putInt(file.additions).putInt(file.deletions).array()
+            val out = java.nio.ByteBuffer.wrap(diffFileTreeCompact(input, "")).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            assertEquals(1, out.getInt())
+            assertEquals(0.toByte(), out.get())
+        },
         "diff_file_tree" to {
             val tree = diffFileTree(listOf(file), "")
             assertEquals(DcDiffTreeKind.DIR, tree.single().kind)

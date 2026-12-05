@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -130,8 +129,8 @@ fun BarSolidPill(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (loading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
+            InlineSpinner(
+                size = 18.dp,
                 strokeWidth = 2.dp,
                 // On white, the default primary tint disappears.
                 color = Color.Black,
@@ -213,8 +212,8 @@ fun RowScope.BarCapsule(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         when {
-            loading -> CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
+            loading -> InlineSpinner(
+                size = 16.dp,
                 strokeWidth = 2.dp,
                 color = Color.White,
             )

@@ -765,6 +765,7 @@ pub const CLOUD_DEVICES: &[&str] = &[
     "state",
     "queued",
     "step",
+    "starter_repository_id",
     "image_version",
     "period_start",
     "active_seconds",

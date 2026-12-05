@@ -196,9 +196,7 @@ public struct DestructiveButton: View {
         Button(action: action) {
             HStack(spacing: DestructiveButtonTokens.spacing) {
                 if loading {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .tint(.white)
+                    InlineSpinner(size: InlineSpinner.compact, color: .white)
                         .frame(width: DestructiveButtonTokens.glyph, height: DestructiveButtonTokens.glyph)
                 } else {
                     AppIcon(icon, size: DestructiveButtonTokens.glyph)

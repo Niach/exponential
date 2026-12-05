@@ -21,7 +21,7 @@ not the test vectors.
 | | Android | iOS |
 |---|---|---|
 | build | `build-android.sh` (the app's `buildMobileFfi` gradle task) | `build-ios.sh` |
-| output | `out/jniLibs/<abi>/libexponential_mobile_ffi.so` | `out/ExponentialMobileFFI.xcframework`, linked into ExpCore |
+| output | `out/jniLibs/<abi>/libexponential_mobile_ffi.so` | `out/ExponentialMobileFFI.xcframework` (device, simulator and, #EXP-2453, macOS slices), linked into ExpCore: the app (Tuist) and the plain SwiftPM package (`swift test --package-path apps/ios/ExpCore`, the macOS slice) both need it, so build it once and after every Rust change |
 | bindings | the facades' committed Kotlin, pointed here by `MobileNativeLibrary` (`uniffi.component.<namespace>.libraryOverride`) | the facades' committed Swift; the symbols resolve against ExpCore |
 
 Each facade keeps its UniFFI namespace, so their scaffolding symbols never

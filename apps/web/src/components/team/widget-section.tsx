@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
 import { promptActions, WEB_PROMPTS } from "@/lib/prompts"
-import { Check, Copy } from "lucide-react"
 import { trpc } from "@/lib/trpc-client"
 import { buildWidgetSnippet } from "@/lib/widget-snippet"
 import { useTeamBoards } from "@/hooks/use-team-data"
@@ -29,6 +28,9 @@ import {
 } from "@exp/ui"
 import { Empty } from "@/components/empty"
 import type { Team } from "@/db/schema"
+
+const Check = conceptIcon(`ui-check`)
+const Copy = conceptIcon(`ui-copy`)
 
 const WidgetIcon = conceptIcon(`settings-widget`)
 const MoreIcon = conceptIcon(`ui-more`)

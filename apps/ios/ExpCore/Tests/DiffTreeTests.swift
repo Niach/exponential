@@ -2,10 +2,9 @@ import Foundation
 import XCTest
 @testable import ExpCore
 
-// EXP-916: the fixture is the contract. Every mirror (TS `@exp/domain-contract`
-// `diff-tree.test.ts`, web `@exp/ui` `FileDiffTree`, desktop
-// `domain::diff_tree`, Android `DiffTreeTest`, iOS here) replays
-// `fixtures/diff/tree.json` with THESE test names.
+// #EXP-2453: `DiffTree` is the shared domain core's (`cargo test -p domain
+// -p domain-ffi` replays fixtures/diff/tree.json in full). This ONE replay runs
+// it through the Swift wrappers, plus the directory index mapping (-1 ↔ none).
 //
 // A case: `files` (path + counts; status is irrelevant to the tree and defaults
 // to `modified`), an optional `query`, and `expected` =
@@ -58,14 +57,6 @@ final class DiffTreeTests: XCTestCase {
         }
     }
 
-    /// `the fixture covers a compaction, a query and an empty input`
-    func testTheFixtureCoversACompactionAQueryAndAnEmptyInput() throws {
-        let names = try cases().map(\.name).joined(separator: "\n")
-        XCTAssertTrue(names.contains("compacts"), names)
-        XCTAssertTrue(names.contains("query"), names)
-        XCTAssertTrue(names.contains("no files"), names)
-    }
-
     /// `a file node keeps its input index and full path`
     func testAFileNodeKeepsItsInputIndexAndFullPath() {
         let tree = DiffTree.fileTree(["src/b.ts", "src/a.ts", "top.ts"].map { file($0) })
@@ -74,40 +65,5 @@ final class DiffTreeTests: XCTestCase {
         XCTAssertEqual(tree.map(\.index), [-1, 2])
         XCTAssertEqual(tree[0].children.map(\.path), ["src/a.ts", "src/b.ts"])
         XCTAssertEqual(tree[0].children.map(\.index), [1, 0])
-    }
-
-    /// `a compacted directory's path is the deepest segment's`
-    func testACompactedDirectorysPathIsTheDeepestSegments() {
-        let tree = DiffTree.fileTree([file("apps/web/src/a.ts")])
-        XCTAssertEqual(tree[0].name, "apps/web/src")
-        XCTAssertEqual(tree[0].path, "apps/web/src")
-    }
-
-    /// `an NFC name and its NFD twin sort and filter by code unit`
-    ///
-    /// Swift's `==`/`contains` on `String` compare CANONICALLY, so the twins
-    /// are one string to them and neither the order nor the filter would match
-    /// JS, Rust or Kotlin — all three of which see different code units.
-    func testAnNFCNameAndItsNFDTwinSortAndFilterByCodeUnit() {
-        let nfc = "src/caf\u{E9}.ts"
-        let nfd = "src/cafe\u{301}.ts"
-        let tree = DiffTree.fileTree([file(nfc), file(nfd)])
-        // U+0065 `e` < U+00E9 `é`, so the DECOMPOSED name sorts first — the
-        // order every other client computes, whatever the input order.
-        XCTAssertEqual(tree[0].children.map(\.path), [nfd, nfc])
-        XCTAssertEqual(
-            DiffTree.fileTree([file(nfd), file(nfc)])[0].children.map(\.path),
-            [nfd, nfc]
-        )
-        // The filter is a code-unit substring: the composed needle finds the
-        // composed path ALONE.
-        XCTAssertEqual(
-            DiffTree.fileTree([file(nfc), file(nfd)], query: "caf\u{E9}").map(\.path),
-            [nfc]
-        )
-        XCTAssertEqual(
-            DiffTree.fileTree([file(nfc), file(nfd)], query: "cafe\u{301}").map(\.path),
-            [nfd]
-        )
     }
 }
