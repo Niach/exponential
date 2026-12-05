@@ -527,7 +527,35 @@ object CiRunView {
     /** #EXP-2175 (runner-settings.json `onboarding`): the device-setup
      *  block's switches, one `Section` per row (web `runnerOnboardingTree`);
      *  a change fires [RunnerEvents.ENABLED] with the row's `deviceId`. */
-    fun runnerOnboardingTree(rows: List<RunnerSettings.OnboardingRow>): JsonObject = node(
+    fun runnerOnboardingTree(rows: List<RunnerSettings.OnboardingRow>): JsonObject = runnerOnboardingSections(rows)
+
+    /** #EXP-2511 (one card level): the onboarding notice is an inline row of
+     *  the card that hosts the block (the type's glyph and tone, the title
+     *  over the muted message), never a framed Alert (web `runnerInlineNotice`). */
+    fun inlineNotice(id: String, type: String, title: String, message: String): JsonObject {
+        val warning = type == "warning"
+        return node(
+            id,
+            "Box",
+            children = listOf(
+                node("$id-icon", "Icon", { put("name", if (warning) "ui-warning" else "ui-info"); put("size", "sm"); put("tone", if (warning) "warning" else "info") }),
+                node(
+                    "$id-body",
+                    "Box",
+                    children = listOf(
+                        node("$id-title", "Text", { put("text", title); put("variant", "label") }),
+                        node("$id-message", "Text", { put("text", message); put("variant", "muted") }),
+                    ),
+                ) {
+                    putJsonObject("style") { put("display", "flex"); put("flexDirection", "column"); put("gap", "\$spacing.xxs"); put("flexGrow", 1); put("minWidth", 0) }
+                },
+            ),
+        ) {
+            putJsonObject("style") { put("display", "flex"); put("flexDirection", "row"); put("alignItems", "flex-start"); put("gap", "\$spacing.sm") }
+        }
+    }
+
+    private fun runnerOnboardingSections(rows: List<RunnerSettings.OnboardingRow>): JsonObject = node(
         "runner-onboarding",
         "Stack",
         { put("gap", "md") },
@@ -535,12 +563,13 @@ object CiRunView {
             val children = mutableListOf<JsonElement>()
             row.notice?.let { notice ->
                 val n = RunnerSettings.Copy.NOTICE.getValue(notice)
-                children += node("runner-onboarding-notice-$index", "Alert", { put("type", n.type); put("title", n.title); put("message", n.message) })
+                children += inlineNotice("runner-onboarding-notice-$index", n.type, n.title, n.message)
             }
+            // The switch trails its label on every width (never its own line).
             children += node(
                 "runner-onboarding-row-$index",
                 "SettingsRow",
-                { put("label", RunnerSettings.ONBOARDING_LABEL) },
+                { put("label", RunnerSettings.ONBOARDING_LABEL); put("stackBelow", "never") },
                 listOf(
                     node("runner-onboarding-switch-$index", "Switch", {
                         put("label", "")

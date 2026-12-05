@@ -458,6 +458,33 @@ function runnerSwitchRow(
   }
 }
 
+/** #EXP-2511 (one card level): the onboarding notice is an inline row of
+ *  the card that hosts the block (the type's glyph and tone, the title over
+ *  the muted message), never a framed Alert. */
+export function runnerInlineNotice(
+  id: string,
+  n: { type: string; title: string; message: string }
+): NestedNode {
+  const warning = n.type === `warning`
+  return {
+    id,
+    component: `Box`,
+    style: { display: `flex`, flexDirection: `row`, alignItems: `flex-start`, gap: `$spacing.sm` },
+    children: [
+      { id: `${id}-icon`, component: `Icon`, props: { name: warning ? `ui-warning` : `ui-info`, size: `sm`, tone: warning ? `warning` : `info` } },
+      {
+        id: `${id}-body`,
+        component: `Box`,
+        style: { display: `flex`, flexDirection: `column`, gap: `$spacing.xxs`, flexGrow: 1, minWidth: 0 },
+        children: [
+          { id: `${id}-title`, component: `Text`, props: { text: n.title, variant: `label` } },
+          { id: `${id}-message`, component: `Text`, props: { text: n.message, variant: `muted` } },
+        ],
+      },
+    ],
+  }
+}
+
 /** #EXP-2175 (runner-settings.json `onboarding`): the device-setup block's
  *  runner switches, a Section per own device. The change event's context
  *  names the device (`deviceId`). */
@@ -471,19 +498,20 @@ export function runnerOnboardingTree(rows: readonly RunnerOnboardingRow[]): Nest
       const children: NestedNode[] = []
       if (row.notice) {
         const n = copy.notice[row.notice]
-        children.push({ id: `runner-onboarding-notice-${index}`, component: `Alert`, props: { type: n.type, title: n.title, message: n.message } })
+        children.push(runnerInlineNotice(`runner-onboarding-notice-${index}`, n))
       }
-      children.push(
-        runnerSwitchRow(
-          `runner-onboarding-row-${index}`,
-          `runner-onboarding-switch-${index}`,
-          RUNNER_ONBOARDING_LABEL,
-          undefined,
-          row.checked,
-          row.disabled,
-          { name: RUNNER_EVENTS.enabled, context: { deviceId: row.deviceId } }
-        )
+      const switchRow = runnerSwitchRow(
+        `runner-onboarding-row-${index}`,
+        `runner-onboarding-switch-${index}`,
+        RUNNER_ONBOARDING_LABEL,
+        undefined,
+        row.checked,
+        row.disabled,
+        { name: RUNNER_EVENTS.enabled, context: { deviceId: row.deviceId } }
       )
+      // The switch trails its label on every width (never a line of its own).
+      switchRow.props = { ...switchRow.props, stackBelow: `never` }
+      children.push(switchRow)
       return { id: `runner-onboarding-${index}`, component: `Section`, props: { title: row.title }, children }
     }),
   }

@@ -542,17 +542,40 @@ public enum CiRunView {
     /// (`onboarding.label`, no description) holding the `Switch`. Its change
     /// fires `RunnerEvents.enabled` with `{deviceId}` as context.
     public static func runnerOnboardingTree(_ rows: [RunnerSettings.Onboarding.Row]) -> CardJSON {
+        runnerOnboardingSections(rows)
+    }
+
+    /// #EXP-2511 (one card level): the onboarding notice is an inline row of
+    /// the card that hosts the block (the type's glyph and tone, the title
+    /// over the muted message), never a framed Alert (web `runnerInlineNotice`).
+    static func inlineNotice(_ id: String, type: String, title: String, message: String) -> CardJSON {
+        let warning = type == "warning"
+        return node(id, "Box", children: [
+            node("\(id)-icon", "Icon", props: [
+                "name": .string(warning ? "ui-warning" : "ui-info"), "size": .string("sm"), "tone": .string(warning ? "warning" : "info"),
+            ]),
+            node("\(id)-body", "Box", children: [
+                node("\(id)-title", "Text", props: ["text": .string(title), "variant": .string("label")]),
+                node("\(id)-message", "Text", props: ["text": .string(message), "variant": .string("muted")]),
+            ], extra: ["style": .object([
+                "display": .string("flex"), "flexDirection": .string("column"), "gap": .string("$spacing.xxs"), "flexGrow": .number(1), "minWidth": .number(0),
+            ])]),
+        ], extra: ["style": .object([
+            "display": .string("flex"), "flexDirection": .string("row"), "alignItems": .string("flex-start"), "gap": .string("$spacing.sm"),
+        ])])
+    }
+
+    private static func runnerOnboardingSections(_ rows: [RunnerSettings.Onboarding.Row]) -> CardJSON {
         stack("runner-onboarding", "vertical", "md", "stretch", rows.map { row in
             let id = "runner-onboarding.\(row.deviceId)"
             var children: [CardJSON] = []
             if let key = row.notice, let n = RunnerSettings.notices[key] {
-                children.append(node("\(id).notice", "Alert", props: [
-                    "type": .string(n.type), "title": .string(n.title), "message": .string(n.message),
-                ]))
+                children.append(inlineNotice("\(id).notice", type: n.type, title: n.title, message: n.message))
             }
+            // The switch trails its label on every width (never its own line).
             children.append(node(
                 "\(id).row", "SettingsRow",
-                props: ["label": .string(RunnerSettings.Onboarding.label)],
+                props: ["label": .string(RunnerSettings.Onboarding.label), "stackBelow": .string("never")],
                 children: [
                     node("\(id).switch", "Switch", props: [
                         "label": .string(""), "name": .string("\(id).switch"), "checked": .bool(row.checked), "disabled": .bool(row.disabled),

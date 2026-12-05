@@ -502,20 +502,29 @@ pub(crate) fn runner_switches_tree(rows: &[domain::ci_run::RunnerOnboardingRow])
             let mut children = Vec::new();
             if let Some(notice) = row.notice {
                 let key = format!("notice.{}", notice.id());
+                // #EXP-2511 (one card level): an inline row of the host card
+                // (the type's glyph and tone, the title over the muted
+                // message), never a framed Alert (web `runnerInlineNotice`).
+                let nid = format!("{id}-notice");
+                let warning = model::runner_copy(&format!("{key}.type")) == "warning";
                 children.push(json!({
-                    "id": format!("{id}-notice"),
-                    "component": "Alert",
-                    "props": {
-                        "type": model::runner_copy(&format!("{key}.type")),
-                        "title": model::runner_copy(&format!("{key}.title")),
-                        "message": model::runner_copy(&format!("{key}.message")),
-                    },
+                    "id": nid,
+                    "component": "Box",
+                    "style": {"display": "flex", "flexDirection": "row", "alignItems": "flex-start", "gap": "$spacing.sm"},
+                    "children": [
+                        {"id": format!("{nid}-icon"), "component": "Icon", "props": {"name": if warning { "ui-warning" } else { "ui-info" }, "size": "sm", "tone": if warning { "warning" } else { "info" }}},
+                        {"id": format!("{nid}-body"), "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": "$spacing.xxs", "flexGrow": 1, "minWidth": 0}, "children": [
+                            {"id": format!("{nid}-title"), "component": "Text", "props": {"text": model::runner_copy(&format!("{key}.title")), "variant": "label"}},
+                            {"id": format!("{nid}-message"), "component": "Text", "props": {"text": model::runner_copy(&format!("{key}.message")), "variant": "muted"}},
+                        ]},
+                    ],
                 }));
             }
             children.push(json!({
                 "id": format!("{id}-row"),
                 "component": "SettingsRow",
-                "props": {"label": model::runner_onboarding_label()},
+                // The switch trails its label on every width (never its own line).
+                "props": {"label": model::runner_onboarding_label(), "stackBelow": "never"},
                 "children": [{
                     "id": format!("{id}-switch"),
                     "component": "Switch",
@@ -765,7 +774,10 @@ mod tests {
         assert!(row["props"].get("description").is_none());
         assert_eq!(row["children"][0]["props"]["checked"], true);
         assert_eq!(row["children"][0]["on"]["change"]["event"]["name"], "runner-onboarding.d1");
-        assert_eq!(sections[1]["children"][0]["component"], "Alert");
+        // #EXP-2511: the notice is an inline row, never a framed Alert.
+        assert_eq!(sections[1]["children"][0]["component"], "Box");
+        assert_eq!(sections[1]["children"][0]["children"][0]["props"]["name"], "ui-info");
+        assert_eq!(row["props"]["stackBelow"], "never");
         assert_eq!(sections[1]["children"][1]["children"][0]["props"]["disabled"], true);
     }
 
