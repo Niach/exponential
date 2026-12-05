@@ -219,7 +219,7 @@ class DecisionCardTest {
             assertEquals(
                 case.str("name"),
                 case.str("expected"),
-                DecisionCard.planCardTitle(case.str("title"), pages(case["pages"]), case.str("plan")!!),
+                DecisionCard.planCardTitle(case.str("title"), pages(case["pages"])),
             )
         }
     }
@@ -240,15 +240,17 @@ class DecisionCardTest {
     @Test
     fun titleCases() {
         for (case in cases("titleCases")) {
-            assertEquals(case.str("name"), case.str("expected"), DecisionCard.planTitle(pages(case["pages"]), case.str("plan")!!))
+            assertEquals(case.str("name"), case.str("expected"), DecisionCard.planTitle(pages(case["pages"])))
         }
     }
 
     @Test
     fun `an untitled first page takes its h1 as its title`() {
-        val q = SessionTree.SessionChatRow.PlanQuestion("q1", "Lazy-load it?", false, true, emptyList())
-        val plan = "# Reduce cold start\n\n## Where we are\n\n740 ms.\n\n```\n## not a heading\n```\n\n## Next\n\nMore."
-        val pages = DecisionCard.withoutTitleHeading(DecisionCard.planPages(plan, listOf(q)))
+        // A sealed card from before pages (#EXP-2296's one fallback, PlanCard.pages).
+        val sealed = Json.parseToJsonElement(
+            """{"kind":"plan","plan":"# Reduce cold start\n\n## Where we are\n\n740 ms.\n\n```\n## not a heading\n```\n\n## Next\n\nMore.","questions":[{"id":"q1","prompt":"Lazy-load it?","options":[]}]}""",
+        ).jsonObject
+        val pages = DecisionCard.withoutTitleHeading(PlanCard.pages(sealed).map(DecisionCard::page))
         assertEquals(
             listOf(
                 DecisionCard.Page(title = "Reduce cold start"),
@@ -258,10 +260,10 @@ class DecisionCardTest {
             ),
             pages,
         )
-        assertEquals("Reduce cold start", DecisionCard.planTitle(pages, plan))
+        assertEquals("Reduce cold start", DecisionCard.planTitle(pages))
         assertEquals(
             listOf(DecisionCard.Page(title = "T", text = "Intro.")),
-            DecisionCard.withoutTitleHeading(DecisionCard.planPages("# T\n\nIntro.", emptyList())),
+            DecisionCard.withoutTitleHeading(listOf(DecisionCard.Page(text = "# T\n\nIntro."))),
         )
         // A titled first page keeps its text as it is.
         val titled = listOf(DecisionCard.Page(title = "A", text = "# x"))
@@ -281,10 +283,18 @@ class DecisionCardTest {
     @Test
     fun `the card's pages convert whole`() {
         val card = Json.parseToJsonElement(
-            """{"kind":"plan","plan":"# T\n\n## A\n\nx","questions":[{"id":"q","prompt":"?","multi":true,"custom":false,"options":[{"label":"a"}]}]}""",
+            """{"kind":"plan","pages":[{"title":null,"text":"# T","pictures":[],"question":null},{"title":"A","text":"x","pictures":[],"question":null},{"title":null,"text":null,"pictures":[],"question":{"id":"q","prompt":"?","multi":true,"custom":false,"options":[{"label":"a"}]}}]}""",
         ).jsonObject
         val pages = PlanCard.pages(card).map(DecisionCard::page)
-        assertEquals(DecisionCard.planPages("# T\n\n## A\n\nx", SessionTree.planQuestions(card)), pages)
+        val choice = SessionTree.SessionChatRow.QuestionChoice("a", null)
+        assertEquals(
+            listOf(
+                DecisionCard.Page(text = "# T"),
+                DecisionCard.Page(title = "A", text = "x"),
+                DecisionCard.Page(question = DecisionCard.PageQuestion("q", "?", listOf(choice), true, false)),
+            ),
+            pages,
+        )
     }
 
     // ── #EXP-2324 ATTACH ──────────────────────────────────────────────────

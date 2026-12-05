@@ -84,7 +84,6 @@ class DecisionBandBoundsTest {
         }
         val card = JsonObject(mapOf(
             "kind" to JsonPrimitive("plan"),
-            "plan" to JsonPrimitive("erechner: final UI draft"),
             "pages" to JsonArray(pages),
             "pictures" to JsonArray((1..10).map { n ->
                 JsonObject(mapOf(

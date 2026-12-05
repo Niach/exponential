@@ -309,6 +309,33 @@ class SessionTreeTest {
             )
             put("feedback", nullable(row.feedback))
             put("surfaceData", row.surfaceData ?: JsonNull)
+            // #EXP-2296: a plan row's pages + title are ALWAYS set (web `pagedFields`).
+            put(
+                "pages",
+                JsonArray(
+                    row.pages.map { page ->
+                        buildJsonObject {
+                            put("title", nullable(page.title))
+                            put("text", nullable(page.text))
+                            put(
+                                "pictures",
+                                JsonArray(
+                                    page.pictures.map { label ->
+                                        val src = page.sources.firstOrNull { it.alt == label }?.src
+                                        buildJsonObject {
+                                            put("label", label)
+                                            put("attachmentId", nullable(src?.takeIf { it.startsWith("/api/attachments/") }?.removePrefix("/api/attachments/")))
+                                        }
+                                    },
+                                ),
+                            )
+                            put("surface", encode(page.surface))
+                            put("questionId", nullable(page.question?.id))
+                        }
+                    },
+                ),
+            )
+            put("title", nullable(row.title))
         }
         is SessionTree.SessionChatRow.Subagent -> buildJsonObject {
             put("type", "subagent")
@@ -1079,7 +1106,7 @@ class SessionTreeTest {
     }
 
     /** #EXP-2374 (web `pagedFields`): a row's pages carry the page surface;
-     *  a legacy card's unshown picture joins its first page, resolved. */
+     *  a sealed-fallback card's unshown picture joins its first page, resolved. */
     @Test
     fun `a plan row's pages carry the page surface and the unshown pictures`() {
         fun row(card: String) = SessionTree.askRow(
@@ -1088,17 +1115,17 @@ class SessionTreeTest {
         val paged = row(
             """{"kind":"plan","plan":"x","pages":[{"title":"A","text":null,"pictures":[],"surface":{"version":"1.0","root":{"id":"r","component":"Text","props":{"text":"Hi"}}},"question":null}]}""",
         )
-        assertEquals("1.0", paged.pages!!.single().surface!!.version)
+        assertEquals("1.0", paged.pages.single().surface!!.version)
         // A page holding only a surface keeps its step.
         val surfaceOnly = row(
             """{"kind":"plan","plan":"x","pages":[{"title":"A","text":"a","pictures":[],"question":null},{"title":null,"text":null,"pictures":[],"surface":{"version":"1.0","root":{"id":"r","component":"Text","props":{"text":"Hi"}}},"question":null}]}""",
         )
-        val steps = DecisionCard.steps(DecisionCard.Kind.Plan, surfaceOnly.pages!!.map(DecisionCard::page))
+        val steps = DecisionCard.steps(DecisionCard.Kind.Plan, surfaceOnly.pages.map(DecisionCard::page))
         assertEquals(listOf(DecisionCard.StepKind.Page, DecisionCard.StepKind.Page, DecisionCard.StepKind.Review), steps.map { it.kind })
         val legacy = row(
             """{"kind":"plan","plan":"## Architecture\n\nThe loop.","pictures":[{"label":"arch","attachmentId":"att-1"},{"label":"wip","attachmentId":null}]}""",
         )
-        val first = legacy.pages!!.single()
+        val first = legacy.pages.single()
         assertEquals(listOf("arch", "wip"), first.pictures)
         assertEquals(listOf(PlanPage.Picture("arch", "/api/attachments/att-1"), PlanPage.Picture("wip", "upload:wip")), first.sources)
         assertEquals(first.sources, DecisionCard.page(first).pictures)

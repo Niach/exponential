@@ -88,21 +88,16 @@ class AnswerModeTest {
         answered = false,
     )
 
-    private fun plan(id: String) = SessionTree.SessionChatRow.Plan(
-        id = id,
-        sessionId = "s",
-        plan = "## Intro\nThe plan.\n\n## Layout\nTwo screens.",
-        decision = null,
-        questions = listOf(
-            SessionTree.SessionChatRow.PlanQuestion(
-                id = "q-layout",
-                prompt = "Which layout?",
-                multi = false,
-                custom = true,
-                options = listOf(SessionTree.SessionChatRow.QuestionChoice("Two columns", null), SessionTree.SessionChatRow.QuestionChoice("One column", null)),
-            ),
+    // #EXP-2296: a stored plan card is pages only; the row reads it whole.
+    private fun plan(id: String) = SessionTree.askRow(
+        SessionTree.Message(
+            id, "s", "agent", null, "",
+            kotlinx.serialization.json.Json.parseToJsonElement(
+                """{"kind":"plan","pages":[{"title":"Intro","text":"The plan.","pictures":[],"question":null},{"title":"Layout","text":"Two screens.","pictures":[],"question":null},{"title":null,"text":null,"pictures":[],"question":{"id":"q-layout","prompt":"Which layout?","multi":false,"custom":true,"options":[{"label":"Two columns"},{"label":"One column"}]}}]}""",
+            ) as kotlinx.serialization.json.JsonObject,
+            null, null, "2026-12-03T00:00:00.000Z",
         ),
-    )
+    ) as SessionTree.SessionChatRow.Plan
 
     private class Rig(val activity: ComponentActivity) {
         val root: View get() = activity.window.decorView
