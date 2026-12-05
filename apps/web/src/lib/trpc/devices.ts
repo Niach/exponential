@@ -1804,6 +1804,7 @@ export const devicesRouter = router({
           // EXP-862: `agent_profile_remove` is destructive on the device, so
           // its target must be a login the machine actually reported.
           agentAccounts: devices.agentAccounts,
+          kind: devices.kind,
         })
         .from(devices)
         .where(
@@ -1848,7 +1849,7 @@ export const devicesRouter = router({
       // #EXP-2372 (cloud-device.json `accountLogin`): a sign-in on the
       // owner's suspended cloud device wakes it (refusals as a send's); the
       // command waits in the device queue until the guest is back.
-      if (input.kind === `agent_login`) {
+      if (input.kind === `agent_login` && row.kind === `cloud`) {
         const { wakeCloudDeviceForSend } = await import(`@/lib/cloud/wake`)
         await wakeCloudDeviceForSend(ctx.session.user.id, input.deviceId)
       }
