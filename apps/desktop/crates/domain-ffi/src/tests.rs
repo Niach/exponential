@@ -904,3 +904,65 @@ fn ci_run_page_bundles_the_single_reads() {
         );
     }
 }
+
+// #EXP-2453: `diff_file_tree_compact` = `diff_file_tree`, node for node.
+#[test]
+fn diff_file_tree_compact_matches_the_tree() {
+    fn read(bytes: &[u8], at: &mut usize) -> Vec<DcDiffTreeNode> {
+        let u32_ = |at: &mut usize| {
+            *at += 4;
+            u32::from_le_bytes(bytes[*at - 4..*at].try_into().unwrap())
+        };
+        let count = u32_(at);
+        (0..count)
+            .map(|_| {
+                *at += 1;
+                let kind = if bytes[*at - 1] == 0 { DcDiffTreeKind::Dir } else { DcDiffTreeKind::File };
+                let text = |at: &mut usize| {
+                    let n = u32::from_le_bytes(bytes[*at..*at + 4].try_into().unwrap()) as usize;
+                    *at += 4 + n;
+                    String::from_utf8(bytes[*at - n..*at].to_vec()).unwrap()
+                };
+                let path = text(at);
+                let name = text(at);
+                let additions = u32_(at) as i32;
+                let deletions = u32_(at) as i32;
+                let files = u32_(at) as i64;
+                let index = u32_(at) as i32;
+                let children = read(bytes, at);
+                DcDiffTreeNode { kind, path, name, additions, deletions, files, index: (index >= 0).then_some(index as i64), children }
+            })
+            .collect()
+    }
+    let cases = fixture("diff/tree.json");
+    for case in cases.as_array().unwrap() {
+        let files: Vec<DcDiffFile> = case["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| DcDiffFile {
+                path: text(&f["path"]),
+                previous_path: None,
+                status: DcDiffStatus::Modified,
+                additions: f["additions"].as_i64().unwrap_or(0) as i32,
+                deletions: f["deletions"].as_i64().unwrap_or(0) as i32,
+                binary: false,
+                hunks: Vec::new(),
+            })
+            .collect();
+        for query in ["", "MOD", "  a  "].map(String::from) {
+        let mut input = (files.len() as u32).to_le_bytes().to_vec();
+        for f in &files {
+            input.extend_from_slice(&(f.path.len() as u32).to_le_bytes());
+            input.extend_from_slice(f.path.as_bytes());
+            input.extend_from_slice(&(f.additions as u32).to_le_bytes());
+            input.extend_from_slice(&(f.deletions as u32).to_le_bytes());
+        }
+        let bytes = diff_file_tree_compact(input, query.clone()).unwrap();
+        let mut at = 0;
+        assert_eq!(read(&bytes, &mut at), diff_file_tree(files.clone(), query).unwrap(), "{}", case["name"]);
+        assert_eq!(at, bytes.len());
+        }
+    }
+    assert!(diff_file_tree_compact(vec![1, 0, 0, 0], String::new()).is_err());
+}

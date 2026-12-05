@@ -580,9 +580,12 @@ pub fn ci_run_page(
     log: Option<String>,
 ) -> DcResult<DcCiRunPage> {
     guard(|| {
+        // Each table converts ONCE (the single exports convert per call).
+        let rows = job_rows(&jobs)?;
+        let run = run_row(run)?;
         let shown = match selected {
             Some(id) => Some(id),
-            None => ci_run_default_job(jobs.clone(), None)?,
+            None => d::ci_default_job(&rows, None),
         };
         let job_statuses = jobs
             .iter()
@@ -590,18 +593,27 @@ pub fn ci_run_page(
             .collect::<Vec<DcCiRunStatus>>();
         let job = shown.as_deref().and_then(|id| jobs.iter().position(|job| job.id == id));
         let failed = job.is_some_and(|at| job_statuses[at] == DcCiRunStatus::Failed);
+        let labels: HashMap<&str, &str> =
+            jobs.iter().filter_map(|job| job.runner_label.as_deref().map(|label| (job.id.as_str(), label))).collect();
+        let runner_label = |job: &CiJobRow| labels.get(job.id.as_str()).map(|label| label.to_string());
+        let pull_request = pull_request.as_ref().map(|pr| (pr.number, pr.base.as_str()));
+        let pairs: Vec<(&str, Option<&str>)> = jobs.iter().map(|job| (job.status.as_str(), job.conclusion.as_deref())).collect();
+        let d::CiRunActions { primary, fix, menu } = d::ci_run_actions(&run);
+        let steps: Vec<d::CiStep> = selected_steps.into_iter().map(Into::into).collect();
+        let d::CiLogView { code, highlight } = d::ci_log_view(log.as_deref().unwrap_or_default());
         Ok(DcCiRunPage {
-            chips: ci_run_chips(run.clone(), jobs.clone(), pull_request, author, now_ms)?,
-            actions: ci_run_actions(run)?,
-            job_rows: ci_run_job_rows(jobs.clone(), now_ms)?,
-            jobs_caption: ci_run_jobs_caption(jobs.clone())?,
-            selected_summary: job.map(|at| ci_run_job_summary(jobs[at].clone(), now_ms)).transpose()?,
-            selected_steps: ci_run_steps(selected_steps, now_ms)?,
-            log_view: ci_run_log_view(log.clone().unwrap_or_default())?,
-            failure_summary: ci_run_failure_summary(
-                job.filter(|_| failed).map(|at| jobs[at].check.clone()),
-                if failed { log } else { None },
-            )?,
+            chips: d::ci_run_chips(&run, &rows, &runner_label, pull_request, author.as_deref(), now_ms).into_iter().map(Into::into).collect(),
+            actions: DcCiRunActions { primary: primary.map(Into::into), fix, menu: menu.into_iter().map(Into::into).collect() },
+            job_rows: d::ci_job_rows(&rows, now_ms).into_iter().map(Into::into).collect(),
+            jobs_caption: d::ci_jobs_caption(&pairs),
+            selected_summary: job.map(|at| d::ci_job_summary(&rows[at], jobs[at].runner_label.as_deref(), now_ms)),
+            selected_steps: d::ci_steps(&steps, now_ms).into_iter().map(Into::into).collect(),
+            log_view: DcCiLogView { code, highlight: highlight.into_iter().map(int).collect() },
+            failure_summary: d::ci_failure_summary(
+                job.filter(|_| failed).map(|at| jobs[at].check.as_str()),
+                if failed { log.as_deref() } else { None },
+            )
+            .map(|(title, message)| DcCiFailureSummary { title, message }),
             job_statuses,
             selected: shown,
         })

@@ -457,6 +457,79 @@ pub fn diff_file_tree(files: Vec<DcDiffFile>, query: String) -> DcResult<Vec<DcD
     guard(|| Ok(t::diff_file_tree(&files_of(files), &query).into_iter().map(Into::into).collect()))
 }
 
+/// #EXP-2453: `fileTree` over bytes both ways (a tree crosses record by
+/// record at ~1 µs a node on iOS, a filter keystroke rebuilds it). In: u32
+/// files, then per file: str path, u32 additions, u32 deletions. Out: u32
+/// roots, then per node in preorder: u8 kind (DcDiffTreeKind order), str path,
+/// str name, u32 additions, u32 deletions, u32 files, i32 index (-1 = a
+/// directory), u32 children (`str` = u32 byte length + UTF-8; little-endian).
+#[uniffi::export]
+pub fn diff_file_tree_compact(files: Vec<u8>, query: String) -> DcResult<Vec<u8>> {
+    struct Row {
+        path: String,
+        additions: u32,
+        deletions: u32,
+    }
+    impl t::DiffTreeRow for Row {
+        fn path(&self) -> &str {
+            &self.path
+        }
+        fn additions(&self) -> u32 {
+            self.additions
+        }
+        fn deletions(&self) -> u32 {
+            self.deletions
+        }
+    }
+    fn bad() -> crate::DcError {
+        crate::DcError::Json { reason: "malformed file list".into() }
+    }
+    fn write(nodes: &[t::DiffTreeNode], out: &mut Vec<u8>) {
+        out.extend_from_slice(&u32::try_from(nodes.len()).unwrap_or(u32::MAX).to_le_bytes());
+        for node in nodes {
+            out.push(match node.kind {
+                t::DiffTreeKind::Dir => 0,
+                t::DiffTreeKind::File => 1,
+            });
+            for text in [&node.path, &node.name] {
+                out.extend_from_slice(&u32::try_from(text.len()).unwrap_or(u32::MAX).to_le_bytes());
+                out.extend_from_slice(text.as_bytes());
+            }
+            out.extend_from_slice(&node.additions.to_le_bytes());
+            out.extend_from_slice(&node.deletions.to_le_bytes());
+            out.extend_from_slice(&u32::try_from(node.files).unwrap_or(u32::MAX).to_le_bytes());
+            let index = node.index.map_or(-1, |i| i32::try_from(i).unwrap_or(i32::MAX));
+            out.extend_from_slice(&index.to_le_bytes());
+            write(&node.children, out);
+        }
+    }
+    guard(|| {
+        let mut at = 0usize;
+        let mut take = |n: usize| -> DcResult<&[u8]> {
+            let bytes = files.get(at..at + n).ok_or_else(bad)?;
+            at += n;
+            Ok(bytes)
+        };
+        fn word(bytes: &[u8]) -> u32 {
+            u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+        }
+        let count = word(take(4)?) as usize;
+        let mut rows = Vec::with_capacity(count.min(files.len() / 12));
+        for _ in 0..count {
+            let len = word(take(4)?) as usize;
+            let path = String::from_utf8(take(len)?.to_vec()).map_err(|_| bad())?;
+            rows.push(Row { path, additions: word(take(4)?), deletions: word(take(4)?) });
+        }
+        drop(take);
+        if at != files.len() {
+            return Err(bad());
+        }
+        let mut out = Vec::with_capacity(16 + count * 48);
+        write(&t::diff_file_tree(&rows, &query), &mut out);
+        Ok(out)
+    })
+}
+
 /// `render` of a tree: the fixture's canonical lines.
 #[uniffi::export]
 pub fn diff_render_tree(nodes: Vec<DcDiffTreeNode>) -> DcResult<Vec<String>> {

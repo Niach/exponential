@@ -707,6 +707,11 @@ RustBuffer uniffi_domain_ffi_fn_func_diff_deletions_label(int32_t n, RustCallSta
 RustBuffer uniffi_domain_ffi_fn_func_diff_file_tree(RustBuffer files, RustBuffer query, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DIFF_FILE_TREE_COMPACT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DIFF_FILE_TREE_COMPACT
+RustBuffer uniffi_domain_ffi_fn_func_diff_file_tree_compact(RustBuffer files, RustBuffer query, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DIFF_FROM_PULL_FILE
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DIFF_FROM_PULL_FILE
 RustBuffer uniffi_domain_ffi_fn_func_diff_from_pull_file(RustBuffer filename, RustBuffer previous_filename, RustBuffer status, int64_t additions, int64_t deletions, RustBuffer patch, RustCallStatus *_Nonnull out_status
@@ -1552,6 +1557,12 @@ uint16_t uniffi_domain_ffi_checksum_func_diff_deletions_label(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_FILE_TREE
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_FILE_TREE
 uint16_t uniffi_domain_ffi_checksum_func_diff_file_tree(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_FILE_TREE_COMPACT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_FILE_TREE_COMPACT
+uint16_t uniffi_domain_ffi_checksum_func_diff_file_tree_compact(void
     
 );
 #endif

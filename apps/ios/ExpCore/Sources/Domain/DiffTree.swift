@@ -66,9 +66,9 @@ public enum DiffTree {
 
     /// The tree (or, with a `query`, the flat match list) for one file set.
     public static func fileTree(_ files: [Diff.File], query: String = "") -> [Node] {
-        // #EXP-2453: the tree reads paths, statuses and counts, never hunks,
-        // so the lines stay on this side.
-        dc([]) { try diffFileTree(files: files.map(\.dcHeadOnly), query: query).map(Node.init) }
+        // #EXP-2453: paths and counts in, the tree out, each as ONE byte
+        // payload (a filter keystroke rebuilds it; records cross per node).
+        dc([]) { try Node.tree(compact: diffFileTreeCompact(files: Node.compact(files), query: query)) }
     }
 
     /// The byte-lock projection: one line per node, two spaces per depth, a
@@ -79,6 +79,71 @@ public enum DiffTree {
 }
 
 extension DiffTree.Node {
+    /// `diff_file_tree_compact`'s input: u32 files, then per file str path,
+    /// u32 additions, u32 deletions (little-endian; str = u32 length + UTF-8).
+    static func compact(_ files: [Diff.File]) -> Data {
+        var out = Data()
+        out.reserveCapacity(4 + files.reduce(0) { $0 + 12 + $1.path.utf8.count })
+        func u32(_ n: Int) { withUnsafeBytes(of: UInt32(clamping: max(0, n)).littleEndian) { out.append(contentsOf: $0) } }
+        u32(files.count)
+        for file in files {
+            u32(file.path.utf8.count)
+            out.append(contentsOf: file.path.utf8)
+            u32(file.additions)
+            u32(file.deletions)
+        }
+        return out
+    }
+
+    /// Its output: u32 roots, then per node in preorder u8 kind, str path,
+    /// str name, u32 additions, u32 deletions, u32 files, i32 index (-1 = a
+    /// directory), u32 children.
+    static func tree(compact data: Data) throws -> [DiffTree.Node] {
+        try data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) throws -> [DiffTree.Node] in
+            var at = 0
+            func need(_ n: Int) throws {
+                guard at + n <= raw.count else { throw DcError.Json(reason: "tree payload ends early") }
+            }
+            func u32() throws -> Int {
+                try need(4)
+                defer { at += 4 }
+                return Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: at, as: UInt32.self)))
+            }
+            func str() throws -> String {
+                let n = try u32()
+                try need(n)
+                defer { at += n }
+                return String(decoding: UnsafeRawBufferPointer(rebasing: raw[at..<(at + n)]), as: UTF8.self)
+            }
+            func nodes() throws -> [DiffTree.Node] {
+                let count = try u32()
+                var out: [DiffTree.Node] = []
+                out.reserveCapacity(count)
+                for _ in 0..<count {
+                    try need(1)
+                    let kind: DiffTree.Kind = raw[at] == 0 ? .dir : .file
+                    at += 1
+                    let path = try str()
+                    let name = try str()
+                    let additions = try u32()
+                    let deletions = try u32()
+                    let files = try u32()
+                    try need(4)
+                    let index = Int(Int32(littleEndian: raw.loadUnaligned(fromByteOffset: at, as: Int32.self)))
+                    at += 4
+                    out.append(DiffTree.Node(
+                        kind: kind, path: path, name: name, additions: additions, deletions: deletions, files: files,
+                        index: index, children: try nodes()
+                    ))
+                }
+                return out
+            }
+            let roots = try nodes()
+            guard at == raw.count else { throw DcError.Json(reason: "tree payload has trailing bytes") }
+            return roots
+        }
+    }
+
     init(_ dc: DcDiffTreeNode) {
         self.init(
             kind: dc.kind == .dir ? .dir : .file,

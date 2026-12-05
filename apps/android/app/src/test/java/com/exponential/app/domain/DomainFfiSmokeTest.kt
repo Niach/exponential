@@ -323,6 +323,15 @@ class DomainFfiSmokeTest {
         "diff_deletions_label" to { assertEquals("−3", diffDeletionsLabel(3)) },
         "diff_summary_label" to { assertEquals("1 file +2 −1", diffSummaryLabel(1, 2, 1)) },
         "diff_render" to { assertTrue(diffRender(diffParse(unified)).isNotEmpty()) },
+        // #EXP-2453: the same tree over bytes (iOS's file sheet).
+        "diff_file_tree_compact" to {
+            val path = file.path.toByteArray()
+            val input = java.nio.ByteBuffer.allocate(16 + path.size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .putInt(1).putInt(path.size).put(path).putInt(file.additions).putInt(file.deletions).array()
+            val out = java.nio.ByteBuffer.wrap(diffFileTreeCompact(input, "")).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            assertEquals(1, out.getInt())
+            assertEquals(0.toByte(), out.get())
+        },
         "diff_file_tree" to {
             val tree = diffFileTree(listOf(file), "")
             assertEquals(DcDiffTreeKind.DIR, tree.single().kind)

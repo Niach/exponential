@@ -850,6 +850,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_domain_ffi_checksum_func_diff_file_tree(
     ): Int
+    external fun uniffi_domain_ffi_checksum_func_diff_file_tree_compact(
+    ): Int
     external fun uniffi_domain_ffi_checksum_func_diff_from_pull_file(
     ): Int
     external fun uniffi_domain_ffi_checksum_func_diff_line_max(
@@ -1081,6 +1083,8 @@ internal object UniffiLib {
     external fun uniffi_domain_ffi_fn_func_diff_deletions_label(`n`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_diff_file_tree(`files`: RustBuffer.ByValue,`query`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_diff_file_tree_compact(`files`: RustBuffer.ByValue,`query`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_diff_from_pull_file(`filename`: RustBuffer.ByValue,`previousFilename`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,`additions`: Long,`deletions`: Long,`patch`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -10363,6 +10367,27 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
     
         
         FfiConverterSequenceTypeDcDiffFile.lower(`files`),
+        FfiConverterString.lower(`query`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * #EXP-2453: `fileTree` over bytes both ways (a tree crosses record by
+         * record at ~1 µs a node on iOS, a filter keystroke rebuilds it). In: u32
+         * files, then per file: str path, u32 additions, u32 deletions. Out: u32
+         * roots, then per node in preorder: u8 kind (DcDiffTreeKind order), str path,
+         * str name, u32 additions, u32 deletions, u32 files, i32 index (-1 = a
+         * directory), u32 children (`str` = u32 byte length + UTF-8; little-endian).
+         */
+    @Throws(DcException::class) fun `diffFileTreeCompact`(`files`: kotlin.ByteArray, `query`: kotlin.String): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_diff_file_tree_compact(
+    
+        
+        FfiConverterByteArray.lower(`files`),
         FfiConverterString.lower(`query`),_status)
 }
     )

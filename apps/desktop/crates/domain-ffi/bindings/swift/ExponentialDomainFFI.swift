@@ -10306,6 +10306,23 @@ public func diffFileTree(files: [DcDiffFile], query: String)throws  -> [DcDiffTr
 })
 }
 /**
+ * #EXP-2453: `fileTree` over bytes both ways (a tree crosses record by
+ * record at ~1 µs a node on iOS, a filter keystroke rebuilds it). In: u32
+ * files, then per file: str path, u32 additions, u32 deletions. Out: u32
+ * roots, then per node in preorder: u8 kind (DcDiffTreeKind order), str path,
+ * str name, u32 additions, u32 deletions, u32 files, i32 index (-1 = a
+ * directory), u32 children (`str` = u32 byte length + UTF-8; little-endian).
+ */
+public func diffFileTreeCompact(files: Data, query: String)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_func_diff_file_tree_compact(
+        FfiConverterData.lower(files),
+        FfiConverterString.lower(query),uniffiCallStatus
+    )
+})
+}
+/**
  * `fromPullFile`: one GitHub PullFile.
  */
 public func diffFromPullFile(filename: String, previousFilename: String?, status: String, additions: Int64, deletions: Int64, patch: String?)throws  -> DcDiffFile  {
@@ -10746,6 +10763,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_diff_file_tree() != 40667) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_domain_ffi_checksum_func_diff_file_tree_compact() != 58458) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_diff_from_pull_file() != 12312) {

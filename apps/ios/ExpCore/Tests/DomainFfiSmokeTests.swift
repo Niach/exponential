@@ -340,6 +340,13 @@ final class DomainFfiSmokeTests: XCTestCase {
             "diff_deletions_label": { XCTAssertEqual(try diffDeletionsLabel(n: 3), "−3") },
             "diff_summary_label": { XCTAssertEqual(try diffSummaryLabel(files: 1, additions: 2, deletions: 1), "1 file +2 −1") },
             "diff_render": { XCTAssertFalse(try diffRender(parsed: diffParse(text: self.unified)).isEmpty) },
+            // #EXP-2453: the same tree over bytes (`DiffTree.fileTree`).
+            "diff_file_tree_compact": {
+                let files = Diff.parse(self.unified).files + [Diff.File(path: "src/b.rs", additions: 1), Diff.File(path: "README.md")]
+                let compact = try DiffTree.Node.tree(compact: diffFileTreeCompact(files: DiffTree.Node.compact(files), query: ""))
+                XCTAssertEqual(compact, try diffFileTree(files: files.map(\.dc), query: "").map(DiffTree.Node.init))
+                XCTAssertEqual(compact.first?.kind, .dir)
+            },
             "diff_file_tree": {
                 let tree = try diffFileTree(files: [self.file], query: "")
                 XCTAssertEqual(tree.first?.kind, .dir)
