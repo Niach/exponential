@@ -1,146 +1,84 @@
 import Foundation
 
-/// #EXP-2172 (packages/domain-contract fixtures/ci-page.json is the spec; TS
-/// reference `src/ci-page.ts`, desktop `domain::ci_page`, Android `CiPage`):
+/// #EXP-2172 (packages/domain-contract fixtures/ci-page.json is the spec):
 /// THE CI page (one root destination across every member team) and its
-/// badge. #EXP-2247 (Danny 2026-12-01, "looks very sloppy"): THREE tabs,
-/// OVERVIEW (Needs you, Running now, then every finished run by day under ONE
-/// filter bar with a Kind picker), MERGE QUEUE (one caption per repository;
-/// quiet repositories fold into one section; `CiPageQueue.swift`) and
-/// RUNNERS; the CI badge = the Needs you rows. Pure, replayed by
-/// `CiPageTests`.
+/// badge. #EXP-2247: THREE tabs, OVERVIEW (Needs you, Running now, then every
+/// finished run by day under ONE filter bar with a Kind picker), MERGE QUEUE
+/// (`CiPageQueue.swift`) and RUNNERS; the CI badge = the Needs you rows.
+/// #EXP-2453: the rules are the shared domain core's (`domain::ci_page`
+/// through `domain-ffi`, which replays the fixture): each list is ONE core
+/// call over the whole input; this file maps ExpCore's value types onto the
+/// binding and back. The genUI trees (`CiPageView`) stay Swift and are
+/// replayed by `CiPageTests`.
 public enum CiPage {
-    // MARK: - Copy, limits, test ids (fixture `copy` / `limits` / `testIds`)
+    // MARK: - Copy and test ids (fixture `copy` / `testIds`), read once from the core
 
     public enum Copy {
-        public static let title = "CI"
-        public static let tabs: [String: String] = ["overview": "Overview", "train": "Merge queue", "runners": "Runners"]
+        public static let title = text("title")
+        public static let tabs = map("tabs", Tab.allCases.map(\.rawValue))
         /// Phones' tab labels.
-        public static let phoneTabs: [String: String] = ["overview": "Overview", "train": "Queue", "runners": "Runners"]
-        public static let filters: [String: String] = ["all": "Any status", "running": "Running", "failed": "Failed", "mine": "Mine"]
-        public static let filterLabels: [String: String] = ["kind": "Kind", "status": "Status", "repository": "Repository"]
+        public static let phoneTabs = map("phoneTabs", Tab.allCases.map(\.rawValue))
+        public static let filters = map("filters", Filter.allCases.map(\.rawValue))
+        public static let filterLabels = map("filterLabels", ["kind", "status", "repository"])
         /// #EXP-2247: the overview's Kind picker.
-        public static let kindFilters: [String: String] = [
-            "all": "All kinds", "pull_request": "Pull requests", "train": "Merge queue", "release": "Releases", "branch": "Branches",
-        ]
-        /// A run's kind in a subtitle (a branch run says its own ref).
-        public static let kindWords: [String: String] = ["train": "merge queue", "pull_request": "pull request", "release": "release"]
-        public static let needsYou = "Needs you"
-        public static let runningNow = "Running now"
-        /// A finished merge queue run's title.
-        public static let queueRun = "Merge queue: {numbers}"
-        public static let allRepositories = "All repositories"
-        public static let sources: [String: String] = ["all": "Every source", "exponential": "Exponential", "github": "GitHub Actions"]
-        public static let pullRequest = "Pull request #{number}"
-        public static let triggers: [String: String] = [
-            "push": "Push", "pull_request": "Pull request", "tag": "Tag",
-            "merge_train": "Merge queue", "manual": "Manual", "schedule": "Schedule",
-        ]
-        public static let unknownRepository = "Repository"
-        public static let today = "Today"
-        public static let yesterday = "Yesterday"
-        public static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-        public static let queued = "queued"
-        public static let batchTitle = "Testing {numbers} together"
-        /// A merge queue run of one PR.
-        public static let batchOne = "Testing {number}"
-        public static let runnerChip = "{online} of {total} runners"
-        public static let waitingForRunner = "waiting for a runner"
-        /// What a run is for (`runKind`): the run page's kind Badge.
-        public static let kinds: [String: String] = [
-            "train": "Merge queue", "pull_request": "Pull request", "release": "Release", "branch": "Branch",
-        ]
+        public static let kindFilters = map("kindFilters", KindFilter.allCases.map(\.rawValue))
+        public static let needsYou = text("needsYou")
+        public static let runningNow = text("runningNow")
+        public static let waitingForRunner = text("waitingForRunner")
         public enum Queue {
-            public static let base = "{base} @ {sha}"
-            public static let rerun = "re-run"
-            public static let split = "split: {count} more to test"
-            public static let untested = "Merge now, untested"
-            public static let runningFor = "Running for {duration}"
-            public static let left = "about {n} min left"
-            public static let almostDone = "almost done"
-            public static let openRun = "Open run"
-            public static let upNext = "Up next"
-            public static let position = "{ordinal} in line"
-            public static let mergeNow = "Merge now · skips CI, lands next"
-            public static let notReady = "Not ready yet"
-            public static let sentBack = "Sent back"
-            public static let failedIn = "Failed in {checks}"
-            public static let conflictIn = "Conflict in {files}"
-            public static let tries = "{n} of {max} tries"
-            public static let landed = "Landed"
-            public static let landedWith = "with {numbers}"
-            public static let mergedNow = "Merged untested"
-            public static let openLog = "Open log"
-            public static let resume = "Resume"
-            public static let more = "More"
-            public static let menu: [String: String] = ["mergeNow": "Merge now", "hold": "Hold"]
-            public static let into = "into {base}"
-            public static let landedToday = "{n} landed today"
-            public static let typicalRun = "typical run {duration}"
-            public static let quiet = "Nothing queued"
-            public static let quietTitle = "Quiet"
-            public static let waits: [String: String] = [
-                "checks": "Checks running", "session": "Session working", "approval": "Needs approval",
-                "stack": "Waiting for its base", "draft": "Draft", "failing": "Checks failing", "conflict": "Conflict",
-            ]
-            public static let holds: [String: String] = [
-                "person": "On hold", "bounces": "On hold after 3 tries", "timeout": "On hold after 24 hours",
-                "no_checks": "On hold: no checks", "conflict": "On hold: conflict",
-            ]
-            public static let whatHappened = "What happened"
-            public static let outcome: [String: String] = [
-                "landed": "Landed as {sha}", "untested": "Merge now, landed untested",
-                "failing": "Sent back: failed in {checks} · {tries}", "conflict": "Sent back: conflict in {files} · {tries}",
-                "testing": "Being tested", "requeued": "Back in the queue",
-            ]
+            public static let openRun = text("queue.openRun")
+            public static let upNext = text("queue.upNext")
+            public static let notReady = text("queue.notReady")
+            public static let sentBack = text("queue.sentBack")
+            public static let landed = text("queue.landed")
+            public static let openLog = text("queue.openLog")
+            public static let resume = text("queue.resume")
+            public static let more = text("queue.more")
+            public static let menu = map("queue.menu", ["mergeNow", "hold"])
+            public static let whatHappened = text("queue.whatHappened")
+            public static let quietTitle = text("queue.quietTitle")
         }
         public enum Runners {
-            public static let busy = "{busy} of {slots} busy"
-            public static let queue = "{count} queued"
-            public static let offlineSince = "Last seen {time}"
-            public static let noLabels = "No labels"
+            public static let offlineSince = text("runners.offlineSince")
         }
         public enum Empty {
-            public static let runs = "No runs yet"
-            public static let filtered = "No runs match"
-            public static let train = "Nothing in the merge queue"
-            public static let runners = "No runners"
+            public static let runs = text("empty.runs")
+            public static let filtered = text("empty.filtered")
+            public static let train = text("empty.train")
+            public static let runners = text("empty.runners")
         }
-    }
 
-    public enum Limits {
-        public static let runs = 100
-        /// A runner is online while its last beat is younger than this.
-        public static let runnerOnlineMs: Double = 120_000
-        /// Sent back / Landed rows per repository.
-        public static let history = 10
-        public static let historyHours: Double = 48
-        /// Finished green merge queue runs before a typical run exists.
-        public static let etaSamples = 3
+        static func text(_ path: String) -> String { dc("") { try ciPageCopy(path: path) } }
+
+        private static func map(_ path: String, _ keys: [String]) -> [String: String] {
+            Dictionary(uniqueKeysWithValues: keys.map { ($0, text("\(path).\($0)")) })
+        }
     }
 
     public enum TestIds {
-        public static let page = "ci-page"
-        public static let tabs = "ci-tabs"
-        public static let filters = "ci-filters"
-        public static let statusFilter = "ci-filter-status"
-        public static let repoFilter = "ci-filter-repo"
-        public static let runs = "ci-runs"
-        public static let runRow = "ci-run-row"
-        public static let runners = "ci-runners"
-        public static let runnerRow = "ci-runner-row"
-        public static let runnerChip = "ci-runner-chip"
-        public static let queue = "ci-queue"
-        public static let queueRepo = "ci-queue-repo"
-        public static let queueNow = "ci-queue-now"
-        public static let queueRow = "ci-queue-row"
-        public static let overview = "ci-overview"
-        public static let needs = "ci-needs"
-        public static let needsRow = "ci-needs-row"
-        public static let running = "ci-running"
-        public static let liveRow = "ci-live-row"
-        public static let kindFilter = "ci-filter-kind"
-        public static let queueQuiet = "ci-queue-quiet"
+        public static let page = id("page")
+        public static let tabs = id("tabs")
+        public static let filters = id("filters")
+        public static let statusFilter = id("statusFilter")
+        public static let repoFilter = id("repoFilter")
+        public static let runs = id("runs")
+        public static let runRow = id("runRow")
+        public static let runners = id("runners")
+        public static let runnerRow = id("runnerRow")
+        public static let runnerChip = id("runnerChip")
+        public static let queue = id("queue")
+        public static let queueRepo = id("queueRepo")
+        public static let queueNow = id("queueNow")
+        public static let queueRow = id("queueRow")
+        public static let overview = id("overview")
+        public static let needs = id("needs")
+        public static let needsRow = id("needsRow")
+        public static let running = id("running")
+        public static let liveRow = id("liveRow")
+        public static let kindFilter = id("kindFilter")
+        public static let queueQuiet = id("queueQuiet")
+
+        private static func id(_ key: String) -> String { dc("") { try ciPageTestId(key: key) } }
     }
 
     // MARK: - Inputs
@@ -529,301 +467,89 @@ public enum CiPage {
         public let offlineSince: String?
     }
 
-    // MARK: - Rules
-
-    /// JS `<` on strings: UTF-16 code units, so every platform orders alike.
-    static func jsLess(_ a: String, _ b: String) -> Bool {
-        a.utf16.lexicographicallyPrecedes(b.utf16)
-    }
-
-    /// JS's stable `sort` with a three-way comparator (< 0 = a first).
-    static func stableSorted<T>(_ items: [T], _ compare: (T, T) -> Int) -> [T] {
-        items.enumerated().sorted { a, b in
-            let c = compare(a.element, b.element)
-            return c != 0 ? c < 0 : a.offset < b.offset
-        }.map(\.element)
-    }
-
-    static func msOf(_ value: String?) -> Double? { CiRun.ms(value) }
-
-    /// JS truthiness of an optional string (nil and `""` are falsy).
-    static func present(_ value: String?) -> String? {
-        guard let value, !value.isEmpty else { return nil }
-        return value
-    }
+    // MARK: - The core's rules (one call per list)
 
     /// The one status table (fixture `statusTones`, also the run page's):
-    /// running is the only blue, moving mark; queued and cancelled stay
-    /// neutral. Tone = the catalog's Tone (`neutral` | `info` | `success` | `danger`).
-    public static func statusTone(_ status: CiRun.Status) -> (glyph: PrChecks.Glyph, tone: String) {
-        switch status {
-        case .passed: (.passed, "success")
-        case .failed: (.failed, "danger")
-        case .running: (.running, "info")
-        case .queued: (.queued, "neutral")
-        case .cancelled: (.skipped, "neutral")
+    /// running is the only blue, moving mark. Tone = the catalog's Tone
+    /// (`neutral` | `info` | `success` | `danger`).
+    private static let statusTones: [CiRun.Status: (glyph: PrChecks.Glyph, tone: String)] = Dictionary(
+        uniqueKeysWithValues: [CiRun.Status.queued, .running, .passed, .failed, .cancelled].map { status in
+            let tone = dc(DcCiStatusTone(glyph: "ci-queued", tone: "neutral")) { try ciPageStatusTone(status: status.dc) }
+            return (status, (glyph: PrChecks.Glyph(rawValue: tone.glyph) ?? .queued, tone: tone.tone))
         }
+    )
+
+    public static func statusTone(_ status: CiRun.Status) -> (glyph: PrChecks.Glyph, tone: String) {
+        statusTones[status] ?? (.queued, "neutral")
     }
 
     /// A run's source; anything but `github` is ours.
     public static func source(_ provider: String) -> Source {
-        provider == "github" ? .github : .exponential
-    }
-
-    private static func runAt(_ run: Run) -> Double {
-        msOf(run.startedAt) ?? msOf(run.createdAt) ?? 0
-    }
-
-    /// Newest first; ties by id.
-    static func newestFirst(_ runs: [Run]) -> [Run] {
-        runs.sorted { a, b in
-            let (x, y) = (runAt(a), runAt(b))
-            return x != y ? x > y : jsLess(a.id, b.id)
-        }
-    }
-
-    static func statusOf(_ run: Run, _ jobs: [Job]) -> CiRun.Status {
-        CiRun.runStatus(state: run.state, jobs: jobs.filter { $0.runId == run.id }.map { ($0.status, $0.conclusion) }).status
+        Source(dc(.exponential) { try ciPageSource(provider: provider) })
     }
 
     /// `mine`: the viewer started the run, or its pull request's chat is the
     /// viewer's.
     public static func isMine(_ run: Run, viewerId: String, pullRequests: [Pr], sessions: [Session]) -> Bool {
-        if run.createdByUserId == viewerId { return true }
-        guard let prId = run.pullRequestId,
-              let root = pullRequests.first(where: { $0.id == prId })?.rootSessionId
-        else { return false }
-        return sessions.contains { $0.id == root && $0.userId == viewerId }
+        dc(false) { try ciPageIsMine(run: run.dc, viewerId: viewerId, pullRequests: pullRequests.map(\.dc), sessions: sessions.map(\.dc)) }
     }
 
-    /// #EXP-2214 (fixture `kindCases`): what a run is for. A merge queue run
-    /// (its trigger, its train, an `exp-train/` ref); a pull request's (its
-    /// PR, or the pull_request trigger); a RELEASE run (a tag, a manual or
-    /// scheduled run, a push to the repository's default branch, `main` when
-    /// unknown); anything else is a BRANCH run (a push to another branch).
+    /// #EXP-2214 (fixture `kindCases`): what a run is for.
     public static func runKind(_ run: Run, repos: [Repo]) -> RunKind {
-        if run.trigger == "merge_train" || present(run.mergeTrainId) != nil || (run.ref ?? "").hasPrefix("exp-train/") { return .train }
-        if present(run.pullRequestId) != nil || run.trigger == "pull_request" { return .pullRequest }
-        if run.trigger == "tag" || run.trigger == "manual" || run.trigger == "schedule" { return .release }
-        let branch = repos.first { $0.id == run.repositoryId }?.defaultBranch ?? "main"
-        return run.trigger == "push" && run.ref == branch ? .release : .branch
-    }
-
-    private static func triggerText(_ run: Run, _ pullRequests: [Pr]) -> String {
-        if run.trigger == "pull_request", let prId = run.pullRequestId, let pr = pullRequests.first(where: { $0.id == prId }) {
-            return Copy.pullRequest.replacingOccurrences(of: "{number}", with: String(pr.number))
-        }
-        return Copy.triggers[run.trigger] ?? run.trigger
+        RunKind(dc(.branch) { try ciPageRunKind(run: run.dc, repos: repos.map(\.dc)) })
     }
 
     public static func repoName(_ repos: [Repo], _ id: String) -> String {
-        repos.first { $0.id == id }?.fullName ?? Copy.unknownRepository
-    }
-
-    static func numbers(_ list: [Int]) -> String {
-        list.map { "#\($0)" }.joined(separator: ", ")
-    }
-
-    /// A merge queue run is its batch: `Testing #a, #b together` (#EXP-2214:
-    /// its train's units, else, running, the repo's testing PRs).
-    static func batchTitle(_ run: Run, pullRequests: [Pr], trains: [Train]) -> String? {
-        if let trainId = present(run.mergeTrainId), let train = trains.first(where: { $0.id == trainId }) {
-            let list = train.units.flatMap { $0 }.compactMap { id in pullRequests.first { $0.id == id }?.number }
-            if list.count == 1 { return Copy.batchOne.replacingOccurrences(of: "{number}", with: "#\(list[0])") }
-            if list.count > 1 { return Copy.batchTitle.replacingOccurrences(of: "{numbers}", with: numbers(list)) }
-        }
-        guard run.trigger == "merge_train", run.state == "pending" else { return nil }
-        let members = pullRequests.filter { $0.repositoryId == run.repositoryId && $0.mergeState == "testing" }.map(\.number).sorted()
-        guard !members.isEmpty else { return nil }
-        return Copy.batchTitle.replacingOccurrences(of: "{numbers}", with: numbers(members))
-    }
-
-    /// #EXP-2247: a finished merge queue run's title, `Merge queue: #a, #b`
-    /// over its train's PRs; nil for an unknown train.
-    static func queueRunTitle(_ run: Run, pullRequests: [Pr], trains: [Train]) -> String? {
-        guard let trainId = present(run.mergeTrainId), let train = trains.first(where: { $0.id == trainId }) else { return nil }
-        let list = train.units.flatMap { $0 }.compactMap { id in pullRequests.first { $0.id == id }?.number }
-        return list.isEmpty ? nil : Copy.queueRun.replacingOccurrences(of: "{numbers}", with: numbers(list))
+        dc(id) { try ciPageRepoName(repos: repos.map(\.dc), id: id) }
     }
 
     /// One row of the list (both form factors' strings).
     public static func runRow(_ run: Run, _ input: Input) -> RunListRow {
-        let at = msOf(input.now) ?? 0
-        let status = statusOf(run, input.jobs)
-        let source = source(run.provider)
-        let repository = repoName(input.repos, run.repositoryId)
-        let repo = repository.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? repository
-        let ref = run.ref ?? RepoCi.Copy.Runs.noRef
-        let sha = String(run.sha.prefix(7))
-        let workflow = "\(run.name) #\(run.number)"
-        let trigger = triggerText(run, input.pullRequests)
-        let pr = run.pullRequestId.flatMap { id in input.pullRequests.first { $0.id == id } }
-        let duration = msOf(run.startedAt).map { PrChecks.formatDuration(ms: (msOf(run.completedAt) ?? at) - $0) }
-        let (glyph, tone) = statusTone(status)
-        let kind = runKind(run, repos: input.repos)
-        let live = status == .running || status == .queued
-        let identifier = pr.map { "#\($0.number)" }
-        let kindWord = kind == .branch ? ref : Copy.kindWords[kind.rawValue] ?? kind.rawValue
-        // #EXP-2214: a tag run reads as its tag (`ios-v0.14.150`); #EXP-2247:
-        // a FINISHED merge queue run reads `Merge queue: #a, #b`.
-        let tag = run.trigger == "tag" ? present(run.ref) : nil
-        let batch = live
-            ? batchTitle(run, pullRequests: input.pullRequests, trains: input.trains)
-            : queueRunTitle(run, pullRequests: input.pullRequests, trains: input.trains)
-        return RunListRow(
-            id: run.id,
-            status: status,
-            statusLabel: CiRun.statusLabel(status),
-            glyph: glyph,
-            tone: tone,
-            title: tag ?? run.title ?? batch ?? pr?.title ?? run.name,
-            workflow: workflow,
-            repositoryId: run.repositoryId,
-            repository: repository,
-            repo: repo,
-            ref: ref,
-            sha: sha,
-            trigger: trigger,
-            source: source,
-            sourceLabel: Copy.sources[source.rawValue] ?? source.rawValue,
-            sourceIcon: source == .github ? "github" : "brand-exponential",
-            duration: duration,
-            at: run.startedAt ?? run.createdAt,
-            author: run.createdByUserId.flatMap { id in input.users.first { $0.id == id } },
-            kind: kind,
-            identifier: identifier,
-            subtitle: [identifier, repo, kindWord, workflow].compactMap { $0 }.joined(separator: " · "),
-            phoneSubtitle: [identifier, repo, duration ?? Copy.waitingForRunner].compactMap { $0 }.joined(separator: " · ")
-        )
+        RunListRow(dc(DcCiRunListRow.empty(run.id)) { try ciPageRunRow(run: run.dc, input: input.dc) })
     }
 
     /// The runs of the filter (#EXP-2214: of `kinds` when given), newest
-    /// first, at most `Limits.runs`.
+    /// first, at most `limits.runs`.
     public static func runList(_ input: Input, filter: RunFilter, kinds: [RunKind]? = nil) -> [RunListRow] {
-        var rows: [RunListRow] = []
-        for run in newestFirst(input.runs) {
-            if let kinds, !kinds.contains(runKind(run, repos: input.repos)) { continue }
-            let status = statusOf(run, input.jobs)
-            let source = source(run.provider)
-            if let repo = filter.repositoryId, !repo.isEmpty, run.repositoryId != repo { continue }
-            if let wanted = filter.source, source != wanted { continue }
-            if filter.status == .running, status != .running, status != .queued { continue }
-            if filter.status == .failed, status != .failed { continue }
-            if filter.status == .mine, !isMine(run, viewerId: input.viewerId, pullRequests: input.pullRequests, sessions: input.sessions) { continue }
-            rows.append(runRow(run, input))
-            if rows.count >= Limits.runs { break }
-        }
-        return rows
-    }
-
-    private static let utc: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        return calendar
-    }()
-
-    /// The local day of an instant, `yyyy-mm-dd`, at the viewer's offset.
-    static func localDay(_ ms: Double, _ offsetMinutes: Int) -> String {
-        let date = Date(timeIntervalSince1970: (ms + Double(offsetMinutes) * 60_000) / 1000)
-        let c = utc.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+        dc([]) { try ciPageRunList(input: input.dc, filter: filter.dc, kinds: kinds?.map(\.dc)) }.map(RunListRow.init)
     }
 
     /// A day's section title: Today, Yesterday, else `27 Nov` (+ the year
     /// when it is not this year's).
     public static func dayTitle(_ day: String, now: String, utcOffsetMinutes: Int) -> String {
-        let nowMs = msOf(now) ?? 0
-        let today = localDay(nowMs, utcOffsetMinutes)
-        if day == today { return Copy.today }
-        if day == localDay(nowMs - 86_400_000, utcOffsetMinutes) { return Copy.yesterday }
-        let parts = day.split(separator: "-").map(String.init)
-        guard parts.count == 3, let m = Int(parts[1]), let d = Int(parts[2]), (1 ... 12).contains(m) else { return day }
-        let label = "\(d) \(Copy.months[m - 1])"
-        return parts[0] == String(today.prefix(4)) ? label : "\(label) \(parts[0])"
+        dc(day) { try ciPageDayTitle(day: day, now: now, utcOffsetMinutes: Int64(utcOffsetMinutes)) }
     }
 
-    /// #EXP-2247: the overview's history: the FINISHED runs of the filter
-    /// (the live ones are Running now), one section per local day, newest
-    /// first.
+    /// #EXP-2247: the overview's history: the FINISHED runs of the filter,
+    /// one section per local day, newest first.
     public static func runGroups(_ input: Input, filter: RunFilter, kinds: [RunKind]? = nil) -> [RunGroup] {
-        var groups: [RunGroup] = []
-        for row in runList(input, filter: filter, kinds: kinds) where row.status != .running && row.status != .queued {
-            let day = localDay(msOf(row.at) ?? 0, input.utcOffsetMinutes)
-            if let last = groups.indices.last, groups[last].id == day {
-                groups[last].rows.append(row)
-            } else {
-                groups.append(RunGroup(id: day, title: dayTitle(day, now: input.now, utcOffsetMinutes: input.utcOffsetMinutes), rows: [row]))
-            }
+        dc([]) { try ciPageRunGroups(input: input.dc, filter: filter.dc, kinds: kinds?.map(\.dc)) }.map {
+            RunGroup(id: $0.id, title: $0.title, rows: $0.rows.map(RunListRow.init))
         }
-        return groups
     }
 
     /// The repository pick: `All repositories`, then every repository that
     /// has a run, by name.
     public static func repoOptions(_ input: Input) -> [Option] {
-        var ids: [String] = []
-        for run in input.runs where !ids.contains(run.repositoryId) { ids.append(run.repositoryId) }
-        let named = ids.map { Option(label: repoName(input.repos, $0), value: $0) }
-            .sorted { a, b in a.label != b.label ? jsLess(a.label, b.label) : jsLess(a.value, b.value) }
-        return [Option(label: Copy.allRepositories, value: "all")] + named
-    }
-
-    private static func online(_ runner: Runner, _ now: Double) -> Bool {
-        guard let seen = msOf(runner.lastSeenAt) else { return false }
-        return now - seen < Limits.runnerOnlineMs
+        dc([]) { try ciPageRepoOptions(input: input.dc) }.map { Option(label: $0.label, value: $0.value) }
     }
 
     /// The toolbar's runner chip (it opens the Runners tab): `{online} of
     /// {total} runners`, a green dot while one is online. nil without runners.
     public static func runnerChip(_ input: Input) -> RunnerChip? {
-        guard !input.runners.isEmpty else { return nil }
-        let at = msOf(input.now) ?? 0
-        let count = input.runners.filter { online($0, at) }.count
-        return RunnerChip(
-            label: Copy.runnerChip
-                .replacingOccurrences(of: "{online}", with: String(count))
-                .replacingOccurrences(of: "{total}", with: String(input.runners.count)),
-            online: count > 0
-        )
+        dc(nil) { try ciPageRunnerChip(input: input.dc) }.map { RunnerChip(label: $0.label, online: $0.online) }
     }
 
     /// A runner's labels: its OS, then its own, lower-cased.
     public static func runnerLabels(platform: String?, labels: [String]) -> [String] {
-        var out: [String] = []
-        for label in (RunnerSettings.osLabel(platform).map { [$0] } ?? []) + labels.map({ $0.lowercased() }) where !out.contains(label) {
-            out.append(label)
-        }
-        return out
+        let runner = DcCiPageRunner(id: "", label: "", platform: platform, labels: labels, slots: 0, lastSeenAt: nil)
+        return dc(labels) { try ciPageRunnerLabels(runner: runner) }
     }
 
     /// The Runners tab: online first, then by name.
     public static func runnerRows(_ input: Input) -> [RunnerRow] {
-        let at = msOf(input.now) ?? 0
-        let copy = Copy.Runners.self
-        let rows = input.runners.map { runner -> RunnerRow in
-            let labels = runnerLabels(platform: runner.platform, labels: runner.labels)
-            let isOnline = online(runner, at)
-            let busy = input.jobs.filter { $0.status == "in_progress" && $0.runnerDeviceId == runner.id }.count
-            let queued = input.jobs.filter { job in
-                source(job.provider) == .exponential && job.status == "queued" && job.runnerDeviceId == nil
-                    && job.runsOn.allSatisfy { labels.contains($0.lowercased()) }
-            }.count
-            return RunnerRow(
-                id: runner.id,
-                title: runner.label,
-                subtitle: labels.isEmpty ? copy.noLabels : labels.joined(separator: ", "),
-                online: isOnline,
-                busy: isOnline
-                    ? copy.busy.replacingOccurrences(of: "{busy}", with: String(busy)).replacingOccurrences(of: "{slots}", with: String(runner.slots))
-                    : nil,
-                queue: queued > 0 ? copy.queue.replacingOccurrences(of: "{count}", with: String(queued)) : nil,
-                offlineSince: isOnline ? nil : runner.lastSeenAt
-            )
-        }
-        return rows.sorted { a, b in
-            if a.online != b.online { return a.online }
-            if a.title != b.title { return jsLess(a.title, b.title) }
-            return jsLess(a.id, b.id)
+        dc([]) { try ciPageRunnerRows(input: input.dc) }.map {
+            RunnerRow(id: $0.id, title: $0.title, subtitle: $0.subtitle, online: $0.online, busy: $0.busy, queue: $0.queue, offlineSince: $0.offlineSince)
         }
     }
 
@@ -836,10 +562,238 @@ public enum CiPage {
     /// #EXP-2247 tab counts (after each label, muted; 0 = none): the Needs
     /// you rows, the merge queue's PRs (testing + up next), the runners.
     public static func tabCounts(_ input: Input) -> [Tab: Int] {
-        [
-            .overview: needsYou(input).count,
-            .train: queue(input).reduce(0) { $0 + $1.inQueue },
-            .runners: input.runners.count,
-        ]
+        let counts = dc(DcCiTabCounts(overview: 0, train: 0, runners: 0)) { try ciPageTabCounts(input: input.dc) }
+        return [.overview: Int(counts.overview), .train: Int(counts.train), .runners: Int(counts.runners)]
+    }
+}
+
+// MARK: - The binding's values as ExpCore's (and back)
+
+extension CiRun.Status {
+    var dc: DcCiRunStatus {
+        switch self {
+        case .queued: .queued
+        case .running: .running
+        case .passed: .passed
+        case .failed: .failed
+        case .cancelled: .cancelled
+        }
+    }
+
+    /// A status id (`failed`…) the core hands back as text.
+    init(id: String) { self = CiRun.Status(rawValue: id) ?? .queued }
+}
+
+extension CiPage.Source {
+    init(_ source: DcCiSource) {
+        switch source {
+        case .exponential: self = .exponential
+        case .github: self = .github
+        }
+    }
+
+    var dc: DcCiSource {
+        switch self {
+        case .exponential: .exponential
+        case .github: .github
+        }
+    }
+}
+
+extension CiPage.Filter {
+    var dc: DcCiFilter {
+        switch self {
+        case .all: .all
+        case .running: .running
+        case .failed: .failed
+        case .mine: .mine
+        }
+    }
+}
+
+extension CiPage.RunKind {
+    init(_ kind: DcCiRunKind) {
+        switch kind {
+        case .train: self = .train
+        case .pullRequest: self = .pullRequest
+        case .release: self = .release
+        case .branch: self = .branch
+        }
+    }
+
+    var dc: DcCiRunKind {
+        switch self {
+        case .train: .train
+        case .pullRequest: .pullRequest
+        case .release: .release
+        case .branch: .branch
+        }
+    }
+}
+
+extension CiPage.RunFilter {
+    var dc: DcCiRunFilter { DcCiRunFilter(status: status.dc, repositoryId: repositoryId, source: source?.dc) }
+}
+
+extension CiPage.Run {
+    init(_ r: DcCiPageRun) {
+        self.init(
+            id: r.id, repositoryId: r.repositoryId, number: Int(r.number), name: r.name, sha: r.sha, ref: r.refName,
+            trigger: r.trigger, state: r.state, pullRequestId: r.pullRequestId, createdByUserId: r.createdByUserId,
+            provider: r.provider, startedAt: r.startedAt, completedAt: r.completedAt, createdAt: r.createdAt,
+            title: r.title, mergeTrainId: r.mergeTrainId
+        )
+    }
+
+    var dc: DcCiPageRun {
+        DcCiPageRun(
+            id: id, repositoryId: repositoryId, number: Int64(number), name: name, sha: sha, refName: ref, trigger: trigger,
+            state: state, pullRequestId: pullRequestId, createdByUserId: createdByUserId, provider: provider,
+            startedAt: startedAt, completedAt: completedAt, createdAt: createdAt, title: title, mergeTrainId: mergeTrainId
+        )
+    }
+}
+
+extension CiPage.Job {
+    init(_ j: DcCiPageJob) {
+        self.init(
+            id: j.id, runId: j.runId, check: j.check, status: j.status, conclusion: j.conclusion, runsOn: j.runsOn,
+            runnerDeviceId: j.runnerDeviceId, provider: j.provider
+        )
+    }
+
+    var dc: DcCiPageJob {
+        DcCiPageJob(
+            id: id, runId: runId, check: check, status: status, conclusion: conclusion, runsOn: runsOn,
+            runnerDeviceId: runnerDeviceId, provider: provider
+        )
+    }
+}
+
+extension CiPage.Repo {
+    init(_ r: DcCiPageRepo) { self.init(id: r.id, fullName: r.fullName, defaultBranch: r.defaultBranch) }
+
+    var dc: DcCiPageRepo { DcCiPageRepo(id: id, fullName: fullName, defaultBranch: defaultBranch) }
+}
+
+extension CiPage.Pr {
+    init(_ p: DcCiPagePr) {
+        self.init(
+            id: p.id, number: Int(p.number), title: p.title, repositoryId: p.repositoryId, rootSessionId: p.rootSessionId,
+            base: p.base, state: p.state, mergeState: p.mergeState, mergeWait: p.mergeWait, mergeHold: p.mergeHold,
+            mergeNow: p.mergeNow, mergeAttempts: Int(p.mergeAttempts), mergePosition: p.mergePosition.map { Int($0) },
+            mergeTrainId: p.mergeTrainId
+        )
+    }
+
+    var dc: DcCiPagePr {
+        DcCiPagePr(
+            id: id, number: Int64(number), title: title, repositoryId: repositoryId, rootSessionId: rootSessionId, base: base,
+            state: state, mergeState: mergeState, mergeWait: mergeWait, mergeHold: mergeHold, mergeNow: mergeNow,
+            mergeAttempts: Int64(mergeAttempts), mergePosition: mergePosition.map { Int64($0) }, mergeTrainId: mergeTrainId
+        )
+    }
+}
+
+extension CiPage.Train {
+    init(_ t: DcCiPageTrain) {
+        self.init(
+            id: t.id, repositoryId: t.repositoryId, base: t.base, baseSha: t.baseSha, units: t.units, state: t.state,
+            attempt: Int(t.attempt), bisectOf: t.bisectOf, pending: t.pending, untested: t.untested, testedSha: t.testedSha,
+            createdAt: t.createdAt, finishedAt: t.finishedAt
+        )
+    }
+
+    var dc: DcCiPageTrain {
+        DcCiPageTrain(
+            id: id, repositoryId: repositoryId, base: base, baseSha: baseSha, units: units, state: state, attempt: Int64(attempt),
+            bisectOf: bisectOf, pending: pending, untested: untested, testedSha: testedSha, createdAt: createdAt, finishedAt: finishedAt
+        )
+    }
+}
+
+extension CiPage.TrainEvent {
+    init(_ e: DcCiPageTrainEvent) {
+        self.init(
+            id: e.id, repositoryId: e.repositoryId, pullRequestId: e.pullRequestId, mergeTrainId: e.mergeTrainId, kind: e.kind,
+            base: e.base, attempt: Int(e.attempt), reason: e.reason, checks: e.checks, ciJobId: e.ciJobId, jobUrl: e.jobUrl,
+            files: e.files, sha: e.sha, byUserId: e.byUserId, createdAt: e.createdAt
+        )
+    }
+
+    var dc: DcCiPageTrainEvent {
+        DcCiPageTrainEvent(
+            id: id, repositoryId: repositoryId, pullRequestId: pullRequestId, mergeTrainId: mergeTrainId, kind: kind, base: base,
+            attempt: Int64(attempt), reason: reason, checks: checks, ciJobId: ciJobId, jobUrl: jobUrl, files: files, sha: sha,
+            byUserId: byUserId, createdAt: createdAt
+        )
+    }
+}
+
+extension CiPage.Session {
+    init(_ s: DcCiPageSession) { self.init(id: s.id, userId: s.userId) }
+
+    var dc: DcCiPageSession { DcCiPageSession(id: id, userId: userId) }
+}
+
+extension CiPage.Runner {
+    init(_ r: DcCiPageRunner) {
+        self.init(id: r.id, label: r.label, platform: r.platform, labels: r.labels, slots: Int(r.slots), lastSeenAt: r.lastSeenAt)
+    }
+
+    var dc: DcCiPageRunner {
+        DcCiPageRunner(id: id, label: label, platform: platform, labels: labels, slots: Int64(slots), lastSeenAt: lastSeenAt)
+    }
+}
+
+extension CiPage.User {
+    init(_ u: DcCiPageUser) { self.init(id: u.id, name: u.name, image: u.image) }
+
+    var dc: DcCiPageUser { DcCiPageUser(id: id, name: name, image: image) }
+}
+
+extension CiPage.Input {
+    init(_ i: DcCiPageInput) {
+        self.init(
+            runs: i.runs.map(CiPage.Run.init), jobs: i.jobs.map(CiPage.Job.init), repos: i.repos.map(CiPage.Repo.init),
+            pullRequests: i.pullRequests.map(CiPage.Pr.init), sessions: i.sessions.map(CiPage.Session.init),
+            runners: i.runners.map(CiPage.Runner.init), users: i.users.map(CiPage.User.init),
+            trains: i.trains.map(CiPage.Train.init), trainEvents: i.trainEvents.map(CiPage.TrainEvent.init),
+            viewerId: i.viewerId, now: i.now, utcOffsetMinutes: Int(i.utcOffsetMinutes)
+        )
+    }
+
+    /// The whole input as the core reads it (one crossing per list call).
+    var dc: DcCiPageInput {
+        DcCiPageInput(
+            runs: runs.map(\.dc), jobs: jobs.map(\.dc), repos: repos.map(\.dc), pullRequests: pullRequests.map(\.dc),
+            sessions: sessions.map(\.dc), runners: runners.map(\.dc), users: users.map(\.dc), trains: trains.map(\.dc),
+            trainEvents: trainEvents.map(\.dc), viewerId: viewerId, now: now, utcOffsetMinutes: Int64(utcOffsetMinutes)
+        )
+    }
+}
+
+extension CiPage.RunListRow {
+    init(_ r: DcCiRunListRow) {
+        self.init(
+            id: r.id, status: CiRun.Status(id: r.status), statusLabel: r.statusLabel,
+            glyph: PrChecks.Glyph(rawValue: r.glyph) ?? .queued, tone: r.tone, title: r.title, workflow: r.workflow,
+            repositoryId: r.repositoryId, repository: r.repository, repo: r.repo, ref: r.refName, sha: r.sha,
+            trigger: r.trigger, source: CiPage.Source(rawValue: r.source) ?? .exponential, sourceLabel: r.sourceLabel,
+            sourceIcon: r.sourceIcon, duration: r.duration, at: r.at, author: r.author.map(CiPage.User.init),
+            kind: CiPage.RunKind(r.kind), identifier: r.identifier, subtitle: r.subtitle, phoneSubtitle: r.phoneSubtitle
+        )
+    }
+}
+
+extension DcCiRunListRow {
+    /// The fallback row of a failed call (never drawn in practice).
+    static func empty(_ id: String) -> DcCiRunListRow {
+        DcCiRunListRow(
+            id: id, status: "queued", statusLabel: "", glyph: "ci-queued", tone: "neutral", title: "", workflow: "",
+            repositoryId: "", repository: "", repo: "", refName: "", sha: "", trigger: "", source: "exponential", sourceLabel: "",
+            sourceIcon: "brand-exponential", duration: nil, at: "", author: nil, kind: .branch, identifier: nil, subtitle: "",
+            phoneSubtitle: ""
+        )
     }
 }

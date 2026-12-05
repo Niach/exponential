@@ -134,11 +134,11 @@ jobs:
           ede_goldens='^(apps/ede/|packages/(ede|uicore|design-tokens|icons|exponential-ui|shots)/|apps/desktop/crates/(ede-shell|ede-protocol|uicore-[a-z]+|eui-[a-z-]+|ecore)/|apps/desktop/vendor/(gpui-pre-wgpu|gpui-pre-linux|gpui-component)/|apps/desktop/Cargo\.lock$|shots/ede-|\.github/workflows/test\.yml$)'
           echo "ede_goldens=$(grep -qE "$ede_goldens" <<<"$rfiles" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # ExpCore + every file its tests read through `#filePath`.
-          ios='^(apps/ios/(ExpCore|Tuist)/|packages/(domain-contract|ecode|ecore|etalk)/|packages/exponential-ui/fixtures/|packages/icons/icons\.json$|\.github/workflows/(test|ios-core)\.yml$)'
+          ios='^(apps/ios/(ExpCore|Tuist)/|apps/desktop/crates/(domain|domain-ffi|exponential-mobile-ffi)/|packages/(domain-contract|ecode|ecore|etalk)/|packages/exponential-ui/fixtures/|packages/icons/icons\.json$|\.github/workflows/(test|ios-core)\.yml$)'
           echo "ios=$(grep -qE "$ios" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # #EXP-1680: the app and what it links. Not test.yml: an unrelated gate
           # edit must not take a Mac for this.
-          ios_app='^(apps/ios/|packages/exponential-ui-swift/|apps/desktop/crates/(exponential-ui-ffi|exponential-net-ffi|eengine|eengine-ffi|exponential-mobile-ffi)/|\.github/workflows/test-ios\.yml$|\.github/scripts/select-xcode\.sh$)'
+          ios_app='^(apps/ios/|packages/exponential-ui-swift/|apps/desktop/crates/(exponential-ui-ffi|exponential-net-ffi|eengine|eengine-ffi|exponential-mobile-ffi|domain|domain-ffi)/|\.github/workflows/test-ios\.yml$|\.github/scripts/select-xcode\.sh$)'
           echo "ios_app=$(grep -qE "$ios_app" <<<"$files" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # #VAPP-268: the iOS runner, the Engine's Swift facade + capabilities, what it paints with.
           ios_runner='^(apps/runner/ios/|apps/desktop/crates/(eengine|eengine-ffi|eengine-bundle|exponential-ui-ffi)/|packages/eengine/|packages/exponential-ui-swift/|scripts/lanes/runner-ios\.sh$|scripts/runner-kits/ios\.sh$|\.github/workflows/ios-runner\.yml$)'

@@ -148,7 +148,7 @@ jobs:
         if: inputs.compile_only && runner.environment == 'self-hosted'
         working-directory: ${{ github.workspace }}
         run: |
-          key="$(git rev-parse HEAD:apps/desktop/crates/exponential-ui-ffi HEAD:apps/desktop/crates/exponential-net-ffi HEAD:apps/desktop/crates/eengine HEAD:apps/desktop/crates/eengine-ffi HEAD:apps/desktop/crates/exponential-mobile-ffi | git hash-object --stdin)"
+          key="$(git rev-parse HEAD:apps/desktop/crates/exponential-ui-ffi HEAD:apps/desktop/crates/exponential-net-ffi HEAD:apps/desktop/crates/eengine HEAD:apps/desktop/crates/eengine-ffi HEAD:apps/desktop/crates/exponential-mobile-ffi HEAD:apps/desktop/crates/domain HEAD:apps/desktop/crates/domain-ffi | git hash-object --stdin)"
           store="$HOME/.cache/exp-ios-xcframeworks/$key"
           echo "store=$store" >> "$GITHUB_OUTPUT"
           if [ ! -d "$store" ]; then echo "hit=false" >> "$GITHUB_OUTPUT"; exit 0; fi

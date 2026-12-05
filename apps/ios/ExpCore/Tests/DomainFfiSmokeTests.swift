@@ -3,8 +3,8 @@ import Foundation
 import XCTest
 
 // #EXP-2444 (P4a of #EXP-2408): every export of the domain core's facade
-// (`domain-ffi`, module `ExponentialDomainFFI`, compiled into ExpCore when
-// the mobile library is built: `ENET_NODE`) called once THROUGH the Swift
+// (`domain-ffi`, module `ExponentialDomainFFI`, compiled into ExpCore; since
+// #EXP-2453 in every build, the SwiftPM package's too) called once THROUGH the Swift
 // binding. This catches what the Rust replays cannot: names, optionals,
 // enums, nested lists and Unicode crossing the C ABI. The behaviour itself is
 // the fixtures' (replayed in `domain` and through the exports in
@@ -13,7 +13,6 @@ import XCTest
 // this table does not exercise (or the table names one that is gone).
 // Mirrors Android's DomainFfiSmokeTest case for case.
 
-#if ENET_NODE
 final class DomainFfiSmokeTests: XCTestCase {
     let now = "2026-11-27T10:30:00.000Z"
     let jobNowMs: Int64 = 1_794_564_600_000 // 2026-11-13T10:10:00Z
@@ -301,4 +300,3 @@ final class DomainFfiSmokeTests: XCTestCase {
         }
     }
 }
-#endif

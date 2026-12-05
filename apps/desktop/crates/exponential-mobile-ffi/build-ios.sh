@@ -22,7 +22,9 @@
 # generate-bindings.sh regenerate them); nothing here generates any.
 # Knob: MOBILE_APPLE_TARGETS="aarch64-apple-ios" builds only those rust
 #       targets and only the slices they fill (the App Store archive needs
-#       the device slice alone). Default: device + simulator (arm64, x86_64).
+#       the device slice alone). Default: device + simulator (arm64, x86_64)
+#       + the Mac host (arm64): #EXP-2453, ExpCore's plain SwiftPM package
+#       (`swift test --package-path apps/ios/ExpCore`) links the macOS slice.
 # Each slice = profile `mobile` (LTO, stripped), built as ONE crate type
 # (`cargo rustc --crate-type staticlib`) so the profile's LTO applies.
 set -euo pipefail
@@ -33,7 +35,7 @@ REPO="$(cd "$DESKTOP/../.." && pwd)"
 cd "$DESKTOP"
 TARGET="${CARGO_TARGET_DIR:-$DESKTOP/target}"
 export CARGO_TARGET_DIR="$TARGET"
-APPLE_TARGETS=(aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios)
+APPLE_TARGETS=(aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin)
 if [ -n "${MOBILE_APPLE_TARGETS:-}" ]; then read -r -a APPLE_TARGETS <<<"$MOBILE_APPLE_TARGETS"; fi
 rustup target add "${APPLE_TARGETS[@]}" >/dev/null
 # One run per target dir at a time (as exponential-ui-ffi's VAPP-165 lock):
@@ -70,6 +72,7 @@ stub_lib() {
     aarch64-apple-ios) triple=arm64-apple-ios17.0; sdk=iphoneos ;;
     aarch64-apple-ios-sim) triple=arm64-apple-ios17.0-simulator; sdk=iphonesimulator ;;
     x86_64-apple-ios) triple=x86_64-apple-ios17.0-simulator; sdk=iphonesimulator ;;
+    aarch64-apple-darwin) triple=arm64-apple-macos14.4; sdk=macosx ;;
     *) echo "unknown target: $t" >&2; exit 2 ;;
   esac
   mkdir -p "$STUBS/$name/$t"
@@ -97,6 +100,7 @@ xcframework() {
   }
   slice ios aarch64-apple-ios
   slice ios-simulator aarch64-apple-ios-sim x86_64-apple-ios
+  slice macos aarch64-apple-darwin
   rm -rf "$out" && mkdir -p "$(dirname "$out")"
   xcodebuild -create-xcframework "${args[@]}" -output "$out" | tail -1
   # A stub says so (the iOS runner's scripts rebuild the real library over it).

@@ -21,7 +21,9 @@ Rules of the surface:
 * Pure functions over value records, one call per screen recompute, never per
   row; the clock is an argument.
 * Every type is `Dc…`: the Swift binding compiles into ExpCore beside the
-  hand ports (`CiRun`, `Diff`, `RunnerSettings`…).
+  thin wrappers that keep the iOS names (`CiRun`, `Diff`, `RunnerSettings`…;
+  #EXP-2453, P4c: the iOS hand ports are gone, and ExpCore's SwiftPM package
+  links the library's macOS slice, `exponential-mobile-ffi/build-ios.sh`).
 * Server JSON the ports keep as Codable/serializable values (the Code tab's
   answers, a job's `steps`, a device's `runner`) crosses as JSON text; genUI
   trees come back as JSON text.

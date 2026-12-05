@@ -7,6 +7,10 @@ name: ios-core
 # PRs as an INFORMATIONAL check (outside `gate`: the single Mac runner never
 # blocks a merge); release-suite.yml calls it as a release blocker, so a red
 # ExpCore replay stops every ios-v* tag.
+# #EXP-2453: ExpCore links the phones' Rust library (its CI page, CI run, code
+# view and diff rules are the domain core's), so the job first builds its
+# macOS slice (`MOBILE_APPLE_TARGETS=aarch64-apple-darwin build-ios.sh`), or
+# reuses it on the self-hosted Mac while the Rust crates are unchanged.
 
 on:
   workflow_call:
@@ -27,7 +31,7 @@ jobs:
   ios-core:
     needs: pick
     runs-on: ${{ fromJSON(needs.pick.outputs.mac) }}
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Disk guard (self-hosted Mac, EXP-1396)
@@ -41,6 +45,40 @@ jobs:
           app="$(jq -r '.pins[] | select(.identity == "grdb.swift") | .state.version' apps/ios/Tuist/Package.resolved)"
           grep -qF "exact: \"$app\"" apps/ios/ExpCore/Package.swift \
             || { echo "::error::apps/ios/ExpCore/Package.swift must pin GRDB $app (Tuist/Package.resolved)"; exit 1; }
+      - name: Reuse the Mac slice (self-hosted)
+        id: xcf
+        if: runner.environment == 'self-hosted'
+        run: |
+          key="$(git rev-parse HEAD:apps/desktop/crates HEAD:apps/desktop/Cargo.lock | git hash-object --stdin)"
+          store="$HOME/.cache/exp-expcore-xcframework/$key"
+          echo "store=$store" >> "$GITHUB_OUTPUT"
+          if [ ! -d "$store" ]; then echo "hit=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          touch "$store"
+          mkdir -p apps/desktop/crates/exponential-mobile-ffi/out
+          cp -R "$store/ExponentialMobileFFI.xcframework" apps/desktop/crates/exponential-mobile-ffi/out/
+          echo "hit=true" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.xcf.outputs.hit != 'true'
+        with:
+          targets: aarch64-apple-darwin
+      - uses: ./.github/actions/cargo-fetch
+        if: steps.xcf.outputs.hit != 'true'
+      - name: Build the Rust library (macOS slice)
+        if: steps.xcf.outputs.hit != 'true'
+        env:
+          MOBILE_APPLE_TARGETS: aarch64-apple-darwin
+        run: bash apps/desktop/crates/exponential-mobile-ffi/build-ios.sh
+      - name: Keep the Mac slice for the next run
+        if: steps.xcf.outputs.hit == 'false'
+        env:
+          STORE: ${{ steps.xcf.outputs.store }}
+        run: |
+          root="$(dirname "$STORE")"
+          mkdir -p "$root"
+          tmp="$(mktemp -d "$root/.tmp.XXXXXX")"
+          cp -R apps/desktop/crates/exponential-mobile-ffi/out/ExponentialMobileFFI.xcframework "$tmp/"
+          if [ -e "$STORE" ]; then rm -rf "$tmp"; else mv "$tmp" "$STORE"; fi
+          find "$root" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} +
       - uses: actions/cache@v4
         if: runner.environment == 'github-hosted'
         with:
