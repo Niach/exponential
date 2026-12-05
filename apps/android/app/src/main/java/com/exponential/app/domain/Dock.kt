@@ -1,59 +1,82 @@
 package com.exponential.app.domain
 
+import at.exponential.domain.ffi.DcChatQueueCandidate
+import at.exponential.domain.ffi.DcChatQueueProbe
+import at.exponential.domain.ffi.DcChildQueueState
+import at.exponential.domain.ffi.DcChildStream
+import at.exponential.domain.ffi.DcChildStreamPhase
+import at.exponential.domain.ffi.DcDockCard
+import at.exponential.domain.ffi.DcDockEntry
+import at.exponential.domain.ffi.DcDockKind
+import at.exponential.domain.ffi.DcDockKindCard
+import at.exponential.domain.ffi.DcDockMode
+import at.exponential.domain.ffi.DcDockQueue
+import at.exponential.domain.ffi.DcDockQueueItem
+import at.exponential.domain.ffi.DcDockSource
+import at.exponential.domain.ffi.DcDockStrip
+import at.exponential.domain.ffi.DcDockSuggestionsRow
+import at.exponential.domain.ffi.DcDockTint
+import at.exponential.domain.ffi.dockAutoOpen as dcDockAutoOpen
+import at.exponential.domain.ffi.dockChatDockQueue
+import at.exponential.domain.ffi.dockChatQueueChildState
+import at.exponential.domain.ffi.dockChatQueueProbe
+import at.exponential.domain.ffi.dockLayout
+import at.exponential.domain.ffi.dockRows as dcDockRows
+import at.exponential.domain.ffi.dockSpec
+import at.exponential.domain.ffi.dockSuggestionSources
+
 /**
- * N-12: THE Dock ×4 (fixtures/dock.json; TS reference
- * `packages/domain-contract/src/dock.ts`, desktop `domain::dock`, iOS ExpCore
- * `Dock.swift`): the floating band over the transcript's bottom edge holding
- * the DockCards (a waiting plan or question, THE Queue, the queued messages,
- * a status banner) above THE composer, which never leaves. Several cards
- * pile like the toasts ([ToastStack.stackLayout] with [STACK]); a tap opens
- * a card's bottom sheet. `DockTest` replays the fixture and compares whole
- * objects. The Compose half lives in `ui/components/Dock.kt`.
+ * N-12: THE Dock ×4 (fixtures/dock.json): the floating band over the
+ * transcript's bottom edge holding the DockCards (a waiting plan or question,
+ * THE Queue, the queued messages, a status banner) above THE composer. Several
+ * cards pile like the toasts ([ToastStack.stackLayout] with [STACK]); a tap
+ * opens a card's bottom sheet. The Compose half lives in `ui/components/Dock.kt`.
+ * #EXP-2493 (P5a of #EXP-2408): a thin wrapper over the Rust domain core
+ * (`domain-ffi`'s `dock_*`, which replay the fixture); this file only maps the
+ * app's types to the binding's `Dc…` records and back.
  */
 object Dock {
 
+    private val spec by lazy { dockSpec() }
+
     object Copy {
-        const val QUEUED_ONE = "1 queued"
-        const val QUEUED_MANY = "{count} queued"
-        const val QUESTIONS_ONE = "1 question"
-        const val QUESTIONS_MANY = "{count} questions"
-        const val CLOSE = "Close"
-        const val SHOW_ALL = "Show all"
+        val CLOSE: String get() = spec.close
         /** #NEW-49: the `watches` card's label and its sheet rows' cancel. */
-        const val WATCHES = "Waiting on"
-        const val CANCEL_WATCH = "Stop waiting"
+        val WATCHES: String get() = spec.watches
+        val CANCEL_WATCH: String get() = spec.cancelWatch
     }
 
     /** Icon CONCEPT names (icons.json). */
     object Icons {
-        const val PLAN = "coding-plan"
-        const val QUESTION = "ui-help"
-        const val TASKS = "trace-todo"
-        const val QUEUED = "ui-queued"
-        const val OPEN = "ui-chevron-right"
-        const val CLOSE = "ui-close"
-        const val SUGGESTIONS = "ui-checklist"
-        const val WATCHES = "ui-clock"
+        val PLAN: String get() = spec.iconPlan
+        val QUESTION: String get() = spec.iconQuestion
+        val TASKS: String get() = spec.iconTasks
+        val QUEUED: String get() = spec.iconQueued
+        val OPEN: String get() = spec.iconOpen
+        val CLOSE: String get() = spec.iconClose
+        val SUGGESTIONS: String get() = spec.iconSuggestions
+        val WATCHES: String get() = spec.iconWatches
     }
 
     object TestIds {
-        const val DOCK = "dock"
-        const val PILE = "dock-pile"
-        const val CARD = "dock-card"
-        const val SHEET = "dock-sheet"
-        const val SHEET_BODY = "dock-sheet-body"
-        const val SHEET_FOOTER = "dock-sheet-footer"
-        const val CLOSE = "dock-sheet-close"
-        /** #NEW-49: the watches sheet's list. */
+        val DOCK: String get() = spec.testIdDock
+        val PILE: String get() = spec.testIdPile
+        val CARD: String get() = spec.testIdCard
+        val SHEET: String get() = spec.testIdSheet
+        val SHEET_BODY: String get() = spec.testIdSheetBody
+        val SHEET_FOOTER: String get() = spec.testIdSheetFooter
+        val CLOSE: String get() = spec.testIdClose
+        /** #NEW-49: the watches sheet's list (no fixture key). */
         const val WATCHES = "dock-watches"
     }
 
     /** The pile's numbers (`stack`): the toast's peek/scale/visible, its own gap. */
-    val STACK = StackConstants(peek = 14.0, scaleStep = 0.05, visible = 3, gap = 6.0)
+    val STACK: StackConstants by lazy {
+        StackConstants(peek = spec.stackPeek, scaleStep = spec.stackScaleStep, visible = spec.stackVisible.toInt(), gap = spec.stackGap)
+    }
 
-    /** The sheet (`sheet`): at most this fraction of the viewport, this top radius (dp). */
-    const val SHEET_MAX_HEIGHT_FRACTION = 0.85f
-    const val SHEET_RADIUS = 24
+    /** The sheet (`sheet`): this top radius (dp). */
+    val SHEET_RADIUS: Int get() = spec.sheetRadius.toInt()
 
     enum class Kind(val wire: String) {
         Plan("plan"), Question("question"), Tasks("tasks"), Queued("queued"), Watches("watches"), Suggestions("suggestions"), Banner("banner");
@@ -63,12 +86,9 @@ object Dock {
 
     enum class Tint(val wire: String) { Plan("plan"), Question("question"), Muted("muted"), Warning("warning") }
 
-    /** The `order`: queued, tasks, watches, suggestions, banner, then the asks. */
-    val ORDER: List<String> = listOf("queued", "tasks", "watches", "suggestions", "banner", "ask")
-
     /** `autoOpenGraceMs`: how long after a host's data loads its cards still
      *  count as already waiting (auto-open seeds over it). */
-    const val AUTO_OPEN_GRACE_MS = 1500L
+    val AUTO_OPEN_GRACE_MS: Long get() = spec.autoOpenGraceMs
 
     sealed interface Source {
         data class Ask(
@@ -84,29 +104,22 @@ object Dock {
             val createdAt: Long,
         ) : Source
 
-        /** THE Queue (task-queue.json `taskQueue`), or null when nothing is to do. */
-        /** [sessionName] = #EXP-1545: a chat's Live child carrying the card
-         *  (its name leads the caption); null in the session view and for the root. */
+        /** THE Queue (task-queue.json `taskQueue`), or null when nothing is to do.
+         *  [sessionName] = #EXP-1545: a chat's Live child carrying the card. */
         data class Tasks(val queue: TaskQueue?, val sessionName: String? = null) : Source
 
         data class Queued(val messages: List<QueuedMessage>) : Source
 
         /** #NEW-49: what the session waits on (`sessions.watching`).
-         *  #EXP-2443: [strip] = waits.json `waitsView(...).strip` (the live
-         *  caption, title, meta); null = the legacy label list. */
+         *  #EXP-2443: [strip] = waits.json `waitsView(...).strip`. */
         data class Watches(val watches: List<Watch>, val strip: Waits.Strip? = null) : Source
 
         /** EXP-1323's suggested-tasks row while any item is open. */
         data class Suggestions(
-            /** The suggestions row's id (a `messages.id`). */
             val id: String,
-            /** The header's count (`3 suggested tasks`). */
             val label: String,
-            /** The header's `started` part, else null. */
             val caption: String?,
-            /** The first open item's title. */
             val title: String,
-            /** How many items are still open. */
             val open: Int,
         ) : Source
 
@@ -157,166 +170,103 @@ object Dock {
         val hidden: Int,
     )
 
-    private fun counted(n: Int, one: String, many: String): String =
-        if (n == 1) one else many.replace("{count}", n.toString())
-
-    private fun order(kind: Kind): Int = ORDER.indexOf(if (kind.isAsk) "ask" else kind.wire)
-
-    /** The cards in the Dock's order (queued, tasks, suggestions, banners, then the asks
-     *  oldest first, ties by id). An empty queue or no queued message draws nothing. */
-    fun dockRows(sources: List<Source>): List<Row> {
-        val rows = mutableListOf<Pair<Row, Long>>()
-        for (source in sources) {
-            when (source) {
-                is Source.Queued -> {
-                    val first = source.messages.firstOrNull() ?: continue
-                    rows += Row(
-                        id = "queued",
-                        kind = Kind.Queued,
-                        tint = Tint.Muted,
-                        icon = Icons.QUEUED,
-                        label = counted(source.messages.size, Copy.QUEUED_ONE, Copy.QUEUED_MANY),
-                        caption = null,
-                        meta = null,
-                        title = first.text,
-                        expandable = true,
-                        action = null,
-                    ) to 0L
-                }
-                is Source.Tasks -> {
-                    val queue = source.queue ?: continue
-                    val first = queue.todo.items.firstOrNull() ?: continue
-                    rows += Row(
-                        id = "tasks",
-                        kind = Kind.Tasks,
-                        tint = Tint.Muted,
-                        icon = Icons.TASKS,
-                        label = queue.todo.title,
-                        caption = listOfNotNull(source.sessionName, queue.completed?.title)
-                            .joinToString(" · ")
-                            .ifEmpty { null },
-                        meta = first.description,
-                        title = first.label,
-                        expandable = true,
-                        action = null,
-                    ) to 0L
-                }
-                is Source.Watches -> {
-                    if (source.watches.isEmpty()) continue
-                    rows += Row(
-                        id = "watches",
-                        kind = Kind.Watches,
-                        tint = Tint.Muted,
-                        icon = Icons.WATCHES,
-                        label = Copy.WATCHES,
-                        caption = source.strip?.caption,
-                        meta = if (source.strip != null) source.strip.meta else if (source.watches.size > 1) source.watches.size.toString() else null,
-                        title = source.strip?.title ?: source.watches.joinToString(", ") { it.label },
-                        expandable = true,
-                        action = null,
-                    ) to 0L
-                }
-                is Source.Suggestions -> rows += Row(
-                    id = source.id,
-                    kind = Kind.Suggestions,
-                    tint = Tint.Muted,
-                    icon = Icons.SUGGESTIONS,
-                    label = source.label,
-                    caption = source.caption,
-                    meta = null,
-                    title = source.title,
-                    expandable = true,
-                    action = null,
-                ) to 0L
-                is Source.Banner -> rows += Row(
-                    id = "banner:${source.id}",
-                    kind = Kind.Banner,
-                    tint = source.tone,
-                    icon = source.icon,
-                    label = source.label,
-                    caption = null,
-                    meta = null,
-                    title = source.text,
-                    expandable = false,
-                    action = source.action,
-                ) to 0L
-                is Source.Ask -> {
-                    val plan = source.kind == AskDock.Kind.Plan
-                    val label = AskDock.label(source.kind)
-                    val title = AskDock.askDockTitle(source.text)
-                    rows += Row(
-                        id = source.id,
-                        kind = if (plan) Kind.Plan else Kind.Question,
-                        tint = if (plan) Tint.Plan else Tint.Question,
-                        icon = if (plan) Icons.PLAN else Icons.QUESTION,
-                        label = label,
-                        caption = source.sessionName,
-                        meta = if (plan && source.questions > 0) {
-                            counted(source.questions, Copy.QUESTIONS_ONE, Copy.QUESTIONS_MANY)
-                        } else {
-                            null
-                        },
-                        title = title.ifEmpty { label },
-                        expandable = true,
-                        action = null,
-                    ) to source.createdAt
-                }
-            }
-        }
-        return rows
-            .sortedWith(compareBy<Pair<Row, Long>>({ order(it.first.kind) }, { it.second }, { it.first.id }))
-            .map { it.first }
+    private fun tint(tint: Tint): DcDockTint = when (tint) {
+        Tint.Plan -> DcDockTint.PLAN
+        Tint.Question -> DcDockTint.QUESTION
+        Tint.Muted -> DcDockTint.MUTED
+        Tint.Warning -> DcDockTint.WARNING
     }
 
-    /** The band: the pile (or the fan while [expanded]), the front card, the open sheet. */
-    fun dock(rows: List<Row>, expanded: Boolean, openId: String?): View {
-        val open = openId?.let { id -> rows.firstOrNull { it.id == id } }
-        val mode = when {
-            rows.isEmpty() -> Mode.None
-            rows.size == 1 -> Mode.Single
-            expanded -> Mode.Fanned
-            else -> Mode.Pile
-        }
-        return View(
-            mode = mode,
-            rows = rows,
-            frontId = rows.lastOrNull()?.id,
-            openId = open?.takeIf { it.expandable }?.id,
-            hidden = if (mode == Mode.Pile) maxOf(0, rows.size - STACK.visible) else 0,
+    private fun tint(tint: DcDockTint): Tint = when (tint) {
+        DcDockTint.PLAN -> Tint.Plan
+        DcDockTint.QUESTION -> Tint.Question
+        DcDockTint.MUTED -> Tint.Muted
+        DcDockTint.WARNING -> Tint.Warning
+    }
+
+    private fun kind(kind: Kind): DcDockKind = when (kind) {
+        Kind.Plan -> DcDockKind.PLAN
+        Kind.Question -> DcDockKind.QUESTION
+        Kind.Tasks -> DcDockKind.TASKS
+        Kind.Queued -> DcDockKind.QUEUED
+        Kind.Watches -> DcDockKind.WATCHES
+        Kind.Suggestions -> DcDockKind.SUGGESTIONS
+        Kind.Banner -> DcDockKind.BANNER
+    }
+
+    private fun kind(kind: DcDockKind): Kind = when (kind) {
+        DcDockKind.PLAN -> Kind.Plan
+        DcDockKind.QUESTION -> Kind.Question
+        DcDockKind.TASKS -> Kind.Tasks
+        DcDockKind.QUEUED -> Kind.Queued
+        DcDockKind.WATCHES -> Kind.Watches
+        DcDockKind.SUGGESTIONS -> Kind.Suggestions
+        DcDockKind.BANNER -> Kind.Banner
+    }
+
+    private fun source(source: Source): DcDockSource = when (source) {
+        is Source.Ask -> DcDockSource.Ask(
+            source.id,
+            source.kind == AskDock.Kind.Plan,
+            source.text,
+            source.sessionName,
+            source.questions.toLong(),
+            source.createdAt,
         )
+        is Source.Tasks -> DcDockSource.Tasks(
+            source.queue?.let { queue ->
+                DcDockQueue(
+                    queue.todo.title,
+                    queue.todo.items.map { DcDockQueueItem(it.label, it.description) },
+                    queue.completed?.title,
+                )
+            },
+            source.sessionName,
+        )
+        is Source.Queued -> DcDockSource.Queued(source.messages.map { DcDockEntry(it.id, it.text) })
+        is Source.Watches -> DcDockSource.Watches(
+            source.watches.map { DcDockEntry(it.id, it.label) },
+            source.strip?.let { DcDockStrip(it.caption, it.title, it.meta) },
+        )
+        is Source.Suggestions -> DcDockSource.Suggestions(source.id, source.label, source.caption, source.title, source.open.toLong())
+        is Source.Banner -> DcDockSource.Banner(source.id, source.icon, source.label, source.text, tint(source.tone), source.action)
+    }
+
+    /** The cards in the Dock's order (queued, tasks, watches, suggestions,
+     *  banners, then the asks oldest first, ties by id). */
+    fun dockRows(sources: List<Source>): List<Row> = dcDockRows(sources.map(::source)).map {
+        Row(it.id, kind(it.kind), tint(it.tint), it.icon, it.label, it.caption, it.meta, it.title, it.expandable, it.action)
+    }
+
+    /** The band: the pile (or the fan while [expanded]), the front card, the
+     *  open sheet. Only the cards' ids cross. */
+    fun dock(rows: List<Row>, expanded: Boolean, openId: String?): View {
+        val layout = dockLayout(rows.map { DcDockCard(it.id, it.expandable) }, expanded, openId)
+        val mode = when (layout.mode) {
+            DcDockMode.NONE -> Mode.None
+            DcDockMode.SINGLE -> Mode.Single
+            DcDockMode.PILE -> Mode.Pile
+            DcDockMode.FANNED -> Mode.Fanned
+        }
+        return View(mode, rows, layout.frontId, layout.openId, layout.hidden.toInt())
     }
 
     /** The ask (plan or question) that just arrived, front-most first, else
      *  null. [previous] = every card id seen before this frame. */
-    fun dockAutoOpen(previous: Collection<String>, rows: List<Pair<String, Kind>>): String? {
-        val seen = previous.toSet()
-        return rows.lastOrNull { (id, kind) -> kind.isAsk && id !in seen }?.first
-    }
+    fun dockAutoOpen(previous: Collection<String>, rows: List<Pair<String, Kind>>): String? =
+        dcDockAutoOpen(previous.toList(), rows.map { (id, kind) -> DcDockKindCard(id, kind(kind)) })
 
-    /** One suggestions row as [suggestionSources] reads it. */
+    /** One suggestions row as [suggestionSources] reads it: [items] are (state, title). */
     data class SuggestionRow(val id: String, val header: String, val items: List<Pair<String, String>>)
 
-    /** EXP-1323's suggested-tasks rows with any OPEN item, as Dock sources:
-     *  the header splits at ` · ` into the label (the count) and the started
-     *  caption; the title is the first open item's. A row with no open item
-     *  is none of the Dock's (it stays in the Conversation). [rows] items are
-     *  (state, title) pairs. */
-    fun suggestionSources(rows: List<SuggestionRow>): List<Source.Suggestions> = rows.mapNotNull { row ->
-        val open = row.items.filter { it.first == "open" }
-        if (open.isEmpty()) return@mapNotNull null
-        val parts = row.header.split(" · ")
-        Source.Suggestions(
-            id = row.id,
-            label = parts[0],
-            caption = parts.getOrNull(1),
-            title = open.first().second,
-            open = open.size,
-        )
-    }
+    /** EXP-1323's suggested-tasks rows with any OPEN item, as Dock sources. */
+    fun suggestionSources(rows: List<SuggestionRow>): List<Source.Suggestions> =
+        dockSuggestionSources(rows.map { row -> DcDockSuggestionsRow(row.id, row.header, row.items.map { DcDockEntry(it.first, it.second) }) })
+            .filterIsInstance<DcDockSource.Suggestions>()
+            .map { Source.Suggestions(it.id, it.label, it.caption, it.title, it.open.toInt()) }
 
     /** #EXP-1545: a session of a chat's tree that may carry the Dock's ONE
-     *  `tasks` card. [activeAt] = epoch ms of its last turn (else its start),
-     *  null = no activity yet; [open] = its Queue has a todo item to show. */
+     *  `tasks` card. */
     data class ChatQueueCandidate(
         val sessionId: String,
         val name: String,
@@ -330,8 +280,8 @@ object Dock {
     data class ChatDockQueue(val sessionId: String, val sessionName: String?)
 
     /** dock.json `probeDeadlineMs` / `closedQueueTtlMs` (#EXP-1678). */
-    const val PROBE_DEADLINE_MS = 15_000L
-    const val CLOSED_QUEUE_TTL_MS = 60_000L
+    val PROBE_DEADLINE_MS: Long get() = spec.probeDeadlineMs
+    val CLOSED_QUEUE_TTL_MS: Long get() = spec.closedQueueTtlMs
 
     /** #EXP-1678 (ONE CHILD STREAM): what a chat knows of one Live child's Queue. */
     enum class ChildQueueState(val wire: String) { Open("open"), Closed("closed"), Unknown("unknown") }
@@ -343,37 +293,36 @@ object Dock {
         enum class Phase(val wire: String) { Connecting("connecting"), Live("live"), Starting("starting"), Closed("closed"), Ended("ended") }
     }
 
-    /** #EXP-1678: the ONE Live child a chat holds a stream on: none while
-     *  the root's Queue is open, else the first child in [chatDockQueue]'s
-     *  order (latest activeAt, none = oldest, ties by id) not known closed. */
-    fun chatQueueProbe(rootOpen: Boolean, children: List<ChatQueueProbe>): String? {
-        if (rootOpen) return null
-        return children.sortedWith(
-            compareByDescending<ChatQueueProbe> { it.activeAt ?: Long.MIN_VALUE }.thenBy { it.sessionId },
-        ).firstOrNull { it.state != ChildQueueState.Closed }?.sessionId
+    private fun state(state: ChildQueueState): DcChildQueueState = when (state) {
+        ChildQueueState.Open -> DcChildQueueState.OPEN
+        ChildQueueState.Closed -> DcChildQueueState.CLOSED
+        ChildQueueState.Unknown -> DcChildQueueState.UNKNOWN
     }
+
+    /** #EXP-1678: the ONE Live child a chat holds a stream on. */
+    fun chatQueueProbe(rootOpen: Boolean, children: List<ChatQueueProbe>): String? =
+        dockChatQueueProbe(rootOpen, children.map { DcChatQueueProbe(it.sessionId, it.activeAt, state(it.state)) })
 
     /** #EXP-1678 (`childStateCases`): one Live child's state for [chatQueueProbe]. */
-    fun chatQueueChildState(open: Boolean, remembered: Boolean, stream: ChildStream?): ChildQueueState = when {
-        open -> ChildQueueState.Open
-        remembered -> ChildQueueState.Closed
-        stream == null -> ChildQueueState.Unknown
-        stream.phase == ChildStream.Phase.Starting ||
-            stream.phase == ChildStream.Phase.Closed ||
-            stream.phase == ChildStream.Phase.Ended -> ChildQueueState.Closed
-        stream.replayed || stream.attachedMs >= PROBE_DEADLINE_MS -> ChildQueueState.Closed
-        else -> ChildQueueState.Unknown
+    fun chatQueueChildState(open: Boolean, remembered: Boolean, stream: ChildStream?): ChildQueueState {
+        val phase = when (stream?.phase) {
+            null -> null
+            ChildStream.Phase.Connecting -> DcChildStreamPhase.CONNECTING
+            ChildStream.Phase.Live -> DcChildStreamPhase.LIVE
+            ChildStream.Phase.Starting -> DcChildStreamPhase.STARTING
+            ChildStream.Phase.Closed -> DcChildStreamPhase.CLOSED
+            ChildStream.Phase.Ended -> DcChildStreamPhase.ENDED
+        }
+        val dc = stream?.let { DcChildStream(phase!!, it.replayed, it.attachedMs) }
+        return when (dockChatQueueChildState(open, remembered, dc)) {
+            DcChildQueueState.OPEN -> ChildQueueState.Open
+            DcChildQueueState.CLOSED -> ChildQueueState.Closed
+            DcChildQueueState.UNKNOWN -> ChildQueueState.Unknown
+        }
     }
 
-    /** #EXP-1545: whose Queue the chat's Dock shows: the root's while it is
-     *  open, else the most recently active Live child's (ties by id), else
-     *  none. An ended session contributes nothing. */
-    fun chatDockQueue(candidates: List<ChatQueueCandidate>): ChatDockQueue? {
-        val live = candidates.filter { it.open && !it.ended }
-        live.firstOrNull { it.root }?.let { return ChatDockQueue(it.sessionId, null) }
-        val best = live.sortedWith(
-            compareByDescending<ChatQueueCandidate> { it.activeAt ?: Long.MIN_VALUE }.thenBy { it.sessionId },
-        ).firstOrNull() ?: return null
-        return ChatDockQueue(best.sessionId, best.name)
-    }
+    /** #EXP-1545: whose Queue the chat's Dock shows. */
+    fun chatDockQueue(candidates: List<ChatQueueCandidate>): ChatDockQueue? =
+        dockChatDockQueue(candidates.map { DcChatQueueCandidate(it.sessionId, it.name, it.root, it.ended, it.activeAt, it.open) })
+            ?.let { ChatDockQueue(it.sessionId, it.sessionName) }
 }

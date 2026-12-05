@@ -16,6 +16,23 @@ P4b (Android) and P4c (iOS) are call-site swaps:
 | `code_view` | `code_view_screen`, `code_commits_tree` (genUI trees as JSON) and the pure rules (`code_*`) | iOS `CodeView`, Android `CodeView` |
 | `diff` | `diff_*`: parse, patch, pull file, totals, merge, labels, render, file tree | iOS/Android `Diff` + `DiffTree` |
 
+#EXP-2493 (P5a) adds the settings group, Android first (iOS in P5b):
+
+| module | exports | replaces |
+|---|---|---|
+| `agent_settings` | `agent_settings_spec` (the page's copy, fields, Assistant presets, MCP / Lead rows, the voice block, read once) and `agent_*`: trigger texts, Check in, the form, Account, Runs on, Model, MCP value, the agents' and members' orders, the chat teams, an agent's voice, the wake phrases | Android `AgentSettings` (+ `AgentVoiceSection`, `AgentWake`) |
+| `dock` | `dock_spec`, `dock_rows`, `dock_layout` (ids in, the band out), `dock_auto_open`, `dock_suggestion_sources`, the chat Queue probe (`dock_chat_*`) | Android `Dock` |
+| `prompts` | `prompts_render` (one request enum per builder), `prompts_specs`, `prompts_destructive_tool` | Android `Prompts` |
+
+No JSON crosses (#EXP-2480): a stored trigger is a `DcAgentTrigger`, an
+agent a `DcAgentRef`, a voice a `DcAgentVoice`. Orders come back as INDICES
+into the caller's list (the platform keeps its own rows, a Check in edit keeps
+every stored trigger as it was). What stays on the platform: one-line
+predicates a row filter calls per row (`visibleAgent`, `issueActor`, the MCP
+row's visibility; a crossing costs more than the rule), the scan over every
+synced session (`agentChatOf`, until the session tree moves in P6), the
+Android picker's clip-type rule, and copy no fixture holds.
+
 Rules of the surface:
 
 * Pure functions over value records, one call per screen recompute, never per
@@ -39,8 +56,8 @@ Rules of the surface:
   so the platform keeps its last good view; malformed JSON is `DcError::Json`.
 
 Size: on an Android or iOS target `domain`'s build.rs embeds only the top-level
-keys its runtime reads from each fixture (`RUNTIME_KEYS`), not the test
-vectors; the desktop's build is unchanged. Nothing reachable from an export
+keys its runtime reads from each fixture (`RUNTIME_KEYS`, with every nested
+`*Cases` / `cases` / `$comment` dropped), not the test vectors; the desktop's build is unchanged. Nothing reachable from an export
 may use the `regex` crate (`diff` parses with plain string scanners: regex
 alone cost the phones ~1.2 MB), and the `mobile` profile builds `domain` and
 `domain-ffi` at `opt-level = "s"`. Android arm64 (`ABIS=arm64-v8a

@@ -47,6 +47,12 @@ pub struct DcDockSpec {
     pub closed_queue_ttl_ms: i64,
 }
 
+/// The fixture's decimal (`0.05`), not the f32's binary neighbour
+/// (`0.0500000007…`): the pile's scale reads the same as the port's.
+fn widen(value: f32) -> f64 {
+    value.to_string().parse().unwrap_or(f64::from(value))
+}
+
 /// The whole spec, read once by the platform.
 #[uniffi::export]
 pub fn dock_spec() -> DcResult<DcDockSpec> {
@@ -76,10 +82,10 @@ pub fn dock_spec() -> DcResult<DcDockSpec> {
             test_id_sheet_body: spec.test_ids.sheet_body.clone(),
             test_id_sheet_footer: spec.test_ids.sheet_footer.clone(),
             test_id_close: spec.test_ids.close.clone(),
-            stack_peek: f64::from(spec.stack.peek),
-            stack_scale_step: f64::from(spec.stack.scale_step),
+            stack_peek: widen(spec.stack.peek),
+            stack_scale_step: widen(spec.stack.scale_step),
             stack_visible: int(spec.stack.visible),
-            stack_gap: f64::from(spec.stack.gap),
+            stack_gap: widen(spec.stack.gap),
             sheet_max_height_fraction: spec.sheet.max_height_fraction,
             sheet_radius: spec.sheet.radius,
             order: spec.order.clone(),

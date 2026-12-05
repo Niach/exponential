@@ -19,7 +19,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** N-12: [Dock] replays `fixtures/dock.json` (rowCases, cases, autoOpenCases, suggestionCases), comparing WHOLE objects. */
+/** N-12 / #EXP-2493: [Dock] is a thin wrapper over the Rust domain core (which
+ *  replays `fixtures/dock.json` in `domain` and through `domain-ffi`'s exports);
+ *  this replays the fixture THROUGH the wrapper (the app's types to the
+ *  binding and back), comparing WHOLE objects. */
 class DockTest {
 
     private val fixture: JsonObject by lazy {
@@ -125,14 +128,7 @@ class DockTest {
     @Test
     fun `constants match the fixture`() {
         val copy = fixture.getValue("copy").jsonObject
-        val queued = copy.getValue("queued").jsonObject
-        assertEquals(queued.str("one"), Dock.Copy.QUEUED_ONE)
-        assertEquals(queued.str("many"), Dock.Copy.QUEUED_MANY)
-        val questions = copy.getValue("questions").jsonObject
-        assertEquals(questions.str("one"), Dock.Copy.QUESTIONS_ONE)
-        assertEquals(questions.str("many"), Dock.Copy.QUESTIONS_MANY)
         assertEquals(copy.str("close"), Dock.Copy.CLOSE)
-        assertEquals(copy.str("showAll"), Dock.Copy.SHOW_ALL)
         assertEquals(copy.str("watches"), Dock.Copy.WATCHES)
         assertEquals(copy.str("cancelWatch"), Dock.Copy.CANCEL_WATCH)
         val icons = fixture.getValue("icons").jsonObject.mapValues { it.value.jsonPrimitive.content }
@@ -169,9 +165,7 @@ class DockTest {
         assertEquals(stack.getValue("visible").jsonPrimitive.int, Dock.STACK.visible)
         assertEquals(stack.getValue("gap").jsonPrimitive.double, Dock.STACK.gap, 0.0)
         val sheet = fixture.getValue("sheet").jsonObject
-        assertEquals(sheet.getValue("maxHeightFraction").jsonPrimitive.double, Dock.SHEET_MAX_HEIGHT_FRACTION.toDouble(), 1e-6)
         assertEquals(sheet.getValue("radius").jsonPrimitive.int, Dock.SHEET_RADIUS)
-        assertEquals(fixture.getValue("order").jsonArray.map { it.jsonPrimitive.content }, Dock.ORDER)
         assertEquals(fixture.getValue("autoOpenGraceMs").jsonPrimitive.long, Dock.AUTO_OPEN_GRACE_MS)
     }
 

@@ -340,7 +340,7 @@ fun PromptSettingsScreen(
     if (confirmDelete && deleting != null) {
         // Web parity: `Delete "<name>"?`, no body line (a prompt carries no
         // triggers; the sessions it started stay).
-        val prompt = Prompts.DeleteAction.spec.render("title", null, "name" to deleting.name)
+        val prompt = Prompts.DeleteAction.prompt(deleting.name).copy(body = null)
         PromptAlert(
             prompt = prompt,
             onDismiss = { confirmDelete = false },

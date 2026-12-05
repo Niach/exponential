@@ -576,6 +576,8 @@ fn dock_cases_replay_through_the_binding() {
     assert_eq!(spec.closed_queue_ttl_ms, f["closedQueueTtlMs"].as_i64().unwrap());
     assert_eq!(spec.queued_many, text(&f["copy"]["queued"]["many"]));
     assert_eq!(spec.stack_visible, f["stack"]["visible"].as_i64().unwrap());
+    assert_eq!(spec.stack_scale_step, f["stack"]["scaleStep"].as_f64().unwrap());
+    assert_eq!(spec.stack_peek, f["stack"]["peek"].as_f64().unwrap());
 }
 
 // ── prompts ──────────────────────────────────────────────────────────────

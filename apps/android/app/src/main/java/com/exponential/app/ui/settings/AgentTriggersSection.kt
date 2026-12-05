@@ -104,8 +104,7 @@ fun AgentTriggersSection(
     // The editor: null = closed; [TriggerSheet.editing] null = a new trigger.
     var sheet by remember { mutableStateOf<TriggerSheet?>(null) }
     var deleting by remember { mutableStateOf<AgentTrigger?>(null) }
-    val checkIn = AgentSettings.checkInOf(triggers)
-    val listed = AgentSettings.listedTriggers(triggers)
+    val (checkIn, listed) = remember(triggers) { AgentSettings.checkIn(triggers) }
 
     Column(modifier = modifier.testTag(agentId?.let { "agent-triggers-$it" } ?: "agent-triggers")) {
         SectionHeader(AgentSettings.Copy.TRIGGERS, modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -218,8 +217,9 @@ private fun AgentTriggerRow(
 ) {
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary)
     // The switch says paused; the sentence stays the trigger's own.
-    val sentence = AgentSettings.triggerSummary(trigger.copy(enabled = true))
-    val detail = AgentSettings.triggerDetail(trigger)
+    val text = remember(trigger) { AgentSettings.triggerText(trigger.copy(enabled = true)) }
+    val sentence = text.summary
+    val detail = text.detail
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
