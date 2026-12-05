@@ -112,7 +112,8 @@ export function nativeRecipeProps(
   const out: Record<string, unknown> = {}
   if (!def || !spec) return out
   for (const name of spec.props) {
-    const value = derivedRecipeProp(component, name, props) ?? props[name] ?? def.props[name]?.default
+    // A set value wins (a geometry case names `hasIcon` itself).
+    const value = props[name] ?? derivedRecipeProp(component, name, props) ?? def.props[name]?.default
     if (value !== undefined) out[name] = value
   }
   return out

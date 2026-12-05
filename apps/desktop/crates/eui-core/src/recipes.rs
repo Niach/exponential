@@ -161,16 +161,13 @@ impl RecipeIndex {
         };
         let defaults = self.defaults.get(component);
         for name in &spec.props {
-            if let Some(v) = derived_recipe_prop(component, name, props) {
-                out.insert(name.clone(), v);
-                continue;
-            }
+            // A set value wins (a geometry case names `hasIcon` itself).
             let value = match props.get(name) {
-                Some(v) if !v.is_null() => Some(v),
-                _ => defaults.and_then(|d| d.get(name)),
+                Some(v) if !v.is_null() => Some(v.clone()),
+                _ => derived_recipe_prop(component, name, props).or_else(|| defaults.and_then(|d| d.get(name)).cloned()),
             };
             if let Some(v) = value {
-                out.insert(name.clone(), v.clone());
+                out.insert(name.clone(), v);
             }
         }
         out
