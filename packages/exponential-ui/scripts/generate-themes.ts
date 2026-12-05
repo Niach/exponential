@@ -86,6 +86,11 @@ export function composeExponential(): ThemeSource {
   }
   // The glass look: the dark surfaces are white-alpha fills over the ground
   // (packages/design-tokens `glass`), not the opaque shadcn greys.
+  // #EXP-2419: a secondary Button keeps the app's (and the IDE's) OPAQUE
+  // shadcn secondary (#262626 in dark); `secondary` itself turns into the
+  // glass row wash below (rows', chips' and menus' hover).
+  light.secondaryFill = hex(light.secondary!)
+  dark.secondaryFill = hex(dark.secondary!)
   dark.card = hex(design.glass.fillCard)
   dark.muted = hex(design.glass.fillSection)
   dark.secondary = hex(design.glass.fillRow)
@@ -150,8 +155,12 @@ export function composeExponential(): ThemeSource {
   }
   light.successForeground = `#ffffff`
   dark.successForeground = `#052e16`
+  // #EXP-2419: the app's destructive Button (`web/primitives/button.ts`):
+  // a white label on the destructive, at 60 % in dark (`dark:bg-destructive/60`).
   light.destructiveForeground ??= `#ffffff`
-  dark.destructiveForeground ??= light.foreground
+  dark.destructiveForeground ??= `#ffffff`
+  light.destructiveFill = hex(light.destructive!)
+  dark.destructiveFill = `${hex(dark.destructive!).slice(0, 7)}99` as `#${string}`
   const shadow = (a: string, ring: `#${string}`) => ({
     none: [],
     sm: [{ x: 0, y: 1, blur: 2, spread: 0, color: hex(`rgb(0 0 0 / ${a})`) }],
@@ -199,7 +208,10 @@ export function composeExponential(): ThemeSource {
         family: { sans: design.type.fontFamily, mono, serif },
       },
       control: {
-        buttonSm: s.controlSm, buttonMd: s.controlMd, buttonLg: s.controlLg, buttonIcon: s.controlMd,
+        // #EXP-2419: the app's Button ladder (`web/primitives/button.ts`
+        // sm/default/lg/icon = h-8/h-9/h-10/size-9); the design tokens'
+        // controlSm/Md/Lg (24/32/36) are its xs/sm/default.
+        buttonSm: s.controlMd, buttonMd: s.controlLg, buttonLg: 40, buttonIcon: s.controlLg,
         input: s.inputHeight, textarea: 64,
         row: s.rowHeight, rowCompact: 28,
         pill: s.controlSm, badge: 20, chip: s.controlSm,

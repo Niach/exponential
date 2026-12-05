@@ -59,7 +59,7 @@
       }
     },
     {
-      "name": "a forced hover fills a ghost Button, a forced pressed dims a default one",
+      "name": "a forced hover fills a ghost Button, a forced pressed holds a default one at full opacity (#EXP-2419: the app draws no pressed dim)",
       "tree": {
         "id": "root",
         "component": "Box",
@@ -115,7 +115,7 @@
           },
           "pri": {
             "backgroundColor": "#171717",
-            "opacity": 0.8
+            "opacity": 1
           }
         },
         "layers": 0,
@@ -370,7 +370,7 @@
         },
         "visuals": {
           "pri": {
-            "opacity": 0.8
+            "opacity": 1
           }
         },
         "layers": 0,
