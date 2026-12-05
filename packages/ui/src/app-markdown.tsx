@@ -33,9 +33,9 @@ function useAppMarkdownSheet() {
     document.head.appendChild(style)
   }, [])
 }
-/** The app's rem scale (styles.css `--exp-markdown-zoom`): the theme's px
+/** The app's rem scale (styles.css `--exp-ui-zoom`): the theme's px
  *  sizes at the app's text size, as today's web text. */
-const ZOOM = { zoom: `var(--exp-markdown-zoom, 1)` } as const
+const ZOOM = { zoom: `var(--exp-ui-zoom, 1)` } as const
 const DENSITY = propAttribute(false, `density`)
 const ROOT = `xui-el ${THEME.scope} ${partClass(`Markdown`, `root`)}`
 
