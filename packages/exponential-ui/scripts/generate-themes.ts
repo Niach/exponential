@@ -161,6 +161,10 @@ export function composeExponential(): ThemeSource {
   dark.destructiveForeground ??= `#ffffff`
   light.destructiveFill = hex(light.destructive!)
   dark.destructiveFill = `${hex(dark.destructive!).slice(0, 7)}99` as `#${string}`
+  // #EXP-2420: a segmented capsule's hairline (web `border-glass-stroke-section`);
+  // light has no glass ramp, so it takes `border`.
+  dark.strokeSection = hex(design.glass.strokeSection)
+  light.strokeSection = light.border!
   const shadow = (a: string, ring: `#${string}`) => ({
     none: [],
     sm: [{ x: 0, y: 1, blur: 2, spread: 0, color: hex(`rgb(0 0 0 / ${a})`) }],

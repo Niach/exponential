@@ -1167,6 +1167,28 @@
             "dark": "#ff646799"
           }
         }
+      },
+      {
+        "name": "strokeSection",
+        "ref": "$color.strokeSection",
+        "values": {
+          "neutral": {
+            "light": "#e5e5e5",
+            "dark": "#ffffff1a"
+          },
+          "exponential": {
+            "light": "#e5e5e5",
+            "dark": "#ffffff14"
+          },
+          "playful": {
+            "light": "#e9d5ff",
+            "dark": "#4c3a7a"
+          },
+          "orange": {
+            "light": "#e5e5e5",
+            "dark": "#ffffff14"
+          }
+        }
       }
     ],
     "spacing": [

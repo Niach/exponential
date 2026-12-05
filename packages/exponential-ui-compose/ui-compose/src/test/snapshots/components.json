@@ -6851,7 +6851,7 @@
     "height" : 24,
     "nodes" : [
       {
-        "bg" : "#ffffff0f",
+        "bg" : "#ffffff1c",
         "border" : 1,
         "component" : "Box",
         "frame" : [
@@ -6872,7 +6872,7 @@
           20
         ],
         "id" : "chip.label",
-        "opacity" : 0.699999988079071
+        "opacity" : 1
       }
     ]
   },
@@ -6880,7 +6880,7 @@
     "height" : 24,
     "nodes" : [
       {
-        "bg" : "#ffffff0f",
+        "bg" : "#ffffff1c",
         "border" : 1,
         "component" : "Box",
         "frame" : [
@@ -6901,7 +6901,7 @@
           20
         ],
         "id" : "chip.label",
-        "opacity" : 0.699999988079071
+        "opacity" : 1
       }
     ]
   },
@@ -6909,7 +6909,7 @@
     "height" : 24,
     "nodes" : [
       {
-        "bg" : "#ffffff0f",
+        "bg" : "#ffffff1c",
         "border" : 1,
         "component" : "Box",
         "frame" : [
@@ -6930,7 +6930,7 @@
           20
         ],
         "id" : "chip.label",
-        "opacity" : 0.699999988079071
+        "opacity" : 1
       }
     ]
   },
@@ -6938,7 +6938,7 @@
     "height" : 24,
     "nodes" : [
       {
-        "bg" : "#ffffff0f",
+        "bg" : "#ffffff1c",
         "border" : 1,
         "component" : "Box",
         "frame" : [
@@ -6959,7 +6959,7 @@
           20
         ],
         "id" : "chip.label",
-        "opacity" : 0.699999988079071
+        "opacity" : 1
       }
     ]
   },
@@ -6967,7 +6967,7 @@
     "height" : 24,
     "nodes" : [
       {
-        "bg" : "#ffffff0f",
+        "bg" : "#ffffff1c",
         "border" : 1,
         "component" : "Box",
         "frame" : [
@@ -6988,7 +6988,7 @@
           20
         ],
         "id" : "chip.label",
-        "opacity" : 0.699999988079071
+        "opacity" : 1
       },
       {
         "bg" : "#00000000",
@@ -7037,7 +7037,7 @@
     "height" : 24,
     "nodes" : [
       {
-        "bg" : "#ffffff0f",
+        "bg" : "#ffffff1c",
         "border" : 1,
         "component" : "Box",
         "frame" : [
@@ -7058,7 +7058,7 @@
           20
         ],
         "id" : "chip.label",
-        "opacity" : 0.699999988079071
+        "opacity" : 1
       }
     ]
   },
@@ -7066,7 +7066,7 @@
     "height" : 24,
     "nodes" : [
       {
-        "bg" : "#ffffff0f",
+        "bg" : "#ffffff1c",
         "border" : 1,
         "component" : "Box",
         "frame" : [
@@ -7087,7 +7087,7 @@
           20
         ],
         "id" : "chip.label",
-        "opacity" : 0.699999988079071
+        "opacity" : 1
       }
     ]
   },
@@ -7179,7 +7179,7 @@
     "height" : 24,
     "nodes" : [
       {
-        "bg" : "#ffffff0f",
+        "bg" : "#ffffff1c",
         "border" : 1,
         "component" : "Box",
         "frame" : [
@@ -7200,7 +7200,7 @@
           20
         ],
         "id" : "chip.label",
-        "opacity" : 0.699999988079071
+        "opacity" : 1
       }
     ]
   },
@@ -35963,6 +35963,7 @@
     "nodes" : [
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Segmented",
         "frame" : [
           0,
@@ -35971,7 +35972,7 @@
           0
         ],
         "id" : "segmented",
-        "radius" : 10
+        "radius" : 9999
       }
     ]
   },
@@ -35980,6 +35981,7 @@
     "nodes" : [
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Segmented",
         "frame" : [
           0,
@@ -35988,7 +35990,7 @@
           0
         ],
         "id" : "segmented",
-        "radius" : 10
+        "radius" : 9999
       }
     ]
   },
@@ -35997,6 +35999,7 @@
     "nodes" : [
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Segmented",
         "frame" : [
           0,
@@ -36005,7 +36008,7 @@
           0
         ],
         "id" : "segmented",
-        "radius" : 10
+        "radius" : 9999
       }
     ]
   },
@@ -36014,6 +36017,7 @@
     "nodes" : [
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Segmented",
         "frame" : [
           0,
@@ -36022,7 +36026,7 @@
           0
         ],
         "id" : "segmented",
-        "radius" : 10
+        "radius" : 9999
       }
     ]
   },
@@ -36031,6 +36035,7 @@
     "nodes" : [
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Segmented",
         "frame" : [
           0,
@@ -36039,7 +36044,7 @@
           0
         ],
         "id" : "segmented",
-        "radius" : 10
+        "radius" : 9999
       }
     ]
   },
@@ -36048,6 +36053,7 @@
     "nodes" : [
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Segmented",
         "frame" : [
           0,
@@ -36056,7 +36062,7 @@
           0
         ],
         "id" : "segmented",
-        "radius" : 10
+        "radius" : 9999
       }
     ]
   },
@@ -36065,6 +36071,7 @@
     "nodes" : [
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Segmented",
         "frame" : [
           0,
@@ -36073,7 +36080,7 @@
           0
         ],
         "id" : "segmented",
-        "radius" : 10
+        "radius" : 9999
       }
     ]
   },
@@ -36082,6 +36089,7 @@
     "nodes" : [
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Segmented",
         "frame" : [
           0,
@@ -36090,7 +36098,7 @@
           0
         ],
         "id" : "segmented",
-        "radius" : 10
+        "radius" : 9999
       }
     ]
   },
@@ -36099,6 +36107,7 @@
     "nodes" : [
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Segmented",
         "frame" : [
           0,
@@ -36107,7 +36116,7 @@
           0
         ],
         "id" : "segmented",
-        "radius" : 10
+        "radius" : 9999
       }
     ]
   },
@@ -36116,6 +36125,7 @@
     "nodes" : [
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Segmented",
         "frame" : [
           0,
@@ -36124,7 +36134,7 @@
           0
         ],
         "id" : "segmented",
-        "radius" : 10
+        "radius" : 9999
       }
     ]
   },
@@ -36164,6 +36174,7 @@
     "nodes" : [
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Segmented",
         "frame" : [
           0,
@@ -36172,7 +36183,7 @@
           0
         ],
         "id" : "segmented",
-        "radius" : 10
+        "radius" : 9999
       }
     ]
   },
@@ -43961,7 +43972,7 @@
     ]
   },
   "Tabs\/addable=false" : {
-    "height" : 72,
+    "height" : 80,
     "nodes" : [
       {
         "component" : "Tabs",
@@ -43969,57 +43980,60 @@
           0,
           0,
           390,
-          72
+          80
         ],
         "id" : "tabs"
       },
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Box",
         "frame" : [
           0,
           0,
-          102,
-          28
+          104,
+          36
         ],
         "id" : "tabs.list",
         "part" : "list",
-        "radius" : 10
+        "radius" : 9999
       },
       {
         "bg" : "#ffffff1c",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
-          2,
-          2,
+          4,
+          4,
           40,
-          24
+          28
         ],
         "id" : "tabs.tab.0",
         "part" : "tab",
-        "radius" : 8,
+        "radius" : 9999,
         "states" : [
           "selected"
         ]
       },
       {
         "bg" : "#00000000",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
           44,
-          2,
+          4,
           56,
-          24
+          28
         ],
         "id" : "tabs.tab.1",
         "part" : "tab",
-        "radius" : 8
+        "radius" : 9999
       },
       {
         "component" : "Box",
         "frame" : [
           0,
-          28,
+          36,
           390,
           44
         ],
@@ -44030,7 +44044,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          40,
+          48,
           390,
           20
         ],
@@ -44039,7 +44053,7 @@
     ]
   },
   "Tabs\/addable=true" : {
-    "height" : 72,
+    "height" : 80,
     "nodes" : [
       {
         "component" : "Tabs",
@@ -44047,58 +44061,61 @@
           0,
           0,
           390,
-          72
+          80
         ],
         "id" : "tabs"
       },
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Box",
         "frame" : [
           0,
           0,
           128,
-          28
+          36
         ],
         "id" : "tabs.list",
         "part" : "list",
-        "radius" : 10
+        "radius" : 9999
       },
       {
         "bg" : "#ffffff1c",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
-          2,
-          2,
+          4,
+          4,
           40,
-          24
+          28
         ],
         "id" : "tabs.tab.0",
         "part" : "tab",
-        "radius" : 8,
+        "radius" : 9999,
         "states" : [
           "selected"
         ]
       },
       {
         "bg" : "#00000000",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
           44,
-          2,
+          4,
           56,
-          24
+          28
         ],
         "id" : "tabs.tab.1",
         "part" : "tab",
-        "radius" : 8
+        "radius" : 9999
       },
       {
         "bg" : "#00000000",
         "component" : "Button",
         "frame" : [
-          102,
-          2,
+          100,
+          6,
           24,
           24
         ],
@@ -44110,7 +44127,7 @@
         "component" : "Box",
         "frame" : [
           0,
-          28,
+          36,
           390,
           44
         ],
@@ -44121,7 +44138,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          40,
+          48,
           390,
           20
         ],
@@ -44130,7 +44147,7 @@
     ]
   },
   "Tabs\/closable=always" : {
-    "height" : 72,
+    "height" : 80,
     "nodes" : [
       {
         "component" : "Tabs",
@@ -44138,35 +44155,37 @@
           0,
           0,
           390,
-          72
+          80
         ],
         "id" : "tabs"
       },
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Box",
         "frame" : [
           0,
           0,
-          138,
-          28
+          136,
+          36
         ],
         "id" : "tabs.list",
         "part" : "list",
-        "radius" : 10
+        "radius" : 9999
       },
       {
         "bg" : "#ffffff1c",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
-          2,
-          2,
+          4,
+          4,
           40,
-          24
+          28
         ],
         "id" : "tabs.tab.0",
         "part" : "tab",
-        "radius" : 8,
+        "radius" : 9999,
         "states" : [
           "selected"
         ]
@@ -44176,7 +44195,7 @@
         "component" : "Button",
         "frame" : [
           44,
-          6,
+          10,
           16,
           16
         ],
@@ -44186,23 +44205,24 @@
       },
       {
         "bg" : "#00000000",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
-          62,
-          2,
+          60,
+          4,
           56,
-          24
+          28
         ],
         "id" : "tabs.tab.1",
         "part" : "tab",
-        "radius" : 8
+        "radius" : 9999
       },
       {
         "bg" : "#00000000",
         "component" : "Button",
         "frame" : [
-          120,
-          6,
+          116,
+          10,
           16,
           16
         ],
@@ -44214,7 +44234,7 @@
         "component" : "Box",
         "frame" : [
           0,
-          28,
+          36,
           390,
           44
         ],
@@ -44225,7 +44245,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          40,
+          48,
           390,
           20
         ],
@@ -44234,7 +44254,7 @@
     ]
   },
   "Tabs\/closable=hover" : {
-    "height" : 72,
+    "height" : 80,
     "nodes" : [
       {
         "component" : "Tabs",
@@ -44242,35 +44262,37 @@
           0,
           0,
           390,
-          72
+          80
         ],
         "id" : "tabs"
       },
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Box",
         "frame" : [
           0,
           0,
-          138,
-          28
+          136,
+          36
         ],
         "id" : "tabs.list",
         "part" : "list",
-        "radius" : 10
+        "radius" : 9999
       },
       {
         "bg" : "#ffffff1c",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
-          2,
-          2,
+          4,
+          4,
           40,
-          24
+          28
         ],
         "id" : "tabs.tab.0",
         "part" : "tab",
-        "radius" : 8,
+        "radius" : 9999,
         "states" : [
           "selected"
         ]
@@ -44280,7 +44302,7 @@
         "component" : "Button",
         "frame" : [
           44,
-          6,
+          10,
           16,
           16
         ],
@@ -44291,23 +44313,24 @@
       },
       {
         "bg" : "#00000000",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
-          62,
-          2,
+          60,
+          4,
           56,
-          24
+          28
         ],
         "id" : "tabs.tab.1",
         "part" : "tab",
-        "radius" : 8
+        "radius" : 9999
       },
       {
         "bg" : "#00000000",
         "component" : "Button",
         "frame" : [
-          120,
-          6,
+          116,
+          10,
           16,
           16
         ],
@@ -44320,7 +44343,7 @@
         "component" : "Box",
         "frame" : [
           0,
-          28,
+          36,
           390,
           44
         ],
@@ -44331,7 +44354,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          40,
+          48,
           390,
           20
         ],
@@ -44340,7 +44363,7 @@
     ]
   },
   "Tabs\/closable=none" : {
-    "height" : 72,
+    "height" : 80,
     "nodes" : [
       {
         "component" : "Tabs",
@@ -44348,57 +44371,60 @@
           0,
           0,
           390,
-          72
+          80
         ],
         "id" : "tabs"
       },
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Box",
         "frame" : [
           0,
           0,
-          102,
-          28
+          104,
+          36
         ],
         "id" : "tabs.list",
         "part" : "list",
-        "radius" : 10
+        "radius" : 9999
       },
       {
         "bg" : "#ffffff1c",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
-          2,
-          2,
+          4,
+          4,
           40,
-          24
+          28
         ],
         "id" : "tabs.tab.0",
         "part" : "tab",
-        "radius" : 8,
+        "radius" : 9999,
         "states" : [
           "selected"
         ]
       },
       {
         "bg" : "#00000000",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
           44,
-          2,
+          4,
           56,
-          24
+          28
         ],
         "id" : "tabs.tab.1",
         "part" : "tab",
-        "radius" : 8
+        "radius" : 9999
       },
       {
         "component" : "Box",
         "frame" : [
           0,
-          28,
+          36,
           390,
           44
         ],
@@ -44409,7 +44435,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          40,
+          48,
           390,
           20
         ],
@@ -44418,7 +44444,7 @@
     ]
   },
   "Tabs\/example" : {
-    "height" : 72,
+    "height" : 80,
     "nodes" : [
       {
         "component" : "Tabs",
@@ -44426,57 +44452,60 @@
           0,
           0,
           390,
-          72
+          80
         ],
         "id" : "tabs"
       },
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Box",
         "frame" : [
           0,
           0,
-          102,
-          28
+          104,
+          36
         ],
         "id" : "tabs.list",
         "part" : "list",
-        "radius" : 10
+        "radius" : 9999
       },
       {
         "bg" : "#ffffff1c",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
-          2,
-          2,
+          4,
+          4,
           40,
-          24
+          28
         ],
         "id" : "tabs.tab.0",
         "part" : "tab",
-        "radius" : 8,
+        "radius" : 9999,
         "states" : [
           "selected"
         ]
       },
       {
         "bg" : "#00000000",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
           44,
-          2,
+          4,
           56,
-          24
+          28
         ],
         "id" : "tabs.tab.1",
         "part" : "tab",
-        "radius" : 8
+        "radius" : 9999
       },
       {
         "component" : "Box",
         "frame" : [
           0,
-          28,
+          36,
           390,
           44
         ],
@@ -44487,7 +44516,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          40,
+          48,
           390,
           20
         ],
@@ -44496,7 +44525,7 @@
     ]
   },
   "Tabs\/fill=false" : {
-    "height" : 72,
+    "height" : 80,
     "nodes" : [
       {
         "component" : "Tabs",
@@ -44504,57 +44533,60 @@
           0,
           0,
           390,
-          72
+          80
         ],
         "id" : "tabs"
       },
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Box",
         "frame" : [
           0,
           0,
-          102,
-          28
+          104,
+          36
         ],
         "id" : "tabs.list",
         "part" : "list",
-        "radius" : 10
+        "radius" : 9999
       },
       {
         "bg" : "#ffffff1c",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
-          2,
-          2,
+          4,
+          4,
           40,
-          24
+          28
         ],
         "id" : "tabs.tab.0",
         "part" : "tab",
-        "radius" : 8,
+        "radius" : 9999,
         "states" : [
           "selected"
         ]
       },
       {
         "bg" : "#00000000",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
           44,
-          2,
+          4,
           56,
-          24
+          28
         ],
         "id" : "tabs.tab.1",
         "part" : "tab",
-        "radius" : 8
+        "radius" : 9999
       },
       {
         "component" : "Box",
         "frame" : [
           0,
-          28,
+          36,
           390,
           44
         ],
@@ -44565,7 +44597,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          40,
+          48,
           390,
           20
         ],
@@ -44574,7 +44606,7 @@
     ]
   },
   "Tabs\/fill=true" : {
-    "height" : 72,
+    "height" : 80,
     "nodes" : [
       {
         "component" : "Tabs",
@@ -44582,57 +44614,60 @@
           0,
           0,
           390,
-          72
+          80
         ],
         "id" : "tabs"
       },
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Box",
         "frame" : [
           0,
           0,
           390,
-          28
+          36
         ],
         "id" : "tabs.list",
         "part" : "list",
-        "radius" : 10
+        "radius" : 9999
       },
       {
         "bg" : "#ffffff1c",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
-          2,
-          2,
-          192,
-          24
+          4,
+          4,
+          191,
+          28
         ],
         "id" : "tabs.tab.0",
         "part" : "tab",
-        "radius" : 8,
+        "radius" : 9999,
         "states" : [
           "selected"
         ]
       },
       {
         "bg" : "#00000000",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
-          196,
-          2,
-          192,
-          24
+          195,
+          4,
+          191,
+          28
         ],
         "id" : "tabs.tab.1",
         "part" : "tab",
-        "radius" : 8
+        "radius" : 9999
       },
       {
         "component" : "Box",
         "frame" : [
           0,
-          28,
+          36,
           390,
           44
         ],
@@ -44643,7 +44678,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          40,
+          48,
           390,
           20
         ],
@@ -44652,7 +44687,7 @@
     ]
   },
   "Tabs\/swipeable=false" : {
-    "height" : 72,
+    "height" : 80,
     "nodes" : [
       {
         "component" : "Tabs",
@@ -44660,57 +44695,60 @@
           0,
           0,
           390,
-          72
+          80
         ],
         "id" : "tabs"
       },
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Box",
         "frame" : [
           0,
           0,
-          102,
-          28
+          104,
+          36
         ],
         "id" : "tabs.list",
         "part" : "list",
-        "radius" : 10
+        "radius" : 9999
       },
       {
         "bg" : "#ffffff1c",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
-          2,
-          2,
+          4,
+          4,
           40,
-          24
+          28
         ],
         "id" : "tabs.tab.0",
         "part" : "tab",
-        "radius" : 8,
+        "radius" : 9999,
         "states" : [
           "selected"
         ]
       },
       {
         "bg" : "#00000000",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
           44,
-          2,
+          4,
           56,
-          24
+          28
         ],
         "id" : "tabs.tab.1",
         "part" : "tab",
-        "radius" : 8
+        "radius" : 9999
       },
       {
         "component" : "Box",
         "frame" : [
           0,
-          28,
+          36,
           390,
           44
         ],
@@ -44721,7 +44759,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          40,
+          48,
           390,
           20
         ],
@@ -44730,7 +44768,7 @@
     ]
   },
   "Tabs\/swipeable=true" : {
-    "height" : 72,
+    "height" : 80,
     "nodes" : [
       {
         "component" : "Tabs",
@@ -44738,57 +44776,60 @@
           0,
           0,
           390,
-          72
+          80
         ],
         "id" : "tabs"
       },
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Box",
         "frame" : [
           0,
           0,
-          102,
-          28
+          104,
+          36
         ],
         "id" : "tabs.list",
         "part" : "list",
-        "radius" : 10
+        "radius" : 9999
       },
       {
         "bg" : "#00000000",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
-          2,
-          2,
+          4,
+          4,
           40,
-          24
+          28
         ],
         "id" : "tabs.tab.0",
         "part" : "tab",
-        "radius" : 8,
+        "radius" : 9999,
         "states" : [
           "selected"
         ]
       },
       {
         "bg" : "#00000000",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
           44,
-          2,
+          4,
           56,
-          24
+          28
         ],
         "id" : "tabs.tab.1",
         "part" : "tab",
-        "radius" : 8
+        "radius" : 9999
       },
       {
         "component" : "Box",
         "frame" : [
           0,
-          28,
+          36,
           390,
           44
         ],
@@ -44799,7 +44840,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          40,
+          48,
           390,
           20
         ],
@@ -44807,16 +44848,17 @@
       },
       {
         "bg" : "#ffffff1c",
+        "border" : 1,
         "component" : "Box",
         "frame" : [
-          0,
-          2,
+          1,
+          5,
           40,
-          24
+          28
         ],
         "id" : "tabs.thumb",
         "part" : "thumb",
-        "radius" : 8,
+        "radius" : 9999,
         "states" : [
           "selected"
         ]
@@ -44824,7 +44866,7 @@
     ]
   },
   "Tabs\/variant=pill" : {
-    "height" : 72,
+    "height" : 80,
     "nodes" : [
       {
         "component" : "Tabs",
@@ -44832,57 +44874,60 @@
           0,
           0,
           390,
-          72
+          80
         ],
         "id" : "tabs"
       },
       {
         "bg" : "#ffffff0a",
+        "border" : 1,
         "component" : "Box",
         "frame" : [
           0,
           0,
-          102,
-          28
+          104,
+          36
         ],
         "id" : "tabs.list",
         "part" : "list",
-        "radius" : 10
+        "radius" : 9999
       },
       {
         "bg" : "#ffffff1c",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
-          2,
-          2,
+          4,
+          4,
           40,
-          24
+          28
         ],
         "id" : "tabs.tab.0",
         "part" : "tab",
-        "radius" : 8,
+        "radius" : 9999,
         "states" : [
           "selected"
         ]
       },
       {
         "bg" : "#00000000",
+        "border" : 1,
         "component" : "Text",
         "frame" : [
           44,
-          2,
+          4,
           56,
-          24
+          28
         ],
         "id" : "tabs.tab.1",
         "part" : "tab",
-        "radius" : 8
+        "radius" : 9999
       },
       {
         "component" : "Box",
         "frame" : [
           0,
-          28,
+          36,
           390,
           44
         ],
@@ -44893,7 +44938,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          40,
+          48,
           390,
           20
         ],

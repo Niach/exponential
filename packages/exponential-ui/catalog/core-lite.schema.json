@@ -18271,7 +18271,8 @@
               "match",
               "matchCurrent",
               "secondaryFill",
-              "destructiveFill"
+              "destructiveFill",
+              "strokeSection"
             ]
           }
         },
