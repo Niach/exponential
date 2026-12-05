@@ -25419,7 +25419,10 @@
               "destructiveFill",
               "strokeSection",
               "destructiveBorder",
-              "destructiveSubtle"
+              "destructiveSubtle",
+              "primaryHover",
+              "secondaryFillHover",
+              "destructiveFillHover"
             ]
           }
         },
