@@ -90,7 +90,7 @@ public struct RepositoryPickerRowBody: View {
             }
             Spacer(minLength: 8)
             if busy {
-                ProgressView().controlSize(.small).tint(.white)
+                InlineSpinner(size: InlineSpinner.compact, color: .white)
             } else if let tag = row.tag {
                 Text(tag)
                     .font(.expCaption)

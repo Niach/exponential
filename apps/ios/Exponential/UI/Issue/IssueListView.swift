@@ -655,9 +655,7 @@ struct IssueListView: View {
                 } label: {
                     HStack(spacing: 6) {
                         if steerDevices == nil {
-                            ProgressView()
-                                .controlSize(.small)
-                                .tint(DesignTokens.Palette.primaryForeground)
+                            InlineSpinner(size: InlineSpinner.compact, color: DesignTokens.Palette.primaryForeground)
                         } else {
                             AppIcon(AppIcons.actionRun, size: AppIcon.Size.small)
                         }

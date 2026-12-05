@@ -86,7 +86,7 @@ struct GithubRepoPicker: View {
     @ViewBuilder private var content: some View {
         if loading && result == nil {
             HStack(spacing: 10) {
-                ProgressView().controlSize(.small).tint(.white)
+                InlineSpinner(size: InlineSpinner.compact, color: .white)
                 Text(GithubCopy.pickerLoading)
                     .font(.expSubheadline)
                     .foregroundStyle(.white.opacity(TextOpacity.secondary))
@@ -307,7 +307,7 @@ struct GithubRepoPicker: View {
                     enabled: RepoFullName.isValid(lookupName.trimmingCharacters(in: .whitespaces)) && !lookupBusy && adding == nil
                 ) {
                     if lookupBusy {
-                        ProgressView().controlSize(.mini).tint(.white)
+                        InlineSpinner(size: InlineSpinner.compact, color: .white)
                     }
                 }
             }

@@ -276,9 +276,7 @@ struct SteerFileLinkRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if downloading {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(.white)
+                    InlineSpinner(size: InlineSpinner.compact, color: .white)
                 }
             }
             .padding(.horizontal, 10)
@@ -567,9 +565,7 @@ struct CommentAttachmentsStrip: View {
                         .font(.expCaption2)
                         .foregroundStyle(.white.opacity(TextOpacity.tertiary))
                     if downloadingId == attachment.id {
-                        ProgressView()
-                            .controlSize(.small)
-                            .tint(.white)
+                        InlineSpinner(size: InlineSpinner.compact, color: .white)
                     }
                 }
                 .padding(.horizontal, 10)
