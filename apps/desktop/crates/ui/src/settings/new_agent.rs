@@ -360,6 +360,10 @@ impl NewAgentPane {
                 // #EXP-2369 (`devicePresence`): a cloud device by its state.
                 if let Some(badge) = &device.cloud_badge {
                     option["description"] = json!(badge.label);
+                    // #EXP-2473: a failed cloud device is not pickable.
+                    if !device.pickable {
+                        option["disabled"] = json!(true);
+                    }
                 } else if !device.online {
                     option["description"] = json!("Offline");
                 }

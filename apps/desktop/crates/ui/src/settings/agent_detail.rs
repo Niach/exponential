@@ -79,6 +79,9 @@ pub(crate) struct AgentDevice {
     /// #EXP-2369 (cloud-device.json `devicePresence`): a cloud device that is
     /// not running: its state badge, its picker line (never `Offline`).
     pub(crate) cloud_badge: Option<domain::cloud_device::CloudBadge>,
+    /// #EXP-2473 (`devicePresence.pickable`): a picker offers it (= `online`,
+    /// a cloud device while a send can wake it).
+    pub(crate) pickable: bool,
     /// The signed-in user's DEFAULT machine (EXP-622) — a new agent seeds to it.
     pub(crate) is_default: bool,
     /// #EXP-1849: shared with the agent's team (an app agent's slot).
@@ -98,7 +101,7 @@ impl AgentDevice {
     /// relay refuses an offline start, a signed-out machine has nothing to
     /// run) — web/iOS's start-target rule.
     pub(crate) fn can_start_now(&self) -> bool {
-        self.online && !self.agents.is_empty()
+        self.pickable && !self.agents.is_empty()
     }
 }
 
@@ -136,6 +139,7 @@ pub(crate) fn agent_devices(team_id: Option<&str>, cx: &App) -> Vec<AgentDevice>
             let presence = crate::cloud_device::presence(row, device.online, cx);
             device.online = presence.online;
             device.cloud_badge = presence.badge;
+            device.pickable = presence.pickable;
             Some(device)
         })
         .collect();
@@ -175,6 +179,7 @@ fn agent_device(row: &domain::rows::DeviceRow, me: Option<&str>, team_id: Option
         kind: row.kind.clone(),
         online: crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms),
         cloud_badge: None,
+        pickable: crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms),
         is_default: me.is_some_and(|me| row.user_id.as_deref() == Some(me)) && row.is_default.unwrap_or(false),
         team_shared: team_id.is_some_and(|team_id| row.is_shared_with(team_id)),
         agents,
@@ -398,8 +403,9 @@ pub(crate) fn current_account<'a>(
 /// NEW-99-filtered) devices: THE Runs on rows ×4.
 fn runs_on_rows_of(devices: &[AgentDevice], bound: Option<&str>) -> Vec<domain::agent_settings::RunsOnRow> {
     let triples: Vec<(&str, Option<&str>, bool)> =
-        // #EXP-2369: a cloud device by its state is never the offline row.
-        devices.iter().map(|device| (device.device_id.as_str(), device.kind.as_deref(), device.online || device.cloud_badge.is_some())).collect();
+        // #EXP-2473: a cloud device by `devicePresence.pickable` (a failed one
+        // is disabled), never the Offline line.
+        devices.iter().map(|device| (device.device_id.as_str(), device.kind.as_deref(), device.pickable)).collect();
     domain::agent_settings::runs_on_rows(&triples, bound, false)
 }
 

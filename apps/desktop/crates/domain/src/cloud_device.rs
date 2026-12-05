@@ -656,17 +656,26 @@ pub struct DevicePresence {
     pub online: bool,
     pub muted: bool,
     pub badge: Option<CloudBadge>,
+    /// #EXP-2473: a device picker offers it (a send wakes a suspended one;
+    /// a failed one is not).
+    pub pickable: bool,
 }
 
 /// `cloud` = (state, queued) of its cloud_devices row (`None` = not a cloud
 /// device): a cloud device that is not running shows its state badge, never
-/// online or offline.
+/// online or offline; it stays pickable while a send can wake it
+/// (`actions.wake`).
 pub fn device_presence(online: bool, cloud: Option<(&str, bool)>) -> DevicePresence {
     match cloud {
         Some((state, queued)) if state != "running" => {
-            DevicePresence { online: false, muted: false, badge: state_badge(state, queued) }
+            DevicePresence {
+                online: false,
+                muted: false,
+                badge: state_badge(state, queued),
+                pickable: allowed(&CLOUD_DEVICE.actions, "wake", state),
+            }
         }
-        _ => DevicePresence { online, muted: !online, badge: None },
+        _ => DevicePresence { online, muted: !online, badge: None, pickable: online },
     }
 }
 

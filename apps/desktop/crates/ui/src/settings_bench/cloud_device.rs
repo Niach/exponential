@@ -59,6 +59,6 @@ fn shoot<V: Render + 'static>(name: &str, size_px: (f32, f32), build: impl FnOnc
 #[test]
 #[ignore]
 fn settings_cloud_device() {
-    shoot("cloud-device", (1180., 1000.), || Specimen);
+    shoot("cloud-device", (1180., 1640.), || Specimen);
     shoot("cloud-device-page", (700., 560.), || Page);
 }
