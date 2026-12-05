@@ -78,6 +78,10 @@ pub(crate) const SANS_FALLBACKS: &[&str] = &[
     "DejaVu Sans",
 ];
 
+/// #EXP-2424: sans families tried, in order, when the theme's sans
+/// cannot load (the SDK's default family first).
+const SANS_CANDIDATES: [&str; 1] = ["Inter"];
+
 /// Mono families tried, in order, when the theme's mono cannot load.
 const MONO_CANDIDATES: [&str; 9] = ["SF Mono", "Menlo", "Monaco", "Consolas", "JetBrains Mono", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "Courier New"];
 
@@ -199,12 +203,21 @@ impl Fonts {
                 } else if looks_mono(&m) {
                     self.first_mono()
                 } else {
-                    SharedString::from(".SystemUIFont")
+                    self.first_sans()
                 }
             }
         };
         self.map.borrow_mut().insert(name.to_string(), mapped.clone());
         mapped
+    }
+
+    /// #EXP-2424: a sans family the host does not load (a package theme
+    /// on `neutral`'s Geist) paints in the first of [`SANS_CANDIDATES`]
+    /// that loads (the IDE bundles Inter at every weight), never straight
+    /// in `.SystemUIFont`: gpui loads that family as one face, so every
+    /// bold of the theme painted at regular weight.
+    fn first_sans(&self) -> SharedString {
+        SANS_CANDIDATES.iter().map(|m| SharedString::from(*m)).find(|m| self.loads(m)).unwrap_or_else(|| SharedString::from(".SystemUIFont"))
     }
 
     fn first_mono(&self) -> SharedString {
