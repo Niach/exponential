@@ -24,7 +24,6 @@
 use std::rc::Rc;
 
 use gpui::{div, App, AppContext as _, Entity, IntoElement, ParentElement, Render, Styled, Subscription, Window};
-use gpui_component::ActiveTheme as _;
 use serde_json::{json, Value};
 use sync::Store;
 
