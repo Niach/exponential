@@ -39,15 +39,11 @@ public struct ScriptCardView: View {
                         .foregroundStyle(muted)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
+                        .padding(.vertical, 4)
                 }
                 .frame(maxHeight: 288)
                 .fixedSize(horizontal: false, vertical: true)
-                .overlay(
-                    RoundedRectangle(cornerRadius: GlassTokens.rowRadius)
-                        .stroke(GlassTokens.strokeRow, lineWidth: GlassTokens.hairline)
-                )
+                // #EXP-2502 (one card level): plain mono lines in the card, no box.
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
                 .transition(.opacity)
