@@ -123,11 +123,11 @@ extension SurfaceModel {
         // EXP-1832: a List drag's release is no press.
         if swallowsListPress { return }
         guard !isDisabled(index), let n = node(index) else { return }
-        // #EXP-2460: the release ending a row's long press, while the Menu it
-        // opened shows, is no press.
+        // #EXP-2460: the release ending a row's long press is no press (it
+        // opened the row's Menu, or the row has none: a long press does nothing).
         if let held = rowLongPressed, held.row == n.id {
             rowLongPressed = nil
-            if layers.contains(where: { $0.owner == held.menu }) { return }
+            guard let menu = held.menu, !layers.contains(where: { $0.owner == menu }) else { return }
         }
         if let target = n.triggerFor {
             if justDismissed == target {
@@ -181,6 +181,8 @@ extension SurfaceModel {
     /// not `focus-visible`.
     public func pressDown(_ id: String) {
         keyboardFocus = false
+        // #EXP-2460: a new touch: a long press whose release never came is spent.
+        rowLongPressed = nil
         if let prev = pressedId, prev != id { setInteraction(prev) { $0.pressed = false } }
         if let i = byId[id], isDisabled(i) { return }
         pressedId = id
@@ -594,8 +596,6 @@ extension SurfaceModel {
         fire(o.index, "change", payload: .object(["page": .number(Double(page))]))
     }
 
-    /// A right click / long press (or Shift+F10) inside a context Menu (`openOn: contextmenu`): open
-    /// it at `point` (surface coordinates; nil = at the node).
     /// #EXP-2460 (interactions-round1.json `rowLongPress`): the LAST press
     /// Menu inside the Row whose root is `index` (its trailing slot's ⋯;
     /// never a nested Row's), else nil.
@@ -617,13 +617,17 @@ extension SurfaceModel {
     }
 
     /// #EXP-2460: a long press on a Row opens the Menu in its trailing slot
-    /// (the core's `contextmenu` on the row; a phone: the bottom sheet).
+    /// (the core's `contextmenu` on the row; a phone: the bottom sheet); a
+    /// row without one does nothing (its release presses nothing either).
     public func rowLongPress(_ index: Int) {
-        guard let row = node(index), let menu = rowMenu(index) else { return }
+        guard let row = node(index), row.macroName == "Row", row.owner == nil else { return }
+        let menu = rowMenu(index)
         rowLongPressed = (row.id, menu)
-        fire(index, "contextmenu", payload: nil)
+        if menu != nil { fire(index, "contextmenu", payload: nil) }
     }
 
+    /// A right click / long press (or Shift+F10) inside a context Menu (`openOn: contextmenu`): open
+    /// it at `point` (surface coordinates; nil = at the node).
     public func contextMenu(_ index: Int, at point: CGPoint? = nil) {
         let p = point ?? CGPoint(x: frame(index).midX, y: frame(index).midY)
         fire(index, "contextmenu", payload: .object(["x": .number(Double(p.x)), "y": .number(Double(p.y))]))
