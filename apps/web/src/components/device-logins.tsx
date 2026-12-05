@@ -43,6 +43,8 @@ import {
   type SteerDevice,
 } from "@/lib/steer-devices"
 import { addableAgents } from "@/lib/agent-account-add"
+import { loginReachable } from "@exp/domain-contract/cloud-device"
+import { useCloudDeviceSource } from "@/components/devices/cloud-device"
 import { AddAccountDialog } from "@/components/add-account-dialog"
 import { fullUsageWindows } from "@/components/agent-usage-windows"
 import { requestAgentLogin } from "@/components/agent-login-dialog"
@@ -135,10 +137,13 @@ export function DeviceAccountIcons({
   const expanded = revealed || openIndex >= deviceCardAccountIcons(rows.length, false).visible
   // EXP-845 REVERSED (EXP-909): "Add account" only where a sign-in can be
   // queued — my machine, online, with an agent installed to sign in to.
+  // #EXP-2372 (`loginReachable`): a suspended own cloud device too (the
+  // sign-in wakes it).
+  const cloud = useCloudDeviceSource().view(device.rowId ?? ``)
   const canAdd =
     !readOnly &&
     deviceIsMine(device) &&
-    deviceIsOnline(device) &&
+    loginReachable({ online: deviceIsOnline(device), cloudState: cloud?.state ?? null }) &&
     addableAgents(device).length > 0
   const icons = deviceCardAccountIcons(rows.length, expanded)
   const itemFor = (row: AgentProfileUsageRow) =>

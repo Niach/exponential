@@ -38,6 +38,7 @@ import com.exponential.app.domain.WeeklyUsage
 import com.exponential.app.ui.ci.CiSurface
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.theme.DesignTokens
+import com.exponential.app.ui.theme.ExpMono
 import com.exponential.app.ui.theme.GlassTokens
 import com.exponential.app.ui.theme.TextEmphasis
 import com.exponential.app.ui.theme.glassCard
@@ -56,6 +57,11 @@ import kotlinx.serialization.json.putJsonObject
 // `cloud.status` and the `cloud.*` mutations; a refusal toasts the fixture's
 // copy. The specimen (`sg_cloud-device`) feeds it the fixture's `specimen` views.
 
+/** #EXP-2372: the person's starter repository on their cloud device (the
+ *  first-prompt card's row and the composer it opens: the team, the
+ *  repository and the device's machine id). */
+data class CloudStarter(val repositoryId: String, val teamId: String, val remote: String, val machineId: String)
+
 /** THE seam: the person's own cloud device, a device's cloud view, and the actions. */
 interface CloudDeviceSource {
     /** false = no plan and no cloud device: the create card stays hidden. */
@@ -73,12 +79,16 @@ interface CloudDeviceSource {
     /** THE cloud test: a cloud_devices row names this devices row (never `devices.kind`). */
     fun isCloud(deviceRowId: String?): Boolean = deviceRowId != null && view(deviceRowId) != null
 
+    /** #EXP-2372: set while the person's card offers the first prompt (`firstPrompt`). */
+    fun starter(): CloudStarter? = null
+
     /** Re-reads the plan (`cloud.status`); the device-setup block and Agents call it on show. */
     suspend fun refresh() {}
 
-    /** create(tier), suspend, restart, reset, delete. The limit Alert's `upgrade` and
-     *  `ownAccount` never come here: they open the pricing page / the device's sign-in. */
-    suspend fun act(action: String, tier: String? = null): Result<Unit>
+    /** create(tier, teamId), suspend, restart, reset, delete. The limit Alert's `upgrade` and
+     *  `ownAccount` never come here: they open the pricing page / the device's sign-in.
+     *  [teamId] (create, #EXP-2372) = the team the card is shown in: the starter team. */
+    suspend fun act(action: String, tier: String? = null, teamId: String? = null): Result<Unit>
 }
 
 /** No cloud data (previews, tests): no card, every action fails. */
@@ -86,7 +96,7 @@ object NoCloudDeviceSource : CloudDeviceSource {
     override val enabled = false
     override fun mine(): CloudDevice.View? = null
     override fun view(deviceRowId: String): CloudDevice.View? = null
-    override suspend fun act(action: String, tier: String?): Result<Unit> =
+    override suspend fun act(action: String, tier: String?, teamId: String?): Result<Unit> =
         Result.failure(UnsupportedOperationException(CloudDevice.Copy.TITLE))
 }
 
@@ -94,11 +104,13 @@ object NoCloudDeviceSource : CloudDeviceSource {
 class SpecimenCloudDeviceSource(
     private val own: CloudDevice.View?,
     private val views: Map<String, CloudDevice.View> = emptyMap(),
+    private val starter: CloudStarter? = null,
 ) : CloudDeviceSource {
     override val enabled = true
     override fun mine(): CloudDevice.View? = own
     override fun view(deviceRowId: String): CloudDevice.View? = views[deviceRowId]
-    override suspend fun act(action: String, tier: String?): Result<Unit> = NoCloudDeviceSource.act(action, tier)
+    override fun starter(): CloudStarter? = starter
+    override suspend fun act(action: String, tier: String?, teamId: String?): Result<Unit> = NoCloudDeviceSource.act(action, tier, teamId)
 }
 
 /** The app root provides [LiveCloudDeviceSource]; its reads are snapshot state. */
@@ -111,14 +123,21 @@ fun isCloudDevice(device: SteerDevice): Boolean = LocalCloudDeviceSource.current
 /** The failed-action toast of an action through the seam. */
 @Composable
 fun rememberCloudAction(): (action: String, tier: String?) -> Unit {
+    val act = rememberCloudCreate()
+    return { action, tier -> act(action, tier, null) }
+}
+
+/** [rememberCloudAction] with the create's starter team (#EXP-2372). */
+@Composable
+private fun rememberCloudCreate(): (action: String, tier: String?, teamId: String?) -> Unit {
     val source = LocalCloudDeviceSource.current
     val toaster = LocalToaster.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    return { action, tier ->
+    return { action, tier, teamId ->
         scope.launch {
             // `Couldn't <verb> cloud device` (the toast's words are
             // FeedbackStates'), a refusal's fixture copy as its description.
-            source.act(action, tier).onFailure { error ->
+            source.act(action, tier, teamId).onFailure { error ->
                 val message = if (error is TrpcException || isOfflineError(error)) trpcErrorMessage(error, "") else null
                 toaster.failedAction(action, CloudDevice.Copy.TITLE.lowercase(), message)
             }
@@ -148,14 +167,24 @@ private fun meterColor(tone: String): Color = when (tone) {
 /**
  * The device-setup block's FIRST card for [view] (`createCard`): `create` =
  * the tier rows + `copy.create`, `progress` = the Progress bar over the four
- * steps, `none` = nothing. [tierPick] seeds the picked tier (null = default);
- * a plan's tier ([CloudDeviceSource.entitlementTier]) is fixed: preselected, not pickable.
+ * steps, `firstPrompt` (#EXP-2372, [starter] set) = the starter repository's
+ * row + `copy.firstPrompt` ([onFirstPrompt] opens THE composer), `none` =
+ * nothing. [tierPick] seeds the picked tier (null = default); a plan's tier
+ * ([CloudDeviceSource.entitlementTier]) is fixed: preselected, not pickable.
+ * [teamId] = the team the card is shown in (the create's starter team).
  */
 @Composable
-fun CloudCreateCard(view: CloudDevice.View?, modifier: Modifier = Modifier, tierPick: String? = null) {
-    val card = CloudDevice.createCard(view?.state, view?.step)
+fun CloudCreateCard(
+    view: CloudDevice.View?,
+    modifier: Modifier = Modifier,
+    tierPick: String? = null,
+    teamId: String? = null,
+    starter: CloudStarter? = null,
+    onFirstPrompt: ((CloudStarter) -> Unit)? = null,
+) {
+    val card = CloudDevice.createCard(view?.state, view?.step, starter != null)
     if (card == "none") return
-    val act = rememberCloudAction()
+    val act = rememberCloudCreate()
     val planTier = LocalCloudDeviceSource.current.entitlementTier
     var pickedState by remember { mutableStateOf(tierPick) }
     val picked = planTier ?: pickedState
@@ -175,8 +204,19 @@ fun CloudCreateCard(view: CloudDevice.View?, modifier: Modifier = Modifier, tier
                     label = CloudDevice.Copy.CREATE,
                     primary = true,
                     size = PillSize.Sm,
-                    onClick = { act("create", picked ?: CloudDevice.DEFAULT_TIER) },
+                    onClick = { act("create", picked ?: CloudDevice.DEFAULT_TIER, teamId) },
                     modifier = Modifier.testTag("cloud-device-create"),
+                )
+            }
+        } else if (card == "firstPrompt" && starter != null) {
+            StarterRow(starter.remote)
+            Row {
+                GlassPill(
+                    label = CloudDevice.Copy.FIRST_PROMPT,
+                    primary = true,
+                    size = PillSize.Sm,
+                    onClick = { onFirstPrompt?.invoke(starter) },
+                    modifier = Modifier.testTag("cloud-device-first-prompt"),
                 )
             }
         } else if (view != null) {
@@ -191,6 +231,35 @@ fun CloudCreateCard(view: CloudDevice.View?, modifier: Modifier = Modifier, tier
                 progress.steps.forEach { step -> StepRow(step) }
             }
         }
+    }
+}
+
+/** The starter repository's ONE row: the `ui-repository` concept, its remote. */
+@Composable
+private fun StarterRow(remote: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glassRow()
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("cloud-device-starter"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            ExpIcons.byConcept("ui-repository") ?: ExpIcons.uiRepository,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            remote,
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = ExpMono),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

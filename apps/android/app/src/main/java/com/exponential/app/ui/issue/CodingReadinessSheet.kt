@@ -181,7 +181,7 @@ fun CodingReadinessSheet(
     val accountId = state.accountId
     val teamId = state.board?.teamId
     if (addDevice) {
-        AddDeviceSheet(onDismiss = { addDevice = false })
+        AddDeviceSheet(onDismiss = { addDevice = false }, teamId = teamId)
     }
     if (addFromGithub && accountId != null && teamId != null) {
         GithubRepoPickerSheet(

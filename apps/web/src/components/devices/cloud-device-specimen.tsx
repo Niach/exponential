@@ -22,7 +22,7 @@ const SettingsIcon = conceptIcon(`nav-settings`)
 
 const SPECIMEN_SOURCE: CloudDeviceSource = {
   mine: null,
-  view: (id) => CLOUD_SPECIMEN[id as keyof typeof CLOUD_SPECIMEN] ?? null,
+  view: (id) => (id === `starterRemote` ? null : (CLOUD_SPECIMEN[id as Exclude<keyof typeof CLOUD_SPECIMEN, `starterRemote`>] ?? null)),
   enabled: true,
   act: async () => {
     throw new Error(COPY.title)
@@ -63,16 +63,28 @@ export function CloudDeviceSpecimen() {
   const caption = (text: string) => <p className="px-1 pb-1 text-xs text-muted-foreground">{text}</p>
   return (
     <CloudDeviceSourceProvider source={SPECIMEN_SOURCE}>
-      <div data-testid="cloud-device-specimen" className="mx-auto grid max-w-5xl grid-cols-1 gap-6 md:grid-cols-2">
+      <div
+        data-testid="cloud-device-specimen"
+        className="mx-auto grid max-w-7xl grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-[1fr_1fr_1.4fr]"
+      >
         <div className="flex min-w-0 flex-col gap-2">
           {caption(cloudDeviceFixture.cardCases[0]!.name)}
           <CloudDeviceCard view={s.create} />
-          {caption(cloudDeviceFixture.progressCases.find((c) => c.step === s.progress?.step && !c.queued)?.name ?? ``)}
-          <CloudDeviceCard view={s.progress} />
+          {/* #EXP-2372: the first prompt once the starter repository cloned. */}
+          {caption(cloudDeviceFixture.cardCases.find((c) => c.expected === `firstPrompt`)?.name ?? ``)}
+          <CloudDeviceCard view={s.firstPrompt} starter={{ remote: s.starterRemote }} />
+        </div>
+        <div className="flex min-w-0 flex-col gap-2">
           {caption(cloudDeviceFixture.progressCases.find((c) => c.queued)?.name ?? ``)}
           <CloudDeviceCard view={s.queued} />
+          {caption(cloudDeviceFixture.progressCases.find((c) => c.step === s.progress?.step && !c.queued)?.name ?? ``)}
+          <CloudDeviceCard view={s.progress} />
+          {caption(
+            cloudDeviceFixture.progressCases.find((c) => c.state === `running` && c.step === s.cloning?.step)?.name ?? ``
+          )}
+          <CloudDeviceCard view={s.cloning} />
         </div>
-        <div className="flex min-w-0 flex-col gap-6">
+        <div className="flex min-w-0 flex-col gap-6 md:col-span-2 xl:col-span-1">
           {s.page && <SpecimenPage view={s.page} menuOpen />}
           {s.limit && <SpecimenPage view={s.limit} />}
         </div>

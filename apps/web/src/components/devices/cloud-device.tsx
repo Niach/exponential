@@ -8,7 +8,8 @@
 // feeds it the fixture's `specimen` views. Mirrors: desktop crates/ui, iOS +
 // Android CloudDevice UI.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
-import { inArray, useLiveQuery } from "@tanstack/react-db"
+import { eq, inArray, useLiveQuery } from "@tanstack/react-db"
+import { useNavigate, useParams } from "@tanstack/react-router"
 import {
   Alert,
   AlertDescription,
@@ -19,6 +20,7 @@ import {
   GlassRow,
   GlassSectionHeader,
   HeaderAction,
+  ListRow,
   Menu,
   Meter,
   Progress,
@@ -36,6 +38,8 @@ import {
   CLOUD_TIERS,
   createCard,
   createProgress,
+  firstPrompt as firstPromptDue,
+  starterRemote,
   limitAlert,
   menuItems,
   periodEnd,
@@ -49,7 +53,7 @@ import {
   type ProgressStep,
 } from "@exp/domain-contract/cloud-device"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
-import { cloudDeviceCollection, deviceCollection, sessionCollection } from "@/lib/collections"
+import { cloudDeviceCollection, deviceCollection, repositoryCollection, sessionCollection, teamCollection } from "@/lib/collections"
 import { trpc } from "@/lib/trpc-client"
 import { SIDEBAR_TREE_COPY } from "@exp/domain-contract/sidebar-tree"
 import { DEVICE_TAG_CLASS } from "@/components/devices/device-sandbox"
@@ -67,11 +71,16 @@ const RestartIcon = conceptIcon(`ui-refresh`)
 const ResetIcon = conceptIcon(`ui-undo`)
 const DeleteIcon = conceptIcon(`ui-delete`)
 const WarningIcon = conceptIcon(`ui-warning`)
+const RepositoryIcon = conceptIcon(`ui-repository`)
 
 // ── THE seam ────────────────────────────────────────────────────────────
 
 /** What a person can do to their cloud device (the Alert's two are links). */
 export type CloudSeamAction = `create` | `suspend` | `restart` | `reset` | `delete`
+
+/** #EXP-2372: the person's starter repository on their cloud device (the
+ *  first-prompt card's row and the composer it opens). */
+export type CloudStarter = { repositoryId: string; teamId: string; remote: string; machineId: string }
 
 export interface CloudDeviceSource {
   /** The person's own cloud device (null = none: the card offers create). */
@@ -84,7 +93,10 @@ export interface CloudDeviceSource {
   /** The plan's tier: set, the create card's tier rows are that tier, not
    *  a pick (a create runs on the plan's tier). */
   plan?: CloudTier | null
-  act: (action: CloudSeamAction, tier?: CloudTier) => Promise<void>
+  /** #EXP-2372: set while the card offers the first prompt (`firstPrompt`). */
+  starter?: CloudStarter | null
+  /** `teamId` (create) = the starter team: the team the card is shown in. */
+  act: (action: CloudSeamAction, tier?: CloudTier, teamId?: string | null) => Promise<void>
 }
 
 /** No data and nothing to call (outside the authenticated layout). */
@@ -161,9 +173,16 @@ export function useLiveCloudDeviceSource(userId: string): CloudDeviceSource {
       : undefined
   )
   const sessions = useMemo(() => sessionData ?? [], [sessionData])
+  const ownStarterId = rows.find((r) => r.userId === userId && r.state !== `deleted`)?.starterRepositoryId ?? null
+  const { data: starterRepos } = useLiveQuery((query) =>
+    ownStarterId ? query.from({ r: repositoryCollection }).where(({ r }) => eq(r.id, ownStarterId)) : undefined
+  )
+  const starterRepo = starterRepos?.[0] ?? null
   const [status, reload] = useCloudStatus(userId)
   return useMemo(() => {
     const busy = new Map<string, number>()
+    const started = new Map<string, number>()
+    for (const s of sessions) started.set(s.deviceId, (started.get(s.deviceId) ?? 0) + 1)
     for (const s of sessions) {
       if (s.status === `ended` || !(s.busy || s.background)) continue
       busy.set(s.deviceId, (busy.get(s.deviceId) ?? 0) + 1)
@@ -174,9 +193,23 @@ export function useLiveCloudDeviceSource(userId: string): CloudDeviceSource {
     const live = rows.filter((r) => r.state !== `deleted`)
     const own = live.find((r) => r.userId === userId) ?? null
     const plan = status?.entitlement ? ((status.entitlement.tier === `m` ? `m` : `s`) as CloudTier) : null
-    const call = async (action: CloudSeamAction) => {
+    const ownMachine = own ? (machineOf.get(own.deviceRowId ?? ``) ?? null) : null
+    const starter: CloudStarter | null =
+      own && ownMachine && starterRepo && firstPromptDue({
+        starterRepositoryId: own.starterRepositoryId ?? null,
+        sessions: started.get(ownMachine) ?? 0,
+      })
+        ? {
+            repositoryId: starterRepo.id,
+            teamId: starterRepo.teamId,
+            // A hosted repository's full name is `<team slug>/<name>`.
+            remote: starterRemote(starterRepo.fullName.split(`/`)[0] ?? ``),
+            machineId: ownMachine,
+          }
+        : null
+    const call = async (action: CloudSeamAction, teamId?: string | null) => {
       if (action === `create`) {
-        const { txId } = await trpc.cloud.create.mutate(undefined, SKIP_ERROR_TOAST)
+        const { txId } = await trpc.cloud.create.mutate(teamId ? { teamId } : undefined, SKIP_ERROR_TOAST)
         await cloudDeviceCollection.utils.awaitTxId(txId).catch(() => undefined)
         return
       }
@@ -192,15 +225,16 @@ export function useLiveCloudDeviceSource(userId: string): CloudDeviceSource {
       },
       enabled: plan !== null || own !== null,
       plan: (own?.tier as CloudTier | undefined) ?? plan,
-      act: async (action) => {
+      starter,
+      act: async (action, _tier, teamId) => {
         try {
-          await call(action)
+          await call(action, teamId)
         } finally {
           reload()
         }
       },
     }
-  }, [rows, deviceRows, sessions, status, userId, reload])
+  }, [rows, deviceRows, sessions, starterRepo, status, userId, reload])
 }
 
 /** The authenticated layout's provider of THE live seam. */
@@ -218,12 +252,39 @@ const VERB: Record<CloudSeamAction, string> = {
 }
 
 /** Runs an action through the seam; a failure is THE failed-action toast. */
-async function runAction(source: CloudDeviceSource, action: CloudSeamAction, tier?: CloudTier) {
+async function runAction(source: CloudDeviceSource, action: CloudSeamAction, tier?: CloudTier, teamId?: string | null) {
   try {
-    await source.act(action, tier)
+    await source.act(action, tier, teamId)
   } catch (error) {
-    failedAction(VERB[action], `the cloud device`, error, { retry: () => void runAction(source, action, tier) })
+    failedAction(VERB[action], `the cloud device`, error, { retry: () => void runAction(source, action, tier, teamId) })
   }
+}
+
+// ── #EXP-2372: the card's host (the team, the wizard's first prompt) ─────
+
+export type CloudCardHost = {
+  /** The team the card is shown in: the create's starter team (unset =
+   *  the current route's team). */
+  teamId?: string | null
+  /** The setup wizard stamps onboarding complete before the composer opens. */
+  beforeFirstPrompt?: () => Promise<void>
+}
+
+const CloudCardHostContext = createContext<CloudCardHost | null>(null)
+
+export function CloudCardHostProvider({ host, children }: { host: CloudCardHost; children: ReactNode }) {
+  return <CloudCardHostContext.Provider value={host}>{children}</CloudCardHostContext.Provider>
+}
+
+/** The card's host: the provider's, else the team of the current route. */
+function useCloudCardHost(): CloudCardHost {
+  const provided = useContext(CloudCardHostContext)
+  const params = useParams({ strict: false }) as { teamSlug?: string }
+  const slug = provided?.teamId === undefined ? params.teamSlug : undefined
+  const { data: teams } = useLiveQuery((query) =>
+    slug ? query.from({ t: teamCollection }).where(({ t }) => eq(t.slug, slug)) : undefined
+  )
+  return { ...provided, teamId: provided?.teamId !== undefined ? provided.teamId : (teams?.[0]?.id ?? null) }
 }
 
 // ── badges ──────────────────────────────────────────────────────────────
@@ -427,12 +488,23 @@ const STEP_TONE: Record<ProgressStep[`status`], string> = {
 }
 
 /** The device-setup block's FIRST card: create (tier rows + Create cloud
- *  device) or the progress of a create/reset; nothing once it runs. */
-export function CloudDeviceCard({ view }: { view: CloudDeviceView | null }) {
+ *  device), the progress of a create/reset, then (#EXP-2372) the first
+ *  prompt on the starter repository; nothing once a session ran. */
+export function CloudDeviceCard({
+  view,
+  starter = null,
+  teamId = null,
+  onFirstPrompt,
+}: {
+  view: CloudDeviceView | null
+  starter?: { remote: string } | null
+  teamId?: string | null
+  onFirstPrompt?: () => Promise<void> | void
+}) {
   const source = useCloudDeviceSource()
   const [tier, setTier] = useState<CloudTier | null>(null)
   const [busy, setBusy] = useState(false)
-  const card = createCard(view?.state ?? null, view?.step ?? null)
+  const card = createCard(view?.state ?? null, view?.step ?? null, starter !== null)
   if (card === `none`) return null
   const title = (
     <div className="flex items-center gap-2 text-sm font-medium">
@@ -440,6 +512,36 @@ export function CloudDeviceCard({ view }: { view: CloudDeviceView | null }) {
       {COPY.title}
     </div>
   )
+  if (card === `firstPrompt` && starter) {
+    return (
+      <GlassRow className="flex-col items-stretch gap-3" data-testid="cloud-device-first-prompt">
+        {title}
+        <ListRow className="px-0 py-1">
+          <RepositoryIcon className="size-4 shrink-0 text-foreground/70" />
+          <span className="min-w-0 flex-1 truncate font-mono text-sm" data-testid="cloud-device-starter">
+            {starter.remote}
+          </span>
+        </ListRow>
+        <div>
+          <Button
+            size="sm"
+            pending={busy}
+            data-testid="cloud-device-first-prompt-button"
+            onClick={async () => {
+              setBusy(true)
+              try {
+                await onFirstPrompt?.()
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            {COPY.firstPrompt}
+          </Button>
+        </div>
+      </GlassRow>
+    )
+  }
   if (card === `progress` && view) {
     const progress = createProgress(view)
     return (
@@ -505,7 +607,7 @@ export function CloudDeviceCard({ view }: { view: CloudDeviceView | null }) {
           onClick={async () => {
             setBusy(true)
             try {
-              await runAction(source, `create`, picked)
+              await runAction(source, `create`, picked, teamId)
             } finally {
               setBusy(false)
             }
@@ -518,9 +620,33 @@ export function CloudDeviceCard({ view }: { view: CloudDeviceView | null }) {
   )
 }
 
-/** The device-setup block's slot: the card while the seam is enabled. */
+/** The device-setup block's slot: the card while the seam is enabled. The
+ *  first prompt opens THE composer (Home) on the starter repository with
+ *  the cloud device picked. */
 export function CloudDeviceSetupCard() {
   const source = useCloudDeviceSource()
+  // No plan and no device: nothing (and no router read).
   if (!source.enabled) return null
-  return <CloudDeviceCard view={source.mine} />
+  return <EnabledCloudDeviceCard source={source} />
+}
+
+function EnabledCloudDeviceCard({ source }: { source: CloudDeviceSource }) {
+  const host = useCloudCardHost()
+  const navigate = useNavigate()
+  const starter = source.starter ?? null
+  return (
+    <CloudDeviceCard
+      view={source.mine}
+      starter={starter}
+      teamId={host.teamId ?? null}
+      onFirstPrompt={async () => {
+        if (!starter) return
+        await host.beforeFirstPrompt?.()
+        void navigate({
+          to: `/home`,
+          search: { team: starter.teamId, repo: starter.repositoryId, device: starter.machineId },
+        })
+      }}
+    />
+  )
 }

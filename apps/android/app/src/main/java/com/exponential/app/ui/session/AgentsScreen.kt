@@ -96,6 +96,7 @@ import com.exponential.app.ui.components.PromptAlert
 import com.exponential.app.ui.components.SectionHeader
 import com.exponential.app.ui.components.CloudDeviceConfirm
 import com.exponential.app.ui.components.LocalCloudDeviceSource
+import com.exponential.app.domain.CloudDevice
 import com.exponential.app.ui.components.cloudMenuItems
 import com.exponential.app.ui.components.isCloudDevice
 import com.exponential.app.ui.components.rememberCloudAction
@@ -399,7 +400,9 @@ fun AgentsScreen(
     }
 
     if (showAddDevice) {
-        AddDeviceSheet(onDismiss = { showAddDevice = false })
+        // #EXP-2372: the Devices tab is account-wide; a person owning ONE
+        // team creates in it (the starter team), else none.
+        AddDeviceSheet(onDismiss = { showAddDevice = false }, teamId = ownedTeamIds.singleOrNull())
     }
 
     // #EXP-2369 (cloud-device.json `menuCases`): a cloud device's owner gets
@@ -809,7 +812,10 @@ internal fun DeviceCard(
     // A repair only runs on one of MY machines that is listening — an offline
     // machine would hold the commands until it wakes, which reads as a dead tap.
     val actionable = mine && online
-    val canAdd = actionable && AgentAccountsRows.addableAgents(device).isNotEmpty()
+    // #EXP-2372 (`loginReachable`): a sign-in queues on a suspended own
+    // cloud device too (the `agent_login` queue wakes it).
+    val cloudState = device.rowId?.let { LocalCloudDeviceSource.current.view(it) }?.state
+    val canAdd = mine && CloudDevice.loginReachable(online, cloudState) && AgentAccountsRows.addableAgents(device).isNotEmpty()
     val updateItem = listRow.attention.firstOrNull {
         it.kind == DevicesList.Kind.Update || it.kind == DevicesList.Kind.UpdateQueued
     }
