@@ -49,7 +49,9 @@ jobs:
         id: xcf
         if: runner.environment == 'self-hosted'
         run: |
-          key="$(git rev-parse HEAD:apps/desktop/crates HEAD:apps/desktop/Cargo.lock | git hash-object --stdin)"
+          # #EXP-2489: `domain` compiles the fixtures it reads at runtime in
+          # (`include_str!`), so a fixture-only change is a new library too.
+          key="$(git rev-parse HEAD:apps/desktop/crates HEAD:apps/desktop/Cargo.lock HEAD:packages/domain-contract/fixtures | git hash-object --stdin)"
           store="$HOME/.cache/exp-expcore-xcframework/$key"
           echo "store=$store" >> "$GITHUB_OUTPUT"
           if [ ! -d "$store" ]; then echo "hit=false" >> "$GITHUB_OUTPUT"; exit 0; fi

@@ -48,7 +48,7 @@ public enum CiRun {
         private static func id(_ key: String) -> String { dc("") { try ciRunTestId(key: key) } }
     }
 
-    private static let limits = dc(DcCiRunLimits(liveTailMs: 2000, logMaxLinesWide: 32, logMaxLinesPhone: 20, fixLogLines: 40)) {
+    private static let limits = dc(DcCiRunLimits(liveTailMs: 2000, logMaxLinesWide: 32, logMaxLinesPhone: 20, fixLogLines: 40, jobFilterAbove: 8)) {
         try ciRunLimits()
     }
 
@@ -56,7 +56,7 @@ public enum CiRun {
     public static let logMaxLinesWide = Int(limits.logMaxLinesWide)
     public static let logMaxLinesPhone = Int(limits.logMaxLinesPhone)
     /// #EXP-2439 ci-run.json `jobFilterAbove`: the jobs filter shows above this many jobs.
-    public static let jobFilterAbove = 8
+    public static let jobFilterAbove = Int(limits.jobFilterAbove)
     /// Fix with an agent quotes this many last log lines.
     public static let fixLogLines = Int(limits.fixLogLines)
 

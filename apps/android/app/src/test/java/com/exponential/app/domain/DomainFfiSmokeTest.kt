@@ -146,7 +146,10 @@ class DomainFfiSmokeTest {
         // ── ci_run ──
         "ci_run_copy" to { assertEquals("Run #{number}", ciRunCopy("title")) },
         "ci_run_test_id" to { assertEquals("ci-run", ciRunTestId("page")) },
-        "ci_run_limits" to { assertEquals(20L, ciRunLimits().logMaxLinesPhone) },
+        "ci_run_limits" to {
+            assertEquals(20L, ciRunLimits().logMaxLinesPhone)
+            assertEquals(8L, ciRunLimits().jobFilterAbove)
+        },
         "ci_run_title" to { assertEquals("Run #482", ciRunTitle(482)) },
         "ci_run_status" to { assertEquals(DcCiRunStatus.FAILED, ciRunStatus("failure", listOf(job, passed))) },
         "ci_run_status_tone" to { assertEquals(DcCiTone.INFO, ciRunStatusTone(DcCiRunStatus.RUNNING)) },
