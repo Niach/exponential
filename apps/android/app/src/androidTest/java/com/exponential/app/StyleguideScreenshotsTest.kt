@@ -353,7 +353,7 @@ class StyleguideScreenshotsTest {
 
         /** VAPP-121: app-export.json `capture.importText` and its one issue. */
         private const val APP_IMPORT_CAPTURE_TEXT = """{"format":"exponential-app/1","app":{"name":"Todos"}}"""
-        private const val APP_IMPORT_CAPTURE_ISSUE = "/package: is required"
+        private const val APP_IMPORT_CAPTURE_ISSUE = "Package is required"
 
         // APP-5 — the only seeded issue with a comment list.
         private const val SHOWCASE_ISSUE_TITLE = ScreenshotFlow.SHOWCASE_ISSUE_TITLE

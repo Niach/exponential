@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import fixture from "../fixtures/app-export.json" with { type: "json" }
-import { appExportFileName, appExportText, buildAppExport, parseAppImport } from "./app-export"
+import { appExportFileName, appExportText, buildAppExport, importIssueLine, parseAppImport } from "./app-export"
 
 describe(`app export (VAPP-121)`, () => {
   test.each(fixture.exportCases)(`buildAppExport: $name`, (c) => {
@@ -11,6 +11,9 @@ describe(`app export (VAPP-121)`, () => {
   })
   test.each(fixture.importCases)(`parseAppImport: $name`, (c) => {
     expect(parseAppImport(c.text)).toEqual(c.expected as never)
+  })
+  test.each(fixture.issueLineCases)(`importIssueLine: $name`, (c) => {
+    expect(importIssueLine(c.issue)).toBe(c.expected)
   })
   test(`the capture's import text lists exactly the capture's issues`, () => {
     expect(parseAppImport(fixture.capture.importText).issues).toEqual(fixture.capture.issues)

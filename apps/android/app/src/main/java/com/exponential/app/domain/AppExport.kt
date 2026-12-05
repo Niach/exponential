@@ -29,6 +29,7 @@ object AppExport {
         const val IMPORT_ACTION = "Import"
         const val IMPORT_NOTE = "Imported"
         const val MORE_ISSUES = "and {n} more"
+        const val ISSUE_ROOT = "The file"
     }
 
     /** The app's identity as the file carries it. */
@@ -45,8 +46,14 @@ object AppExport {
 
     fun moreIssues(n: Int): String = Copy.MORE_ISSUES.replace("{n}", n.toString())
 
-    /** `path: message`, the row the import step lists. */
-    fun issueLine(issue: Issue): String = "${issue.path}: ${issue.message}"
+    /** #EXP-2425 (`issueLineCases`): the row the import step lists: the
+     *  pointer's segments joined by ` › ` (first letter upper-cased), then
+     *  the message; the root pointer reads [Copy.ISSUE_ROOT]. */
+    fun issueLine(issue: Issue): String {
+        val segments = issue.path.split("/").drop(1).map { it.replace("~1", "/").replace("~0", "~") }
+        val field = if (segments.all { it.isEmpty() }) Copy.ISSUE_ROOT else segments.joinToString(" › ")
+        return field.replaceFirstChar { it.uppercaseChar() } + " " + issue.message
+    }
 
     /** `working-hours` → `working-hours.app.json`. */
     fun appExportFileName(slug: String): String = "$slug$SUFFIX"

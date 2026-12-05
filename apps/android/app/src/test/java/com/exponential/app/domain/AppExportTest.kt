@@ -40,13 +40,28 @@ class AppExportTest {
             "importAction" to AppExport.Copy.IMPORT_ACTION,
             "importNote" to AppExport.Copy.IMPORT_NOTE,
             "moreIssues" to AppExport.Copy.MORE_ISSUES,
+            "issueRoot" to AppExport.Copy.ISSUE_ROOT,
         )
         assertEquals(copy.obj!!.keys, ours.keys)
         for ((key, value) in ours) assertEquals(key, copy[key]!!.string, value)
         assertEquals("Export Working hours", AppExport.exportTitle("Working hours"))
         assertEquals("and 3 more", AppExport.moreIssues(3))
         val issue = fixture["capture"]!!["issues"]!!.array!!.first()
-        assertEquals("/package: is required", AppExport.issueLine(AppExport.Issue(issue["path"]!!.string!!, issue["message"]!!.string!!)))
+        assertEquals("Package is required", AppExport.issueLine(AppExport.Issue(issue["path"]!!.string!!, issue["message"]!!.string!!)))
+    }
+
+    @Test
+    fun issueLineCases() {
+        val cases = fixture["issueLineCases"]!!.array!!
+        assert(cases.isNotEmpty())
+        for (case in cases) {
+            val issue = case["issue"]!!
+            assertEquals(
+                case["name"]!!.string,
+                case["expected"]!!.string,
+                AppExport.issueLine(AppExport.Issue(issue["path"]!!.string!!, issue["message"]!!.string!!)),
+            )
+        }
     }
 
     @Test
