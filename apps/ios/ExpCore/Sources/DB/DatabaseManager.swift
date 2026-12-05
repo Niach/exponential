@@ -3688,6 +3688,47 @@ public final class DatabaseManager: @unchecked Sendable {
             }
         }
 
+        // v126 (#EXP-2307): the sessions shape no longer carries `ultracode`
+        // (never read) and the session-reads shape no longer carries
+        // `story_seen_at` (v86's, unread since #FEED-191). Drop both dead
+        // columns from the cache (the v56 precedent); guarded on presence so
+        // fresh installs (createSessionTreeTables no longer declares
+        // `ultracode`) and re-runs are no-ops. Neither is indexed or in a
+        // trigger/view, so SQLite's ALTER TABLE ... DROP COLUMN applies. Rows
+        // keep their cursors: nothing they carry changed. Reconcile never
+        // drops a column, so this has to be a migration.
+        migrator.registerMigration("v126_drop_ultracode_story_seen_at") { db in
+            for (table, column) in [("sessions", "ultracode"), ("session_reads", "story_seen_at")] {
+                guard try db.tableExists(table) else { continue }
+                let existing = Set(try db.columns(in: table).map(\.name))
+                guard existing.contains(column) else { continue }
+                try db.alter(table: table) { t in
+                    t.drop(column: column)
+                }
+            }
+        }
+
+        // v127 (#EXP-2512, pr-checks.json HELD): `ci_jobs.held_by` +
+        // `held_reason` (a queued job a paused runner declined); the ci-jobs
+        // cursor resets only when the columns were added, so synced rows
+        // re-arrive carrying them.
+        migrator.registerMigration("v127_ci_job_held") { db in
+            guard try db.tableExists("ci_jobs") else { return }
+            let existing = Set(try db.columns(in: "ci_jobs").map(\.name))
+            let added = ["held_by", "held_reason"].filter { !existing.contains($0) }
+            guard !added.isEmpty else { return }
+            try db.alter(table: "ci_jobs") { t in
+                for column in added { t.add(column: column, .text) }
+            }
+            if try db.tableExists("electric_offsets") {
+                try db.execute(sql: """
+                    UPDATE "electric_offsets"
+                    SET "handle" = '', "offset" = '-1', "needs_refetch" = 1, "is_live" = 0
+                    WHERE "shape" = 'ci-jobs'
+                    """)
+            }
+        }
+
         return migrator
     }
 
@@ -4120,7 +4161,6 @@ public final class DatabaseManager: @unchecked Sendable {
             t.column("effort", .text)
             t.column("plan_mode", .boolean).notNull().defaults(to: false)
             t.column("computer_use", .boolean).notNull().defaults(to: false)
-            t.column("ultracode", .boolean).notNull().defaults(to: false) // kept until #EXP-2307, never read
             t.column("repository_id", .text)
             t.column("branch", .text)
             // queued | running | idle | ended (contract sessionStatus).

@@ -169,8 +169,7 @@ pub struct SchedulePickerSpec {
     pub test_ids: SchedulePickerTestIds,
 }
 
-const SCHEDULE_PICKER_JSON: &str =
-    include_str!("../../../../../packages/domain-contract/fixtures/schedule-picker.json");
+runtime_fixture! { const SCHEDULE_PICKER_JSON = "schedule-picker.json"; }
 
 /// The picker's copy, defaults and test ids.
 pub static SCHEDULE_PICKER: LazyLock<SchedulePickerSpec> = LazyLock::new(|| {
@@ -368,7 +367,7 @@ mod tests {
     use serde_json::Value;
 
     fn fixture() -> Value {
-        serde_json::from_str(SCHEDULE_PICKER_JSON).unwrap()
+        serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/schedule-picker.json")).unwrap()
     }
 
     fn schedule_of(value: &Value) -> Option<Schedule> {

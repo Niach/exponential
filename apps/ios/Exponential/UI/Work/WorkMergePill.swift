@@ -26,6 +26,8 @@ struct WorkMergePill: View {
     /// `Testing with N`: the synced PRs sharing this PR's `merge_train_id`,
     /// this one included.
     var batchSize: Int?
+    /// #EXP-2512: a runner declined its waiting job (`PrChecks.prHeld`).
+    var held: PrChecks.Held?
     /// A member may approve; a viewer sees the status only.
     var canApprove = true
     /// The tap of a status pill: the host opens its Checks submenu.
@@ -48,7 +50,8 @@ struct WorkMergePill: View {
     /// THE view model, shared by every style.
     private var view: MergeTrain.StatusPill {
         Self.statusPill(
-            pullRequest, stack: stackConfirm != nil, checks: checks.count, batchSize: batchSize, canApprove: canApprove
+            pullRequest, stack: stackConfirm != nil, checks: checks.count, batchSize: batchSize, canApprove: canApprove,
+            held: held
         )
     }
 
@@ -56,7 +59,8 @@ struct WorkMergePill: View {
     /// viewer who may not approve sees Needs approval as a plain status.
     /// The host mounts no pill on a closed PR (`MergeTrain.pillState` nil).
     static func statusPill(
-        _ pullRequest: PullRequestEntity, stack: Bool, checks: Int, batchSize: Int?, canApprove: Bool
+        _ pullRequest: PullRequestEntity, stack: Bool, checks: Int, batchSize: Int?, canApprove: Bool,
+        held: PrChecks.Held? = nil
     ) -> MergeTrain.StatusPill {
         let pill = MergeTrain.statusPill(
             state: MergeTrain.pillState(prState: pullRequest.state, mergeState: pullRequest.mergeState),
@@ -65,7 +69,8 @@ struct WorkMergePill: View {
             batchSize: batchSize,
             holdReason: pullRequest.mergeHold,
             stack: stack,
-            checks: checks
+            checks: checks,
+            held: held
         )
         return MergeTrain.viewerPill(pill, canApprove: canApprove, checks: checks)
     }

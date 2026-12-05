@@ -164,6 +164,29 @@
         "android-emulator"
       ],
       "expected": "CI on #7: android-emulator queued for 30+ minutes; no runner picked it up. Tell a person if it stays queued."
+    },
+    {
+      "number": 7,
+      "names": [
+        "ecode-test",
+        "ecode-build"
+      ],
+      "held": {
+        "runner": "mint",
+        "reason": "game"
+      },
+      "expected": "CI on #7: ecode-test, ecode-build queued for 30+ minutes; waiting for mint's runner (paused: game). That is expected: it starts when the runner frees up, no need to escalate."
+    },
+    {
+      "number": 7,
+      "names": [
+        "ecode-test"
+      ],
+      "held": {
+        "runner": null,
+        "reason": "update"
+      },
+      "expected": "CI on #7: ecode-test queued for 30+ minutes; waiting for a paused runner (paused: update). That is expected: it starts when the runner frees up, no need to escalate."
     }
   ],
   "brief": [
@@ -271,6 +294,16 @@
       "failing": "{count} failing",
       "running": "{count} running",
       "passed": "{count} passed"
+    },
+    "held": {
+      "runner": "Waiting for {runner}'s runner ({why})",
+      "anyRunner": "Waiting for a paused runner ({why})",
+      "why": {
+        "game": "paused: game",
+        "fullscreen": "paused: full screen",
+        "update": "paused: update",
+        "other": "paused"
+      }
     }
   },
   "testIds": {
@@ -819,6 +852,431 @@
         "gate"
       ],
       "expected": "failure"
+    }
+  ],
+  "ciHeldReason": [
+    {
+      "name": "old build: a game",
+      "ok": true,
+      "message": "Paused: a game is running.",
+      "expected": "game"
+    },
+    {
+      "name": "old build: a full-screen app",
+      "ok": true,
+      "message": "Paused: a full-screen app is running.",
+      "expected": "fullscreen"
+    },
+    {
+      "name": "old build: an update waits",
+      "ok": true,
+      "message": "An update is waiting: this runner takes no new jobs.",
+      "expected": "update"
+    },
+    {
+      "name": "another pause",
+      "ok": true,
+      "message": "Paused: on battery.",
+      "expected": "other"
+    },
+    {
+      "name": "cannot run jobs",
+      "ok": false,
+      "message": "This computer cannot run CI jobs: no sandbox helper.",
+      "expected": "other"
+    },
+    {
+      "name": "claimed: not a decline",
+      "ok": true,
+      "message": "Claimed.",
+      "expected": null
+    },
+    {
+      "name": "lost the race: not a decline",
+      "ok": true,
+      "message": "Another runner has this job.",
+      "expected": null
+    }
+  ],
+  "ciHeldText": [
+    {
+      "held": {
+        "runner": "mint",
+        "reason": "game"
+      },
+      "expected": "Waiting for mint's runner (paused: game)"
+    },
+    {
+      "held": {
+        "runner": "mint",
+        "reason": "fullscreen"
+      },
+      "expected": "Waiting for mint's runner (paused: full screen)"
+    },
+    {
+      "held": {
+        "runner": "Ana's Mac",
+        "reason": "update"
+      },
+      "expected": "Waiting for Ana's Mac's runner (paused: update)"
+    },
+    {
+      "held": {
+        "runner": "mint",
+        "reason": "other"
+      },
+      "expected": "Waiting for mint's runner (paused)"
+    },
+    {
+      "held": {
+        "runner": null,
+        "reason": "game"
+      },
+      "expected": "Waiting for a paused runner (paused: game)"
+    },
+    {
+      "held": {
+        "runner": "  ",
+        "reason": "game"
+      },
+      "expected": "Waiting for a paused runner (paused: game)"
+    }
+  ],
+  "prHeld": [
+    {
+      "name": "checks: the first held queued job of its pending run",
+      "input": {
+        "state": "checks",
+        "pullRequestId": "pr1",
+        "mergeTrainId": null
+      },
+      "runs": [
+        {
+          "id": "r1",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "pending"
+        },
+        {
+          "id": "r0",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "failure"
+        },
+        {
+          "id": "t1",
+          "pullRequestId": null,
+          "mergeTrainId": "mt1",
+          "state": "pending"
+        }
+      ],
+      "jobs": [
+        {
+          "runId": "r1",
+          "status": "completed",
+          "position": 0,
+          "heldBy": null,
+          "heldReason": null
+        },
+        {
+          "runId": "r1",
+          "status": "queued",
+          "position": 2,
+          "heldBy": "mint",
+          "heldReason": "fullscreen"
+        },
+        {
+          "runId": "r1",
+          "status": "queued",
+          "position": 1,
+          "heldBy": "mint",
+          "heldReason": "game"
+        },
+        {
+          "runId": "r0",
+          "status": "queued",
+          "position": 0,
+          "heldBy": "old",
+          "heldReason": "update"
+        },
+        {
+          "runId": "t1",
+          "status": "queued",
+          "position": 0,
+          "heldBy": "mint",
+          "heldReason": "update"
+        }
+      ],
+      "expected": {
+        "runner": "mint",
+        "reason": "game"
+      }
+    },
+    {
+      "name": "testing: its train run's jobs",
+      "input": {
+        "state": "testing",
+        "pullRequestId": "pr1",
+        "mergeTrainId": "mt1"
+      },
+      "runs": [
+        {
+          "id": "r1",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "pending"
+        },
+        {
+          "id": "r0",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "failure"
+        },
+        {
+          "id": "t1",
+          "pullRequestId": null,
+          "mergeTrainId": "mt1",
+          "state": "pending"
+        }
+      ],
+      "jobs": [
+        {
+          "runId": "r1",
+          "status": "completed",
+          "position": 0,
+          "heldBy": null,
+          "heldReason": null
+        },
+        {
+          "runId": "r1",
+          "status": "queued",
+          "position": 2,
+          "heldBy": "mint",
+          "heldReason": "fullscreen"
+        },
+        {
+          "runId": "r1",
+          "status": "queued",
+          "position": 1,
+          "heldBy": "mint",
+          "heldReason": "game"
+        },
+        {
+          "runId": "r0",
+          "status": "queued",
+          "position": 0,
+          "heldBy": "old",
+          "heldReason": "update"
+        },
+        {
+          "runId": "t1",
+          "status": "queued",
+          "position": 0,
+          "heldBy": "mint",
+          "heldReason": "update"
+        }
+      ],
+      "expected": {
+        "runner": "mint",
+        "reason": "update"
+      }
+    },
+    {
+      "name": "queued for the train: none",
+      "input": {
+        "state": "queued",
+        "pullRequestId": "pr1",
+        "mergeTrainId": null
+      },
+      "runs": [
+        {
+          "id": "r1",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "pending"
+        },
+        {
+          "id": "r0",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "failure"
+        },
+        {
+          "id": "t1",
+          "pullRequestId": null,
+          "mergeTrainId": "mt1",
+          "state": "pending"
+        }
+      ],
+      "jobs": [
+        {
+          "runId": "r1",
+          "status": "completed",
+          "position": 0,
+          "heldBy": null,
+          "heldReason": null
+        },
+        {
+          "runId": "r1",
+          "status": "queued",
+          "position": 2,
+          "heldBy": "mint",
+          "heldReason": "fullscreen"
+        },
+        {
+          "runId": "r1",
+          "status": "queued",
+          "position": 1,
+          "heldBy": "mint",
+          "heldReason": "game"
+        },
+        {
+          "runId": "r0",
+          "status": "queued",
+          "position": 0,
+          "heldBy": "old",
+          "heldReason": "update"
+        },
+        {
+          "runId": "t1",
+          "status": "queued",
+          "position": 0,
+          "heldBy": "mint",
+          "heldReason": "update"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "no held job: none",
+      "input": {
+        "state": "checks",
+        "pullRequestId": "pr1",
+        "mergeTrainId": null
+      },
+      "runs": [
+        {
+          "id": "r1",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "pending"
+        },
+        {
+          "id": "r0",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "failure"
+        },
+        {
+          "id": "t1",
+          "pullRequestId": null,
+          "mergeTrainId": "mt1",
+          "state": "pending"
+        }
+      ],
+      "jobs": [
+        {
+          "runId": "r1",
+          "status": "completed",
+          "position": 0,
+          "heldBy": null,
+          "heldReason": null
+        },
+        {
+          "runId": "r0",
+          "status": "queued",
+          "position": 0,
+          "heldBy": "old",
+          "heldReason": "update"
+        },
+        {
+          "runId": "t1",
+          "status": "queued",
+          "position": 0,
+          "heldBy": "mint",
+          "heldReason": "update"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "a claimed job is no longer held",
+      "input": {
+        "state": "checks",
+        "pullRequestId": "pr1",
+        "mergeTrainId": null
+      },
+      "runs": [
+        {
+          "id": "r1",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "pending"
+        },
+        {
+          "id": "r0",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "failure"
+        },
+        {
+          "id": "t1",
+          "pullRequestId": null,
+          "mergeTrainId": "mt1",
+          "state": "pending"
+        }
+      ],
+      "jobs": [
+        {
+          "runId": "r1",
+          "status": "in_progress",
+          "position": 0,
+          "heldBy": null,
+          "heldReason": null
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "an unknown reason reads other",
+      "input": {
+        "state": "checks",
+        "pullRequestId": "pr1",
+        "mergeTrainId": null
+      },
+      "runs": [
+        {
+          "id": "r1",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "pending"
+        },
+        {
+          "id": "r0",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "failure"
+        },
+        {
+          "id": "t1",
+          "pullRequestId": null,
+          "mergeTrainId": "mt1",
+          "state": "pending"
+        }
+      ],
+      "jobs": [
+        {
+          "runId": "r1",
+          "status": "queued",
+          "position": 0,
+          "heldBy": "mint",
+          "heldReason": "battery"
+        }
+      ],
+      "expected": {
+        "runner": "mint",
+        "reason": "other"
+      }
     }
   ]
 }

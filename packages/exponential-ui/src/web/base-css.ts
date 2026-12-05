@@ -523,7 +523,8 @@ ${TOUCH_CSS}
 .xui-tree-col>.xui-TreeGuides-line[data-elbow]{background:none;border-style:solid;border-color:currentColor;border-top-width:0;border-right-width:0}
 [data-xui-c="Unknown"].xui-el{flex-direction:column;gap:var(--xui-spacing-xxs)}
 [data-xui-c="Box"][data-pressable="true"].xui-el{cursor:pointer}
-.xui-layer{position:absolute;top:0;left:0;width:0;height:0;overflow:visible}
+.xui-layer{position:fixed;inset:0;contain:layout;z-index:52;pointer-events:none;overflow:visible}
+.xui-layer>*{pointer-events:auto}
 .xui-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
 .xui-calendar-row{display:contents}

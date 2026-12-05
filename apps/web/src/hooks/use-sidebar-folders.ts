@@ -12,7 +12,6 @@ import {
   type SidebarEntry,
   type SidebarMove,
   type SidebarRow,
-  type SidebarSection,
   type SidebarWrites,
 } from "@exp/domain-contract/sidebar-folders"
 import { sidebarDropSession, type SidebarSessionInput } from "@exp/domain-contract/sidebar-tree"
@@ -146,7 +145,8 @@ export function withEditingFolder(
  *  a team list whose placed sessions are entries) a function of the entries. */
 export function useSidebarFolders(
   teamId: string | undefined,
-  section: SidebarSection,
+  // #EXP-2504: the server takes the one mixed `team` list only.
+  section: `team`,
   ids: readonly string[] | ((entries: readonly SidebarEntry[]) => readonly string[])
 ): SidebarFolders {
   const { data } = useLiveQuery(

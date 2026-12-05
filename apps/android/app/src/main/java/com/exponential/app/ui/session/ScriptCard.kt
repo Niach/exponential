@@ -2,8 +2,6 @@ package com.exponential.app.ui.session
 
 import androidx.compose.animation.core.animateFloatAsState
 import com.exponential.app.ui.theme.ExpMono
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -40,7 +38,6 @@ import com.exponential.app.domain.ScriptCardSpec
 import com.exponential.app.ui.components.ExponentialMark
 import com.exponential.app.ui.components.InlineSpinner
 import com.exponential.app.ui.icons.ExpIcons
-import com.exponential.app.ui.theme.GlassTokens
 import com.exponential.app.ui.theme.Motion
 import com.exponential.app.ui.theme.TextEmphasis
 
@@ -124,15 +121,13 @@ fun ScriptCardView(
                 script,
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = ExpMono),
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+                // #EXP-2502 (one card level): plain mono lines in the card, no box.
                 modifier = Modifier
                     .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .border(GlassTokens.Hairline, GlassTokens.StrokeRow, RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.03f))
                     .heightIn(max = DomainContract.diffUiInlineDiffMaxHeight.dp)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .padding(vertical = 4.dp)
                     .testTag(ScriptCardSpec.TEST_ID_SOURCE),
             )
         }

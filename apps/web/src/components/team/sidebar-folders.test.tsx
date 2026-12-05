@@ -43,7 +43,7 @@ function renderList() {
       <SidebarProvider>
         <SidebarFolderList
           teamId="t-1"
-          section="board"
+          section="team"
           ids={layoutCase.items}
           renderItem={(id, itemProps, guides) => (
             <SidebarMenuItem key={id} {...itemProps}>

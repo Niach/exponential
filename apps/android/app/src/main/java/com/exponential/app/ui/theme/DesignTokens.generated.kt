@@ -123,6 +123,7 @@ object DesignTokens {
         val ControlSm: Dp = 24.dp
         val InputHeight: Dp = 36.dp
         val RowHeight: Dp = 32.dp
+        val Hairline: Dp = 1.dp
         val PillPaddingSm: Dp = 8.dp
         val PillPaddingMd: Dp = 12.dp
         val PillGapSm: Dp = 4.dp
@@ -195,6 +196,7 @@ object DesignTokens {
         const val BaseSize: Int = 16
 
         object Size {
+            const val Caption: Int = 11
             const val Xs: Int = 12
             const val Sm: Int = 14
             const val Base: Int = 16
@@ -204,6 +206,7 @@ object DesignTokens {
         }
 
         object LineHeight {
+            const val Caption: Int = 16
             const val Xs: Int = 16
             const val Sm: Int = 20
             const val Base: Int = 24

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { SessionChatRow } from "@exp/domain-contract/session-tree"
+import { planPages } from "@exp/domain-contract/plan-card"
 import { resetDecisionDrafts } from "./decision-card"
 import { ChatDock } from "./session-chat-view"
 import { TooltipProvider } from "./tooltip"
@@ -14,6 +15,9 @@ const plan = (id: string, text: string, sessionId: string): SessionChatRow => ({
   sessionId,
   plan: text,
   questions: [],
+  // #EXP-2296: rows always carry pages (planPages of the card).
+  title: null,
+  pages: planPages({ kind: `plan`, pages: [], plan: text }).map((p) => ({ title: p.title, text: p.text, pictures: [], surface: null, questionId: null })),
   surface: null,
   decision: null,
   fresh: false,

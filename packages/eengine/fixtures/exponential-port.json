@@ -1926,11 +1926,6 @@
               "default": null
             },
             {
-              "name": "ultracode",
-              "type": "Bool?",
-              "default": null
-            },
-            {
               "name": "mcpServerIds",
               "type": "List<Text>?",
               "default": null

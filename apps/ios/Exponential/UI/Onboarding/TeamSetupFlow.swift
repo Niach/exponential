@@ -367,7 +367,8 @@ struct TeamSetupBoardStep: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
             }
-            .glassSection()
+            // #EXP-2502 (one card level): the rows are the step card's,
+            // hairline-divided, no group frame of their own.
             if let error = model.board.errorText {
                 Text(error)
                     .font(.exp(size: CGFloat(FeedbackStates.Errors.inlineSize)))
@@ -608,7 +609,9 @@ struct TeamSetupDevicesStep: View {
         return [kind, live].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    /// The catalog Alert (info): the glyph, the title, the body.
+    /// The sandbox notice: the info glyph, the title over the muted body.
+    /// #EXP-2502 (one card level): an inline row of the step card, never a
+    /// framed box (web `devices-step.tsx`, desktop `team_setup.rs`).
     private var sandboxAlert: some View {
         HStack(alignment: .top, spacing: 10) {
             AppIcon(AppIcons.uiInfo, size: AppIcon.Size.small)
@@ -624,11 +627,6 @@ struct TeamSetupDevicesStep: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(12)
-        .overlay(
-            RoundedRectangle(cornerRadius: DesignTokens.Radius.lg)
-                .strokeBorder(DesignTokens.Semantic.blue.opacity(0.7), lineWidth: 1)
-        )
         .accessibilityElement(children: .combine)
     }
 }

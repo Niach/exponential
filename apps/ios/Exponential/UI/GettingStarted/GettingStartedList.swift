@@ -6,7 +6,7 @@ import SwiftUI
 /// block in the list language: a group band (the title, `N of M`, the meter,
 /// Docs as an icon button) over flat hairline-divided ROWS in the fixture's
 /// order. A done row is muted with a green check and stays tappable; the ONE
-/// next row is expanded (the glass-active fill, `why` and ONE primary `cta`
+/// next row is expanded (the glass-active fill, `why` and ONE outline `cta`
 /// button); later rows are plain with a quiet chevron. No numbers, no locked
 /// state, no descriptions on the others (web `@exp/ui` `GettingStartedList`,
 /// desktop `getting_started.rs`, Android `GettingStartedList.kt`).
@@ -225,7 +225,7 @@ struct GettingStartedRow: View {
     }
 
     /// The ONE next row: the glass-active fill between two hairlines, the
-    /// title (medium) with `Next` trailing, the step's `why` and ONE primary
+    /// title (medium) with `Next` trailing, the step's `why` and ONE outline
     /// button. The row and the button both run the target.
     private var expanded: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -246,7 +246,8 @@ struct GettingStartedRow: View {
                     .foregroundStyle(.white.opacity(TextOpacity.tertiary))
                     .fixedSize(horizontal: false, vertical: true)
                 // EXP-1676: web's `Button size="sm"`, the text button's shape.
-                GlassSubmitButton(GettingStarted.cta(entry.key), small: true, action: action)
+                // #EXP-2429: outline; the screen's one primary is its own.
+                GlassSubmitButton(GettingStarted.cta(entry.key), small: true, outline: true, action: action)
                 .accessibilityIdentifier(GettingStarted.TestId.cta)
                 .padding(.top, 8)
             }

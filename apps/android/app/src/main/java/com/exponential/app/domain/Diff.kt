@@ -6,18 +6,18 @@ import at.exponential.domain.ffi.DcDiffLine
 import at.exponential.domain.ffi.DcDiffLineKind
 import at.exponential.domain.ffi.DcDiffParsed
 import at.exponential.domain.ffi.DcDiffStatus
-import at.exponential.domain.ffi.diffAdditionsLabel
-import at.exponential.domain.ffi.diffDeletionsLabel
-import at.exponential.domain.ffi.diffFromPullFile
-import at.exponential.domain.ffi.diffMergeFilesByPath
-import at.exponential.domain.ffi.diffParse
-import at.exponential.domain.ffi.diffParsePatch
-import at.exponential.domain.ffi.diffRender
-import at.exponential.domain.ffi.diffSummaryLabel
-import at.exponential.domain.ffi.diffTotals
-import at.exponential.domain.ffi.diffUnchangedBefore
-import at.exponential.domain.ffi.diffUnchangedBetween
-import at.exponential.domain.ffi.diffUnchangedLabel
+import at.exponential.domain.ffi.DcFast.diffAdditionsLabel
+import at.exponential.domain.ffi.DcFast.diffDeletionsLabel
+import at.exponential.domain.ffi.DcFast.diffFromPullFile
+import at.exponential.domain.ffi.DcFast.diffMergeFilesByPath
+import at.exponential.domain.ffi.DcFast.diffParse
+import at.exponential.domain.ffi.DcFast.diffParsePatch
+import at.exponential.domain.ffi.DcFast.diffRender
+import at.exponential.domain.ffi.DcFast.diffSummaryLabel
+import at.exponential.domain.ffi.DcFast.diffTotals
+import at.exponential.domain.ffi.DcFast.diffUnchangedBefore
+import at.exponential.domain.ffi.DcFast.diffUnchangedBetween
+import at.exponential.domain.ffi.DcFast.diffUnchangedLabel
 
 /**
  * EXP-895 — the ONE diff model every client renders, and the ONE parser that

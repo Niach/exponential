@@ -197,9 +197,6 @@ export const teamsRouter = router({
         teamId: z.string().uuid(),
         name: z.string().min(1).max(255).optional(),
         iconUrl: z.string().url().max(2048).nullable().optional(),
-        // EXP-1105's yolo mode, an OLD client's write (EXP-1709): it maps
-        // onto mergeMode (true = auto, false = approval); never stored.
-        yoloMode: z.boolean().optional(),
         // EXP-1709 (merge-train.json MODE): auto | approval.
         mergeMode: z.enum(teamMergeModeValues).optional(),
         // EXP-630: the estimate scale; `none` switches estimates off (values
@@ -218,7 +215,7 @@ export const teamsRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      const { teamId: id, agentPrompt, yoloMode, ...updates } = input
+      const { teamId: id, agentPrompt, ...updates } = input
       await assertTeamOwner(ctx.session.user.id, id)
       if (updates.leadAssistantId) {
         const [lead] = await ctx.db
@@ -230,10 +227,6 @@ export const teamsRouter = router({
           throw new TRPCError({ code: `BAD_REQUEST`, message: `The lead Assistant must be a team member's Assistant` })
         }
       }
-      if (yoloMode !== undefined && updates.mergeMode === undefined) {
-        updates.mergeMode = yoloMode ? `auto` : `approval`
-      }
-
       return await ctx.db.transaction(async (tx) => {
         const txId = await generateTxId(tx)
         // The prompt rides beside the synced columns but is stamped with its

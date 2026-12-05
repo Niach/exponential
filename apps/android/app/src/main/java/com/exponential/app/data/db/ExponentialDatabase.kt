@@ -2,6 +2,7 @@ package com.exponential.app.data.db
 
 import androidx.room.AutoMigration
 import androidx.room.Database
+import androidx.room.DeleteColumn
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.AutoMigrationSpec
@@ -165,11 +166,20 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     // v145 (#EXP-2372): cloud_devices.starter_repository_id (the zero-setup
     //      onboarding's starter repository), AutoMigration 144 -> 145; only
     //      the cloud_devices shape refetches ([RefetchCloudDevices]).
+    // v146 (#EXP-2307 / #EXP-2504): sessions.ultracode and
+    //      session_reads.story_seen_at leave the synced rows, AutoMigration
+    //      145 -> 146 dropping both columns ([DropUltracodeAndStorySeenAt]);
+    //      no shape refetches (the remaining columns are unchanged).
+    // v147 (#EXP-2512): ci_jobs.held_by + held_reason (a runner's hold on a
+    //      queued job), AutoMigration 146 -> 147; no shape refetches (a hold
+    //      arrives as an update of its own).
     version = ROOM_SCHEMA_VERSION,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 143, to = 144),
         AutoMigration(from = 144, to = 145, spec = RefetchCloudDevices::class),
+        AutoMigration(from = 145, to = 146, spec = DropUltracodeAndStorySeenAt::class),
+        AutoMigration(from = 146, to = 147),
     ],
 )
 @TypeConverters(StringListConverters::class)
@@ -231,3 +241,8 @@ class RefetchCloudDevices : AutoMigrationSpec {
         )
     }
 }
+
+/** v146 (#EXP-2307 / #EXP-2504): `sessions.ultracode` and `session_reads.story_seen_at` are no longer synced. */
+@DeleteColumn(tableName = "sessions", columnName = "ultracode")
+@DeleteColumn(tableName = "session_reads", columnName = "story_seen_at")
+class DropUltracodeAndStorySeenAt : AutoMigrationSpec

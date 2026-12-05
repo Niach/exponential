@@ -78,7 +78,7 @@ export function WeeklyUsageBlock({ view, className }: { view: WeeklyUsageView; c
           </div>
         ))}
       </div>
-      <div className="px-1 text-[11px] text-muted-foreground">{view.resets}</div>
+      <div className="px-1 text-caption text-muted-foreground">{view.resets}</div>
     </div>
   )
 }

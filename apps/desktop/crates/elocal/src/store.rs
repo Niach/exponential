@@ -53,8 +53,6 @@ const COLUMN_TYPES: &[(&str, ColumnType)] = &[
     ("clear_tree", ColumnType::Bool),
     ("plan_mode", ColumnType::Bool),
     ("computer_use", ColumnType::Bool),
-    // Kept until #EXP-2307 (the synced column; nothing reads it).
-    ("ultracode", ColumnType::Bool),
     ("pr_opened_automation", ColumnType::Bool),
     ("pr_merged_automation", ColumnType::Bool),
     ("end_sessions_on_merge", ColumnType::Bool),

@@ -207,7 +207,7 @@ pub(crate) fn ask_inline_field(
             div()
                 .flex_1()
                 .min_w_0()
-                .child(crate::controls::glass_input(state, window, cx).small()),
+                .child(gpui::Styled::h(crate::controls::glass_input(state, window, cx).small(), gpui::px(24.)).px_2()),
         )
         .child(send)
 }

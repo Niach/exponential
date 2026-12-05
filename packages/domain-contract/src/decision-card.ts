@@ -114,16 +114,19 @@ export function reviewRows(
   return rows
 }
 
-/** The card's title: the first page's title, else the plan's first plain line. */
-export function planTitle(pages: readonly DecisionPage[], plan: string): string {
+/** The card's title: the first page's title, else the first plain line of
+ *  the first page with text (#EXP-2296: no stored `plan` markdown). */
+export function planTitle(pages: readonly DecisionPage[]): string {
   const first = pages[0]?.title?.trim()
-  return first || askDockTitle(plan)
+  if (first) return first
+  const text = pages.find((page) => page.text?.trim())?.text ?? ``
+  return askDockTitle(text)
 }
 
 /** #EXP-2327: a plan card's title (the card and the plan page heading): the
- *  card's own title, else the plan's first plain line, else `planTitle`. */
-export function planCardTitle(title: string | null | undefined, pages: readonly DecisionPage[], plan: string): string {
-  return title?.trim() || askDockTitle(plan) || planTitle(pages, plan)
+ *  card's own title, else `planTitle`. */
+export function planCardTitle(title: string | null | undefined, pages: readonly DecisionPage[]): string {
+  return title?.trim() || planTitle(pages)
 }
 
 export interface DecisionHeadline {

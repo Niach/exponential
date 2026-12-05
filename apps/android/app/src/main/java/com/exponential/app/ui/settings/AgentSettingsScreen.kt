@@ -1127,7 +1127,7 @@ private fun AgentVoiceSectionBlock(
     val wakeInput = settings?.let { voiceModel.wakeInput(it, wakeAgents) }
     val wakeRow = wakeInput?.let { AgentWake.row(it, agent.id) } ?: AgentWake.Row(on = false, error = null)
     val wakeError = voiceModel.wakeRefusals[agent.id] ?: wakeRow.error
-    val listening = wakeInput != null && AgentWake.listeners(wakeInput).any { it.agentId == agent.id }
+    val listening = wakeRow.listening
     // While it listens: the Assistant's Wake word detail, read the same way.
     val wakeDetail = if (!listening || settings == null) null else settings.voiceDeviceId?.let { deviceId ->
         Voice.wakeRowDetail(

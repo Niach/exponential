@@ -20,8 +20,12 @@ data class CardSurface(val root: JsonObject, val data: JsonObject?, val version:
  * Android mirror of `packages/domain-contract/src/plan-card.ts` (desktop
  * `domain::plan_card`, iOS ExpCore `PlanCard.swift`). The render rules live
  * in fixtures/plan-card.json's `$comment`; `PlanCardTest` replays
- * `answerIssueCases`, `pictureForCases`, `optionRowsCases` and proves the
- * copy / tiles / test ids / stepper below equal the fixture's.
+ * `answerIssueCases`, `pictureForCases`, `optionRowsCases`, `planPagesCases`,
+ * `planMarkdownCases`, `answerTextCases` and proves the copy / tiles / test
+ * ids / stepper below equal the fixture's. #EXP-2296: a plan card is PAGES
+ * only; [pages], [planQuestions] and [planMarkdown] are its readers, and
+ * [pages]' sealed fallback is the one place a card's `plan` / `questions`
+ * are read.
  */
 object PlanCard {
 
@@ -209,17 +213,15 @@ object PlanCard {
         val parts = mutableListOf<String>()
         if (isPlan) {
             parts += if (str("decision") == "approved") {
-                if (isTrue("fresh")) t.APPROVED_FRESH.replace("{plan}", str("plan")) else t.APPROVED
+                if (isTrue("fresh")) t.APPROVED_FRESH.replace("{plan}", planMarkdown(card)) else t.APPROVED
             } else {
                 t.REJECTED
             }
             val answers = card["answers"] as? JsonObject
-            val lines = (card["questions"] as? JsonArray).orEmpty().mapNotNull { raw ->
-                val question = raw as? JsonObject ?: return@mapNotNull null
-                val id = (question["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@mapNotNull null
-                val picked = strings(answers?.get(id)).takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                val prompt = (question["prompt"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-                t.ANSWER_LINE.replace("{prompt}", prompt).replace("{answer}", picked.joinToString(t.JOINER))
+            // #EXP-2296: the pages' questions in page order ([planQuestions]).
+            val lines = planQuestions(card).mapNotNull { question ->
+                val picked = strings(answers?.get(question.id)).takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                t.ANSWER_LINE.replace("{prompt}", question.prompt).replace("{answer}", picked.joinToString(t.JOINER))
             }
             if (lines.isNotEmpty()) parts += (listOf(t.ANSWERS) + lines).joinToString("\n")
         } else {
@@ -363,14 +365,60 @@ object PlanCard {
         return line.length - rest.length <= 3 && (rest.startsWith("```") || rest.startsWith("~~~"))
     }
 
-    /** One raw question in the page form (null = no string id/prompt). */
-    private fun pageQuestion(raw: JsonElement?, pictures: JsonElement?): SessionTree.SessionChatRow.PlanQuestion? {
+    private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    /** One raw question in the page form (TS `pageQuestion`; null = no string
+     *  id/prompt): `multi` default false, `custom` default true, an option
+     *  without a string label drops, its `picture` label resolved through the
+     *  card's [pictures] ([pictureFor]). */
+    fun pageQuestion(raw: JsonElement?, pictures: JsonElement?): SessionTree.SessionChatRow.PlanQuestion? {
         val question = raw as? JsonObject ?: return null
-        val wrapped = JsonObject(buildMap<String, JsonElement> {
-            put("questions", JsonArray(listOf(question)))
-            pictures?.let { put("pictures", it) }
-        })
-        return SessionTree.planQuestions(wrapped).firstOrNull()
+        val id = question.string("id") ?: return null
+        val prompt = question.string("prompt") ?: return null
+        val resolved = cardPictures(pictures)
+        val options = (question["options"] as? JsonArray).orEmpty().mapNotNull { entry ->
+            val option = entry as? JsonObject ?: return@mapNotNull null
+            val label = option.string("label") ?: return@mapNotNull null
+            SessionTree.SessionChatRow.QuestionChoice(
+                label = label,
+                description = option.string("description")?.takeIf { it.isNotEmpty() },
+                attachmentId = pictureFor(resolved, option.string("picture")),
+            )
+        }
+        fun flag(key: String): String? = (question[key] as? JsonPrimitive)?.takeIf { !it.isString }?.content
+        return SessionTree.SessionChatRow.PlanQuestion(id, prompt, flag("multi") == "true", flag("custom") != "false", options)
+    }
+
+    /** #EXP-2296 (TS `planQuestions`): the questions of a card in page order
+     *  ([pages]; a question card's: its one question). What answers key by
+     *  ([answerIssue], [answerText], [stepperApplies]). */
+    fun planQuestions(card: JsonObject): kotlin.collections.List<SessionTree.SessionChatRow.PlanQuestion> =
+        pages(card).mapNotNull { it.question }
+
+    /** #EXP-2296 (TS `planMarkdown`, `planMarkdownCases`): the plan as ONE
+     *  markdown: each page's blocks `## {title}`, the text and one picture
+     *  embed per picture (`![{label}](/api/attachments/{id})` once uploaded,
+     *  else `![{label}](upload:{label})`); blocks and pages join by a blank
+     *  line (a question-only page adds nothing); nothing = the card's title
+     *  trimmed, else "". A question card = "". The fresh approval's `{plan}`
+     *  and every one-line preview. */
+    fun planMarkdown(card: JsonObject): String {
+        if (card.string("kind") != "plan") return ""
+        val pictures = cardPictures(card["pictures"])
+        val texts = pages(card).mapNotNull { page ->
+            val blocks = listOfNotNull(page.title?.let { "## $it" }, page.text) +
+                page.pictures.map { label -> "![$label](${pictureSrc(label, pictureFor(pictures, label))})" }
+            blocks.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
+        }
+        return texts.joinToString("\n\n").ifEmpty { card.string("title")?.trim().orEmpty() }
+    }
+
+    /** #EXP-2296 (TS `planPreviewText`): a plan's one-line-preview source: a
+     *  DIGEST card's cut `plan` (no pages ride a digest), else [planMarkdown]. */
+    fun planPreviewText(card: JsonObject): String {
+        val digest = card.string("plan")
+        if (digest != null && card["pages"] !is JsonArray) return digest
+        return planMarkdown(JsonObject(card + ("kind" to JsonPrimitive("plan"))))
     }
 
     private fun pictureSrc(label: String, attachmentId: String?): String =
@@ -388,9 +436,12 @@ object PlanCard {
         }
     }
 
-    /** The card as pages (web `planPages`): stored `pages`, else the legacy
-     *  `plan` split at its `## ` headings then one page per question; a
-     *  question card = one page with its text, pictures and the question.
+    /** The card as pages (web `planPages`): stored `pages`; a question card
+     *  = one page with its text, pictures and the question. #EXP-2296 SEALED
+     *  FALLBACK (permanent): a plan without pages (a sealed card from before
+     *  #EXP-2294, whose ciphertext the server cannot backfill) = its `plan`
+     *  split at its `## ` headings, then one page per `questions` entry. The
+     *  ONLY reader of a card's `plan` / `questions` on Android.
      *  #EXP-2374: a declared picture no page shows ([placedLabels]) joins the
      *  FIRST page's pictures, so it never vanishes. */
     fun pages(card: JsonObject): kotlin.collections.List<Page> {
@@ -414,6 +465,7 @@ object PlanCard {
             placed += (card["optionPictures"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
         } else {
             val stored = (card["pages"] as? JsonArray)?.takeIf { it.isNotEmpty() }
+            // No pages = the sealed fallback's raw `questions` (see [pages]).
             val questions = stored?.map { (it as? JsonObject)?.get("question") } ?: (card["questions"] as? JsonArray).orEmpty()
             for (question in questions) {
                 for (option in ((question as? JsonObject)?.get("options") as? JsonArray).orEmpty()) {
@@ -454,6 +506,8 @@ object PlanCard {
                 ).takeIf { it.title != null || it.text != null || it.pictures.isNotEmpty() || it.surface != null || it.question != null }
             }
         }
+        // #EXP-2296 SEALED FALLBACK (permanent, see [pages]): the legacy
+        // `plan` markdown (absent = "") split at `## ` outside a fence.
         val pages = mutableListOf<Page>()
         var title: String? = null
         val lines = mutableListOf<String>()
@@ -476,7 +530,9 @@ object PlanCard {
             lines += line
         }
         flush()
-        SessionTree.planQuestions(card).forEach { pages += Page(question = it) }
+        (card["questions"] as? JsonArray).orEmpty().forEach { raw ->
+            pageQuestion(raw, card["pictures"])?.let { pages += Page(question = it) }
+        }
         return pages
     }
 

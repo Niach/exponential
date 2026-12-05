@@ -5,7 +5,7 @@ import SwiftUI
 // GlassMenuDefaultsTest). Android could restyle material3's `DropdownMenu`
 // through parameters; SwiftUI's `Menu` renders a UIKit `UIMenu` that takes no
 // styling at all, so the anchored popup itself is hand-rolled here. Geometry
-// and colors are byte-matched to Android's: 12pt radius, 0.5pt white-.10
+// and colors are byte-matched to Android's: 12pt radius, 1pt white-.10
 // hairline, 48pt rows with 12pt horizontal padding, white-.9 labels, white-.7
 // icons, white-.06 dividers, and the fill composited as white .06 over
 // `DesignTokens.Palette.card` (#171717) — the opaque #252525 Android spells as
@@ -32,7 +32,7 @@ import SwiftUI
 public enum GlassMenuTokens {
     /// 12pt — the CARD rung of the glass ladder, Android's `SectionRadius`.
     public static let radius: CGFloat = 12
-    public static let hairline: CGFloat = 0.5
+    public static let hairline: CGFloat = GlassTokens.hairline
     /// White .10 — the card stroke.
     public static let strokeOpacity: Double = 0.10
     /// Android/material pins menu rows at 48dp; already past the 44pt target.

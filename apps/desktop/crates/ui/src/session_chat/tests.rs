@@ -33,7 +33,7 @@ fn an_agent_chats_plan_opens_as_its_own_page(cx: &mut gpui::TestAppContext) {
             "session_id": "r1",
             "author_kind": "agent",
             "body": "",
-            "card": { "kind": "plan", "plan": "# Ship it", "decision": decision },
+            "card": { "kind": "plan", "pages": [{"text": "# Ship it"}], "decision": decision },
             "created_at": "2026-11-04T10:00:00.000Z",
         }))
         .unwrap();
@@ -905,7 +905,7 @@ fn a_session_opened_from_an_agent_chat_has_a_way_back(cx: &mut gpui::TestAppCont
             "session_id": "plain-chat",
             "author_kind": "agent",
             "body": "",
-            "card": { "kind": "plan", "plan": "# Ship it", "decision": null },
+            "card": { "kind": "plan", "pages": [{"text": "# Ship it"}], "decision": null },
             "created_at": "2026-11-04T10:00:00.000Z",
         }))
         .unwrap();

@@ -820,7 +820,10 @@ extension XCTestCase {
             NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "tree-row-\(kind)", name)
         ).firstMatch
         if row.waitForExistence(timeout: Wait.sync) {
-            for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+            // A row under the floating tab bar counts as hittable, but the tap
+            // lands on the bar (the Assistant tab): scroll it clear of it too.
+            let bar = ["tab-assistant", "tab-chats"].map { app.buttons[$0] }.filter(\.exists).map(\.frame.minY).min() ?? .infinity
+            for _ in 0..<4 where !row.isHittable || row.frame.maxY > bar - 8 { app.swipeUp() }
             return row
         }
         let folders = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'sidebar-folder-'"))

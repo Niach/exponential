@@ -950,7 +950,7 @@ fn sealed_request_waits_for_its_key() {
 
 #[test]
 fn answered_card_mirrors_the_servers_merge() {
-    let plan = serde_json::json!({"kind": "plan", "plan": "Do it", "questions": [{"id": "q"}]});
+    let plan = serde_json::json!({"kind": "plan", "pages": [{"text": "Do it"}, {"question": {"id": "q", "prompt": "Q?", "options": []}}]});
     let input = api::sessions::AnswerInput {
         message_id: "m".into(),
         decision: Some("approved".into()),
@@ -4351,7 +4351,7 @@ fn tool_card(id: &str, session_id: &str, card: serde_json::Value) -> MessageRow 
 }
 
 fn approved_plan() -> serde_json::Value {
-    serde_json::json!({"kind": "plan", "plan": "1. One", "decision": "approved", "fresh": false})
+    serde_json::json!({"kind": "plan", "pages": [{"text": "1. One"}], "decision": "approved", "fresh": false})
 }
 
 /// EXP-1280: an answered tool-posted card of a live session is the
@@ -4363,8 +4363,8 @@ fn an_answered_tool_card_is_delivered_as_the_next_turn() {
     // #EXP-2324: an answer's pictures and files end its text (the
     // engine localizes them like a message's), the fresh one's too.
     let shot = serde_json::json!([{"id": "11111111-2222-3333-4444-555555555555", "name": "a.png", "image": true}]);
-    let fresh = serde_json::json!({"kind": "plan", "plan": "1. One", "decision": "approved", "fresh": true, "answerAttachments": shot});
-    let rejected = serde_json::json!({"kind": "plan", "plan": "1.", "decision": "rejected", "feedback": "Smaller."});
+    let fresh = serde_json::json!({"kind": "plan", "pages": [{"text": "1. One"}], "decision": "approved", "fresh": true, "answerAttachments": shot});
+    let rejected = serde_json::json!({"kind": "plan", "pages": [{"text": "1."}], "decision": "rejected", "feedback": "Smaller."});
     let question = serde_json::json!({"kind": "question", "question": "Which?", "options": ["a"], "answers": ["a"]});
     let mut engine_card = tool_card("e1", "l1", question.clone());
     engine_card.card.as_mut().unwrap()["questionId"] = serde_json::json!("q-9");
@@ -4484,7 +4484,7 @@ fn a_plan_mode_off_flip_waits_for_the_plan_card_it_belongs_to() {
     let planning = SessionRow { plan_mode: true, ..session("sess-1", "idle", DEV, "t") };
     let flipped = SessionRow { plan_mode: false, ..planning.clone() };
     let view = LiveView { options: Some(LaunchedOptions::of(&planning, Some(Vec::new()))), ..LiveView::default() };
-    let mut open = tool_card("p1", "sess-1", serde_json::json!({"kind": "plan", "plan": "1. One"}));
+    let mut open = tool_card("p1", "sess-1", serde_json::json!({"kind": "plan", "pages": [{"text": "1. One"}]}));
     open.answered_at = None;
     // The flipped row lands first: held, nothing steered.
     let first = Pass::new(vec![flipped.clone()], vec![open.clone()]).live("sess-1", view.clone()).run();
@@ -4498,7 +4498,7 @@ fn a_plan_mode_off_flip_waits_for_the_plan_card_it_belongs_to() {
     let rejected = tool_card(
         "p1",
         "sess-1",
-        serde_json::json!({"kind": "plan", "plan": "1.", "decision": "rejected", "feedback": "Smaller."}),
+        serde_json::json!({"kind": "plan", "pages": [{"text": "1."}], "decision": "rejected", "feedback": "Smaller."}),
     );
     let held = Pass::new(vec![flipped.clone()], vec![rejected]).live("sess-1", view.clone()).run();
     assert!(matches!(held.as_slice(), [PickupAction::DeliverAnswer { approved: false, .. }]), "{held:?}");
@@ -4545,7 +4545,7 @@ fn an_answered_tool_card_resumes_a_session_without_an_engine() {
 /// never an approval, never fresh.
 #[test]
 fn a_dismissed_tool_card_is_delivered_as_its_dismissed_line() {
-    let plan = serde_json::json!({"kind": "plan", "plan": "1. One", "decision": "dismissed", "fresh": false, "dismissed": true});
+    let plan = serde_json::json!({"kind": "plan", "pages": [{"text": "1. One"}], "decision": "dismissed", "fresh": false, "dismissed": true});
     let question = serde_json::json!({"kind": "question", "question": "Which?", "options": ["A"], "dismissed": true});
     assert!(is_answered_tool_card(&tool_card("p1", "l1", plan.clone())));
     assert!(!card_approved(&plan) && !card_fresh(&plan));
@@ -4577,7 +4577,7 @@ fn a_dismissed_tool_card_is_delivered_as_its_dismissed_line() {
 }
 
 fn superseded_plan() -> serde_json::Value {
-    serde_json::json!({"kind": "plan", "plan": "1. Old", "decision": "superseded"})
+    serde_json::json!({"kind": "plan", "pages": [{"text": "1. Old"}], "decision": "superseded"})
 }
 
 /// FEED-140: a plan card the server resolved `superseded` (the agent

@@ -31,7 +31,7 @@ import {
   Button,
   conceptIcon,
   getDeviceIcon,
-  GlassRow,
+  GlassGroup,
   GlassSectionHeader,
   Input,
   Label,
@@ -294,7 +294,10 @@ export function DeviceSetup({
     <div className="flex flex-col gap-4" data-testid="device-setup">
       {/* #EXP-2369: the cloud device card leads the block (seam-fed). */}
       <CloudDeviceSetupCard />
-      <GlassRow className="flex-col items-stretch gap-3">
+      {/* #EXP-2502 (one card level): every block is a plain section of its
+          host's card (the step card, the Add device dialog), never a card of
+          its own. */}
+      <section className="flex flex-col gap-3">
         <div className="flex items-center gap-2 text-sm font-medium">
           <DesktopIcon className="size-4 shrink-0" />
           {DEVICE_CARD_COPY.desktop.title}
@@ -322,9 +325,9 @@ export function DeviceSetup({
             </a>
           </Button>
         </div>
-      </GlassRow>
+      </section>
 
-      <GlassRow className="flex-col items-stretch gap-3">
+      <section className="flex flex-col gap-3">
         <div className="flex items-center gap-2 text-sm font-medium">
           <ServerIcon className="size-4 shrink-0" />
           {DEVICE_CARD_COPY.server.title}
@@ -333,8 +336,9 @@ export function DeviceSetup({
           {DEVICE_CARD_COPY.server.description}
         </p>
         <div className="relative">
+          {/* The command: plain mono lines, the copy control trailing (no box). */}
           <pre
-            className="rounded-md border bg-muted/30 p-3 pr-10 text-left text-xs break-all whitespace-pre-wrap"
+            className="py-1.5 pr-10 text-left text-xs break-all whitespace-pre-wrap"
             data-testid="install-snippet"
           >
             {displayedSnippet(origin, minted?.token)}
@@ -385,7 +389,7 @@ export function DeviceSetup({
             </form>
           )
         )}
-      </GlassRow>
+      </section>
 
       {/* #EXP-2175 (runner-settings.json `onboarding`): Run CI on this
           computer, per own desktop or server device. */}
@@ -421,7 +425,9 @@ export function OwnDevicesList({
           title={ONBOARDING_COPY.devices.none}
         />
       ) : (
-        <div className="flex flex-col gap-2">
+        // #EXP-2502: the rows of the host's card, divided by hairlines (no
+        // card per device).
+        <GlassGroup bare>
           {devices.map((device) => {
             const online = deviceIsOnline(device)
             // The first signed-out agent is what the pill signs in; a
@@ -434,9 +440,9 @@ export function OwnDevicesList({
             // one action) instead of the bare Sign in pill.
             const hasDoctor = Boolean(device.doctor)
             return (
-              <GlassRow
+              <div
                 key={device.deviceId}
-                className={hasDoctor ? `flex-col items-stretch gap-1` : undefined}
+                className={hasDoctor ? `flex flex-col items-stretch gap-1 py-3` : `flex items-center gap-3 py-3`}
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <KindIcon className="size-4 shrink-0 text-foreground/70" />
@@ -463,12 +469,12 @@ export function OwnDevicesList({
                   )}
                 </div>
                 {hasDoctor && (
-                  <DeviceReadinessBlock device={device} problemsOnly className="-mx-3 -mb-3" />
+                  <DeviceReadinessBlock device={device} problemsOnly className="-mb-3" />
                 )}
-              </GlassRow>
+              </div>
             )
           })}
-        </div>
+        </GlassGroup>
       )}
     </div>
   )

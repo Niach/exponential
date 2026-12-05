@@ -1080,6 +1080,7 @@ object SessionTree {
         data class Plan(
             override val id: String,
             val sessionId: String,
+            /** #EXP-2296: `planMarkdown(card)`, a preview; never split. */
             val plan: String,
             val decision: String?,
             val fresh: Boolean = false,
@@ -1101,8 +1102,10 @@ object SessionTree {
             val title: String? = null,
         ) : SessionChatRow {
             /** #EXP-2294: the card's pages (plan-card.json `pages`), set by
-             *  [askRow]; outside equality (derived from the card). */
-            var pages: List<PlanCard.Page>? = null
+             *  [askRow]; outside equality (derived from the card). #EXP-2296:
+             *  ALWAYS set (a sealed card from before pages splits in
+             *  [PlanCard.pages], the one fallback): no reader splits [plan]. */
+            var pages: List<PlanCard.Page> = emptyList()
                 internal set
         }
 
@@ -1232,13 +1235,15 @@ object SessionTree {
                 withdrawn = if (card.isTrue("withdrawn")) true else null,
                 withdrawnReason = if (card.isTrue("withdrawn")) card.str("withdrawnReason")?.takeIf { it.isNotEmpty() } else null,
             ).also { it.pages = PlanCard.paintedPages(card) }
-            DomainContract.messageCardKindPlan -> SessionChatRow.Plan(
+            // #EXP-2296: read through the pages alone (computed once).
+            DomainContract.messageCardKindPlan -> PlanCard.paintedPages(card).let { pages -> SessionChatRow.Plan(
                 id = message.id,
                 sessionId = message.sessionId,
-                plan = card.text("plan"),
+                // #EXP-2296: the pages as one markdown (previews, a fresh approval).
+                plan = PlanCard.planMarkdown(card),
                 decision = card.str("decision"),
                 fresh = card.isTrue("fresh"),
-                questions = planQuestions(card),
+                questions = pages.mapNotNull { it.question },
                 surface = cardSurface(card["surface"]),
                 answers = planAnswers(card["answers"]),
                 feedback = card.str("feedback")?.takeIf { it.isNotEmpty() },
@@ -1246,8 +1251,8 @@ object SessionTree {
                 answerAttachments = PlanCard.answerAttachments(card),
                 withdrawn = if (card.isTrue("withdrawn")) true else null,
                 withdrawnReason = if (card.isTrue("withdrawn")) card.str("withdrawnReason")?.takeIf { it.isNotEmpty() } else null,
-                title = card.str("title"),
-            ).also { it.pages = PlanCard.paintedPages(card) }
+                title = card.str("title")?.trim()?.takeIf { it.isNotEmpty() },
+            ).also { it.pages = pages } }
             else -> null
         }
     }
@@ -1305,27 +1310,10 @@ object SessionTree {
         }
     }
 
-    /** A plan card's `questions`; a malformed question (no string id/prompt)
-     *  or option (no string label) drops. */
-    fun planQuestions(card: JsonObject): List<SessionChatRow.PlanQuestion> {
-        val questions = card["questions"] as? JsonArray ?: return emptyList()
-        val pictures = PlanCard.cardPictures(card["pictures"])
-        return questions.mapNotNull { raw ->
-            val question = raw as? JsonObject ?: return@mapNotNull null
-            val id = question.str("id") ?: return@mapNotNull null
-            val prompt = question.str("prompt") ?: return@mapNotNull null
-            val options = (question["options"] as? JsonArray).orEmpty().mapNotNull { entry ->
-                val option = entry as? JsonObject ?: return@mapNotNull null
-                val label = option.str("label") ?: return@mapNotNull null
-                SessionChatRow.QuestionChoice(
-                    label = label,
-                    description = option.str("description")?.takeIf { it.isNotEmpty() },
-                    attachmentId = PlanCard.pictureFor(pictures, option.str("picture")),
-                )
-            }
-            SessionChatRow.PlanQuestion(id, prompt, question.isTrue("multi"), !question.isFalse("custom"), options)
-        }
-    }
+    /** EXP-1280: a plan card's questions in the row form = [PlanCard.planQuestions]
+     *  (its pages' questions in page order, #EXP-2296), option pictures resolved. */
+    fun planQuestions(card: JsonObject): List<SessionChatRow.PlanQuestion> =
+        PlanCard.planQuestions(JsonObject(card + ("kind" to JsonPrimitive(DomainContract.messageCardKindPlan))))
 
     /** A card's inline surface: an object with a `root` object, else null. */
     fun cardSurface(raw: kotlinx.serialization.json.JsonElement?): CardSurface? {

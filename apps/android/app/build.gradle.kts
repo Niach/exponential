@@ -135,6 +135,48 @@ val robolectricJars = tasks.register<Sync>("robolectricJars") {
     into(robolectricJarsDir)
 }
 
+// #EXP-2499: the JVM unit tests load five Rust facades' host builds through
+// JNA from `jna.library.path`. A missing one showed up as 14 reds of
+// UnsatisfiedLinkError / NoClassDefFoundError, and so did one older than its
+// crate's sources (a shared CARGO_TARGET_DIR). The test task checks them
+// first and fails with the lib, the path searched and the command that
+// rebuilds it. EXP_SKIP_HOST_LIB_CHECK=1 skips the check.
+class HostLib(val lib: String, val build: String, val crates: List<String>)
+val hostLibs = listOf(
+    HostLib("exponential_net_ffi", "cargo build -p exponential-net-ffi --release --features cli", listOf("enet-core", "exponential-net-ffi")),
+    HostLib("eengine_ffi", "cargo build -p eengine-ffi --release --features cli", listOf("eengine", "eengine-core", "eengine-express", "eengine-ffi", "eui-core")),
+    HostLib("chat_store_ffi", "cargo build -p chat-store-ffi --release", listOf("chat-store", "chat-store-ffi")),
+    HostLib("domain_ffi", "cargo build -p domain-ffi --release", listOf("domain", "domain-ffi", "eengine", "eengine-core", "eui-core", "uicore-model")),
+    HostLib("exponential_ui_ffi", "cargo build -p exponential-ui-ffi --release", listOf("eui-core", "eui-motion", "exponential-ui-ffi")),
+)
+val hostLibDir = File(cargoTarget, "release")
+fun hostLibFile(lib: String): File {
+    val os = System.getProperty("os.name").lowercase()
+    val name = when {
+        os.contains("mac") -> "lib$lib.dylib"
+        os.contains("win") -> "$lib.dll"
+        else -> "lib$lib.so"
+    }
+    return File(hostLibDir, name)
+}
+/** The newest source (src/, build.rs, Cargo.toml) of the crates a host lib links, in ms. */
+fun newestSource(crates: List<String>): Pair<File, Long>? =
+    crates.map { File(repoRoot, "apps/desktop/crates/$it") }
+        .flatMap { crate ->
+            listOf(File(crate, "Cargo.toml"), File(crate, "build.rs")).filter { it.isFile } +
+                File(crate, "src").walkTopDown().filter { it.isFile }.toList()
+        }
+        .maxByOrNull { it.lastModified() }
+        ?.let { it to it.lastModified() }
+fun hostLibProblems(): List<String> = hostLibs.mapNotNull { h ->
+    val file = hostLibFile(h.lib)
+    if (!file.isFile) return@mapNotNull "${file.name} is missing from $hostLibDir.\n    Build it: (cd apps/desktop && ${h.build})"
+    val newest = newestSource(h.crates) ?: return@mapNotNull null
+    if (newest.second > file.lastModified()) {
+        "${file.name} in $hostLibDir is older than ${newest.first.relativeTo(repoRoot)}.\n    Rebuild it: (cd apps/desktop && ${h.build})"
+    } else null
+}
+
 // #EXP-2430: Room exports every schema version here (committed); the
 // AutoMigrations of the synced tables are generated from consecutive ones.
 ksp {
@@ -164,7 +206,21 @@ android {
             it.jvmArgs("--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED")
             // PushSealFixtureTest (EXP-1435) + the eNet install tests (EXP-1457): the
             // facade's host build + the shared vectors.
-            it.systemProperty("jna.library.path", File(cargoTarget, "release").absolutePath)
+            it.systemProperty("jna.library.path", hostLibDir.absolutePath)
+            // #EXP-2499: the host libs are inputs (a rebuilt lib never reuses a
+            // cached pass) and are checked before any test runs.
+            it.inputs.files(hostLibs.map { h -> hostLibFile(h.lib) })
+                .withPropertyName("hostLibs").withPathSensitivity(PathSensitivity.NAME_ONLY)
+            it.doFirst {
+                val problems = if (System.getenv("EXP_SKIP_HOST_LIB_CHECK") == "1") emptyList() else hostLibProblems()
+                if (problems.isNotEmpty()) {
+                    throw GradleException(
+                        "The JVM unit tests load Rust host libs through JNA (jna.library.path = $hostLibDir), " +
+                            "and ${problems.size} of them can't be used:\n  - " + problems.joinToString("\n  - ") +
+                            "\nSet CARGO_TARGET_DIR to the target you built into. EXP_SKIP_HOST_LIB_CHECK=1 skips this check.",
+                    )
+                }
+            }
             it.systemProperty("exponential.push.sealFixture", File(repoRoot, "packages/domain-contract/fixtures/push-seal.json").absolutePath)
             it.systemProperty("exponential.enet.installFixture", File(repoRoot, "packages/domain-contract/fixtures/install-register.json").absolutePath)
             // EXP-1459: the sealed-content vectors (SealedContentFixtureTest).

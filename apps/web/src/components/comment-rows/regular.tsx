@@ -281,7 +281,7 @@ export function RegularCommentRow({
                   reporterName={reply.reporterName}
                   reporterEmail={reply.reporterEmail}
                   size={20}
-                  className="mt-0.5 [&_[data-slot=avatar-fallback]]:text-[10px]"
+                  className="mt-0.5 [&_[data-slot=avatar-fallback]]:text-caption"
                 />
                 <div className="min-w-0 flex-1">
                   <CommentCardContent {...reply} />

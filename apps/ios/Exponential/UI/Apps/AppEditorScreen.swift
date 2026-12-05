@@ -498,7 +498,8 @@ struct AppEditorScreen: View {
                             .foregroundStyle(.white)
                         Spacer(minLength: 8)
                         if canWrite, viewing != app.publishedVersion {
-                            GlassPill(Apps.Copy.publish, mode: .action { requestPublish(app, number: viewing) }, primary: true, enabled: publishing == nil)
+                            // #EXP-2429: not primary; the screen's one primary is the header's Publish (×4).
+                            GlassPill(Apps.Copy.publish, mode: .action { requestPublish(app, number: viewing) }, enabled: publishing == nil)
                                 .accessibilityIdentifier("app-editor-viewing-publish")
                         }
                         if canWrite, viewing != app.headVersion {

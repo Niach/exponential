@@ -3294,6 +3294,7 @@ fn a_repo_clone_payload_names_its_repository() {
 
 /// #EXP-2372: the clone mints its token first; an unreachable server fails
 /// it before any git runs (nothing on disk).
+#[cfg(unix)]
 #[test]
 fn a_repo_clone_without_a_token_fails_before_git() {
     let dir = temp_dir("repo-clone");

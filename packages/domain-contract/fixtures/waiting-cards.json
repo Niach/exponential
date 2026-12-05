@@ -44,7 +44,14 @@
       "name": "a plan with no decision waits",
       "card": {
         "kind": "plan",
-        "plan": "1. One"
+        "pages": [
+          {
+            "title": null,
+            "text": "1. One",
+            "pictures": [],
+            "question": null
+          }
+        ]
       },
       "answeredAt": null,
       "expected": "waiting"
@@ -53,7 +60,14 @@
       "name": "a plan with a null decision waits",
       "card": {
         "kind": "plan",
-        "plan": "1. One",
+        "pages": [
+          {
+            "title": null,
+            "text": "1. One",
+            "pictures": [],
+            "question": null
+          }
+        ],
         "decision": null
       },
       "answeredAt": null,
@@ -63,7 +77,14 @@
       "name": "an approved plan",
       "card": {
         "kind": "plan",
-        "plan": "1.",
+        "pages": [
+          {
+            "title": null,
+            "text": "1.",
+            "pictures": [],
+            "question": null
+          }
+        ],
         "decision": "approved"
       },
       "answeredAt": "2026-11-01T00:00:00Z",
@@ -73,7 +94,14 @@
       "name": "a rejected plan",
       "card": {
         "kind": "plan",
-        "plan": "1.",
+        "pages": [
+          {
+            "title": null,
+            "text": "1.",
+            "pictures": [],
+            "question": null
+          }
+        ],
         "decision": "rejected"
       },
       "answeredAt": "2026-11-01T00:00:00Z",
@@ -83,7 +111,14 @@
       "name": "a superseded plan",
       "card": {
         "kind": "plan",
-        "plan": "1.",
+        "pages": [
+          {
+            "title": null,
+            "text": "1.",
+            "pictures": [],
+            "question": null
+          }
+        ],
         "decision": "superseded"
       },
       "answeredAt": "2026-11-01T00:00:00Z",
@@ -93,7 +128,14 @@
       "name": "a dismissed plan",
       "card": {
         "kind": "plan",
-        "plan": "1.",
+        "pages": [
+          {
+            "title": null,
+            "text": "1.",
+            "pictures": [],
+            "question": null
+          }
+        ],
         "decision": "dismissed",
         "dismissed": true,
         "fresh": false
@@ -105,7 +147,14 @@
       "name": "a plan dismissed by its decision alone",
       "card": {
         "kind": "plan",
-        "plan": "1.",
+        "pages": [
+          {
+            "title": null,
+            "text": "1.",
+            "pictures": [],
+            "question": null
+          }
+        ],
         "decision": "dismissed"
       },
       "answeredAt": null,
@@ -205,14 +254,26 @@
       "name": "a plan",
       "card": {
         "kind": "plan",
-        "plan": "1. One",
-        "questions": [],
+        "pages": [
+          {
+            "title": null,
+            "text": "1. One",
+            "pictures": [],
+            "question": null
+          }
+        ],
         "decision": null
       },
       "expected": {
         "kind": "plan",
-        "plan": "1. One",
-        "questions": [],
+        "pages": [
+          {
+            "title": null,
+            "text": "1. One",
+            "pictures": [],
+            "question": null
+          }
+        ],
         "decision": "dismissed",
         "fresh": false,
         "dismissed": true
@@ -659,8 +720,14 @@
           "id": "m2",
           "card": {
             "kind": "plan",
-            "plan": "1. One",
-            "questions": [],
+            "pages": [
+              {
+                "title": null,
+                "text": "1. One",
+                "pictures": [],
+                "question": null
+              }
+            ],
             "decision": null
           },
           "answeredAt": null
@@ -678,7 +745,14 @@
           "id": "m4",
           "card": {
             "kind": "plan",
-            "plan": "1. Old",
+            "pages": [
+              {
+                "title": null,
+                "text": "1. Old",
+                "pictures": [],
+                "question": null
+              }
+            ],
             "decision": "superseded"
           },
           "answeredAt": "2026-11-20T10:00:00Z"
@@ -723,8 +797,14 @@
           "id": "m2",
           "card": {
             "kind": "plan",
-            "plan": "1. One",
-            "questions": [],
+            "pages": [
+              {
+                "title": null,
+                "text": "1. One",
+                "pictures": [],
+                "question": null
+              }
+            ],
             "decision": "dismissed",
             "fresh": false,
             "dismissed": true
@@ -826,13 +906,27 @@
       "name": "a plan with a reason (trimmed)",
       "card": {
         "kind": "plan",
-        "plan": "1. One",
+        "pages": [
+          {
+            "title": null,
+            "text": "1. One",
+            "pictures": [],
+            "question": null
+          }
+        ],
         "decision": null
       },
       "reason": "  Moot: CI is green again. ",
       "expected": {
         "kind": "plan",
-        "plan": "1. One",
+        "pages": [
+          {
+            "title": null,
+            "text": "1. One",
+            "pictures": [],
+            "question": null
+          }
+        ],
         "decision": "dismissed",
         "fresh": false,
         "dismissed": true,
@@ -889,7 +983,14 @@
       "name": "a dismissed plan",
       "card": {
         "kind": "plan",
-        "plan": "1.",
+        "pages": [
+          {
+            "title": null,
+            "text": "1.",
+            "pictures": [],
+            "question": null
+          }
+        ],
         "decision": "dismissed",
         "dismissed": true
       },
@@ -915,7 +1016,14 @@
       "name": "a withdrawn plan with a reason",
       "card": {
         "kind": "plan",
-        "plan": "1.",
+        "pages": [
+          {
+            "title": null,
+            "text": "1.",
+            "pictures": [],
+            "question": null
+          }
+        ],
         "decision": "dismissed",
         "dismissed": true,
         "withdrawn": true,

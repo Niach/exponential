@@ -226,7 +226,7 @@ private struct NodeBody: View {
         }
         .overlay {
             if model.focusVisible(node.id), style.shadows.isEmpty {
-                FocusRing(style: style, size: size, color: model.color("ring") ?? model.ink(index).opacity(0.5))
+                FocusRing(style: style, size: size, color: FocusRing.color(ring: model.color("ring"), destructive: model.color("destructive"), ink: model.ink(index), destructiveButton: node.component == "Button" && node.part == nil && node.props.str("variant") == "destructive", mode: model.mode))
             }
         }
     }

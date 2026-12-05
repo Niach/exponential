@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::ask_dock::{ask_dock_label, ask_dock_title, AskDockKind};
 use crate::stack::StackConstants;
 
-const DOCK_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/dock.json");
+runtime_fixture! { const DOCK_JSON = "dock.json"; }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Counted {
@@ -95,6 +95,9 @@ pub struct DockSpec {
     pub sheet: DockSheetSpec,
     pub motion: DockMotion,
     pub order: Vec<String>,
+    /// How long after a host's data loads its cards still count as already
+    /// waiting (auto-open seeds over it).
+    pub auto_open_grace_ms: u64,
 }
 
 /// The Dock's copy, icons, test ids, pile, sheet and motion.
@@ -615,7 +618,7 @@ mod tests {
     use serde_json::Value;
 
     fn fixture() -> Value {
-        serde_json::from_str(DOCK_JSON).unwrap()
+        serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/dock.json")).unwrap()
     }
 
     #[test]

@@ -197,7 +197,6 @@ vi.mock(`@/lib/client-version`, async (importOriginal) => ({
 }))
 
 import {
-  AGENT_IMPORT_REMOVED,
   AGENT_LONG_LIVED_CLAUDE_ONLY,
   AGENT_LOGIN_CANCELLED,
   clampAgentAccounts,
@@ -2538,24 +2537,6 @@ describe(`devices.createCommand — agent_login`, () => {
       kind: `agent_login`,
       payload: { agent: `claude`, switch: `true`, profileId: `p-work` },
     })
-  })
-
-  // EXP-1532: the import is retired — an old client's is refused with the
-  // sentence, never queued (nor turned into a plain sign-in).
-  it(`refuses an import`, async () => {
-    for (const extra of [{}, { profileId: `p-work` }]) {
-      h.state.selectQueue = [[{ id: `row-1`, caps: [`agent-login`] }]]
-      await expect(
-        caller.createCommand({
-          deviceId: `dev-1`,
-          kind: `agent_login`,
-          agent: `claude`,
-          import: true,
-          ...extra,
-        })
-      ).rejects.toMatchObject({ code: `BAD_REQUEST`, message: AGENT_IMPORT_REMOVED })
-    }
-    expect(h.state.inserted).toHaveLength(0)
   })
 
   // EXP-1533: "Keep signed in" — a long-lived claude login for one profile.

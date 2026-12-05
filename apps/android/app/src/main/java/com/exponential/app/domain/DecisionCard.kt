@@ -271,17 +271,16 @@ object DecisionCard {
             ReviewRow(question.id, step, question.prompt, if (labels.isEmpty()) null else labels.joinToString(", "))
         }
 
-    /** The card's title: the first page's title, else the plan's first plain line. */
-    fun planTitle(pages: List<Page>, plan: String): String =
-        pages.firstOrNull()?.title?.trim()?.takeIf { it.isNotEmpty() } ?: AskDock.askDockTitle(plan)
+    /** The card's title: the first page's title, else the first plain line
+     *  of the first page with text (#EXP-2296: no stored `plan` markdown). */
+    fun planTitle(pages: List<Page>): String =
+        pages.firstOrNull()?.title?.trim()?.takeIf { it.isNotEmpty() }
+            ?: AskDock.askDockTitle(pages.firstOrNull { !it.text.isNullOrBlank() }?.text.orEmpty())
 
     /** #EXP-2327: a plan card's title (the card and the plan page heading,
-     *  `cardTitleCases`): the card's own title, else the plan's first plain
-     *  line, else [planTitle]. */
-    fun planCardTitle(title: String?, pages: List<Page>, plan: String): String =
-        title?.trim()?.takeIf { it.isNotEmpty() }
-            ?: AskDock.askDockTitle(plan).takeIf { it.isNotEmpty() }
-            ?: planTitle(pages, plan)
+     *  `cardTitleCases`): the card's own title, else [planTitle]. */
+    fun planCardTitle(title: String?, pages: List<Page>): String =
+        title?.trim()?.takeIf { it.isNotEmpty() } ?: planTitle(pages)
 
     /** #EXP-2333: the page dots (`dotsCases`): more than one step, and on a
      *  phone never beside a secondary (the header's counter says where). */
@@ -306,12 +305,6 @@ object DecisionCard {
         append(if (kind == Kind.Plan) Copy.PLAN else Copy.QUESTION)
         sessionName?.takeIf { it.isNotBlank() }?.let { append(Copy.SEPARATOR).append(it) }
     }
-
-    // ── #EXP-2294 stand-in: planPages until P1's mirror lands ─────────────
-    // A row built by hand (no card) pages like [PlanCard.pages]' legacy rule:
-    // the text split at `## ` headings (each section a page, its heading =
-    // the title; a non-blank preamble = an untitled page), then one page per
-    // question.
 
     /** A [PlanCard.Page] (planPages, #EXP-2294) as the card reads it. */
     fun page(page: PlanCard.Page): Page = Page(
@@ -344,38 +337,6 @@ object DecisionCard {
         if (pageCount == null) return if (questionCount > 0) counted(questionCount, Copy.COUNTS_QUESTIONS) else ""
         val asked = minOf(questionCount, pageCount)
         return countsLine(List(pageCount) { index -> Page(question = if (index < asked) PageQuestion("q$index", "") else null) })
-    }
-
-    /** A row built by hand (no card): the legacy rule (#EXP-2294's fallback). */
-    fun planPages(plan: String, questions: List<SessionTree.SessionChatRow.PlanQuestion>): List<Page> =
-        legacyPlanPages(plan, questions)
-
-    fun legacyPlanPages(plan: String, questions: List<SessionTree.SessionChatRow.PlanQuestion>): List<Page> {
-        val pages = mutableListOf<Page>()
-        var title: String? = null
-        val body = StringBuilder()
-        var fenced = false
-        var preamble = true
-        fun flush() {
-            val text = body.toString().trim().ifEmpty { null }
-            if (!preamble || text != null) pages += Page(title = title, text = text)
-            body.clear()
-        }
-        for (line in plan.lines()) {
-            if (line.trimStart().startsWith("```")) fenced = !fenced
-            if (!fenced && line.startsWith("## ")) {
-                flush()
-                preamble = false
-                title = line.removePrefix("## ").trim()
-                continue
-            }
-            body.append(line).append('\n')
-        }
-        flush()
-        questions.forEach { q ->
-            pages += Page(question = PageQuestion(q.id, q.prompt, q.options, q.multi, q.custom))
-        }
-        return pages
     }
 
     /** A question card = ONE page holding its question ([PlanCard.pages]). */

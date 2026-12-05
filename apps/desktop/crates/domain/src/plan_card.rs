@@ -388,28 +388,23 @@ pub fn answer_issue(card: &Value, input: &CardAnswerInput) -> Option<AnswerIssue
             Some(CardAnswers::ByQuestion(map)) => map,
             _ => &empty,
         };
-        let questions = array_field(card, "questions");
+        // #EXP-2296: the pages' questions in page order.
+        let questions = plan_questions(card);
         for id in answers.keys() {
-            if !questions.iter().any(|question| str_field(question, "id") == Some(id.as_str())) {
+            if !questions.iter().any(|question| question.id == *id) {
                 return Some(AnswerIssue::Unknown);
             }
         }
-        for question in questions {
-            let id = str_field(question, "id").unwrap_or_default();
-            let picked = trimmed_picks(answers.get(id).map(Vec::as_slice).unwrap_or(&[]));
+        for question in &questions {
+            let picked = trimmed_picks(answers.get(&question.id).map(Vec::as_slice).unwrap_or(&[]));
             if picked.is_empty() {
                 if decision == Some("approved") {
                     return Some(AnswerIssue::Missing);
                 }
                 continue;
             }
-            let labels: Vec<String> = array_field(question, "options")
-                .iter()
-                .map(|option| str_field(option, "label").unwrap_or_default().to_owned())
-                .collect();
-            let multi = question.get("multi").and_then(Value::as_bool) == Some(true);
-            let custom = question.get("custom").and_then(Value::as_bool) != Some(false);
-            if let Some(issue) = option_issue(&labels, multi, custom, &picked) {
+            let labels: Vec<String> = question.options.iter().map(|option| option.label.clone()).collect();
+            if let Some(issue) = option_issue(&labels, question.multi, question.custom, &picked) {
                 return Some(issue);
             }
         }
@@ -461,7 +456,7 @@ pub fn answer_text(card: &Value) -> String {
     if is_plan {
         if str_field(card, "decision") == Some("approved") {
             if card.get("fresh").and_then(Value::as_bool) == Some(true) {
-                parts.push(t.approved_fresh.replace("{plan}", str_field(card, "plan").unwrap_or_default()));
+                parts.push(t.approved_fresh.replace("{plan}", &plan_markdown(card)));
             } else {
                 parts.push(t.approved.clone());
             }
@@ -469,17 +464,16 @@ pub fn answer_text(card: &Value) -> String {
             parts.push(t.rejected.clone());
         }
         let answers = card.get("answers").and_then(Value::as_object);
-        let lines: Vec<String> = array_field(card, "questions")
+        let lines: Vec<String> = plan_questions(card)
             .iter()
             .filter_map(|question| {
-                let id = str_field(question, "id")?;
-                let picked = strings(answers?.get(id)?.as_array()?);
+                let picked = strings(answers?.get(&question.id)?.as_array()?);
                 if picked.is_empty() {
                     return None;
                 }
                 Some(
                     t.answer_line
-                        .replace("{prompt}", str_field(question, "prompt").unwrap_or_default())
+                        .replace("{prompt}", &question.prompt)
                         .replace("{answer}", &picked.join(&t.joiner)),
                 )
             })
@@ -609,10 +603,7 @@ pub fn resolve_upload(card: &Value, upload: &ResolvedUpload) -> Value {
         let to = format!("](/api/attachments/{})", upload.attachment_id);
         let embed = |text: &Value| text.as_str().map(|text| Value::String(text.replace(&from, &to)));
         if object.get("kind").and_then(Value::as_str) == Some("plan") {
-            if let Some(plan) = object.get("plan").and_then(embed) {
-                object.insert("plan".into(), plan);
-            }
-            // #EXP-2294: every page's text too.
+            // Every page's text (#EXP-2294); #EXP-2296: no stored `plan`.
             if let Some(Value::Array(pages)) = object.get_mut("pages") {
                 for page in pages.iter_mut().filter_map(Value::as_object_mut) {
                     if let Some(text) = page.get("text").and_then(embed) {
@@ -757,8 +748,12 @@ fn is_fence(line: &str) -> bool {
     line.len() - rest.len() <= 3 && (rest.starts_with("```") || rest.starts_with("~~~"))
 }
 
-/// The card as pages: stored `pages`, else the legacy `plan` split at its
-/// `## ` headings then one page per question; a question card = one page.
+/// The card as pages: stored `pages`; a question card = one page.
+/// #EXP-2296 SEALED FALLBACK (permanent): a plan without pages (a SEALED
+/// card from before #EXP-2294, whose ciphertext holds only the markdown
+/// `plan` + `questions`; the server cannot rewrite it) = its `plan` split at
+/// its `## ` headings, then one page per question. This is the ONLY reader
+/// of a card's `plan` / `questions` on the desktop.
 /// #EXP-2374: a declared picture no page shows ([`placed_labels`]) joins
 /// the FIRST page's pictures, so it never vanishes.
 pub fn plan_pages(card: &Value) -> Vec<PlanPage> {
@@ -862,6 +857,7 @@ fn read_pages(card: &Value) -> Vec<PlanPage> {
             })
             .collect();
     }
+    // #EXP-2296 SEALED FALLBACK (permanent): see `plan_pages`.
     let mut pages = Vec::new();
     let mut title: Option<String> = None;
     let mut lines: Vec<&str> = Vec::new();
@@ -895,10 +891,41 @@ fn read_pages(card: &Value) -> Vec<PlanPage> {
     pages
 }
 
-/// The legacy fields a paged plan keeps writing for old clients (server +
-/// desktop gateway): the joined markdown and the questions in page order.
-pub fn legacy_plan(title: Option<&str>, pages: &[PlanPage]) -> (String, Vec<PlanPageQuestion>) {
-    let texts: Vec<String> = pages
+/// #EXP-2296: the questions of a plan in page order (a question card's: its
+/// one question as a page question). What answers are keyed by.
+pub fn plan_questions(card: &Value) -> Vec<PlanPageQuestion> {
+    plan_pages(card).into_iter().filter_map(|page| page.question).collect()
+}
+
+/// #EXP-2296: a plan's one-line-preview source (`planPreviewText`): a
+/// DIGEST card's cut `plan` (no pages ride a digest), else
+/// [`plan_markdown`].
+pub fn plan_preview_text(card: &Value) -> String {
+    if let Some(plan) = str_field(card, "plan") {
+        if !card.get("pages").is_some_and(Value::is_array) {
+            return plan.to_owned();
+        }
+    }
+    let mut paged = card.clone();
+    if let Some(object) = paged.as_object_mut() {
+        object.insert("kind".into(), Value::String("plan".into()));
+    }
+    plan_markdown(&paged)
+}
+
+/// #EXP-2296: the plan as ONE markdown text (`planMarkdownCases`): what a
+/// fresh approval carries ([`answer_text`]) and every one-line preview
+/// reads. Each page of [`plan_pages`] gives its blocks `## {title}`, the
+/// text and one picture embed per picture (`![{label}](/api/attachments/{id})`
+/// once uploaded, else `![{label}](upload:{label})`); blocks and pages join
+/// by a blank line (a question-only page adds nothing); nothing at all = the
+/// card's title, else "". A question card = "".
+pub fn plan_markdown(card: &Value) -> String {
+    if str_field(card, "kind") != Some("plan") {
+        return String::new();
+    }
+    let pictures = card.get("pictures");
+    let texts: Vec<String> = plan_pages(card)
         .iter()
         .filter_map(|page| {
             let mut blocks: Vec<String> = Vec::new();
@@ -909,16 +936,19 @@ pub fn legacy_plan(title: Option<&str>, pages: &[PlanPage]) -> (String, Vec<Plan
                 blocks.push(text.clone());
             }
             for label in &page.pictures {
-                blocks.push(format!("![{label}]({}{label})", PLAN_CARD.upload_scheme));
+                blocks.push(match picture_for(pictures, Some(label)) {
+                    Some(id) => format!("![{label}](/api/attachments/{id})"),
+                    None => format!("![{label}]({}{label})", PLAN_CARD.upload_scheme),
+                });
             }
             (!blocks.is_empty()).then(|| blocks.join("\n\n"))
         })
         .collect();
-    let mut plan = texts.join("\n\n");
+    let plan = texts.join("\n\n");
     if plan.is_empty() {
-        plan = title.map(str::trim).unwrap_or_default().to_owned();
+        return str_field(card, "title").map(str::trim).unwrap_or_default().to_owned();
     }
-    (plan, pages.iter().filter_map(|page| page.question.clone()).collect())
+    plan
 }
 
 #[cfg(test)]
@@ -940,7 +970,7 @@ mod tests {
         let answered = answered_card(&question, &free).unwrap();
         assert_eq!((answered["answer"].as_str(), answered["answers"].clone()), (Some("my words"), serde_json::json!(["my words"])));
 
-        let plan = serde_json::json!({"kind": "plan", "plan": "Do it"});
+        let plan = serde_json::json!({"kind": "plan", "pages": [{"title": null, "text": "Do it", "pictures": [], "question": null}]});
         let mut picks = BTreeMap::new();
         picks.insert("q1".to_string(), vec!["Yes".to_string()]);
         picks.insert("q2".to_string(), vec![" ".to_string()]);
@@ -954,7 +984,7 @@ mod tests {
         let answered = answered_card(&plan, &input).unwrap();
         assert_eq!(
             answered,
-            serde_json::json!({"kind": "plan", "plan": "Do it", "decision": "approved", "fresh": true, "feedback": null, "answers": {"q1": ["Yes"]}})
+            serde_json::json!({"kind": "plan", "pages": [{"title": null, "text": "Do it", "pictures": [], "question": null}], "decision": "approved", "fresh": true, "feedback": null, "answers": {"q1": ["Yes"]}})
         );
         assert!(answered_card(&serde_json::json!({"kind": "report"}), &input).is_none());
     }
@@ -1068,14 +1098,19 @@ mod tests {
     }
 
     #[test]
-    fn legacy_plan_cases() {
-        for case in cases("legacyPlanCases") {
-            let pages: Vec<PlanPage> = serde_json::from_value(case["pages"].clone()).unwrap();
-            let (plan, questions) = legacy_plan(case["title"].as_str(), &pages);
-            let expected: Vec<PlanPageQuestion> = serde_json::from_value(case["expected"]["questions"].clone()).unwrap();
-            assert_eq!(plan, case["expected"]["plan"].as_str().unwrap(), "{}", case["name"]);
-            assert_eq!(questions, expected, "{}", case["name"]);
+    fn plan_markdown_cases() {
+        for case in cases("planMarkdownCases") {
+            assert_eq!(plan_markdown(&case["card"]), case["expected"].as_str().unwrap(), "{}", case["name"]);
         }
+    }
+
+    /// `planMarkdown` round-trips through the sealed fallback for text pages.
+    #[test]
+    fn plan_markdown_round_trips_through_the_sealed_fallback() {
+        let pages = cases("planPagesCases")[1]["expected"].clone();
+        let plan = plan_markdown(&serde_json::json!({"kind": "plan", "pages": pages}));
+        let expected: Vec<PlanPage> = serde_json::from_value(pages).unwrap();
+        assert_eq!(plan_pages(&serde_json::json!({"kind": "plan", "plan": plan})), expected);
     }
 
     #[test]

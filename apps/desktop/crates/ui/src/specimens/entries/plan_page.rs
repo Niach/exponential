@@ -120,7 +120,10 @@ mod tests {
                 card: Some(serde_json::json!({
                     "kind": "plan",
                     "title": "Team scope picker",
-                    "plan": "## Composer menu\n\nThe composer's + menu gains a Teams row: the chat's team, a press switches it.\n\n## Settings\n\nSettings → General names the default team for new chats.",
+                    "pages": [
+                        { "title": "Composer menu", "text": "The composer's + menu gains a Teams row: the chat's team, a press switches it.", "pictures": [], "question": null },
+                        { "title": "Settings", "text": "Settings → General names the default team for new chats.", "pictures": [], "question": null },
+                    ],
                     "decision": null,
                 })),
                 ..Default::default()

@@ -36,7 +36,7 @@ describe(`suggestion card`, () => {
     expect(patchSuggestion(card, `b`, { dismissed: true })).toMatchObject({ ok: false, code: `CONFLICT` })
     expect(patchSuggestion(card, `zz`, { dismissed: true })).toMatchObject({ ok: false, code: `NOT_FOUND` })
     expect(
-      patchSuggestion({ kind: `plan`, plan: `p` } as MessageCard, `a`, { dismissed: true })
+      patchSuggestion({ kind: `plan`, pages: [] } as MessageCard, `a`, { dismissed: true })
     ).toMatchObject({ ok: false, code: `BAD_REQUEST` })
     expect(patchSuggestion(null, `a`, { dismissed: true })).toMatchObject({ ok: false })
   })

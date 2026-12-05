@@ -87,17 +87,22 @@ pub(crate) fn strip_pending_uploads(markdown: &str) -> String {
     out
 }
 
-/// The card JSON `answer_issue` reads, rebuilt from a plan row.
+/// The card JSON `answer_issue` reads, rebuilt from a plan row: one page
+/// per question (#EXP-2296: `planQuestions` reads the pages).
 pub(crate) fn plan_card_json(questions: &[PlanQuestion]) -> Value {
     json!({
         "kind": "plan",
-        "plan": "",
-        "questions": questions.iter().map(|question| json!({
-            "id": question.id,
-            "prompt": question.prompt,
-            "multi": question.multi,
-            "custom": question.custom,
-            "options": question.options.iter().map(|option| json!({"label": option.label})).collect::<Vec<_>>(),
+        "pages": questions.iter().map(|question| json!({
+            "title": null,
+            "text": null,
+            "pictures": [],
+            "question": {
+                "id": question.id,
+                "prompt": question.prompt,
+                "multi": question.multi,
+                "custom": question.custom,
+                "options": question.options.iter().map(|option| json!({"label": option.label})).collect::<Vec<_>>(),
+            },
         })).collect::<Vec<_>>(),
     })
 }
@@ -690,17 +695,13 @@ fn framed_surface(
         .min_w_0()
         .gap(px(card.surface_label_gap))
         .when(with_caption, |block| block.child(caption(&copy.surface, cx).font_weight(FontWeight::MEDIUM)))
+        // #EXP-2440 (one card level): the surface sits IN its card, no
+        // frame of its own (web `PlanCardSurface`).
         .child(
             div()
                 .relative()
                 .w_full()
                 .min_w_0()
-                .p(px(card.surface_padding))
-                .rounded(px(card.surface_radius))
-                .border_1()
-                .border_color(theme::tokens::glass::STROKE_CARD.to_hsla())
-                .bg(theme::tokens::glass::FILL_ROW.to_hsla())
-                .overflow_hidden()
                 .map(|frame| match view {
                     Some(view) => frame.child(view),
                     None => frame.min_h(px(48.)),

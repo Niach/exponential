@@ -3639,6 +3639,21 @@ impl SessionChatScreenView {
             subscriptions.push(cx.observe(&collections.agents, |_, _, cx| cx.notify()));
             // #EXP-1611: the header's Merge pill + Checks submenu read them.
             subscriptions.push(cx.observe(&collections.pull_request_checks, |_, _, cx| cx.notify()));
+            // #EXP-2512: the pill reads a runner's hold off the CI jobs; repaint
+            // only when a hold changes (jobs write log bytes every second).
+            let holds = std::cell::RefCell::new(Vec::<(String, String, Option<String>)>::new());
+            subscriptions.push(cx.observe(&collections.ci_jobs, move |_, jobs, cx| {
+                let now: Vec<(String, String, Option<String>)> = jobs
+                    .read(cx)
+                    .iter()
+                    .filter(|job| job.status == "queued")
+                    .filter_map(|job| Some((job.id.clone(), job.held_reason.clone()?, job.held_by.clone())))
+                    .collect();
+                if *holds.borrow() != now {
+                    *holds.borrow_mut() = now;
+                    cx.notify();
+                }
+            }));
             subscriptions.push(cx.observe(&collections.issues, |this, _, cx| {
                 this.chip_cache.borrow_mut().clear();
                 this.queue_refresh(cx);

@@ -14,6 +14,7 @@ import { ProtocolError, type McpServer } from "@modelcontextprotocol/server"
 import { z } from "zod"
 import { and, asc, count, eq, gt, inArray, isNull, sql } from "drizzle-orm"
 import { parseSessionWatchSpec, sessionsSendInputSchema, type MessageCard } from "@exp/db-schema/domain"
+import { planMarkdown, planQuestions, type AskCardLike } from "@exp/domain-contract/plan-card"
 import { newBurstState, type BurstState } from "@exp/emcp/deletes"
 import {
   TASK_TTL_MS,
@@ -65,8 +66,9 @@ export function cardOf(card: MessageCard): Card | null {
   if (card.kind === `plan`) {
     return {
       kind: `plan`,
-      text: card.plan ?? ``,
-      questions: (card.questions ?? []).map((q) => ({ id: q.id, prompt: q.prompt, options: q.options.map((option) => option.label) })),
+      // #EXP-2296: the pages as one markdown + their questions (plan-card.ts).
+      text: planMarkdown(card as AskCardLike),
+      questions: planQuestions(card as AskCardLike).map((q) => ({ id: q.id, prompt: q.prompt, options: q.options.map((option) => option.label) })),
       ...(sealed ? { sealed: true } : {}),
     }
   }

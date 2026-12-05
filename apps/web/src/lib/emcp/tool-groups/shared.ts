@@ -4,7 +4,7 @@
 import { classifyAppLink } from "@/lib/app-link"
 import { viaAppOf } from "@/lib/emcp/via-app"
 import { z } from "zod"
-import { CATEGORY_ANCHOR, dateOnlySchema, issueEstimateSchema, MESSAGE_BODY_MAX, pictureLabelSchema, PLAN_CARD_DESCRIPTION_MAX, PLAN_CARD_LABEL_KEY_MAX, PLAN_CARD_LABEL_MAX, PLAN_CARD_OPTIONS_MAX, PLAN_CARD_PAGES_MAX, PLAN_CARD_PICTURES_MAX, PLAN_CARD_PROMPT_MAX, PLAN_CARD_QUESTIONS_MAX, UUID_RE } from "@exp/db-schema/domain"
+import { CATEGORY_ANCHOR, dateOnlySchema, issueEstimateSchema, MESSAGE_BODY_MAX, pictureLabelSchema, PLAN_CARD_DESCRIPTION_MAX, PLAN_CARD_LABEL_KEY_MAX, PLAN_CARD_LABEL_MAX, PLAN_CARD_OPTIONS_MAX, PLAN_CARD_PAGES_MAX, PLAN_CARD_PICTURES_MAX, PLAN_CARD_PROMPT_MAX, UUID_RE } from "@exp/db-schema/domain"
 import { contract } from "@exp/domain-contract"
 import { and, eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
@@ -235,13 +235,18 @@ export const planPageInput = z.strictObject({
   surface: cardSurfaceInput,
   question: planQuestionInput.optional(),
 })
-// The strict half of show's loosely typed plan.questions / plan.pages.
+// The strict half of show's loosely typed plan.pages.
 export const showPlanInput = z.object({
-  questions: z.array(planQuestionInput).max(PLAN_CARD_QUESTIONS_MAX).optional(),
-  pages: z.array(planPageInput).max(PLAN_CARD_PAGES_MAX).optional(),
+  pages: z.array(planPageInput).max(PLAN_CARD_PAGES_MAX),
 })
-export function strictPlan(questions: unknown, pages: unknown) {
-  const parsed = showPlanInput.safeParse({ questions, pages })
+/** #EXP-2296: the old `plan: {text, questions}` input is gone; a client on a
+ *  cached tool list gets this instead of a bare schema error. */
+export const PLAN_TEXT_INPUT_GONE = `plan takes title + pages now: plan: {title?, pages: [{title?, text?, pictures?, surface?, question?}]}. Put the markdown in pages[].text (one point per page) and each question in a page's question; plan.text and plan.questions are no longer accepted.`
+export function strictPlan(plan: Record<string, unknown>) {
+  if (`text` in plan || `questions` in plan) throw new Error(PLAN_TEXT_INPUT_GONE)
+  const extra = Object.keys(plan).filter((key) => key !== `title` && key !== `pages`)
+  if (extra.length > 0) throw new Error(`plan: unknown field ${extra.join(`, `)}; plan takes title + pages`)
+  const parsed = showPlanInput.safeParse({ pages: plan.pages })
   if (!parsed.success) throw new Error(`plan: ${z.prettifyError(parsed.error)}`)
   return parsed.data
 }

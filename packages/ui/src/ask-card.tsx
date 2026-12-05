@@ -489,7 +489,7 @@ export function AskPrompt({
                   {option.description && (
                     <span
                       className={cn(
-                        `font-normal text-[0.6875rem]`,
+                        `font-normal text-caption`,
                         primary ? `text-primary-foreground/80` : `text-muted-foreground`
                       )}
                     >
@@ -500,7 +500,7 @@ export function AskPrompt({
                 {chip && (
                   <kbd
                     className={cn(
-                      `ml-auto shrink-0 rounded-sm border px-1 font-mono text-[0.625rem] font-normal leading-4`,
+                      `ml-auto shrink-0 rounded-sm border px-1 font-mono text-caption font-normal leading-4`,
                       primary
                         ? `border-primary-foreground/30 text-primary-foreground/80`
                         : `border-glass-stroke-card text-muted-foreground`

@@ -681,7 +681,8 @@ export function AppEditor({
         >
           <span className="flex-1 font-medium">{APPS_COPY.viewing.replace(`{n}`, String(viewing))}</span>
           {canWrite && viewing !== app.publishedVersion && (
-            <Button size="sm" onClick={() => requestPublish(viewing)} pending={publishing === viewing} disabled={publishing !== null}>
+            // #EXP-2429: outline; the header's Publish is the screen's one default Button.
+            <Button size="sm" variant="outline" onClick={() => requestPublish(viewing)} pending={publishing === viewing} disabled={publishing !== null}>
               {APPS_COPY.publish}
             </Button>
           )}

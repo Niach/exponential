@@ -40,7 +40,7 @@ final class PlanPageTests: XCTestCase {
         XCTAssertEqual(specimen["chatName"] as? String, PlanPage.Specimen.chatName)
         XCTAssertEqual(specimen["activeSection"] as? String, PlanPage.Specimen.activeSection)
         XCTAssertEqual(
-            PlanPage.outline((specimen["card"] as? [String: Any])?["plan"] as? String ?? "").map(\.id)
+            PlanPage.outline(PlanCard.markdown((specimen["card"] as? [String: Any]) ?? [:])).map(\.id)
                 .contains(PlanPage.Specimen.activeSection), true
         )
         let copy = try XCTUnwrap(f["copy"] as? [String: Any])

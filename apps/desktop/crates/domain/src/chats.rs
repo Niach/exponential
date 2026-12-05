@@ -757,7 +757,11 @@ pub fn ask_preview(message: &MessageRow, visible: Option<&HashSet<&str>>) -> Cha
         ChatPreview { kind, text: template.replace("{text}", text) }
     };
     match card_kind(message) {
-        Some("plan") => return fill(ChatPreviewKind::Plan, &plain_line(&card_text(message, "plan"))),
+        // #EXP-2296: `planPreviewText` (a digest's cut `plan`, else the pages).
+        Some("plan") => {
+            let card = message.card.as_ref().cloned().unwrap_or(Value::Null);
+            return fill(ChatPreviewKind::Plan, &plain_line(&crate::plan_card::plan_preview_text(&card)));
+        }
         Some("ask") => {}
         _ => return fill(ChatPreviewKind::Question, &plain_line(&card_text(message, "question"))),
     }

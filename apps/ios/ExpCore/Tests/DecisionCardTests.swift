@@ -138,16 +138,36 @@ final class DecisionCardTests: XCTestCase {
 
     func testTitle() throws {
         for c in try cases("titleCases") {
+            same(DecisionCard.planTitle(pages(c["pages"])), c["expected"], c["name"] as? String ?? "")
+        }
+    }
+
+    /// #EXP-2327 + #EXP-2296 `cardTitleCases`: the card's own title, else
+    /// `planTitle` over the pages.
+    func testCardTitle() throws {
+        for c in try cases("cardTitleCases") {
             same(
-                DecisionCard.planTitle(pages(c["pages"]), plan: c["plan"] as? String ?? ""),
+                DecisionCard.planCardTitle(c["title"] as? String, pages: pages(c["pages"])),
                 c["expected"], c["name"] as? String ?? ""
             )
         }
     }
 
-    func testLegacyPagesSplitAtSectionHeadings() {
-        let question = ChatPlanQuestion(id: "q1", prompt: "Ship it?", options: [])
-        let row = ChatPlanRow(id: "m", sessionId: "s", plan: "# Plan\n\nIntro.\n\n## One\nA.\n\n## Two\nB.", questions: [question])
+    /// #EXP-2296 SEALED FALLBACK: a sealed card from before pages (only
+    /// `plan` + `questions`) reads through the row path: its `plan` split at
+    /// its `## ` headings, then one page per question; nothing splits the
+    /// row's `plan` afterwards.
+    func testSealedLegacyCardSplitsAtSectionHeadings() throws {
+        let card = TreeMessageCard(object: [
+            "kind": "plan",
+            "plan": "# Plan\n\nIntro.\n\n## One\nA.\n\n## Two\nB.",
+            "questions": [["id": "q1", "prompt": "Ship it?", "options": []]],
+        ])
+        let message = TreeMessage(
+            id: "m", sessionId: "s", authorKind: "agent", authorId: nil, body: "", card: card,
+            answeredAt: nil, consumedAt: nil, createdAt: "2026-12-01T00:00:00Z"
+        )
+        guard case let .plan(row) = try XCTUnwrap(SessionChatRow.askCard(message)) else { return XCTFail("not a plan") }
         let pages = DecisionCard.pages(row)
         XCTAssertEqual(pages.map(\.title), ["Plan", "One", "Two", nil])
         XCTAssertEqual(pages.map(\.text), ["Intro.", "A.", "B.", nil])
@@ -156,19 +176,16 @@ final class DecisionCardTests: XCTestCase {
     }
 
     /// A paged card reads its stored pages: resolved and pending pictures
-    /// from the card's `pictures`, the question by id, the
-    /// stored title over the legacy plan's.
+    /// from the card's `pictures`, the question by id, the stored title.
     func testPagedCardReadsItsStoredPages() throws {
         let card = TreeMessageCard(object: [
             "kind": "plan",
             "title": " Cold start ",
-            "plan": "## Where we are\n\n740 ms.\n\n![shot](upload:shot)",
             "pages": [
                 ["title": "Where we are", "text": "740 ms.", "pictures": ["shot", "late"], "question": NSNull()],
                 ["title": NSNull(), "text": NSNull(), "pictures": [],
                  "question": ["id": "q1", "prompt": "Lazy-load it?", "options": [["label": "Yes"]]]],
             ],
-            "questions": [["id": "q1", "prompt": "Lazy-load it?", "options": [["label": "Yes"]]]],
             "pictures": [["label": "shot", "attachmentId": "att-1"], ["label": "late", "attachmentId": NSNull()]],
         ])
         let message = TreeMessage(
@@ -188,9 +205,15 @@ final class DecisionCardTests: XCTestCase {
     /// The canonical specimen: an h1-only intro stays a titled page with no
     /// text, so 5 pages + Review.
     func testH1OnlyIntroIsATitledPage() {
-        let plan = "# Lazy-load the markdown editor\n\n## Where we are\n\nCold start.\n\n## The markdown editor\n\nEager."
         let questions = ["q-lazy", "q-devices"].map { ChatPlanQuestion(id: $0, prompt: $0, options: []) }
-        let row = ChatPlanRow(id: "m", sessionId: "s", plan: plan, questions: questions)
+        let stored = [
+            ChatPlanPage(title: nil, text: "# Lazy-load the markdown editor"),
+            ChatPlanPage(title: "Where we are", text: "Cold start."),
+            ChatPlanPage(title: "The markdown editor", text: "Eager."),
+        ] + questions.map { ChatPlanPage(title: nil, text: nil, questionId: $0.id) }
+        let row = ChatPlanRow(
+            id: "m", sessionId: "s", plan: PlanCard.markdown(pages: stored, title: nil), questions: questions, pages: stored
+        )
         let pages = DecisionCard.pages(row)
         XCTAssertEqual(pages.map(\.title), ["Lazy-load the markdown editor", "Where we are", "The markdown editor", nil, nil])
         XCTAssertEqual(pages.first?.text, nil)

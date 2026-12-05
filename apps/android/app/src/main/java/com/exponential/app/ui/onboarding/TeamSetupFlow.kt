@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -120,7 +119,6 @@ import com.exponential.app.ui.theme.LocalReduceMotion
 import com.exponential.app.ui.theme.Motion
 import com.exponential.app.ui.theme.TextEmphasis
 import com.exponential.app.ui.theme.glassCard
-import com.exponential.app.ui.theme.glassGroup
 import com.exponential.app.ui.theme.glassRow
 
 /**
@@ -512,8 +510,9 @@ private fun BoardStep(model: TeamSetupViewModel) {
     SetupCard(title = Copy.Board.TITLE, testTag = "onboarding-board-step") {
         // EXP-862 (#EXP-2349: ONE group ×4, web `BoardIdentityRow` +
         // `BoardPrefixField`): the identity row (glyph, colour, the
-        // unlabelled name), a hairline, then the Prefix row.
-        Column(Modifier.fillMaxWidth().glassGroup()) {
+        // unlabelled name), a hairline, then the Prefix row. #EXP-2502 (one
+        // card level): the rows are the step card's, no group frame.
+        Column(Modifier.fillMaxWidth()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -790,15 +789,14 @@ private fun deviceSubtitle(device: SteerDevice, cloudState: String? = null): Str
     return listOf(kind, cloudState ?: if (device.online) "Online" else "Offline").filter { it.isNotEmpty() }.joinToString(" · ")
 }
 
-/** The catalog Alert (info): the glyph, the title, the body. */
+/** The sandbox notice: the info glyph, the title over the muted body.
+ *  #EXP-2502 (one card level): an inline row of the step card, never a
+ *  framed box (web `devices-step.tsx`, desktop `team_setup.rs`). */
 @Composable
 private fun SandboxAlert() {
     Row(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, DesignTokens.Semantic.Blue.copy(alpha = 0.7f), RoundedCornerShape(DesignTokens.Radius.Lg))
-            .padding(12.dp),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Icon(ExpIcons.uiInfo, contentDescription = null, tint = DesignTokens.Semantic.Blue, modifier = Modifier.size(16.dp))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

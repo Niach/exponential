@@ -326,8 +326,8 @@ fn render_link_editor(
     h_flex()
         .gap_1()
         .items_center()
-        .child(div().w_48().child(glass_input(&url_input, window, cx).xsmall()))
-        .child(div().w_32().child(glass_input(&text_input, window, cx).xsmall()))
+        .child(div().w_48().child(gpui::Styled::h(glass_input(&url_input, window, cx).xsmall(), gpui::px(20.)).px_1()))
+        .child(div().w_32().child(gpui::Styled::h(glass_input(&text_input, window, cx).xsmall(), gpui::px(20.)).px_1()))
         .child(
             Button::new("md-link-apply")
                 .ghost().cursor_pointer()

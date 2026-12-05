@@ -52,7 +52,10 @@ export function PlanPageSpecimen({ size = `wide` }: { size?: `wide` | `phone` })
   const wide = size === `wide`
   // Every attachment url → its sample picture.
   const attachmentSrc = useSpecimenAttachmentSrc()
-  const plan = useMemo(() => ({ ...row, plan: row.plan.replace(/\/api\/attachments\/([\w-]+)/g, (_, id: string) => attachmentSrc(id)) }), [attachmentSrc])
+  const plan = useMemo(() => {
+    const src = (text: string) => text.replace(/\/api\/attachments\/([\w-]+)/g, (_, id: string) => attachmentSrc(id))
+    return { ...row, plan: src(row.plan), pages: row.pages.map((page) => ({ ...page, text: page.text === null ? null : src(page.text) })) }
+  }, [attachmentSrc])
   return (
     <div
       data-testid="plan-page-specimen"

@@ -45,17 +45,7 @@ class AgentSettingsTest {
         assertTrue(cases.isNotEmpty())
         for (case in cases) {
             val trigger = case.getValue("trigger").jsonObject
-            val like = AgentSettings.TriggerLike(
-                kind = trigger.str("kind")!!,
-                enabled = trigger["enabled"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.boolean,
-                cron = trigger.str("cron"),
-                tz = trigger.str("tz"),
-                name = trigger.str("name"),
-                record = trigger.str("record"),
-                op = trigger.str("op"),
-            )
-            assertEquals(case.str("expected"), AgentSettings.triggerSummary(like))
-            // The same text off the PARSED stored trigger (the Triggers rows).
+            // The text off the PARSED stored trigger (the Triggers rows).
             val parsed = parseAgentTrigger(trigger)
             assertTrue(trigger.toString(), parsed != null)
             if (parsed != null) assertEquals(case.str("expected"), AgentSettings.triggerSummary(parsed))

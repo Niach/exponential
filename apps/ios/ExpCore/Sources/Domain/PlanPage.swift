@@ -366,11 +366,13 @@ public enum PlanPage {
         return out
     }
 
-    /// A plan card's counts (`countCases`): its h2 sections, its RESOLVED
-    /// pictures (attachmentId set), its questions.
+    /// A plan card's counts (`countCases`): its h2 sections (of its pages as
+    /// one markdown, #EXP-2296 `planMarkdown`), its RESOLVED pictures
+    /// (attachmentId set), its questions (its pages' questions).
     public static func counts(_ card: TreeMessageCard?) -> Counts {
-        Counts(
-            sections: outline(card?.plan ?? "").count,
+        let markdown = card.flatMap { card in card.pages.map { PlanCard.markdown(pages: $0, title: card.title) } }
+        return Counts(
+            sections: outline(markdown ?? "").count,
             pictures: card?.pictures.filter { $0.attachmentId != nil }.count ?? 0,
             questions: card?.questions.count ?? 0
         )

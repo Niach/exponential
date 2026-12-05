@@ -129,7 +129,7 @@ export function ElicitationCard({
               </>
             )}
           </div>
-          {missing.length > 0 && <p className="text-[0.6875rem] text-yellow-400">{copy.missing}</p>}
+          {missing.length > 0 && <p className="text-caption text-yellow-400">{copy.missing}</p>}
         </div>
       ) : null}
     </AskCard>

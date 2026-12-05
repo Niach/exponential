@@ -66,25 +66,10 @@ class AgentSettingsWakeTest {
         wake.getValue(key).jsonArray.map { it.jsonObject }.also { assertTrue(key, it.isNotEmpty()) }
 
     @Test
-    fun `wake copy and limits are the fixture's`() {
-        val copy = wake.getValue("copy").jsonObject
-        assertEquals(copy.str("wakeWord"), AgentWake.Copy.WAKE_WORD)
-        val errors = copy.getValue("errors").jsonObject
-        assertEquals(errors.str("wakeTooShort"), AgentWake.Copy.ERROR_TOO_SHORT)
-        assertEquals(errors.str("wakeClash"), AgentWake.Copy.ERROR_CLASH)
-        assertEquals(errors.str("wakeCap"), AgentWake.Copy.ERROR_CAP)
-        assertEquals(wake.str("maxListeners")!!.toInt(), AgentWake.MAX_LISTENERS)
-        assertEquals(wake.str("maxIds")!!.toInt(), AgentWake.MAX_IDS)
-        // The row shares the Assistant's Wake word label and the too-short copy.
+    fun `wake copy is the fixture's`() {
+        assertEquals(wake.getValue("copy").jsonObject.str("wakeWord"), AgentWake.Copy.WAKE_WORD)
+        // The row shares the Assistant's Wake word label.
         assertEquals(Voice.Copy.WAKE_WORD, AgentWake.Copy.WAKE_WORD)
-        assertEquals(Voice.Copy.WAKE_PHRASE_TOO_SHORT, AgentWake.Copy.ERROR_TOO_SHORT)
-    }
-
-    @Test
-    fun `wake maxEditRatio is talk-listen's`() {
-        val talk = Json.parseToJsonElement(etalkFixtureJson("talk-listen.json")).jsonObject
-        val ratio = talk.getValue("wake").jsonObject.getValue("constants").jsonObject.getValue("maxEditRatio").jsonPrimitive.content
-        assertEquals(ratio.toDouble(), AgentWake.MAX_EDIT_RATIO, 0.0)
     }
 
     @Test
@@ -132,32 +117,7 @@ class AgentSettingsWakeTest {
         }
     }
 
-    @Test
-    fun `wake clashCases`() {
-        for (case in cases("clashCases")) {
-            val a = case.str("a")!!
-            val b = case.str("b")!!
-            assertEquals("$a / $b", case.getValue("clash").jsonPrimitive.boolean, AgentWake.clash(a, b))
-        }
-    }
-
-    @Test
-    fun `wake phraseClashCases`() {
-        val byId = agents.associateBy { it.id }
-        for (case in cases("phraseClashCases")) {
-            val clash = AgentWake.phraseClash(
-                case.str("phrase")!!,
-                case.str("agentId")!!,
-                case.getValue("agents").jsonArray.map { byId.getValue(it.jsonPrimitive.content) },
-            )
-            assertEquals(case.str("name"), case.str("expected"), clash)
-        }
-    }
-
-    @Test
-    fun `wake letters fold accents and drop everything but letters and digits`() {
-        assertEquals("heystudio", AgentWake.letters("Hey, Studio!"))
-        assertEquals("hallojurgen", AgentWake.letters("Hallo Jürgen"))
-        assertEquals("strasse2", AgentWake.letters("Straße 2"))
-    }
+    // #EXP-2493: `clashCases`, `phraseClashCases` and the letter folding
+    // are the Rust core's (replayed in crates/domain); they reach the app
+    // only through the cases above.
 }

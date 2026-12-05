@@ -148,9 +148,96 @@ export function checksWakeText(
   return `CI on #${prNumber}: failure (${named.join(`, `)}${more}).`
 }
 
-/** The once-only line for a check queued too long (no runner took it). */
-export function checksQueuedText(prNumber: number, names: readonly string[]): string {
-  return `CI on #${prNumber}: ${list(names)} queued for ${COPY.queuedFlagMinutes}+ minutes; no runner picked ${names.length === 1 ? `it` : `them`} up. Tell a person if it stays queued.`
+/** The once-only line for a check queued too long (no runner took it).
+ *  #EXP-2512: a runner that declined it (`held`, HELD) = expected, the
+ *  line says so and asks for no escalation. */
+export function checksQueuedText(prNumber: number, names: readonly string[], held?: CiHeld | null): string {
+  const head = `CI on #${prNumber}: ${list(names)} queued for ${COPY.queuedFlagMinutes}+ minutes`
+  if (held) {
+    const why = ciHeldText(held)
+    return `${head}; ${why.charAt(0).toLowerCase()}${why.slice(1)}. That is expected: it starts when the runner frees up, no need to escalate.`
+  }
+  return `${head}; no runner picked ${names.length === 1 ? `it` : `them`} up. Tell a person if it stays queued.`
+}
+
+// ── #EXP-2512 HELD: a queued job a runner declined (pr-checks.json `held*`) ──
+
+export type CiHeldReason = `game` | `fullscreen` | `update` | `other`
+
+/** Why a queued job waits: the declining runner's label (null = unknown)
+ *  and the reason kind. */
+export interface CiHeld {
+  runner: string | null
+  reason: CiHeldReason
+}
+
+const HELD_PREFIXES: ReadonlyArray<[string, CiHeldReason]> = [
+  [`Paused: a game is running`, `game`],
+  [`Paused: a full-screen app is running`, `fullscreen`],
+  [`An update is waiting`, `update`],
+  [`Paused:`, `other`],
+]
+
+/** A runner's answer to a `ci_job` command (desktop ci-runner `decline`,
+ *  old builds' texts included) → the held reason; null = not a decline
+ *  (`Claimed.`, `Another runner has this job.`). Any other failure while the
+ *  job is still queued = `other`. */
+export function ciHeldReason(ok: boolean, message: string | null | undefined): CiHeldReason | null {
+  const text = (message ?? ``).trim()
+  for (const [prefix, reason] of HELD_PREFIXES) if (text.startsWith(prefix)) return reason
+  return ok ? null : `other`
+}
+
+/** `Waiting for mint's runner (paused: game)`. */
+export function ciHeldText(held: CiHeld): string {
+  const copy = uiFixture.copy.held
+  const why = copy.why[held.reason] ?? copy.why.other
+  const runner = held.runner?.trim()
+  return (runner ? copy.runner.replace(`{runner}`, runner) : copy.anyRunner).replace(`{why}`, why)
+}
+
+export interface HeldRunLike {
+  id: string
+  pullRequestId?: string | null
+  mergeTrainId?: string | null
+  state: string
+}
+
+export interface HeldJobLike {
+  runId: string
+  status: string
+  position?: number | null
+  heldBy?: string | null
+  heldReason?: string | null
+}
+
+const HELD_REASONS = new Set<string>([`game`, `fullscreen`, `update`, `other`])
+
+/** The PR's held wait (`prHeld` cases): merge state `testing` = the jobs
+ *  of its train run's CI runs (`merge_train_id`); `checks` = the jobs of
+ *  its own pending runs (`pull_request_id`); any other state = null. The
+ *  first queued job (run order, then position) carrying a held reason. */
+export function prHeld(
+  input: { state: string; pullRequestId: string; mergeTrainId?: string | null },
+  runs: readonly HeldRunLike[],
+  jobs: readonly HeldJobLike[]
+): CiHeld | null {
+  const mine =
+    input.state === `testing`
+      ? runs.filter((run) => input.mergeTrainId && run.mergeTrainId === input.mergeTrainId)
+      : input.state === `checks`
+        ? runs.filter((run) => run.pullRequestId === input.pullRequestId && run.state === `pending`)
+        : []
+  for (const run of mine) {
+    const held = jobs
+      .filter((job) => job.runId === run.id && job.status === `queued` && job.heldReason)
+      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0]
+    if (held) {
+      const reason = HELD_REASONS.has(held.heldReason!) ? (held.heldReason as CiHeldReason) : `other`
+      return { runner: held.heldBy ?? null, reason }
+    }
+  }
+  return null
 }
 
 export interface PrChecksBrief {

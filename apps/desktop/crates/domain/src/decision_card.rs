@@ -323,34 +323,23 @@ pub fn review_rows(pages: &[DecisionPage], answers: &BTreeMap<String, Vec<String
         .collect()
 }
 
-/// A plan's leading `# ` h1 (its first non-blank line), if any: it names
-/// the card even when its page is dropped ([`titled_pages`]).
-pub fn plan_h1(plan: &str) -> Option<String> {
-    let line = plan.lines().find(|line| !line.trim().is_empty())?.trim_start();
-    let h1 = line.strip_prefix("# ")?.trim().trim_end_matches('#').trim();
-    (!h1.is_empty()).then(|| h1.to_string())
-}
-
-/// The card's title: the first page's title, else the plan's first plain line.
-pub fn plan_title(pages: &[DecisionPage], plan: &str) -> String {
-    match pages.first().and_then(|page| page.title.as_deref()).map(str::trim).filter(|title| !title.is_empty()) {
-        Some(title) => title.to_string(),
-        None => crate::ask_dock::ask_dock_title(plan),
+/// The card's title: the first page's title, else the first plain line of
+/// the first page with text (#EXP-2296: no stored `plan` markdown).
+pub fn plan_title(pages: &[DecisionPage]) -> String {
+    if let Some(title) = pages.first().and_then(|page| page.title.as_deref()).map(str::trim).filter(|title| !title.is_empty()) {
+        return title.to_string();
     }
+    let text = pages.iter().filter_map(|page| page.text.as_deref()).find(|text| !text.trim().is_empty()).unwrap_or_default();
+    crate::ask_dock::ask_dock_title(text)
 }
 
 /// #EXP-2327: a plan card's title (the card and the plan page heading,
-/// `cardTitleCases`): the card's own title, else the plan's first plain
-/// line, else [`plan_title`].
-pub fn plan_card_title(title: Option<&str>, pages: &[DecisionPage], plan: &str) -> String {
-    if let Some(title) = title.map(str::trim).filter(|title| !title.is_empty()) {
-        return title.to_string();
+/// `cardTitleCases`): the card's own title, else [`plan_title`].
+pub fn plan_card_title(title: Option<&str>, pages: &[DecisionPage]) -> String {
+    match title.map(str::trim).filter(|title| !title.is_empty()) {
+        Some(title) => title.to_string(),
+        None => plan_title(pages),
     }
-    let line = crate::ask_dock::ask_dock_title(plan);
-    if !line.is_empty() {
-        return line;
-    }
-    plan_title(pages, plan)
 }
 
 /// #EXP-2333: the page dots (`dotsCases`): more than one step, and on a
@@ -401,7 +390,8 @@ impl From<&crate::plan_card::PlanPage> for DecisionPage {
 }
 
 /// THE pages of a card (#EXP-2294 `planPages`, plan-card.json): stored
-/// `pages`, else the legacy plan split; a question card = ONE page.
+/// `pages` (a pre-pages sealed card: its permanent sealed fallback); a
+/// question card = ONE page.
 pub fn decision_pages(card: &serde_json::Value) -> Vec<DecisionPage> {
     titled_pages(crate::plan_card::plan_pages(card).iter().map(DecisionPage::from).collect())
 }
@@ -430,8 +420,9 @@ pub fn titled_pages(mut pages: Vec<DecisionPage>) -> Vec<DecisionPage> {
 
 /// THE counts line of a plan card as a digest carries it (needs-you.json
 /// HOST rule): `decisionCountsLine` over `pageCount` pages, the first
-/// `questionCount` of them asking; a legacy card without `pageCount` = the
-/// questions part alone. Anything but a plan = empty.
+/// `questionCount` of them asking; a card without `pageCount` = the
+/// questions part alone (#EXP-2296: counted by `plan_questions`). Anything
+/// but a plan = empty.
 pub fn card_counts_line(card: &serde_json::Value) -> String {
     use serde_json::Value;
     if card.get("kind").and_then(Value::as_str) != Some("plan") {
@@ -441,7 +432,7 @@ pub fn card_counts_line(card: &serde_json::Value) -> String {
         .get("questionCount")
         .and_then(Value::as_u64)
         .map(|n| n as usize)
-        .unwrap_or_else(|| card.get("questions").and_then(Value::as_array).map_or(0, Vec::len));
+        .unwrap_or_else(|| crate::plan_card::plan_questions(card).len());
     let count = card.get("pageCount").and_then(Value::as_u64).map(|n| n as usize);
     let pages: Vec<DecisionPage> = (0..count.unwrap_or(0))
         .map(|at| DecisionPage {
@@ -545,7 +536,7 @@ mod tests {
     #[test]
     fn title_matches_the_fixture() {
         for case in fixture()["titleCases"].as_array().unwrap() {
-            let actual = plan_title(&pages(&case["pages"]), case["plan"].as_str().unwrap());
+            let actual = plan_title(&pages(&case["pages"]));
             assert_eq!(actual, case["expected"].as_str().unwrap(), "{}", case["name"]);
         }
     }
@@ -553,7 +544,7 @@ mod tests {
     #[test]
     fn card_title_matches_the_fixture() {
         for case in fixture()["cardTitleCases"].as_array().unwrap() {
-            let actual = plan_card_title(case["title"].as_str(), &pages(&case["pages"]), case["plan"].as_str().unwrap());
+            let actual = plan_card_title(case["title"].as_str(), &pages(&case["pages"]));
             assert_eq!(actual, case["expected"].as_str().unwrap(), "{}", case["name"]);
         }
     }
@@ -583,10 +574,10 @@ mod tests {
 
     #[test]
     fn the_first_pages_h1_is_its_title() {
-        let pages = decision_pages(&serde_json::json!({"kind": "plan", "plan": "# Lazy-load it\n\nIntro.\n\n## Next\nMore."}));
+        let pages = decision_pages(&serde_json::json!({"kind": "plan", "pages": [{"text": "# Lazy-load it\n\nIntro."}, {"title": "Next", "text": "More."}]}));
         assert_eq!(pages[0].title.as_deref(), Some("Lazy-load it"));
         assert_eq!(pages[0].text.as_deref(), Some("Intro."));
-        let alone = decision_pages(&serde_json::json!({"kind": "plan", "plan": "# Only\n\n## Next\nMore."}));
+        let alone = decision_pages(&serde_json::json!({"kind": "plan", "pages": [{"text": "# Only"}, {"title": "Next", "text": "More."}]}));
         assert_eq!(alone.len(), 2, "the h1 alone stays a titled page");
         assert_eq!(alone[0].title.as_deref(), Some("Only"));
         assert_eq!(alone[0].text, None);
@@ -598,9 +589,11 @@ mod tests {
         assert_eq!(card_counts_line(&card), "4 pages · 2 questions");
         assert_eq!(card_counts_line(&serde_json::json!({"kind": "plan", "pageCount": 1, "questionCount": 1})), "1 question");
         assert_eq!(card_counts_line(&serde_json::json!({"kind": "plan", "pageCount": 3, "questionCount": 0})), "3 pages");
-        // A legacy card: the questions part alone.
+        // A card without counts: the questions part alone (a pre-pages sealed card too).
         let legacy = serde_json::json!({"kind": "plan", "plan": "# T\n\n## One\n\n## Two", "questions": [{"id": "q", "prompt": "?"}]});
         assert_eq!(card_counts_line(&legacy), "1 question");
+        let paged = serde_json::json!({"kind": "plan", "pages": [{"text": "T"}, {"question": {"id": "q", "prompt": "?", "options": []}}]});
+        assert_eq!(card_counts_line(&paged), "1 question");
         assert_eq!(card_counts_line(&serde_json::json!({"kind": "plan", "plan": "x"})), "");
         assert_eq!(card_counts_line(&serde_json::json!({"kind": "question", "question": "?"})), "");
     }

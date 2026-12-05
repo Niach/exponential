@@ -80,17 +80,42 @@
             "answeredAt": null,
             "card": {
               "kind": "plan",
-              "plan": "# Group by assignee\n\n## One\n\n## Two\n\n![a](/api/attachments/x)",
+              "pages": [
+                {
+                  "title": null,
+                  "text": "# Group by assignee",
+                  "pictures": [],
+                  "question": null
+                },
+                {
+                  "title": "One",
+                  "text": null,
+                  "pictures": [],
+                  "question": null
+                },
+                {
+                  "title": "Two",
+                  "text": "![a](/api/attachments/x)",
+                  "pictures": [],
+                  "question": null
+                },
+                {
+                  "title": null,
+                  "text": null,
+                  "pictures": [],
+                  "question": {
+                    "id": "q",
+                    "prompt": "Ok?",
+                    "multi": false,
+                    "custom": true,
+                    "options": []
+                  }
+                }
+              ],
               "pictures": [
                 {
                   "label": "web a",
                   "attachmentId": "x"
-                }
-              ],
-              "questions": [
-                {
-                  "id": "q",
-                  "prompt": "Ok?"
                 }
               ]
             }
@@ -165,7 +190,14 @@
             "answeredAt": null,
             "card": {
               "kind": "plan",
-              "plan": "x",
+              "pages": [
+                {
+                  "title": null,
+                  "text": "x",
+                  "pictures": [],
+                  "question": null
+                }
+              ],
               "decision": "superseded"
             }
           },
@@ -178,7 +210,14 @@
             "answeredAt": null,
             "card": {
               "kind": "plan",
-              "plan": "x",
+              "pages": [
+                {
+                  "title": null,
+                  "text": "x",
+                  "pictures": [],
+                  "question": null
+                }
+              ],
               "decision": "approved"
             }
           },
@@ -191,7 +230,14 @@
             "answeredAt": null,
             "card": {
               "kind": "plan",
-              "plan": "x",
+              "pages": [
+                {
+                  "title": null,
+                  "text": "x",
+                  "pictures": [],
+                  "question": null
+                }
+              ],
               "dismissed": true,
               "decision": "dismissed"
             }
@@ -785,7 +831,14 @@
             "answeredAt": "2027-01-15T07:40:00.000Z",
             "card": {
               "kind": "plan",
-              "plan": "# Group by assignee"
+              "pages": [
+                {
+                  "title": null,
+                  "text": "# Group by assignee",
+                  "pictures": [],
+                  "question": null
+                }
+              ]
             }
           }
         ]
@@ -829,7 +882,14 @@
             "answeredAt": null,
             "card": {
               "kind": "plan",
-              "plan": "# Plan: The Exponential Engine\n\n- a"
+              "pages": [
+                {
+                  "title": null,
+                  "text": "# Plan: The Exponential Engine\n\n- a",
+                  "pictures": [],
+                  "question": null
+                }
+              ]
             }
           },
           {
@@ -954,7 +1014,14 @@
             "answeredAt": null,
             "card": {
               "kind": "plan",
-              "plan": "# Plan: The Exponential Engine"
+              "pages": [
+                {
+                  "title": null,
+                  "text": "# Plan: The Exponential Engine",
+                  "pictures": [],
+                  "question": null
+                }
+              ]
             }
           },
           {
@@ -1075,7 +1142,8 @@
       ]
     }
   ],
-  "prCases": [{
+  "prCases": [
+    {
       "name": "a green open PR is a row under the decisions; each group newest first",
       "input": {
         "now": 1800000000000,
@@ -1451,11 +1519,39 @@
         "now": 1800000000000,
         "me": "me",
         "mergeMode": "approval",
-        "sessions": [{ "id": "t", "rootId": "t", "name": "Chat", "status": "idle", "agentId": null, "userId": "me", "busy": false }],
+        "sessions": [
+          {
+            "id": "t",
+            "rootId": "t",
+            "name": "Chat",
+            "status": "idle",
+            "agentId": null,
+            "userId": "me",
+            "busy": false
+          }
+        ],
         "messages": [],
         "pullRequests": [
-          { "id": "dr", "rootSessionId": "t", "number": 1, "title": "Draft", "state": "draft", "checksState": "success", "basePullRequestId": null, "createdAt": "2027-01-15T06:00:00.000Z" },
-          { "id": "on-draft", "rootSessionId": "t", "number": 2, "title": "On the draft", "state": "open", "checksState": "success", "basePullRequestId": "dr", "createdAt": "2027-01-15T07:00:00.000Z" }
+          {
+            "id": "dr",
+            "rootSessionId": "t",
+            "number": 1,
+            "title": "Draft",
+            "state": "draft",
+            "checksState": "success",
+            "basePullRequestId": null,
+            "createdAt": "2027-01-15T06:00:00.000Z"
+          },
+          {
+            "id": "on-draft",
+            "rootSessionId": "t",
+            "number": 2,
+            "title": "On the draft",
+            "state": "open",
+            "checksState": "success",
+            "basePullRequestId": "dr",
+            "createdAt": "2027-01-15T07:00:00.000Z"
+          }
         ]
       },
       "expected": []
@@ -1467,18 +1563,69 @@
         "me": "me",
         "mergeMode": "auto",
         "sessions": [
-          { "id": "r1", "rootId": "r1", "name": "Palette", "status": "idle", "agentId": null, "userId": "me", "busy": false },
-          { "id": "r2", "rootId": "r2", "name": "Ship it", "status": "idle", "agentId": null, "userId": "me", "busy": false }
+          {
+            "id": "r1",
+            "rootId": "r1",
+            "name": "Palette",
+            "status": "idle",
+            "agentId": null,
+            "userId": "me",
+            "busy": false
+          },
+          {
+            "id": "r2",
+            "rootId": "r2",
+            "name": "Ship it",
+            "status": "idle",
+            "agentId": null,
+            "userId": "me",
+            "busy": false
+          }
         ],
         "messages": [
-          { "id": "q1", "sessionId": "r1", "authorSessionId": "r1", "body": "", "createdAt": "2027-01-15T06:00:00.000Z", "answeredAt": null, "card": { "kind": "question", "question": "Which palette?", "options": ["A", "B"] } }
+          {
+            "id": "q1",
+            "sessionId": "r1",
+            "authorSessionId": "r1",
+            "body": "",
+            "createdAt": "2027-01-15T06:00:00.000Z",
+            "answeredAt": null,
+            "card": {
+              "kind": "question",
+              "question": "Which palette?",
+              "options": [
+                "A",
+                "B"
+              ]
+            }
+          }
         ],
         "pullRequests": [
-          { "id": "p1", "rootSessionId": "r2", "number": 12, "title": "Ship the picker", "state": "open", "checksState": "success", "basePullRequestId": null, "createdAt": "2027-01-15T07:00:00.000Z" }
+          {
+            "id": "p1",
+            "rootSessionId": "r2",
+            "number": 12,
+            "title": "Ship the picker",
+            "state": "open",
+            "checksState": "success",
+            "basePullRequestId": null,
+            "createdAt": "2027-01-15T07:00:00.000Z"
+          }
         ]
       },
       "expected": [
-        { "rootId": "r1", "chat": "Palette", "age": "2h", "createdAt": "2027-01-15T06:00:00.000Z", "messageId": "q1", "sessionId": "r1", "kind": "question", "opens": "card", "title": "Which palette?", "meta": "" }
+        {
+          "rootId": "r1",
+          "chat": "Palette",
+          "age": "2h",
+          "createdAt": "2027-01-15T06:00:00.000Z",
+          "messageId": "q1",
+          "sessionId": "r1",
+          "kind": "question",
+          "opens": "card",
+          "title": "Which palette?",
+          "meta": ""
+        }
       ]
     }
   ],

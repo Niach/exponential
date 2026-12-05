@@ -21,6 +21,8 @@ import com.exponential.app.ui.components.DecisionDrafts
 import com.exponential.app.ui.components.DockPile
 import com.exponential.app.ui.components.foldedRow
 import com.exponential.app.ui.theme.AppBackground
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 
 // #EXP-2293: THE decision card's specimen (decision-card.json; web
 // decision-card specimen, iOS DecisionCard previews): the plan open on its
@@ -31,47 +33,23 @@ const val DecisionCardSpecimenTestId = "decision-card-specimen"
 
 enum class DecisionCardSpecimenKind { Plan, Review, Question, Folded }
 
-// THE canonical content: packages/ui ask-dock-specimen.tsx.
-internal val SPECIMEN_PLAN_TEXT = listOf(
-    "# Lazy-load the markdown editor",
-    "",
-    "## Where we are",
-    "",
-    "Cold start is down to **740 ms** on the Pixel 6a, under the 800 ms target.",
-    "",
-    "## The markdown editor",
-    "",
-    "It loads eagerly with the first screen. Lazy-loading it saves another ~90 ms but touches the editor entry point.",
-).joinToString("\n")
+// THE canonical content: packages/ui ask-dock-specimen.tsx, as a stored
+// plan card (#EXP-2296: pages only; the row reads it through askRow).
+private const val SPECIMEN_PLAN_CARD = """{"kind": "plan", "pages": [{"title": null, "text": "# Lazy-load the markdown editor", "pictures": [], "question": null}, {"title": "Where we are", "text": "Cold start is down to **740 ms** on the Pixel 6a, under the 800 ms target.", "pictures": [], "question": null}, {"title": "The markdown editor", "text": "It loads eagerly with the first screen. Lazy-loading it saves another ~90 ms but touches the editor entry point.", "pictures": [], "question": null}, {"title": null, "text": null, "pictures": [], "question": {"id": "q-lazy", "prompt": "Lazy-load the markdown editor in this PR?", "multi": false, "custom": true, "options": [{"label": "Yes, in this PR", "description": null, "picture": null}, {"label": "Separate PR", "description": null, "picture": null}]}}, {"title": null, "text": null, "pictures": [], "question": {"id": "q-devices", "prompt": "Which devices must pass before merge?", "multi": true, "custom": false, "options": [{"label": "Pixel 6a", "description": "CI device", "picture": null}, {"label": "Galaxy A54", "description": "Slowest we support", "picture": null}]}}], "decision": null, "pictures": []}"""
 
-internal fun specimenPlan(id: String) = SessionTree.SessionChatRow.Plan(
-    id = id,
-    sessionId = "a",
-    plan = SPECIMEN_PLAN_TEXT,
-    decision = null,
-    questions = listOf(
-        SessionTree.SessionChatRow.PlanQuestion(
-            id = "q-lazy",
-            prompt = "Lazy-load the markdown editor in this PR?",
-            multi = false,
-            custom = true,
-            options = listOf(
-                SessionTree.SessionChatRow.QuestionChoice("Yes, in this PR", null),
-                SessionTree.SessionChatRow.QuestionChoice("Separate PR", null),
-            ),
-        ),
-        SessionTree.SessionChatRow.PlanQuestion(
-            id = "q-devices",
-            prompt = "Which devices must pass before merge?",
-            multi = true,
-            custom = false,
-            options = listOf(
-                SessionTree.SessionChatRow.QuestionChoice("Pixel 6a", "CI device"),
-                SessionTree.SessionChatRow.QuestionChoice("Galaxy A54", "Slowest we support"),
-            ),
-        ),
+internal fun specimenPlan(id: String): SessionTree.SessionChatRow.Plan = SessionTree.askRow(
+    SessionTree.Message(
+        id = id,
+        sessionId = "a",
+        authorKind = "agent",
+        authorId = null,
+        body = "",
+        card = Json.parseToJsonElement(SPECIMEN_PLAN_CARD).jsonObject,
+        answeredAt = null,
+        consumedAt = null,
+        createdAt = "2027-01-15T08:00:00.000Z",
     ),
-)
+) as SessionTree.SessionChatRow.Plan
 
 private val PLAN = specimenPlan("specimen-plan-page")
 private val REVIEW = specimenPlan("specimen-plan-review")

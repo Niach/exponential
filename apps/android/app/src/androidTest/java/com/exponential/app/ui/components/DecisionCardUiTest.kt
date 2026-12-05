@@ -121,12 +121,16 @@ class DecisionCardUiTest {
 
     @Test
     fun foldAndUnfoldInTheBandAndAnswerThroughThePath() {
-        val plan = SessionTree.SessionChatRow.Plan(
-            id = "ui-plan",
-            sessionId = "s",
-            plan = "# Ship it\n\nOne page.",
-            decision = null,
-        )
+        // #EXP-2296: a stored plan card is pages only; the row reads it whole.
+        val plan = SessionTree.askRow(
+            SessionTree.Message(
+                "ui-plan", "s", "agent", null, "",
+                kotlinx.serialization.json.Json.parseToJsonElement(
+                    """{"kind":"plan","pages":[{"title":null,"text":"# Ship it\n\nOne page.","pictures":[],"question":null}]}""",
+                ) as JsonObject,
+                null, null, "2026-12-03T00:00:00.000Z",
+            ),
+        ) as SessionTree.SessionChatRow.Plan
         var decided: Boolean? = null
         val actions = DecisionActions(
             onAnswer = { _, _, settled -> settled(true) },

@@ -176,36 +176,28 @@ public enum DecisionCard {
     // MARK: - Pages
 
     /// THE one place a plan card's pages come from (web `decisionPagesOf`):
-    /// a paged card's stored pages (planPages, #EXP-2294; each resolved
-    /// picture appended to its text as an attachment image, its question
-    /// looked up by id in the row's questions), else the legacy `plan` split
-    /// at its `## ` headings (`PlanCard.pages`) then one page per question.
-    /// An untitled FIRST page whose text opens with an `# ` h1 line takes it
-    /// as its title and drops the line.
+    /// the row's pages (planPages, #EXP-2294; each resolved picture appended
+    /// to its text as an attachment image, its question looked up by id in
+    /// the row's questions). #EXP-2296: always set, the row's `plan` is never
+    /// split. An untitled FIRST page whose text opens with an `# ` h1 line
+    /// takes it as its title and drops the line.
     public static func pages(_ row: ChatPlanRow) -> [Page] {
         let byId = Dictionary(row.questions.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        var pages: [Page]
-        if let stored = row.pages {
-            pages = stored.map { page in
-                let images = page.pictures.map { picture in
-                    if let attachmentId = picture.attachmentId {
-                        return "![\(picture.label)](/api/attachments/\(attachmentId))"
-                    }
-                    return "![\(picture.label)](upload:\(picture.label))"
+        var pages: [Page] = row.pages.map { page in
+            let images = page.pictures.map { picture in
+                if let attachmentId = picture.attachmentId {
+                    return "![\(picture.label)](/api/attachments/\(attachmentId))"
                 }
-                let text = ([page.text].compactMap { $0 } + images).filter { !$0.isEmpty }.joined(separator: "\n\n")
-                return Page(
-                    title: page.title,
-                    text: text.isEmpty ? nil : text,
-                    pictures: page.pictures.map(\.label),
-                    surface: page.surface,
-                    question: page.questionId.flatMap { byId[$0] }
-                )
+                return "![\(picture.label)](upload:\(picture.label))"
             }
-        } else {
-            let plan: [String: Any] = ["kind": "plan", "plan": PlanCard.renderableMarkdown(row.plan)]
-            pages = PlanCard.pages(plan).map { Page(title: $0.title, text: $0.text, question: nil) }
-                + row.questions.map { Page(title: nil, text: nil, question: $0) }
+            let text = ([page.text].compactMap { $0 } + images).filter { !$0.isEmpty }.joined(separator: "\n\n")
+            return Page(
+                title: page.title,
+                text: text.isEmpty ? nil : text,
+                pictures: page.pictures.map(\.label),
+                surface: page.surface,
+                question: page.questionId.flatMap { byId[$0] }
+            )
         }
         if let first = pages.first, first.title == nil, let text = first.text {
             let lines = text.components(separatedBy: "\n")
@@ -221,10 +213,10 @@ public enum DecisionCard {
         return pages.filter { $0.title != nil || $0.text != nil || $0.surface != nil || $0.question != nil }
     }
 
-    /// A plan card's title (web `decisionTitle`): the stored title, else the
-    /// plan's h1 (its first plain line), else the first page's title.
+    /// A plan card's title (web `decisionFullTitle`): `planCardTitle` over
+    /// the row's title and its pages.
     public static func title(_ row: ChatPlanRow, pages: [Page]) -> String {
-        trimmed(row.title) ?? trimmed(AskDock.title(row.plan)) ?? planTitle(pages, plan: row.plan)
+        planCardTitle(row.title, pages: pages)
     }
 
     private static let h1Line = try? NSRegularExpression(pattern: #"^#\s+(.+?)\s*#*\s*$"#)
@@ -280,8 +272,9 @@ public enum DecisionCard {
     }
 
     /// The counts line from a digest's `pageCount` / `questionCount`: that
-    /// many pages, the first `questionCount` asking; a legacy card (no
-    /// `pageCount`) = the questions part alone.
+    /// many pages, the first `questionCount` asking; no `pageCount` (a
+    /// digest written before #EXP-2293, or a sealed card's) = the questions
+    /// part alone.
     public static func countsLine(pageCount: Int?, questionCount: Int) -> String {
         guard let pageCount else { return questionCount > 0 ? counted(questionCount, Copy.questions) : "" }
         let asked = min(questionCount, pageCount)
@@ -321,9 +314,18 @@ public enum DecisionCard {
         }
     }
 
-    /// The card's title: the first page's title, else the plan's first plain line.
-    public static func planTitle(_ pages: [Page], plan: String) -> String {
-        trimmed(pages.first?.title) ?? AskDock.title(plan)
+    /// The card's title (`titleCases`): the first page's title, else the
+    /// first plain line of the first page with text (#EXP-2296: no stored
+    /// `plan` markdown).
+    public static func planTitle(_ pages: [Page]) -> String {
+        if let first = trimmed(pages.first?.title) { return first }
+        return AskDock.title(pages.first(where: { trimmed($0.text) != nil })?.text ?? "")
+    }
+
+    /// #EXP-2327 (`cardTitleCases`): a plan card's title (the card and the
+    /// plan page heading): the card's own title trimmed, else `planTitle`.
+    public static func planCardTitle(_ title: String?, pages: [Page]) -> String {
+        trimmed(title) ?? planTitle(pages)
     }
 
     /// THE headline (#EXP-2326): open = the trimmed title wrapped, a

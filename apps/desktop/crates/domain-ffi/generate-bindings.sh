@@ -28,4 +28,6 @@ cp "$HERE/out/swift/${MODULE}FFI.modulemap" "$HERE/bindings/swift/module.modulem
 rm -rf "$HERE/bindings/kotlin/at"
 cp -R "$HERE/out/kotlin/at" "$HERE/bindings/kotlin/"
 rm -rf "$HERE/out"
+# #EXP-2500: the Android fast transport, generated from the Kotlin binding.
+bun "$HERE/gen-fast.ts"
 echo "bindings regenerated from $LIB into $HERE/bindings"

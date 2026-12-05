@@ -362,7 +362,14 @@
           "answeredAt": null,
           "card": {
             "kind": "plan",
-            "plan": "# Plan",
+            "pages": [
+              {
+                "title": null,
+                "text": "# Plan",
+                "pictures": [],
+                "question": null
+              }
+            ],
             "decision": null
           }
         }
@@ -429,7 +436,14 @@
           "answeredAt": null,
           "card": {
             "kind": "plan",
-            "plan": "# Plan",
+            "pages": [
+              {
+                "title": null,
+                "text": "# Plan",
+                "pictures": [],
+                "question": null
+              }
+            ],
             "decision": "approve"
           }
         }
@@ -447,7 +461,14 @@
           "answeredAt": null,
           "card": {
             "kind": "plan",
-            "plan": "# Plan",
+            "pages": [
+              {
+                "title": null,
+                "text": "# Plan",
+                "pictures": [],
+                "question": null
+              }
+            ],
             "decision": "superseded"
           }
         }
@@ -465,7 +486,14 @@
           "answeredAt": null,
           "card": {
             "kind": "plan",
-            "plan": "x"
+            "pages": [
+              {
+                "title": null,
+                "text": "x",
+                "pictures": [],
+                "question": null
+              }
+            ]
           }
         }
       ],

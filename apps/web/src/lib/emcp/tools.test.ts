@@ -3473,8 +3473,12 @@ describe(`exponential_show {plan | ask} (S-3, the EXP-1280 cards)`, () => {
     data: { name: `x` },
   }
   const showTool = (args: Record<string, unknown>) => collectTools(USER, SESSION).get(`exponential_show`)!(args)
+  // #EXP-2296: a plan = pages: the text on page 1, one page per question.
   const propose = ({ plan, questions, ...rest }: Record<string, unknown>) =>
-    showTool({ plan: { text: plan, ...(questions ? { questions } : {}) }, ...rest })
+    showTool({
+      plan: { pages: [{ text: plan }, ...((questions as unknown[] | undefined) ?? []).map((question) => ({ question }))] },
+      ...rest,
+    })
   const ask = ({ question, options, multi, custom, ...rest }: Record<string, unknown>) =>
     showTool({
       ask: { question, options, ...(multi !== undefined ? { multi } : {}), ...(custom !== undefined ? { custom } : {}) },
@@ -3503,20 +3507,25 @@ describe(`exponential_show {plan | ask} (S-3, the EXP-1280 cards)`, () => {
       replace: false,
       card: {
         kind: `plan`,
-        plan: `1. Tiles\n\n![Grid](upload:grid)`,
-        pictures: [{ label: `grid`, attachmentId: null, width: null, height: null, caption: `The grid` }],
-        questions: [
+        pages: [
+          { title: null, text: `1. Tiles\n\n![Grid](upload:grid)`, pictures: [], question: null },
           {
-            id: `layout`,
-            prompt: `Layout?`,
-            multi: false,
-            custom: true,
-            options: [
-              { label: `Grid`, description: null, picture: `grid` },
-              { label: `List`, description: `Rows`, picture: null },
-            ],
+            title: null,
+            text: null,
+            pictures: [],
+            question: {
+              id: `layout`,
+              prompt: `Layout?`,
+              multi: false,
+              custom: true,
+              options: [
+                { label: `Grid`, description: null, picture: `grid` },
+                { label: `List`, description: `Rows`, picture: null },
+              ],
+            },
           },
         ],
+        pictures: [{ label: `grid`, attachmentId: null, width: null, height: null, caption: `The grid` }],
         surface,
         decision: null,
         fresh: null,
@@ -3533,7 +3542,7 @@ describe(`exponential_show {plan | ask} (S-3, the EXP-1280 cards)`, () => {
     [
       `an undeclared option picture`,
       { questions: [{ id: `q`, prompt: `Q?`, options: [{ label: `A`, picture: `nope` }] }] },
-      `questions[0].options[0]`,
+      `plan.pages[1].question.options[0]`,
     ],
     [
       `a question id twice`,
@@ -3578,7 +3587,7 @@ describe(`exponential_show {plan | ask} (S-3, the EXP-1280 cards)`, () => {
 
   it(`refuses unknown keys, over-cap lists and bad labels at the schema`, () => {
     const schema = collectToolDefs().get(`exponential_show`)!.inputSchema!
-    const plan = { text: `1. x` }
+    const plan = { pages: [{ text: `1. x` }] }
     expect(schema.safeParse({ plan }).success).toBe(true)
     expect(schema.safeParse({ plan, extra: 1 }).success).toBe(false)
     expect(
@@ -3592,7 +3601,7 @@ describe(`exponential_show {plan | ask} (S-3, the EXP-1280 cards)`, () => {
   // #EXP-2294: plan.questions + plan.pages are typed loosely in the schema
   // (show is always loaded) and checked strictly by the handler.
   it(`refuses a malformed question or page in the handler`, async () => {
-    const badQuestion = await showTool({ plan: { text: `1. x`, questions: [{ id: `q`, prompt: `Q?`, options: [{ label: `A`, extra: 1 }] }] } })
+    const badQuestion = await showTool({ plan: { pages: [{ question: { id: `q`, prompt: `Q?`, options: [{ label: `A`, extra: 1 }] } }] } })
     expect(badQuestion.isError).toBe(true)
     expect(badQuestion.content[0]!.text).toContain(`plan:`)
     const badPage = await showTool({ plan: { pages: [{ text: `x`, bogus: 1 }] } })
@@ -3602,17 +3611,31 @@ describe(`exponential_show {plan | ask} (S-3, the EXP-1280 cards)`, () => {
     expect(postShowCard).not.toHaveBeenCalled()
   })
 
-  it(`posts a paged plan with its legacy join`, async () => {
+  it(`posts a paged plan as pages only (#EXP-2296: no joined copy)`, async () => {
     await showTool({ plan: { title: `Paged`, pages: [{ title: `One`, text: `First.` }, { question: { id: `q`, prompt: `Q?`, options: [{ label: `A` }] } }] } })
     const card = postShowCard.mock.calls.at(-1)![0].card
     expect(card.title).toBe(`Paged`)
-    expect(card.plan).toBe(`## One\n\nFirst.`)
-    expect(card.questions.map((q: { id: string }) => q.id)).toEqual([`q`])
+    expect(card).not.toHaveProperty(`plan`)
+    expect(card).not.toHaveProperty(`questions`)
     expect(card.pages).toHaveLength(2)
   })
 
+  // #EXP-2296: a client on a cached tool list still sending the old form
+  // gets an error naming pages, past the (loose) schema.
+  it.each([
+    [`text`, { text: `1. x` }],
+    [`text + questions`, { text: `1. x`, questions: [{ id: `q`, prompt: `Q?`, options: [] }] }],
+    [`questions beside pages`, { pages: [{ text: `x` }], questions: [] }],
+  ])(`refuses the old plan input (%s), naming pages`, async (_name, plan) => {
+    expect(collectToolDefs().get(`exponential_show`)!.inputSchema!.safeParse({ plan }).success).toBe(true)
+    const result = await showTool({ plan })
+    expect(result.isError).toBe(true)
+    expect(result.content[0]!.text).toContain(`plan takes title + pages now`)
+    expect(postShowCard).not.toHaveBeenCalled()
+  })
+
   it(`refuses ask and plan together, and nothing at all`, async () => {
-    const both = await showTool({ plan: { text: `1. x` }, ask: { question: `Q?`, options: [{ label: `A` }] } })
+    const both = await showTool({ plan: { pages: [{ text: `1. x` }] }, ask: { question: `Q?`, options: [{ label: `A` }] } })
     expect(both.isError).toBe(true)
     expect(both.content[0]!.text).toContain(`not both`)
     const none = await showTool({})
@@ -3621,7 +3644,7 @@ describe(`exponential_show {plan | ask} (S-3, the EXP-1280 cards)`, () => {
   })
 
   it(`passes replace through`, async () => {
-    await showTool({ plan: { text: `1. x` }, replace: true })
+    await showTool({ plan: { pages: [{ text: `1. x` }] }, replace: true })
     expect(postShowCard).toHaveBeenLastCalledWith(expect.objectContaining({ replace: true }))
   })
 

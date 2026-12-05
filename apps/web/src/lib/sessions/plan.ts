@@ -10,11 +10,10 @@ import {
   PLAN_CARD_UPLOAD_SCHEME,
   type MessageCard,
   type PlanCardPicture,
-  type PlanCardQuestion,
   type PlanPage,
   sealedBodyMax,
 } from "@exp/db-schema/domain"
-import { PLAN_CARD_COPY, legacyPlan, resolveUpload, type AskCardLike, type PlanPageQuestion, type StoredPlanPage } from "@exp/domain-contract/plan-card"
+import { PLAN_CARD_COPY, planMarkdown, resolveUpload, type AskCardLike, type PlanPageQuestion, type StoredPlanPage } from "@exp/domain-contract/plan-card"
 import { isPrPictureCard } from "@exp/domain-contract/results-tab"
 import { parseSealedValue } from "@exp/domain-contract/sealed-content"
 import { db } from "@/db/connection"
@@ -78,13 +77,12 @@ export interface PlanPageInput {
   question?: PlanQuestionInput
 }
 
-/** `plan` (the markdown, + `questions`) OR `pages` (+ `title`). */
+/** #EXP-2296: `pages` (+ `title`) only; the old markdown `text` +
+ *  `questions` input is refused at the tool (`planInputProblem`). */
 export interface PlanProposeInput {
-  plan?: string
   title?: string
-  pages?: PlanPageInput[]
+  pages: PlanPageInput[]
   pictures?: CardPictureInput[]
-  questions?: PlanQuestionInput[]
   surface?: CardSurfaceInput
 }
 
@@ -279,61 +277,42 @@ export function uploadEmbeds(markdown: string): string[] {
 export function buildPlanCard(input: PlanProposeInput): Extract<MessageCard, { kind: `plan` }> {
   const pictures = cardPictures(input.pictures)
   const declared = new Set(pictures.map((picture) => picture.label))
-  const paged = input.pages !== undefined
-  if (paged && (input.plan !== undefined || input.questions !== undefined)) {
-    throw bad(`plan: pass text (+ questions) or pages, not both`)
-  }
   const title = input.title?.trim() || null
-  let pages: StoredPlanPage[] | null = null
-  let plan: string
-  let questions: PlanCardQuestion[]
-  if (paged) {
-    // #EXP-2294 (plan-card.json `pages`): stored as pages AND as the legacy
-    // join, so an old client renders the markdown + every question.
-    const list = input.pages ?? []
-    if (list.length === 0) throw bad(`plan.pages: at least one page`)
-    if (list.length > PLAN_CARD_PAGES_MAX) throw bad(`plan.pages: at most ${PLAN_CARD_PAGES_MAX} pages`)
-    pages = list.map((page, index) => {
-      const where = `plan.pages[${index}]`
-      const text = page.text?.trim() || null
-      const labels = page.pictures ?? []
-      if (!text && labels.length === 0 && !page.surface && !page.question) {
-        throw bad(`${where} is empty: give it text, pictures, a surface or a question`)
-      }
-      if (text) for (const label of uploadEmbeds(text)) assertDeclared(declared, label, `${where}.text's ![…](upload:${label})`)
-      const twice = duplicate(labels)
-      if (twice) throw bad(`${where}.pictures: "${twice}" is listed twice`)
-      for (const label of labels) assertDeclared(declared, label, `${where}.pictures`)
-      return {
-        title: page.title?.trim() || null,
-        text,
-        pictures: labels,
-        // #EXP-2374: stored only when set (plan-card.json `pages`).
-        ...(page.surface ? { surface: pageSurface(page.surface, where) } : {}),
-        question: page.question ? planQuestion(page.question, declared, `${where}.question`) : null,
-      }
-    })
-    const legacy = legacyPlan(title, pages)
-    plan = legacy.plan
-    questions = legacy.questions
-    if (questions.length > PLAN_CARD_QUESTIONS_MAX) throw bad(`plan.pages: at most ${PLAN_CARD_QUESTIONS_MAX} questions over all pages`)
-    if (plan.length > MESSAGE_BODY_MAX) throw bad(`plan.pages: the text of all pages together is too long`)
-  } else {
-    plan = input.plan?.trim() ?? ``
-    if (!plan) throw bad(`plan is required: the plan as markdown`)
-    for (const label of uploadEmbeds(plan)) assertDeclared(declared, label, `plan's ![…](upload:${label})`)
-    questions = (input.questions ?? []).map((question, index) => planQuestion(question, declared, `questions[${index}]`))
-  }
+  // #EXP-2296 (plan-card.json `pages`): stored as pages only.
+  const list = input.pages ?? []
+  if (list.length === 0) throw bad(`plan.pages: at least one page`)
+  if (list.length > PLAN_CARD_PAGES_MAX) throw bad(`plan.pages: at most ${PLAN_CARD_PAGES_MAX} pages`)
+  const pages: StoredPlanPage[] = list.map((page, index) => {
+    const where = `plan.pages[${index}]`
+    const text = page.text?.trim() || null
+    const labels = page.pictures ?? []
+    if (!text && labels.length === 0 && !page.surface && !page.question) {
+      throw bad(`${where} is empty: give it text, pictures, a surface or a question`)
+    }
+    if (text) for (const label of uploadEmbeds(text)) assertDeclared(declared, label, `${where}.text's ![…](upload:${label})`)
+    const twice = duplicate(labels)
+    if (twice) throw bad(`${where}.pictures: "${twice}" is listed twice`)
+    for (const label of labels) assertDeclared(declared, label, `${where}.pictures`)
+    return {
+      title: page.title?.trim() || null,
+      text,
+      pictures: labels,
+      // #EXP-2374: stored only when set (plan-card.json `pages`).
+      ...(page.surface ? { surface: pageSurface(page.surface, where) } : {}),
+      question: page.question ? planQuestion(page.question, declared, `${where}.question`) : null,
+    }
+  })
+  const questions = pages.flatMap((page) => (page.question ? [page.question] : []))
+  if (questions.length > PLAN_CARD_QUESTIONS_MAX) throw bad(`plan.pages: at most ${PLAN_CARD_QUESTIONS_MAX} questions over all pages`)
+  if (planMarkdown({ kind: `plan`, title, pages, pictures }).length > MESSAGE_BODY_MAX) throw bad(`plan.pages: the text of all pages together is too long`)
   const twice = duplicate(questions.map((question) => question.id))
-  if (twice) throw bad(`questions: the id "${twice}" is used twice`)
+  if (twice) throw bad(`plan.pages: the question id "${twice}" is used twice`)
   return {
     kind: `plan`,
-    plan,
     ...(title ? { title } : {}),
     // The domain-contract page types `root` loosely (unknown); db-schema a record.
-    ...(pages ? { pages: pages as PlanPage[] } : {}),
+    pages: pages as PlanPage[],
     pictures,
-    questions,
     surface: validateCardSurface(input.surface),
     decision: null,
     fresh: null,

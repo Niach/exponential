@@ -1104,7 +1104,7 @@ impl LocalExecutor {
         let identity = self.identity();
         let existing = self.rows_where("session_reads", "session_id", session_id)?.into_iter().find(|r| text(r, "user_id") == Some(identity.user_id.as_str()));
         let now = time::now();
-        Ok(existing.unwrap_or_else(|| obj(json!({"id": new_id(), "user_id": identity.user_id, "session_id": session_id, "read_at": null, "archived_at": null, "story_seen_at": null, "created_at": now, "updated_at": now}))))
+        Ok(existing.unwrap_or_else(|| obj(json!({"id": new_id(), "user_id": identity.user_id, "session_id": session_id, "read_at": null, "archived_at": null, "created_at": now, "updated_at": now}))))
     }
 
     fn sessions_mark_read(&self, input: Row) -> Out {

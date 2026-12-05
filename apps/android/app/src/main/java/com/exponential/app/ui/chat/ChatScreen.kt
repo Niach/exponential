@@ -346,6 +346,8 @@ fun ChatScreen(
     // Merge pill's failing confirm); a 1s clock while one runs.
     val guideCheckRows by viewModel.guideChecks.collectAsStateWithLifecycle()
     val guideChecks = remember(guideCheckRows) { guideCheckRows.map(com.exponential.app.domain.PrChecks::of) }
+    // #EXP-2512: a runner's hold on the Guide PR's CI (the status pill).
+    val guideHeld by viewModel.guideHeld.collectAsStateWithLifecycle()
     val checksNow = com.exponential.app.ui.components.rememberTickingNow(
         guideChecks.any { it.status == DomainContract.prCheckStatusInProgress },
     )
@@ -745,7 +747,7 @@ fun ChatScreen(
                 callAgentId = rootRow?.agentId?.takeIf { agent != null },
                 // S-3: the Merge rides the header, left of `…` (phones too).
                 headerAction = if (agent == null) {
-                    { ChatHeaderMerge(pullRequests = pullRequests, teamPullRequests = teamPullRequests, checksItem = guideChecksItem, member = isMember) }
+                    { ChatHeaderMerge(pullRequests = pullRequests, teamPullRequests = teamPullRequests, checksItem = guideChecksItem, member = isMember, held = guideHeld) }
                 } else {
                     null
                 },
@@ -1410,6 +1412,8 @@ private fun ChatHeaderMerge(
     checksItem: com.exponential.app.ui.components.ChatMenuItem?,
     /** A viewer (not a member) sees Needs approval as a plain status. */
     member: Boolean,
+    /** #EXP-2512: a runner declined the PR's waiting job. */
+    held: com.exponential.app.domain.PrChecks.Held? = null,
 ) {
     val newest = SessionTree.guidePullRequest(pullRequests) ?: return
     if (newest.state == DomainContract.prStateClosed) return
@@ -1420,7 +1424,7 @@ private fun ChatHeaderMerge(
         if (newest.state == DomainContract.prStateOpen) PullRequestStack.stackConfirm(newest, stackPool) else null
     }
     val checkRows = checksItem?.submenu.orEmpty()
-    val view = remember(newest, stack, stackPool, checkRows.size, member) {
+    val view = remember(newest, stack, stackPool, checkRows.size, member, held) {
         com.exponential.app.domain.MergeTrain.statusPill(
             com.exponential.app.domain.MergeTrain.StatusPillInput(
                 state = com.exponential.app.domain.MergeTrain.prMergeState(newest.state, newest.mergeState),
@@ -1430,6 +1434,7 @@ private fun ChatHeaderMerge(
                 holdReason = newest.mergeHold,
                 stack = stack != null,
                 checks = checkRows.size,
+                held = held,
             ),
         ).let { com.exponential.app.domain.MergeTrain.forViewer(it, member, checkRows.size) }
     }

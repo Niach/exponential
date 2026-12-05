@@ -83,7 +83,7 @@ If you want the admin console (instance-wide users and teams), set `INITIAL_ADMI
 3. `docker compose up -d` (recreates web + caddy). Caddy provisions Let's Encrypt certificates automatically; ports 80/443 must be reachable from the internet for that.
 4. **[decision]** Once everyone has an account, close public sign-up: set `AUTH_SIGNUP_ENABLED=false` in `.env` and `docker compose up -d` again. New teammates then join via invite links.
 
-Native apps (iOS, Android, desktop IDE) connect to a self-hosted instance: enter `https://issues.example.com` as the instance URL on first launch.
+Native apps (iOS, Android, desktop) connect to a self-hosted instance: on the sign-in screen choose **Use a self-hosted instance** and enter `https://issues.example.com` as the **Server URL**.
 
 The headless `exponential` CLI installs against a self-hosted instance with `curl -fsSL https://exponential.at/install.sh | EXP_INSTANCE=https://issues.example.com sh` (the script is always served from the cloud site; the instance rides `EXP_INSTANCE`).
 
@@ -124,6 +124,30 @@ docker compose pull && docker compose up -d
 ```
 
 The image self-migrates on boot. No other steps. `latest` tracks upstream `master`; to move deliberately instead, pin `IMAGE_TAG` in `.env` to a [release tag](https://github.com/Niach/exponential/tags) (e.g. `IMAGE_TAG=0.18`, which tracks the latest patch of that minor) and bump it when you choose.
+
+### Upgrade notes
+
+Newest first. Each applies once, when your upgrade crosses it.
+
+**Web ≥ 059b9c8942 (#4100): plans are pages only.** The server now stores and reads a plan card's pages only; cards written before it need a one-time backfill. Until it runs, those plan cards still render, but their chat-list and Needs-you previews are empty. The script is not in the image: copy it into the running web container from the same commit as your image (`master` for `latest`) and run it from `/app/apps/web`, where it reads the container's `DATABASE_URL`. The write cannot be undone, so take a [Postgres backup](#backup-and-restore) first.
+
+```sh
+REF=master
+SRC=https://raw.githubusercontent.com/Niach/exponential/$REF/apps/web
+curl -fsSL $SRC/scripts/backfill-plan-pages.ts -o backfill-plan-pages.ts
+curl -fsSL $SRC/src/lib/sessions/plan-pages-backfill.ts -o plan-pages-backfill.ts
+docker compose exec web mkdir -p apps/web/scripts apps/web/src/lib/sessions
+docker compose cp backfill-plan-pages.ts web:/app/apps/web/scripts/
+docker compose cp plan-pages-backfill.ts web:/app/apps/web/src/lib/sessions/
+docker compose exec -w /app/apps/web web bun scripts/backfill-plan-pages.ts           # dry run: counts only
+docker compose exec -w /app/apps/web web bun scripts/backfill-plan-pages.ts --apply   # writes
+```
+
+Run `--apply` again until it prints `remaining 0` (a card that changed mid-run is picked up by the next run). Encrypted plan cards are never touched. The copied files go away with the next container restart.
+
+**better-auth 1.6 OAuth import.** Migration `0267` (#2485) moves MCP OAuth clients, consents and tokens to better-auth 1.7's tables, and an import at boot then fills the confidential clients' secrets, which SQL cannot. An instance from before it (every web release up to `v0.20.54`, and images built before 2026-11-09) must first boot a version that includes both, then move on. Do not skip straight to a later release that no longer carries the boot import: MCP clients connected under 1.6 would have to connect again.
+
+**Client floors.** Set `CLIENT_MIN_VERSION_IOS`, `CLIENT_MIN_VERSION_ANDROID`, `CLIENT_MIN_VERSION_DESKTOP` and `CLIENT_MIN_VERSION_CLI` to the current releases, the newest `ios-v*`, `android-v*`, `desktop-v*` and `cli-v*` [tags](https://github.com/Niach/exponential/tags), so older apps show the update screen (details below).
 
 **A2UI 1.0 release: back up first, and update the clients with it.** This server reads and writes A2UI 1.0 only. At its first boot it runs a one-shot data migration (apps, app versions, agents' triggers and chat cards) before it listens, so take a [Postgres backup](#backup-and-restore) BEFORE you pull the image, and raise `CLIENT_MIN_VERSION_*` to the versions the release notes name: an older client cannot read this server's apps and cards. Open each Local desktop once with the new version; it moves its own store. A row that fails is logged and does not stop the boot; re-run `bun scripts/a2ui10-migrate.ts --apply` for it, from `apps/web` in a checkout of the same release, with `DATABASE_URL` pointing at this database (without `--apply` it only counts). Cards in encrypted chats cannot be rewritten: an older one shows "This view could not be drawn" in its view's place and keeps its title, question or plan text.
 

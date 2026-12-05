@@ -161,4 +161,54 @@ object PrChecks {
         Check("gate", "completed", "failure", "2026-11-01T12:00:00.000Z", "2026-11-01T12:04:12.000Z", "https://github.com/o/r/actions/runs/1/job/1"),
         Check("android", "queued", null, null, null, "https://github.com/o/r/actions/runs/1/job/3"),
     )
+
+    // ── #EXP-2512 HELD (fixture `copy.held`, `ciHeldText`, `prHeld`) ──────
+
+    /** Why a queued job waits: the declining runner's label (null = unknown)
+     *  and the reason kind (game | fullscreen | update | other). */
+    data class Held(val runner: String?, val reason: String)
+
+    object HeldCopy {
+        const val RUNNER = "Waiting for {runner}'s runner ({why})"
+        const val ANY_RUNNER = "Waiting for a paused runner ({why})"
+        val WHY: Map<String, String> = mapOf(
+            "game" to "paused: game",
+            "fullscreen" to "paused: full screen",
+            "update" to "paused: update",
+            "other" to "paused",
+        )
+    }
+
+    /** `Waiting for mint's runner (paused: game)`. */
+    fun heldText(held: Held): String {
+        val why = HeldCopy.WHY[held.reason] ?: HeldCopy.WHY.getValue("other")
+        val runner = held.runner?.trim().orEmpty()
+        val template = if (runner.isEmpty()) HeldCopy.ANY_RUNNER else HeldCopy.RUNNER.replace("{runner}", runner)
+        return template.replace("{why}", why)
+    }
+
+    /** A synced `ci_runs` row as [prHeld] reads it. */
+    data class HeldRun(val id: String, val pullRequestId: String?, val mergeTrainId: String?, val state: String)
+
+    /** A synced `ci_jobs` row as [prHeld] reads it. */
+    data class HeldJob(val runId: String, val status: String, val position: Int, val heldBy: String?, val heldReason: String?)
+
+    /** The PR's held wait: merge state `testing` = the jobs of its train's
+     *  runs, `checks` = the jobs of its own pending runs, else none; the
+     *  first queued job (run order, then position) carrying a held reason. */
+    fun prHeld(state: String, pullRequestId: String, mergeTrainId: String?, runs: List<HeldRun>, jobs: List<HeldJob>): Held? {
+        val mine = when (state) {
+            "testing" -> if (mergeTrainId == null) emptyList() else runs.filter { it.mergeTrainId == mergeTrainId }
+            "checks" -> runs.filter { it.pullRequestId == pullRequestId && it.state == "pending" }
+            else -> emptyList()
+        }
+        for (run in mine) {
+            val held = jobs
+                .filter { it.runId == run.id && it.status == "queued" && !it.heldReason.isNullOrEmpty() }
+                .minByOrNull { it.position } ?: continue
+            val reason = held.heldReason!!
+            return Held(held.heldBy, if (reason in setOf("game", "fullscreen", "update")) reason else "other")
+        }
+        return null
+    }
 }

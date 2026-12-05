@@ -117,7 +117,14 @@
             "createdAt": 1799892000000,
             "card": {
               "kind": "plan",
-              "plan": "## Batch-edit labels\n\nOne request per change.",
+              "pages": [
+                {
+                  "title": "Batch-edit labels",
+                  "text": "One request per change.",
+                  "pictures": [],
+                  "question": null
+                }
+              ],
               "decision": "approved"
             }
           },
@@ -128,7 +135,14 @@
             "createdAt": 1799888400000,
             "card": {
               "kind": "plan",
-              "plan": "Old plan",
+              "pages": [
+                {
+                  "title": null,
+                  "text": "Old plan",
+                  "pictures": [],
+                  "question": null
+                }
+              ],
               "decision": "superseded"
             }
           },
@@ -139,7 +153,14 @@
             "createdAt": 1799982000000,
             "card": {
               "kind": "plan",
-              "plan": "Drop the undo step",
+              "pages": [
+                {
+                  "title": null,
+                  "text": "Drop the undo step",
+                  "pictures": [],
+                  "question": null
+                }
+              ],
               "decision": "rejected"
             }
           },
@@ -681,7 +702,14 @@
       "name": "a plan",
       "card": {
         "kind": "plan",
-        "plan": "x",
+        "pages": [
+          {
+            "title": null,
+            "text": "x",
+            "pictures": [],
+            "question": null
+          }
+        ],
         "pictures": [
           {
             "label": "web x",
@@ -712,7 +740,14 @@
       "name": "result false",
       "card": {
         "kind": "plan",
-        "plan": "x",
+        "pages": [
+          {
+            "title": null,
+            "text": "x",
+            "pictures": [],
+            "question": null
+          }
+        ],
         "result": false
       },
       "expected": false

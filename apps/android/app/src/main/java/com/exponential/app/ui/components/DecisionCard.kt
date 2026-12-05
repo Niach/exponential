@@ -141,12 +141,10 @@ object DecisionDrafts {
     fun of(cardId: String): DecisionDraft = synchronized(drafts) { drafts.getOrPut(cardId) { DecisionDraft() } }
 }
 
-/** THE PAGES of a card: planPages(card) (#EXP-2294). ONE function: P1's
- *  mirror replaces the legacy adapter here. */
+/** THE PAGES of a card: the row's pages = planPages(card) (#EXP-2294;
+ *  #EXP-2296: always set, never split from `row.plan`). */
 fun decisionPages(row: SessionTree.SessionChatRow): List<DecisionCard.Page> = when (row) {
-    is SessionTree.SessionChatRow.Plan -> DecisionCard.withoutTitleHeading(
-        row.pages?.map(DecisionCard::page) ?: DecisionCard.planPages(row.plan, row.questions),
-    )
+    is SessionTree.SessionChatRow.Plan -> DecisionCard.withoutTitleHeading(row.pages.map(DecisionCard::page))
     is SessionTree.SessionChatRow.Question -> row.pages?.map(DecisionCard::page)
         ?: listOf(DecisionCard.questionPage(row.question, row.options, row.multi, row.custom))
     else -> emptyList()
@@ -161,7 +159,7 @@ class DecisionModel(val row: SessionTree.SessionChatRow) {
     val pages = decisionPages(row)
     val steps = DecisionCard.steps(kind, pages)
     val title: String = if (plan != null) {
-        DecisionCard.planCardTitle(plan.title, pages, plan.plan).ifEmpty { AskDock.Copy.PLAN_READY }
+        DecisionCard.planCardTitle(plan.title, pages).ifEmpty { AskDock.Copy.PLAN_READY }
     } else {
         // #EXP-2326: a question's title = its WHOLE prompt (the headline).
         pages.firstOrNull()?.question?.prompt.orEmpty().trim()

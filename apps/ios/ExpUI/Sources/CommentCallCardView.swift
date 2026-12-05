@@ -99,7 +99,6 @@ public struct CommentCallCardView<Issue: View, Mark: View, Content: View>: View 
                 if let onOpen {
                     Button(action: onOpen) { commentBox }
                         .buttonStyle(PressableRowStyle())
-                        .clipShape(RoundedRectangle(cornerRadius: GlassTokens.rowRadius))
                 } else {
                     commentBox
                 }
@@ -172,16 +171,9 @@ public struct CommentCallCardView<Issue: View, Mark: View, Content: View>: View 
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 10)
-        .padding(.bottom, 12)
+        // #EXP-2440 (one card level): the comment sits IN the card, no
+        // box of its own (web `comment-call-body`).
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(GlassTokens.fillRow)
-        .clipShape(RoundedRectangle(cornerRadius: GlassTokens.rowRadius))
-        .overlay(
-            RoundedRectangle(cornerRadius: GlassTokens.rowRadius)
-                .stroke(GlassTokens.strokeRow, lineWidth: GlassTokens.hairline)
-        )
         .contentShape(Rectangle())
     }
 

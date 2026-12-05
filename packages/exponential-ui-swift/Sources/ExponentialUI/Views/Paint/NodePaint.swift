@@ -60,17 +60,28 @@ struct AxisClip: Shape {
     }
 }
 
-/// The keyboard focus ring (`:focus-visible` only, contract §6): the
-/// recipe `ring` colour, 2 pt outside the box, following its corners.
+/// The keyboard focus ring (`:focus-visible` only, contract §6), the web's
+/// (#EXP-2421): `width` pt at `ringOpacity` of the theme's `ring`, on the
+/// box's edge outward with no offset, following its corners; a destructive
+/// Button rings in the theme's `destructive` at 20 % light / 40 % dark.
 struct FocusRing: View {
+    static let width: CGFloat = 3
+    static let ringOpacity = 0.5
+
     let style: PaintStyle
     let size: CGSize
     let color: Color
 
+    /// The ring's colour for a node in `mode` (`ring`, else the ink).
+    static func color(ring: Color?, destructive: Color?, ink: Color, destructiveButton: Bool, mode: Mode) -> Color {
+        if destructiveButton, let destructive { return destructive.opacity(mode == .dark ? 0.4 : 0.2) }
+        return (ring ?? ink).opacity(ringOpacity)
+    }
+
     var body: some View {
-        BoxShape(radii: style.clampedRadii(size).map { $0 + 2 })
-            .strokeBorder(color, lineWidth: 2)
-            .padding(-2)
+        BoxShape(radii: style.clampedRadii(size).map { $0 + Self.width })
+            .strokeBorder(color, lineWidth: Self.width)
+            .padding(-Self.width)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { MOTION_DURATION_MS } from "@/lib/motion"
 import { DEFAULT_ACCENT_COLOR } from "@exp/db-schema/domain"
 import { BOARD_FALLBACK_COLOR, LABEL_COLORS, STATUS_COLORS } from "@exp/ui"
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
 
@@ -335,6 +335,32 @@ describe(`design-tokens parity with web styles.css`, () => {
         ).toBe(`${value}${unit}`)
       }
     }
+  })
+
+  // EXP-2429: the caption step is ALSO a Tailwind text utility
+  // (`text-caption`), on the rem ladder like text-xs…2xl; no arbitrary
+  // 10/11px sizes remain beside it.
+  it(`text-caption is tokens type.size.caption on the rem ladder`, () => {
+    const size = stylesCss.match(/--text-caption:\s*([^;]+);/)?.[1]
+    const lineHeight = stylesCss.match(/--text-caption--line-height:\s*([^;]+);/)?.[1]
+    expect(size).toBe(`${tokens.type.size.caption / 16}rem`)
+    expect(lineHeight).toBe(`calc(1 / ${tokens.type.size.caption / 16})`)
+    // calc(1 / 0.6875) of an 11px size = a 1rem (16px) line, the token's.
+    expect(tokens.type.lineHeight.caption).toBe(16)
+  })
+
+  it(`no arbitrary 10/11px text sizes beside text-caption`, () => {
+    const offenders: string[] = []
+    for (const dir of [`apps/web/src`, `packages/ui/src`, `packages/mcp-apps/src`]) {
+      for (const file of readdirSync(join(repoRoot, dir), { recursive: true }) as string[]) {
+        if (!/\.(tsx?|css)$/.test(file) || /\.test\.tsx?$/.test(file)) continue
+        const text = readFileSync(join(repoRoot, dir, file), `utf8`)
+        for (const hit of text.match(/text-\[(?:10px|11px|0\.625rem|0\.6875rem)\]/g) ?? []) {
+          offenders.push(`${dir}/${file}: ${hit}`)
+        }
+      }
+    }
+    expect(offenders).toEqual([])
   })
 
   // EXP-1074: menu row geometry, both density classes, as flat px vars in

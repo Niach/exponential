@@ -39,8 +39,13 @@ struct CloudDeviceSpecimens: View {
     }
 
     private func createCard(_ mine: CloudDevice.View?, starter: Bool = false) -> some View {
+        // #EXP-2502: the section has no frame of its own; here it sits in the
+        // card that hosts it (the team-setup step card, the Add device sheet).
         CloudDeviceCreateCard()
             .environment(\.cloudDeviceSource, .specimen(mine: mine, starter: starter))
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassCard()
     }
 
     /// AT A SESSION (`sessionAlert`): the same Alert in THE inline slot over

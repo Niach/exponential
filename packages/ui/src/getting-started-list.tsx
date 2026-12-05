@@ -14,8 +14,9 @@ import { Meter } from "./meter"
 // - DONE: the icon and title muted, a green check trailing; still clickable.
 // - NEXT (the ONE expanded row): the active fill with a hairline top and
 //   bottom, the icon + the title (medium) + a small `nextLabel` trailing,
-//   under the title the step's `why` (13px muted) and ONE primary button
-//   labelled `cta`; the row and the button both hand the key back.
+//   under the title the step's `why` (13px muted) and ONE outline button
+//   labelled `cta` (#EXP-2429: the screen's one default Button is its own,
+//   e.g. the empty board's New issue); the row and the button both hand the key back.
 // - LATER: plain, the foreground title, a quiet chevron trailing (muted 45%).
 // Rows are at least `row.height` px (phones `row.heightPhone`); the block is
 // at most `maxWidth` wide and scrolls vertically only, never sideways.
@@ -113,6 +114,7 @@ export function GettingStartedRow({
             <span>
               <Button
                 size="sm"
+                variant="outline"
                 data-testid={spec.testIds.cta}
                 onClick={(event) => {
                   event.stopPropagation()

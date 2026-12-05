@@ -2,8 +2,8 @@ package com.exponential.app.domain
 
 import at.exponential.domain.ffi.DcDiffTreeKind
 import at.exponential.domain.ffi.DcDiffTreeNode
-import at.exponential.domain.ffi.diffFileTree as dcDiffFileTree
-import at.exponential.domain.ffi.diffRenderTree
+import at.exponential.domain.ffi.DcFast.diffFileTree as dcDiffFileTree
+import at.exponential.domain.ffi.DcFast.diffRenderTree
 
 /**
  * EXP-916: the file TREE a Changes surface lists beside its file cards (the

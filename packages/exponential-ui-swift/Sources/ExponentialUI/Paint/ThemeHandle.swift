@@ -15,6 +15,7 @@ public final class ThemeHandle: @unchecked Sendable {
     private var motionTokens: [String: Double]?
     private var scaleTokens: [String: Double]?
     private var weightTokens: [String: Int]?
+    private var sizeTokens: [String: Double]?
     private var breakpointTokens: [String: Double]?
     private let lock = NSLock()
 
@@ -175,6 +176,21 @@ public final class ThemeHandle: @unchecked Sendable {
         return weightTokens?[name]
     }
 
+    /// #EXP-2421: a `$type.size.<name>` token in pt (`xs`, `sm`, `base`…).
+    public func typeSize(_ name: String) -> CGFloat? {
+        lock.lock()
+        if sizeTokens == nil {
+            lock.unlock()
+            let parsed = JSONValue.parse(theme.resolvedJson())["tokens"]?["type"]?["size"]?.object ?? [:]
+            var m: [String: Double] = [:]
+            for (k, v) in parsed { if let n = v.number { m[k] = n } }
+            lock.lock()
+            sizeTokens = m
+        }
+        defer { lock.unlock() }
+        return sizeTokens?[name].map { CGFloat($0) }
+    }
+
     /// An `ease` token (`[x1, y1, x2, y2]`).
     public func ease(_ name: String) -> [Double]? {
         let v = JSONValue.parse(theme.resolvedJson())["tokens"]?["ease"]?[name]?.array?.compactMap(\.number)
@@ -217,6 +233,11 @@ public final class ThemeHandle: @unchecked Sendable {
         t.radiusLg = radius("lg")
         t.sansFamily = sansFamily
         t.monoFamily = monoFamily
+        let d = t.type
+        t.type = PrimitiveType(
+            xs: typeSize("xs") ?? d.xs, sm: typeSize("sm") ?? d.sm, base: typeSize("base") ?? d.base, lg: typeSize("lg") ?? d.lg, xl: typeSize("xl") ?? d.xl,
+            regular: fontWeight("regular") ?? d.regular, medium: fontWeight("medium") ?? d.medium, semibold: fontWeight("semibold") ?? d.semibold, bold: fontWeight("bold") ?? d.bold
+        )
         return t
     }
 }

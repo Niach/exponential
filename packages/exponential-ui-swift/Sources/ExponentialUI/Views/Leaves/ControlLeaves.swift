@@ -404,7 +404,7 @@ struct SegmentedLeaf: View {
                     .paintedBox(st.style, size: CGSize(width: box.width ?? max(h, 1) * 1000, height: h))
                     .overlay {
                         if ring, st.style.shadows.isEmpty {
-                            RoundedRectangle(cornerRadius: st.style.radius).strokeBorder(cx.themeColor("ring") ?? cx.ink.opacity(0.5), lineWidth: 2)
+                            RoundedRectangle(cornerRadius: st.style.radius).strokeBorder((cx.themeColor("ring") ?? cx.ink).opacity(FocusRing.ringOpacity), lineWidth: FocusRing.width)
                         }
                     }
                     .contentShape(TouchTargetShape(base: Rectangle(), outsets: across))

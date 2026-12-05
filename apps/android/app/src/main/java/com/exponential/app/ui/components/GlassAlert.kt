@@ -182,7 +182,7 @@ private fun AlertCard(
     defaultModifier: (Int) -> Modifier,
     content: (@Composable ColumnScope.() -> Unit)?,
 ) {
-    val shape = RoundedCornerShape(GlassTokens.CardRadius)
+    val shape = RoundedCornerShape(GlassAlertDefaults.CornerRadius)
     Column(
         // The buttons lay out 48dp tall (their touch target) around a
         // 32dp paint: 8dp of gap + 8dp of target = 16dp to the title,
@@ -326,6 +326,10 @@ private fun AlertButtonRow(hasLeading: Boolean, content: @Composable () -> Unit)
 
 /** The row's pure geometry, unit-tested (`GlassAlertDefaultsTest`). */
 internal object GlassAlertDefaults {
+    /** #EXP-2428: web's `rounded-2xl` panel (its `--radius` 12 + 8 = 20), iOS
+     *  `GlassAlertMetrics.cornerRadius`; was the 16 card corner. */
+    val CornerRadius = DesignTokens.Radius.Xl2
+
     /**
      * Whether the buttons' natural widths fit ONE row of [width]: the trailing
      * ones [gap] apart, plus (with [hasLeading]) at least two gaps between the

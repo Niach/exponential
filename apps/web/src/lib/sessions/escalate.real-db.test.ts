@@ -234,8 +234,8 @@ describe.skipIf(!ready.ok)(`escalate: a managed chat's card in its agent's conve
 
   it(`#FEED-338: a second plan leaves the first one's mirror waiting`, async () => {
     const w = await managed()
-    const first = await postAskCard({ userId: w.owner, sessionId: w.chat, card: buildPlanCard({ plan: `One` }) })
-    await postAskCard({ userId: w.owner, sessionId: w.chat, card: buildPlanCard({ plan: `Two` }) })
+    const first = await postAskCard({ userId: w.owner, sessionId: w.chat, card: buildPlanCard({ pages: [{ text: `One` }] }) })
+    await postAskCard({ userId: w.owner, sessionId: w.chat, card: buildPlanCard({ pages: [{ text: `Two` }] }) })
     const mirrors = await asks(w.conversation)
     const old = mirrors.find((m) => (m.card as { messageId: string }).messageId === first.messageId)
     expect(old!.answeredAt).toBeNull()
@@ -302,7 +302,7 @@ describe.skipIf(!ready.ok)(`escalate review: a private card never reaches reader
     // Even with no visibility input, the neutral body reads as private.
     expect(preview(w.conversation, mirrors).text).not.toContain(`xyz-123`)
     // A plan: the same.
-    await postAskCard({ userId: w.owner, sessionId: w.chat, card: buildPlanCard({ plan: `## ${SECRET}` }) })
+    await postAskCard({ userId: w.owner, sessionId: w.chat, card: buildPlanCard({ pages: [{ text: `## ${SECRET}` }] }) })
     for (const m of await asks(w.conversation)) expect(m.body).not.toContain(`xyz-123`)
   })
 
@@ -415,7 +415,7 @@ describe.skipIf(!ready.ok)(`0198 migration: ask mirrors from before the review l
   it(`a plaintext question and plan mirror become the neutral text; the digest drops the card text`, async () => {
     const w = await managed()
     const question = buildQuestionCard({ question: `Which secret port?`, options: [{ label: `54398` }] })
-    const plan = buildPlanCard({ plan: `Rotate the secret key` })
+    const plan = buildPlanCard({ pages: [{ text: `Rotate the secret key` }] })
     const asked = await postAskCard({ userId: w.owner, sessionId: w.childId, card: question })
     const planned = await postAskCard({ userId: w.owner, sessionId: w.childId, card: plan })
     // What master's busAsk wrote: the card text, in plaintext.

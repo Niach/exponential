@@ -234,7 +234,14 @@
           "answeredAt": null,
           "card": {
             "kind": "plan",
-            "plan": "1. Old",
+            "pages": [
+              {
+                "title": null,
+                "text": "1. Old",
+                "pictures": [],
+                "question": null
+              }
+            ],
             "decision": "superseded"
           }
         },
@@ -282,7 +289,14 @@
           "answeredAt": null,
           "card": {
             "kind": "plan",
-            "plan": "1. New",
+            "pages": [
+              {
+                "title": null,
+                "text": "1. New",
+                "pictures": [],
+                "question": null
+              }
+            ],
             "decision": null
           }
         },
@@ -337,7 +351,14 @@
           "answeredAt": null,
           "card": {
             "kind": "plan",
-            "plan": "1. B",
+            "pages": [
+              {
+                "title": null,
+                "text": "1. B",
+                "pictures": [],
+                "question": null
+              }
+            ],
             "decision": "approved",
             "fresh": true
           }
