@@ -265,3 +265,30 @@ fn list_row_units_bench() {
     }
     println!("[rows] wheel tick (40 px): {} · {moved} window moves, {} nodes built per tick", p50(wheel), built / 60);
 }
+
+/// #PERF-31: one session's update moves its row to the top of the band
+/// (the rail's Active rows): every row under it shifts, hundreds of
+/// pointers change in ONE write, read against every row's readers in one
+/// pass. Nothing outside the List builds again, and the result is what a
+/// fresh surface lays out.
+#[test]
+fn a_row_moved_to_the_top_rewrites_the_shifted_rows_in_one_pass() {
+    for height in [None, Some(400.0)] {
+        // Unwindowed: every row on screen (the frames compare too).
+        let mut data = doc(if height.is_some() { 400 } else { 20 });
+        let mut live = surface(height, &data);
+        let mut m = fixed();
+        live.layout(&mut m);
+        let title = live.index_of("title");
+        let tree = data["tree"].as_array_mut().unwrap();
+        let moved = tree.remove(if height.is_some() { 37 } else { 15 });
+        tree.insert(1, moved);
+        data["tree"][1]["meta"] = json!("now");
+        live.set_data("/doc", Some(data.clone())).unwrap();
+        let out = live.layout(&mut m);
+        assert!(out.rebuilt);
+        assert_eq!(live.index_of("title"), title, "{height:?}: the title outside the List keeps its slot");
+        let mut fresh = surface(height, &data);
+        assert_same(&mut live, &mut fresh, &format!("{height:?}: after the row moved"));
+    }
+}
