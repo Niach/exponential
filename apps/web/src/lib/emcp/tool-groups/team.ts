@@ -304,6 +304,36 @@ export function registerTeamTools(scope: ToolScope) {
     }
   )
 
+  // #EXP-2377 (the repo-home cutover): a hosted repository's sync with
+  // another git host, the same owner-only `repositories.setSync` as its
+  // Settings tab (import once into an empty repo, mirror on every change,
+  // none). A team-registry write: a full team grant.
+  server.registerTool(
+    `exponential_repositories_sync`,
+    {
+      description: `Set a hosted (Exponential) repository's sync: mode "mirror" (push every branch and tag to url, prune), "import" (copy url once, empty repo only) or "none"; url = https git URL (omitted = keep). Owners.`,
+      inputSchema: strictInput({
+        repositoryId: uuidString,
+        mode: z.enum([`none`, `mirror`, `import`]),
+        url: z.string().min(1).max(400).optional(),
+      }),
+    },
+    async ({ repositoryId, mode, url }) => {
+      try {
+        const [repo] = await db
+          .select({ teamId: repositories.teamId })
+          .from(repositories)
+          .where(eq(repositories.id, repositoryId))
+          .limit(1)
+        if (!repo) throw new Error(`Repository not found`)
+        assertTeamFullyGranted(access, repo.teamId)
+        return ok(await caller(user, request).repositories.setSync({ repositoryId, mode, ...(url !== undefined ? { url } : {}) }))
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
   // #EXP-2170 (Phase 0's restore drill): a hosted repository back to one of
   // its bundle backups, the same owner-only `repositories.restore` as the
   // repository's Settings tab (a device job replaces every pack and ref).
