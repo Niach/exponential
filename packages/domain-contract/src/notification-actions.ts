@@ -3,7 +3,7 @@
 // `NotificationActions.swift` and Android `data/push/NotificationActions.kt`.
 // The fixture's `$comment` holds the rules; this is the reference.
 
-import fixture from "../fixtures/notification-actions.json" with { type: "json" }
+import fixture from "../fixtures-runtime/notification-actions.json" with { type: "json" }
 
 export const NOTIFICATION_ACTIONS = fixture
 

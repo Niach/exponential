@@ -3,7 +3,7 @@
 // ExpCore `ScopePicker.swift`, Android `domain/ScopePicker.kt`, desktop
 // `domain::scope_picker`; every one replays the fixture's `*Cases`.
 
-import fixture from "../fixtures/scope-picker.json" with { type: "json" }
+import fixture from "../fixtures-runtime/scope-picker.json" with { type: "json" }
 
 export type ScopeMode = `team` | `teamBoard`
 export type ScopeSurface = `chat` | `issue` | `share`

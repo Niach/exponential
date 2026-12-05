@@ -1,0 +1,201 @@
+{
+  "max": 99,
+  "tones": {
+    "attention": {
+      "fill": "#FACC15",
+      "ink": "#000000"
+    },
+    "muted": {
+      "fill": "muted",
+      "ink": "muted-foreground"
+    }
+  },
+  "geometry": {
+    "height": 16,
+    "minWidth": 16,
+    "paddingX": 4,
+    "fontSize": 10,
+    "fontWeight": 600
+  },
+  "destinations": [
+    {
+      "id": "assistant",
+      "badge": true,
+      "counts": "rowBadge",
+      "tone": "rowBadge",
+      "parent": null,
+      "clears": "the conversation is read, its question answered"
+    },
+    {
+      "id": "needs-you",
+      "badge": true,
+      "counts": "needsYouCounts.total",
+      "tone": "attention",
+      "parent": null,
+      "clears": "the row is answered, merged or settled"
+    },
+    {
+      "id": "team",
+      "badge": true,
+      "counts": "teamBadge",
+      "tone": "attention while a row needs the viewer, else muted",
+      "parent": "teams-tab",
+      "clears": "its rows clear"
+    },
+    {
+      "id": "folder",
+      "badge": true,
+      "counts": "sumBadges",
+      "tone": "attention while a row needs the viewer, else muted",
+      "parent": "team",
+      "clears": "its rows clear, or it unfolds"
+    },
+    {
+      "id": "agent",
+      "badge": true,
+      "counts": "rowBadge",
+      "tone": "rowBadge",
+      "parent": "folder",
+      "clears": "the conversation is read, its question answered"
+    },
+    {
+      "id": "session",
+      "badge": true,
+      "counts": "rowBadge",
+      "tone": "rowBadge",
+      "parent": "folder",
+      "clears": "the chat is read, its question answered"
+    },
+    {
+      "id": "teams-tab",
+      "badge": true,
+      "counts": "sumBadges",
+      "tone": "attention while a row needs the viewer, else muted",
+      "parent": null,
+      "clears": "its team rows clear"
+    },
+    {
+      "id": "chats",
+      "badge": true,
+      "counts": "chatsBadge",
+      "tone": "chatsBadge",
+      "parent": null,
+      "clears": "every chat is read and answered"
+    },
+    {
+      "id": "chat-row",
+      "badge": true,
+      "counts": "rowBadge",
+      "tone": "rowBadge",
+      "parent": "chats",
+      "clears": "the chat is read, its question answered"
+    },
+    {
+      "id": "inbox",
+      "badge": true,
+      "counts": "unread notifications",
+      "tone": "muted",
+      "parent": null,
+      "clears": "read, or Mark all read"
+    },
+    {
+      "id": "drafts",
+      "badge": true,
+      "counts": "drafts",
+      "tone": "muted",
+      "parent": null,
+      "clears": "the draft is created or deleted"
+    },
+    {
+      "id": "ci",
+      "badge": true,
+      "counts": "ciBadge",
+      "tone": "ciBadge",
+      "parent": null,
+      "clears": "the failed run's pipeline runs green again on that ref"
+    },
+    {
+      "id": "app-icon",
+      "badge": true,
+      "counts": "appIconBadge",
+      "tone": "attention",
+      "parent": null,
+      "clears": "as needs-you"
+    },
+    {
+      "id": "more",
+      "badge": true,
+      "counts": "sumBadges",
+      "tone": "attention while an item needs the viewer, else muted",
+      "parent": null,
+      "clears": "its items clear"
+    },
+    {
+      "id": "home",
+      "badge": false
+    },
+    {
+      "id": "devices",
+      "badge": false
+    },
+    {
+      "id": "device",
+      "badge": false
+    },
+    {
+      "id": "board",
+      "badge": false
+    },
+    {
+      "id": "repository",
+      "badge": false
+    },
+    {
+      "id": "app",
+      "badge": false
+    },
+    {
+      "id": "new",
+      "badge": false
+    },
+    {
+      "id": "settings",
+      "badge": false
+    },
+    {
+      "id": "search",
+      "badge": false
+    },
+    {
+      "id": "work-tab",
+      "badge": false
+    },
+    {
+      "id": "active-row",
+      "badge": false
+    }
+  ],
+  "teamMark": {
+    "corner": "bottomRight",
+    "sizes": [
+      {
+        "lead": 40,
+        "mark": 20,
+        "ring": 2,
+        "offset": 2
+      },
+      {
+        "lead": 24,
+        "mark": 14,
+        "ring": 2,
+        "offset": 3
+      },
+      {
+        "lead": 0,
+        "mark": 10,
+        "ring": 1,
+        "offset": 4
+      }
+    ]
+  }
+}

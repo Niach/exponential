@@ -1,0 +1,88 @@
+{
+  "testIds": {
+    "home": "agent-home",
+    "greeting": "agent-home-greeting",
+    "mark": "agent-home-mark"
+  },
+  "placeholder": "What do you want to build?",
+  "geometry": {
+    "mark": 32,
+    "markPhone": 26,
+    "gap": 12,
+    "headline": 30,
+    "headlinePhone": 24,
+    "headlineWeight": 600,
+    "headlineToCard": 24,
+    "composerToGettingStarted": 32
+  },
+  "phone": {
+    "composer": "bottom",
+    "running": false
+  },
+  "dayStartsAtHour": 5,
+  "buckets": [
+    {
+      "id": "morning",
+      "from": 5,
+      "to": 11,
+      "variants": [
+        "Good morning, {name}",
+        "Coffee and code, {name}?",
+        "Morning, {name}",
+        "Back at it, {name}"
+      ]
+    },
+    {
+      "id": "afternoon",
+      "from": 12,
+      "to": 17,
+      "variants": [
+        "Good afternoon, {name}",
+        "What's next, {name}?",
+        "Afternoon, {name}",
+        "Back at it, {name}"
+      ]
+    },
+    {
+      "id": "evening",
+      "from": 18,
+      "to": 22,
+      "variants": [
+        "Good evening, {name}",
+        "How was your day, {name}?",
+        "Evening, {name}",
+        "Back at it, {name}"
+      ]
+    },
+    {
+      "id": "night",
+      "from": 23,
+      "to": 4,
+      "variants": [
+        "Hello, night owl",
+        "Burning the midnight oil, {name}?",
+        "Night owl, {name}?",
+        "Still up, {name}?"
+      ]
+    }
+  ],
+  "agentRow": {
+    "size": 40,
+    "ringWidth": 2,
+    "ringGap": 3,
+    "gap": 10,
+    "labelToRow": 8,
+    "rowToCard": 12,
+    "temporaryIcon": "ui-icon-placeholder",
+    "temporaryId": "temporary",
+    "copy": {
+      "to": "To {name}",
+      "temporary": "Temporary session"
+    },
+    "testIds": {
+      "row": "composer-agent-row",
+      "option": "composer-agent-{id}",
+      "label": "composer-agent-label"
+    }
+  }
+}

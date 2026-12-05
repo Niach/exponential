@@ -3,7 +3,7 @@
 // and whether this install itself waits for approval (with its code).
 
 import { useSyncExternalStore } from "react"
-import fixture from "@exp/domain-contract/fixtures/install-trust.json" with { type: "json" }
+import fixture from "@exp/domain-contract/fixtures-runtime/install-trust.json" with { type: "json" }
 import { installCode, type TrustRow } from "@exp/domain-contract/install-trust"
 import { isProductionBuild } from "@/lib/production-build"
 import { currentKeyHolder, keyVersion, subscribeKeyChange } from "./current-key-holder"

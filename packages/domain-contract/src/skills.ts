@@ -2,7 +2,7 @@
 // (fixtures/skills.json is the spec; the server's limits live in
 // packages/db-schema domain.ts SKILL_*).
 
-import fixture from "../fixtures/skills.json" with { type: "json" }
+import fixture from "../fixtures-runtime/skills.json" with { type: "json" }
 
 export const SKILLS = fixture
 export const SKILL_LIMITS = fixture.limits

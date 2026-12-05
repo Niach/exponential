@@ -1,4 +1,4 @@
-import fixture from "@exp/domain-contract/fixtures/composer-menu.json"
+import fixture from "@exp/domain-contract/fixtures-runtime/composer-menu.json"
 
 // EXP-1249: the composer's ONE "+" menu as a pure layout, replayed ×4 off
 // `packages/domain-contract/fixtures/composer-menu.json` (desktop

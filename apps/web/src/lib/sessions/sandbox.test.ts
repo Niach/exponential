@@ -1,5 +1,6 @@
+import deviceSandboxFixture from "@exp/domain-contract/fixtures/device-sandbox.json" with { type: "json" }
 import { describe, expect, it, vi } from "vitest"
-import { DEVICE_SANDBOX, DEVICE_SANDBOX_COPY, SANDBOX_DOCTOR_KEY } from "@exp/domain-contract/device-sandbox"
+import { DEVICE_SANDBOX_COPY, SANDBOX_DOCTOR_KEY } from "@exp/domain-contract/device-sandbox"
 
 vi.mock(`@/db/connection`, () => ({ db: {} }))
 
@@ -12,13 +13,13 @@ const { assertSandboxComputerUse, hostSandbox, sandboxUnavailableMessage, startS
 const doctor = (state: string | null) => (state ? { checkedAt: `now`, items: [{ key: SANDBOX_DOCTOR_KEY, group: `storage`, state }] } : null)
 
 describe(`hostSandbox`, () => {
-  it.each(DEVICE_SANDBOX.availableCases)(`$name`, (c) => {
+  it.each(deviceSandboxFixture.availableCases)(`$name`, (c) => {
     expect(hostSandbox({ sandbox: true, platform: c.platform, doctor: doctor(c.doctor), label: `box` }).available).toBe(c.expected)
   })
 })
 
 describe(`startSandboxed`, () => {
-  it.each(DEVICE_SANDBOX.startCases)(`$name`, (c) => {
+  it.each(deviceSandboxFixture.startCases)(`$name`, (c) => {
     const device = { ownerId: `owner`, sandbox: { on: c.sandbox, available: c.available, label: `box` } }
     const tree = c.treeIsOwner ? `owner` : `mate`
     if (c.expected === `refused`) {

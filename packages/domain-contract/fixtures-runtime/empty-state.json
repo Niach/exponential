@@ -1,0 +1,211 @@
+{
+  "sizes": {
+    "page": {
+      "disc": 48,
+      "glyph": 24,
+      "paddingY": 48,
+      "maxWidth": 448,
+      "gap": 12
+    },
+    "list": {
+      "glyph": 20,
+      "paddingY": 24,
+      "gap": 6
+    }
+  },
+  "states": {
+    "inbox": {
+      "size": "page",
+      "icon": "nav-inbox",
+      "title": "All caught up"
+    },
+    "my-issues": {
+      "size": "page",
+      "icon": "nav-my-issues",
+      "title": "No issues assigned to you"
+    },
+    "drafts": {
+      "size": "page",
+      "icon": "nav-drafts",
+      "title": "No drafts"
+    },
+    "chats": {
+      "size": "page",
+      "icon": "nav-chats",
+      "title": "No sessions yet"
+    },
+    "boards": {
+      "size": "page",
+      "icon": "nav-boards",
+      "title": "No boards yet",
+      "description": "Create a board to start tracking work.",
+      "action": "Create a board"
+    },
+    "issues": {
+      "size": "page",
+      "icon": "nav-issues",
+      "title": "No issues yet",
+      "description": "Create an issue to start tracking work.",
+      "action": "New issue"
+    },
+    "no-team": {
+      "size": "page",
+      "icon": "ui-team",
+      "title": "No team yet",
+      "description": "Create a team, or join one with an invite link."
+    },
+    "run-not-found": {
+      "size": "page",
+      "icon": "action-run",
+      "title": "Session not found",
+      "action": "Go to Agent"
+    },
+    "chat-not-found": {
+      "size": "page",
+      "icon": "work-faces",
+      "title": "Chat not found",
+      "description": "It may still be syncing, or it was deleted.",
+      "action": "Go to Agent"
+    },
+    "no-selection-issue": {
+      "size": "page",
+      "icon": "ui-issue",
+      "title": "No issue selected"
+    },
+    "no-selection-notification": {
+      "size": "page",
+      "icon": "nav-inbox",
+      "title": "No notification selected"
+    },
+    "board-switcher": {
+      "size": "list",
+      "icon": "nav-boards",
+      "title": "No boards yet"
+    },
+    "board-issues": {
+      "size": "list",
+      "icon": "nav-issues",
+      "title": "No issues"
+    },
+    "team-boards": {
+      "size": "list",
+      "icon": "settings-boards",
+      "title": "No boards yet"
+    },
+    "archived-boards": {
+      "size": "list",
+      "icon": "ui-archive",
+      "title": "No archived boards"
+    },
+    "teams": {
+      "size": "list",
+      "icon": "ui-team",
+      "title": "No teams yet"
+    },
+    "no-team-selected": {
+      "size": "list",
+      "icon": "ui-team",
+      "title": "No team selected"
+    },
+    "action-runs": {
+      "size": "list",
+      "icon": "action-run",
+      "title": "No sessions yet"
+    },
+    "action-triggers": {
+      "size": "list",
+      "icon": "trigger-event",
+      "title": "No triggers yet"
+    },
+    "recent-runs": {
+      "size": "list",
+      "icon": "coding-ended",
+      "title": "No recent sessions"
+    },
+    "running-agents": {
+      "size": "list",
+      "icon": "coding-running",
+      "title": "No agents running"
+    },
+    "devices": {
+      "size": "list",
+      "icon": "nav-devices",
+      "title": "No devices yet"
+    },
+    "signed-in-devices": {
+      "size": "list",
+      "icon": "ui-device",
+      "title": "No signed-in devices"
+    },
+    "mcp-servers": {
+      "size": "list",
+      "icon": "settings-mcp",
+      "title": "No MCP servers yet"
+    },
+    "mcp-clients": {
+      "size": "list",
+      "icon": "settings-mcp",
+      "title": "No MCP clients yet"
+    },
+    "mcp-activity": {
+      "size": "list",
+      "icon": "ui-history",
+      "title": "No MCP calls yet"
+    },
+    "skills": {
+      "size": "list",
+      "icon": "ui-docs",
+      "title": "No skills yet"
+    },
+    "builtin-tools-no-match": {
+      "size": "list",
+      "icon": "ui-empty-search",
+      "title": "No tools match"
+    },
+    "widgets": {
+      "size": "list",
+      "icon": "settings-widget",
+      "title": "No widgets yet"
+    },
+    "labels": {
+      "size": "list",
+      "icon": "settings-labels",
+      "title": "No labels yet"
+    },
+    "statuses": {
+      "size": "list",
+      "icon": "settings-statuses",
+      "title": "No statuses yet"
+    },
+    "passkeys": {
+      "size": "list",
+      "icon": "auth-passkey",
+      "title": "No passkeys yet"
+    },
+    "attachments": {
+      "size": "list",
+      "icon": "ui-attach",
+      "title": "No attachments yet"
+    },
+    "transcript": {
+      "size": "list",
+      "icon": "coding-assistant",
+      "title": "Nothing from this agent yet"
+    },
+    "changed-files": {
+      "size": "list",
+      "icon": "coding-diff",
+      "title": "No changed files"
+    },
+    "guide": {
+      "size": "list",
+      "icon": "work-results",
+      "title": "No report yet"
+    },
+    "activity": {
+      "size": "list",
+      "icon": "ui-clock",
+      "title": "No activity yet"
+    }
+  }
+}

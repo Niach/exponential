@@ -765,6 +765,156 @@ public func FfiConverterTypeDcCiPageIndex_lower(_ value: DcCiPageIndex) -> UInt6
 
 
 
+
+
+/**
+ * #EXP-2452: the page's rows, held on the core's side of the boundary. A
+ * screen keeps one per page; a recompute ([`Self::snapshot`]) is ONE call
+ * carrying the tab, the filter, the clock and a [`DcCiPagePatch`] of the
+ * rows that changed since the last call (usually none or a few). Same
+ * answers as [`ci_page_snapshot`] over the same rows.
+ */
+public protocol DcCiPageIndexProtocol: AnyObject, Sendable {
+    
+    /**
+     * [`ci_page_snapshot`] over the rows held after `patch`, at `query`'s clock.
+     */
+    func snapshot(query: DcCiPageQuery, patch: DcCiPagePatch) throws  -> DcCiPageSnapshot
+    
+}
+/**
+ * #EXP-2452: the page's rows, held on the core's side of the boundary. A
+ * screen keeps one per page; a recompute ([`Self::snapshot`]) is ONE call
+ * carrying the tab, the filter, the clock and a [`DcCiPagePatch`] of the
+ * rows that changed since the last call (usually none or a few). Same
+ * answers as [`ci_page_snapshot`] over the same rows.
+ */
+open class DcCiPageIndex: DcCiPageIndexProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_domain_ffi_fn_clone_dccipageindex(self.handle, $0) }
+    }
+    /**
+     * An empty page (no rows, no viewer).
+     */
+public convenience init() {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_constructor_dccipageindex_new(uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_domain_ffi_fn_free_dccipageindex(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * [`ci_page_snapshot`] over the rows held after `patch`, at `query`'s clock.
+     */
+open func snapshot(query: DcCiPageQuery, patch: DcCiPagePatch)throws  -> DcCiPageSnapshot  {
+    return try  FfiConverterTypeDcCiPageSnapshot_lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_method_dccipageindex_snapshot(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeDcCiPageQuery_lower(query),
+        FfiConverterTypeDcCiPagePatch_lower(patch),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcCiPageIndex: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = DcCiPageIndex
+
+    public static func lift(_ handle: UInt64) throws -> DcCiPageIndex {
+        return DcCiPageIndex(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: DcCiPageIndex) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPageIndex {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: DcCiPageIndex, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiPageIndex_lift(_ handle: UInt64) throws -> DcCiPageIndex {
+    return try FfiConverterTypeDcCiPageIndex.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiPageIndex_lower(_ value: DcCiPageIndex) -> UInt64 {
+    return FfiConverterTypeDcCiPageIndex.lower(value)
+}
+
+
+
+
 public struct DcCiFailureSummary: Equatable, Hashable {
     public var title: String
     public var message: String

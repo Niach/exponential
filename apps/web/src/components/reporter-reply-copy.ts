@@ -1,4 +1,4 @@
-import fixture from "@exp/domain-contract/fixtures/reporter-reply.json"
+import fixture from "@exp/domain-contract/fixtures-runtime/reporter-reply.json"
 import { toast } from "@exp/ui"
 
 // SLOP-4: the ONE pinned copy set for reporter comments and the "Reply to

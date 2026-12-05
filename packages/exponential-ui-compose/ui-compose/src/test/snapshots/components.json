@@ -554,9 +554,9 @@
         "component" : "Box",
         "frame" : [
           8,
-          301,
+          299,
           374,
-          198
+          202
         ],
         "id" : "alert_dialog.content",
         "part" : "content",
@@ -569,7 +569,7 @@
         "component" : "Text",
         "frame" : [
           33,
-          326,
+          324,
           324,
           28
         ],
@@ -580,7 +580,7 @@
         "component" : "Text",
         "frame" : [
           33,
-          370,
+          368,
           324,
           20
         ],
@@ -591,7 +591,7 @@
         "component" : "Box",
         "frame" : [
           33,
-          406,
+          404,
           324,
           20
         ],
@@ -602,7 +602,7 @@
         "component" : "Text",
         "frame" : [
           33,
-          406,
+          404,
           324,
           20
         ],
@@ -612,9 +612,9 @@
         "component" : "Box",
         "frame" : [
           33,
-          442,
+          440,
           324,
-          32
+          36
         ],
         "id" : "alert_dialog.footer",
         "part" : "footer"
@@ -623,9 +623,9 @@
         "component" : "Box",
         "frame" : [
           197,
-          442,
+          440,
           160,
-          32
+          36
         ],
         "id" : "alert_dialog.footer"
       },
@@ -635,21 +635,21 @@
         "component" : "Button",
         "frame" : [
           197,
-          442,
+          440,
           72,
-          32
+          36
         ],
         "id" : "alert_dialog.footer.cancel",
         "radius" : 10
       },
       {
-        "bg" : "#ff6467",
+        "bg" : "#ff646799",
         "component" : "Button",
         "frame" : [
           277,
-          442,
+          440,
           80,
-          32
+          36
         ],
         "id" : "alert_dialog.footer.confirm",
         "radius" : 10
@@ -711,9 +711,9 @@
         "component" : "Button",
         "frame" : [
           12,
-          7.5,
-          32,
-          32
+          5.5,
+          36,
+          36
         ],
         "id" : "app_bar.back",
         "radius" : 10
@@ -721,9 +721,9 @@
       {
         "component" : "Box",
         "frame" : [
-          52,
+          56,
           9.5,
-          326,
+          322,
           28
         ],
         "id" : "app_bar.body"
@@ -731,9 +731,9 @@
       {
         "component" : "Text",
         "frame" : [
-          52,
+          56,
           9.5,
-          326,
+          322,
           28
         ],
         "id" : "app_bar.body.title"
@@ -759,9 +759,9 @@
         "component" : "Button",
         "frame" : [
           12,
-          7.5,
-          32,
-          32
+          5.5,
+          36,
+          36
         ],
         "id" : "app_bar.back",
         "radius" : 10
@@ -769,9 +769,9 @@
       {
         "component" : "Box",
         "frame" : [
-          52,
+          56,
           9.5,
-          326,
+          322,
           28
         ],
         "id" : "app_bar.body"
@@ -779,9 +779,9 @@
       {
         "component" : "Text",
         "frame" : [
-          52,
+          56,
           9.5,
-          326,
+          322,
           28
         ],
         "id" : "app_bar.body.title"
@@ -2077,7 +2077,7 @@
     ]
   },
   "Breadcrumb\/example" : {
-    "height" : 24,
+    "height" : 32,
     "nodes" : [
       {
         "component" : "Box",
@@ -2085,7 +2085,7 @@
           0,
           0,
           390,
-          24
+          32
         ],
         "id" : "breadcrumb"
       },
@@ -2095,7 +2095,7 @@
           0,
           0,
           72,
-          24
+          32
         ],
         "id" : "breadcrumb.item.0"
       },
@@ -2106,7 +2106,7 @@
           0,
           0,
           72,
-          24
+          32
         ],
         "id" : "breadcrumb.item.0.link",
         "radius" : 10
@@ -2117,7 +2117,7 @@
           76,
           0,
           116,
-          24
+          32
         ],
         "id" : "breadcrumb.item.1"
       },
@@ -2125,7 +2125,7 @@
         "component" : "Icon",
         "frame" : [
           76,
-          4,
+          8,
           16,
           16
         ],
@@ -2138,7 +2138,7 @@
           96,
           0,
           96,
-          24
+          32
         ],
         "id" : "breadcrumb.item.1.link",
         "radius" : 10
@@ -2147,7 +2147,7 @@
         "component" : "Box",
         "frame" : [
           196,
-          2,
+          6,
           68,
           20
         ],
@@ -2157,7 +2157,7 @@
         "component" : "Icon",
         "frame" : [
           196,
-          4,
+          8,
           16,
           16
         ],
@@ -2167,7 +2167,7 @@
         "component" : "Text",
         "frame" : [
           216,
-          2,
+          6,
           48,
           20
         ],
@@ -2176,7 +2176,7 @@
     ]
   },
   "Button\/disabled=false" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "bg" : "#e5e5e5",
@@ -2185,7 +2185,7 @@
           0,
           0,
           72,
-          32
+          36
         ],
         "id" : "button",
         "radius" : 10
@@ -2194,7 +2194,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          6,
+          8,
           40,
           20
         ],
@@ -2203,7 +2203,7 @@
     ]
   },
   "Button\/disabled=true" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "bg" : "#e5e5e5",
@@ -2212,7 +2212,7 @@
           0,
           0,
           72,
-          32
+          36
         ],
         "id" : "button",
         "opacity" : 0.5,
@@ -2222,7 +2222,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          6,
+          8,
           40,
           20
         ],
@@ -2231,7 +2231,7 @@
     ]
   },
   "Button\/example" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "bg" : "#e5e5e5",
@@ -2240,7 +2240,7 @@
           0,
           0,
           72,
-          32
+          36
         ],
         "id" : "button",
         "radius" : 10
@@ -2249,7 +2249,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          6,
+          8,
           40,
           20
         ],
@@ -2258,7 +2258,7 @@
     ]
   },
   "Button\/hold=false" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "bg" : "#e5e5e5",
@@ -2267,7 +2267,7 @@
           0,
           0,
           72,
-          32
+          36
         ],
         "id" : "button",
         "radius" : 10
@@ -2276,7 +2276,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          6,
+          8,
           40,
           20
         ],
@@ -2285,7 +2285,7 @@
     ]
   },
   "Button\/hold=true" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "bg" : "#e5e5e5",
@@ -2294,7 +2294,7 @@
           0,
           0,
           72,
-          32
+          36
         ],
         "id" : "button",
         "radius" : 10
@@ -2303,7 +2303,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          6,
+          8,
           40,
           20
         ],
@@ -2312,7 +2312,7 @@
     ]
   },
   "Button\/href" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "bg" : "#e5e5e5",
@@ -2321,7 +2321,7 @@
           0,
           0,
           56,
-          32
+          36
         ],
         "id" : "button",
         "radius" : 10
@@ -2329,7 +2329,7 @@
     ]
   },
   "Button\/loading=false" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "bg" : "#e5e5e5",
@@ -2338,7 +2338,7 @@
           0,
           0,
           72,
-          32
+          36
         ],
         "id" : "button",
         "radius" : 10
@@ -2347,7 +2347,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          6,
+          8,
           40,
           20
         ],
@@ -2356,7 +2356,7 @@
     ]
   },
   "Button\/loading=true" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "bg" : "#e5e5e5",
@@ -2365,7 +2365,7 @@
           0,
           0,
           72,
-          32
+          36
         ],
         "id" : "button",
         "radius" : 10
@@ -2374,7 +2374,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          6,
+          8,
           40,
           20
         ],
@@ -2383,7 +2383,7 @@
     ]
   },
   "Button\/loading=true+pendingLabel" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "bg" : "#e5e5e5",
@@ -2392,7 +2392,7 @@
           0,
           0,
           104,
-          32
+          36
         ],
         "id" : "button",
         "radius" : 10
@@ -2400,7 +2400,7 @@
     ]
   },
   "Button\/size=default" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "bg" : "#e5e5e5",
@@ -2409,7 +2409,7 @@
           0,
           0,
           72,
-          32
+          36
         ],
         "id" : "button",
         "radius" : 10
@@ -2418,7 +2418,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          6,
+          8,
           40,
           20
         ],
@@ -2427,7 +2427,7 @@
     ]
   },
   "Button\/size=icon" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "bg" : "#e5e5e5",
@@ -2435,17 +2435,17 @@
         "frame" : [
           0,
           0,
-          32,
-          32
+          36,
+          36
         ],
         "id" : "button",
-        "radius" : 10
+        "radius" : 9999
       },
       {
         "component" : "Text",
         "frame" : [
-          -4,
-          6,
+          -2,
+          8,
           40,
           20
         ],
@@ -2481,7 +2481,7 @@
     ]
   },
   "Button\/size=lg" : {
-    "height" : 36,
+    "height" : 40,
     "nodes" : [
       {
         "bg" : "#e5e5e5",
@@ -2490,7 +2490,7 @@
           0,
           0,
           88,
-          36
+          40
         ],
         "id" : "button",
         "radius" : 10
@@ -2499,7 +2499,7 @@
         "component" : "Text",
         "frame" : [
           24,
-          8,
+          10,
           40,
           20
         ],
@@ -2508,7 +2508,7 @@
     ]
   },
   "Button\/size=sm" : {
-    "height" : 24,
+    "height" : 32,
     "nodes" : [
       {
         "bg" : "#e5e5e5",
@@ -2517,7 +2517,7 @@
           0,
           0,
           64,
-          24
+          32
         ],
         "id" : "button",
         "radius" : 10
@@ -2526,7 +2526,7 @@
         "component" : "Text",
         "frame" : [
           12,
-          2,
+          6,
           40,
           20
         ],
@@ -2535,7 +2535,7 @@
     ]
   },
   "Button\/submit=false" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "bg" : "#e5e5e5",
@@ -2544,7 +2544,7 @@
           0,
           0,
           72,
-          32
+          36
         ],
         "id" : "button",
         "radius" : 10
@@ -2553,7 +2553,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          6,
+          8,
           40,
           20
         ],
@@ -2562,7 +2562,7 @@
     ]
   },
   "Button\/submit=true" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "bg" : "#e5e5e5",
@@ -2571,7 +2571,7 @@
           0,
           0,
           72,
-          32
+          36
         ],
         "id" : "button",
         "radius" : 10
@@ -2580,7 +2580,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          6,
+          8,
           40,
           20
         ],
@@ -2589,7 +2589,7 @@
     ]
   },
   "Button\/tone=default" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "bg" : "#e5e5e5",
@@ -2598,7 +2598,7 @@
           0,
           0,
           72,
-          32
+          36
         ],
         "id" : "button",
         "radius" : 10
@@ -2607,7 +2607,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          6,
+          8,
           40,
           20
         ],
@@ -2616,7 +2616,7 @@
     ]
   },
   "Button\/tone=muted" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "bg" : "#e5e5e5",
@@ -2625,7 +2625,7 @@
           0,
           0,
           72,
-          32
+          36
         ],
         "id" : "button",
         "radius" : 10
@@ -2634,7 +2634,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          6,
+          8,
           40,
           20
         ],
@@ -2643,7 +2643,7 @@
     ]
   },
   "Button\/variant=default" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "bg" : "#e5e5e5",
@@ -2652,7 +2652,7 @@
           0,
           0,
           72,
-          32
+          36
         ],
         "id" : "button",
         "radius" : 10
@@ -2661,7 +2661,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          6,
+          8,
           40,
           20
         ],
@@ -2670,16 +2670,16 @@
     ]
   },
   "Button\/variant=destructive" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
-        "bg" : "#ff6467",
+        "bg" : "#ff646799",
         "component" : "Button",
         "frame" : [
           0,
           0,
           72,
-          32
+          36
         ],
         "id" : "button",
         "radius" : 10
@@ -2688,7 +2688,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          6,
+          8,
           40,
           20
         ],
@@ -2725,7 +2725,7 @@
     ]
   },
   "Button\/variant=ghost" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "bg" : "#00000000",
@@ -2734,7 +2734,7 @@
           0,
           0,
           72,
-          32
+          36
         ],
         "id" : "button",
         "radius" : 10
@@ -2743,7 +2743,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          6,
+          8,
           40,
           20
         ],
@@ -2752,7 +2752,7 @@
     ]
   },
   "Button\/variant=link" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "bg" : "#00000000",
@@ -2760,8 +2760,8 @@
         "frame" : [
           0,
           0,
-          40,
-          32
+          72,
+          36
         ],
         "id" : "button",
         "radius" : 10
@@ -2769,8 +2769,8 @@
       {
         "component" : "Text",
         "frame" : [
-          0,
-          6,
+          16,
+          8,
           40,
           20
         ],
@@ -2779,7 +2779,7 @@
     ]
   },
   "Button\/variant=outline" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "bg" : "#ffffff0f",
@@ -2789,7 +2789,7 @@
           0,
           0,
           74,
-          32
+          36
         ],
         "id" : "button",
         "radius" : 10
@@ -2798,7 +2798,7 @@
         "component" : "Text",
         "frame" : [
           17,
-          6,
+          8,
           40,
           20
         ],
@@ -2807,16 +2807,16 @@
     ]
   },
   "Button\/variant=secondary" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
-        "bg" : "#ffffff0f",
+        "bg" : "#262626",
         "component" : "Button",
         "frame" : [
           0,
           0,
           72,
-          32
+          36
         ],
         "id" : "button",
         "radius" : 10
@@ -2825,7 +2825,7 @@
         "component" : "Text",
         "frame" : [
           16,
-          6,
+          8,
           40,
           20
         ],
@@ -6995,9 +6995,9 @@
         "component" : "Button",
         "frame" : [
           61,
-          -4,
-          32,
-          32
+          -6,
+          36,
+          36
         ],
         "id" : "chip.remove",
         "radius" : 10
@@ -16624,7 +16624,7 @@
     ]
   },
   "Embed\/example" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "component" : "Embed",
@@ -16632,7 +16632,7 @@
           0,
           0,
           390,
-          32
+          36
         ],
         "id" : "embed"
       }
@@ -16813,7 +16813,7 @@
     ]
   },
   "FileUpload\/disabled=false" : {
-    "height" : 158,
+    "height" : 166,
     "nodes" : [
       {
         "component" : "FileUpload",
@@ -16821,7 +16821,7 @@
           0,
           0,
           390,
-          158
+          166
         ],
         "id" : "file_upload"
       },
@@ -16844,7 +16844,7 @@
           0,
           24,
           390,
-          134
+          142
         ],
         "id" : "file_upload.dropzone",
         "part" : "dropzone",
@@ -16880,7 +16880,7 @@
           159,
           109,
           72,
-          24
+          32
         ],
         "id" : "file_upload.browse",
         "part" : "browse",
@@ -16889,7 +16889,7 @@
     ]
   },
   "FileUpload\/disabled=true" : {
-    "height" : 158,
+    "height" : 166,
     "nodes" : [
       {
         "component" : "FileUpload",
@@ -16897,7 +16897,7 @@
           0,
           0,
           390,
-          158
+          166
         ],
         "id" : "file_upload"
       },
@@ -16920,7 +16920,7 @@
           0,
           24,
           390,
-          134
+          142
         ],
         "id" : "file_upload.dropzone",
         "opacity" : 0.5,
@@ -16957,7 +16957,7 @@
           159,
           109,
           72,
-          24
+          32
         ],
         "id" : "file_upload.browse",
         "part" : "browse",
@@ -16966,7 +16966,7 @@
     ]
   },
   "FileUpload\/example" : {
-    "height" : 158,
+    "height" : 166,
     "nodes" : [
       {
         "component" : "FileUpload",
@@ -16974,7 +16974,7 @@
           0,
           0,
           390,
-          158
+          166
         ],
         "id" : "file_upload"
       },
@@ -16997,7 +16997,7 @@
           0,
           24,
           390,
-          134
+          142
         ],
         "id" : "file_upload.dropzone",
         "part" : "dropzone",
@@ -17033,7 +17033,7 @@
           159,
           109,
           72,
-          24
+          32
         ],
         "id" : "file_upload.browse",
         "part" : "browse",
@@ -17042,7 +17042,7 @@
     ]
   },
   "FileUpload\/multiple=false" : {
-    "height" : 158,
+    "height" : 166,
     "nodes" : [
       {
         "component" : "FileUpload",
@@ -17050,7 +17050,7 @@
           0,
           0,
           390,
-          158
+          166
         ],
         "id" : "file_upload"
       },
@@ -17073,7 +17073,7 @@
           0,
           24,
           390,
-          134
+          142
         ],
         "id" : "file_upload.dropzone",
         "part" : "dropzone",
@@ -17109,7 +17109,7 @@
           159,
           109,
           72,
-          24
+          32
         ],
         "id" : "file_upload.browse",
         "part" : "browse",
@@ -17118,7 +17118,7 @@
     ]
   },
   "FileUpload\/multiple=true" : {
-    "height" : 158,
+    "height" : 166,
     "nodes" : [
       {
         "component" : "FileUpload",
@@ -17126,7 +17126,7 @@
           0,
           0,
           390,
-          158
+          166
         ],
         "id" : "file_upload"
       },
@@ -17149,7 +17149,7 @@
           0,
           24,
           390,
-          134
+          142
         ],
         "id" : "file_upload.dropzone",
         "part" : "dropzone",
@@ -17185,7 +17185,7 @@
           159,
           109,
           72,
-          24
+          32
         ],
         "id" : "file_upload.browse",
         "part" : "browse",
@@ -17446,7 +17446,7 @@
     ]
   },
   "FormActions\/cancel=false" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "component" : "Box",
@@ -17454,7 +17454,7 @@
           0,
           0,
           390,
-          32
+          36
         ],
         "id" : "form_actions"
       },
@@ -17462,7 +17462,7 @@
         "component" : "Text",
         "frame" : [
           286,
-          6,
+          8,
           40,
           20
         ],
@@ -17475,7 +17475,7 @@
           334,
           0,
           56,
-          32
+          36
         ],
         "id" : "form_actions.submit",
         "radius" : 10
@@ -17483,7 +17483,7 @@
     ]
   },
   "FormActions\/cancel=true" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "component" : "Box",
@@ -17491,7 +17491,7 @@
           0,
           0,
           390,
-          32
+          36
         ],
         "id" : "form_actions"
       },
@@ -17499,7 +17499,7 @@
         "component" : "Text",
         "frame" : [
           206,
-          6,
+          8,
           40,
           20
         ],
@@ -17513,7 +17513,7 @@
           254,
           0,
           72,
-          32
+          36
         ],
         "id" : "form_actions.cancel",
         "radius" : 10
@@ -17525,7 +17525,7 @@
           334,
           0,
           56,
-          32
+          36
         ],
         "id" : "form_actions.submit",
         "radius" : 10
@@ -17533,7 +17533,7 @@
     ]
   },
   "FormActions\/destructive=false" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "component" : "Box",
@@ -17541,7 +17541,7 @@
           0,
           0,
           390,
-          32
+          36
         ],
         "id" : "form_actions"
       },
@@ -17549,7 +17549,7 @@
         "component" : "Text",
         "frame" : [
           206,
-          6,
+          8,
           40,
           20
         ],
@@ -17563,7 +17563,7 @@
           254,
           0,
           72,
-          32
+          36
         ],
         "id" : "form_actions.cancel",
         "radius" : 10
@@ -17575,7 +17575,7 @@
           334,
           0,
           56,
-          32
+          36
         ],
         "id" : "form_actions.submit",
         "radius" : 10
@@ -17583,7 +17583,7 @@
     ]
   },
   "FormActions\/destructive=true" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "component" : "Box",
@@ -17591,7 +17591,7 @@
           0,
           0,
           390,
-          32
+          36
         ],
         "id" : "form_actions"
       },
@@ -17599,7 +17599,7 @@
         "component" : "Text",
         "frame" : [
           206,
-          6,
+          8,
           40,
           20
         ],
@@ -17613,19 +17613,19 @@
           254,
           0,
           72,
-          32
+          36
         ],
         "id" : "form_actions.cancel",
         "radius" : 10
       },
       {
-        "bg" : "#ff6467",
+        "bg" : "#ff646799",
         "component" : "Button",
         "frame" : [
           334,
           0,
           56,
-          32
+          36
         ],
         "id" : "form_actions.submit",
         "radius" : 10
@@ -17633,7 +17633,7 @@
     ]
   },
   "FormActions\/example" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "component" : "Box",
@@ -17641,7 +17641,7 @@
           0,
           0,
           390,
-          32
+          36
         ],
         "id" : "form_actions"
       },
@@ -17649,7 +17649,7 @@
         "component" : "Text",
         "frame" : [
           206,
-          6,
+          8,
           40,
           20
         ],
@@ -17663,7 +17663,7 @@
           254,
           0,
           72,
-          32
+          36
         ],
         "id" : "form_actions.cancel",
         "radius" : 10
@@ -17675,7 +17675,7 @@
           334,
           0,
           56,
-          32
+          36
         ],
         "id" : "form_actions.submit",
         "radius" : 10
@@ -23541,9 +23541,9 @@
         "component" : "Button",
         "frame" : [
           12,
-          7.5,
-          32,
-          32
+          5.5,
+          36,
+          36
         ],
         "id" : "page.header.back",
         "radius" : 10
@@ -23551,9 +23551,9 @@
       {
         "component" : "Box",
         "frame" : [
-          52,
+          56,
           9.5,
-          326,
+          322,
           28
         ],
         "id" : "page.header.body"
@@ -23561,9 +23561,9 @@
       {
         "component" : "Text",
         "frame" : [
-          52,
+          56,
           9.5,
-          326,
+          322,
           28
         ],
         "id" : "page.header.body.title"
@@ -23619,9 +23619,9 @@
         "component" : "Button",
         "frame" : [
           12,
-          7.5,
-          32,
-          32
+          5.5,
+          36,
+          36
         ],
         "id" : "page.header.back",
         "radius" : 10
@@ -23629,9 +23629,9 @@
       {
         "component" : "Box",
         "frame" : [
-          52,
+          56,
           9.5,
-          326,
+          322,
           28
         ],
         "id" : "page.header.body"
@@ -23639,9 +23639,9 @@
       {
         "component" : "Text",
         "frame" : [
-          52,
+          56,
           9.5,
-          326,
+          322,
           28
         ],
         "id" : "page.header.body.title"
@@ -23697,9 +23697,9 @@
         "component" : "Button",
         "frame" : [
           12,
-          7.5,
-          32,
-          32
+          5.5,
+          36,
+          36
         ],
         "id" : "page.header.back",
         "radius" : 10
@@ -23707,9 +23707,9 @@
       {
         "component" : "Box",
         "frame" : [
-          52,
+          56,
           9.5,
-          326,
+          322,
           28
         ],
         "id" : "page.header.body"
@@ -23717,9 +23717,9 @@
       {
         "component" : "Text",
         "frame" : [
-          52,
+          56,
           9.5,
-          326,
+          322,
           28
         ],
         "id" : "page.header.body.title"
@@ -23775,9 +23775,9 @@
         "component" : "Button",
         "frame" : [
           12,
-          7.5,
-          32,
-          32
+          5.5,
+          36,
+          36
         ],
         "id" : "page.header.back",
         "radius" : 10
@@ -23785,9 +23785,9 @@
       {
         "component" : "Box",
         "frame" : [
-          52,
+          56,
           9.5,
-          326,
+          322,
           28
         ],
         "id" : "page.header.body"
@@ -23795,9 +23795,9 @@
       {
         "component" : "Text",
         "frame" : [
-          52,
+          56,
           9.5,
-          326,
+          322,
           28
         ],
         "id" : "page.header.body.title"
@@ -23825,7 +23825,7 @@
     ]
   },
   "Pagination\/example" : {
-    "height" : 32,
+    "height" : 36,
     "nodes" : [
       {
         "component" : "Box",
@@ -23833,7 +23833,7 @@
           0,
           0,
           390,
-          32
+          36
         ],
         "id" : "pagination"
       },
@@ -23844,17 +23844,17 @@
         "frame" : [
           0,
           0,
-          32,
-          32
+          36,
+          36
         ],
         "id" : "pagination.prev",
-        "radius" : 10
+        "radius" : 9999
       },
       {
         "component" : "Text",
         "frame" : [
-          40,
-          6,
+          44,
+          8,
           40,
           20
         ],
@@ -23865,18 +23865,18 @@
         "border" : 1,
         "component" : "Button",
         "frame" : [
-          88,
+          92,
           0,
-          32,
-          32
+          36,
+          36
         ],
         "id" : "pagination.next",
-        "radius" : 10
+        "radius" : 9999
       }
     ]
   },
   "Plan\/example" : {
-    "height" : 216,
+    "height" : 220,
     "nodes" : [
       {
         "component" : "Box",
@@ -23884,7 +23884,7 @@
           0,
           0,
           390,
-          216
+          220
         ],
         "id" : "plan"
       },
@@ -23896,7 +23896,7 @@
           0,
           0,
           390,
-          216
+          220
         ],
         "id" : "plan.card",
         "radius" : 16
@@ -23907,7 +23907,7 @@
           1,
           1,
           388,
-          214
+          218
         ],
         "id" : "plan.card.body"
       },
@@ -24080,7 +24080,7 @@
           17,
           167,
           356,
-          32
+          36
         ],
         "id" : "plan.card.footer"
       },
@@ -24092,7 +24092,7 @@
           277,
           167,
           40,
-          32
+          36
         ],
         "id" : "plan.card.footer.decline",
         "radius" : 10
@@ -24104,7 +24104,7 @@
           325,
           167,
           48,
-          32
+          36
         ],
         "id" : "plan.card.footer.approve",
         "radius" : 10
@@ -24514,7 +24514,7 @@
     ]
   },
   "Plan\/state=proposed" : {
-    "height" : 216,
+    "height" : 220,
     "nodes" : [
       {
         "component" : "Box",
@@ -24522,7 +24522,7 @@
           0,
           0,
           390,
-          216
+          220
         ],
         "id" : "plan"
       },
@@ -24534,7 +24534,7 @@
           0,
           0,
           390,
-          216
+          220
         ],
         "id" : "plan.card",
         "radius" : 16
@@ -24545,7 +24545,7 @@
           1,
           1,
           388,
-          214
+          218
         ],
         "id" : "plan.card.body"
       },
@@ -24718,7 +24718,7 @@
           17,
           167,
           356,
-          32
+          36
         ],
         "id" : "plan.card.footer"
       },
@@ -24730,7 +24730,7 @@
           277,
           167,
           40,
-          32
+          36
         ],
         "id" : "plan.card.footer.decline",
         "radius" : 10
@@ -24742,7 +24742,7 @@
           325,
           167,
           48,
-          32
+          36
         ],
         "id" : "plan.card.footer.approve",
         "radius" : 10
@@ -24750,7 +24750,7 @@
     ]
   },
   "Plan\/state=running" : {
-    "height" : 216,
+    "height" : 220,
     "nodes" : [
       {
         "component" : "Box",
@@ -24758,7 +24758,7 @@
           0,
           0,
           390,
-          216
+          220
         ],
         "id" : "plan"
       },
@@ -24770,7 +24770,7 @@
           0,
           0,
           390,
-          216
+          220
         ],
         "id" : "plan.card",
         "radius" : 16
@@ -24781,7 +24781,7 @@
           1,
           1,
           388,
-          214
+          218
         ],
         "id" : "plan.card.body"
       },
@@ -24954,7 +24954,7 @@
           17,
           167,
           356,
-          32
+          36
         ],
         "id" : "plan.card.running"
       },
@@ -24962,7 +24962,7 @@
         "component" : "Box",
         "frame" : [
           17,
-          179,
+          181,
           288,
           8
         ],
@@ -24973,7 +24973,7 @@
         "component" : "Box",
         "frame" : [
           17,
-          179,
+          181,
           288,
           8
         ],
@@ -24985,7 +24985,7 @@
         "component" : "Box",
         "frame" : [
           17,
-          179,
+          181,
           0,
           8
         ],
@@ -24993,13 +24993,13 @@
         "radius" : 9999
       },
       {
-        "bg" : "#ff6467",
+        "bg" : "#ff646799",
         "component" : "Button",
         "frame" : [
           317,
           167,
           56,
-          32
+          36
         ],
         "id" : "plan.card.running.stop",
         "radius" : 10
@@ -27012,7 +27012,7 @@
     ]
   },
   "RecordForm\/cancel=false" : {
-    "height" : 324,
+    "height" : 328,
     "nodes" : [
       {
         "component" : "Form",
@@ -27020,7 +27020,7 @@
           0,
           0,
           390,
-          324
+          328
         ],
         "id" : "record_form"
       },
@@ -27257,7 +27257,7 @@
           0,
           292,
           390,
-          32
+          36
         ],
         "id" : "record_form.actions"
       },
@@ -27268,7 +27268,7 @@
           334,
           292,
           56,
-          32
+          36
         ],
         "id" : "record_form.actions.submit",
         "radius" : 10
@@ -27276,7 +27276,7 @@
     ]
   },
   "RecordForm\/cancel=true" : {
-    "height" : 324,
+    "height" : 328,
     "nodes" : [
       {
         "component" : "Form",
@@ -27284,7 +27284,7 @@
           0,
           0,
           390,
-          324
+          328
         ],
         "id" : "record_form"
       },
@@ -27521,7 +27521,7 @@
           0,
           292,
           390,
-          32
+          36
         ],
         "id" : "record_form.actions"
       },
@@ -27533,7 +27533,7 @@
           254,
           292,
           72,
-          32
+          36
         ],
         "id" : "record_form.actions.cancel",
         "radius" : 10
@@ -27545,7 +27545,7 @@
           334,
           292,
           56,
-          32
+          36
         ],
         "id" : "record_form.actions.submit",
         "radius" : 10
@@ -27553,7 +27553,7 @@
     ]
   },
   "RecordForm\/example" : {
-    "height" : 324,
+    "height" : 328,
     "nodes" : [
       {
         "component" : "Form",
@@ -27561,7 +27561,7 @@
           0,
           0,
           390,
-          324
+          328
         ],
         "id" : "record_form"
       },
@@ -27798,7 +27798,7 @@
           0,
           292,
           390,
-          32
+          36
         ],
         "id" : "record_form.actions"
       },
@@ -27809,7 +27809,7 @@
           334,
           292,
           56,
-          32
+          36
         ],
         "id" : "record_form.actions.submit",
         "radius" : 10
@@ -27817,7 +27817,7 @@
     ]
   },
   "RecordForm\/missing=false" : {
-    "height" : 324,
+    "height" : 328,
     "nodes" : [
       {
         "component" : "Form",
@@ -27825,7 +27825,7 @@
           0,
           0,
           390,
-          324
+          328
         ],
         "id" : "record_form"
       },
@@ -28062,7 +28062,7 @@
           0,
           292,
           390,
-          32
+          36
         ],
         "id" : "record_form.actions"
       },
@@ -28073,7 +28073,7 @@
           334,
           292,
           56,
-          32
+          36
         ],
         "id" : "record_form.actions.submit",
         "radius" : 10
@@ -28126,7 +28126,7 @@
     ]
   },
   "RecordForm\/readOnly=false" : {
-    "height" : 324,
+    "height" : 328,
     "nodes" : [
       {
         "component" : "Form",
@@ -28134,7 +28134,7 @@
           0,
           0,
           390,
-          324
+          328
         ],
         "id" : "record_form"
       },
@@ -28371,7 +28371,7 @@
           0,
           292,
           390,
-          32
+          36
         ],
         "id" : "record_form.actions"
       },
@@ -28382,7 +28382,7 @@
           334,
           292,
           56,
-          32
+          36
         ],
         "id" : "record_form.actions.submit",
         "radius" : 10
@@ -28889,7 +28889,7 @@
     ]
   },
   "RecordTable\/add=true" : {
-    "height" : 60,
+    "height" : 68,
     "nodes" : [
       {
         "component" : "Box",
@@ -28897,7 +28897,7 @@
           0,
           0,
           390,
-          60
+          68
         ],
         "id" : "record_table"
       },
@@ -28907,7 +28907,7 @@
           0,
           0,
           390,
-          24
+          32
         ],
         "id" : "record_table.toolbar"
       },
@@ -28915,7 +28915,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          4,
+          12,
           64,
           20
         ],
@@ -28925,7 +28925,7 @@
         "component" : "Box",
         "frame" : [
           72,
-          24,
+          32,
           262,
           0
         ],
@@ -28939,7 +28939,7 @@
           342,
           0,
           48,
-          24
+          32
         ],
         "id" : "record_table.toolbar.add",
         "radius" : 10
@@ -29114,7 +29114,7 @@
         "component" : "List",
         "frame" : [
           0,
-          36,
+          44,
           390,
           0
         ],
@@ -29124,7 +29124,7 @@
         "component" : "Drawer",
         "frame" : [
           0,
-          48,
+          56,
           0,
           0
         ],
@@ -29134,7 +29134,7 @@
         "component" : "Dialog",
         "frame" : [
           0,
-          60,
+          68,
           0,
           0
         ],
@@ -29143,7 +29143,7 @@
     ]
   },
   "RecordTable\/deleteOpen=false" : {
-    "height" : 60,
+    "height" : 68,
     "nodes" : [
       {
         "component" : "Box",
@@ -29151,7 +29151,7 @@
           0,
           0,
           390,
-          60
+          68
         ],
         "id" : "record_table"
       },
@@ -29161,7 +29161,7 @@
           0,
           0,
           390,
-          24
+          32
         ],
         "id" : "record_table.toolbar"
       },
@@ -29169,7 +29169,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          4,
+          12,
           64,
           20
         ],
@@ -29179,7 +29179,7 @@
         "component" : "Box",
         "frame" : [
           72,
-          24,
+          32,
           262,
           0
         ],
@@ -29193,7 +29193,7 @@
           342,
           0,
           48,
-          24
+          32
         ],
         "id" : "record_table.toolbar.add",
         "radius" : 10
@@ -29368,7 +29368,7 @@
         "component" : "List",
         "frame" : [
           0,
-          36,
+          44,
           390,
           0
         ],
@@ -29378,7 +29378,7 @@
         "component" : "Drawer",
         "frame" : [
           0,
-          48,
+          56,
           0,
           0
         ],
@@ -29388,7 +29388,7 @@
         "component" : "Dialog",
         "frame" : [
           0,
-          60,
+          68,
           0,
           0
         ],
@@ -29397,7 +29397,7 @@
     ]
   },
   "RecordTable\/deleteOpen=true" : {
-    "height" : 60,
+    "height" : 68,
     "nodes" : [
       {
         "component" : "Box",
@@ -29405,7 +29405,7 @@
           0,
           0,
           390,
-          60
+          68
         ],
         "id" : "record_table"
       },
@@ -29415,7 +29415,7 @@
           0,
           0,
           390,
-          24
+          32
         ],
         "id" : "record_table.toolbar"
       },
@@ -29423,7 +29423,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          4,
+          12,
           64,
           20
         ],
@@ -29433,7 +29433,7 @@
         "component" : "Box",
         "frame" : [
           72,
-          24,
+          32,
           262,
           0
         ],
@@ -29447,7 +29447,7 @@
           342,
           0,
           48,
-          24
+          32
         ],
         "id" : "record_table.toolbar.add",
         "radius" : 10
@@ -29622,7 +29622,7 @@
         "component" : "List",
         "frame" : [
           0,
-          36,
+          44,
           390,
           0
         ],
@@ -29632,7 +29632,7 @@
         "component" : "Drawer",
         "frame" : [
           0,
-          48,
+          56,
           0,
           0
         ],
@@ -29642,7 +29642,7 @@
         "component" : "Dialog",
         "frame" : [
           0,
-          60,
+          68,
           0,
           0
         ],
@@ -29654,9 +29654,9 @@
         "component" : "Box",
         "frame" : [
           8,
-          319,
+          317,
           374,
-          162
+          166
         ],
         "id" : "record_table.confirm.content",
         "part" : "content",
@@ -29669,7 +29669,7 @@
         "component" : "Text",
         "frame" : [
           33,
-          344,
+          342,
           324,
           28
         ],
@@ -29680,7 +29680,7 @@
         "component" : "Text",
         "frame" : [
           33,
-          388,
+          386,
           324,
           20
         ],
@@ -29691,9 +29691,9 @@
         "component" : "Box",
         "frame" : [
           33,
-          424,
+          422,
           324,
-          32
+          36
         ],
         "id" : "record_table.confirm.body",
         "part" : "body"
@@ -29702,9 +29702,9 @@
         "component" : "Form",
         "frame" : [
           33,
-          424,
+          422,
           324,
-          32
+          36
         ],
         "id" : "record_table.confirm.confirmForm"
       },
@@ -29712,9 +29712,9 @@
         "component" : "Box",
         "frame" : [
           33,
-          424,
+          422,
           324,
-          32
+          36
         ],
         "id" : "record_table.confirm.confirmForm.confirmActions"
       },
@@ -29724,21 +29724,21 @@
         "component" : "Button",
         "frame" : [
           205,
-          424,
+          422,
           72,
-          32
+          36
         ],
         "id" : "record_table.confirm.confirmForm.confirmActions.cancel",
         "radius" : 10
       },
       {
-        "bg" : "#ff6467",
+        "bg" : "#ff646799",
         "component" : "Button",
         "frame" : [
           285,
-          424,
+          422,
           72,
-          32
+          36
         ],
         "id" : "record_table.confirm.confirmForm.confirmActions.submit",
         "radius" : 10
@@ -29748,7 +29748,7 @@
         "component" : "Button",
         "frame" : [
           341,
-          328,
+          326,
           32,
           32
         ],
@@ -29759,7 +29759,7 @@
     ]
   },
   "RecordTable\/editable=false" : {
-    "height" : 36,
+    "height" : 44,
     "nodes" : [
       {
         "component" : "Box",
@@ -29767,7 +29767,7 @@
           0,
           0,
           390,
-          36
+          44
         ],
         "id" : "record_table"
       },
@@ -29777,7 +29777,7 @@
           0,
           0,
           390,
-          24
+          32
         ],
         "id" : "record_table.toolbar"
       },
@@ -29785,7 +29785,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          4,
+          12,
           64,
           20
         ],
@@ -29795,7 +29795,7 @@
         "component" : "Box",
         "frame" : [
           72,
-          24,
+          32,
           262,
           0
         ],
@@ -29809,7 +29809,7 @@
           342,
           0,
           48,
-          24
+          32
         ],
         "id" : "record_table.toolbar.add",
         "radius" : 10
@@ -29960,7 +29960,7 @@
         "component" : "List",
         "frame" : [
           0,
-          36,
+          44,
           390,
           0
         ],
@@ -29969,7 +29969,7 @@
     ]
   },
   "RecordTable\/editable=true" : {
-    "height" : 60,
+    "height" : 68,
     "nodes" : [
       {
         "component" : "Box",
@@ -29977,7 +29977,7 @@
           0,
           0,
           390,
-          60
+          68
         ],
         "id" : "record_table"
       },
@@ -29987,7 +29987,7 @@
           0,
           0,
           390,
-          24
+          32
         ],
         "id" : "record_table.toolbar"
       },
@@ -29995,7 +29995,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          4,
+          12,
           64,
           20
         ],
@@ -30005,7 +30005,7 @@
         "component" : "Box",
         "frame" : [
           72,
-          24,
+          32,
           262,
           0
         ],
@@ -30019,7 +30019,7 @@
           342,
           0,
           48,
-          24
+          32
         ],
         "id" : "record_table.toolbar.add",
         "radius" : 10
@@ -30194,7 +30194,7 @@
         "component" : "List",
         "frame" : [
           0,
-          36,
+          44,
           390,
           0
         ],
@@ -30204,7 +30204,7 @@
         "component" : "Drawer",
         "frame" : [
           0,
-          48,
+          56,
           0,
           0
         ],
@@ -30214,7 +30214,7 @@
         "component" : "Dialog",
         "frame" : [
           0,
-          60,
+          68,
           0,
           0
         ],
@@ -30223,7 +30223,7 @@
     ]
   },
   "RecordTable\/editorOpen=false" : {
-    "height" : 60,
+    "height" : 68,
     "nodes" : [
       {
         "component" : "Box",
@@ -30231,7 +30231,7 @@
           0,
           0,
           390,
-          60
+          68
         ],
         "id" : "record_table"
       },
@@ -30241,7 +30241,7 @@
           0,
           0,
           390,
-          24
+          32
         ],
         "id" : "record_table.toolbar"
       },
@@ -30249,7 +30249,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          4,
+          12,
           64,
           20
         ],
@@ -30259,7 +30259,7 @@
         "component" : "Box",
         "frame" : [
           72,
-          24,
+          32,
           262,
           0
         ],
@@ -30273,7 +30273,7 @@
           342,
           0,
           48,
-          24
+          32
         ],
         "id" : "record_table.toolbar.add",
         "radius" : 10
@@ -30448,7 +30448,7 @@
         "component" : "List",
         "frame" : [
           0,
-          36,
+          44,
           390,
           0
         ],
@@ -30458,7 +30458,7 @@
         "component" : "Drawer",
         "frame" : [
           0,
-          48,
+          56,
           0,
           0
         ],
@@ -30468,7 +30468,7 @@
         "component" : "Dialog",
         "frame" : [
           0,
-          60,
+          68,
           0,
           0
         ],
@@ -30477,7 +30477,7 @@
     ]
   },
   "RecordTable\/editorOpen=true" : {
-    "height" : 60,
+    "height" : 68,
     "nodes" : [
       {
         "component" : "Box",
@@ -30485,7 +30485,7 @@
           0,
           0,
           390,
-          60
+          68
         ],
         "id" : "record_table"
       },
@@ -30495,7 +30495,7 @@
           0,
           0,
           390,
-          24
+          32
         ],
         "id" : "record_table.toolbar"
       },
@@ -30503,7 +30503,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          4,
+          12,
           64,
           20
         ],
@@ -30513,7 +30513,7 @@
         "component" : "Box",
         "frame" : [
           72,
-          24,
+          32,
           262,
           0
         ],
@@ -30527,7 +30527,7 @@
           342,
           0,
           48,
-          24
+          32
         ],
         "id" : "record_table.toolbar.add",
         "radius" : 10
@@ -30702,7 +30702,7 @@
         "component" : "List",
         "frame" : [
           0,
-          36,
+          44,
           390,
           0
         ],
@@ -30712,7 +30712,7 @@
         "component" : "Drawer",
         "frame" : [
           0,
-          48,
+          56,
           0,
           0
         ],
@@ -30752,7 +30752,7 @@
           55,
           69,
           310,
-          324
+          328
         ],
         "id" : "record_table.editor.body",
         "part" : "body"
@@ -30763,7 +30763,7 @@
           55,
           69,
           310,
-          324
+          328
         ],
         "id" : "record_table.editor.form"
       },
@@ -31000,7 +31000,7 @@
           55,
           361,
           310,
-          32
+          36
         ],
         "id" : "record_table.editor.form.actions"
       },
@@ -31012,7 +31012,7 @@
           229,
           361,
           72,
-          32
+          36
         ],
         "id" : "record_table.editor.form.actions.cancel",
         "radius" : 10
@@ -31024,7 +31024,7 @@
           309,
           361,
           56,
-          32
+          36
         ],
         "id" : "record_table.editor.form.actions.submit",
         "radius" : 10
@@ -31033,7 +31033,7 @@
         "component" : "Dialog",
         "frame" : [
           0,
-          60,
+          68,
           0,
           0
         ],
@@ -31042,7 +31042,7 @@
     ]
   },
   "RecordTable\/example" : {
-    "height" : 60,
+    "height" : 68,
     "nodes" : [
       {
         "component" : "Box",
@@ -31050,7 +31050,7 @@
           0,
           0,
           390,
-          60
+          68
         ],
         "id" : "record_table"
       },
@@ -31060,7 +31060,7 @@
           0,
           0,
           390,
-          24
+          32
         ],
         "id" : "record_table.toolbar"
       },
@@ -31068,7 +31068,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          4,
+          12,
           64,
           20
         ],
@@ -31078,7 +31078,7 @@
         "component" : "Box",
         "frame" : [
           72,
-          24,
+          32,
           262,
           0
         ],
@@ -31092,7 +31092,7 @@
           342,
           0,
           48,
-          24
+          32
         ],
         "id" : "record_table.toolbar.add",
         "radius" : 10
@@ -31267,7 +31267,7 @@
         "component" : "List",
         "frame" : [
           0,
-          36,
+          44,
           390,
           0
         ],
@@ -31277,7 +31277,7 @@
         "component" : "Drawer",
         "frame" : [
           0,
-          48,
+          56,
           0,
           0
         ],
@@ -31287,7 +31287,7 @@
         "component" : "Dialog",
         "frame" : [
           0,
-          60,
+          68,
           0,
           0
         ],
@@ -31296,7 +31296,7 @@
     ]
   },
   "RecordTable\/loading=false" : {
-    "height" : 60,
+    "height" : 68,
     "nodes" : [
       {
         "component" : "Box",
@@ -31304,7 +31304,7 @@
           0,
           0,
           390,
-          60
+          68
         ],
         "id" : "record_table"
       },
@@ -31314,7 +31314,7 @@
           0,
           0,
           390,
-          24
+          32
         ],
         "id" : "record_table.toolbar"
       },
@@ -31322,7 +31322,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          4,
+          12,
           64,
           20
         ],
@@ -31332,7 +31332,7 @@
         "component" : "Box",
         "frame" : [
           72,
-          24,
+          32,
           262,
           0
         ],
@@ -31346,7 +31346,7 @@
           342,
           0,
           48,
-          24
+          32
         ],
         "id" : "record_table.toolbar.add",
         "radius" : 10
@@ -31521,7 +31521,7 @@
         "component" : "List",
         "frame" : [
           0,
-          36,
+          44,
           390,
           0
         ],
@@ -31531,7 +31531,7 @@
         "component" : "Drawer",
         "frame" : [
           0,
-          48,
+          56,
           0,
           0
         ],
@@ -31541,7 +31541,7 @@
         "component" : "Dialog",
         "frame" : [
           0,
-          60,
+          68,
           0,
           0
         ],
@@ -31550,7 +31550,7 @@
     ]
   },
   "RecordTable\/loading=true" : {
-    "height" : 156,
+    "height" : 164,
     "nodes" : [
       {
         "component" : "Box",
@@ -31558,7 +31558,7 @@
           0,
           0,
           390,
-          156
+          164
         ],
         "id" : "record_table"
       },
@@ -31568,7 +31568,7 @@
           0,
           0,
           390,
-          24
+          32
         ],
         "id" : "record_table.toolbar"
       },
@@ -31576,7 +31576,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          4,
+          12,
           64,
           20
         ],
@@ -31586,7 +31586,7 @@
         "component" : "Box",
         "frame" : [
           72,
-          24,
+          32,
           262,
           0
         ],
@@ -31600,7 +31600,7 @@
           342,
           0,
           48,
-          24
+          32
         ],
         "id" : "record_table.toolbar.add",
         "radius" : 10
@@ -31609,7 +31609,7 @@
         "component" : "Skeleton",
         "frame" : [
           0,
-          36,
+          44,
           390,
           96
         ],
@@ -31619,7 +31619,7 @@
         "component" : "Box",
         "frame" : [
           0,
-          36,
+          44,
           390,
           32
         ],
@@ -31631,7 +31631,7 @@
         "component" : "Skeleton",
         "frame" : [
           12,
-          46,
+          54,
           12,
           12
         ],
@@ -31644,7 +31644,7 @@
         "component" : "Skeleton",
         "frame" : [
           36,
-          48,
+          56,
           56,
           8
         ],
@@ -31657,7 +31657,7 @@
         "component" : "Skeleton",
         "frame" : [
           104,
-          48,
+          56,
           168,
           8
         ],
@@ -31669,7 +31669,7 @@
         "component" : "Box",
         "frame" : [
           0,
-          68,
+          76,
           390,
           32
         ],
@@ -31681,7 +31681,7 @@
         "component" : "Skeleton",
         "frame" : [
           12,
-          78,
+          86,
           12,
           12
         ],
@@ -31694,7 +31694,7 @@
         "component" : "Skeleton",
         "frame" : [
           36,
-          80,
+          88,
           56,
           8
         ],
@@ -31707,7 +31707,7 @@
         "component" : "Skeleton",
         "frame" : [
           104,
-          80,
+          88,
           120,
           8
         ],
@@ -31719,7 +31719,7 @@
         "component" : "Box",
         "frame" : [
           0,
-          100,
+          108,
           390,
           32
         ],
@@ -31731,7 +31731,7 @@
         "component" : "Skeleton",
         "frame" : [
           12,
-          110,
+          118,
           12,
           12
         ],
@@ -31744,7 +31744,7 @@
         "component" : "Skeleton",
         "frame" : [
           36,
-          112,
+          120,
           56,
           8
         ],
@@ -31757,7 +31757,7 @@
         "component" : "Skeleton",
         "frame" : [
           104,
-          112,
+          120,
           192,
           8
         ],
@@ -31769,7 +31769,7 @@
         "component" : "Drawer",
         "frame" : [
           0,
-          144,
+          152,
           0,
           0
         ],
@@ -31779,7 +31779,7 @@
         "component" : "Dialog",
         "frame" : [
           0,
-          156,
+          164,
           0,
           0
         ],
@@ -31788,7 +31788,7 @@
     ]
   },
   "RecordTable\/missing=false" : {
-    "height" : 60,
+    "height" : 68,
     "nodes" : [
       {
         "component" : "Box",
@@ -31796,7 +31796,7 @@
           0,
           0,
           390,
-          60
+          68
         ],
         "id" : "record_table"
       },
@@ -31806,7 +31806,7 @@
           0,
           0,
           390,
-          24
+          32
         ],
         "id" : "record_table.toolbar"
       },
@@ -31814,7 +31814,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          4,
+          12,
           64,
           20
         ],
@@ -31824,7 +31824,7 @@
         "component" : "Box",
         "frame" : [
           72,
-          24,
+          32,
           262,
           0
         ],
@@ -31838,7 +31838,7 @@
           342,
           0,
           48,
-          24
+          32
         ],
         "id" : "record_table.toolbar.add",
         "radius" : 10
@@ -32013,7 +32013,7 @@
         "component" : "List",
         "frame" : [
           0,
-          36,
+          44,
           390,
           0
         ],
@@ -32023,7 +32023,7 @@
         "component" : "Drawer",
         "frame" : [
           0,
-          48,
+          56,
           0,
           0
         ],
@@ -32033,7 +32033,7 @@
         "component" : "Dialog",
         "frame" : [
           0,
-          60,
+          68,
           0,
           0
         ],
@@ -32087,7 +32087,7 @@
     ]
   },
   "RecordTable\/search=false" : {
-    "height" : 60,
+    "height" : 68,
     "nodes" : [
       {
         "component" : "Box",
@@ -32095,7 +32095,7 @@
           0,
           0,
           390,
-          60
+          68
         ],
         "id" : "record_table"
       },
@@ -32105,7 +32105,7 @@
           0,
           0,
           390,
-          24
+          32
         ],
         "id" : "record_table.toolbar"
       },
@@ -32113,7 +32113,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          4,
+          12,
           64,
           20
         ],
@@ -32123,7 +32123,7 @@
         "component" : "Box",
         "frame" : [
           72,
-          24,
+          32,
           262,
           0
         ],
@@ -32137,7 +32137,7 @@
           342,
           0,
           48,
-          24
+          32
         ],
         "id" : "record_table.toolbar.add",
         "radius" : 10
@@ -32312,7 +32312,7 @@
         "component" : "List",
         "frame" : [
           0,
-          36,
+          44,
           390,
           0
         ],
@@ -32322,7 +32322,7 @@
         "component" : "Drawer",
         "frame" : [
           0,
-          48,
+          56,
           0,
           0
         ],
@@ -32332,7 +32332,7 @@
         "component" : "Dialog",
         "frame" : [
           0,
-          60,
+          68,
           0,
           0
         ],
@@ -32424,9 +32424,9 @@
         "component" : "Button",
         "frame" : [
           342,
-          36,
+          28,
           48,
-          24
+          32
         ],
         "id" : "record_table.toolbar.add",
         "radius" : 10
@@ -32630,7 +32630,7 @@
     ]
   },
   "RecordTable\/totals=false" : {
-    "height" : 60,
+    "height" : 68,
     "nodes" : [
       {
         "component" : "Box",
@@ -32638,7 +32638,7 @@
           0,
           0,
           390,
-          60
+          68
         ],
         "id" : "record_table"
       },
@@ -32648,7 +32648,7 @@
           0,
           0,
           390,
-          24
+          32
         ],
         "id" : "record_table.toolbar"
       },
@@ -32656,7 +32656,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          4,
+          12,
           64,
           20
         ],
@@ -32666,7 +32666,7 @@
         "component" : "Box",
         "frame" : [
           72,
-          24,
+          32,
           262,
           0
         ],
@@ -32680,7 +32680,7 @@
           342,
           0,
           48,
-          24
+          32
         ],
         "id" : "record_table.toolbar.add",
         "radius" : 10
@@ -32855,7 +32855,7 @@
         "component" : "List",
         "frame" : [
           0,
-          36,
+          44,
           390,
           0
         ],
@@ -32865,7 +32865,7 @@
         "component" : "Drawer",
         "frame" : [
           0,
-          48,
+          56,
           0,
           0
         ],
@@ -32875,7 +32875,7 @@
         "component" : "Dialog",
         "frame" : [
           0,
-          60,
+          68,
           0,
           0
         ],
@@ -32884,7 +32884,7 @@
     ]
   },
   "RecordTable\/totals=true" : {
-    "height" : 60,
+    "height" : 68,
     "nodes" : [
       {
         "component" : "Box",
@@ -32892,7 +32892,7 @@
           0,
           0,
           390,
-          60
+          68
         ],
         "id" : "record_table"
       },
@@ -32902,7 +32902,7 @@
           0,
           0,
           390,
-          24
+          32
         ],
         "id" : "record_table.toolbar"
       },
@@ -32910,7 +32910,7 @@
         "component" : "Text",
         "frame" : [
           0,
-          4,
+          12,
           64,
           20
         ],
@@ -32920,7 +32920,7 @@
         "component" : "Box",
         "frame" : [
           72,
-          24,
+          32,
           262,
           0
         ],
@@ -32934,7 +32934,7 @@
           342,
           0,
           48,
-          24
+          32
         ],
         "id" : "record_table.toolbar.add",
         "radius" : 10
@@ -33164,7 +33164,7 @@
         "component" : "List",
         "frame" : [
           0,
-          36,
+          44,
           390,
           0
         ],
@@ -33174,7 +33174,7 @@
         "component" : "Drawer",
         "frame" : [
           0,
-          48,
+          56,
           0,
           0
         ],
@@ -33184,7 +33184,7 @@
         "component" : "Dialog",
         "frame" : [
           0,
-          60,
+          68,
           0,
           0
         ],
@@ -38586,9 +38586,9 @@
         "component" : "Button",
         "frame" : [
           8,
-          8,
-          32,
-          32
+          6,
+          36,
+          36
         ],
         "id" : "split_view.detail.backBar.back",
         "radius" : 10
@@ -38742,9 +38742,9 @@
         "component" : "Button",
         "frame" : [
           8,
-          8,
-          32,
-          32
+          6,
+          36,
+          36
         ],
         "id" : "split_view.detail.backBar.back",
         "radius" : 10

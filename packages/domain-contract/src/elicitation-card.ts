@@ -9,7 +9,7 @@
 // elicitation_card.rs, iOS ExpCore ElicitationCard.swift, Android
 // domain/ElicitationCard.kt (missingCases, actionCases, urlCases).
 
-import fixture from "../fixtures/elicitation-card.json" with { type: "json" }
+import fixture from "../fixtures-runtime/elicitation-card.json" with { type: "json" }
 
 export const ELICITATION_CARD_COPY = fixture.copy
 export const ELICITATION_CARD_ICONS = fixture.icons

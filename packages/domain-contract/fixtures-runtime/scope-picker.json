@@ -1,0 +1,161 @@
+{
+  "testIds": {
+    "pill": "scope-pill",
+    "option": "scope-option-{id}",
+    "section": "scope-section-{id}"
+  },
+  "copy": {
+    "suggested": "Suggested",
+    "teams": "Teams",
+    "all": "All teams",
+    "more": "{name} +{n}",
+    "pair": "{team} › {board}",
+    "chooseTeam": "Choose team",
+    "chooseBoard": "Choose board"
+  },
+  "reasonHints": {
+    "context": null,
+    "cue:issue": "Mentioned issue",
+    "cue:repo": "This chat's repo",
+    "cue:url": "Shared link's repo",
+    "recent": "Last used",
+    "activity": "Most active",
+    "only": null,
+    "all": null
+  },
+  "recentMax": 3,
+  "storage": {
+    "key": "scope-recent:v1:{account}:{surface}",
+    "surfaces": [
+      "chat",
+      "issue",
+      "share"
+    ],
+    "legacy": {
+      "web": "exp.lastVisited",
+      "desktop": "lastBoardId",
+      "ios": "picker_last_used_board_v1",
+      "android": "last_board_id_{account}"
+    }
+  },
+  "world": {
+    "teams": [
+      {
+        "id": "t1",
+        "name": "Exponential",
+        "lastActivityAt": "2026-11-30T10:00:00.000Z"
+      },
+      {
+        "id": "t2",
+        "name": "Feedback",
+        "lastActivityAt": "2026-12-01T08:00:00.000Z"
+      },
+      {
+        "id": "t3",
+        "name": "Ops",
+        "lastActivityAt": null
+      }
+    ],
+    "boards": [
+      {
+        "id": "b2",
+        "teamId": "t1",
+        "name": "Desktop",
+        "prefix": "DSK",
+        "sortOrder": 2,
+        "icon": "cpu",
+        "repositoryId": "r1"
+      },
+      {
+        "id": "b1",
+        "teamId": "t1",
+        "name": "Exponential",
+        "prefix": "EXP",
+        "sortOrder": 1,
+        "icon": "code",
+        "repositoryId": "r1"
+      },
+      {
+        "id": "b3",
+        "teamId": "t2",
+        "name": "Feedback",
+        "prefix": "FEED",
+        "sortOrder": 1,
+        "icon": "megaphone",
+        "repositoryId": null
+      },
+      {
+        "id": "b4",
+        "teamId": "t2",
+        "name": "Site",
+        "prefix": "SITE",
+        "sortOrder": 2,
+        "icon": "globe",
+        "repositoryId": "r2"
+      },
+      {
+        "id": "b5",
+        "teamId": "t2",
+        "name": "Experiments",
+        "prefix": "EXP",
+        "sortOrder": 3,
+        "icon": null,
+        "repositoryId": null
+      },
+      {
+        "id": "b9",
+        "teamId": "t9",
+        "name": "Gone",
+        "prefix": "GONE",
+        "sortOrder": 1,
+        "icon": null,
+        "repositoryId": null
+      }
+    ],
+    "repositories": [
+      {
+        "id": "r1",
+        "teamId": "t1",
+        "fullName": "niach/exponential"
+      },
+      {
+        "id": "r2",
+        "teamId": "t2",
+        "fullName": "niach/site"
+      },
+      {
+        "id": "r3",
+        "teamId": "t3",
+        "fullName": "niach/ops"
+      }
+    ],
+    "issues": [
+      {
+        "identifier": "FEED-306",
+        "boardId": "b3"
+      }
+    ]
+  },
+  "shortcut": {
+    "key": "e",
+    "mod": true,
+    "shift": true,
+    "desktop": "secondary-shift-e",
+    "rejected": "t"
+  },
+  "flash": {
+    "durationMs": 2400
+  },
+  "multiPick": {
+    "copy": {
+      "all": "All teams",
+      "only": "Only this team",
+      "done": "Done"
+    },
+    "testIds": {
+      "all": "scope-shortcut-all",
+      "only": "scope-shortcut-only",
+      "done": "scope-done"
+    }
+  }
+}

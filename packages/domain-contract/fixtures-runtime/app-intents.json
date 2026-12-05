@@ -1,0 +1,28 @@
+{
+  "copy": {
+    "created": "Created {identifier}",
+    "askTitle": "What's the issue?",
+    "askBoard": "Which board?",
+    "noBoard": "Open Exponential and create a board first",
+    "noAgent": "No agent called {name}",
+    "sent": "Sent to {agent}",
+    "signedOut": "Sign in to Exponential first",
+    "createIssueTitle": "Create issue",
+    "askAgentTitle": "Ask agent"
+  },
+  "phrases": {
+    "createIssue": [
+      "Create an issue in ${applicationName}",
+      "New ${applicationName} issue"
+    ],
+    "askAgent": [
+      "Ask ${agent} in ${applicationName}",
+      "Ask ${applicationName}"
+    ]
+  },
+  "androidCapabilities": {
+    "createIssue": "actions.intent.CREATE_THING",
+    "askAgent": "actions.intent.CREATE_MESSAGE"
+  },
+  "titleMax": 256
+}

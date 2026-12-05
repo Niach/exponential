@@ -5,7 +5,7 @@
 // `$comment` is the spec); mirrors: desktop `domain::session_screen`, iOS
 // ExpCore `SessionScreen.swift`, Android `domain/SessionScreen.kt`.
 
-import fixture from "../fixtures/session-screen.json" with { type: "json" }
+import fixture from "../fixtures-runtime/session-screen.json" with { type: "json" }
 import { chatWallText, sessionWall } from "./session-tree"
 
 export const SESSION_SCREEN_COPY = fixture.copy

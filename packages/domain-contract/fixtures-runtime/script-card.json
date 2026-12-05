@@ -1,0 +1,57 @@
+{
+  "logCap": 200,
+  "metaKey": "exponential/calls",
+  "metaCountKey": "exponential/callCount",
+  "metaElapsedKey": "exponential/elapsedMs",
+  "toolNameSuffix": "codemode__exec",
+  "localServer": "local",
+  "localLabels": {
+    "sh": "Ran command",
+    "read": "Read file",
+    "write": "Wrote file",
+    "edit": "Edited file",
+    "glob": "Listed files",
+    "grep": "Searched code"
+  },
+  "copy": {
+    "running": "Running a script",
+    "done": "Ran a script",
+    "script": "Script",
+    "call": "call",
+    "calls": "calls",
+    "failed": "failed",
+    "moreCall": "more call",
+    "moreCalls": "more calls"
+  },
+  "testIds": {
+    "card": "script-card",
+    "group": "script-card-group",
+    "source": "script-card-source"
+  },
+  "durations": [
+    {
+      "ms": 1250,
+      "expected": "1.3 s"
+    },
+    {
+      "ms": 1249,
+      "expected": "1.2 s"
+    },
+    {
+      "ms": 3040,
+      "expected": "3.0 s"
+    },
+    {
+      "ms": 59950,
+      "expected": "60.0 s"
+    },
+    {
+      "ms": 120,
+      "expected": "0.1 s"
+    },
+    {
+      "ms": 75000,
+      "expected": "1m"
+    }
+  ]
+}

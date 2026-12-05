@@ -3,7 +3,7 @@
 // a stable id, with its size, concept icon, title and (page only) the
 // teaching sentence + the primary button's label. `components/empty.tsx`
 // renders one; the natives read the same file in their tests.
-import fixture from "@exp/domain-contract/fixtures/empty-state.json"
+import fixture from "@exp/domain-contract/fixtures-runtime/empty-state.json"
 
 export type EmptyStateId = keyof typeof fixture.states
 

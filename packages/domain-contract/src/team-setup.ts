@@ -1,7 +1,7 @@
 // #EXP-2277 team setup (fixtures/team-setup.json): the pure rules of the ONE
 // first-run / new-team / join flow, replayed by team-setup.test.ts and by
 // desktop, iOS and Android.
-import fixture from "../fixtures/team-setup.json"
+import fixture from "../fixtures-runtime/team-setup.json"
 import { afterShare, sandboxAvailable, sandboxBadge, type SandboxBadge } from "./device-sandbox"
 
 export const TEAM_SETUP = fixture

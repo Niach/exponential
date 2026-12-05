@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import fixture from "../fixtures/apps.json" with { type: "json" }
 import { eventRunRow } from "./apps"
-import { accountCaption, accountRow, automationDropped, automationSponsor, upstreamPicker, policyCaption, type PolicyLevel, type PolicyOp, appMediaAllowed, appUploadPath, appUploadTarget, withUploadedUrl, APP_FILES, automationRow, type AutomationRowInput, canPublish, editorBrief, editorDevice, editorHeader, editorTab, grantVersion, listPill, previewTemplate, previewTemplates, runAsOptions, shownVersion, slugify, sortApps, versionLabel, versionMigration, type VersionMigration, versionRow, webhookRow } from "./apps"
+import { accountCaption, accountRow, automationDropped, automationSponsor, upstreamPicker, policyCaption, type PolicyLevel, type PolicyOp, appMediaAllowed, appUploadPath, appUploadTarget, withUploadedUrl, automationRow, type AutomationRowInput, canPublish, editorBrief, editorDevice, editorHeader, editorTab, grantVersion, listPill, previewTemplate, previewTemplates, runAsOptions, shownVersion, slugify, sortApps, versionLabel, versionMigration, type VersionMigration, versionRow, webhookRow } from "./apps"
 import { screenParamsFromQuery, screenPath, screenShell, surfaceState } from "./apps"
 import { rollbackBody, rollbackTitle, rollbackWarns } from "./apps"
 
@@ -94,8 +94,8 @@ describe(`appMediaAllowed (VAPP-157)`, () => {
 
 describe(`appFiles (VAPP-221)`, () => {
   test(`uploadPath`, () => expect(appUploadPath(`a1`)).toBe(`/api/apps/a1/files`))
-  test.each(APP_FILES.targetCases)(`appUploadTarget $$why`, (c) => expect(appUploadTarget(c.components as never, c.name)).toBe(c.expected))
-  test.each(APP_FILES.urlCases)(`withUploadedUrl $$why`, (c) => expect(withUploadedUrl(c.list, c.fileName, c.url)).toEqual(c.expected))
+  test.each(fixture.appFiles.targetCases)(`appUploadTarget $$why`, (c) => expect(appUploadTarget(c.components as never, c.name)).toBe(c.expected))
+  test.each(fixture.appFiles.urlCases)(`withUploadedUrl $$why`, (c) => expect(withUploadedUrl(c.list, c.fileName, c.url)).toEqual(c.expected))
 })
 // VAPP-218: the screens contract.
 test.each(fixture.screenShellCases)(`screenShell %j`, (c) => expect(screenShell(c.screens, c.phone)).toBe(c.shell as never))

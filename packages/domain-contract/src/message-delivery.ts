@@ -5,7 +5,7 @@
 // mirror replays `stateCases`, `outboxCases` and `actionCases`: desktop
 // `domain::message_delivery`, iOS ExpCore `MessageDelivery.swift`, Android
 // `domain/MessageDelivery.kt`.
-import fixture from "../fixtures/message-delivery.json" with { type: "json" }
+import fixture from "../fixtures-runtime/message-delivery.json" with { type: "json" }
 
 export const MESSAGE_DELIVERY_COPY = fixture.copy
 export const MESSAGE_DELIVERY_MARKS = fixture.marks

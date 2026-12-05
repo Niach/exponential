@@ -12,7 +12,7 @@
 // (`IssueSearchTranslation.swift`), byte-locked by
 // `packages/domain-contract/fixtures/issue-search-translation.json` (its
 // `$comment` is the spec; read it before changing a rule).
-import fixture from "@exp/domain-contract/fixtures/issue-search-translation.json"
+import fixture from "@exp/domain-contract/fixtures-runtime/issue-search-translation.json"
 import {
   ISSUE_SEARCH_CREATED_PREFIX,
   ISSUE_SEARCH_CREATOR_PREFIX,

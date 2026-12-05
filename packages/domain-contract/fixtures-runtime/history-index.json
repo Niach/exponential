@@ -1,0 +1,79 @@
+{
+  "constants": {
+    "headBytes": 2048,
+    "maskSlackBytes": 256,
+    "hashHexChars": 16,
+    "enabledSettingsKey": "historyIndex",
+    "capSettingsKey": "historyRawCapGb",
+    "defaultCapGb": 20,
+    "bytesPerGb": 1000000000,
+    "liveGuardMs": 86400000,
+    "cleanupPeriodDays": 36500,
+    "entropy": {
+      "minLen": 32,
+      "minBits": 4.2,
+      "pathMaxBits": 5,
+      "blobMinLen": 200
+    },
+    "markers": {
+      "secret": "[redacted]",
+      "email": "[redacted email]",
+      "blob": "[redacted blob]"
+    },
+    "keepEmails": [
+      "noreply@anthropic.com"
+    ],
+    "index": "{data_dir}/history/index.sqlite",
+    "throttle": {
+      "nice": 19,
+      "ioClass": "idle",
+      "memMinBytes": 8000000000,
+      "recheckMs": 60000,
+      "unitsSettingsKey": "historyPauseUnits",
+      "defaultUnits": [
+        "app-steam-*.scope"
+      ],
+      "unitsDir": "/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/app.slice"
+    },
+    "stats": {
+      "path": "{data_dir}/history/stats.json",
+      "version": 1,
+      "maxPassDurations": 20000,
+      "maskRules": [
+        "redactor",
+        "pemOpen",
+        "token.anthropic",
+        "token.openai",
+        "token.github",
+        "token.githubPat",
+        "token.aws",
+        "token.slack",
+        "token.google",
+        "token.gitlab",
+        "token.npm",
+        "token.stripe",
+        "token.exponential",
+        "token.jwt",
+        "urlCredentials",
+        "keyedHex",
+        "flag",
+        "queryKey",
+        "basicAuth",
+        "defaultLiteral",
+        "cfAccess",
+        "keyValue",
+        "email",
+        "entropy"
+      ]
+    }
+  },
+  "mask": {},
+  "project": {},
+  "retention": {},
+  "enabled": {},
+  "settings": {},
+  "unpin": {},
+  "pinCleanup": {},
+  "throttle": {},
+  "stats": {}
+}

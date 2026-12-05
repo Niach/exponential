@@ -17965,7 +17965,9 @@
               "sheenFrom",
               "sheenTo",
               "match",
-              "matchCurrent"
+              "matchCurrent",
+              "secondaryFill",
+              "destructiveFill"
             ]
           }
         },

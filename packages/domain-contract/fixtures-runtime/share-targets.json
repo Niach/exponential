@@ -1,0 +1,39 @@
+{
+  "testIds": {
+    "page": "share-targets",
+    "row": "share-target-{id}",
+    "preview": "share-targets-preview"
+  },
+  "copy": {
+    "title": "Share to",
+    "newIssue": "New issue",
+    "newChat": "New chat",
+    "newChatSubtitle": "Temporary session",
+    "agents": "Agents",
+    "imagesOne": "1 image",
+    "imagesMany": "{n} images"
+  },
+  "ids": {
+    "newIssue": "new-issue",
+    "newChat": "new-chat"
+  },
+  "icons": {
+    "newIssue": "nav-create-issue",
+    "newChat": "ui-icon-placeholder"
+  },
+  "issuePage": {
+    "copy": {
+      "createIn": "Create in",
+      "team": "Team",
+      "board": "Board",
+      "submit": "Create {prefix} issue"
+    },
+    "recentChips": 3,
+    "surface": "share"
+  },
+  "directShare": {
+    "agentPrefix": "share-agent:",
+    "chatPrefix": "share-chat:",
+    "maxEntries": 4
+  }
+}

@@ -3,7 +3,7 @@
 // `AppExport.swift`, Android `AppExport.kt` replay `exportCases`). The
 // server runs `parseAppImport` before the package and record validators.
 
-import fixture from "../fixtures/app-export.json" with { type: "json" }
+import fixture from "../fixtures-runtime/app-export.json" with { type: "json" }
 import { APP_DESCRIPTION_MAX, APP_NAME_MAX, APP_RECORD_KIND_PATTERN } from "./apps"
 
 export const APP_EXPORT_FORMAT: string = fixture.format

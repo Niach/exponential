@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import { FEEDBACK_STATES } from "@exp/domain-contract/feedback-mark"
+import feedbackStatesFixture from "@exp/domain-contract/fixtures/feedback-states.json"
 
 import { Button } from "./button"
 import { BlockingSurface, FeedbackMark, InlineStatus, blockingLabel } from "./feedback"
@@ -90,10 +91,10 @@ export function FeedbackStatesSpecimen(): ReactNode {
         </div>
       </Kind>
       <Kind index={6} title="Errors">
-        <ToastSpecimen kind="error" title={errors.cases[0]!.title!} description="Network error" action={errors.retry} />
+        <ToastSpecimen kind="error" title={feedbackStatesFixture.errors.cases[0]!.title!} description="Network error" action={errors.retry} />
         <div className="grid gap-1.5">
           <Input aria-invalid defaultValue="dennis@" />
-          <p className="text-[13px] text-destructive">{errors.cases[4]!.message}</p>
+          <p className="text-[13px] text-destructive">{feedbackStatesFixture.errors.cases[4]!.message}</p>
         </div>
       </Kind>
     </div>

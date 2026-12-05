@@ -1,4 +1,4 @@
-import fixture from "../fixtures/ci-page.json" with { type: "json" }
+import fixture from "../fixtures-runtime/ci-page.json" with { type: "json" }
 import { ciRunStatus, runnerOsLabel, type CiRunStatus } from "./ci-run"
 import { formatCheckDuration, isFailingCheck, type CheckGlyph } from "./pr-checks"
 import { MERGE_TRAIN_LIMITS, ordinal } from "./merge-train"

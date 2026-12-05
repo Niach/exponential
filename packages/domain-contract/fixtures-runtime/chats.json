@@ -1,0 +1,367 @@
+{
+  "agentChat": {
+    "subtitle": "Agent",
+    "subtitleModelSeparator": " · ",
+    "emptyPlaceholder": "Message {name}"
+  },
+  "copy": {
+    "title": "Chats",
+    "tabs": {
+      "chats": "Chats",
+      "teams": "Teams",
+      "assistant": "Assistant",
+      "new": "New",
+      "more": "More"
+    },
+    "headers": {
+      "chats": "Chats",
+      "teams": "Teams",
+      "settings": "Settings",
+      "devices": "Devices",
+      "agent": "Agent"
+    },
+    "newMenu": {
+      "issue": "Issue",
+      "chat": "Chat"
+    },
+    "preview": {
+      "working": "working…",
+      "question": "Question: {text}",
+      "plan": "Plan: {text}",
+      "you": "You: {text}",
+      "member": "{name}: {text}",
+      "picture": "Picture",
+      "surface": "Preview",
+      "empty": "No messages yet",
+      "askQuestionLead": "Asks: ",
+      "askPlanLead": "Proposes a plan:",
+      "askPrivateQuestionLead": "Asks a question in a private chat.",
+      "askPrivatePlanLead": "Proposes a plan in a private chat.",
+      "questionPrivate": "Question in a private chat",
+      "planPrivate": "Plan in a private chat",
+      "privateReplyLead": "A private chat replied.",
+      "privateReportLead": "A private chat finished.",
+      "privatePrLead": "A private chat opened a pull request."
+    },
+    "time": {
+      "yesterday": "Yesterday",
+      "weekdaysShort": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+      ],
+      "monthsShort": [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec"
+      ]
+    },
+    "menu": {
+      "delete": "Delete",
+      "compact": "Compact conversation",
+      "newConversation": "New conversation",
+      "settings": "Agent settings"
+    },
+    "confirmDelete": {
+      "title": "Delete this chat?",
+      "body": "Its messages and sessions are deleted for everyone. Pull requests stay on GitHub."
+    },
+    "toasts": {
+      "deleteFailed": "Couldn't delete the chat",
+      "selectionFailed": "Couldn't update every chat",
+      "selectionPartial": "{n} of {m} chats couldn't be updated"
+    },
+    "stopTurn": {
+      "failed": "Couldn't stop the turn",
+      "notDelivered": "The device didn't get the stop"
+    },
+    "dividers": {
+      "new": "New conversation",
+      "compact": "Conversation compacted"
+    },
+    "superseded": "Replaced by a newer plan",
+    "boardChips": {
+      "all": "All issues",
+      "mine": "My issues",
+      "drafts": "Drafts"
+    },
+    "inbox": "Inbox",
+    "loadEarlier": "Load earlier",
+    "working": "Working…",
+    "selection": {
+      "select": "Select",
+      "count": "{n}",
+      "markRead": "Mark read",
+      "markUnread": "Mark unread",
+      "archive": "Archive",
+      "unarchive": "Unarchive",
+      "delete": "Delete",
+      "confirmDeleteMany": "Delete {n} chats?"
+    },
+    "archived": {
+      "entry": "Archived",
+      "title": "Archived",
+      "empty": "No archived chats"
+    },
+    "sections": {
+      "agents": "Agents",
+      "apps": "Apps",
+      "needs_you": "Needs you",
+      "working": "Working",
+      "unread": "Unread",
+      "chats": "Chats"
+    },
+    "marks": {
+      "team": "Shared with the team",
+      "unencrypted": "Not encrypted"
+    }
+  },
+  "shell": {
+    "tabs": [
+      "chats",
+      "teams",
+      "assistant",
+      "new",
+      "more"
+    ],
+    "tabIcons": {
+      "chats": "nav-chats",
+      "teams": "ui-team",
+      "assistant": "brand-exponential",
+      "new": "ui-add",
+      "more": "ui-more"
+    },
+    "dock": {
+      "height": 60,
+      "icon": 22,
+      "label": 11,
+      "gap": 4,
+      "disc": 60,
+      "mark": 50,
+      "raise": 16,
+      "ring": 4,
+      "glow": 26
+    },
+    "newMenu": {
+      "items": [
+        "issue",
+        "chat"
+      ],
+      "icons": {
+        "issue": "nav-create-issue",
+        "chat": "action-chat"
+      },
+      "openIcon": "ui-close",
+      "width": 160,
+      "rowHeight": 48,
+      "radius": 20,
+      "gap": 26
+    },
+    "moreMenu": {
+      "items": [
+        "devices",
+        "ci",
+        "settings"
+      ],
+      "icons": {
+        "devices": "nav-devices",
+        "ci": "nav-ci",
+        "settings": "nav-settings"
+      },
+      "badges": {
+        "devices": null,
+        "ci": "ci",
+        "settings": null
+      },
+      "copy": {
+        "devices": "Devices",
+        "ci": "CI",
+        "settings": "Settings"
+      }
+    },
+    "pages": {
+      "chats": {
+        "tab": "chats",
+        "bar": true
+      },
+      "teams": {
+        "tab": "teams",
+        "bar": true
+      },
+      "team": {
+        "tab": "teams",
+        "bar": true
+      },
+      "folder": {
+        "tab": "teams",
+        "bar": true
+      },
+      "board": {
+        "tab": "teams",
+        "bar": true
+      },
+      "team-settings": {
+        "tab": "teams",
+        "bar": true
+      },
+      "assistant": {
+        "tab": "assistant",
+        "bar": true
+      },
+      "settings": {
+        "tab": "more",
+        "bar": true
+      },
+      "settings-page": {
+        "tab": "more",
+        "bar": true
+      },
+      "devices": {
+        "tab": "more",
+        "bar": true
+      },
+      "device": {
+        "tab": "more",
+        "bar": true
+      }
+    },
+    "bar": {
+      "height": 52,
+      "padding": 4,
+      "gap": 12,
+      "tabMinWidth": 44,
+      "tabPaddingX": 8,
+      "drag": {
+        "lensScale": 1.12,
+        "cancelDistance": 56
+      }
+    },
+    "header": {
+      "pages": [
+        "chats",
+        "teams",
+        "settings"
+      ],
+      "buttons": [
+        "nav-search",
+        "nav-inbox"
+      ],
+      "circle": 44
+    },
+    "boardChips": [
+      "all",
+      "mine",
+      "drafts"
+    ],
+    "chatHeader": {
+      "row": 48,
+      "paddingX": 8,
+      "gap": 4,
+      "button": 36,
+      "glyph": 16,
+      "disc": 40,
+      "discGlyph": 20,
+      "discGap": 10,
+      "title": 15,
+      "subtitle": 12
+    },
+    "leadDisc": 52,
+    "selectBadge": 18,
+    "selectBadgeRing": 2,
+    "selectBadgeGlyph": 14,
+    "selectBadgeRadius": 4,
+    "archivedGlyph": 24,
+    "dimOpacity": 0.5,
+    "chatLead": "action-chat",
+    "markGlyph": 12,
+    "markGap": 4
+  },
+  "transcript": {
+    "window": 100,
+    "windowStep": 100,
+    "followSlack": 32
+  },
+  "testIds": {
+    "chatRow": "chat-row",
+    "inboxButton": "chats-inbox",
+    "boardChip": "board-chip",
+    "surfaceCard": "surface-card",
+    "divider": "transcript-divider",
+    "pageHeader": "page-header",
+    "searchButton": "header-search",
+    "loadEarlier": "transcript-load-earlier",
+    "jumpToBottom": "jump-to-bottom",
+    "chatArchived": "chat-archived",
+    "selectionBar": "bulk-action-bar",
+    "appRow": "chat-app-row",
+    "chatMarkTeam": "chat-mark-team",
+    "chatMarkUnencrypted": "chat-mark-unencrypted",
+    "tabChats": "tab-chats",
+    "tabTeams": "tab-teams",
+    "tabAssistant": "tab-assistant",
+    "tabNew": "tab-new",
+    "tabMore": "tab-more",
+    "newMenu": "new-menu",
+    "newMenuRow": "new-menu-row",
+    "moreMenu": "more-menu",
+    "moreMenuRow": "more-menu-row"
+  },
+  "agentMenu": {
+    "sends": {
+      "compact": "/compact",
+      "newConversation": "/new"
+    }
+  },
+  "surfaceCard": {
+    "replyEvent": "reply",
+    "surfaceMaxBytes": 65536,
+    "surfaceMaxComponents": 200,
+    "enter": {
+      "frame": {
+        "fromOpacity": 0,
+        "fromTranslateY": 12,
+        "fromScale": 0.98,
+        "duration": "slow",
+        "ease": "decelerate"
+      },
+      "children": {
+        "fromOpacity": 0,
+        "fromTranslateY": 6,
+        "duration": "standard",
+        "ease": "decelerate",
+        "staggerMs": 45,
+        "maxStaggered": 8,
+        "startAfterMs": 90
+      },
+      "glow": {
+        "fromOpacity": 0.35,
+        "duration": "slow",
+        "ease": "decelerate"
+      }
+    }
+  },
+  "agentHint": {
+    "banner": {
+      "id": "instructions",
+      "icon": "ui-info",
+      "label": "Instructions changed",
+      "text": "This conversation still follows the previous instructions",
+      "tone": "muted",
+      "action": "Start new conversation"
+    },
+    "sends": "/new"
+  }
+}

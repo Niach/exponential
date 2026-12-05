@@ -7,7 +7,7 @@
 // apps and the root sessions the member placed, in their own folders
 // (`sidebar-folders.ts` runs unchanged over that list, section `team`).
 
-import fixture from "../fixtures/sidebar-tree.json" with { type: "json" }
+import fixture from "../fixtures-runtime/sidebar-tree.json" with { type: "json" }
 import { sidebarNewKinds, type SidebarNewKind } from "./sidebar-menus"
 import {
   sidebarMove,

@@ -1,0 +1,39 @@
+{
+  "copy": {
+    "now": "now",
+    "untitled": "Result"
+  },
+  "tab": {
+    "copy": {
+      "label": "Results",
+      "empty": "No results yet",
+      "changes": "Changes",
+      "stack": "Stack"
+    },
+    "testIds": {
+      "tab": "chat-results-tab",
+      "list": "chat-results",
+      "section": "result-section",
+      "changes": "chat-results-changes",
+      "stack": "chat-results-stack"
+    },
+    "tile": {
+      "thumbHeight": {
+        "wide": 240,
+        "phone": 240
+      },
+      "thumbMaxWidth": {
+        "wide": 320,
+        "phone": 320
+      },
+      "gap": 8,
+      "textGap": 4,
+      "radius": 10,
+      "listGap": 32,
+      "leadGap": 24
+    },
+    "specimen": {
+      "case": 1
+    }
+  }
+}

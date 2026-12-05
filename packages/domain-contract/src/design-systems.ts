@@ -4,7 +4,7 @@
 // fixture. Token-level theme checks beyond the structure here are eUI's
 // `validateTheme` (packages/exponential-ui), run by the server.
 
-import fixture from "../fixtures/design-systems.json" with { type: "json" }
+import fixture from "../fixtures-runtime/design-systems.json" with { type: "json" }
 
 export const DESIGN_SYSTEMS = fixture
 export const DESIGN_SYSTEM_LIMITS = fixture.limits

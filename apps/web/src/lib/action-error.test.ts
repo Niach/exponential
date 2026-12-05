@@ -1,3 +1,4 @@
+import feedbackStatesFixture from "@exp/domain-contract/fixtures/feedback-states.json" with { type: "json" }
 import { describe, expect, it, vi } from "vitest"
 import { FEEDBACK_STATES } from "@exp/domain-contract/feedback-mark"
 
@@ -12,7 +13,7 @@ import { actionErrorDescription, failedAction } from "./action-error"
 
 // FEED-79: the fixture's action cases are toasts titled per `titlePattern`.
 describe(`feedback-states errors`, () => {
-  const actionCases = FEEDBACK_STATES.errors.cases.filter((c) => c.kind === `action`)
+  const actionCases = feedbackStatesFixture.errors.cases.filter((c) => c.kind === `action`)
 
   it.each(actionCases)(`$name`, (c) => {
     expect(actionErrorTitle(c.verb!, c.thing!)).toBe(c.title)
@@ -28,7 +29,7 @@ describe(`feedback-states errors`, () => {
 
   // FEED-79: automatic or background work (sync, polling, a load on open or
   // focus) never reaches `failedAction`; it keeps its quiet surface.
-  it.each(FEEDBACK_STATES.errors.cases.filter((c) => c.kind === `background`))(`$name`, (c) => {
+  it.each(feedbackStatesFixture.errors.cases.filter((c) => c.kind === `background`))(`$name`, (c) => {
     expect(c.render).toBe(`quiet`)
     expect(errorSurface(`background`)).toBe(`quiet`)
   })

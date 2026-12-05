@@ -1134,7 +1134,8 @@ fn with_alpha(hex: &str, factor: f64) -> String {
 /// `borderStrong` = `border`, #EXP-1629 `ghostHover` = `accent`,
 /// `strokeActive` = `ring`, `destructiveHover` = `destructive` at 10 %
 /// alpha in light and 20 % in dark (web's destructive menu item highlight,
-/// `bg-destructive/10` / `dark:bg-destructive/20`).
+/// `bg-destructive/10` / `dark:bg-destructive/20`); #EXP-2419
+/// `secondaryFill` = `secondary`, `destructiveFill` = `destructive`.
 fn derive_colors(theme: &mut ResolvedTheme) {
     for mode in Mode::ALL {
         let m = theme.modes.get_mut(mode);
@@ -1152,7 +1153,7 @@ fn derive_colors(theme: &mut ResolvedTheme) {
                 }
             }
         }
-        for (name, from) in [("link", "primary"), ("borderStrong", "border"), ("ghostHover", "accent"), ("strokeActive", "ring"), ("bubbleOwn", "popover"), ("sheenFrom", "foreground"), ("sheenTo", "foreground")] {
+        for (name, from) in [("link", "primary"), ("borderStrong", "border"), ("ghostHover", "accent"), ("strokeActive", "ring"), ("bubbleOwn", "popover"), ("sheenFrom", "foreground"), ("sheenTo", "foreground"), ("secondaryFill", "secondary"), ("destructiveFill", "destructive")] {
             if !m.color.contains_key(name) {
                 if let Some(value) = m.color.get(from).cloned() {
                     m.color.insert(name.to_string(), value);
@@ -1522,7 +1523,9 @@ mod tests {
         assert_eq!(t.tokens.spacing["md"], 12.0);
         assert_eq!(t.tokens.radius["lg"], 12.0);
         assert_eq!(t.tokens.r#type.family["sans"], "Inter");
-        assert_eq!(t.tokens.control["buttonMd"], 32.0);
+        // #EXP-2419: the app's Button ladder (shadcn h-8/h-9/h-10, icon size-9).
+        assert_eq!([t.tokens.control["buttonSm"], t.tokens.control["buttonMd"], t.tokens.control["buttonLg"], t.tokens.control["buttonIcon"]], [32.0, 36.0, 40.0, 36.0]);
+        assert_eq!(t.modes.dark.color["destructiveFill"], "#ff646799");
         assert_eq!(t.modes.dark.color["background"], "#0a0a0a");
         assert_eq!(t.modes.light.color["background"], "#ffffff");
         let card = &t.modes.dark.color["card"];

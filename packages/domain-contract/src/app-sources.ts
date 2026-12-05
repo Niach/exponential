@@ -5,7 +5,7 @@
 // `exp:members`, `exp:me`, `exp:team`, `exp:sessions`, `exp:comments` and `exp:attachments` emit
 // over the synced rows of a team.
 
-import fixture from "../fixtures/app-sources.json" with { type: "json" }
+import fixture from "../fixtures-runtime/app-sources.json" with { type: "json" }
 import { hostZone } from "./team-zone"
 
 export const APP_SOURCES_LIMITS = fixture.limits

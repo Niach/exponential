@@ -4,7 +4,7 @@
 // `Chats.swift`, Android `domain/Chats.kt`, desktop `domain::chats` (every
 // group: the list is on every form factor since #EXP-1380).
 
-import fixture from "../fixtures/chats.json" with { type: "json" }
+import fixture from "../fixtures-runtime/chats.json" with { type: "json" }
 import {
   chatRowLeadPr,
   chatRowMarkState,

@@ -1,0 +1,287 @@
+{
+  "states": [
+    "creating",
+    "running",
+    "suspended",
+    "resetting",
+    "failed",
+    "deleted"
+  ],
+  "tiers": {
+    "s": {
+      "label": "S",
+      "vcpu": 1,
+      "vcpuBurst": 2,
+      "ramGb": 2,
+      "diskGb": 10,
+      "activeHours": 60,
+      "sessions": 1,
+      "egressMbit": 50,
+      "egressMonthGb": 100
+    },
+    "m": {
+      "label": "M",
+      "vcpu": 2,
+      "vcpuBurst": 4,
+      "ramGb": 4,
+      "diskGb": 25,
+      "activeHours": 200,
+      "sessions": 3,
+      "egressMbit": 100,
+      "egressMonthGb": 300
+    }
+  },
+  "throttleMbit": 1,
+  "idleSuspendMinutes": 10,
+  "installTokenMinutes": 15,
+  "hostLostMinutes": 3,
+  "backup": {
+    "schedule": "nightly",
+    "keep": 7
+  },
+  "restoreRetry": {
+    "backoffMinutes": [
+      10,
+      30,
+      120
+    ]
+  },
+  "transitions": {
+    "creating": {
+      "booted": "running",
+      "failed": "failed"
+    },
+    "running": {
+      "idle": "suspended",
+      "hoursUsedUp": "suspended",
+      "hostLost": "suspended",
+      "crashed": "failed",
+      "restoreFailed": "failed"
+    },
+    "suspended": {},
+    "resetting": {
+      "booted": "running",
+      "failed": "failed"
+    },
+    "failed": {},
+    "deleted": {}
+  },
+  "actions": {
+    "wake": [
+      "creating",
+      "running",
+      "suspended",
+      "resetting"
+    ],
+    "suspend": [
+      "running"
+    ],
+    "restart": [
+      "running",
+      "suspended",
+      "failed"
+    ],
+    "reset": [
+      "running",
+      "suspended",
+      "failed"
+    ],
+    "delete": [
+      "creating",
+      "running",
+      "suspended",
+      "resetting",
+      "failed"
+    ]
+  },
+  "actionTargets": {
+    "suspend": "suspended",
+    "restart": "running",
+    "reset": "resetting",
+    "delete": "deleted"
+  },
+  "bootsFrom": {
+    "wake": [
+      "suspended"
+    ],
+    "restart": [
+      "suspended",
+      "failed"
+    ],
+    "reset": [
+      "running",
+      "suspended",
+      "failed"
+    ]
+  },
+  "refusals": {
+    "noEntitlement": {
+      "code": "FORBIDDEN",
+      "copy": "Cloud devices need a plan"
+    },
+    "alreadyExists": {
+      "code": "CONFLICT",
+      "copy": "You already have a cloud device"
+    },
+    "hoursUsedUp": {
+      "code": "PRECONDITION_FAILED",
+      "copy": "Active hours used up · resets {date}"
+    },
+    "capacity": {
+      "code": "SERVICE_UNAVAILABLE",
+      "copy": "No room for your device right now. Try again in a few minutes."
+    },
+    "wrongOwner": {
+      "code": "FORBIDDEN",
+      "copy": "Only the device's owner can do that"
+    },
+    "notFound": {
+      "code": "NOT_FOUND",
+      "copy": "Cloud device not found"
+    },
+    "invalidState": {
+      "code": "PRECONDITION_FAILED",
+      "copy": "Not possible while the device is {state}"
+    }
+  },
+  "wakeTriggers": [
+    "sessionSend"
+  ],
+  "createSteps": [
+    {
+      "key": "reserving",
+      "label": "Reserving"
+    },
+    {
+      "key": "booting",
+      "label": "Booting"
+    },
+    {
+      "key": "signingIn",
+      "label": "Signing in"
+    },
+    {
+      "key": "repository",
+      "label": "Repository"
+    }
+  ],
+  "menu": [
+    {
+      "key": "suspend",
+      "label": "Suspend",
+      "destructive": false
+    },
+    {
+      "key": "restart",
+      "label": "Restart",
+      "destructive": false
+    },
+    {
+      "key": "reset",
+      "label": "Reset to clean image",
+      "destructive": true
+    },
+    {
+      "key": "delete",
+      "label": "Delete",
+      "destructive": true
+    }
+  ],
+  "badges": {
+    "creating": {
+      "label": "Creating",
+      "tone": "info"
+    },
+    "queued": {
+      "label": "Queued",
+      "tone": "info"
+    },
+    "running": {
+      "label": "Running",
+      "tone": "success"
+    },
+    "suspended": {
+      "label": "Suspended",
+      "tone": "neutral"
+    },
+    "resetting": {
+      "label": "Resetting",
+      "tone": "info"
+    },
+    "failed": {
+      "label": "Failed",
+      "tone": "danger"
+    }
+  },
+  "kindIcons": {
+    "desktop": "monitor",
+    "server": "server",
+    "cloud": "cloud"
+  },
+  "copy": {
+    "title": "Cloud device",
+    "usage": "Usage",
+    "activeHours": "Active hours",
+    "disk": "Disk",
+    "sessions": "Sessions",
+    "hoursValue": "{used} of {limit} h",
+    "diskValue": "{used} of {limit} GB",
+    "sessionsValue": "{used} of {limit}",
+    "hoursUsedUp": "Active hours used up · resets {date}",
+    "upgrade": "Upgrade to M",
+    "ownAccount": "Use own account",
+    "queued": "Queued",
+    "resetTitle": "Reset to clean image?",
+    "resetBody": "The disk is replaced with a new one. Nothing on it is kept; hosted repositories clone again.",
+    "resetConfirm": "Reset",
+    "deleteTitle": "Delete cloud device?",
+    "deleteBody": "The device, its disk and its backups are deleted.",
+    "deleteConfirm": "Delete",
+    "create": "Create cloud device",
+    "tierSpec": "{vcpu} vCPU · {ramGb} GB · {diskGb} GB"
+  },
+  "defaultTier": "s",
+  "specimen": {
+    "create": null,
+    "progress": {
+      "tier": "s",
+      "state": "creating",
+      "queued": false,
+      "step": "signingIn",
+      "activeSeconds": 0,
+      "diskBytes": 0,
+      "busySessions": 0,
+      "periodEnd": "2027-01-03T00:00:00Z"
+    },
+    "queued": {
+      "tier": "s",
+      "state": "creating",
+      "queued": true,
+      "step": "reserving",
+      "activeSeconds": 0,
+      "diskBytes": 0,
+      "busySessions": 0,
+      "periodEnd": "2027-01-03T00:00:00Z"
+    },
+    "page": {
+      "tier": "s",
+      "state": "running",
+      "queued": false,
+      "step": null,
+      "activeSeconds": 44640,
+      "diskBytes": 3100000000,
+      "busySessions": 1,
+      "periodEnd": "2027-01-03T00:00:00Z"
+    },
+    "limit": {
+      "tier": "s",
+      "state": "suspended",
+      "queued": false,
+      "step": null,
+      "activeSeconds": 216000,
+      "diskBytes": 3100000000,
+      "busySessions": 0,
+      "periodEnd": "2027-01-03T00:00:00Z"
+    }
+  }
+}

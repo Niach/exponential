@@ -1,4 +1,4 @@
-import fixture from "../fixtures/repo-ci.json" with { type: "json" }
+import fixture from "../fixtures-runtime/repo-ci.json" with { type: "json" }
 import { ciRunStatus, type CiRunStatus } from "./ci-run"
 import { formatCheckDuration, type CheckGlyph, type CheckTone } from "./pr-checks"
 

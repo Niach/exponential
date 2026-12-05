@@ -1,0 +1,23 @@
+{
+  "copy": {
+    "newIssue": "New issue",
+    "newChat": "New chat",
+    "search": "Search"
+  },
+  "icons": {
+    "newIssue": "nav-create-issue",
+    "newChat": "action-chat",
+    "search": "nav-search",
+    "chat": "action-chat",
+    "assistant": "assistant",
+    "agent": "bot"
+  },
+  "statics": [
+    "new-issue",
+    "new-chat",
+    "search"
+  ],
+  "recentChatPrefix": "recent-chat:",
+  "maxEntries": 4,
+  "agentPrefix": "agent:"
+}

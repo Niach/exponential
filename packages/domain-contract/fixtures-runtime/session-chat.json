@@ -1,0 +1,70 @@
+{
+  "copy": {
+    "untitled": "Untitled",
+    "placeholder": "Type / for commands",
+    "conversation": "Conversation",
+    "guide": "Guide",
+    "events": {
+      "issue_linked": "Linked {issue}",
+      "issue_filed": "Filed {issue}",
+      "issue_unlinked": "Unlinked {issue}",
+      "pr_opened": "Opened PR {pr}",
+      "pr_merged": "Merged PR {pr}",
+      "pr_closed": "Closed PR {pr}",
+      "session_ended": "Session ended",
+      "session_claimed": "{session} started",
+      "session_blocked": "{session} hit a usage limit",
+      "session_unclaimed": "{session} was not picked up",
+      "session_stuck": "{session} shows no sign of life",
+      "trigger_fired": "Trigger fired: {name}",
+      "trigger_schedule": "Schedule",
+      "pr_merge_refused": "Merge of PR {pr} refused",
+      "pr_checks": "CI on PR {pr}",
+      "pr_merge": "Auto-merge of PR {pr}",
+      "watch_fired": "{body}"
+    },
+    "stack": "Stack",
+    "report": "Report from {session}",
+    "xref": {
+      "message": "Message from",
+      "report": "Report from",
+      "started": "Started by",
+      "reported": "Reported to"
+    },
+    "suggestions": {
+      "one": "1 suggested task",
+      "many": "{count} suggested tasks",
+      "started": "{count} started",
+      "startAll": "Start all",
+      "start": "Start",
+      "here": "Do it here",
+      "options": "Options",
+      "startOn": "Start on…",
+      "startWith": "Start with…",
+      "file": "File as issue",
+      "dismiss": "Dismiss",
+      "sentHere": "Sent here",
+      "filed": "Filed {issue}"
+    },
+    "replies": {
+      "label": "Quick replies",
+      "dismiss": "Dismiss quick replies"
+    },
+    "emptyTurn": "The agent ended its turn without a reply (stop: {reason})",
+    "stripGroup": "Issues and sessions"
+  },
+  "testIds": {
+    "tabs": "chat-tabs",
+    "conversation": "chat-conversation",
+    "composer": "chat-composer",
+    "guideStack": "chat-guide-stack",
+    "guideMerge": "chat-guide-merge",
+    "guideMenu": "chat-guide-menu",
+    "report": "chat-report",
+    "suggestions": "chat-suggestions",
+    "liveTail": "chat-live-tail",
+    "replies": "chat-replies",
+    "xref": "chat-xref",
+    "group": "chat-strip-group"
+  }
+}

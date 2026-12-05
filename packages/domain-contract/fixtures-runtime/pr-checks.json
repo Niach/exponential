@@ -1,0 +1,824 @@
+{
+  "aggregate": [
+    {
+      "name": "no checks",
+      "checks": [],
+      "expected": "none"
+    },
+    {
+      "name": "all green",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "skipped"
+        }
+      ],
+      "expected": "success"
+    },
+    {
+      "name": "one running",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "e2e",
+          "status": "in_progress",
+          "conclusion": null
+        }
+      ],
+      "expected": "pending"
+    },
+    {
+      "name": "queued counts as running",
+      "checks": [
+        {
+          "name": "android",
+          "status": "queued",
+          "conclusion": null
+        }
+      ],
+      "expected": "pending"
+    },
+    {
+      "name": "red wins over running",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "name": "e2e",
+          "status": "in_progress",
+          "conclusion": null
+        }
+      ],
+      "expected": "failure"
+    },
+    {
+      "name": "cancelled is pending, never red",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "cancelled"
+        }
+      ],
+      "expected": "pending"
+    },
+    {
+      "name": "cancelled beside green waits",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "cancelled"
+        },
+        {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "expected": "pending"
+    },
+    {
+      "name": "neutral is not red",
+      "checks": [
+        {
+          "name": "info",
+          "status": "completed",
+          "conclusion": "neutral"
+        }
+      ],
+      "expected": "success"
+    }
+  ],
+  "githubStatus": [
+    {
+      "github": "queued",
+      "expected": "queued"
+    },
+    {
+      "github": "waiting",
+      "expected": "queued"
+    },
+    {
+      "github": "requested",
+      "expected": "queued"
+    },
+    {
+      "github": "pending",
+      "expected": "queued"
+    },
+    {
+      "github": "in_progress",
+      "expected": "in_progress"
+    },
+    {
+      "github": "completed",
+      "expected": "completed"
+    }
+  ],
+  "wakeText": [
+    {
+      "number": 12,
+      "state": "success",
+      "failing": [],
+      "expected": "CI on #12: success."
+    },
+    {
+      "number": 12,
+      "state": "failure",
+      "failing": [
+        {
+          "name": "gate",
+          "detailsUrl": "https://github.com/o/r/actions/runs/1"
+        },
+        {
+          "name": "lint"
+        }
+      ],
+      "expected": "CI on #12: failure (gate (https://github.com/o/r/actions/runs/1), lint)."
+    },
+    {
+      "number": 84,
+      "state": "failure",
+      "failing": [],
+      "expected": "CI on #84: failure."
+    }
+  ],
+  "queuedText": [
+    {
+      "number": 7,
+      "names": [
+        "android-emulator"
+      ],
+      "expected": "CI on #7: android-emulator queued for 30+ minutes; no runner picked it up. Tell a person if it stays queued."
+    }
+  ],
+  "brief": [
+    {
+      "state": "none",
+      "checks": [],
+      "unknown": "no_permission",
+      "expected": {
+        "state": "none",
+        "total": 0,
+        "failing": [],
+        "pending": [],
+        "unknown": "no_permission",
+        "note": "GitHub refused the check runs: this repo's GitHub App installation has not accepted Checks: Read. Accept the App's permissions on github.com; until then CI is invisible here, so do not wait for a checks wake."
+      }
+    },
+    {
+      "state": "none",
+      "checks": [],
+      "expected": {
+        "state": "none",
+        "total": 0,
+        "failing": [],
+        "pending": []
+      }
+    },
+    {
+      "state": "pending",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "cancelled"
+        }
+      ],
+      "expected": {
+        "state": "pending",
+        "total": 1,
+        "failing": [],
+        "pending": [
+          "gate"
+        ]
+      }
+    },
+    {
+      "state": "pending",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "in_progress",
+          "conclusion": null
+        }
+      ],
+      "unknown": "no_runs",
+      "expected": {
+        "state": "pending",
+        "total": 1,
+        "failing": [],
+        "pending": [
+          "gate"
+        ]
+      }
+    },
+    {
+      "state": "failure",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "failure",
+          "required": true,
+          "detailsUrl": "https://x/1"
+        },
+        {
+          "name": "e2e",
+          "status": "in_progress",
+          "conclusion": null
+        }
+      ],
+      "expected": {
+        "state": "failure",
+        "total": 2,
+        "failing": [
+          {
+            "name": "gate",
+            "url": "https://x/1",
+            "required": true
+          }
+        ],
+        "pending": [
+          "e2e"
+        ]
+      }
+    }
+  ],
+  "unknownText": {
+    "no_permission": "GitHub refused the check runs: this repo's GitHub App installation has not accepted Checks: Read. Accept the App's permissions on github.com; until then CI is invisible here, so do not wait for a checks wake.",
+    "not_installed": "No GitHub App installation reaches this repo, so its checks cannot be read.",
+    "unreadable": "The check runs could not be read just now (rate limited or GitHub failed); the next read retries.",
+    "no_runs": "GitHub has no check runs at this PR's head: no CI was triggered for it. Check the workflow's triggers, and that the PR has no merge conflict."
+  },
+  "copy": {
+    "checks": "Checks",
+    "summary": {
+      "failing": "{count} failing",
+      "running": "{count} running",
+      "passed": "{count} passed"
+    }
+  },
+  "testIds": {
+    "checksMenu": "pr-checks-menu",
+    "checkRow": "pr-check-row"
+  },
+  "formatDuration": [
+    {
+      "ms": 0,
+      "expected": "0s"
+    },
+    {
+      "ms": -5000,
+      "expected": "0s"
+    },
+    {
+      "ms": 42999,
+      "expected": "42s"
+    },
+    {
+      "ms": 60000,
+      "expected": "1m 0s"
+    },
+    {
+      "ms": 185000,
+      "expected": "3m 5s"
+    },
+    {
+      "ms": 3599000,
+      "expected": "59m 59s"
+    },
+    {
+      "ms": 3720000,
+      "expected": "1h 2m"
+    }
+  ],
+  "specimen": {
+    "now": "2026-11-01T12:10:00.000Z",
+    "checks": [
+      {
+        "name": "lint",
+        "status": "completed",
+        "conclusion": "success",
+        "startedAt": "2026-11-01T12:00:00.000Z",
+        "completedAt": "2026-11-01T12:00:38.000Z",
+        "detailsUrl": "https://github.com/o/r/actions/runs/1/job/5"
+      },
+      {
+        "name": "e2e",
+        "status": "in_progress",
+        "conclusion": null,
+        "startedAt": "2026-11-01T12:07:57.000Z",
+        "completedAt": null,
+        "detailsUrl": "https://github.com/o/r/actions/runs/1/job/2"
+      },
+      {
+        "name": "docs",
+        "status": "completed",
+        "conclusion": "skipped",
+        "startedAt": null,
+        "completedAt": null,
+        "detailsUrl": null
+      },
+      {
+        "name": "gate",
+        "status": "completed",
+        "conclusion": "failure",
+        "startedAt": "2026-11-01T12:00:00.000Z",
+        "completedAt": "2026-11-01T12:04:12.000Z",
+        "detailsUrl": "https://github.com/o/r/actions/runs/1/job/1"
+      },
+      {
+        "name": "android",
+        "status": "queued",
+        "conclusion": null,
+        "startedAt": null,
+        "completedAt": null,
+        "detailsUrl": "https://github.com/o/r/actions/runs/1/job/3"
+      }
+    ]
+  },
+  "checksList": [
+    {
+      "name": "the specimen",
+      "now": "2026-11-01T12:10:00.000Z",
+      "checks": [
+        {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success",
+          "startedAt": "2026-11-01T12:00:00.000Z",
+          "completedAt": "2026-11-01T12:00:38.000Z",
+          "detailsUrl": "https://github.com/o/r/actions/runs/1/job/5"
+        },
+        {
+          "name": "e2e",
+          "status": "in_progress",
+          "conclusion": null,
+          "startedAt": "2026-11-01T12:07:57.000Z",
+          "completedAt": null,
+          "detailsUrl": "https://github.com/o/r/actions/runs/1/job/2"
+        },
+        {
+          "name": "docs",
+          "status": "completed",
+          "conclusion": "skipped",
+          "startedAt": null,
+          "completedAt": null,
+          "detailsUrl": null
+        },
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "failure",
+          "startedAt": "2026-11-01T12:00:00.000Z",
+          "completedAt": "2026-11-01T12:04:12.000Z",
+          "detailsUrl": "https://github.com/o/r/actions/runs/1/job/1"
+        },
+        {
+          "name": "android",
+          "status": "queued",
+          "conclusion": null,
+          "startedAt": null,
+          "completedAt": null,
+          "detailsUrl": "https://github.com/o/r/actions/runs/1/job/3"
+        }
+      ],
+      "expected": [
+        {
+          "name": "gate",
+          "glyph": "ci-failed",
+          "tone": "red",
+          "duration": "4m 12s",
+          "url": "https://github.com/o/r/actions/runs/1/job/1"
+        },
+        {
+          "name": "e2e",
+          "glyph": "ci-running",
+          "tone": "muted",
+          "duration": "2m 3s",
+          "url": "https://github.com/o/r/actions/runs/1/job/2"
+        },
+        {
+          "name": "android",
+          "glyph": "ci-queued",
+          "tone": "muted",
+          "duration": null,
+          "url": "https://github.com/o/r/actions/runs/1/job/3"
+        },
+        {
+          "name": "lint",
+          "glyph": "ci-passed",
+          "tone": "green",
+          "duration": "38s",
+          "url": "https://github.com/o/r/actions/runs/1/job/5"
+        },
+        {
+          "name": "docs",
+          "glyph": "ci-skipped",
+          "tone": "muted",
+          "duration": null,
+          "url": null
+        }
+      ]
+    },
+    {
+      "name": "ties by name, cancelled and neutral are skipped",
+      "now": "2026-11-01T12:10:00.000Z",
+      "checks": [
+        {
+          "name": "b",
+          "status": "completed",
+          "conclusion": "neutral",
+          "startedAt": null,
+          "completedAt": null,
+          "detailsUrl": null
+        },
+        {
+          "name": "Z",
+          "status": "completed",
+          "conclusion": "cancelled",
+          "startedAt": "2026-11-01T12:00:00.000Z",
+          "completedAt": "2026-11-01T13:02:00.000Z",
+          "detailsUrl": null
+        },
+        {
+          "name": "a",
+          "status": "completed",
+          "conclusion": "timed_out",
+          "startedAt": "2026-11-01T12:00:00.000Z",
+          "completedAt": null,
+          "detailsUrl": null
+        }
+      ],
+      "expected": [
+        {
+          "name": "a",
+          "glyph": "ci-failed",
+          "tone": "red",
+          "duration": null,
+          "url": null
+        },
+        {
+          "name": "Z",
+          "glyph": "ci-skipped",
+          "tone": "muted",
+          "duration": "1h 2m",
+          "url": null
+        },
+        {
+          "name": "b",
+          "glyph": "ci-skipped",
+          "tone": "muted",
+          "duration": null,
+          "url": null
+        }
+      ]
+    }
+  ],
+  "checksSummary": [
+    {
+      "name": "no rows",
+      "checks": [],
+      "expected": null
+    },
+    {
+      "name": "the specimen",
+      "checks": [
+        {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success",
+          "startedAt": "2026-11-01T12:00:00.000Z",
+          "completedAt": "2026-11-01T12:00:38.000Z",
+          "detailsUrl": "https://github.com/o/r/actions/runs/1/job/5"
+        },
+        {
+          "name": "e2e",
+          "status": "in_progress",
+          "conclusion": null,
+          "startedAt": "2026-11-01T12:07:57.000Z",
+          "completedAt": null,
+          "detailsUrl": "https://github.com/o/r/actions/runs/1/job/2"
+        },
+        {
+          "name": "docs",
+          "status": "completed",
+          "conclusion": "skipped",
+          "startedAt": null,
+          "completedAt": null,
+          "detailsUrl": null
+        },
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "failure",
+          "startedAt": "2026-11-01T12:00:00.000Z",
+          "completedAt": "2026-11-01T12:04:12.000Z",
+          "detailsUrl": "https://github.com/o/r/actions/runs/1/job/1"
+        },
+        {
+          "name": "android",
+          "status": "queued",
+          "conclusion": null,
+          "startedAt": null,
+          "completedAt": null,
+          "detailsUrl": "https://github.com/o/r/actions/runs/1/job/3"
+        }
+      ],
+      "expected": {
+        "glyph": "ci-failed",
+        "tone": "red",
+        "value": "1 failing"
+      }
+    },
+    {
+      "name": "running",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "e2e",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "name": "ios",
+          "status": "queued",
+          "conclusion": null
+        }
+      ],
+      "expected": {
+        "glyph": "ci-running",
+        "tone": "muted",
+        "value": "2 running"
+      }
+    },
+    {
+      "name": "green",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "docs",
+          "status": "completed",
+          "conclusion": "skipped"
+        }
+      ],
+      "expected": {
+        "glyph": "ci-passed",
+        "tone": "green",
+        "value": "2 passed"
+      }
+    },
+    {
+      "name": "a cancelled run waits for its re-run",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "cancelled"
+        },
+        {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "expected": {
+        "glyph": "ci-running",
+        "tone": "muted",
+        "value": "1 running"
+      }
+    }
+  ],
+  "wake": [
+    {
+      "name": "no rows",
+      "checks": [],
+      "required": [],
+      "expected": null
+    },
+    {
+      "name": "no protection, all green",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "skipped"
+        }
+      ],
+      "required": [],
+      "expected": "success"
+    },
+    {
+      "name": "no protection, one red wins over running",
+      "checks": [
+        {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "name": "gate",
+          "status": "in_progress",
+          "conclusion": null
+        }
+      ],
+      "required": [],
+      "expected": "failure"
+    },
+    {
+      "name": "no protection, a cancelled run is no outcome",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "cancelled"
+        }
+      ],
+      "required": [],
+      "expected": null
+    },
+    {
+      "name": "no protection, cancelled beside green waits",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "cancelled"
+        },
+        {
+          "name": "lint",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "required": [],
+      "expected": null
+    },
+    {
+      "name": "required not reported yet: an early workflow never wakes",
+      "checks": [
+        {
+          "name": "pick",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "required": [
+        "gate"
+      ],
+      "expected": null
+    },
+    {
+      "name": "required still running",
+      "checks": [
+        {
+          "name": "pick",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "gate",
+          "status": "in_progress",
+          "conclusion": null
+        }
+      ],
+      "required": [
+        "gate"
+      ],
+      "expected": null
+    },
+    {
+      "name": "required green, informational leg still queued",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "ios-core",
+          "status": "queued",
+          "conclusion": null
+        }
+      ],
+      "required": [
+        "gate"
+      ],
+      "expected": "success"
+    },
+    {
+      "name": "required red",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "name": "pick",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "required": [
+        "gate"
+      ],
+      "expected": "failure"
+    },
+    {
+      "name": "required cancelled by a force-push",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "cancelled"
+        }
+      ],
+      "required": [
+        "gate"
+      ],
+      "expected": null
+    },
+    {
+      "name": "a non-required red leg never wakes while required is green",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "ios-core",
+          "status": "completed",
+          "conclusion": "failure"
+        }
+      ],
+      "required": [
+        "gate"
+      ],
+      "expected": "success"
+    },
+    {
+      "name": "two required, one green one running",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "build",
+          "status": "in_progress",
+          "conclusion": null
+        }
+      ],
+      "required": [
+        "gate",
+        "build"
+      ],
+      "expected": null
+    },
+    {
+      "name": "timed out required is red",
+      "checks": [
+        {
+          "name": "gate",
+          "status": "completed",
+          "conclusion": "timed_out"
+        }
+      ],
+      "required": [
+        "gate"
+      ],
+      "expected": "failure"
+    }
+  ]
+}

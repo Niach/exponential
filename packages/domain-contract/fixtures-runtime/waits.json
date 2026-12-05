@@ -1,0 +1,118 @@
+{
+  "copy": {
+    "sections": {
+      "sessions": "Sessions",
+      "pullRequests": "Pull requests",
+      "issues": "Issues",
+      "times": "Times"
+    },
+    "counts": {
+      "sessions": {
+        "one": "{n} session",
+        "other": "{n} sessions"
+      },
+      "pullRequests": {
+        "one": "{n} PR",
+        "other": "{n} PRs"
+      },
+      "issues": {
+        "one": "{n} issue",
+        "other": "{n} issues"
+      },
+      "times": {
+        "one": "{n} time",
+        "other": "{n} times"
+      }
+    },
+    "strip": {
+      "needsOne": "{name} needs input",
+      "needsMany": "{n} need input · {name}",
+      "working": "{name} working"
+    },
+    "needsInput": "Needs input",
+    "working": "Working",
+    "idle": "Idle",
+    "ended": "Ended",
+    "session": "Session",
+    "pullRequest": "Pull request",
+    "checks": {
+      "pending": "CI queued",
+      "running": "CI running",
+      "success": "CI passed",
+      "failure": "CI failed"
+    },
+    "pr": {
+      "open": "Open",
+      "draft": "Draft",
+      "merged": "Merged",
+      "closed": "Closed"
+    },
+    "wakesOnChecks": "wakes when it settles",
+    "wakesOnClose": "wakes on merge or close",
+    "wakesOnStatus": "wakes on {status}",
+    "wakesOnAnyMove": "wakes on any move",
+    "wakesIn": "Wakes in {duration}",
+    "due": "Due now",
+    "minutes": "{n} min",
+    "hours": "{n} h",
+    "days": "{n} d",
+    "ageNow": "now",
+    "open": {
+      "session": "Open session",
+      "pr": "Open pull request",
+      "issue": "Open issue"
+    },
+    "stop": "Stop waiting",
+    "bulk": "Stop waiting on idle ({n})",
+    "bulkFolded": "Stop idle ({n})",
+    "showMore": "Show {n} more",
+    "search": "Search {n} waits",
+    "noMatch": "No waits match",
+    "stopped": "Stopped waiting",
+    "stopFailed": "Couldn't stop waiting",
+    "more": "More",
+    "searchLabel": "Search"
+  },
+  "icons": {
+    "session": {
+      "needs_input": "coding-needs-input",
+      "working": "coding-running",
+      "idle": "circle-pause",
+      "ended": "coding-ended"
+    },
+    "unknownSession": "lock",
+    "pullRequest": "git-pull-request",
+    "pr": {
+      "open": "pr-open",
+      "draft": "pr-draft",
+      "merged": "pr-merged",
+      "closed": "pr-closed"
+    },
+    "checks": {
+      "pending": "ci-queued",
+      "running": "ci-running",
+      "success": "ci-passed",
+      "failure": "ci-failed"
+    },
+    "issue": "nav-issues",
+    "time": "clock",
+    "menu": "ellipsis",
+    "open": "external-link",
+    "stop": "bell-off",
+    "noMatch": "search-x"
+  },
+  "events": {
+    "open": "waits_open",
+    "menu": "waits_menu",
+    "search": "waits_search",
+    "more": "waits_more",
+    "bulk": "waits_bulk",
+    "toggle": "waits_toggle"
+  },
+  "rules": {
+    "foldAbove": 20,
+    "foldRows": 5,
+    "idleMinutes": 60,
+    "soonMinutes": 60
+  }
+}

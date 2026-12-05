@@ -1,0 +1,330 @@
+{
+  "copy": {
+    "nav": "Apps",
+    "title": "Apps",
+    "newApp": "New app",
+    "untitled": "Untitled app",
+    "import": "Import…",
+    "version": "v{n}",
+    "noVersion": "Draft",
+    "versions": "Versions",
+    "head": "Current",
+    "noNote": "No note",
+    "byAgent": "the editor session",
+    "viewing": "Viewing v{n}",
+    "restore": "Restore",
+    "restored": "Restored v{n} as v{m}",
+    "restoredNote": "Restored v{n}",
+    "publish": "Publish",
+    "published": "Published",
+    "publishedToast": "Published v{n}",
+    "publishNothing": "Nothing to publish yet",
+    "empty": "No apps yet",
+    "chatEmpty": "Describe the app you want. The editor session builds it and the preview follows.",
+    "previewEmpty": "No version yet",
+    "versionsEmpty": "No versions yet",
+    "composerPlaceholder": "Ask for a change…",
+    "draftPlaceholder": "Describe your app…",
+    "starterTitle": "What should this app do?",
+    "starters": [
+      "Log working hours",
+      "Release checklist",
+      "Admin console for an API",
+      "Team dashboard"
+    ],
+    "noDevice": "Start a device to edit this app",
+    "namePlaceholder": "Name",
+    "descriptionPlaceholder": "What is it for? (optional)",
+    "deleteTitle": "Delete {name}?",
+    "deleteBody": "Its versions go with it. This cannot be undone.",
+    "delete": "Delete",
+    "menu": {
+      "versions": "Versions",
+      "settings": "Settings",
+      "export": "Export",
+      "delete": "Delete app",
+      "edit": "Edit app"
+    },
+    "tabs": {
+      "chat": "Chat",
+      "preview": "Preview",
+      "data": "Data",
+      "versions": "Versions",
+      "settings": "Settings"
+    },
+    "settingsTitle": "Apps",
+    "records": "{n} records",
+    "recordsOne": "1 record",
+    "recordsOf": "{n} of {max} records",
+    "recordsNone": "No records",
+    "tools": {
+      "title": "Tools",
+      "hint": "What this app may do as you without asking. Anything else asks each time.",
+      "none": "This app uses no tools.",
+      "granted": "Allowed",
+      "always": "Always asks"
+    },
+    "preview": "Preview",
+    "frame": {
+      "desktop": "Desktop",
+      "phone": "Phone"
+    },
+    "runAs": {
+      "me": "Me",
+      "writesOff": "Running as {name}: nothing is saved"
+    },
+    "automations": {
+      "title": "Automations",
+      "schedule": "Schedule {cron}",
+      "scheduleZone": "Schedule {cron} ({tz})",
+      "create": "When a {kind} is created",
+      "update": "When a {kind} is updated",
+      "delete": "When a {kind} is deleted",
+      "event": "On {event}",
+      "webhook": "On webhook {name}",
+      "paused": "Paused",
+      "failed": "Failed",
+      "ok": "OK",
+      "never": "Not run yet",
+      "runsAs": "Runs as {name}",
+      "dropped": "{n} runs dropped in 24 h",
+      "droppedOne": "1 run dropped in 24 h",
+      "pausedReasons": {
+        "sponsorGone": "Its sponsor is no longer on the team",
+        "sponsorReadOnly": "Its sponsor has read-only access",
+        "sponsorNotAllowed": "Only an owner can make it run as someone else"
+      }
+    },
+    "migrating": "Migrating records",
+    "migratingOf": "Migrating records {done} of {total}",
+    "migrationFailed": "Records not migrated: {error}",
+    "rollbackTitle": "Roll back to v{n}?",
+    "rollbackBody": "Rollback doesn't reverse migrated data. Records stay in the newer shape, and v{n} can refuse edits to them.",
+    "webhooks": {
+      "title": "Webhooks",
+      "ready": "Ready",
+      "unsigned": "No secret",
+      "copyUrl": "Copy URL",
+      "copied": "Copied",
+      "mint": "Create secret",
+      "rotate": "Rotate secret",
+      "secret": "New secret",
+      "copySecret": "Copy secret"
+    },
+    "runEmpty": "Not published yet",
+    "needsUpdate": "This app needs an update",
+    "accounts": {
+      "title": "Accounts",
+      "connect": "Connect",
+      "reconnect": "Reconnect",
+      "connected": "Connected",
+      "notSetUp": "Not set up",
+      "addServer": "Add server",
+      "usesServer": "Uses {server}"
+    },
+    "mcpTools": {
+      "title": "MCP tools",
+      "read": "Read",
+      "write": "Write"
+    },
+    "policies": {
+      "title": "Record access",
+      "ops": {
+        "read": "Read",
+        "create": "Add",
+        "update": "Change",
+        "delete": "Delete"
+      },
+      "levels": {
+        "member": "Members",
+        "author": "Author",
+        "owners": "Owners"
+      }
+    }
+  },
+  "panes": {
+    "chat": 5,
+    "preview": 7,
+    "chatMinWidth": 360,
+    "breakpoint": 768
+  },
+  "preview": {
+    "radius": 12,
+    "padding": 16,
+    "surfaceId": "app",
+    "frames": [
+      "desktop",
+      "phone"
+    ],
+    "defaultFrame": "desktop",
+    "phoneWidth": 390
+  },
+  "editorTabs": {
+    "wide": [
+      "preview",
+      "data",
+      "versions",
+      "settings"
+    ],
+    "phone": [
+      "chat",
+      "preview",
+      "data"
+    ],
+    "menu": [
+      "versions",
+      "settings",
+      "export",
+      "delete"
+    ],
+    "default": "preview",
+    "phoneDefault": "chat",
+    "settingsMaxWidth": 640,
+    "search": "tab"
+  },
+  "run": {
+    "menu": [
+      "edit",
+      "export",
+      "delete"
+    ],
+    "newMenu": [
+      "newApp",
+      "import"
+    ],
+    "editorPath": "/t/$teamSlug/app-editor/$appSlug"
+  },
+  "testIds": {
+    "list": "apps-list",
+    "row": "apps-row",
+    "newApp": "apps-new",
+    "editor": "app-editor",
+    "chat": "app-editor-chat",
+    "preview": "app-editor-preview",
+    "versions": "app-editor-versions",
+    "versionRow": "app-version-row",
+    "tabs": "app-editor-tabs",
+    "composer": "app-editor-composer",
+    "viewing": "app-editor-viewing",
+    "importApp": "apps-import",
+    "starter": "app-editor-starter",
+    "menu": "app-editor-menu",
+    "settings": "app-editor-settings",
+    "versionPreview": "app-version-preview",
+    "versionRestore": "app-version-restore",
+    "data": "app-editor-data",
+    "previewToolbar": "app-preview-toolbar",
+    "previewFrame": "app-preview-frame",
+    "previewTemplate": "app-preview-template",
+    "previewRunAs": "app-preview-run-as",
+    "publish": "app-editor-publish",
+    "versionPublish": "app-version-publish",
+    "automations": "app-settings-automations",
+    "automationRow": "app-automation-row",
+    "webhooks": "app-settings-webhooks",
+    "webhookRow": "app-webhook-row",
+    "webhookSecret": "app-webhook-secret",
+    "previewScreens": "app-editor-preview-screens",
+    "run": "app-run",
+    "runMenu": "app-run-menu",
+    "newMenu": "apps-new-menu",
+    "accounts": "app-settings-accounts",
+    "accountRow": "app-account",
+    "importUpstreams": "app-import-upstreams",
+    "importUpstream": "app-import-upstream",
+    "mcpTools": "app-settings-mcp-tools",
+    "mcpToolRow": "app-mcp-tool",
+    "policies": "app-settings-policies",
+    "policyRow": "app-policy",
+    "eventsTab": "app-events",
+    "recentRuns": "app-events-runs",
+    "runRow": "app-event-run"
+  },
+  "mediaPolicy": {
+    "origin": "https://app.exponential.at",
+    "dataMimePrefixes": [
+      "image/",
+      "audio/",
+      "video/"
+    ],
+    "deniedDataMimes": [
+      "image/svg+xml"
+    ],
+    "attachmentPath": "/api/attachments/"
+  },
+  "editorHeader": {
+    "copy": {
+      "queued": "queued",
+      "needsInput": "needs input",
+      "working": "working…",
+      "noDeviceOnline": "no device online"
+    }
+  },
+  "runAs": {},
+  "publishCases": {},
+  "automationRowCases": {},
+  "automationDroppedCases": {},
+  "automationSponsorCases": {},
+  "rollbackCases": {},
+  "migrationCases": {},
+  "webhookRowCases": {},
+  "accountRowCases": {},
+  "upstreamPickerCases": {
+    "none": "none"
+  },
+  "policyRowCases": {},
+  "appFiles": {
+    "uploadPath": "/api/apps/{appId}/files",
+    "partName": "file",
+    "failedVerb": "upload",
+    "failedThing": "the file"
+  },
+  "screens": {
+    "sidebarWidth": 200,
+    "reserved": [
+      "tab",
+      "frame"
+    ]
+  },
+  "eventsTab": {
+    "limit": 50,
+    "pausedErrors": [
+      "sponsorGone",
+      "sponsorReadOnly",
+      "sponsorNotAllowed"
+    ],
+    "days": 7,
+    "copy": {
+      "recentRuns": "Recent runs",
+      "noRuns": "No runs yet",
+      "removedTrigger": "A removed trigger",
+      "badges": {
+        "ran": "Ran",
+        "woke": "Woke agent",
+        "failed": "Failed",
+        "dropped": "Dropped",
+        "paused": "Paused",
+        "refused": "Refused"
+      },
+      "errors": {
+        "rateLimited": "30 runs a minute reached",
+        "sponsorGone": "The agent's owner left the team",
+        "sponsorReadOnly": "The agent's owner has read-only access",
+        "sponsorNotAllowed": "Only an owner can make it run as someone else",
+        "toolError": "The binding failed",
+        "badSignature": "The signature did not match",
+        "missingSignature": "No signature",
+        "stale": "The delivery was too old",
+        "replayed": "A delivery sent twice"
+      }
+    }
+  },
+  "agentSlot": {
+    "testId": "app-settings-agent",
+    "copy": {
+      "title": "Agent",
+      "runsOn": "Runs on",
+      "eachMember": "Each member's own device"
+    }
+  }
+}

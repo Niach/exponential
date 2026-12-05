@@ -10,7 +10,7 @@ import { chacha20poly1305 } from "@noble/ciphers/chacha.js"
 import { x25519 } from "@noble/curves/ed25519"
 import { hkdf } from "@noble/hashes/hkdf.js"
 import { sha256 } from "@noble/hashes/sha2.js"
-import placeholderFixture from "../fixtures/sealed-content.json" with { type: "json" }
+import placeholderFixture from "../fixtures-runtime/sealed-content.json" with { type: "json" }
 
 // ── the push_seal primitive (format v1) ─────────────────────────────────────
 //   sealed = 0x01 ‖ eph_pub[32] ‖ ciphertext ‖ tag[16]

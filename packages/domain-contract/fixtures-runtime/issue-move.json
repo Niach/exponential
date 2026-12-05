@@ -1,0 +1,259 @@
+{
+  "refusals": {
+    "sameBoard": "Issue is already in this board",
+    "liveSession": "Stop the sessions working on this issue before moving it to another team",
+    "openPr": "Close or merge this issue's open pull requests before moving it to another team",
+    "notMember": "You need to be a member of both teams to move this issue"
+  },
+  "links": [
+    {
+      "name": "the link's team is synced: fromTeamId matches",
+      "teamSlug": "acme",
+      "teamId": "t1",
+      "identifier": "app-9",
+      "moves": [
+        {
+          "issueId": "i1",
+          "teamId": "t2",
+          "createdAt": "2026-12-01T10:00:00.000Z",
+          "payload": {
+            "fromIdentifier": "APP-9",
+            "toIdentifier": "OPS-3",
+            "fromTeamId": "t1",
+            "fromTeamSlug": "acme",
+            "toTeamId": "t2"
+          }
+        }
+      ],
+      "expected": "i1"
+    },
+    {
+      "name": "a move from before fromTeamId happened in its own team",
+      "teamSlug": "acme",
+      "teamId": "t1",
+      "identifier": "APP-9",
+      "moves": [
+        {
+          "issueId": "i1",
+          "teamId": "t1",
+          "createdAt": "2026-01-01T10:00:00.000Z",
+          "payload": {
+            "fromIdentifier": "APP-9",
+            "toIdentifier": "WEB-2"
+          }
+        }
+      ],
+      "expected": "i1"
+    },
+    {
+      "name": "the same identifier of another team never answers",
+      "teamSlug": "acme",
+      "teamId": "t1",
+      "identifier": "APP-9",
+      "moves": [
+        {
+          "issueId": "i1",
+          "teamId": "t2",
+          "createdAt": "2026-12-01T10:00:00.000Z",
+          "payload": {
+            "fromIdentifier": "APP-9",
+            "fromTeamId": "t3",
+            "fromTeamSlug": "acme"
+          }
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "not in the link's team: by the slug it was moved from",
+      "teamSlug": "Acme",
+      "teamId": null,
+      "identifier": "APP-9",
+      "moves": [
+        {
+          "issueId": "i1",
+          "teamId": "t2",
+          "createdAt": "2026-12-01T10:00:00.000Z",
+          "payload": {
+            "fromIdentifier": "APP-9",
+            "fromTeamId": "t1",
+            "fromTeamSlug": "acme"
+          }
+        }
+      ],
+      "expected": "i1"
+    },
+    {
+      "name": "not in the link's team and no slug recorded: no match",
+      "teamSlug": "acme",
+      "teamId": null,
+      "identifier": "APP-9",
+      "moves": [
+        {
+          "issueId": "i1",
+          "teamId": "t2",
+          "createdAt": "2026-12-01T10:00:00.000Z",
+          "payload": {
+            "fromIdentifier": "APP-9",
+            "fromTeamId": "t1"
+          }
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "moved twice: the first identifier still names the issue",
+      "teamSlug": "acme",
+      "teamId": "t1",
+      "identifier": "APP-9",
+      "moves": [
+        {
+          "issueId": "i1",
+          "teamId": "t3",
+          "createdAt": "2026-12-01T10:00:00.000Z",
+          "payload": {
+            "fromIdentifier": "APP-9",
+            "fromTeamId": "t1",
+            "fromTeamSlug": "acme"
+          }
+        },
+        {
+          "issueId": "i1",
+          "teamId": "t3",
+          "createdAt": "2026-12-02T10:00:00.000Z",
+          "payload": {
+            "fromIdentifier": "OPS-3",
+            "fromTeamId": "t2",
+            "fromTeamSlug": "ops"
+          }
+        }
+      ],
+      "expected": "i1"
+    },
+    {
+      "name": "two issues carried it (a reused prefix): the newest move",
+      "teamSlug": "acme",
+      "teamId": "t1",
+      "identifier": "APP-9",
+      "moves": [
+        {
+          "issueId": "i2",
+          "teamId": "t1",
+          "createdAt": "2026-12-03T10:00:00.000Z",
+          "payload": {
+            "fromIdentifier": "APP-9",
+            "fromTeamId": "t1",
+            "fromTeamSlug": "acme"
+          }
+        },
+        {
+          "issueId": "i1",
+          "teamId": "t1",
+          "createdAt": "2026-12-01T10:00:00.000Z",
+          "payload": {
+            "fromIdentifier": "APP-9",
+            "fromTeamId": "t1",
+            "fromTeamSlug": "acme"
+          }
+        }
+      ],
+      "expected": "i2"
+    },
+    {
+      "name": "never retired: no match",
+      "teamSlug": "acme",
+      "teamId": "t1",
+      "identifier": "APP-1",
+      "moves": [
+        {
+          "issueId": "i1",
+          "teamId": "t2",
+          "createdAt": "2026-12-01T10:00:00.000Z",
+          "payload": {
+            "fromIdentifier": "APP-9",
+            "toIdentifier": "APP-1",
+            "fromTeamId": "t1",
+            "fromTeamSlug": "acme"
+          }
+        }
+      ],
+      "expected": null
+    }
+  ],
+  "people": [
+    {
+      "name": "a cross-team move names its people",
+      "events": [
+        {
+          "type": "board_moved",
+          "createdAt": "2026-12-01T10:00:00.000Z",
+          "payload": {
+            "fromIdentifier": "APP-9",
+            "people": {
+              "u3": "Ona Vale"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "u3": "Ona Vale"
+      }
+    },
+    {
+      "name": "moved twice: the union, the later name wins, a blank one never",
+      "events": [
+        {
+          "type": "board_moved",
+          "createdAt": "2026-12-02T10:00:00.000Z",
+          "payload": {
+            "people": {
+              "u3": "Ona V.",
+              "u4": " "
+            }
+          }
+        },
+        {
+          "type": "board_moved",
+          "createdAt": "2026-12-01T10:00:00.000Z",
+          "payload": {
+            "people": {
+              "u3": "Ona Vale",
+              "u4": "Pim"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "u3": "Ona V.",
+        "u4": "Pim"
+      }
+    },
+    {
+      "name": "other events, no people, no payload: nobody",
+      "events": [
+        {
+          "type": "status_changed",
+          "createdAt": "2026-12-01T10:00:00.000Z",
+          "payload": {
+            "people": {
+              "u3": "Ona Vale"
+            }
+          }
+        },
+        {
+          "type": "board_moved",
+          "createdAt": "2026-12-01T11:00:00.000Z",
+          "payload": {
+            "fromIdentifier": "APP-9"
+          }
+        },
+        {
+          "type": "board_moved",
+          "createdAt": "2026-12-01T12:00:00.000Z",
+          "payload": null
+        }
+      ],
+      "expected": {}
+    }
+  ]
+}

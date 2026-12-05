@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react"
 import type { BoardIcon } from "@exp/db-schema/domain"
 import { PICKABLE_ICONS, SEMANTIC_ICONS } from "@exp/icons"
-import chatListFixture from "@exp/domain-contract/fixtures/chat-list.json"
+import chatListFixture from "@exp/domain-contract/fixtures-runtime/chat-list.json"
 import { ICON_COMPONENTS } from "./icons.generated"
 
 // EXP-273: the curated set is no longer a per-client hand-map. `boardIcon`

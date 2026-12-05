@@ -1,0 +1,11 @@
+{
+  "copy": {
+    "openChat": "Open chat",
+    "answered": "Answered"
+  },
+  "testIds": {
+    "openChat": "chat-row-open",
+    "expanded": "chat-row-expanded",
+    "event": "chat-event"
+  }
+}

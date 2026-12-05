@@ -1,0 +1,137 @@
+{
+  "route": "/t/$teamSlug/sessions/$sessionId/plan/$messageId",
+  "copy": {
+    "title": "Plan",
+    "openPlan": "Open plan",
+    "openFull": "Open full plan",
+    "openChat": "Open chat",
+    "outline": "Outline",
+    "questions": "Questions",
+    "counts": {
+      "sections": [
+        "section",
+        "sections"
+      ],
+      "pictures": [
+        "picture",
+        "pictures"
+      ],
+      "questions": [
+        "question",
+        "questions"
+      ]
+    },
+    "needsYou": "Needs you",
+    "rowPrefix": "Plan: ",
+    "picturePending": "Picture upload pending",
+    "pictureFailed": "Picture failed to load"
+  },
+  "layout": {
+    "outlineWidth": 240,
+    "columnMaxWidth": 720,
+    "columnPadding": {
+      "wide": 28,
+      "phone": 18
+    },
+    "blockGap": 14,
+    "outlineRowHeight": 32,
+    "outlineActiveBar": 2,
+    "titleSize": 28,
+    "rowHeight": 44,
+    "tabMaxWidth": 260,
+    "railWidth": 360,
+    "documentMinWidth": 360
+  },
+  "mosaic": {
+    "gap": 10,
+    "largeFraction": 0.6,
+    "aspect": 1.6,
+    "radius": 10
+  },
+  "testIds": {
+    "page": "plan-page",
+    "outline": "plan-outline",
+    "outlineRow": "plan-outline-row",
+    "document": "plan-document",
+    "rail": "plan-rail",
+    "mosaic": "plan-mosaic",
+    "carousel": "plan-carousel",
+    "openPlan": "open-plan",
+    "outlineToggle": "plan-outline-toggle",
+    "tab": "chat-tab-plan"
+  },
+  "specimen": {
+    "chatName": "Editor-first app creation, eApps MCP",
+    "activeSection": "part-a-editor-first-creation",
+    "card": {
+      "kind": "plan",
+      "plan": "# Plan: editor-first app creation\n\nA new app opens straight in the editor; every app gets an MCP endpoint.\n\n## Current state\n- Creating an app starts from a form.\n- The editor opens only after the first save.\n\n## Part A: editor-first creation\nThe editor opens on an empty canvas with the chat docked.\n\n![web editor new](/api/attachments/sg-1)\n![web editor preview](/api/attachments/sg-2)\n![web editor data](/api/attachments/sg-3)\n![web editor versions](/api/attachments/sg-4)\n\n## Part B: MCP for eApps\nEach team's apps answer at one MCP endpoint, scoped by a team token.\n\n## Phased issues\n1. The contract\n2. The editor\n3. The MCP endpoint",
+      "decision": null,
+      "pictures": [
+        {
+          "label": "web-editor-1",
+          "attachmentId": "sg-1",
+          "width": 1440,
+          "height": 900
+        },
+        {
+          "label": "web-editor-2",
+          "attachmentId": "sg-2",
+          "width": 1440,
+          "height": 900
+        },
+        {
+          "label": "web-editor-3",
+          "attachmentId": "sg-3",
+          "width": 1440,
+          "height": 900
+        },
+        {
+          "label": "web-editor-4",
+          "attachmentId": "sg-4",
+          "width": 1440,
+          "height": 900
+        }
+      ],
+      "questions": [
+        {
+          "id": "endpoint",
+          "prompt": "How should clients address the MCP endpoint for a team's apps?",
+          "multi": false,
+          "custom": true,
+          "options": [
+            {
+              "label": "One endpoint per team",
+              "description": "/mcp/t/acme, tools prefixed by app"
+            },
+            {
+              "label": "One endpoint per app",
+              "description": "/mcp/apps/:id"
+            }
+          ]
+        },
+        {
+          "id": "chat",
+          "prompt": "Keep the floating chat layout in the editor?",
+          "multi": false,
+          "custom": false,
+          "options": [
+            {
+              "label": "Keep it"
+            },
+            {
+              "label": "Dock it right"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "panel": {
+    "maxWidth": 720,
+    "gap": 16,
+    "padding": 16,
+    "radius": 16,
+    "maxHeightFraction": 0.4
+  }
+}

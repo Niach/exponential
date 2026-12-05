@@ -1,6 +1,6 @@
 // SLOP-4: pure text helpers for the reporter page — no DB import, shared by
 // the /api/support/conversation route and the page's own display path.
-import reporterReplyFixture from "@exp/domain-contract/fixtures/reporter-reply.json"
+import reporterReplyFixture from "@exp/domain-contract/fixtures-runtime/reporter-reply.json"
 import { replaceMentionTokens } from "@/lib/mention-refs"
 
 // The stored widget description = the reporter's escaped text + the image
