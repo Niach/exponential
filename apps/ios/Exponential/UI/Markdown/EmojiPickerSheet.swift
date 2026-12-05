@@ -62,8 +62,12 @@ struct EmojiPickerSheet: View {
                 searchGrid(index)
             }
         } else {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // #EXP-2481: the grid's placeholder, in its own row height.
+            VStack(spacing: 0) {
+                SkeletonRows(rows: 6, rowHeight: 48, dot: false, dividers: false)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
         }
     }
 
