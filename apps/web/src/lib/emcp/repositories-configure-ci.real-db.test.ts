@@ -195,7 +195,7 @@ describe.skipIf(!ready.ok)(`MCP repositories configure_ci (real db)`, () => {
     const call = writeTool(owner)
 
     expect((await call({ op: `configure_ci`, repositoryId })).isError).toBe(true)
-    expect((await call({ op: `configure_ci`, repositoryId, enabled: true, requiredChecks: [] })).isError).toBe(true)
+    expect((await call({ op: `configure_ci`, repositoryId, enabled: true, pullRequestSecrets: true })).isError).toBe(true)
     expect(await configOf(repositoryId)).toEqual({})
   })
 })
