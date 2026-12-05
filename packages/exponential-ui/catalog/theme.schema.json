@@ -176,6 +176,15 @@
                 },
                 "destructiveFill": {
                   "$ref": "#/$defs/hex"
+                },
+                "strokeSection": {
+                  "$ref": "#/$defs/hex"
+                },
+                "destructiveBorder": {
+                  "$ref": "#/$defs/hex"
+                },
+                "destructiveSubtle": {
+                  "$ref": "#/$defs/hex"
                 }
               }
             },
@@ -349,6 +358,15 @@
                   "$ref": "#/$defs/hex"
                 },
                 "destructiveFill": {
+                  "$ref": "#/$defs/hex"
+                },
+                "strokeSection": {
+                  "$ref": "#/$defs/hex"
+                },
+                "destructiveBorder": {
+                  "$ref": "#/$defs/hex"
+                },
+                "destructiveSubtle": {
                   "$ref": "#/$defs/hex"
                 }
               }
@@ -531,6 +549,15 @@
                 },
                 "destructiveFill": {
                   "$ref": "#/$defs/hex"
+                },
+                "strokeSection": {
+                  "$ref": "#/$defs/hex"
+                },
+                "destructiveBorder": {
+                  "$ref": "#/$defs/hex"
+                },
+                "destructiveSubtle": {
+                  "$ref": "#/$defs/hex"
                 }
               }
             },
@@ -704,6 +731,15 @@
                   "$ref": "#/$defs/hex"
                 },
                 "destructiveFill": {
+                  "$ref": "#/$defs/hex"
+                },
+                "strokeSection": {
+                  "$ref": "#/$defs/hex"
+                },
+                "destructiveBorder": {
+                  "$ref": "#/$defs/hex"
+                },
+                "destructiveSubtle": {
                   "$ref": "#/$defs/hex"
                 }
               }
@@ -991,6 +1027,9 @@
               "type": "number"
             },
             "iconXl": {
+              "type": "number"
+            },
+            "menuItem": {
               "type": "number"
             }
           }
@@ -1477,6 +1516,35 @@
                             }
                           }
                         ]
+                      },
+                      "padded": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "boolean"
+                                }
+                              ]
+                            }
+                          }
+                        ]
                       }
                     }
                   },
@@ -1539,6 +1607,35 @@
                         ]
                       },
                       "pressable": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "boolean"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      },
+                      "padded": {
                         "anyOf": [
                           {
                             "type": "string"
@@ -1655,6 +1752,35 @@
                             }
                           }
                         ]
+                      },
+                      "padded": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "boolean"
+                                }
+                              ]
+                            }
+                          }
+                        ]
                       }
                     }
                   },
@@ -1744,6 +1870,35 @@
                             }
                           }
                         ]
+                      },
+                      "padded": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "boolean"
+                                }
+                              ]
+                            }
+                          }
+                        ]
                       }
                     }
                   },
@@ -1806,6 +1961,35 @@
                         ]
                       },
                       "pressable": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "boolean"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      },
+                      "padded": {
                         "anyOf": [
                           {
                             "type": "string"

@@ -9062,7 +9062,7 @@
       "id": "app-import",
       "group": "coding",
       "title": "App · import",
-      "blurb": "VAPP-121 + VAPP-176 (fixtures/app-export.json): the import dialog THE NEW MENU's Import… opens (VAPP-242: the sidebar's / the Apps band's +): the paste field holding the capture text, Choose file, the server's issues as `path: message` rows (here `/package: is required`) and Import, disabled while there are issues.",
+      "blurb": "VAPP-121 + VAPP-176 (fixtures/app-export.json): the import dialog THE NEW MENU's Import… opens (VAPP-242: the sidebar's / the Apps band's +): the paste field holding the capture text, Choose file, the server's issues as `importIssueLine` rows (here `Package is required`, #EXP-2425) and Import, disabled while there are issues.",
       "order": 43,
       "web": {
         "route": "/t/$teamSlug/new/app",

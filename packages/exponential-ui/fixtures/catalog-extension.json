@@ -341,7 +341,8 @@
                     "macro": "Card",
                     "part": "body",
                     "props": {
-                      "pressable": true
+                      "pressable": true,
+                      "padded": true
                     }
                   }
                 }
@@ -356,7 +357,8 @@
                 "macro": "Card",
                 "part": "root",
                 "props": {
-                  "pressable": true
+                  "pressable": true,
+                  "padded": true
                 }
               },
               "accessibility": {
@@ -464,7 +466,8 @@
                     "macro": "Card",
                     "part": "body",
                     "props": {
-                      "pressable": false
+                      "pressable": false,
+                      "padded": true
                     }
                   }
                 }
@@ -479,7 +482,8 @@
                 "macro": "Card",
                 "part": "root",
                 "props": {
-                  "pressable": false
+                  "pressable": false,
+                  "padded": true
                 }
               },
               "accessibility": {

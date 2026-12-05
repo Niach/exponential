@@ -260,6 +260,26 @@ public struct GlassOAuthButton<Icon: View>: View {
 
 // MARK: - Toggle
 
+private struct GlassToggleDimsLabelKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// Whether a disabled `GlassToggleStyle` dims its label (default) or only
+    /// its track.
+    public var glassToggleDimsLabel: Bool {
+        get { self[GlassToggleDimsLabelKey.self] }
+        set { self[GlassToggleDimsLabelKey.self] = newValue }
+    }
+}
+
+/// A button that draws its label as is: no pressed or disabled alpha.
+private struct UndimmedButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+    }
+}
+
 /// The ONE switch (EXP-643): Android `Switch` parity under the dark M3 scheme
 /// — an on switch is a `primaryForeground` (near-black) thumb on a `primary`
 /// (near-white) track. The system `.switch` style can only tint the TRACK and
@@ -270,6 +290,9 @@ public struct GlassOAuthButton<Icon: View>: View {
 /// label host adds `.fixedSize()` to keep the toggle from claiming row width.
 public struct GlassToggleStyle: ToggleStyle {
     @Environment(\.isEnabled) private var isEnabled
+    /// #EXP-2425: off where the label sets its own disabled text levels
+    /// (`GlassToggleRow`), so a reason under a disabled switch stays AA.
+    @Environment(\.glassToggleDimsLabel) private var dimsLabel
     @Environment(\.motion) private var motion
 
     /// `compact` = the eUI `Switch size=compact` (28×16, a 12pt thumb): the
@@ -288,13 +311,16 @@ public struct GlassToggleStyle: ToggleStyle {
         } label: {
             HStack(spacing: 8) {
                 configuration.label
+                    .opacity(isEnabled || !dimsLabel ? 1 : 0.4)
                 Spacer(minLength: 0)
                 track(isOn: configuration.isOn)
+                    .opacity(isEnabled ? 1 : 0.4)
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .opacity(isEnabled ? 1 : 0.4)
+        // #EXP-2425: `.plain` dims a disabled label on its own; this style
+        // owns the disabled dimming (track always, label unless opted out).
+        .buttonStyle(UndimmedButtonStyle())
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(configuration.isOn ? "On" : "Off")
     }

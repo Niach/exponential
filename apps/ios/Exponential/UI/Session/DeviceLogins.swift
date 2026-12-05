@@ -403,13 +403,16 @@ struct DeviceAccountPanel: View {
 /// EXP-1560 + #EXP-1643: a device card's TOP row: the device's own icon (the
 /// owner's pick, else the kind default) at `Card.deviceIconSize`, muted, beside
 /// [name + version + the default star] over the status slot, the `⋯` slot
-/// trailing.
+/// trailing. #EXP-2425: a `muted` (offline) card dims its icon and drops the
+/// name one text level; the version and status keep `TextOpacity.tertiary`
+/// (AA on the card), never a whole-card alpha.
 struct DeviceCardHeader<Status: View, Trailing: View>: View {
     let icon: String
     let name: String
     var version: String?
     var outdated = false
     var isDefault = false
+    var muted = false
     let accessibilityName: String
     var accessibilityId: String?
     @ViewBuilder let status: () -> Status
@@ -419,13 +422,14 @@ struct DeviceCardHeader<Status: View, Trailing: View>: View {
         HStack(alignment: .top, spacing: 8) {
             AppIcon(icon, size: DevicesList.Card.deviceIconSize)
                 .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                .opacity(muted ? 0.6 : 1)
                 .padding(.top, 1)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(name)
                         .font(.expSubheadline.weight(.medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.white.opacity(muted ? TextOpacity.secondary : TextOpacity.primary))
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .layoutPriority(-1)

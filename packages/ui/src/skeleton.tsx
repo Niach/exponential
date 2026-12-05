@@ -50,6 +50,8 @@ export function SkeletonRows({
     return () => animation.cancel()
   }, [reduced, low, high])
 
+  // #EXP-2425: the bars are the foreground at 20 %, not `bg-muted`: the muted
+  // fill sat at 1.11:1 on a card (invisible); this reads like desktop (~1.8:1).
   const bar = { height: PLACEHOLDER.barHeight, borderRadius: PLACEHOLDER.radius }
   return (
     <div
@@ -73,12 +75,12 @@ export function SkeletonRows({
             {dot && (
               <span
                 data-part="dot"
-                className="shrink-0 rounded-full bg-muted"
+                className="shrink-0 rounded-full bg-foreground/20"
                 style={{ width: PLACEHOLDER.dot, height: PLACEHOLDER.dot }}
               />
             )}
-            <span className="shrink-0 bg-muted" style={{ ...bar, width: lead }} />
-            <span className="min-w-0 shrink bg-muted" style={{ ...bar, width: title }} />
+            <span className="shrink-0 bg-foreground/20" style={{ ...bar, width: lead }} />
+            <span className="min-w-0 shrink bg-foreground/20" style={{ ...bar, width: title }} />
           </div>
         )
       })}

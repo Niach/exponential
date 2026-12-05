@@ -344,7 +344,8 @@
       "hairline": 1,
       "appBar": 56,
       "tabBar": 56,
-      "toast": 64
+      "toast": 64,
+      "menuItem": 32
     },
     "opacity": {
       "primary": 1,

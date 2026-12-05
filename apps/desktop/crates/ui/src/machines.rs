@@ -1206,6 +1206,9 @@ pub(crate) fn device_card(props: DeviceCardProps, cx: &App) -> gpui::AnyElement 
     } = props;
     let theme = cx.theme();
     let muted = theme.muted_foreground;
+    // #EXP-2425 (devices-list.json): an offline card dims its icons and mutes
+    // its name; the version and status keep the muted tone (AA).
+    let dimmed = !device.online && device.cloud_badge.is_none();
     // A-16: only the caller's OWN device wears the outdated tone — a
     // teammate's version is theirs to keep.
     let outdated = device.mine && update_available(device.version.as_deref(), latest.as_deref());
@@ -1224,7 +1227,7 @@ pub(crate) fn device_card(props: DeviceCardProps, cx: &App) -> gpui::AnyElement 
                 .min_w_0()
                 .truncate()
                 .text_sm()
-                .text_color(theme.foreground)
+                .text_color(if dimmed { muted } else { theme.foreground })
                 .when_some(device.owner_tooltip.clone(), |this, owner| {
                     this.tooltip(move |window, cx| {
                         gpui_component::tooltip::Tooltip::new(owner.clone()).build(window, cx)
@@ -1304,7 +1307,7 @@ pub(crate) fn device_card(props: DeviceCardProps, cx: &App) -> gpui::AnyElement 
                 .size(px(domain::devices_list::CARD_DEVICE_ICON_SIZE))
                 .flex_shrink_0()
                 .mt(px(1.))
-                .text_color(muted),
+                .text_color(if dimmed { muted.opacity(0.6) } else { muted }),
         )
         .child(
             gpui_component::v_flex()
@@ -1349,14 +1352,8 @@ pub(crate) fn device_card(props: DeviceCardProps, cx: &App) -> gpui::AnyElement 
             let key = login.key.clone();
             Rc::new(move |window: &mut Window, cx: &mut App| on_toggle(&key, window, cx)) as RowHandler
         });
-        accounts = accounts.child(account_icon(
-            index * 64 + slot,
-            login,
-            badged,
-            open_slot == Some(slot),
-            on_toggle,
-            cx,
-        ));
+        let icon = account_icon(index * 64 + slot, login, badged, open_slot == Some(slot), on_toggle, cx);
+        accounts = accounts.child(div().flex_shrink_0().when(dimmed, |this| this.opacity(0.6)).child(icon));
     }
     if more {
         accounts = accounts.child(
@@ -1404,8 +1401,6 @@ pub(crate) fn device_card(props: DeviceCardProps, cx: &App) -> gpui::AnyElement 
         .min_w_0()
         .p(px(CARD_PADDING))
         .gap_3()
-        // EXP-1560: the offline group is dimmed.
-        .when(!device.online && device.cloud_badge.is_none(), |this| this.opacity(0.6))
         .child(top)
         .child(
             gpui_component::v_flex()

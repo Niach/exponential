@@ -172,6 +172,8 @@ pub struct DcCiRunLimits {
     pub log_max_lines_wide: i64,
     pub log_max_lines_phone: i64,
     pub fix_log_lines: i64,
+    /// #EXP-2439 `jobFilterAbove`: the jobs filter shows above this many jobs.
+    pub job_filter_above: i64,
 }
 
 /// `devices.runner` with the defaults filled in.
@@ -418,7 +420,7 @@ pub fn ci_run_test_id(key: String) -> DcResult<String> {
     guard(|| Ok(d::test_id(&key).to_string()))
 }
 
-/// `liveTailMs`, `logMaxLines`, `fixLogLines`.
+/// `liveTailMs`, `logMaxLines`, `fixLogLines`, `jobFilterAbove`.
 #[uniffi::export]
 pub fn ci_run_limits() -> DcResult<DcCiRunLimits> {
     guard(|| {
@@ -428,6 +430,7 @@ pub fn ci_run_limits() -> DcResult<DcCiRunLimits> {
             log_max_lines_wide: lines["wide"].as_i64().unwrap_or(32),
             log_max_lines_phone: lines["phone"].as_i64().unwrap_or(20),
             fix_log_lines: int(d::fix_log_lines()),
+            job_filter_above: int(d::job_filter_above()),
         })
     })
 }

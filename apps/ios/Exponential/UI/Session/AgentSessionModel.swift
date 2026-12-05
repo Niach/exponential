@@ -482,8 +482,7 @@ final class AgentSessionModel {
     /// retry loop exits on this, so treating nil as "still running" would keep
     /// them dialing forever.
     var sessionEnded: Bool {
-        guard let session else { return true }
-        return !session.isLive
+        AgentSessionGates.sessionEnded(rowLive: session?.isLive)
     }
 
     /// EXP-621: the session is finished as far as this screen is concerned —
@@ -492,30 +491,30 @@ final class AgentSessionModel {
     /// reconnecting) keeps it on screen with sending disabled, so a draft is
     /// never lost to a hiccup. Also what SteerSessionStore reaps on.
     var isOver: Bool {
-        if case .ended = phase { return true }
-        return sessionEnded
+        let phaseEnded: Bool = if case .ended = phase { true } else { false }
+        return AgentSessionGates.isOver(phaseEnded: phaseEnded, sessionEnded: sessionEnded)
     }
 
     /// Whether a steer frame can go out right now (a question's `answer`, a
     /// mode switch) — a live link on a live session. `connected` matters
     /// beyond the phase: a silent stale redial deliberately keeps
     /// `phase == .live` while the link is briefly down.
-    var canSteer: Bool { phase == .live && connected && !sessionEnded }
+    var canSteer: Bool { AgentSessionGates.canSteer(live: phase == .live, connected: connected, sessionEnded: sessionEnded) }
 
     /// EXP-1295: this viewer may post to the session and Stop it — a live row
     /// that is the caller's own or SHARED with the team (Model v3's one
     /// visibility rule). Display gating only — the server re-decides it.
     var mayPost: Bool {
-        guard let session, !sessionEnded else { return false }
-        if session.shared { return true }
-        guard let currentUserId else { return false }
-        return session.userId == currentUserId
+        guard let session else { return false }
+        return AgentSessionGates.mayPost(
+            sessionEnded: sessionEnded, shared: session.shared, ownerId: session.userId, viewerId: currentUserId
+        )
     }
 
     /// Whether a message can go out right now. Messages ride the database
     /// (`sessions.send`), so a dropped socket does not stop one — an idle
     /// session resumes on it.
-    var canSend: Bool { mayPost && !steerSending }
+    var canSend: Bool { AgentSessionGates.canSend(mayPost: mayPost, sending: steerSending) }
 
     /// EXP-550: the host machine is offline while the session is live — it
     /// is PAUSED, not ended (it resumes when the machine comes back), so the
@@ -1142,7 +1141,7 @@ final class AgentSessionModel {
     /// unresolved question card in the feed. N-12: it waits in THE Dock; the
     /// composer stays.
     var cardPending: Bool {
-        phase == .live && !sessionEnded && !activeQuestionIds.isEmpty
+        AgentSessionGates.cardPending(live: phase == .live, sessionEnded: sessionEnded, activeQuestions: activeQuestionIds.count)
     }
 
     /// EXP-848: the agent is actively working — the ONE predicate this screen
@@ -1260,7 +1259,7 @@ final class AgentSessionModel {
 
     /// Live but blocked on a trailing question/plan — the session is waiting
     /// for a human answer, not stuck (EXP-97).
-    var awaitingInput: Bool { phase == .live && !activeQuestionIds.isEmpty }
+    var awaitingInput: Bool { AgentSessionGates.awaitingInput(live: phase == .live, activeQuestions: activeQuestionIds.count) }
 
     /// FEED-26: whole minutes this LIVE run's feed has said nothing, once past
     /// `AgentFeed.staleActivityAfter` — what the header prints as `No activity

@@ -30,6 +30,8 @@ pub struct AppExportCopy {
     pub import_note: String,
     /// `and {n} more`.
     pub more_issues: String,
+    /// The root pointer's name in an issue row (`The file`).
+    pub issue_root: String,
 }
 
 /// The fixture's `limits`.
@@ -86,6 +88,18 @@ pub fn app_export_title(name: &str) -> String {
 pub fn more_issues_label(total: usize) -> Option<String> {
     let shown = APP_EXPORT_LIMITS.issues_shown;
     (total > shown).then(|| APP_EXPORT_COPY.more_issues.replace("{n}", &(total - shown).to_string()))
+}
+
+/// #EXP-2425 (`issueLineCases`): one server import issue as the row the
+/// import step lists: the pointer's segments (`~1` = `/`, `~0` = `~`) joined
+/// by ` › ` with the first letter upper-cased, a space, the message; the root
+/// pointer reads `copy.issueRoot`. Never a raw `/package: …` pointer.
+pub fn import_issue_line(path: &str, message: &str) -> String {
+    let segments: Vec<String> = path.split('/').skip(1).map(|s| s.replace("~1", "/").replace("~0", "~")).collect();
+    let field = if segments.iter().all(String::is_empty) { APP_EXPORT_COPY.issue_root.clone() } else { segments.join(" \u{203A} ") };
+    let mut chars = field.chars();
+    let first: String = chars.next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+    format!("{first}{} {message}", chars.as_str())
 }
 
 /// The identity an export carries.
@@ -268,6 +282,19 @@ mod tests {
             let text = app_export_text(&file);
             assert!(text.ends_with('\n'));
             assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), file, "{name}");
+        }
+    }
+
+    #[test]
+    fn issue_line_cases() {
+        let fixture = fixture();
+        let cases = fixture["issueLineCases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let issue = &case["issue"];
+            let line = import_issue_line(issue["path"].as_str().unwrap(), issue["message"].as_str().unwrap());
+            assert_eq!(line, case["expected"].as_str().unwrap(), "{name}");
         }
     }
 

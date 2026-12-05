@@ -25,6 +25,17 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-05-faster-desktop`,
+    date: `2026-12-05`,
+    title: `A faster, lighter desktop, a calmer CI page, and Waiting on`,
+    summary: `Desktop and CLI 0.14.196, Android 0.14.168 and iOS 0.14.152 (after App Store review): the desktop scrolls and updates without lag and uses less memory, the CI run page gets a job filter, and a new Waiting on view on the web lists what needs you.`,
+    body: `- **Faster desktop**: the sidebar scrolls smoothly, the CI page and long chat lists stay quick, and a session update redraws only what changed.
+- **Less memory**: the desktop app returns freed memory regularly and keeps CI jobs lighter.
+- **CI run page**: filter the job list, see full counts, and open the … menu on desktop; job details no longer sit in nested cards.
+- **Waiting on**: a new view on the web of the questions, plans and checks that wait for you; agents withdraw cards they no longer need.
+- **Updates**: a waiting desktop update stops CI only when the restart is actually due.`,
+  },
+  {
     id: `2026-12-04-app-express-clients`,
     date: `2026-12-04`,
     title: `Apps on App Express everywhere, design systems, and files in your answers`,

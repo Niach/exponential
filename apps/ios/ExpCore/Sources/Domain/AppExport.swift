@@ -28,6 +28,7 @@ public enum AppExport {
         public static let importAction = "Import"
         public static let importNote = "Imported"
         public static let moreIssues = "and {n} more"
+        public static let issueRoot = "The file"
 
         /// `Export {name}`.
         public static func exportTitle(_ name: String) -> String {
@@ -155,6 +156,13 @@ public struct ImportIssue: Decodable, Sendable, Equatable, Hashable {
         self.message = message
     }
 
-    /// The row's text: `path: message`.
-    public var line: String { "\(path): \(message)" }
+    /// #EXP-2425 (`issueLineCases`): the row's text: the pointer's segments
+    /// joined by ` › ` (first letter upper-cased), then the message; the root
+    /// pointer reads `Copy.issueRoot`. Never a raw `/package: …` pointer.
+    public var line: String {
+        let segments = path.split(separator: "/", omittingEmptySubsequences: false).dropFirst()
+            .map { $0.replacingOccurrences(of: "~1", with: "/").replacingOccurrences(of: "~0", with: "~") }
+        let field = segments.allSatisfy(\.isEmpty) ? AppExport.Copy.issueRoot : segments.joined(separator: " \u{203A} ")
+        return "\(field.prefix(1).uppercased())\(field.dropFirst()) \(message)"
+    }
 }

@@ -310,7 +310,7 @@ class Round5Test {
         val m = render("""{"id": "r", "component": "Segmented", "props": {"variant": "bar", "orientation": "vertical", "value": "chats", "items": [{"value": "chats", "label": "Chats", "icon": "message-circle", "count": 3}, {"value": "calls", "label": "Calls", "icon": "phone", "count": 0}, {"value": "inbox", "label": "Inbox", "icon": "inbox", "count": 120}]}}""")
         val f = m.frame(m.idx("r"))
         assertEquals(72f, f.width, 0.01f)
-        assertEquals(168f, f.height, 0.01f)
+        assertEquals(m.control("tabBar", 56f) * 3, f.height, 0.01f)
         val items = m.node(m.idx("r"))!!.props["items"]!!.array!!
         assertEquals(listOf("3", null, "99+"), items.map { segmentedBadge(it) })
         assertEquals(1, compose.onAllNodes(hasContentDescription("Chats, 3")).fetchSemanticsNodes().size)

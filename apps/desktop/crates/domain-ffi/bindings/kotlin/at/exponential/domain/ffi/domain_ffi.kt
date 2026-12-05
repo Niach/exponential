@@ -4146,6 +4146,11 @@ data class DcCiRunLimits (
     var `logMaxLinesPhone`: kotlin.Long
     , 
     var `fixLogLines`: kotlin.Long
+    , 
+    /**
+     * #EXP-2439 `jobFilterAbove`: the jobs filter shows above this many jobs.
+     */
+    var `jobFilterAbove`: kotlin.Long
     
 ){
     
@@ -4166,6 +4171,7 @@ public object FfiConverterTypeDcCiRunLimits: FfiConverterRustBuffer<DcCiRunLimit
             FfiConverterLong.read(buf),
             FfiConverterLong.read(buf),
             FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
         )
     }
 
@@ -4173,7 +4179,8 @@ public object FfiConverterTypeDcCiRunLimits: FfiConverterRustBuffer<DcCiRunLimit
             FfiConverterLong.allocationSize(value.`liveTailMs`) +
             FfiConverterLong.allocationSize(value.`logMaxLinesWide`) +
             FfiConverterLong.allocationSize(value.`logMaxLinesPhone`) +
-            FfiConverterLong.allocationSize(value.`fixLogLines`)
+            FfiConverterLong.allocationSize(value.`fixLogLines`) +
+            FfiConverterLong.allocationSize(value.`jobFilterAbove`)
     )
 
     override fun write(value: DcCiRunLimits, buf: ByteBuffer) {
@@ -4181,6 +4188,7 @@ public object FfiConverterTypeDcCiRunLimits: FfiConverterRustBuffer<DcCiRunLimit
             FfiConverterLong.write(value.`logMaxLinesWide`, buf)
             FfiConverterLong.write(value.`logMaxLinesPhone`, buf)
             FfiConverterLong.write(value.`fixLogLines`, buf)
+            FfiConverterLong.write(value.`jobFilterAbove`, buf)
     }
 }
 
@@ -9612,7 +9620,7 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
     
 
         /**
-         * `liveTailMs`, `logMaxLines`, `fixLogLines`.
+         * `liveTailMs`, `logMaxLines`, `fixLogLines`, `jobFilterAbove`.
          */
     @Throws(DcException::class) fun `ciRunLimits`(): DcCiRunLimits {
             return FfiConverterTypeDcCiRunLimits.lift(

@@ -47,7 +47,8 @@
         "infoForeground": "#ffffff",
         "successForeground": "#ffffff",
         "destructiveForeground": "#ffffff",
-        "destructiveFill": "#e7000b"
+        "destructiveFill": "#e7000b",
+        "strokeSection": "#e5e5e5"
       },
       "shadow": {
         "none": [],
@@ -170,7 +171,8 @@
         "infoForeground": "#ffffff",
         "successForeground": "#052e16",
         "destructiveForeground": "#ffffff",
-        "destructiveFill": "#ff646799"
+        "destructiveFill": "#ff646799",
+        "strokeSection": "#ffffff14"
       },
       "shadow": {
         "none": [],
@@ -333,8 +335,9 @@
       "iconXl": 28,
       "hairline": 1,
       "appBar": 48,
-      "tabBar": 56,
-      "toast": 56
+      "tabBar": 52,
+      "toast": 56,
+      "menuItem": 36
     },
     "opacity": {
       "primary": 1,
@@ -403,7 +406,53 @@
       "root": [
         {
           "style": {
-            "boxShadow": "$shadow.none"
+            "boxShadow": "$shadow.none",
+            "backgroundColor": "$color.popover"
+          }
+        }
+      ],
+      "header": [
+        {
+          "style": {
+            "paddingTop": "$spacing.xl",
+            "paddingHorizontal": "$spacing.xl"
+          }
+        }
+      ],
+      "body": [
+        {
+          "style": {
+            "padding": "$spacing.xl"
+          }
+        },
+        {
+          "when": {
+            "padded": false
+          },
+          "style": {
+            "padding": "$spacing.none"
+          }
+        }
+      ]
+    },
+    "Tooltip": {
+      "content": [
+        {
+          "style": {
+            "backgroundColor": "#171717f2",
+            "color": "#fafafa",
+            "borderWidth": "$border.hairline",
+            "borderColor": "#ffffff1a",
+            "borderRadius": "$radius.lg",
+            "paddingVertical": 6,
+            "backdropBlur": "$blur.lg"
+          }
+        }
+      ],
+      "arrow": [
+        {
+          "style": {
+            "backgroundColor": "#171717f2"
           }
         }
       ]
@@ -758,10 +807,24 @@
       ]
     },
     "Section": {
+      "root": [
+        {
+          "style": {
+            "gap": "$spacing.xs"
+          }
+        }
+      ],
       "header": [
         {
           "style": {
             "backgroundColor": "$color.muted"
+          }
+        }
+      ],
+      "title": [
+        {
+          "style": {
+            "opacity": 0.85
           }
         }
       ]
@@ -951,8 +1014,25 @@
         {
           "style": {
             "backgroundColor": "$color.card",
-            "borderColor": "$color.input",
+            "borderColor": "$color.border",
+            "borderRadius": "$radius.lg",
             "boxShadow": "$shadow.none"
+          }
+        },
+        {
+          "when": {
+            "state": "focus"
+          },
+          "style": {
+            "borderColor": "$color.strokeActive"
+          }
+        },
+        {
+          "when": {
+            "state": "invalid"
+          },
+          "style": {
+            "borderColor": "$color.destructive"
           }
         },
         {
@@ -1032,8 +1112,25 @@
         {
           "style": {
             "backgroundColor": "$color.card",
-            "borderColor": "$color.input",
+            "borderColor": "$color.border",
+            "borderRadius": "$radius.lg",
             "boxShadow": "$shadow.none"
+          }
+        },
+        {
+          "when": {
+            "state": "focus"
+          },
+          "style": {
+            "borderColor": "$color.strokeActive"
+          }
+        },
+        {
+          "when": {
+            "state": "invalid"
+          },
+          "style": {
+            "borderColor": "$color.destructive"
           }
         },
         {
@@ -1067,8 +1164,25 @@
         {
           "style": {
             "backgroundColor": "$color.card",
-            "borderColor": "$color.input",
+            "borderColor": "$color.border",
+            "borderRadius": "$radius.lg",
             "boxShadow": "$shadow.none"
+          }
+        },
+        {
+          "when": {
+            "state": "focus"
+          },
+          "style": {
+            "borderColor": "$color.strokeActive"
+          }
+        },
+        {
+          "when": {
+            "state": "invalid"
+          },
+          "style": {
+            "borderColor": "$color.destructive"
           }
         },
         {
@@ -1497,7 +1611,7 @@
       "item": [
         {
           "style": {
-            "minHeight": "$control.row",
+            "minHeight": "$control.menuItem",
             "borderRadius": "$radius.md"
           }
         },
@@ -1835,8 +1949,25 @@
         {
           "style": {
             "backgroundColor": "$color.card",
-            "borderColor": "$color.input",
+            "borderColor": "$color.border",
+            "borderRadius": "$radius.lg",
             "boxShadow": "$shadow.none"
+          }
+        },
+        {
+          "when": {
+            "state": "focus"
+          },
+          "style": {
+            "borderColor": "$color.strokeActive"
+          }
+        },
+        {
+          "when": {
+            "state": "invalid"
+          },
+          "style": {
+            "borderColor": "$color.destructive"
           }
         }
       ]
@@ -1943,7 +2074,12 @@
       "list": [
         {
           "style": {
-            "backgroundColor": "$color.muted"
+            "backgroundColor": "$color.muted",
+            "borderRadius": "$radius.full",
+            "padding": 3,
+            "gap": 0,
+            "borderWidth": "$border.hairline",
+            "borderColor": "$color.strokeSection"
           }
         },
         {
@@ -1951,14 +2087,19 @@
             "variant": "strip"
           },
           "style": {
-            "backgroundColor": "#00000000"
+            "backgroundColor": "#00000000",
+            "borderWidth": 0
           }
         }
       ],
       "tab": [
         {
           "style": {
-            "height": "$control.pill"
+            "height": 28,
+            "paddingHorizontal": "$spacing.md",
+            "borderRadius": "$radius.full",
+            "borderWidth": "$border.hairline",
+            "borderColor": "#00000000"
           }
         },
         {
@@ -1967,7 +2108,17 @@
           },
           "style": {
             "backgroundColor": "$color.accent",
+            "borderColor": "$color.strokeActive",
             "boxShadow": "$shadow.none"
+          }
+        },
+        {
+          "when": {
+            "variant": "strip"
+          },
+          "style": {
+            "borderWidth": 0,
+            "borderRadius": "$radius.sm"
           }
         },
         {
@@ -2010,6 +2161,18 @@
           "style": {
             "backgroundColor": "$color.card"
           }
+        },
+        {
+          "when": {
+            "variant": "segmented"
+          },
+          "style": {
+            "borderRadius": "$radius.full",
+            "padding": 3,
+            "gap": 0,
+            "borderWidth": "$border.hairline",
+            "borderColor": "$color.strokeSection"
+          }
         }
       ],
       "item": [
@@ -2018,16 +2181,28 @@
             "variant": "segmented"
           },
           "style": {
-            "height": "$control.pill"
+            "height": 28,
+            "paddingHorizontal": "$spacing.md",
+            "borderRadius": "$radius.full",
+            "borderWidth": "$border.hairline",
+            "borderColor": "#00000000"
           }
         },
         {
           "when": {
             "variant": [
               "toggles",
-              "outline",
-              "segmented"
+              "outline"
             ],
+            "size": "sm"
+          },
+          "style": {
+            "height": "$control.pill"
+          }
+        },
+        {
+          "when": {
+            "variant": "segmented",
             "size": "sm"
           },
           "style": {
@@ -2054,6 +2229,7 @@
           },
           "style": {
             "backgroundColor": "$color.accent",
+            "borderColor": "$color.strokeActive",
             "boxShadow": "$shadow.none"
           }
         }
@@ -2081,7 +2257,7 @@
           },
           "style": {
             "backgroundColor": "$color.accent",
-            "borderColor": "$color.ring"
+            "borderColor": "$color.strokeActive"
           }
         },
         {
@@ -2103,6 +2279,25 @@
           "style": {
             "backgroundColor": "$color.accent"
           }
+        },
+        {
+          "when": {
+            "selected": true,
+            "tone": "neutral",
+            "shape": "pill"
+          },
+          "style": {
+            "backgroundColor": "$color.accent",
+            "borderColor": "$color.strokeActive"
+          }
+        },
+        {
+          "when": {
+            "tone": "danger"
+          },
+          "style": {
+            "borderColor": "$color.destructiveBorder"
+          }
         }
       ],
       "label": [
@@ -2114,7 +2309,19 @@
           "style": {
             "color": "$color.foreground",
             "opacity": 0.7,
-            "fontSize": 10.5
+            "fontSize": "$type.size.xs",
+            "lineHeight": "$type.lineHeight.xs",
+            "fontWeight": "$type.weight.medium"
+          }
+        },
+        {
+          "when": {
+            "selected": true,
+            "tone": "neutral",
+            "shape": "pill"
+          },
+          "style": {
+            "opacity": 1
           }
         }
       ]
@@ -2147,10 +2354,18 @@
           }
         }
       ],
+      "content": [
+        {
+          "style": {
+            "minWidth": 180,
+            "borderRadius": "$radius.lg"
+          }
+        }
+      ],
       "item": [
         {
           "style": {
-            "height": "$control.pill"
+            "height": "$control.menuItem"
           }
         },
         {
@@ -2217,7 +2432,41 @@
       "root": [
         {
           "style": {
-            "backgroundColor": "$color.card"
+            "backgroundColor": "$color.card",
+            "borderRadius": "$radius.md",
+            "paddingVertical": "$spacing.sm",
+            "paddingHorizontal": "$spacing.md"
+          }
+        },
+        {
+          "when": {
+            "type": [
+              "info",
+              "success",
+              "warning"
+            ]
+          },
+          "style": {
+            "borderColor": "$color.border"
+          }
+        },
+        {
+          "when": {
+            "type": "error"
+          },
+          "style": {
+            "backgroundColor": "$color.destructiveSubtle",
+            "borderColor": "$color.destructiveBorder"
+          }
+        }
+      ],
+      "message": [
+        {
+          "when": {
+            "type": "error"
+          },
+          "style": {
+            "color": "$color.destructive"
           }
         }
       ]
@@ -2235,7 +2484,7 @@
         {
           "style": {
             "backgroundColor": "$color.popover",
-            "borderRadius": "$radius.xl"
+            "borderRadius": "$radius.xl2"
           }
         }
       ]
@@ -2466,8 +2715,25 @@
         {
           "style": {
             "backgroundColor": "$color.card",
-            "borderColor": "$color.input",
+            "borderColor": "$color.border",
+            "borderRadius": "$radius.lg",
             "boxShadow": "$shadow.none"
+          }
+        },
+        {
+          "when": {
+            "state": "focus"
+          },
+          "style": {
+            "borderColor": "$color.strokeActive"
+          }
+        },
+        {
+          "when": {
+            "state": "invalid"
+          },
+          "style": {
+            "borderColor": "$color.destructive"
           }
         }
       ]
@@ -2477,8 +2743,25 @@
         {
           "style": {
             "backgroundColor": "$color.card",
-            "borderColor": "$color.input",
+            "borderColor": "$color.border",
+            "borderRadius": "$radius.lg",
             "boxShadow": "$shadow.none"
+          }
+        },
+        {
+          "when": {
+            "state": "focus"
+          },
+          "style": {
+            "borderColor": "$color.strokeActive"
+          }
+        },
+        {
+          "when": {
+            "state": "invalid"
+          },
+          "style": {
+            "borderColor": "$color.destructive"
           }
         }
       ],
@@ -2496,8 +2779,25 @@
         {
           "style": {
             "backgroundColor": "$color.card",
-            "borderColor": "$color.input",
+            "borderColor": "$color.border",
+            "borderRadius": "$radius.lg",
             "boxShadow": "$shadow.none"
+          }
+        },
+        {
+          "when": {
+            "state": "focus"
+          },
+          "style": {
+            "borderColor": "$color.strokeActive"
+          }
+        },
+        {
+          "when": {
+            "state": "invalid"
+          },
+          "style": {
+            "borderColor": "$color.destructive"
           }
         }
       ],
@@ -2530,8 +2830,25 @@
         {
           "style": {
             "backgroundColor": "$color.card",
-            "borderColor": "$color.input",
+            "borderColor": "$color.border",
+            "borderRadius": "$radius.lg",
             "boxShadow": "$shadow.none"
+          }
+        },
+        {
+          "when": {
+            "state": "focus"
+          },
+          "style": {
+            "borderColor": "$color.strokeActive"
+          }
+        },
+        {
+          "when": {
+            "state": "invalid"
+          },
+          "style": {
+            "borderColor": "$color.destructive"
           }
         }
       ]
@@ -2557,7 +2874,21 @@
           "style": {
             "backgroundColor": "$color.popover",
             "borderColor": "$color.border",
-            "borderRadius": "$radius.xl"
+            "borderRadius": "$radius.lg",
+            "padding": "$spacing.lg"
+          }
+        },
+        {
+          "when": {
+            "type": [
+              "error",
+              "warning",
+              "success",
+              "info"
+            ]
+          },
+          "style": {
+            "borderColor": "$color.border"
           }
         }
       ]

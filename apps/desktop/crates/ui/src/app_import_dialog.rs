@@ -3,7 +3,7 @@
 //! `Import an app`: a monospace field for an app file or a bare package plus
 //! `Choose file` (the native open panel); as the text changes the SERVER
 //! checks it (`apps.validateImport`, debounced) and its issues list under
-//! the field as `path: message` rows; Import (enabled only with none) =
+//! the field as `import_issue_line` rows; Import (enabled only with none) =
 //! `apps.import`, then the editor opens. New app has no dialog any more
 //! (VAPP-176: a draft and its editor, [`crate::apps_view::new_app`]).
 //! VAPP-234 (fixtures/app-templates.json): the TEMPLATES step above the
@@ -31,7 +31,7 @@ use sync::Store;
 
 use api::app_access::AppServer;
 use api::apps::{ImportIssue, ImportUpstream, UpstreamMapping};
-use domain::app_export::{more_issues_label, APP_EXPORT_COPY, APP_EXPORT_LIMITS};
+use domain::app_export::{import_issue_line, more_issues_label, APP_EXPORT_COPY, APP_EXPORT_LIMITS};
 use domain::app_templates::{APP_TEMPLATES, APP_TEMPLATES_COPY, APP_TEMPLATES_TEST_IDS};
 use domain::apps::{upstream_picker, APPS, UPSTREAM_PICKER_NONE};
 
@@ -418,13 +418,12 @@ impl AppImportView {
                 .gap_1()
                 .px_1()
                 .text_xs()
-                .font_family(theme::terminal::FONT_FAMILY)
                 .text_color(danger)
                 .children(
                     issues
                         .iter()
                         .take(shown)
-                        .map(|issue| div().child(SharedString::from(format!("{}: {}", issue.path, issue.message)))),
+                        .map(|issue| div().child(SharedString::from(import_issue_line(&issue.path, &issue.message)))),
                 )
                 .children(more_issues_label(issues.len()).map(|more| div().child(SharedString::from(more))))
         });

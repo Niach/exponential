@@ -56,7 +56,8 @@
       "pill": 26,
       "badge": 20,
       "chip": 28,
-      "toggle": 34
+      "toggle": 34,
+      "menuItem": 28
     }
   }
 }

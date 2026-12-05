@@ -94,7 +94,7 @@ export function UsageWindows({
               </span>
             </div>
             {window.caption && (
-              <span className="truncate text-center text-[10px] text-muted-foreground/60">
+              <span className="truncate text-center text-[10px] text-muted-foreground">
                 {window.caption}
               </span>
             )}

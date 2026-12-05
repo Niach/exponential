@@ -132,7 +132,7 @@ object CiRun {
     val FIX_LOG_LINES: Int = limits.fixLogLines.toInt()
 
     /** #EXP-2439 ci-run.json `jobFilterAbove`: the jobs filter shows above this many jobs. */
-    const val JOB_FILTER_ABOVE = 8
+    val JOB_FILTER_ABOVE: Int = limits.jobFilterAbove.toInt()
 
     enum class RunStatus(val wire: String) {
         Queued("queued"), Running("running"), Passed("passed"), Failed("failed"), Cancelled("cancelled")
