@@ -82,6 +82,19 @@ export interface ImportIssue {
   message: string
 }
 
+/** #EXP-2425 (`issueLineCases`): one import issue as the row the import step
+ *  shows: the pointer's segments joined by ` › ` (first letter upper-cased),
+ *  then the message; the root pointer reads `copy.issueRoot`. Never a raw
+ *  `/package: …` pointer. */
+export function importIssueLine(issue: ImportIssue): string {
+  const segments = issue.path
+    .split(`/`)
+    .slice(1)
+    .map((segment) => segment.replaceAll(`~1`, `/`).replaceAll(`~0`, `~`))
+  const field = segments.every((segment) => segment === ``) ? APP_EXPORT_COPY.issueRoot : segments.join(` › `)
+  return `${field.charAt(0).toUpperCase()}${field.slice(1)} ${issue.message}`
+}
+
 export interface ParsedAppImport {
   issues: ImportIssue[]
   /** Null while there are issues. */
@@ -133,7 +146,7 @@ export function parseAppImport(text: string): ParsedAppImport {
  *  parse for the whole import check (VAPP-155). */
 export function parseAppImportShape(text: string): ParsedAppImport & { bare: boolean } {
   const fail = (issues: ImportIssue[]) => ({ issues, file: null, bare: false })
-  if (!text.trim()) return fail([{ path: `/`, message: `paste an app file or a package` }])
+  if (!text.trim()) return fail([{ path: `/`, message: `is empty` }])
   if (new TextEncoder().encode(text).byteLength > APP_EXPORT_LIMITS.importMaxBytes) {
     return fail([{ path: `/`, message: `is over ${APP_EXPORT_LIMITS.importMaxBytes} bytes` }])
   }

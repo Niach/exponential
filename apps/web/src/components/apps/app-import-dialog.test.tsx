@@ -56,7 +56,7 @@ describe(`AppImportForm`, () => {
     mocks.validateImport.mockResolvedValue({ issues: [{ path: `/name`, message: `is required` }], upstreams: [], servers: [] })
     render(<AppImportForm layout="page" teamId="t1" onImported={vi.fn()} />)
     paste(`{}`)
-    await waitFor(() => expect(screen.getByTestId(`app-import-issues`).textContent).toContain(`/name: is required`), { timeout: 2000 })
+    await waitFor(() => expect(screen.getByTestId(`app-import-issues`).textContent).toContain(`Name is required`), { timeout: 2000 })
     expect((screen.getByTestId(`app-import-confirm`) as HTMLButtonElement).disabled).toBe(true)
   })
 })

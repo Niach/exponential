@@ -309,7 +309,7 @@ fun AppImportStep(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxWidth().testTag("app-import-issues"),
             ) {
-                val style = MaterialTheme.typography.bodySmall.copy(fontFamily = ExpMono)
+                val style = MaterialTheme.typography.bodySmall
                 val tone = MaterialTheme.colorScheme.error
                 issues.take(AppExport.Limits.ISSUES_SHOWN).forEach { Text(AppExport.issueLine(it), style = style, color = tone) }
                 if (issues.size > AppExport.Limits.ISSUES_SHOWN) {

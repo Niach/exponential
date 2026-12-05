@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
-import { APP_EXPORT_COPY, APP_EXPORT_LIMITS, type ImportIssue } from "@exp/domain-contract/app-export"
+import { APP_EXPORT_COPY, APP_EXPORT_LIMITS, importIssueLine, type ImportIssue } from "@exp/domain-contract/app-export"
 import { APP_TEMPLATES, APP_TEMPLATES_COPY, APP_TEMPLATES_TEST_IDS } from "@exp/domain-contract/app-templates"
 import { APPS_COPY, APPS_TEST_IDS, UPSTREAM_PICKER_NONE } from "@exp/domain-contract/apps"
 import {
@@ -200,9 +200,9 @@ export function AppImportForm({
         {APP_EXPORT_COPY.chooseFile}
       </Button>
       {issues && issues.length > 0 && (
-        <ul className="space-y-1 font-mono text-xs text-destructive" data-testid="app-import-issues">
+        <ul className="space-y-1 text-xs text-destructive" data-testid="app-import-issues">
           {issues.slice(0, APP_EXPORT_LIMITS.issuesShown).map((issue, i) => (
-            <li key={i} className="break-words">{`${issue.path}: ${issue.message}`}</li>
+            <li key={i} className="break-words">{importIssueLine(issue)}</li>
           ))}
           {issues.length > APP_EXPORT_LIMITS.issuesShown && (
             <li>{APP_EXPORT_COPY.moreIssues.replace(`{n}`, String(issues.length - APP_EXPORT_LIMITS.issuesShown))}</li>

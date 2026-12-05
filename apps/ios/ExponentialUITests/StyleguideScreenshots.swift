@@ -1913,7 +1913,7 @@ final class StyleguideScreenshots: XCTestCase {
 
     /// VAPP-121 + VAPP-242: Apps list → the band's New app pill → THE NEW
     /// MENU's Import… → the capture
-    /// text typed → the server's `/package: is required` row → sg_app-import
+    /// text typed → the server's `Package is required` row → sg_app-import
     /// → dismissed.
     @MainActor
     private func walkAppImport(_ app: XCUIApplication) {
@@ -1930,7 +1930,7 @@ final class StyleguideScreenshots: XCTestCase {
         focus(field)
         field.typeText(#"{"format":"exponential-app/1","app":{"name":"Todos"}}"#)
         expect(
-            anyElement(app, containing: "/package: is required"),
+            anyElement(app, containing: "Package is required"),
             within: Wait.network,
             "The import step never listed the server's /package issue"
         )
