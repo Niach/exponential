@@ -257,11 +257,14 @@ fun AppNavHost() {
         }
     }
 
-    LaunchedEffect(pendingTarget, state.token) {
-        val target = pendingTarget ?: return@LaunchedEffect
+    // #ERR-44: the drain runs on the AUTHENTICATED NavHost's controller only
+    // (a controller swap or the update-required screen restarts it), once
+    // that NavHost has set its graph: drainDeepLink.
+    val drainReady = !needsAuth && state.updateRequired == null
+    LaunchedEffect(pendingTarget, state.token, navController, drainReady) {
         // Leave the target in the bus while unauthenticated so a share/deep-link
         // received before login resumes once the token lands (token is a key).
-        if (state.token == null) return@LaunchedEffect
+        navController.drainDeepLink(pendingTarget, ready = state.token != null && drainReady, consume = deepLinkBus::consume) { target ->
         // A cold start's push for the Assistant lands on its tab too.
         val assistantRef = withTimeoutOrNull(ASSISTANT_WAIT_MS) { viewModel.assistantNow() }
         // The navigation below moves NavBackStackEntry lifecycles, which only
@@ -441,7 +444,7 @@ fun AppNavHost() {
                 }
             }
         }
-        deepLinkBus.consume()
+        }
     }
 
     val cloudAlreadyAdded = state.accounts.any { it.instanceUrl == AppConstants.PUBLIC_CLOUD_URL }
