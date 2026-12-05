@@ -141,7 +141,11 @@ export function useCiPageRows(viewerId: string): Omit<CiPageInput, `now` | `repo
   const { data: runs, isReady } = useLiveQuery((query) => query.from({ r: ciRunCollection }))
   const { data: jobs } = useLiveQuery((query) => query.from({ j: ciJobCollection }))
   const { data: prs } = useLiveQuery((query) => query.from({ p: pullRequestCollection }))
-  const { data: sessions } = useLiveQuery((query) => query.from({ s: sessionCollection }))
+  // #EXP-2423: a root's starter is all the page reads; the projection keeps
+  // a digest write (every agent message) from rebuilding the CI model.
+  const { data: sessions } = useLiveQuery((query) =>
+    query.from({ s: sessionCollection }).select(({ s }) => ({ id: s.id, rootId: s.rootId, userId: s.userId }))
+  )
   const { data: devices } = useLiveQuery((query) => query.from({ d: deviceCollection }))
   const { data: users } = useLiveQuery((query) => query.from({ u: userCollection }))
   const { data: trains } = useLiveQuery((query) => query.from({ t: mergeTrainCollection }))
