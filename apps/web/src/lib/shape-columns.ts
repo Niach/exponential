@@ -702,8 +702,6 @@ export const SESSION_READ_COLUMNS = [
   `session_id`,
   `read_at`,
   `archived_at`,
-  // Old clients still parse it (#FEED-191); a later migration removes it.
-  `story_seen_at`,
   `created_at`,
   `updated_at`,
 ]
@@ -724,8 +722,6 @@ export const SESSION_COLUMNS = [
   `model`,
   `effort`,
   `computer_use`,
-  // #EXP-2306: kept for old clients until #EXP-2307 (always false).
-  `ultracode`,
   // EXP-1583: the daemon reads it at launch.
   `subagent_model`,
   `repository_id`,

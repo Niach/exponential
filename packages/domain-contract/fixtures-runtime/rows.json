@@ -2264,10 +2264,6 @@
           "type": "timestamp with time zone",
           "nullable": true
         },
-        "story_seen_at": {
-          "type": "timestamp with time zone",
-          "nullable": true
-        },
         "created_at": {
           "type": "timestamp with time zone",
           "nullable": false
@@ -2336,10 +2332,6 @@
           "nullable": true
         },
         "computer_use": {
-          "type": "boolean",
-          "nullable": false
-        },
-        "ultracode": {
           "type": "boolean",
           "nullable": false
         },

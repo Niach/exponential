@@ -66,7 +66,8 @@ export function SidebarFolderList({
   testId,
 }: {
   teamId: string | undefined
-  section: SidebarSection
+  /** #EXP-2504: the one mixed list; the per-kind sections are gone. */
+  section: `team`
   /** The section's visible targets in DEFAULT order. */
   ids: readonly string[]
   /** One target's row: a `SidebarMenuItem` spreading `itemProps`, with the

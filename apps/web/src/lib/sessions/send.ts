@@ -829,8 +829,6 @@ function runnerFields(
     subagentModel: input.subagentModel?.trim() || from?.subagentModel || null,
     // #EXP-1899: the caller's rule (`computerUseAtStart`), never the input's.
     computerUse,
-    // #EXP-2306: the column stays for old clients until #EXP-2307, never set.
-    ultracode: false,
   }
 }
 

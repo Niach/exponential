@@ -1167,7 +1167,7 @@ export const deviceLaunchDefaultsSchema = z.object({
         model: z.string().max(64).nullish(),
         effort: z.string().max(64).nullish(),
         // #EXP-1734: old devices may still send subagentModel/threadModel
-        // (and pre-S-3 ones planMode, #EXP-2306 ultracode); z.object
+        // (and pre-S-3 ones planMode); z.object
         // strips them (the settings are gone, every model = opus).
         // EXP-1082 §6: see DeviceAgentLaunchDefaults.autoRotateAccounts.
         autoRotateAccounts: z.boolean().nullish(),
@@ -2663,8 +2663,6 @@ export const sessions = pgTable(
     // (`CLAUDE_CODE_SUBAGENT_MODEL`); NULL = the device's own default.
     subagentModel: varchar(`subagent_model`, { length: 64 }),
     computerUse: boolean(`computer_use`).notNull().default(false),
-    // #EXP-2306: never set, kept for old clients until #EXP-2307.
-    ultracode: boolean().notNull().default(false),
     // SERVER-ONLY (EXP-1140): the team MCP servers this session picked —
     // the only ids `mcpServers.resolveForLaunch` hands credentials for.
     mcpServerIds: jsonb(`mcp_server_ids`).$type<string[]>(),
@@ -4377,9 +4375,10 @@ export const composerDrafts = pgTable(
 // and the placement of every board, agent and app they dragged in the Boards,
 // Agents and Apps groups. #EXP-2027 (sidebar-tree.json): section `team` = ONE
 // mixed list per team (boards, agents, apps and the root sessions the member
-// placed; the target's table is resolved from its uuid, never stored); the
-// per-kind sections stay its projection for older clients (sidebar-compat.json:
-// a per-kind FOLDER links the team folder it mirrors in `target_id`). Per USER like the drafts (the shape is the static
+// placed; the target's table is resolved from its uuid, never stored). The
+// per-kind sections (board, agent, app) were its projection for older clients
+// until floor step B (#EXP-2504): the server writes `team` only, and the
+// CHECK keeps the old values for rows a contract step deletes. Per USER like the drafts (the shape is the static
 // `user_id = me`), team-scoped for the cascade and for grouping. One row per
 // node: a FOLDER (`name`, top level only: two layers max) or an ITEM placing
 // `target_id` (a board / repository / agent / app / session id; no FK, the section names the table:

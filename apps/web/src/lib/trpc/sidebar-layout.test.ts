@@ -23,14 +23,12 @@ const h = vi.hoisted(() => ({
   updated: [] as Record<string, unknown>[],
   updateRows: [{ id: `x` }] as { id: string }[],
   assertTargets: vi.fn(async (..._args: unknown[]) => undefined),
-  sync: vi.fn(async (..._args: unknown[]) => undefined),
 }))
 
 vi.mock(`@/db/connection`, () => ({ db: {} }))
 vi.mock(`@/lib/auth`, () => ({ auth: {} }))
 vi.mock(`@/lib/team-membership`, () => ({ resolveTeamAccess: h.resolveTeamAccess }))
 vi.mock(`@/lib/sidebar-targets`, () => ({ assertSidebarTargetsInTeam: h.assertTargets }))
-vi.mock(`@/lib/sidebar-compat-sync`, () => ({ syncSidebarSections: h.sync, renameLinkedTeamFolder: async () => undefined }))
 
 import { sidebarLayoutRouter } from "@/lib/trpc/sidebar-layout"
 
@@ -86,7 +84,6 @@ describe(`sidebarLayout`, () => {
     h.deleted = 0
     h.updated = []
     h.updateRows = [{ id: `x` }]
-    h.sync.mockClear()
     h.assertTargets.mockReset()
     h.assertTargets.mockImplementation(async () => undefined)
   })
@@ -123,7 +120,7 @@ describe(`sidebarLayout`, () => {
   it(`save: a new folder and its items, the caller's team checked`, async () => {
     const result = await caller.save({
       teamId: TEAM,
-      section: `board`,
+      section: `team`,
       upserts: [
         { id: FOLDER, kind: `folder`, targetId: null, parentId: null, name: `  Ops  `, sortOrder: 1 },
         { id: null, kind: `item`, targetId: BOARD, parentId: FOLDER, name: null, sortOrder: 1 },
@@ -133,19 +130,26 @@ describe(`sidebarLayout`, () => {
     expect(result.txId).toBeDefined()
     expect(h.resolveTeamAccess).toHaveBeenCalledWith(`actor`, TEAM, `read`)
     expect(h.inserted).toEqual([
-      expect.objectContaining({ id: FOLDER, userId: `actor`, teamId: TEAM, section: `board`, kind: `folder`, name: `Ops` }),
+      expect.objectContaining({ id: FOLDER, userId: `actor`, teamId: TEAM, section: `team`, kind: `folder`, name: `Ops` }),
     ])
     expect(h.executed).toBe(1)
-    // #EXP-2027 (sidebar-compat.json): every write keeps the other sections in step.
-    expect(h.sync).toHaveBeenCalledWith(expect.anything(), `actor`, TEAM, `board`)
+  })
+
+  it(`save (#EXP-2504): a per-kind section is refused (floor step B: every client writes team)`, async () => {
+    for (const section of [`board`, `agent`, `app`]) {
+      await expect(
+        caller.save({ teamId: TEAM, section: section as `team`, upserts: [], deletes: [] })
+      ).rejects.toMatchObject({ code: `BAD_REQUEST` })
+    }
+    expect(h.deleted).toBe(0)
   })
 
   it(`save: an item's parent must be a folder of this section`, async () => {
-    h.existing = [{ id: OTHER, kind: `folder`, teamId: TEAM, section: `agent` }]
+    h.existing = [{ id: OTHER, kind: `folder`, teamId: `66666666-6666-4666-8666-666666666666`, section: `team` }]
     await expect(
       caller.save({
         teamId: TEAM,
-        section: `board`,
+        section: `team`,
         upserts: [{ id: null, kind: `item`, targetId: BOARD, parentId: OTHER, name: null, sortOrder: 1 }],
         deletes: [],
       })
@@ -157,7 +161,7 @@ describe(`sidebarLayout`, () => {
     await expect(
       caller.save({
         teamId: TEAM,
-        section: `board`,
+        section: `team`,
         upserts: [{ id: FOLDER, kind: `folder`, targetId: null, parentId: null, name: `x`, sortOrder: 1 }],
         deletes: [],
       })
@@ -165,10 +169,10 @@ describe(`sidebarLayout`, () => {
   })
 
   it(`save: only this section's folders are deleted`, async () => {
-    h.existing = [{ id: FOLDER, kind: `item`, teamId: TEAM, section: `board` }]
-    await expect(caller.save({ teamId: TEAM, section: `board`, upserts: [], deletes: [FOLDER] })).rejects.toThrow(/folders/)
-    h.existing = [{ id: FOLDER, kind: `folder`, teamId: TEAM, section: `board` }]
-    await caller.save({ teamId: TEAM, section: `board`, upserts: [], deletes: [FOLDER] })
+    h.existing = [{ id: FOLDER, kind: `item`, teamId: TEAM, section: `team` }]
+    await expect(caller.save({ teamId: TEAM, section: `team`, upserts: [], deletes: [FOLDER] })).rejects.toThrow(/folders/)
+    h.existing = [{ id: FOLDER, kind: `folder`, teamId: TEAM, section: `team` }]
+    await caller.save({ teamId: TEAM, section: `team`, upserts: [], deletes: [FOLDER] })
     expect(h.deleted).toBe(1)
   })
 

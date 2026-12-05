@@ -1816,8 +1816,6 @@ export const sessionsSendInputSchema = z
     // EXP-1583: claude only, a NEW session's subagent model (fixed at start).
     subagentModel: z.string().max(64).optional(),
     computerUse: z.boolean().optional(),
-    // #EXP-2306: accepted, ignored until #EXP-2307 (old clients send it).
-    ultracode: z.boolean().optional(),
     mcpServerIds: z.array(sendUuid).max(20).optional(),
     // #EXP-1656: the team skills the session runs with (fixtures/skills.json
     // limits.perSession); a child without one inherits its parent's.
@@ -1945,7 +1943,6 @@ export const sessionsSendInputSchema = z
         !input.model?.trim() &&
         input.effort === undefined &&
         input.computerUse === undefined &&
-        input.ultracode === undefined &&
         input.mcpServerIds === undefined &&
         input.skillIds === undefined
       )
@@ -1984,9 +1981,6 @@ export const sessionsConfigureInputSchema = z
     // switches at once (`/model`), a resume launches on it.
     model: z.string().min(1).max(64).optional(),
     effort: z.string().max(32).nullable().optional(),
-    // #EXP-2306: accepted, ignored until #EXP-2307 (an ultracode-only
-    // configure from an old client is a successful no-op).
-    ultracode: z.boolean().optional(),
     computerUse: z.boolean().optional(),
     mcpServerIds: z.array(sendUuid).max(20).optional(),
     skillIds: z.array(sendUuid).max(SKILLS_PER_SESSION_MAX).optional(),
@@ -1995,7 +1989,6 @@ export const sessionsConfigureInputSchema = z
     (input) =>
       input.model !== undefined ||
       input.effort !== undefined ||
-      input.ultracode !== undefined ||
       input.computerUse !== undefined ||
       input.mcpServerIds !== undefined ||
       input.skillIds !== undefined,

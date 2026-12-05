@@ -286,19 +286,17 @@ describe(`teams.update`, () => {
     expect(updates[0]!.values).not.toHaveProperty(`helpdeskEnabled`)
   })
 
-  // EXP-1709: the Merge select row writes mergeMode; an old client's
-  // yoloMode maps onto it and is never stored.
-  it(`writes merge_mode; an old client's yoloMode maps onto it`, async () => {
-    updateReturningQueue.push([{ id: WS }], [{ id: WS }], [{ id: WS }], [{ id: WS }])
+  // EXP-1709: the Merge select row writes mergeMode. #EXP-2504: the old
+  // clients' yoloMode write is gone (no floor client sends it): stripped.
+  it(`writes merge_mode; a stray yoloMode is stripped`, async () => {
+    updateReturningQueue.push([{ id: WS }], [{ id: WS }], [{ id: WS }])
     await caller().update({ teamId: WS, mergeMode: `approval` })
     await caller().update({ teamId: WS, mergeMode: `auto` })
-    await caller().update({ teamId: WS, yoloMode: false })
-    await caller().update({ teamId: WS, yoloMode: true })
+    await caller().update({ teamId: WS, name: `Acme`, yoloMode: true } as never)
     expect(updates.map((u) => [u.values.mergeMode, u.values.yoloMode])).toEqual([
       [`approval`, undefined],
       [`auto`, undefined],
-      [`approval`, undefined],
-      [`auto`, undefined],
+      [undefined, undefined],
     ])
   })
 

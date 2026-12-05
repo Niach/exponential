@@ -301,7 +301,6 @@ export function sendRows(input: Row, ctx: SendContext): { rows: Written[]; outpu
         effort: str(input.effort),
         plan_mode: bool(input.planMode),
         computer_use: bool(input.computerUse),
-        ultracode: false, // #EXP-2306: column kept for old clients until #EXP-2307, never set
         subagent_model: str(input.subagentModel),
         repository_id: null,
         branch: null,

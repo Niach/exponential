@@ -16,7 +16,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNames
 
 /** The Room version of this synced schema (rows-kotlin.json `room`; ExponentialDatabase reads it). */
-const val ROOM_SCHEMA_VERSION = 145
+const val ROOM_SCHEMA_VERSION = 146
 
 @Entity(
     tableName = "teams",
@@ -706,8 +706,6 @@ data class SessionEntity(
     val effort: String? = null,
     @ColumnInfo(name = "computer_use") @SerialName("computer_use") @JsonNames("computerUse")
     val computerUse: PgBool = false,
-    // kept until #EXP-2307
-    val ultracode: PgBool = false,
     @ColumnInfo(name = "repository_id") @SerialName("repository_id") @JsonNames("repositoryId")
     val repositoryId: String? = null,
     // The session's working branch (device-written at claim).
@@ -1111,10 +1109,6 @@ data class SessionReadEntity(
     // #EXP-1388: the viewer archived the chat (per viewer, on the root's row).
     @ColumnInfo(name = "archived_at") @SerialName("archived_at") @JsonNames("archivedAt")
     val archivedAt: String? = null,
-    // Still in the shape for old clients (#FEED-191), read by nothing here; a later migration
-    // removes it.
-    @ColumnInfo(name = "story_seen_at") @SerialName("story_seen_at") @JsonNames("storySeenAt")
-    val storySeenAt: String? = null,
     @ColumnInfo(name = "created_at") @SerialName("created_at") @JsonNames("createdAt") val createdAt: String = "",
     @ColumnInfo(name = "updated_at") @SerialName("updated_at") @JsonNames("updatedAt") val updatedAt: String = "",
 )

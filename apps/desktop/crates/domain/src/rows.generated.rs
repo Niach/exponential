@@ -697,8 +697,6 @@ pub struct SessionReadRow {
     #[serde(default)]
     pub archived_at: Option<String>,
     #[serde(default)]
-    pub story_seen_at: Option<String>,
-    #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]
     pub updated_at: Option<String>,
