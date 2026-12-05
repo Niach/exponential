@@ -58,11 +58,16 @@ actions!(native_dialog, [CancelNativeDialog, ConfirmNativeDialog]);
 /// The web panel's `sm:w-[calc(100%-2rem)]` / `max-h-[calc(100dvh-2rem)]`
 /// gutter: a dialog never comes closer than this to the window edge.
 const GUTTER: f32 = 16.;
-/// The web `rounded-2xl` panel radius.
-const PANEL_RADIUS: f32 = 16.;
-/// The header row's height above the content: the ✕/title band
-/// (`top-4` + the `text-lg` line + the panel gap).
-const HEADER_H: f32 = 48.;
+/// The web `rounded-2xl` panel radius: its `--radius` 12 + 8 = 20
+/// (#EXP-2428: was 16).
+const PANEL_RADIUS: f32 = t::radius::XL2;
+/// #EXP-2428: the web panel's `p-6` around the header and the content
+/// (was 16).
+const PANEL_PADDING: f32 = t::spacing::XL;
+/// The header row's height above the content: the ✕/title band. The web
+/// title sits `p-6` (24) down, its `text-lg` line is 28, then the panel's
+/// `gap-4` (16) to the content: 24 + 28 + 16 = 68.
+const HEADER_H: f32 = 68.;
 
 /// Register the Escape/Enter bindings and the dialog registry. Called once
 /// from `ui::init`.
@@ -259,7 +264,7 @@ pub(crate) struct DialogContent {
     /// EXP-426: extra controls in the header's right cluster, before the ✕
     /// (the image lightbox's "Open in browser").
     header_actions: Option<TitleContentFn>,
-    /// Standard 16px padding + overflow scrolling around the content
+    /// Standard 24px padding (web `p-6`) + overflow scrolling around the content
     /// (`false` = the view owns the whole content box).
     padded: bool,
     /// EXP-291: keep the padding but hand the view a DEFINITE full-height
@@ -501,7 +506,7 @@ fn panel_header(
         .items_center()
         .justify_between()
         .gap_2()
-        .pl_4()
+        .pl(px(PANEL_PADDING))
         .pr_3()
         .pt_2()
         .child(
@@ -596,9 +601,9 @@ impl Render for DialogShell {
             div()
                 .flex_1()
                 .min_h_0()
-                .px_4()
-                .pb_4()
-                .when(header.is_none(), |this| this.pt_4())
+                .px(px(PANEL_PADDING))
+                .pb(px(PANEL_PADDING))
+                .when(header.is_none(), |this| this.pt(px(PANEL_PADDING)))
                 .child(inner)
                 .into_any_element()
         } else if self.hug {
@@ -1028,7 +1033,7 @@ pub(crate) fn alert_card_specimen(
     v_flex()
         .w(width)
         .flex_shrink_0()
-        .rounded(px(t::radius::XL))
+        .rounded(px(PANEL_RADIUS))
         .border_1()
         .border_color(t::glass::STROKE_CARD.to_hsla())
         .bg(t::glass::FILL_PANEL.to_hsla())
@@ -1088,10 +1093,10 @@ impl Render for AlertView {
         v_flex()
             .w_full()
             .min_h_0()
-            .px_4()
-            .pb_4()
+            .px(px(PANEL_PADDING))
+            .pb(px(PANEL_PADDING))
             // EXP-1650: a card has no header band above it.
-            .when(self.spec.card, |this| this.pt_4())
+            .when(self.spec.card, |this| this.pt(px(PANEL_PADDING)))
             .gap_3()
             .child(
                 // gpui's own scroll + the overlay scrollbar (the create
@@ -1312,8 +1317,8 @@ mod hug_tests {
         let probe = probe.expect("the content draws");
         assert_eq!(probe.size.height, px(240.), "the content keeps its height");
         assert!(ok.is_none(), "no footer");
-        // header + content + `pb_4` + the 1px border top and bottom.
-        assert_eq!(panel.size.height, px(HEADER_H + 240. + 16. + 2.));
+        // header + content + the bottom padding + the 1px border top and bottom.
+        assert_eq!(panel.size.height, px(HEADER_H + 240. + PANEL_PADDING + 2.));
     }
 
     /// A plain confirm: as tall as its words and footer, far under the old
@@ -1324,7 +1329,7 @@ mod hug_tests {
         let (panel, _, ok, _) = layout(|_| AlertSpec::new("Delete", "Gone for good.", "Delete"), cx);
         let ok = ok.expect("the footer draws");
         assert!(panel.size.height < px(200.), "hugs: {:?}", panel.size.height);
-        assert!(ok.bottom() <= panel.bottom() - px(16.), "the footer sits inside the padding");
+        assert!(ok.bottom() <= panel.bottom() - px(PANEL_PADDING), "the footer sits inside the padding");
     }
 
     /// Past the window the panel caps at the viewport less the gutters;
