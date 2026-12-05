@@ -2346,8 +2346,8 @@
         "file": "shots/ede-applet-calendar/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 14602,
-        "sha256": "420dc6569b5f6093badca329d19382dc34fb44ca381de33517668e8506d1f276"
+        "bytes": 14508,
+        "sha256": "f9f5dda602b3c5d840111dc14de9bb696732ac23e014dd53509714a6e6f82bd7"
       }
     },
     "ede-applet-drives": {
@@ -2364,8 +2364,8 @@
         "file": "shots/ede-applet-keyboard/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 8092,
-        "sha256": "544ac510ade5edd94342bb35549708f95235ce23a7949cd4e2e1b142d13ae96c"
+        "bytes": 7508,
+        "sha256": "055ae8577d5ee4245357cfc3071a1525d8e14e4717cb326c0d068cfca9f7387f"
       }
     },
     "ede-applet-network": {
@@ -2535,8 +2535,8 @@
         "file": "shots/ede-taskbar-menu/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 11584,
-        "sha256": "874f89096c7cd743e1060e832b7d64f9eba7e2500a9f7f027cf39ec12bfde913"
+        "bytes": 11574,
+        "sha256": "44629879f78d1b07a63da654940f4935efc1643b5864325367914509a85598f5"
       }
     },
     "ede-window-menu": {
@@ -2544,8 +2544,8 @@
         "file": "shots/ede-window-menu/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 11308,
-        "sha256": "86f142e2c65282447e7313c827ce0888186c0677878ee0634cc30624636d20ba"
+        "bytes": 10542,
+        "sha256": "663d5bdd1974affca2c687de36a9cee6e6580664ba15655097a16482fe25dc77"
       }
     },
     "elicitation-card": {

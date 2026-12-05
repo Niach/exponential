@@ -1022,6 +1022,10 @@
           "message": "missing value for $control.iconXl"
         },
         {
+          "path": "tokens.control.menuItem",
+          "message": "missing value for $control.menuItem"
+        },
+        {
           "path": "modes.light.shadow.none",
           "message": "missing value for $shadow.none"
         },

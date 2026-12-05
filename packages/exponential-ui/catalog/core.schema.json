@@ -25001,7 +25001,8 @@
               "tabBar",
               "toast",
               "avatarXl",
-              "iconXl"
+              "iconXl",
+              "menuItem"
             ]
           }
         },
