@@ -122,10 +122,10 @@ fun GlassSubmitButton(
         }
         Text(
             label,
-            style = if (size == SubmitSize.Full) {
-                MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
-            } else {
-                MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium)
+            style = when (size) {
+                SubmitSize.Full -> MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                SubmitSize.XSmall -> MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)
+                else -> MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium)
             },
             color = content,
             maxLines = if (size == SubmitSize.Full) Int.MAX_VALUE else 1,
@@ -134,22 +134,28 @@ fun GlassSubmitButton(
 }
 
 /** [GlassSubmitButton]'s rungs: web `Button` h-9 px-4 (`has-[>svg]:px-3`) and
- *  h-8 gap-1.5 px-3 (`has-[>svg]:px-2.5`), both 14 medium. */
+ *  h-8 gap-1.5 px-3 (`has-[>svg]:px-2.5`), both 14 medium; #EXP-2428
+ *  [XSmall] = web `size="xs"` (h-6 gap-1 px-2, `has-[>svg]:px-1.5`, 12),
+ *  the rung [DestructiveButton] wears. */
 enum class SubmitSize(val height: Dp, val padding: Dp, val paddingBesideGlyph: Dp, val spacing: Dp) {
     Full(0.dp, 0.dp, 0.dp, 8.dp),
     Compact(36.dp, 16.dp, 12.dp, 8.dp),
     Small(32.dp, 12.dp, 10.dp, 6.dp),
+    XSmall(DesignTokens.Size.ControlSm, DesignTokens.Spacing.Sm, 6.dp, DesignTokens.Spacing.Xs),
 }
 
-/** The pinned geometry of THE destructive button (web `Button
- *  variant="destructive" size="xs"`: h-6, px-1.5 beside a glyph, gap-1,
- *  text-xs, a 12px glyph, rounded-md) — iOS `DestructiveButtonTokens`. */
+/** The pinned geometry of THE destructive button: the shared [SubmitSize.XSmall]
+ *  rung (web `Button variant="destructive" size="xs"`: h-6, px-1.5 beside a
+ *  glyph, gap-1, text-xs, a 12px glyph, rounded-md) — iOS
+ *  `DestructiveButtonTokens`. #EXP-2428: the corner is the buttons' md rung
+ *  (10), no longer a private 6; the 24dp face answers taps over 48dp
+ *  (Compose's minimum touch target grows the hit area, never the look). */
 object DestructiveButtonTokens {
-    val Height = 24.dp
-    val HorizontalPadding = 6.dp
-    val Spacing = 4.dp
+    val Height = SubmitSize.XSmall.height
+    val HorizontalPadding = SubmitSize.XSmall.paddingBesideGlyph
+    val Spacing = SubmitSize.XSmall.spacing
     val Glyph = 12.dp
-    val Radius = 6.dp
+    val Radius = DesignTokens.Radius.Md
     /** `dark:bg-destructive/60`. */
     const val FillAlpha = 0.6f
 }
