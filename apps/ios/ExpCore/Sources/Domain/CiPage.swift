@@ -523,9 +523,7 @@ public enum CiPage {
     /// #EXP-2247: the overview's history: the FINISHED runs of the filter,
     /// one section per local day, newest first.
     public static func runGroups(_ input: Input, filter: RunFilter, kinds: [RunKind]? = nil) -> [RunGroup] {
-        dc([]) { try ciPageRunGroups(input: input.dc, filter: filter.dc, kinds: kinds?.map(\.dc)) }.map {
-            RunGroup(id: $0.id, title: $0.title, rows: $0.rows.map(RunListRow.init))
-        }
+        dc([]) { try ciPageRunGroups(input: input.dc, filter: filter.dc, kinds: kinds?.map(\.dc)) }.map(RunGroup.init)
     }
 
     /// The repository pick: `All repositories`, then every repository that
@@ -548,9 +546,7 @@ public enum CiPage {
 
     /// The Runners tab: online first, then by name.
     public static func runnerRows(_ input: Input) -> [RunnerRow] {
-        dc([]) { try ciPageRunnerRows(input: input.dc) }.map {
-            RunnerRow(id: $0.id, title: $0.title, subtitle: $0.subtitle, online: $0.online, busy: $0.busy, queue: $0.queue, offlineSince: $0.offlineSince)
-        }
+        dc([]) { try ciPageRunnerRows(input: input.dc) }.map(RunnerRow.init)
     }
 
     /// `/ci` (query + hash ignored): the CI page's path.
@@ -568,6 +564,19 @@ public enum CiPage {
 }
 
 // MARK: - The binding's values as ExpCore's (and back)
+
+extension CiPage.RunGroup {
+    init(_ dc: DcCiRunGroup) { self.init(id: dc.id, title: dc.title, rows: dc.rows.map(CiPage.RunListRow.init)) }
+}
+
+extension CiPage.RunnerRow {
+    init(_ dc: DcCiRunnerRow) {
+        self.init(
+            id: dc.id, title: dc.title, subtitle: dc.subtitle, online: dc.online, busy: dc.busy, queue: dc.queue,
+            offlineSince: dc.offlineSince
+        )
+    }
+}
 
 extension CiRun.Status {
     var dc: DcCiRunStatus {

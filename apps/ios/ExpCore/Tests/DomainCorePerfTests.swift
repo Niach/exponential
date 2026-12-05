@@ -2,13 +2,17 @@ import Foundation
 import XCTest
 @testable import ExpCore
 
-// #EXP-2453: the CI page group's recompute cost, the same data and calls on
-// the Swift port (master) and on the domain core (this branch): CI page tree
-// (each tab, ~225 runs), CI run tree, the Code tab (folder and file screens)
-// and the diff screen's model (parse, totals, tree, every per-file and
-// per-hunk label). Warm (5 discarded runs), n = 50; prints `PERF <name>
-// median p95` in microseconds. Opt-in (`EXP_DOMAIN_PERF=1`, a Release build
-// on the simulator: TEST_RUNNER_EXP_DOMAIN_PERF=1 through xcodebuild).
+// #EXP-2453: the CI page group's recompute cost as its screens pay it, the
+// same data and calls on the Swift port (master; run with
+// `-Xswiftc -DEXP_PERF_SWIFT_PORT` over the port's files) and on the domain
+// core (this branch). Scenarios: `tick` = only the clock moves (the CI
+// screens redraw each second while something runs), `sync` = one job row
+// changes, `redraw` = the same data again (a body re-evaluation), `navigate`
+// = the Code tab alternating a folder and a file, `open` = a diff screen's
+// whole model (parse, totals, tree, every per-file and per-hunk label).
+// Warm (5 discarded runs), n = 50; prints `PERF <name> median p95` in µs.
+// Opt-in: EXP_DOMAIN_PERF=1 (on the simulator TEST_RUNNER_EXP_DOMAIN_PERF=1),
+// a Release build.
 final class DomainCorePerfTests: XCTestCase {
     override func setUpWithError() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["EXP_DOMAIN_PERF"] == "1", "EXP_DOMAIN_PERF=1 runs the perf table")
@@ -56,23 +60,69 @@ final class DomainCorePerfTests: XCTestCase {
         return input
     }
 
+    /// One CI page recompute as `CiPagePage` pays it: the tree and the tab counts.
+    private final class CiPageHost {
+        #if EXP_PERF_SWIFT_PORT
+        func recompute(_ input: CiPage.Input, _ state: CiPageView.State) {
+            _ = CiPageView.ciPageTree(input, state: state)
+            _ = CiPage.tabCounts(input)
+        }
+        #else
+        let index = CiPage.Index()
+        func recompute(_ input: CiPage.Input, _ state: CiPageView.State) {
+            let snapshot = CiPageView.snapshot(input, state: state, index: index)
+            _ = CiPageView.ciPageTree(input, state: state, snapshot: snapshot)
+            _ = snapshot.tabCounts
+        }
+        #endif
+    }
+
+    private func clock(_ base: CiPage.Input, _ step: Int) -> CiPage.Input {
+        var input = base
+        let start = ISO8601DateFormatter().date(from: "2026-11-27T10:30:00Z")!
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        input.now = formatter.string(from: start.addingTimeInterval(Double(step)))
+        return input
+    }
+
     func testCiPage() {
         let input = bigInput
         for tab in CiPage.Tab.allCases {
-            time("ci-page/\(tab.rawValue)") {
-                _ = CiPageView.ciPageTree(input, state: CiPageView.State(tab: tab, phone: true))
+            let state = CiPageView.State(tab: tab, phone: true)
+            let host = CiPageHost()
+            var step = 0
+            time("ci-page/\(tab.rawValue)/tick") {
+                step += 1
+                host.recompute(clock(input, step), state)
+            }
+            time("ci-page/\(tab.rawValue)/sync") {
+                step += 1
+                var next = clock(input, step)
+                let j = next.jobs[step % next.jobs.count]
+                next.jobs[step % next.jobs.count] = CiPage.Job(
+                    id: j.id, runId: j.runId, check: j.check, status: step % 2 == 0 ? "completed" : "in_progress",
+                    conclusion: j.conclusion, runsOn: j.runsOn, runnerDeviceId: j.runnerDeviceId, provider: j.provider
+                )
+                host.recompute(next, state)
             }
         }
     }
 
     func testCiRun() {
         let model = CiRunView.queueSpecimenModel
-        let now = ISO8601DateFormatter().date(from: "2026-11-27T10:30:00Z")!
-        time("ci-run") {
+        let start = ISO8601DateFormatter().date(from: "2026-11-27T10:30:00Z")!
+        var step = 0
+        func draw(_ now: Date) {
             _ = CiRunView.ciRunTree(
                 model, selected: CiRunView.queueSpecimenSelected, log: CiRunView.queueSpecimenLog, now: now, phone: true
             )
         }
+        time("ci-run/tick") {
+            step += 1
+            draw(start.addingTimeInterval(Double(step)))
+        }
+        time("ci-run/redraw") { draw(start) }
     }
 
     private struct World: Decodable {
@@ -110,14 +160,19 @@ final class DomainCorePerfTests: XCTestCase {
             readme: world.folders[""]?.entries.first { $0.name.lowercased() == "readme.md" }.flatMap { world.blobs[$0.path] },
             files: world.files, commitCount: world.commitCount
         )
-        time("code-view/folder") { _ = CodeView.screen(folder) }
+        time("code-view/folder/redraw") { _ = CodeView.screen(folder) }
         let path = try XCTUnwrap(world.blobs.keys.sorted().max { (world.blobs[$0]?.text?.count ?? 0) < (world.blobs[$1]?.text?.count ?? 0) })
         let file = CodeView.Input(
             repo: repo, route: CodeView.Route(kind: .blob, ref: ref, path: path), phone: true, now: world.now,
             refs: world.refs, lastCommits: world.lastCommits[CodeView.parentPath(path)], blob: world.blobs[path],
             files: world.files, commitCount: world.commitCount
         )
-        time("code-view/file") { _ = CodeView.screen(file) }
+        time("code-view/file/redraw") { _ = CodeView.screen(file) }
+        var flip = false
+        time("code-view/navigate") {
+            flip.toggle()
+            _ = CodeView.screen(flip ? folder : file)
+        }
     }
 
     /// 40 files × 6 hunks × 30 lines.
@@ -145,9 +200,6 @@ final class DomainCorePerfTests: XCTestCase {
         let text = bigDiff
         let files = Diff.parse(text).files
         time("diff/parse") { _ = Diff.parse(text) }
-        time("diff/parse-raw") { _ = try! diffParse(text: text) }
-        let raw = try! diffParse(text: text)
-        time("diff/parse-map") { _ = Diff.Parsed(raw) }
         time("diff/tree") { _ = DiffTree.fileTree(files) }
         time("diff/labels") {
             for file in files {
@@ -159,7 +211,7 @@ final class DomainCorePerfTests: XCTestCase {
                 }
             }
         }
-        time("diff") {
+        time("diff/open") {
             let parsed = Diff.parse(text)
             let totals = Diff.totals(parsed.files)
             _ = Diff.summaryLabel(files: totals.files, additions: totals.additions, deletions: totals.deletions)

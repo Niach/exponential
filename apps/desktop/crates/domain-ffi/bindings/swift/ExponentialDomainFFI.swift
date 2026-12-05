@@ -596,6 +596,24 @@ fileprivate struct FfiConverterString: FfiConverter {
     }
 }
 
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterData: FfiConverterRustBuffer {
+    typealias SwiftType = Data
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Data {
+        let len: Int32 = try readInt(&buf)
+        return Data(try readBytes(&buf, count: Int(len)))
+    }
+
+    public static func write(_ value: Data, into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        writeBytes(&buf, value)
+    }
+}
+
 
 
 
@@ -3792,6 +3810,136 @@ public func FfiConverterTypeDcCiRunOutcome_lift(_ buf: RustBuffer) throws -> DcC
 #endif
 public func FfiConverterTypeDcCiRunOutcome_lower(_ value: DcCiRunOutcome) -> RustBuffer {
     return FfiConverterTypeDcCiRunOutcome.lower(value)
+}
+
+
+/**
+ * #EXP-2453: everything ONE draw of the run page reads, from one crossing
+ * of the run and its jobs (the page asked ten functions before, each taking
+ * the jobs across again). `selected` = the job the page shows (`None` = the
+ * default job); `selected_steps` = its steps, `log` = its log as read so far.
+ */
+public struct DcCiRunPage: Equatable, Hashable {
+    /**
+     * The job shown: `selected` when it names one of the run's, else
+     * `defaultJob`.
+     */
+    public var selected: String?
+    public var chips: [DcCiRunChip]
+    public var actions: DcCiRunActions
+    public var jobRows: [DcCiJobListRow]
+    public var jobsCaption: String
+    /**
+     * Per job (input order): `jobStatus`.
+     */
+    public var jobStatuses: [DcCiRunStatus]
+    /**
+     * The shown job's `jobSummary`.
+     */
+    public var selectedSummary: String?
+    /**
+     * `steps` of `selected_steps`.
+     */
+    public var selectedSteps: [DcCiTraceItem]
+    /**
+     * `logView` of the log (empty without one).
+     */
+    public var logView: DcCiLogView
+    /**
+     * `failureSummary` of the shown job when it failed and its log is read.
+     */
+    public var failureSummary: DcCiFailureSummary?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The job shown: `selected` when it names one of the run's, else
+         * `defaultJob`.
+         */selected: String?, chips: [DcCiRunChip], actions: DcCiRunActions, jobRows: [DcCiJobListRow], jobsCaption: String, 
+        /**
+         * Per job (input order): `jobStatus`.
+         */jobStatuses: [DcCiRunStatus], 
+        /**
+         * The shown job's `jobSummary`.
+         */selectedSummary: String?, 
+        /**
+         * `steps` of `selected_steps`.
+         */selectedSteps: [DcCiTraceItem], 
+        /**
+         * `logView` of the log (empty without one).
+         */logView: DcCiLogView, 
+        /**
+         * `failureSummary` of the shown job when it failed and its log is read.
+         */failureSummary: DcCiFailureSummary?) {
+        self.selected = selected
+        self.chips = chips
+        self.actions = actions
+        self.jobRows = jobRows
+        self.jobsCaption = jobsCaption
+        self.jobStatuses = jobStatuses
+        self.selectedSummary = selectedSummary
+        self.selectedSteps = selectedSteps
+        self.logView = logView
+        self.failureSummary = failureSummary
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcCiRunPage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcCiRunPage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRunPage {
+        return
+            try DcCiRunPage(
+                selected: FfiConverterOptionString.read(from: &buf), 
+                chips: FfiConverterSequenceTypeDcCiRunChip.read(from: &buf), 
+                actions: FfiConverterTypeDcCiRunActions.read(from: &buf), 
+                jobRows: FfiConverterSequenceTypeDcCiJobListRow.read(from: &buf), 
+                jobsCaption: FfiConverterString.read(from: &buf), 
+                jobStatuses: FfiConverterSequenceTypeDcCiRunStatus.read(from: &buf), 
+                selectedSummary: FfiConverterOptionString.read(from: &buf), 
+                selectedSteps: FfiConverterSequenceTypeDcCiTraceItem.read(from: &buf), 
+                logView: FfiConverterTypeDcCiLogView.read(from: &buf), 
+                failureSummary: FfiConverterOptionTypeDcCiFailureSummary.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcCiRunPage, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.selected, into: &buf)
+        FfiConverterSequenceTypeDcCiRunChip.write(value.chips, into: &buf)
+        FfiConverterTypeDcCiRunActions.write(value.actions, into: &buf)
+        FfiConverterSequenceTypeDcCiJobListRow.write(value.jobRows, into: &buf)
+        FfiConverterString.write(value.jobsCaption, into: &buf)
+        FfiConverterSequenceTypeDcCiRunStatus.write(value.jobStatuses, into: &buf)
+        FfiConverterOptionString.write(value.selectedSummary, into: &buf)
+        FfiConverterSequenceTypeDcCiTraceItem.write(value.selectedSteps, into: &buf)
+        FfiConverterTypeDcCiLogView.write(value.logView, into: &buf)
+        FfiConverterOptionTypeDcCiFailureSummary.write(value.failureSummary, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiRunPage_lift(_ buf: RustBuffer) throws -> DcCiRunPage {
+    return try FfiConverterTypeDcCiRunPage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiRunPage_lower(_ value: DcCiRunPage) -> RustBuffer {
+    return FfiConverterTypeDcCiRunPage.lower(value)
 }
 
 
@@ -9082,6 +9230,31 @@ fileprivate struct FfiConverterSequenceTypeDcCiRunKind: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeDcCiRunStatus: FfiConverterRustBuffer {
+    typealias SwiftType = [DcCiRunStatus]
+
+    public static func write(_ value: [DcCiRunStatus], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDcCiRunStatus.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiRunStatus] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DcCiRunStatus]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDcCiRunStatus.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceSequenceString: FfiConverterRustBuffer {
     typealias SwiftType = [[String]]
 
@@ -9599,6 +9772,24 @@ public func ciRunLogView(text: String)throws  -> DcCiLogView  {
         uniffiCallStatus in
     uniffi_domain_ffi_fn_func_ci_run_log_view(
         FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+/**
+ * #EXP-2453: the run page's whole read ([`DcCiRunPage`]) in one call.
+ */
+public func ciRunPage(run: DcCiRun, jobs: [DcCiJob], pullRequest: DcCiPullRequest?, author: String?, nowMs: Int64, selected: String?, selectedSteps: [DcCiStep], log: String?)throws  -> DcCiRunPage  {
+    return try  FfiConverterTypeDcCiRunPage_lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_func_ci_run_page(
+        FfiConverterTypeDcCiRun_lower(run),
+        FfiConverterSequenceTypeDcCiJob.lower(jobs),
+        FfiConverterOptionTypeDcCiPullRequest.lower(pullRequest),
+        FfiConverterOptionString.lower(author),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterOptionString.lower(selected),
+        FfiConverterSequenceTypeDcCiStep.lower(selectedSteps),
+        FfiConverterOptionString.lower(log),uniffiCallStatus
     )
 })
 }
@@ -10163,6 +10354,31 @@ public func diffParse(text: String)throws  -> DcDiffParsed  {
 })
 }
 /**
+ * #EXP-2453: `parse` as ONE byte payload, for a screen that renders the
+ * whole diff: a `DcDiffParsed` crosses record by record (~1 µs a line on
+ * iOS), this crosses as one copy. Every per-file and per-hunk label the
+ * renderer asks for rides along, so drawing a diff makes no further call.
+ * Layout (little-endian; `str` = u32 byte length + UTF-8; `opt` = u8 0/1):
+ * i32 truncated lines (-1 = whole), u32 files, then per file:
+ * str path, opt str previous path, u8 status (DcDiffStatus order),
+ * u32 additions, u32 deletions, u8 binary, str additions label,
+ * str deletions label, u32 hunks, then per hunk:
+ * u32 old start, u32 old lines, u32 new start, u32 new lines,
+ * str header, u32 unchanged lines above it (`unchangedBefore` for the
+ * first, else `unchangedBetween` the previous and it), str its
+ * `unchangedLabel` (empty when 0), u32 lines, then per line:
+ * u8 kind (DcDiffLineKind order), i32 old no (-1 = none),
+ * i32 new no (-1 = none), str text.
+ */
+public func diffParseCompact(text: String)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_func_diff_parse_compact(
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+/**
  * `parsePatch`: one file's hunks (a GitHub PullFile's `patch`).
  */
 public func diffParsePatch(path: String, status: DcDiffStatus, patch: String?)throws  -> DcDiffFile  {
@@ -10391,6 +10607,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_domain_ffi_checksum_func_ci_run_log_view() != 46990) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_domain_ffi_checksum_func_ci_run_page() != 15747) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_domain_ffi_checksum_func_ci_run_status() != 58946) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10539,6 +10758,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_diff_parse() != 50138) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_domain_ffi_checksum_func_diff_parse_compact() != 47177) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_diff_parse_patch() != 45442) {

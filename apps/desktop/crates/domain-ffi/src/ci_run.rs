@@ -541,6 +541,73 @@ pub fn ci_run_actions(run: DcCiRun) -> DcResult<DcCiRunActions> {
     })
 }
 
+/// #EXP-2453: everything ONE draw of the run page reads, from one crossing
+/// of the run and its jobs (the page asked ten functions before, each taking
+/// the jobs across again). `selected` = the job the page shows (`None` = the
+/// default job); `selected_steps` = its steps, `log` = its log as read so far.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DcCiRunPage {
+    /// The job shown: `selected` when it names one of the run's, else
+    /// `defaultJob`.
+    pub selected: Option<String>,
+    pub chips: Vec<DcCiRunChip>,
+    pub actions: DcCiRunActions,
+    pub job_rows: Vec<DcCiJobListRow>,
+    pub jobs_caption: String,
+    /// Per job (input order): `jobStatus`.
+    pub job_statuses: Vec<DcCiRunStatus>,
+    /// The shown job's `jobSummary`.
+    pub selected_summary: Option<String>,
+    /// `steps` of `selected_steps`.
+    pub selected_steps: Vec<DcCiTraceItem>,
+    /// `logView` of the log (empty without one).
+    pub log_view: DcCiLogView,
+    /// `failureSummary` of the shown job when it failed and its log is read.
+    pub failure_summary: Option<DcCiFailureSummary>,
+}
+
+/// #EXP-2453: the run page's whole read ([`DcCiRunPage`]) in one call.
+#[allow(clippy::too_many_arguments)]
+#[uniffi::export]
+pub fn ci_run_page(
+    run: DcCiRun,
+    jobs: Vec<DcCiJob>,
+    pull_request: Option<DcCiPullRequest>,
+    author: Option<String>,
+    now_ms: i64,
+    selected: Option<String>,
+    selected_steps: Vec<DcCiStep>,
+    log: Option<String>,
+) -> DcResult<DcCiRunPage> {
+    guard(|| {
+        let shown = match selected {
+            Some(id) => Some(id),
+            None => ci_run_default_job(jobs.clone(), None)?,
+        };
+        let job_statuses = jobs
+            .iter()
+            .map(|job| d::ci_job_status(&job.status, job.conclusion.as_deref()).into())
+            .collect::<Vec<DcCiRunStatus>>();
+        let job = shown.as_deref().and_then(|id| jobs.iter().position(|job| job.id == id));
+        let failed = job.is_some_and(|at| job_statuses[at] == DcCiRunStatus::Failed);
+        Ok(DcCiRunPage {
+            chips: ci_run_chips(run.clone(), jobs.clone(), pull_request, author, now_ms)?,
+            actions: ci_run_actions(run)?,
+            job_rows: ci_run_job_rows(jobs.clone(), now_ms)?,
+            jobs_caption: ci_run_jobs_caption(jobs.clone())?,
+            selected_summary: job.map(|at| ci_run_job_summary(jobs[at].clone(), now_ms)).transpose()?,
+            selected_steps: ci_run_steps(selected_steps, now_ms)?,
+            log_view: ci_run_log_view(log.clone().unwrap_or_default())?,
+            failure_summary: ci_run_failure_summary(
+                job.filter(|_| failed).map(|at| jobs[at].check.clone()),
+                if failed { log } else { None },
+            )?,
+            job_statuses,
+            selected: shown,
+        })
+    })
+}
+
 /// `fixPrompt`: Fix with an agent's prompt.
 #[uniffi::export]
 pub fn ci_run_fix_prompt(run: DcCiRun, repository: String, job: Option<String>, log: Option<String>) -> DcResult<String> {

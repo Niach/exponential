@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// EXP-895 — the ONE diff model every client renders, byte-locked by
 /// `packages/domain-contract/fixtures/diff/cases.json` +
@@ -67,6 +68,11 @@ public enum Diff {
         /// The verbatim `@@ … @@` line, section heading and all.
         public let header: String
         public var lines: [Line]
+        /// #EXP-2453: what `parse` already knows (the core computed it in the
+        /// same call): the unchanged lines above this hunk, and the previous
+        /// hunk's new side (`nil` = the file's first hunk). Not part of `==`.
+        var parsedGap: Int?
+        var parsedAfter: (newStart: Int, newLines: Int)?
 
         public init(
             oldStart: Int,
@@ -82,6 +88,11 @@ public enum Diff {
             self.newLines = newLines
             self.header = header
             self.lines = lines
+        }
+
+        public static func == (a: Hunk, b: Hunk) -> Bool {
+            a.oldStart == b.oldStart && a.oldLines == b.oldLines && a.newStart == b.newStart
+                && a.newLines == b.newLines && a.header == b.header && a.lines == b.lines
         }
     }
 
@@ -140,7 +151,7 @@ public enum Diff {
     /// `parsePatch`). Garbage, whitespace and the empty string yield no files.
     public static func parse(_ text: String) -> Parsed {
         if text.isEmpty { return Parsed(files: []) }
-        return dc(Parsed(files: [])) { Parsed(try diffParse(text: text)) }
+        return dc(Parsed(files: [])) { try Parsed(compact: try diffParseCompact(text: text)) }
     }
 
     /// A hunks-only patch whose path and status the CALLER knows (GitHub's
@@ -193,7 +204,7 @@ public enum Diff {
 
     public static func totals(_ files: [File]) -> Totals {
         dc(Totals(files: files.count, additions: 0, deletions: 0)) {
-            let t = try diffTotals(files: files.map(\.dc))
+            let t = try diffTotals(files: files.map(\.dcHeadOnly))
             return Totals(files: Int(t.files), additions: Int(t.additions), deletions: Int(t.deletions))
         }
     }
@@ -208,25 +219,30 @@ public enum Diff {
     /// Unchanged lines above a file's FIRST hunk: the count a "show more"
     /// affordance offers to expand.
     public static func unchangedBefore(_ first: Hunk) -> Int {
-        dc(0) { Int(try diffUnchangedBefore(first: first.dcHead)) }
+        if let gap = first.parsedGap, first.parsedAfter == nil { return gap }
+        return dc(0) { Int(try diffUnchangedBefore(first: first.dcHead)) }
     }
 
     /// Unchanged lines between two consecutive hunks of one file.
     public static func unchangedBetween(_ prev: Hunk, _ next: Hunk) -> Int {
-        dc(0) { Int(try diffUnchangedBetween(prev: prev.dcHead, next: next.dcHead)) }
+        if let gap = next.parsedGap, let after = next.parsedAfter, after.newStart == prev.newStart,
+           after.newLines == prev.newLines {
+            return gap
+        }
+        return dc(0) { Int(try diffUnchangedBetween(prev: prev.dcHead, next: next.dcHead)) }
     }
 
     public static func unchangedLabel(_ n: Int) -> String {
-        dc("") { try diffUnchangedLabel(n: Int32(clamping: n)) }
+        DiffLabels.shared.label(.unchanged, n) { try diffUnchangedLabel(n: Int32(clamping: n)) }
     }
 
     public static func additionsLabel(_ n: Int) -> String {
-        dc("") { try diffAdditionsLabel(n: Int32(clamping: n)) }
+        DiffLabels.shared.label(.additions, n) { try diffAdditionsLabel(n: Int32(clamping: n)) }
     }
 
     /// U+2212 MINUS SIGN, not a hyphen.
     public static func deletionsLabel(_ n: Int) -> String {
-        dc("") { try diffDeletionsLabel(n: Int32(clamping: n)) }
+        DiffLabels.shared.label(.deletions, n) { try diffDeletionsLabel(n: Int32(clamping: n)) }
     }
 
     public static func summaryLabel(files: Int, additions: Int, deletions: Int) -> String {
@@ -247,6 +263,117 @@ public enum Diff {
 }
 
 // ── The domain core's records (#EXP-2453) ─────────────────────────────────
+
+/// The core's labels by count: `parse` fills them (its payload carries every
+/// label the diff's rows show), a miss asks the core once. A row's label is
+/// then a lookup, not a call per row.
+final class DiffLabels: Sendable {
+    enum Kind: Int { case unchanged, additions, deletions }
+
+    static let shared = DiffLabels()
+    private let table = OSAllocatedUnfairLock(initialState: [[Int: String]](repeating: [:], count: 3))
+
+    func label(_ kind: Kind, _ n: Int, _ make: () throws -> String) -> String {
+        if let hit = table.withLock({ $0[kind.rawValue][n] }) { return hit }
+        let made = dc("", make)
+        if !made.isEmpty { remember(kind, n, made) }
+        return made
+    }
+
+    func remember(_ kind: Kind, _ n: Int, _ label: String) {
+        table.withLock { table in
+            // Bounded: counts are unbounded in principle, a screen shows few.
+            if table[kind.rawValue].count >= 4096 { table[kind.rawValue].removeAll(keepingCapacity: true) }
+            table[kind.rawValue][n] = label
+        }
+    }
+}
+
+extension Diff.File {
+    /// The file without its hunks (what the file tree reads).
+    var dcHeadOnly: DcDiffFile {
+        DcDiffFile(
+            path: path, previousPath: previousPath, status: status.dc, additions: Int32(clamping: additions),
+            deletions: Int32(clamping: deletions), binary: binary, hunks: []
+        )
+    }
+}
+
+extension Diff.Parsed {
+    /// `diff_parse_compact`'s payload (its layout: domain-ffi `diff.rs`).
+    init(compact data: Data) throws {
+        let statuses: [Diff.Status] = [.added, .removed, .modified, .renamed, .copied]
+        let kinds: [Diff.LineKind] = [.add, .del, .context, .meta]
+        var labels: [(DiffLabels.Kind, Int, String)] = []
+        self = try data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) throws -> Diff.Parsed in
+            var at = 0
+            func need(_ n: Int) throws {
+                guard at + n <= raw.count else { throw DcError.Json(reason: "diff payload ends early") }
+            }
+            func u8() throws -> UInt8 {
+                try need(1)
+                defer { at += 1 }
+                return raw[at]
+            }
+            func u32() throws -> Int {
+                try need(4)
+                defer { at += 4 }
+                return Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: at, as: UInt32.self)))
+            }
+            func i32() throws -> Int? {
+                try need(4)
+                defer { at += 4 }
+                let n = Int32(littleEndian: raw.loadUnaligned(fromByteOffset: at, as: Int32.self))
+                return n < 0 ? nil : Int(n)
+            }
+            func str() throws -> String {
+                let n = try u32()
+                try need(n)
+                defer { at += n }
+                return String(decoding: UnsafeRawBufferPointer(rebasing: raw[at..<(at + n)]), as: UTF8.self)
+            }
+            let truncated = try i32()
+            var files: [Diff.File] = []
+            let fileCount = try u32()
+            files.reserveCapacity(fileCount)
+            for _ in 0..<fileCount {
+                let path = try str()
+                let previous = try u8() == 1 ? try str() : nil
+                let status = statuses[min(Int(try u8()), statuses.count - 1)]
+                let additions = try u32()
+                let deletions = try u32()
+                let binary = try u8() == 1
+                labels.append((.additions, additions, try str()))
+                labels.append((.deletions, deletions, try str()))
+                let hunkCount = try u32()
+                var hunks: [Diff.Hunk] = []
+                hunks.reserveCapacity(hunkCount)
+                for index in 0..<hunkCount {
+                    var hunk = Diff.Hunk(oldStart: try u32(), oldLines: try u32(), newStart: try u32(), newLines: try u32(), header: try str())
+                    let gap = try u32()
+                    let gapLabel = try str()
+                    if gap > 0 { labels.append((.unchanged, gap, gapLabel)) }
+                    hunk.parsedGap = gap
+                    hunk.parsedAfter = index == 0 ? nil : (hunks[index - 1].newStart, hunks[index - 1].newLines)
+                    let lineCount = try u32()
+                    hunk.lines.reserveCapacity(lineCount)
+                    for _ in 0..<lineCount {
+                        let kind = kinds[min(Int(try u8()), kinds.count - 1)]
+                        hunk.lines.append(Diff.Line(kind: kind, oldNo: try i32(), newNo: try i32(), text: try str()))
+                    }
+                    hunks.append(hunk)
+                }
+                files.append(Diff.File(
+                    path: path, previousPath: previous, status: status, additions: additions, deletions: deletions,
+                    binary: binary, hunks: hunks
+                ))
+            }
+            guard at == raw.count else { throw DcError.Json(reason: "diff payload has trailing bytes") }
+            return Diff.Parsed(files: files, truncatedLines: truncated)
+        }
+        for (kind, n, label) in labels { DiffLabels.shared.remember(kind, n, label) }
+    }
+}
 
 extension Diff.Status {
     init(_ dc: DcDiffStatus) {

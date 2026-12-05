@@ -466,6 +466,11 @@ RustBuffer uniffi_domain_ffi_fn_func_ci_run_link(RustBuffer path, RustCallStatus
 RustBuffer uniffi_domain_ffi_fn_func_ci_run_log_view(RustBuffer text, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_PAGE
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_PAGE
+RustBuffer uniffi_domain_ffi_fn_func_ci_run_page(RustBuffer run, RustBuffer jobs, RustBuffer pull_request, RustBuffer author, int64_t now_ms, RustBuffer selected, RustBuffer selected_steps, RustBuffer log, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_STATUS
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_STATUS
 RustBuffer uniffi_domain_ffi_fn_func_ci_run_status(RustBuffer state, RustBuffer jobs, RustCallStatus *_Nonnull out_status
@@ -721,6 +726,11 @@ RustBuffer uniffi_domain_ffi_fn_func_diff_merge_files_by_path(RustBuffer files, 
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DIFF_PARSE
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DIFF_PARSE
 RustBuffer uniffi_domain_ffi_fn_func_diff_parse(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DIFF_PARSE_COMPACT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DIFF_PARSE_COMPACT
+RustBuffer uniffi_domain_ffi_fn_func_diff_parse_compact(RustBuffer text, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DIFF_PARSE_PATCH
@@ -1263,6 +1273,12 @@ uint16_t uniffi_domain_ffi_checksum_func_ci_run_log_view(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_RUN_PAGE
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_RUN_PAGE
+uint16_t uniffi_domain_ffi_checksum_func_ci_run_page(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_RUN_STATUS
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_RUN_STATUS
 uint16_t uniffi_domain_ffi_checksum_func_ci_run_status(void
@@ -1560,6 +1576,12 @@ uint16_t uniffi_domain_ffi_checksum_func_diff_merge_files_by_path(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_PARSE
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_PARSE
 uint16_t uniffi_domain_ffi_checksum_func_diff_parse(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_PARSE_COMPACT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_PARSE_COMPACT
+uint16_t uniffi_domain_ffi_checksum_func_diff_parse_compact(void
     
 );
 #endif

@@ -316,6 +316,14 @@ public enum CodeView {
 
     /// THE Code tab screen for a route (fixtures/code-view.json `cases`).
     public static func screen(_ input: Input) -> Screen {
+        lastScreen(input) { makeScreen(input) }
+    }
+
+    /// #EXP-2453: a body re-evaluation with the same data answers from here.
+    private static let lastScreen = LastCall<Input, Screen>()
+    private static let lastCommits = LastCall<CommitsInput, CardJSON>()
+
+    private static func makeScreen(_ input: Input) -> Screen {
         let fallback = DcCodeViewScreen(title: input.repo.fullName, tabs: true, treeJson: "null")
         let out = dc(fallback) {
             try codeViewScreen(input: DcCodeViewInput(
@@ -376,6 +384,10 @@ public enum CodeView {
     /// The Commits tab (History): the ref picker (and the path), then the
     /// commits as day Sections; `Load more` while `next`.
     public static func commitsTree(_ input: CommitsInput) -> CardJSON {
+        lastCommits(input) { makeCommitsTree(input) }
+    }
+
+    private static func makeCommitsTree(_ input: CommitsInput) -> CardJSON {
         let json = dc("null") {
             try codeCommitsTree(input: DcCodeCommitsInput(
                 repo: input.repo.dc,

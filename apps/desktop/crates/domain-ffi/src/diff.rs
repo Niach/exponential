@@ -290,6 +290,91 @@ pub fn diff_parse(text: String) -> DcResult<DcDiffParsed> {
     guard(|| Ok(d::parse_diff(&text).into()))
 }
 
+/// #EXP-2453: `parse` as ONE byte payload, for a screen that renders the
+/// whole diff: a `DcDiffParsed` crosses record by record (~1 µs a line on
+/// iOS), this crosses as one copy. Every per-file and per-hunk label the
+/// renderer asks for rides along, so drawing a diff makes no further call.
+/// Layout (little-endian; `str` = u32 byte length + UTF-8; `opt` = u8 0/1):
+///   i32 truncated lines (-1 = whole), u32 files, then per file:
+///     str path, opt str previous path, u8 status (DcDiffStatus order),
+///     u32 additions, u32 deletions, u8 binary, str additions label,
+///     str deletions label, u32 hunks, then per hunk:
+///       u32 old start, u32 old lines, u32 new start, u32 new lines,
+///       str header, u32 unchanged lines above it (`unchangedBefore` for the
+///       first, else `unchangedBetween` the previous and it), str its
+///       `unchangedLabel` (empty when 0), u32 lines, then per line:
+///         u8 kind (DcDiffLineKind order), i32 old no (-1 = none),
+///         i32 new no (-1 = none), str text.
+#[uniffi::export]
+pub fn diff_parse_compact(text: String) -> DcResult<Vec<u8>> {
+    guard(|| Ok(compact(&d::parse_diff(&text))))
+}
+
+fn compact(diff: &d::Diff) -> Vec<u8> {
+    fn u32_(out: &mut Vec<u8>, n: u32) {
+        out.extend_from_slice(&n.to_le_bytes());
+    }
+    fn i32_(out: &mut Vec<u8>, n: Option<u32>) {
+        out.extend_from_slice(&n.map_or(-1, |n| n.min(i32::MAX as u32) as i32).to_le_bytes());
+    }
+    fn str_(out: &mut Vec<u8>, s: &str) {
+        u32_(out, u32::try_from(s.len()).unwrap_or(u32::MAX));
+        out.extend_from_slice(s.as_bytes());
+    }
+    let mut out = Vec::with_capacity(64 + diff.files.len() * 64);
+    i32_(&mut out, diff.truncated_lines);
+    u32_(&mut out, u32::try_from(diff.files.len()).unwrap_or(u32::MAX));
+    for file in &diff.files {
+        str_(&mut out, &file.path);
+        match &file.previous_path {
+            Some(previous) => {
+                out.push(1);
+                str_(&mut out, previous);
+            }
+            None => out.push(0),
+        }
+        out.push(match file.status {
+            d::DiffStatus::Added => 0,
+            d::DiffStatus::Removed => 1,
+            d::DiffStatus::Modified => 2,
+            d::DiffStatus::Renamed => 3,
+            d::DiffStatus::Copied => 4,
+        });
+        u32_(&mut out, file.additions);
+        u32_(&mut out, file.deletions);
+        out.push(u8::from(file.binary));
+        str_(&mut out, &d::additions_label(file.additions));
+        str_(&mut out, &d::deletions_label(file.deletions));
+        u32_(&mut out, u32::try_from(file.hunks.len()).unwrap_or(u32::MAX));
+        for (index, hunk) in file.hunks.iter().enumerate() {
+            u32_(&mut out, hunk.old_start);
+            u32_(&mut out, hunk.old_lines);
+            u32_(&mut out, hunk.new_start);
+            u32_(&mut out, hunk.new_lines);
+            str_(&mut out, &hunk.header);
+            let gap = match index {
+                0 => d::unchanged_before(hunk),
+                _ => d::unchanged_between(&file.hunks[index - 1], hunk),
+            };
+            u32_(&mut out, gap);
+            str_(&mut out, &if gap > 0 { d::unchanged_label(gap) } else { String::new() });
+            u32_(&mut out, u32::try_from(hunk.lines.len()).unwrap_or(u32::MAX));
+            for line in &hunk.lines {
+                out.push(match line.kind {
+                    d::DiffLineKind::Add => 0,
+                    d::DiffLineKind::Del => 1,
+                    d::DiffLineKind::Context => 2,
+                    d::DiffLineKind::Meta => 3,
+                });
+                i32_(&mut out, line.old_no);
+                i32_(&mut out, line.new_no);
+                str_(&mut out, &line.text);
+            }
+        }
+    }
+    out
+}
+
 /// `parsePatch`: one file's hunks (a GitHub PullFile's `patch`).
 #[uniffi::export]
 pub fn diff_parse_patch(path: String, status: DcDiffStatus, patch: Option<String>) -> DcResult<DcDiffFile> {

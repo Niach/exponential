@@ -52,13 +52,7 @@ extension CiPage {
     /// queue, its checks red; then every release pipeline whose newest run
     /// failed. Newest first, ties by id.
     public static func needsYou(_ input: Input) -> [NeedsRow] {
-        dc([]) { try ciPageNeedsYou(input: input.dc) }.map {
-            NeedsRow(
-                id: $0.id, pullRequestId: $0.pullRequestId, runId: $0.runId, title: $0.title, subtitle: $0.subtitle,
-                phoneSubtitle: $0.phoneSubtitle, glyph: $0.glyph, tone: $0.tone,
-                action: $0.action.flatMap(QueueAction.init(rawValue:)), jobId: $0.jobId, url: $0.url, at: $0.at
-            )
-        }
+        dc([]) { try ciPageNeedsYou(input: input.dc) }.map(NeedsRow.init)
     }
 
     /// nav-badges.json destination `ci` (#EXP-2247): the Needs you rows,
@@ -72,12 +66,26 @@ extension CiPage {
     /// the running and queued runs that are not the queue's, newest first.
     /// `repositoryId` limits both.
     public static func runningNow(_ input: Input, repositoryId: String? = nil) -> [LiveRow] {
-        dc([]) { try ciPageRunningNow(input: input.dc, repositoryId: repositoryId) }.map {
-            LiveRow(
-                id: $0.id, title: $0.title, subtitle: $0.subtitle, phoneSubtitle: $0.phoneSubtitle,
-                glyph: PrChecks.Glyph(rawValue: $0.glyph) ?? .running, tone: $0.tone, meta: $0.meta,
-                progress: $0.progress.map { Int($0) }, runId: $0.runId
-            )
-        }
+        dc([]) { try ciPageRunningNow(input: input.dc, repositoryId: repositoryId) }.map(LiveRow.init)
+    }
+}
+
+extension CiPage.NeedsRow {
+    init(_ dc: DcCiNeedsRow) {
+        self.init(
+            id: dc.id, pullRequestId: dc.pullRequestId, runId: dc.runId, title: dc.title, subtitle: dc.subtitle,
+            phoneSubtitle: dc.phoneSubtitle, glyph: dc.glyph, tone: dc.tone,
+            action: dc.action.flatMap(CiPage.QueueAction.init(rawValue:)), jobId: dc.jobId, url: dc.url, at: dc.at
+        )
+    }
+}
+
+extension CiPage.LiveRow {
+    init(_ dc: DcCiLiveRow) {
+        self.init(
+            id: dc.id, title: dc.title, subtitle: dc.subtitle, phoneSubtitle: dc.phoneSubtitle,
+            glyph: PrChecks.Glyph(rawValue: dc.glyph) ?? .running, tone: dc.tone, meta: dc.meta,
+            progress: dc.progress.map { Int($0) }, runId: dc.runId
+        )
     }
 }

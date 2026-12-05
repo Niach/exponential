@@ -170,11 +170,10 @@ public enum CiRunView {
 
     /// One job's Card: its summary line, the steps with the open step holding
     /// the log (or the log alone when the job reported no steps).
-    private static func jobCard(_ model: Model, _ jobId: String, _ log: String?, _ now: Date, _ phone: Bool) -> CardJSON {
+    private static func jobCard(_ model: Model, _ jobId: String, _ page: CiRun.Page, _ steps: [CiRun.TraceItem], _ phone: Bool) -> CardJSON {
         let ids = CiRun.TestIds.self
         guard let job = model.jobs.first(where: { $0.id == jobId }) else { return node("\(ids.jobCard).\(jobId)", "Stack") }
-        let steps = CiRun.steps(job.steps, now: now)
-        let view = CiRun.logView(log ?? "")
+        let view = page.logView
         let running = job.status != "completed"
         let logNode: CardJSON = view.code.isEmpty && job.status != "in_progress"
             ? node("\(ids.log).\(job.id)", "Text", props: ["text": .string(CiRun.Copy.emptyLog), "variant": .string("muted")])
@@ -211,7 +210,7 @@ public enum CiRunView {
             "direction": .string("vertical"), "gap": .string("xs"), "align": .string("stretch"),
         ], children: [
             node("\(card).title", "Text", props: ["text": .string(job.check), "variant": .string("title")]),
-            node("\(card).summary", "Text", props: ["text": .string(CiRun.jobSummary(job, now: now)), "variant": .string("muted")]),
+            node("\(card).summary", "Text", props: ["text": .string(page.selectedSummary ?? ""), "variant": .string("muted")]),
         ])
         return node(card, "Stack", props: [
             "direction": .string("vertical"), "gap": .string("md"), "align": .string("stretch"),
@@ -233,9 +232,18 @@ public enum CiRunView {
     ) -> CardJSON {
         let ids = CiRun.TestIds.self
         let run = model.run
-        let selected = requested ?? CiRun.defaultJob(model.jobs, requested: nil)
+        // #EXP-2453: ONE core read for the whole page (the shown job's steps
+        // and log ride along).
+        func steps(of id: String?) -> [CiRun.Step] { id.flatMap { id in model.jobs.first { $0.id == id }?.steps } ?? [] }
+        let page = CiRun.page(
+            run: run, jobs: model.jobs, pullRequest: model.pullRequest, author: model.author, now: now,
+            selected: requested, steps: steps(of: requested), log: log
+        )
+        let selected = page.selected
+        // Without a request the core picked the job: its steps come after.
+        let shownSteps = requested == nil && !steps(of: selected).isEmpty ? CiRun.steps(steps(of: selected), now: now) : page.selectedSteps
         if phone, jobOpen, let selected {
-            return pageStack([jobCard(model, selected, log, now, phone)])
+            return pageStack([jobCard(model, selected, page, shownSteps, phone)])
         }
         // #EXP-2169 "one look": no Breadcrumb (the issue page has none).
         var head: [CardJSON] = []
@@ -259,14 +267,14 @@ public enum CiRunView {
             props: ["direction": .string("horizontal"), "gap": .string("xs"), "align": .string("center"), "wrap": .bool(true)],
             children: (model.context.map { context in
                 [node("\(ids.chips).kind", "Badge", props: ["text": .string(context.badge), "variant": .string("outline")])]
-            } ?? []) + CiRun.chips(run: run, jobs: model.jobs, pullRequest: model.pullRequest, author: model.author, now: now).map { chip in
+            } ?? []) + page.chips.map { chip in
                 var props: [String: CardJSON] = ["label": .string(chip.label)]
                 if let icon = chip.icon { props["icon"] = .string(icon) }
                 if let dot = chip.dot { props["dot"] = .string(dot) }
                 return node("\(ids.chips).\(chip.id)", "Chip", props: props)
             }
         )
-        let actions = CiRun.actions(run)
+        let actions = page.actions
         func button(_ id: String, _ label: String, _ event: String, _ key: Busy?, _ extra: [String: CardJSON] = [:]) -> CardJSON {
             var props: [String: CardJSON] = ["label": .string(label), "size": .string("sm")]
             for (k, v) in extra { props[k] = v }
@@ -341,14 +349,13 @@ public enum CiRunView {
             ]))
             return pageStack(children)
         }
-        let failedJob = model.jobs.first { $0.id == selected && CiRun.jobStatus($0) == .failed }
-        if let failure = CiRun.failureSummary(check: failedJob?.check, log: failedJob == nil ? nil : log) {
+        if let failure = page.failureSummary {
             children.append(node(ids.failure, "Alert", props: [
                 "type": .string("error"), "title": .string(failure.title), "message": .string(failure.message),
             ]))
         }
         if model.jobs.isEmpty { return pageStack(children) }
-        let rows = CiRun.jobRows(model.jobs, now: now)
+        let rows = page.jobRows
         // #EXP-2439: the list's head (its counts wrap in full), a filter field
         // (the host passes its text back as `filter`) and, wide, a scroll of
         // its own.
@@ -356,7 +363,7 @@ public enum CiRunView {
             "direction": .string("vertical"), "gap": .string("xs"), "align": .string("stretch"),
         ], children: [
             node("ci-run-jobs-title", "Text", props: ["text": .string(CiRun.Copy.jobs), "variant": .string("label")]),
-            node("ci-run-jobs-caption", "Text", props: ["text": .string(CiRun.jobsCaption(model.jobs)), "variant": .string("caption")]),
+            node("ci-run-jobs-caption", "Text", props: ["text": .string(page.jobsCaption), "variant": .string("caption")]),
         ])
         let filterField = node("ci-run-jobs-filter", "Input", props: [
             "label": .string(CiRun.Copy.filterJobs), "name": .string("jobFilter"), "type": .string("search"),
@@ -402,7 +409,7 @@ public enum CiRunView {
             if let selected {
                 grid.append(node(
                     "ci-run-detail", "Box",
-                    children: [jobCard(model, selected, log, now, phone)],
+                    children: [jobCard(model, selected, page, shownSteps, phone)],
                     extra: ["style": .object(["minWidth": .number(0), "flexDirection": .string("column")])]
                 ))
             }

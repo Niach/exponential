@@ -336,6 +336,83 @@ public enum CiRun {
         return LogView(code: view.code, highlight: view.highlight.map { Int($0) })
     }
 
+    /// #EXP-2453: everything ONE draw of the run page reads (`CiRunView`),
+    /// from one core call: the jobs cross once, not once per section.
+    public struct Page: Equatable, Sendable {
+        /// The job shown: the requested one, else `defaultJob`.
+        public let selected: String?
+        public let chips: [Chip]
+        public let actions: Actions
+        public let jobRows: [JobRow]
+        public let jobsCaption: String
+        /// Per job (the model's order): `jobStatus`.
+        public let jobStatuses: [Status]
+        public let selectedSummary: String?
+        /// The shown job's steps (`steps`).
+        public let selectedSteps: [TraceItem]
+        public let logView: LogView
+        public let failureSummary: FailureSummary?
+    }
+
+    /// The run page's reads for `selected` (nil = the default job), whose
+    /// `steps` and `log` (as read so far) the caller passes.
+    public static func page(
+        run: Run, jobs: [Job], pullRequest: PullRequest?, author: String?, now: Date, selected: String?, steps: [Step], log: String?
+    ) -> Page {
+        let key = PageKey(
+            run: run, jobs: jobs, pullRequest: pullRequest, author: author, nowMs: nowMs(now), selected: selected, steps: steps,
+            log: log
+        )
+        return lastPage(key) { makePage(key) }
+    }
+
+    /// A draw with the same data (a body re-evaluation) answers from here.
+    private static let lastPage = LastCall<PageKey, Page>()
+
+    private struct PageKey: Equatable, Sendable {
+        let run: Run
+        let jobs: [Job]
+        let pullRequest: PullRequest?
+        let author: String?
+        let nowMs: Int64
+        let selected: String?
+        let steps: [Step]
+        let log: String?
+    }
+
+    private static func makePage(_ key: PageKey) -> Page {
+        let (run, jobs, pullRequest, author, selected, steps, log) = (key.run, key.jobs, key.pullRequest, key.author, key.selected, key.steps, key.log)
+        let made = dc(nil) {
+            try ciRunPage(
+                run: run.dc, jobs: jobs.map(\.dc),
+                pullRequest: pullRequest.map { DcCiPullRequest(number: Int64($0.number), base: $0.base) },
+                author: author, nowMs: key.nowMs, selected: selected, selectedSteps: steps.map(\.dc), log: log
+            )
+        }
+        guard let made else {
+            return Page(
+                selected: selected, chips: [], actions: Actions(primary: nil, fix: false, menu: []), jobRows: [], jobsCaption: "",
+                jobStatuses: jobs.map { _ in .queued }, selectedSummary: nil, selectedSteps: [],
+                logView: LogView(code: log ?? "", highlight: []), failureSummary: nil
+            )
+        }
+        return Page(
+            selected: made.selected,
+            chips: made.chips.map { Chip(id: $0.id, label: $0.label, icon: $0.icon, dot: $0.dot) },
+            actions: Actions(
+                primary: made.actions.primary.map { Actions.Primary($0) }, fix: made.actions.fix,
+                menu: made.actions.menu.compactMap(Actions.MenuItem.init(rawValue:))
+            ),
+            jobRows: made.jobRows.map { JobRow($0) },
+            jobsCaption: made.jobsCaption,
+            jobStatuses: made.jobStatuses.map { Status($0) },
+            selectedSummary: made.selectedSummary,
+            selectedSteps: made.selectedSteps.map { TraceItem(title: $0.title, status: TraceStatus($0.status), description: $0.description) },
+            logView: LogView(code: made.logView.code, highlight: made.logView.highlight.map { Int($0) }),
+            failureSummary: made.failureSummary.map { FailureSummary(title: $0.title, message: $0.message) }
+        )
+    }
+
     /// Which actions the run offers (#EXP-2172; a GitHub run re-runs and
     /// cancels only once its installation accepted Actions: write).
     public static func actions(

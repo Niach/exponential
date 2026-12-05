@@ -185,3 +185,17 @@ private struct CoreJSONParser {
         return nil
     }
 }
+
+/// #EXP-2453: the last answer of a pure core call, by its whole input. A
+/// screen re-evaluates its body far more often than its data changes; an
+/// unchanged input answers from here instead of crossing again.
+final class LastCall<Key: Equatable & Sendable, Value: Sendable>: Sendable {
+    private let last = OSAllocatedUnfairLock<(Key, Value)?>(initialState: nil)
+
+    func callAsFunction(_ key: Key, _ make: () -> Value) -> Value {
+        if let (held, value) = last.withLock({ $0 }), held == key { return value }
+        let value = make()
+        last.withLock { $0 = (key, value) }
+        return value
+    }
+}

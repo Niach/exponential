@@ -66,7 +66,9 @@ public enum DiffTree {
 
     /// The tree (or, with a `query`, the flat match list) for one file set.
     public static func fileTree(_ files: [Diff.File], query: String = "") -> [Node] {
-        dc([]) { try diffFileTree(files: files.map(\.dc), query: query).map(Node.init) }
+        // #EXP-2453: the tree reads paths, statuses and counts, never hunks,
+        // so the lines stay on this side.
+        dc([]) { try diffFileTree(files: files.map(\.dcHeadOnly), query: query).map(Node.init) }
     }
 
     /// The byte-lock projection: one line per node, two spaces per depth, a
