@@ -11,7 +11,7 @@
 use std::rc::Rc;
 
 use domain::app_link::{
-    app_path_team, card_link_opens, classify_app_link, classify_app_link_in_team, expand_team_link, link_open_outcome,
+    app_path_team, card_link_opens, classify_app_link, classify_app_link_in_team, expand_team_link, link_open_outcome, link_team_id,
     AppLink, LinkOpenOutcome, NO_ACCESS,
 };
 use eui_core::host::TextLink;
@@ -581,10 +581,10 @@ fn team_slug_by_id(team_id: &str, cx: &App) -> Option<String> {
 fn team_id_by_slug(team_slug: &str, cx: &App) -> Option<String> {
     let store = Store::try_global(cx)?;
     let teams = store.collections().teams.read(cx);
-    teams
-        .iter()
-        .find(|team| team.slug.as_deref().is_some_and(|slug| slug.eq_ignore_ascii_case(team_slug)))
-        .map(|team| team.id.clone())
+    // #EXP-2516 (app-link.json `teamSlugCases`): a renamed team's old links
+    // still open; a team holding the slug now wins.
+    let teams: Vec<_> = teams.iter().map(|team| (team.id.as_str(), team.slug.as_deref(), team.previous_slugs.as_slice())).collect();
+    link_team_id(team_slug, &teams)
 }
 
 /// `(issue id, board id)` of a synced issue of `team_id`.

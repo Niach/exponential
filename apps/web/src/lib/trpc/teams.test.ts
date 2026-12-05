@@ -320,6 +320,7 @@ describe(`teams.update`, () => {
       `prMergedStatusId`,
       `prOpenedAutomation`,
       `prOpenedStatusId`,
+      `previousSlugs`,
       `slug`,
       `timeZone`,
       `updatedAt`,

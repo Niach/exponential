@@ -195,6 +195,12 @@ export const teams = pgTable(`teams`, {
   id: uuidPk(),
   name: varchar({ length: 255 }).notNull(),
   slug: varchar({ length: 255 }).notNull().unique(),
+  // #EXP-2516: the slugs this team went by before, oldest first. A rename
+  // appends the old one (the `teams_previous_slugs` trigger, so a SQL edit
+  // counts too); `/t/<previous>/…` 301s to the current slug and the apps'
+  // deep links resolve it. Never handed to another team while held here
+  // (`uniqueSlug`). Synced so every client's slug lookup reads it.
+  previousSlugs: text(`previous_slugs`).array().notNull().default(sql`'{}'::text[]`),
   iconUrl: text(`icon_url`),
   // Admin override: 'unlimited' lifts every limit (#EXP-2251; a paid-era
   // 'team' value reads as none). SERVER-ONLY — must stay behind the teams
@@ -280,6 +286,7 @@ export const teams = pgTable(`teams`, {
   ...timestamps,
 }, (table) => [
   uniqueIndex(`uniq_teams_personal_owner`).on(table.ownerId).where(sql`kind = 'personal'`),
+  index(`idx_teams_previous_slugs`).using(`gin`, table.previousSlugs),
 ])
 
 // Better Auth's Drizzle adapter resolves models by snake_case key, so this

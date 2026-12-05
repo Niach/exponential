@@ -130,16 +130,16 @@ abstract class IssueDao(private val db: RoomDatabase) {
     @Query("SELECT EXISTS(SELECT 1 FROM issues WHERE id = :id)")
     abstract suspend fun exists(id: String): Boolean
 
-    // App-link resolution (EXP-92): team SLUG + identifier → issue id.
+    // App-link resolution (EXP-92): team (its id, the link's slug resolved
+    // by `linkTeamId`, #EXP-2516) + identifier → issue id.
     // Deliberately no board-slug predicate (identifiers are
     // team-unique; the board slug in an old link goes stale when an
     // issue moves — the web route also keys on the identifier alone).
     @Query(
         "SELECT i.id FROM issues i JOIN boards p ON p.id = i.board_id " +
-            "JOIN teams w ON w.id = p.team_id " +
-            "WHERE upper(i.identifier) = upper(:identifier) AND w.slug = :teamSlug LIMIT 1"
+            "WHERE upper(i.identifier) = upper(:identifier) AND p.team_id = :teamId LIMIT 1"
     )
-    abstract suspend fun findIdByTeamRef(teamSlug: String, identifier: String): String?
+    abstract suspend fun findIdByTeamRef(teamId: String, identifier: String): String?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun upsert(item: IssueEntity)
@@ -521,10 +521,9 @@ abstract class SessionDao(private val db: RoomDatabase) {
     // App-link resolution (EXP-1288): team SLUG + root id → the id, only when
     // the synced root sits in that team.
     @Query(
-        "SELECT s.id FROM sessions s JOIN teams w ON w.id = s.team_id " +
-            "WHERE s.id = :sessionId AND w.slug = :teamSlug LIMIT 1",
+        "SELECT s.id FROM sessions s WHERE s.id = :sessionId AND s.team_id = :teamId LIMIT 1",
     )
-    abstract suspend fun findIdByTeamRef(teamSlug: String, sessionId: String): String?
+    abstract suspend fun findIdByTeamRef(teamId: String, sessionId: String): String?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun upsert(item: SessionEntity)

@@ -276,6 +276,18 @@ pub fn session_link_team(link_team: &str, row: Option<(Option<&str>, bool)>, syn
     mine.then(|| link_team.to_string())
 }
 
+/// #EXP-2516 (app-link.json `teamSlugCases`): the synced team a link's team
+/// slug names. `teams` = `(id, slug, previous_slugs)` in the given order. A
+/// team holding the slug NOW wins; else the first whose previous slugs hold it
+/// (a rename appends the old slug server-side); else `None` (not a member).
+/// Exact match, no case folding.
+pub fn link_team_id(slug: &str, teams: &[(&str, Option<&str>, &[String])]) -> Option<String> {
+    let current = teams.iter().find(|(_, current, _)| *current == Some(slug));
+    current
+        .or_else(|| teams.iter().find(|(_, _, previous)| previous.iter().any(|old| old == slug)))
+        .map(|(id, _, _)| id.to_string())
+}
+
 /// #EXP-1674: what opening a resolved in-app link does (`openCases`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkOpenOutcome {
@@ -587,6 +599,32 @@ mod tests {
         for case in cases {
             let row = case.row.as_ref().map(|row| (row.team.as_deref(), row.mine));
             assert_eq!(session_link_team(&case.link_team, row, &case.synced), case.team, "{}", case.name);
+        }
+    }
+
+    #[test]
+    fn app_link_fixture_team_slug_cases() {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Team {
+            id: String,
+            slug: String,
+            #[serde(default)]
+            previous_slugs: Vec<String>,
+        }
+        #[derive(Deserialize)]
+        struct Case {
+            name: String,
+            slug: String,
+            teams: Vec<Team>,
+            team: Option<String>,
+        }
+        let fixture: serde_json::Value = serde_json::from_str(FIXTURE).expect("app-link.json parses");
+        let cases: Vec<Case> = serde_json::from_value(fixture["teamSlugCases"].clone()).expect("teamSlugCases");
+        assert!(!cases.is_empty());
+        for case in cases {
+            let teams = case.teams.iter().map(|team| (team.id.as_str(), Some(team.slug.as_str()), team.previous_slugs.as_slice())).collect::<Vec<_>>();
+            assert_eq!(link_team_id(&case.slug, &teams), case.team, "{}", case.name);
         }
     }
 
