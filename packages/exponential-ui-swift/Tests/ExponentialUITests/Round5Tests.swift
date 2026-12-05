@@ -193,14 +193,14 @@ final class Round5Tests: XCTestCase {
 
     // MARK: - Segmented rail + badge
 
-    /// A vertical `bar` = 72 × (items × 56); a vertical `segmented` stacks
+    /// A vertical `bar` = 72 × (items × `$control.tabBar`: 52 in exponential, #EXP-2420); a vertical `segmented` stacks
     /// its items; the badge text is the core's (`99+`, none at 0).
     func testSegmentedRailLaysOutAndBadges() throws {
         let m = try makeModel()
         try m.setNested(json: #"{"id":"row","component":"Stack","props":{"direction":"horizontal","align":"start"},"children":[{"id":"rail","component":"Segmented","props":{"variant":"bar","orientation":"vertical","value":"chats","items":[{"label":"Chats","value":"chats","icon":"message-circle","count":3},{"label":"People","value":"people","icon":"users"},{"label":"Settings","value":"settings","icon":"settings","count":120}]}},{"id":"col","component":"Segmented","props":{"orientation":"vertical","value":"a","items":[{"label":"Alpha","value":"a"},{"label":"Beta","value":"b"}]}}]}"#)
         let rail = m.frame(try XCTUnwrap(m.index(of: "rail")))
         XCTAssertEqual(rail.width, 72, accuracy: 0.5)
-        XCTAssertEqual(rail.height, 3 * 56, accuracy: 0.5)
+        XCTAssertEqual(rail.height, 3 * m.control("tabBar", 56), accuracy: 0.5)
         let col = m.frame(try XCTUnwrap(m.index(of: "col")))
         XCTAssertGreaterThan(col.height, 40, "two stacked segments")
         XCTAssertLessThan(col.width, 200)
