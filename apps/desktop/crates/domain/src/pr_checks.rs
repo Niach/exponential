@@ -241,6 +241,79 @@ pub fn fixture_checks(checks: &serde_json::Value) -> Vec<PullRequestCheckRow> {
         .unwrap_or_default()
 }
 
+// ── #EXP-2512 HELD: a queued job a runner declined (pr-checks.json `held*`) ──
+
+/// `copy.held.runner` / `copy.held.anyRunner`.
+pub const HELD_RUNNER: &str = "Waiting for {runner}'s runner ({why})";
+pub const HELD_ANY_RUNNER: &str = "Waiting for a paused runner ({why})";
+
+/// `copy.held.why`: the reason kind's words (unknown = `other`).
+pub fn held_why(reason: &str) -> &'static str {
+    match reason {
+        "game" => "paused: game",
+        "fullscreen" => "paused: full screen",
+        "update" => "paused: update",
+        _ => "paused",
+    }
+}
+
+/// Why a queued job waits: the declining runner's label (none = unknown) and
+/// the reason kind (game | fullscreen | update | other).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CiHeld {
+    pub runner: Option<String>,
+    pub reason: String,
+}
+
+/// `ciHeldText`: `Waiting for mint's runner (paused: game)`.
+pub fn ci_held_text(held: &CiHeld) -> String {
+    let why = held_why(&held.reason);
+    match held.runner.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+        Some(runner) => HELD_RUNNER.replace("{runner}", runner).replace("{why}", why),
+        None => HELD_ANY_RUNNER.replace("{why}", why),
+    }
+}
+
+/// A synced `ci_runs` row as [`pr_held`] reads it.
+pub struct HeldRun<'a> {
+    pub id: &'a str,
+    pub pull_request_id: Option<&'a str>,
+    pub merge_train_id: Option<&'a str>,
+    pub state: &'a str,
+}
+
+/// A synced `ci_jobs` row as [`pr_held`] reads it.
+pub struct HeldJob<'a> {
+    pub run_id: &'a str,
+    pub status: &'a str,
+    pub position: i64,
+    pub held_by: Option<&'a str>,
+    pub held_reason: Option<&'a str>,
+}
+
+/// `prHeld`: the PR's held wait. Merge state `testing` = the jobs of its
+/// train's runs, `checks` = the jobs of its own pending runs, else none; the
+/// first queued job (run order, then position) carrying a held reason.
+pub fn pr_held(state: &str, pull_request_id: &str, merge_train_id: Option<&str>, runs: &[HeldRun<'_>], jobs: &[HeldJob<'_>]) -> Option<CiHeld> {
+    let mine: Vec<&HeldRun<'_>> = match state {
+        "testing" => runs.iter().filter(|run| merge_train_id.is_some() && run.merge_train_id == merge_train_id).collect(),
+        "checks" => runs.iter().filter(|run| run.pull_request_id == Some(pull_request_id) && run.state == "pending").collect(),
+        _ => Vec::new(),
+    };
+    for run in mine {
+        let held = jobs
+            .iter()
+            .filter(|job| job.run_id == run.id && job.status == "queued" && job.held_reason.is_some_and(|r| !r.is_empty()))
+            .min_by_key(|job| job.position);
+        if let Some(job) = held {
+            let reason = job.held_reason.unwrap_or_default();
+            let reason = if matches!(reason, "game" | "fullscreen" | "update") { reason } else { "other" };
+            return Some(CiHeld { runner: job.held_by.map(str::to_string), reason: reason.to_string() });
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -269,6 +342,63 @@ mod tests {
         assert_eq!(fixture["copy"]["summary"]["passed"], SUMMARY_PASSED);
         assert_eq!(fixture["testIds"]["checksMenu"], TEST_ID_CHECKS_MENU);
         assert_eq!(fixture["testIds"]["checkRow"], TEST_ID_CHECK_ROW);
+        assert_eq!(fixture["copy"]["held"]["runner"], HELD_RUNNER);
+        assert_eq!(fixture["copy"]["held"]["anyRunner"], HELD_ANY_RUNNER);
+        for (reason, words) in fixture["copy"]["held"]["why"].as_object().unwrap() {
+            assert_eq!(held_why(reason), words.as_str().unwrap(), "{reason}");
+        }
+    }
+
+    fn held_of(value: &Value) -> Option<CiHeld> {
+        value.as_object().map(|held| CiHeld {
+            runner: held["runner"].as_str().map(str::to_string),
+            reason: held["reason"].as_str().unwrap().to_string(),
+        })
+    }
+
+    #[test]
+    fn held_text_matches_the_fixture() {
+        for case in fixture()["ciHeldText"].as_array().unwrap() {
+            assert_eq!(ci_held_text(&held_of(&case["held"]).unwrap()), case["expected"].as_str().unwrap());
+        }
+    }
+
+    #[test]
+    fn pr_held_matches_the_fixture() {
+        for case in fixture()["prHeld"].as_array().unwrap() {
+            let runs: Vec<HeldRun<'_>> = case["runs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|run| HeldRun {
+                    id: run["id"].as_str().unwrap(),
+                    pull_request_id: run["pullRequestId"].as_str(),
+                    merge_train_id: run["mergeTrainId"].as_str(),
+                    state: run["state"].as_str().unwrap(),
+                })
+                .collect();
+            let jobs: Vec<HeldJob<'_>> = case["jobs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|job| HeldJob {
+                    run_id: job["runId"].as_str().unwrap(),
+                    status: job["status"].as_str().unwrap(),
+                    position: job["position"].as_i64().unwrap_or(0),
+                    held_by: job["heldBy"].as_str(),
+                    held_reason: job["heldReason"].as_str(),
+                })
+                .collect();
+            let input = &case["input"];
+            let got = pr_held(
+                input["state"].as_str().unwrap(),
+                input["pullRequestId"].as_str().unwrap(),
+                input["mergeTrainId"].as_str(),
+                &runs,
+                &jobs,
+            );
+            assert_eq!(got, held_of(&case["expected"]), "{}", case["name"]);
+        }
     }
 
     #[test]

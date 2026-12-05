@@ -1210,6 +1210,10 @@ pub struct CiJobRow {
     #[serde(default)]
     pub external_url: Option<String>,
     #[serde(default)]
+    pub held_by: Option<String>,
+    #[serde(default)]
+    pub held_reason: Option<String>,
+    #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]
     pub updated_at: Option<String>,

@@ -209,6 +209,33 @@ class ChatViewModel @Inject constructor(
             }
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** #EXP-2512 (pr-checks.json `prHeld`): the Guide PR's wait on a runner
+     *  that declined its job, off the synced CI runs + jobs (null = none). */
+    val guideHeld: StateFlow<com.exponential.app.domain.PrChecks.Held?> =
+        combine(dbFlow, pullRequests.map { SessionTree.guidePullRequest(it) }.distinctUntilChanged()) { db, pr -> db to pr }
+            .flatMapLatest { (db, pr) ->
+                val state = pr?.let { com.exponential.app.domain.MergeTrain.prMergeState(it.state, it.mergeState) }
+                if (db == null || pr == null || (state != "checks" && state != "testing")) {
+                    flowOf(null)
+                } else {
+                    db.ciRunDao().observeForPullRequest(pr.id, pr.mergeTrainId?.takeIf { it.isNotEmpty() }).flatMapLatest { runs ->
+                        if (runs.isEmpty()) {
+                            flowOf(null)
+                        } else {
+                            db.ciJobDao().observeHeld(runs.map { it.id }).map { jobs ->
+                                com.exponential.app.domain.PrChecks.prHeld(
+                                    state.orEmpty(), pr.id, pr.mergeTrainId,
+                                    runs.map { com.exponential.app.domain.PrChecks.HeldRun(it.id, it.pullRequestId, it.mergeTrainId, it.state) },
+                                    jobs.map { com.exponential.app.domain.PrChecks.HeldJob(it.runId, it.status, it.position ?: 0, it.heldBy, it.heldReason) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     /** S-3 (session-chat.json `chatModeCases`): an agent conversation
      *  paints chat bubbles (`chatMode`), a chat its transcript. */
     val isAgent: StateFlow<Boolean> = root.map {

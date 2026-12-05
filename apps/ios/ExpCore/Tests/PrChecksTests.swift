@@ -57,6 +57,43 @@ final class PrChecksTests: XCTestCase {
         let testIds = try XCTUnwrap(fixture["testIds"] as? [String: String])
         XCTAssertEqual(testIds["checksMenu"], PrChecks.TestIds.checksMenu)
         XCTAssertEqual(testIds["checkRow"], PrChecks.TestIds.checkRow)
+        let held = try XCTUnwrap(copy["held"] as? [String: Any])
+        XCTAssertEqual(held["runner"] as? String, PrChecks.HeldCopy.runner)
+        XCTAssertEqual(held["anyRunner"] as? String, PrChecks.HeldCopy.anyRunner)
+        XCTAssertEqual(held["why"] as? [String: String], PrChecks.HeldCopy.why)
+    }
+
+    /// #EXP-2512 HELD.
+    func testHeldTextReplaysEveryCase() throws {
+        for item in try cases("ciHeldText") {
+            let held = try XCTUnwrap(MergeTrainTests.held(item["held"]))
+            XCTAssertEqual(PrChecks.heldText(held), item["expected"] as? String)
+        }
+    }
+
+    func testPrHeldReplaysEveryCase() throws {
+        for item in try cases("prHeld") {
+            let name = item["name"] as? String ?? "?"
+            let input = try XCTUnwrap(item["input"] as? [String: Any], name)
+            let runs = try XCTUnwrap(item["runs"] as? [[String: Any]], name).map {
+                PrChecks.HeldRun(
+                    id: $0["id"] as? String ?? "", pullRequestId: $0["pullRequestId"] as? String,
+                    mergeTrainId: $0["mergeTrainId"] as? String, state: $0["state"] as? String ?? ""
+                )
+            }
+            let jobs = try XCTUnwrap(item["jobs"] as? [[String: Any]], name).map {
+                PrChecks.HeldJob(
+                    runId: $0["runId"] as? String ?? "", status: $0["status"] as? String ?? "",
+                    position: $0["position"] as? Int ?? 0, heldBy: $0["heldBy"] as? String,
+                    heldReason: $0["heldReason"] as? String
+                )
+            }
+            let held = PrChecks.prHeld(
+                state: input["state"] as? String ?? "", pullRequestId: input["pullRequestId"] as? String ?? "",
+                mergeTrainId: input["mergeTrainId"] as? String, runs: runs, jobs: jobs
+            )
+            XCTAssertEqual(held, MergeTrainTests.held(item["expected"]), name)
+        }
     }
 
     func testFormatDurationReplaysEveryCase() throws {

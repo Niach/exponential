@@ -1,5 +1,6 @@
 import contract from "../contract.json" with { type: "json" }
 import fixture from "../fixtures-runtime/merge-train.json" with { type: "json" }
+import { ciHeldText, type CiHeld } from "./pr-checks"
 
 // EXP-1707 (fixtures/merge-train.json, epic #EXP-1704): the merge train's
 // pure half. Readiness, the per-PR state machine, batching + bisect, the
@@ -822,6 +823,8 @@ export interface StatusPillInput {
   stack: boolean
   /** The PR's check rows (a status pill with none is readonly). */
   checks: number
+  /** #EXP-2512: a runner declined its waiting job (pr-checks.json `prHeld`). */
+  held?: CiHeld | null
 }
 
 export interface StatusPillView {
@@ -864,7 +867,9 @@ export function statusPill(input: StatusPillInput): StatusPillView {
           tap: `approve`,
           confirm: input.stack ? `stack` : `merge`,
         }
-      return status(input.wait === `session` ? copy.sessionWorking : copy.checksRunning, `spinner`)
+      if (input.wait === `session`) return status(copy.sessionWorking, `spinner`)
+      if (input.held) return status(ciHeldText(input.held), `ci-queued`)
+      return status(copy.checksRunning, `spinner`)
     case `queued`:
       // #FEED-314: the forge refused its landing; the worker retries.
       if (input.wait === `forge`) return status(copy.forgeError, `ci-queued`, `red`)
@@ -873,6 +878,7 @@ export function statusPill(input: StatusPillInput): StatusPillView {
         `ci-queued`
       )
     case `testing`: {
+      if (input.held) return status(ciHeldText(input.held), `ci-queued`)
       const others = (input.batchSize ?? 1) - 1
       return status(others > 0 ? copy.testingWith.replace(`{count}`, String(others)) : copy.testing, `spinner`)
     }

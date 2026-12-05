@@ -1100,6 +1100,10 @@ interface CiRunDao {
     @Query("SELECT * FROM ci_runs WHERE repository_id = :repositoryId ORDER BY number DESC")
     fun observeByRepository(repositoryId: String): Flow<List<CiRunEntity>>
 
+    /** #EXP-2512 (pr-checks.json `prHeld`): a PR's own runs and its train's, newest first. */
+    @Query("SELECT * FROM ci_runs WHERE pull_request_id = :pullRequestId OR (:trainId IS NOT NULL AND merge_train_id = :trainId) ORDER BY created_at DESC")
+    fun observeForPullRequest(pullRequestId: String, trainId: String?): Flow<List<CiRunEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: CiRunEntity)
 
@@ -1162,6 +1166,10 @@ interface CiJobDao {
     /** #EXP-2172 (ci-page.json): every job (run statuses, runner slots). */
     @Query("SELECT * FROM ci_jobs")
     fun observeAll(): Flow<List<CiJobEntity>>
+
+    /** #EXP-2512: the queued jobs of these runs a runner declined (held). */
+    @Query("SELECT * FROM ci_jobs WHERE run_id IN (:runIds) AND status = 'queued' AND held_reason IS NOT NULL")
+    fun observeHeld(runIds: List<String>): Flow<List<CiJobEntity>>
 
     @Query("SELECT * FROM ci_jobs WHERE runner_device_id = :deviceRowId ORDER BY started_at DESC LIMIT :limit")
     fun observeByRunner(deviceRowId: String, limit: Int): Flow<List<CiJobEntity>>

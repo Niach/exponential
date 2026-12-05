@@ -3708,6 +3708,27 @@ public final class DatabaseManager: @unchecked Sendable {
             }
         }
 
+        // v127 (#EXP-2512, pr-checks.json HELD): `ci_jobs.held_by` +
+        // `held_reason` (a queued job a paused runner declined); the ci-jobs
+        // cursor resets only when the columns were added, so synced rows
+        // re-arrive carrying them.
+        migrator.registerMigration("v127_ci_job_held") { db in
+            guard try db.tableExists("ci_jobs") else { return }
+            let existing = Set(try db.columns(in: "ci_jobs").map(\.name))
+            let added = ["held_by", "held_reason"].filter { !existing.contains($0) }
+            guard !added.isEmpty else { return }
+            try db.alter(table: "ci_jobs") { t in
+                for column in added { t.add(column: column, .text) }
+            }
+            if try db.tableExists("electric_offsets") {
+                try db.execute(sql: """
+                    UPDATE "electric_offsets"
+                    SET "handle" = '', "offset" = '-1', "needs_refetch" = 1, "is_live" = 0
+                    WHERE "shape" = 'ci-jobs'
+                    """)
+            }
+        }
+
         return migrator
     }
 

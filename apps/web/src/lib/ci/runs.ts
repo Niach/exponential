@@ -35,6 +35,7 @@ import {
 } from "@exp/ecode"
 import { readWorkflowText } from "@exp/ecode/workflow-text"
 import { RUNNER_DEFAULTS as RUNNER_SETTINGS_DEFAULTS, runnerUnsupported } from "@exp/domain-contract/ci-run"
+import { ciHeldReason } from "@exp/domain-contract/pr-checks"
 import { db } from "@/db/connection"
 import {
   ciJobs,
@@ -859,6 +860,28 @@ export async function dispatchQueued(scope: { teamId?: string } = {}, now: Date 
 
 // ── the runner's side ───────────────────────────────────────────────────
 
+/** #EXP-2512 (pr-checks.json HELD): a runner answered its `ci_job` command
+ *  without claiming (a game, a full-screen app, an update; old builds'
+ *  texts too): while the job is still queued and dispatched to that device,
+ *  the job records who holds it and why, until a claim clears it. → held. */
+export async function recordJobDecline(args: {
+  deviceRowId: string
+  payload: Record<string, unknown>
+  ok: boolean
+  message: string | null
+}): Promise<boolean> {
+  const jobId = typeof args.payload.jobId === `string` ? args.payload.jobId : null
+  const reason = ciHeldReason(args.ok, args.message)
+  if (!jobId || !reason) return false
+  const [device] = await db.select({ label: devices.label }).from(devices).where(eq(devices.id, args.deviceRowId)).limit(1)
+  const held = await db
+    .update(ciJobs)
+    .set({ heldDeviceId: args.deviceRowId, heldBy: device?.label ?? null, heldReason: reason })
+    .where(and(eq(ciJobs.id, jobId), eq(ciJobs.status, `queued`), eq(ciJobs.dispatchedDeviceId, args.deviceRowId)))
+    .returning({ id: ciJobs.id })
+  return held.length > 0
+}
+
 export interface ClaimedJob {
   token: string
   job: {
@@ -934,6 +957,10 @@ export async function claimJob(args: { userId: string; deviceId: string; jobId: 
         lastBeatAt: now,
         jobTokenHash: hashJobToken(token),
         logKey: `ci-logs/${job.teamId}/${job.id}`,
+        // #EXP-2512: a claim ends any runner's hold.
+        heldDeviceId: null,
+        heldBy: null,
+        heldReason: null,
       })
       .where(and(eq(ciJobs.id, job.id), eq(ciJobs.status, `queued`)))
       .returning()
