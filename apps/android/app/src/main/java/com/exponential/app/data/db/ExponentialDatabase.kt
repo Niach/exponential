@@ -170,12 +170,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     //      session_reads.story_seen_at leave the synced rows, AutoMigration
     //      145 -> 146 dropping both columns ([DropUltracodeAndStorySeenAt]);
     //      no shape refetches (the remaining columns are unchanged).
+    // v147 (#EXP-2512): ci_jobs.held_by + held_reason (a runner's hold on a
+    //      queued job), AutoMigration 146 -> 147; no shape refetches (a hold
+    //      arrives as an update of its own).
     version = ROOM_SCHEMA_VERSION,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 143, to = 144),
         AutoMigration(from = 144, to = 145, spec = RefetchCloudDevices::class),
         AutoMigration(from = 145, to = 146, spec = DropUltracodeAndStorySeenAt::class),
+        AutoMigration(from = 146, to = 147),
     ],
 )
 @TypeConverters(StringListConverters::class)

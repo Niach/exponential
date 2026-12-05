@@ -1,5 +1,5 @@
 {
-  "$comment": "EXP-1610 (server half of #EXP-1608): CI on a pull request, provider-neutral. ROWS: `pull_request_checks` = one row per check NAME at the PR's head commit (`head_sha`, `name`, `status` contract prCheckStatus, `conclusion` contract prCheckConclusion or null while running, `required` = a required check of the base branch, `started_at`, `completed_at`, `details_url` = the logs link); a newer head replaces the older head's rows, a late delivery for an older head is dropped. `pull_requests.checks_state` = the aggregate (contract prChecksState, `aggregate` below: none = no rows, failure wins over pending; #FEED-315 Danny 2026-11-29: a `cancelled` check is PENDING, never red: a push or a person stopped it and its re-run decides). #FEED-315 (2026-11-29, #3535 sat 4 h `failing` on runs of its previous head while GitHub had it green): the rows are per PR AT ITS HEAD: `pull_requests.head_sha` = the forge's current head of the PR (GitHub: written by `pull_request` opened/synchronize/reopened and by a repair read of the head branch; eCode: its own branch), and a check write for another commit is DROPPED, never compared by start time (an old head's cancelled or workflow_dispatch run arrives later and started later); a check delivery without `pull_requests` attaches by its head branch only when its commit is that head, and a `workflow_run` attaches by branch only for a pull_request / pull_request_target run (ci/github-runs.ts); a suite's repair reads at the PR's head, never at a superseded suite's commit (an unknown or disputed head = the head branch's tip, which then becomes the head). Both sync (shape `pull-request-checks`, team-scoped, member-only), so no client calls GitHub. WRITERS: GitHub's `check_run` webhook upserts a row; `check_suite`/`workflow_run` `completed` and the next `exponential_pr` read (throttled, one conditional GET of the head's check runs) repair a missed delivery (read at the head sha when known; a read cut at the page cap upserts without dropping rows); agents never poll; a `pull_request` `synchronize` (a push, a rebase) reads the new head at once. SWEEP (webhook-independent; the App's check events are a grant a person accepts, and without them a chat that ended its turn never heard CI): every watchdog tick re-reads (throttled per PR, skipped on a low installation budget or a known checks:read refusal) the live PRs whose checks are pending and that changed in the last 6 h, or that have none and changed in the last 30 min, or (#FEED-315) that are `failure` with a row at another commit than the PR's head, at most 50 a tick; a GITHUB_POLLING instance (no webhooks reach it) also repairs its live PRs whose checks were read at an older head, inside the poller's budget back-off. Without the App's checks:read permission nothing is known: state none, never an error; the 403 is remembered per installation (~45 min), so a missing permission costs no calls. eCode's own CI writes the same rows later. WAKE (`wake`, #FEED-199): a `pr_checks` line fires only for the PR's CURRENT head (a delivery for a commit that is no longer the head is dropped, never written) and only once the REQUIRED checks reported: the gated checks = the base branch's required check names when it names any (a required name with no row yet = not reported; other workflows finishing early never wake), else every row; a `cancelled` run is no outcome (superseded by a push/rebase, or stopped): it reports nothing; failure = a gated check completed with a failing conclusion other than cancelled (wins: the first red required check is news); success = every gated check completed and none failing or cancelled; else no wake (null). It then wakes ONE `pr_checks` event line in the PR's session (its opener while live, else the chat's root): `CI on #N: success.` / `CI on #N: failure (name (logs url), …).` (`wakeText`; #FEED-343: no failing name known = `CI on #N: failure.`, never a bare `()`), once per PR, head and state. A check still queued `queuedFlagMinutes` (contract prChecks) after it was created is flagged ONCE the same way (`queuedText`). MCP: every `exponential_pr` op returns `checks` = {state, total, failing[{name, url, required}], pending[names]} (`brief`). UNKNOWN (#FEED-198): `state none, total 0` alone cannot say whether CI never ran or nobody could read it, so a brief with no rows also carries what the last read found (`unknownText`): `unknown` = no_permission (GitHub refused the check runs: the App's checks:read is not accepted on this installation, and its check events are off too), not_installed (no installation token reaches the repo), unreadable (rate limited or a failed read: it heals on a later read), no_runs (GitHub answered and holds no run at the head: no CI triggered), plus `note` = that reason's sentence. A HOSTED repo (provider ecode, #EXP-2192) has no GitHub to ask: its repair reads our own CI's runs at the PR's head (the newest run's job per check name, the base's required checks) and never sets `unknown` (a hosted PR without a run at its head is state none, no note). Both keys are absent while rows exist or before any read, so a reader that ignores them sees the same brief as before. `pr merge` reports them; it never merges past CI: the merge train (merge-train.json) lands a PR only once its GATED checks (`gatedChecks`: the required checks when the base names any, else every check) are green or absent. Agents never poll api.github.com: they end their turn and the bus wakes them. #EXP-1611 adds the UI x4 (checks list) on this fixture. #EXP-1611 UI x4 (web, desktop, iOS, Android; every client syncs `pull-request-checks` + `pull_requests.checks_state` and replays the cases below; no client calls GitHub). THE PR SURFACE = the chat header (session-chat.json `guidePullRequest`: the status pill + the `…` menu, every tab, phones included); no other surface draws checks. HEADER PILL = merge-train.json `statusPill` (its tap opens the Checks submenu below). CHECKS LIST = the `…` menu's leading `checks` submenu (merge-train.json `mergeMenuEntries`: `checks` first whenever the PR has at least one row, any PR state, any viewer), THE Menu x4 (md+/IDE a submenu flyout, phones a pushed sheet page): the entry = icon `checksSummary(rows).glyph` (tinted by its tone), label `copy.checks`, value `checksSummary(rows).value`; its rows = `checksList(rows, now)` in order, each THE menu item: icon `glyph` tinted `tone` (`ci-running` = THE Spinner), label = the check name, value = `duration` (none = no value), a pick opens `url` (details_url, the logs) in the browser; a row without a url is disabled. GLYPHS (icons.json concepts): queued ci-queued, in_progress ci-running, completed + a failing conclusion ci-failed (red), success ci-passed (green), any other conclusion (cancelled, neutral, skipped, stale) ci-skipped (muted); tone muted otherwise. ORDER: failed, running, queued, passed, skipped; ties by name (code-point order). DURATION (`checkDuration`): completed = completedAt - startedAt, in_progress = now - startedAt, else null (queued, or a missing start); `formatDuration(ms)` = `42s`, `3m 5s`, `1h 2m` (floor, negative = 0s). SUMMARY: failure = ci-failed red `{count} failing` (count = failing rows), pending = ci-running `{count} running` (rows not completed or cancelled), success = ci-passed green `{count} passed` (every row), none = null (no entry). EVENT LINE: `pr_checks` (session-chat.json copy.events, `CI on PR {pr}`) draws like every PR event line x4. STYLEGUIDE: entry `pr-checks` (the status pills + the open checks submenu as a static menu panel over `specimen`); view-catalog `pr-checks`. #EXP-1707 (merge-train.json, the merge train): the header pill is a merge STATUS (`statusPill`: Checks running, Queued · 2nd, Testing with 3, Merged, Conflict, Checks failing, ...) whose tap opens this fixture's Checks submenu; the person's Merge is Needs approval (`approval` mode) or Merge now in the `…`. The train tests every unit, so MERGE_CHECK_GATE, `gate` and `gateText` left with #EXP-1709 (`pr merge` = queue now / report the position; `force` = Merge now, merge-train.json). `pr_checks` wakes stay as they are: a red own head is merge-train `failing` before the train, without a bounce.",
+  "$comment": "EXP-1610 (server half of #EXP-1608): CI on a pull request, provider-neutral. ROWS: `pull_request_checks` = one row per check NAME at the PR's head commit (`head_sha`, `name`, `status` contract prCheckStatus, `conclusion` contract prCheckConclusion or null while running, `required` = a required check of the base branch, `started_at`, `completed_at`, `details_url` = the logs link); a newer head replaces the older head's rows, a late delivery for an older head is dropped. `pull_requests.checks_state` = the aggregate (contract prChecksState, `aggregate` below: none = no rows, failure wins over pending; #FEED-315 Danny 2026-11-29: a `cancelled` check is PENDING, never red: a push or a person stopped it and its re-run decides). #FEED-315 (2026-11-29, #3535 sat 4 h `failing` on runs of its previous head while GitHub had it green): the rows are per PR AT ITS HEAD: `pull_requests.head_sha` = the forge's current head of the PR (GitHub: written by `pull_request` opened/synchronize/reopened and by a repair read of the head branch; eCode: its own branch), and a check write for another commit is DROPPED, never compared by start time (an old head's cancelled or workflow_dispatch run arrives later and started later); a check delivery without `pull_requests` attaches by its head branch only when its commit is that head, and a `workflow_run` attaches by branch only for a pull_request / pull_request_target run (ci/github-runs.ts); a suite's repair reads at the PR's head, never at a superseded suite's commit (an unknown or disputed head = the head branch's tip, which then becomes the head). Both sync (shape `pull-request-checks`, team-scoped, member-only), so no client calls GitHub. WRITERS: GitHub's `check_run` webhook upserts a row; `check_suite`/`workflow_run` `completed` and the next `exponential_pr` read (throttled, one conditional GET of the head's check runs) repair a missed delivery (read at the head sha when known; a read cut at the page cap upserts without dropping rows); agents never poll; a `pull_request` `synchronize` (a push, a rebase) reads the new head at once. SWEEP (webhook-independent; the App's check events are a grant a person accepts, and without them a chat that ended its turn never heard CI): every watchdog tick re-reads (throttled per PR, skipped on a low installation budget or a known checks:read refusal) the live PRs whose checks are pending and that changed in the last 6 h, or that have none and changed in the last 30 min, or (#FEED-315) that are `failure` with a row at another commit than the PR's head, at most 50 a tick; a GITHUB_POLLING instance (no webhooks reach it) also repairs its live PRs whose checks were read at an older head, inside the poller's budget back-off. Without the App's checks:read permission nothing is known: state none, never an error; the 403 is remembered per installation (~45 min), so a missing permission costs no calls. eCode's own CI writes the same rows later. WAKE (`wake`, #FEED-199): a `pr_checks` line fires only for the PR's CURRENT head (a delivery for a commit that is no longer the head is dropped, never written) and only once the REQUIRED checks reported: the gated checks = the base branch's required check names when it names any (a required name with no row yet = not reported; other workflows finishing early never wake), else every row; a `cancelled` run is no outcome (superseded by a push/rebase, or stopped): it reports nothing; failure = a gated check completed with a failing conclusion other than cancelled (wins: the first red required check is news); success = every gated check completed and none failing or cancelled; else no wake (null). It then wakes ONE `pr_checks` event line in the PR's session (its opener while live, else the chat's root): `CI on #N: success.` / `CI on #N: failure (name (logs url), …).` (`wakeText`; #FEED-343: no failing name known = `CI on #N: failure.`, never a bare `()`), once per PR, head and state. A check still queued `queuedFlagMinutes` (contract prChecks) after it was created is flagged ONCE the same way (`queuedText`). MCP: every `exponential_pr` op returns `checks` = {state, total, failing[{name, url, required}], pending[names]} (`brief`). UNKNOWN (#FEED-198): `state none, total 0` alone cannot say whether CI never ran or nobody could read it, so a brief with no rows also carries what the last read found (`unknownText`): `unknown` = no_permission (GitHub refused the check runs: the App's checks:read is not accepted on this installation, and its check events are off too), not_installed (no installation token reaches the repo), unreadable (rate limited or a failed read: it heals on a later read), no_runs (GitHub answered and holds no run at the head: no CI triggered), plus `note` = that reason's sentence. A HOSTED repo (provider ecode, #EXP-2192) has no GitHub to ask: its repair reads our own CI's runs at the PR's head (the newest run's job per check name, the base's required checks) and never sets `unknown` (a hosted PR without a run at its head is state none, no note). Both keys are absent while rows exist or before any read, so a reader that ignores them sees the same brief as before. `pr merge` reports them; it never merges past CI: the merge train (merge-train.json) lands a PR only once its GATED checks (`gatedChecks`: the required checks when the base names any, else every check) are green or absent. Agents never poll api.github.com: they end their turn and the bus wakes them. #EXP-1611 adds the UI x4 (checks list) on this fixture. #EXP-1611 UI x4 (web, desktop, iOS, Android; every client syncs `pull-request-checks` + `pull_requests.checks_state` and replays the cases below; no client calls GitHub). THE PR SURFACE = the chat header (session-chat.json `guidePullRequest`: the status pill + the `…` menu, every tab, phones included); no other surface draws checks. HEADER PILL = merge-train.json `statusPill` (its tap opens the Checks submenu below). CHECKS LIST = the `…` menu's leading `checks` submenu (merge-train.json `mergeMenuEntries`: `checks` first whenever the PR has at least one row, any PR state, any viewer), THE Menu x4 (md+/IDE a submenu flyout, phones a pushed sheet page): the entry = icon `checksSummary(rows).glyph` (tinted by its tone), label `copy.checks`, value `checksSummary(rows).value`; its rows = `checksList(rows, now)` in order, each THE menu item: icon `glyph` tinted `tone` (`ci-running` = THE Spinner), label = the check name, value = `duration` (none = no value), a pick opens `url` (details_url, the logs) in the browser; a row without a url is disabled. GLYPHS (icons.json concepts): queued ci-queued, in_progress ci-running, completed + a failing conclusion ci-failed (red), success ci-passed (green), any other conclusion (cancelled, neutral, skipped, stale) ci-skipped (muted); tone muted otherwise. ORDER: failed, running, queued, passed, skipped; ties by name (code-point order). DURATION (`checkDuration`): completed = completedAt - startedAt, in_progress = now - startedAt, else null (queued, or a missing start); `formatDuration(ms)` = `42s`, `3m 5s`, `1h 2m` (floor, negative = 0s). SUMMARY: failure = ci-failed red `{count} failing` (count = failing rows), pending = ci-running `{count} running` (rows not completed or cancelled), success = ci-passed green `{count} passed` (every row), none = null (no entry). EVENT LINE: `pr_checks` (session-chat.json copy.events, `CI on PR {pr}`) draws like every PR event line x4. STYLEGUIDE: entry `pr-checks` (the status pills + the open checks submenu as a static menu panel over `specimen`); view-catalog `pr-checks`. #EXP-1707 (merge-train.json, the merge train): the header pill is a merge STATUS (`statusPill`: Checks running, Queued · 2nd, Testing with 3, Merged, Conflict, Checks failing, ...) whose tap opens this fixture's Checks submenu; the person's Merge is Needs approval (`approval` mode) or Merge now in the `…`. The train tests every unit, so MERGE_CHECK_GATE, `gate` and `gateText` left with #EXP-1709 (`pr merge` = queue now / report the position; `force` = Merge now, merge-train.json). `pr_checks` wakes stay as they are: a red own head is merge-train `failing` before the train, without a bounce. #EXP-2512 HELD (Danny 2026-12-05: merges may wait while a runner pauses for a game, but a waiting train must say so, and nobody escalates it): a desktop runner DECLINES a dispatched `ci_job` command before claiming it (ci-runner `decline`: `Paused: a game is running.`, `Paused: a full-screen app is running.`, `An update is waiting: …`, `This computer cannot run CI jobs: …`). `ciHeldReason(ok, message)` maps that answer (old builds' texts included) to a reason kind: game | fullscreen | update | other (another `Paused:` text, or any failed answer); `Claimed.` and `Another runner has this job.` are no decline (null). When such an answer completes the command while its job is still `queued` and dispatched to that device, the server records it on the job: `ci_jobs.held_reason` + `held_by` (the device's label then; synced, a viewer may not see the device row) + `held_device_id` (server-only); a claim clears all three. `ciHeldText`: `Waiting for {runner}'s runner ({why})`, why = `paused: game` | `paused: full screen` | `paused: update` | `paused`; no label = `Waiting for a paused runner ({why})` (`copy.held`). `prHeld(pr, runs, jobs)` = the PR's held wait from the synced `ci_runs` + `ci_jobs`: merge state `testing` = the jobs of the runs testing its train (`merge_train_id`), `checks` = the jobs of its own pending runs (`pull_request_id`), else none; the first queued job (run order, then `position`) carrying a held reason. UI x4: merge-train.json `statusPill` takes it as `held` (THE header pill reads the wait, ci-queued, muted). AGENTS: the 30-min queued line names it and says it is expected (`queuedText` with `held`: `…; waiting for mint's runner (paused: game). That is expected: it starts when the runner frees up, no need to escalate.`), never `Tell a person`.",
   "aggregate": [
     {
       "name": "no checks",
@@ -165,6 +165,29 @@
         "android-emulator"
       ],
       "expected": "CI on #7: android-emulator queued for 30+ minutes; no runner picked it up. Tell a person if it stays queued."
+    },
+    {
+      "number": 7,
+      "names": [
+        "ecode-test",
+        "ecode-build"
+      ],
+      "held": {
+        "runner": "mint",
+        "reason": "game"
+      },
+      "expected": "CI on #7: ecode-test, ecode-build queued for 30+ minutes; waiting for mint's runner (paused: game). That is expected: it starts when the runner frees up, no need to escalate."
+    },
+    {
+      "number": 7,
+      "names": [
+        "ecode-test"
+      ],
+      "held": {
+        "runner": null,
+        "reason": "update"
+      },
+      "expected": "CI on #7: ecode-test queued for 30+ minutes; waiting for a paused runner (paused: update). That is expected: it starts when the runner frees up, no need to escalate."
     }
   ],
   "brief": [
@@ -241,6 +264,16 @@
       "failing": "{count} failing",
       "running": "{count} running",
       "passed": "{count} passed"
+    },
+    "held": {
+      "runner": "Waiting for {runner}'s runner ({why})",
+      "anyRunner": "Waiting for a paused runner ({why})",
+      "why": {
+        "game": "paused: game",
+        "fullscreen": "paused: full screen",
+        "update": "paused: update",
+        "other": "paused"
+      }
     }
   },
   "testIds": {
@@ -789,6 +822,431 @@
         "gate"
       ],
       "expected": "failure"
+    }
+  ],
+  "ciHeldReason": [
+    {
+      "name": "old build: a game",
+      "ok": true,
+      "message": "Paused: a game is running.",
+      "expected": "game"
+    },
+    {
+      "name": "old build: a full-screen app",
+      "ok": true,
+      "message": "Paused: a full-screen app is running.",
+      "expected": "fullscreen"
+    },
+    {
+      "name": "old build: an update waits",
+      "ok": true,
+      "message": "An update is waiting: this runner takes no new jobs.",
+      "expected": "update"
+    },
+    {
+      "name": "another pause",
+      "ok": true,
+      "message": "Paused: on battery.",
+      "expected": "other"
+    },
+    {
+      "name": "cannot run jobs",
+      "ok": false,
+      "message": "This computer cannot run CI jobs: no sandbox helper.",
+      "expected": "other"
+    },
+    {
+      "name": "claimed: not a decline",
+      "ok": true,
+      "message": "Claimed.",
+      "expected": null
+    },
+    {
+      "name": "lost the race: not a decline",
+      "ok": true,
+      "message": "Another runner has this job.",
+      "expected": null
+    }
+  ],
+  "ciHeldText": [
+    {
+      "held": {
+        "runner": "mint",
+        "reason": "game"
+      },
+      "expected": "Waiting for mint's runner (paused: game)"
+    },
+    {
+      "held": {
+        "runner": "mint",
+        "reason": "fullscreen"
+      },
+      "expected": "Waiting for mint's runner (paused: full screen)"
+    },
+    {
+      "held": {
+        "runner": "Ana's Mac",
+        "reason": "update"
+      },
+      "expected": "Waiting for Ana's Mac's runner (paused: update)"
+    },
+    {
+      "held": {
+        "runner": "mint",
+        "reason": "other"
+      },
+      "expected": "Waiting for mint's runner (paused)"
+    },
+    {
+      "held": {
+        "runner": null,
+        "reason": "game"
+      },
+      "expected": "Waiting for a paused runner (paused: game)"
+    },
+    {
+      "held": {
+        "runner": "  ",
+        "reason": "game"
+      },
+      "expected": "Waiting for a paused runner (paused: game)"
+    }
+  ],
+  "prHeld": [
+    {
+      "name": "checks: the first held queued job of its pending run",
+      "input": {
+        "state": "checks",
+        "pullRequestId": "pr1",
+        "mergeTrainId": null
+      },
+      "runs": [
+        {
+          "id": "r1",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "pending"
+        },
+        {
+          "id": "r0",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "failure"
+        },
+        {
+          "id": "t1",
+          "pullRequestId": null,
+          "mergeTrainId": "mt1",
+          "state": "pending"
+        }
+      ],
+      "jobs": [
+        {
+          "runId": "r1",
+          "status": "completed",
+          "position": 0,
+          "heldBy": null,
+          "heldReason": null
+        },
+        {
+          "runId": "r1",
+          "status": "queued",
+          "position": 2,
+          "heldBy": "mint",
+          "heldReason": "fullscreen"
+        },
+        {
+          "runId": "r1",
+          "status": "queued",
+          "position": 1,
+          "heldBy": "mint",
+          "heldReason": "game"
+        },
+        {
+          "runId": "r0",
+          "status": "queued",
+          "position": 0,
+          "heldBy": "old",
+          "heldReason": "update"
+        },
+        {
+          "runId": "t1",
+          "status": "queued",
+          "position": 0,
+          "heldBy": "mint",
+          "heldReason": "update"
+        }
+      ],
+      "expected": {
+        "runner": "mint",
+        "reason": "game"
+      }
+    },
+    {
+      "name": "testing: its train run's jobs",
+      "input": {
+        "state": "testing",
+        "pullRequestId": "pr1",
+        "mergeTrainId": "mt1"
+      },
+      "runs": [
+        {
+          "id": "r1",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "pending"
+        },
+        {
+          "id": "r0",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "failure"
+        },
+        {
+          "id": "t1",
+          "pullRequestId": null,
+          "mergeTrainId": "mt1",
+          "state": "pending"
+        }
+      ],
+      "jobs": [
+        {
+          "runId": "r1",
+          "status": "completed",
+          "position": 0,
+          "heldBy": null,
+          "heldReason": null
+        },
+        {
+          "runId": "r1",
+          "status": "queued",
+          "position": 2,
+          "heldBy": "mint",
+          "heldReason": "fullscreen"
+        },
+        {
+          "runId": "r1",
+          "status": "queued",
+          "position": 1,
+          "heldBy": "mint",
+          "heldReason": "game"
+        },
+        {
+          "runId": "r0",
+          "status": "queued",
+          "position": 0,
+          "heldBy": "old",
+          "heldReason": "update"
+        },
+        {
+          "runId": "t1",
+          "status": "queued",
+          "position": 0,
+          "heldBy": "mint",
+          "heldReason": "update"
+        }
+      ],
+      "expected": {
+        "runner": "mint",
+        "reason": "update"
+      }
+    },
+    {
+      "name": "queued for the train: none",
+      "input": {
+        "state": "queued",
+        "pullRequestId": "pr1",
+        "mergeTrainId": null
+      },
+      "runs": [
+        {
+          "id": "r1",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "pending"
+        },
+        {
+          "id": "r0",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "failure"
+        },
+        {
+          "id": "t1",
+          "pullRequestId": null,
+          "mergeTrainId": "mt1",
+          "state": "pending"
+        }
+      ],
+      "jobs": [
+        {
+          "runId": "r1",
+          "status": "completed",
+          "position": 0,
+          "heldBy": null,
+          "heldReason": null
+        },
+        {
+          "runId": "r1",
+          "status": "queued",
+          "position": 2,
+          "heldBy": "mint",
+          "heldReason": "fullscreen"
+        },
+        {
+          "runId": "r1",
+          "status": "queued",
+          "position": 1,
+          "heldBy": "mint",
+          "heldReason": "game"
+        },
+        {
+          "runId": "r0",
+          "status": "queued",
+          "position": 0,
+          "heldBy": "old",
+          "heldReason": "update"
+        },
+        {
+          "runId": "t1",
+          "status": "queued",
+          "position": 0,
+          "heldBy": "mint",
+          "heldReason": "update"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "no held job: none",
+      "input": {
+        "state": "checks",
+        "pullRequestId": "pr1",
+        "mergeTrainId": null
+      },
+      "runs": [
+        {
+          "id": "r1",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "pending"
+        },
+        {
+          "id": "r0",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "failure"
+        },
+        {
+          "id": "t1",
+          "pullRequestId": null,
+          "mergeTrainId": "mt1",
+          "state": "pending"
+        }
+      ],
+      "jobs": [
+        {
+          "runId": "r1",
+          "status": "completed",
+          "position": 0,
+          "heldBy": null,
+          "heldReason": null
+        },
+        {
+          "runId": "r0",
+          "status": "queued",
+          "position": 0,
+          "heldBy": "old",
+          "heldReason": "update"
+        },
+        {
+          "runId": "t1",
+          "status": "queued",
+          "position": 0,
+          "heldBy": "mint",
+          "heldReason": "update"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "a claimed job is no longer held",
+      "input": {
+        "state": "checks",
+        "pullRequestId": "pr1",
+        "mergeTrainId": null
+      },
+      "runs": [
+        {
+          "id": "r1",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "pending"
+        },
+        {
+          "id": "r0",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "failure"
+        },
+        {
+          "id": "t1",
+          "pullRequestId": null,
+          "mergeTrainId": "mt1",
+          "state": "pending"
+        }
+      ],
+      "jobs": [
+        {
+          "runId": "r1",
+          "status": "in_progress",
+          "position": 0,
+          "heldBy": null,
+          "heldReason": null
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "an unknown reason reads other",
+      "input": {
+        "state": "checks",
+        "pullRequestId": "pr1",
+        "mergeTrainId": null
+      },
+      "runs": [
+        {
+          "id": "r1",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "pending"
+        },
+        {
+          "id": "r0",
+          "pullRequestId": "pr1",
+          "mergeTrainId": null,
+          "state": "failure"
+        },
+        {
+          "id": "t1",
+          "pullRequestId": null,
+          "mergeTrainId": "mt1",
+          "state": "pending"
+        }
+      ],
+      "jobs": [
+        {
+          "runId": "r1",
+          "status": "queued",
+          "position": 0,
+          "heldBy": "mint",
+          "heldReason": "battery"
+        }
+      ],
+      "expected": {
+        "runner": "mint",
+        "reason": "other"
+      }
     }
   ]
 }

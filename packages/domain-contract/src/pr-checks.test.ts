@@ -8,6 +8,10 @@ import {
   checksSummary,
   formatCheckDuration,
   checksQueuedText,
+  ciHeldReason,
+  ciHeldText,
+  prHeld,
+  type CiHeld,
   checksWakeState,
   gatedChecksState,
   requiredChecksState,
@@ -43,8 +47,8 @@ describe(`pr-checks fixture`, () => {
   it.each(fixture.wakeText)(`wake text $state`, ({ number, state, failing, expected }) => {
     expect(checksWakeText(number, state as `success` | `failure`, failing)).toBe(expected)
   })
-  it.each(fixture.queuedText)(`queued text`, ({ number, names, expected }) => {
-    expect(checksQueuedText(number, names)).toBe(expected)
+  it.each(fixture.queuedText)(`queued text`, (c) => {
+    expect(checksQueuedText(c.number, c.names, (`held` in c ? c.held : null) as CiHeld | null)).toBe(c.expected)
   })
   it.each(fixture.brief)(`brief`, ({ state, checks, unknown, expected }) => {
     expect(checksBrief(state as PrChecksState, checks, unknown as PrChecksUnknown | undefined)).toEqual(expected)
@@ -64,5 +68,17 @@ describe(`pr-checks UI fixture`, () => {
   })
   it(`the specimen = the first list case`, () => {
     expect(fixture.checksList[0]?.checks).toEqual(fixture.specimen.checks)
+  })
+})
+
+describe(`#EXP-2512 held`, () => {
+  it.each(fixture.ciHeldReason)(`reason: $name`, ({ ok, message, expected }) => {
+    expect(ciHeldReason(ok, message)).toBe(expected as never)
+  })
+  it.each(fixture.ciHeldText)(`text: $expected`, ({ held, expected }) => {
+    expect(ciHeldText(held as CiHeld)).toBe(expected)
+  })
+  it.each(fixture.prHeld)(`pr: $name`, ({ input, runs, jobs, expected }) => {
+    expect(prHeld(input, runs, jobs)).toEqual(expected as never)
   })
 })

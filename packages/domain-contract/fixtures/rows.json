@@ -154,6 +154,8 @@
         "provider": {"type": "varchar(16)", "nullable": false},
         "external_id": {"type": "varchar(64)", "nullable": true},
         "external_url": {"type": "text", "nullable": true},
+        "held_by": {"type": "varchar(255)", "nullable": true},
+        "held_reason": {"type": "varchar(16)", "nullable": true},
         "created_at": {"type": "timestamp with time zone", "nullable": false},
         "updated_at": {"type": "timestamp with time zone", "nullable": false}
       }

@@ -10,12 +10,13 @@ import {
   checksWakeText,
   isFailingCheck,
   PR_CHECKS_QUEUED_FLAG_MINUTES,
+  prHeld,
   type PrChecksBrief,
   type PrChecksState,
   type PrChecksUnknown,
 } from "@exp/domain-contract/pr-checks"
 import { db } from "@/db/connection"
-import { messages, pullRequestChecks, pullRequests, repositories, sessions } from "@/db/schema"
+import { ciJobs, ciRuns, messages, pullRequestChecks, pullRequests, repositories, sessions } from "@/db/schema"
 import { githubApiHeaders, resolveRepoInstallationToken } from "@/lib/integrations/github-app"
 import {
   githubBudgetKey,
@@ -383,9 +384,29 @@ export async function flagQueuedChecks(now: Date = new Date()): Promise<number> 
           .where(eq(pullRequests.id, pullRequestId))
           .limit(1)
         if (!pr) return false
+        // #EXP-2512: a runner that declined the job = expected, said so.
+        const runs = await tx
+          .select({ id: ciRuns.id, pullRequestId: ciRuns.pullRequestId, state: ciRuns.state })
+          .from(ciRuns)
+          .where(and(eq(ciRuns.pullRequestId, pullRequestId), eq(ciRuns.state, `pending`)))
+          .orderBy(desc(ciRuns.createdAt))
+        const jobs =
+          runs.length === 0
+            ? []
+            : await tx
+                .select({
+                  runId: ciJobs.runId,
+                  status: ciJobs.status,
+                  position: ciJobs.position,
+                  heldBy: ciJobs.heldBy,
+                  heldReason: ciJobs.heldReason,
+                })
+                .from(ciJobs)
+                .where(and(inArray(ciJobs.runId, runs.map((run) => run.id)), isNotNull(ciJobs.heldReason)))
+        const held = prHeld({ state: `checks`, pullRequestId }, runs, jobs)
         return postPrChecksLine(tx, {
           pullRequestId,
-          body: checksQueuedText(pr.number, claimed.map((row) => row.name)),
+          body: checksQueuedText(pr.number, claimed.map((row) => row.name), held),
           checksState: `queued`,
           headSha: null,
           // The conditional stamp above is the once-only guard.

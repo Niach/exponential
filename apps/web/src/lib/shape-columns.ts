@@ -172,6 +172,9 @@ export const CI_JOB_COLUMNS = [
   `provider`,
   `external_id`,
   `external_url`,
+  // #EXP-2512: why a queued job waits (a runner declined it; `held_device_id` stays server-only).
+  `held_by`,
+  `held_reason`,
   `created_at`,
   `updated_at`,
 ]

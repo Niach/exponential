@@ -3008,6 +3008,8 @@ public struct CiJobEntity: Codable, FetchableRecord, PersistableRecord, Identifi
     public let provider: String
     public let externalId: String?
     public let externalUrl: String?
+    public let heldBy: String?
+    public let heldReason: String?
 
     public init(
         id: String,
@@ -3034,7 +3036,9 @@ public struct CiJobEntity: Codable, FetchableRecord, PersistableRecord, Identifi
         updatedAt: String,
         provider: String = "exponential",
         externalId: String? = nil,
-        externalUrl: String? = nil
+        externalUrl: String? = nil,
+        heldBy: String? = nil,
+        heldReason: String? = nil
     ) {
         self.id = id
         self.teamId = teamId
@@ -3061,6 +3065,8 @@ public struct CiJobEntity: Codable, FetchableRecord, PersistableRecord, Identifi
         self.provider = provider
         self.externalId = externalId
         self.externalUrl = externalUrl
+        self.heldBy = heldBy
+        self.heldReason = heldReason
     }
 
     enum CodingKeys: String, CodingKey {
@@ -3089,6 +3095,8 @@ public struct CiJobEntity: Codable, FetchableRecord, PersistableRecord, Identifi
         case provider
         case externalId = "external_id"
         case externalUrl = "external_url"
+        case heldBy = "held_by"
+        case heldReason = "held_reason"
     }
 
     public init(from decoder: Decoder) throws {
@@ -3118,6 +3126,8 @@ public struct CiJobEntity: Codable, FetchableRecord, PersistableRecord, Identifi
         provider = try c.decodeIfPresent(String.self, forKey: .provider) ?? "exponential"
         externalId = try c.decodeIfPresent(String.self, forKey: .externalId)
         externalUrl = try c.decodeIfPresent(String.self, forKey: .externalUrl)
+        heldBy = try c.decodeIfPresent(String.self, forKey: .heldBy)
+        heldReason = try c.decodeIfPresent(String.self, forKey: .heldReason)
     }
 }
 
@@ -4281,6 +4291,8 @@ public enum SyncedSchema {
             Column("provider", "TEXT", notNull: true, default: "'exponential'"),
             Column("external_id", "TEXT", notNull: false, default: nil),
             Column("external_url", "TEXT", notNull: false, default: nil),
+            Column("held_by", "TEXT", notNull: false, default: nil),
+            Column("held_reason", "TEXT", notNull: false, default: nil),
             Column("created_at", "TEXT", notNull: true, default: nil),
             Column("updated_at", "TEXT", notNull: true, default: nil),
         ]),

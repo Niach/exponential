@@ -152,6 +152,9 @@ struct ChatRows: Sendable {
     /// #EXP-1611: the Guide PR's CI rows (`pull_request_checks`, synced):
     /// the header `…`'s Checks submenu and the failing Merge confirm.
     var guideChecks: [PrChecks.Check] = []
+    /// #EXP-2512 (pr-checks.json `prHeld`): the Guide PR's wait on a runner
+    /// that declined its job, off the synced CI runs + jobs (nil = none).
+    var guideHeld: PrChecks.Held?
     /// results-tab.json: the tree's session-authored card rows
     /// (`SessionQueries.resultCardMessages`), however old: the Results tab
     /// and its count fold THESE, never the loaded window (#EXP-1380).
@@ -629,6 +632,9 @@ struct ChatRows: Sendable {
         let guideChecks = try SessionTree.guidePullRequest(pullRequests).map { guide in
             try PullRequestCheckEntity.filter(Column("pull_request_id") == guide.id).fetchAll(db).map(PrChecks.Check.init)
         } ?? []
+        let guideHeld = try SessionTree.guidePullRequest(pullRequests).flatMap { guide in
+            try held(db: db, pullRequest: guide)
+        }
         return ChatRows(
             root: root,
             sessions: sessions,
@@ -654,6 +660,7 @@ struct ChatRows: Sendable {
             issueStatusesByTeam: issueStatusesByTeam,
             namedCards: namedCards,
             guideChecks: guideChecks,
+            guideHeld: guideHeld,
             resultCards: try SessionQueries.resultCardMessages(db: db, rootId: root.id),
             messagesMore: page.more,
             messageLimit: messageLimit,
@@ -661,6 +668,28 @@ struct ChatRows: Sendable {
             stackIssues: stackIssues,
             xrefAgents: xrefAgents
         ).indexed()
+    }
+
+    /// #EXP-2512: the PR's runner hold (`PrChecks.prHeld`) over its own runs
+    /// and its train's, newest first.
+    static func held(db: Database, pullRequest: PullRequestEntity) throws -> PrChecks.Held? {
+        guard let state = MergeTrain.pillState(prState: pullRequest.state, mergeState: pullRequest.mergeState),
+              state == "checks" || state == "testing"
+        else { return nil }
+        var runs = try CiRunEntity.filter(Column("pull_request_id") == pullRequest.id).fetchAll(db)
+        if let train = pullRequest.mergeTrainId, !train.isEmpty {
+            runs += try CiRunEntity.filter(Column("merge_train_id") == train).fetchAll(db)
+        }
+        runs.sort { $0.createdAt > $1.createdAt }
+        guard !runs.isEmpty else { return nil }
+        let jobs = try CiJobEntity
+            .filter(runs.map(\.id).contains(Column("run_id")) && Column("status") == "queued" && Column("held_reason") != nil)
+            .fetchAll(db)
+        return PrChecks.prHeld(
+            state: state, pullRequestId: pullRequest.id, mergeTrainId: pullRequest.mergeTrainId,
+            runs: runs.map { PrChecks.HeldRun(id: $0.id, pullRequestId: $0.pullRequestId, mergeTrainId: $0.mergeTrainId, state: $0.state) },
+            jobs: jobs.map { PrChecks.HeldJob(runId: $0.runId, status: $0.status, position: $0.position, heldBy: $0.heldBy, heldReason: $0.heldReason) }
+        )
     }
 
     /// #EXP-1380: what the screen's observation tracks instead of the whole
@@ -709,6 +738,14 @@ struct ChatRows: Sendable {
             try digest(db, table: "pull_requests", where: "\"root_session_id\" = ?1", id),
             // #EXP-1611: the chat PRs' CI rows (the Checks submenu).
             try stamp(db, table: "pull_request_checks", where: "\"pull_request_id\" IN (SELECT \"id\" FROM \"pull_requests\" WHERE \"root_session_id\" = ?1)", id),
+            // #EXP-2512: the runner holds on the chat PRs' runs and trains.
+            try String.fetchOne(db, sql: """
+                SELECT ifnull(group_concat("j"."id" || '=' || "j"."held_reason" || '/' || ifnull("j"."held_by", ''), ','), '')
+                FROM "ci_jobs" "j" JOIN "ci_runs" "r" ON "r"."id" = "j"."run_id"
+                WHERE "j"."status" = 'queued' AND "j"."held_reason" IS NOT NULL
+                    AND ("r"."pull_request_id" IN (SELECT "id" FROM "pull_requests" WHERE "root_session_id" = ?1)
+                        OR "r"."merge_train_id" IN (SELECT "merge_train_id" FROM "pull_requests" WHERE "root_session_id" = ?1))
+                """, arguments: [id]) ?? "",
             try digest(db, table: "devices", where: "\"device_id\" = ?1", root.deviceId),
         ]
         if let agentId = root.startedByAgentId, !agentId.isEmpty {

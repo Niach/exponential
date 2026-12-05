@@ -16,7 +16,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNames
 
 /** The Room version of this synced schema (rows-kotlin.json `room`; ExponentialDatabase reads it). */
-const val ROOM_SCHEMA_VERSION = 146
+const val ROOM_SCHEMA_VERSION = 147
 
 @Entity(
     tableName = "teams",
@@ -1361,6 +1361,9 @@ data class CiJobEntity(
     val externalId: String? = null,
     @ColumnInfo(name = "external_url") @SerialName("external_url") @JsonNames("externalUrl")
     val externalUrl: String? = null,
+    @ColumnInfo(name = "held_by") @SerialName("held_by") @JsonNames("heldBy") val heldBy: String? = null,
+    @ColumnInfo(name = "held_reason") @SerialName("held_reason") @JsonNames("heldReason")
+    val heldReason: String? = null,
     @ColumnInfo(name = "created_at") @SerialName("created_at") @JsonNames("createdAt") val createdAt: String = "",
     @ColumnInfo(name = "updated_at") @SerialName("updated_at") @JsonNames("updatedAt") val updatedAt: String = "",
 )

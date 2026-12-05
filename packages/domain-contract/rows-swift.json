@@ -401,7 +401,7 @@
         "updated_at": {"preset": "strOr", "init": null, "sql": "TEXT NOT NULL"},
         "provider": {"preset": "strOr", "default": "\"exponential\""}
       },
-      "order": ["id", "teamId", "runId", "key", "check", "position", "runsOn", "needs", "matrix", "timeoutMin", "status", "conclusion", "reason", "runnerDeviceId", "steps", "logKey", "logBytes", "queuedAt", "startedAt", "completedAt", "createdAt", "updatedAt", "provider", "externalId", "externalUrl"]
+      "order": ["id", "teamId", "runId", "key", "check", "position", "runsOn", "needs", "matrix", "timeoutMin", "status", "conclusion", "reason", "runnerDeviceId", "steps", "logKey", "logBytes", "queuedAt", "startedAt", "completedAt", "createdAt", "updatedAt", "provider", "externalId", "externalUrl", "heldBy", "heldReason"]
     },
     "merge_trains": {
       "struct": "MergeTrainEntity",

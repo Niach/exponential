@@ -660,6 +660,8 @@ pub const CI_JOBS: &[&str] = &[
     "provider",
     "external_id",
     "external_url",
+    "held_by",
+    "held_reason",
     "created_at",
     "updated_at",
 ];

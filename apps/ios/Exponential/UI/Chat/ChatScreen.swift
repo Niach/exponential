@@ -897,6 +897,7 @@ struct ChatScreen: View {
                 stackConfirm: rows.guideStackConfirm,
                 checks: rows.guideChecks,
                 batchSize: rows.guideBatchSize,
+                held: rows.guideHeld,
                 canApprove: canEdit,
                 onChecks: { openChecks() },
                 state: $mergeState,
@@ -918,7 +919,7 @@ struct ChatScreen: View {
         MergeStatusPill(
             view: WorkMergePill.statusPill(
                 pullRequest, stack: rows.guideStackConfirm != nil, checks: rows.guideChecks.count,
-                batchSize: rows.guideBatchSize, canApprove: canEdit
+                batchSize: rows.guideBatchSize, canApprove: canEdit, held: rows.guideHeld
             ),
             merging: mergeState.merging, action: nil, identifier: "", compact: compact
         )

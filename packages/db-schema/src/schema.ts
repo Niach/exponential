@@ -4033,6 +4033,14 @@ export const ciJobs = pgTable(
     // #EXP-2193: when a lost or quitting runner handed it back (once; the
     // next loss fails it `runner_lost`).
     requeuedAt: timestamp(`requeued_at`, { withTimezone: true }),
+    // #EXP-2512: why a queued job waits — a runner declined it (pr-checks.json
+    // HELD): `held_reason` game | fullscreen | update | other, `held_by` =
+    // that device's label when it declined (synced: a viewer may not see
+    // the device row), `held_device_id` the device (server-only). Cleared
+    // when a runner claims the job.
+    heldDeviceId: uuid(`held_device_id`).references(() => devices.id, { onDelete: `set null` }),
+    heldBy: varchar(`held_by`, { length: 255 }),
+    heldReason: varchar(`held_reason`, { length: 16 }),
     // Byte length of each log chunk object, in order.
     logChunks: jsonb(`log_chunks`).$type<number[]>().notNull().default([]),
     // #EXP-2172: `github` = a GitHub Actions job (`workflow_job` webhook):

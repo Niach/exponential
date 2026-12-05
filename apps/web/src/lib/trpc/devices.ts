@@ -2046,6 +2046,7 @@ export const devicesRouter = router({
         )
         .returning({
           id: deviceCommands.id,
+          deviceRowId: deviceCommands.deviceRowId,
           kind: deviceCommands.kind,
           status: deviceCommands.status,
           result: deviceCommands.result,
@@ -2059,6 +2060,16 @@ export const devicesRouter = router({
         await cloudDeviceCloned(ctx.db, input.commandId, input.ok, input.message ?? null).catch((err: unknown) =>
           console.error(`[cloud] recording the starter clone failed`, err)
         )
+      }
+      // #EXP-2512: a runner that declined its job says why the job waits.
+      if (done?.kind === `ci_job`) {
+        const { recordJobDecline } = await import(`@/lib/ci/runs`)
+        await recordJobDecline({
+          deviceRowId: done.deviceRowId,
+          payload: (done.payload ?? {}) as Record<string, unknown>,
+          ok: input.ok,
+          message: input.message ?? null,
+        }).catch((err: unknown) => console.error(`[ci] recording a runner's decline failed`, err))
       }
       if (done?.kind === `ecode_job`) {
         const { recordSyncOutcome } = await import(`@/lib/ecode/sync`)

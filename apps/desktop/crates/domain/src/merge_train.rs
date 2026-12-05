@@ -220,6 +220,8 @@ pub struct StatusPillInput<'a> {
     pub stack: bool,
     /// The PR's check rows (none = readonly).
     pub checks: usize,
+    /// #EXP-2512: a runner declined its waiting job (pr-checks.json `prHeld`).
+    pub held: Option<&'a crate::pr_checks::CiHeld>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -272,6 +274,9 @@ pub fn status_pill(input: StatusPillInput<'_>) -> StatusPillView {
             };
             status(label, G::CiQueued, Muted)
         }
+        contract::PR_MERGE_STATE_TESTING if input.held.is_some() => {
+            status(crate::pr_checks::ci_held_text(input.held.unwrap()), G::CiQueued, Muted)
+        }
         contract::PR_MERGE_STATE_TESTING => {
             let others = input.batch_size.unwrap_or(1) - 1;
             let label = if others > 0 {
@@ -303,12 +308,13 @@ pub fn status_pill(input: StatusPillInput<'_>) -> StatusPillView {
                     confirm: Some(if input.stack { PillConfirm::Stack } else { PillConfirm::Merge }),
                 };
             }
-            let label = if input.wait == Some("session") {
-                copy.session_working.clone()
-            } else {
-                copy.checks_running.clone()
-            };
-            status(label, G::Spinner, Muted)
+            if input.wait == Some("session") {
+                return status(copy.session_working.clone(), G::Spinner, Muted);
+            }
+            if let Some(held) = input.held {
+                return status(crate::pr_checks::ci_held_text(held), G::CiQueued, Muted);
+            }
+            status(copy.checks_running.clone(), G::Spinner, Muted)
         }
     }
 }
@@ -518,6 +524,10 @@ mod tests {
         assert!(!cases.is_empty());
         for case in cases {
             let input = &case["input"];
+            let held = input["held"].as_object().map(|held| crate::pr_checks::CiHeld {
+                runner: held["runner"].as_str().map(str::to_string),
+                reason: held["reason"].as_str().unwrap().to_string(),
+            });
             let view = status_pill(StatusPillInput {
                 state: input["state"].as_str().unwrap(),
                 wait: input["wait"].as_str(),
@@ -526,6 +536,7 @@ mod tests {
                 hold_reason: input["holdReason"].as_str(),
                 stack: input["stack"].as_bool().unwrap(),
                 checks: input["checks"].as_u64().unwrap() as usize,
+                held: held.as_ref(),
             });
             let expected = &case["expected"];
             let name = case["name"].as_str().unwrap();

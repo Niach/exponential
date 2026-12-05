@@ -105,7 +105,8 @@ final class MergeTrainTests: XCTestCase {
                 batchSize: input["batchSize"] as? Int,
                 holdReason: input["holdReason"] as? String,
                 stack: try XCTUnwrap(input["stack"] as? Bool, name),
-                checks: try XCTUnwrap(input["checks"] as? Int, name)
+                checks: try XCTUnwrap(input["checks"] as? Int, name),
+                held: Self.held(input["held"])
             )
             var actual: [String: Any] = [
                 "label": pill.label, "glyph": pill.glyph.rawValue, "tone": pill.tone.rawValue,
@@ -127,10 +128,17 @@ final class MergeTrainTests: XCTestCase {
                 batchSize: input["batchSize"] as? Int,
                 holdReason: input["holdReason"] as? String,
                 stack: try XCTUnwrap(input["stack"] as? Bool),
-                checks: try XCTUnwrap(input["checks"] as? Int)
+                checks: try XCTUnwrap(input["checks"] as? Int),
+                held: Self.held(input["held"])
             )
         }
         XCTAssertEqual(MergeTrain.specimen, inputs)
+    }
+
+    /// #EXP-2512: a case's `held` (nil = none).
+    static func held(_ raw: Any?) -> PrChecks.Held? {
+        guard let held = raw as? [String: Any], let reason = held["reason"] as? String else { return nil }
+        return PrChecks.Held(runner: held["runner"] as? String, reason: reason)
     }
 
     func testPillStateAndViewerPill() {

@@ -171,6 +171,56 @@ fn train_size(train_id: &str, cx: &App) -> i64 {
     i64::try_from(count.max(1)).unwrap_or(1)
 }
 
+/// #EXP-2512 (pr-checks.json `prHeld`): the PR's wait on a runner that declined
+/// its job, off the synced CI runs + jobs (newest run first).
+fn pr_held(pull: &domain::rows::PullRequestRow, state: &str, cx: &App) -> Option<domain::pr_checks::CiHeld> {
+    use domain::pr_checks::{HeldJob, HeldRun};
+    if state != "checks" && state != "testing" {
+        return None;
+    }
+    let store = sync::Store::try_global(cx)?;
+    let collections = store.collections();
+    let mut runs: Vec<_> = collections
+        .ci_runs
+        .read(cx)
+        .iter()
+        .filter(|run| {
+            run.pull_request_id.as_deref() == Some(pull.id.as_str())
+                || (run.merge_train_id.is_some() && run.merge_train_id == pull.merge_train_id)
+        })
+        .cloned()
+        .collect();
+    runs.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    let ids: std::collections::HashSet<&str> = runs.iter().map(|run| run.id.as_str()).collect();
+    let jobs: Vec<_> = collections
+        .ci_jobs
+        .read(cx)
+        .iter()
+        .filter(|job| ids.contains(job.run_id.as_str()) && job.status == "queued" && job.held_reason.is_some())
+        .cloned()
+        .collect();
+    let held_runs: Vec<HeldRun<'_>> = runs
+        .iter()
+        .map(|run| HeldRun {
+            id: &run.id,
+            pull_request_id: run.pull_request_id.as_deref(),
+            merge_train_id: run.merge_train_id.as_deref(),
+            state: &run.state,
+        })
+        .collect();
+    let held_jobs: Vec<HeldJob<'_>> = jobs
+        .iter()
+        .map(|job| HeldJob {
+            run_id: &job.run_id,
+            status: &job.status,
+            position: job.position.unwrap_or(0),
+            held_by: job.held_by.as_deref(),
+            held_reason: job.held_reason.as_deref(),
+        })
+        .collect();
+    domain::pr_checks::pr_held(state, &pull.id, pull.merge_train_id.as_deref(), &held_runs, &held_jobs)
+}
+
 /// The live status pill of `pull` (THE chat header, every viewer; a
 /// closed PR has none). `member` approves in `approval` mode; a viewer's
 /// `Needs approval` is a plain status. Its tap opens the PR's check rows as
@@ -193,6 +243,7 @@ pub(crate) fn merge_status_pill(
     let batch_size = (state == PR_MERGE_STATE_TESTING)
         .then(|| pull.merge_train_id.as_deref().map(|train| train_size(train, cx)))
         .flatten();
+    let held = pr_held(pull, &state, cx);
     let mut view = domain::merge_train::status_pill(StatusPillInput {
         state: &state,
         wait: pull.merge_wait.as_deref(),
@@ -201,6 +252,7 @@ pub(crate) fn merge_status_pill(
         hold_reason: pull.merge_hold.as_deref(),
         stack: approval && crate::pr_merge::is_stacked(&pull.id, cx),
         checks: checks.len(),
+        held: held.as_ref(),
     });
     // A viewer's `Needs approval` is a status they cannot act on.
     if view.tap == Some(PillTap::Approve) && !approval {

@@ -160,6 +160,8 @@ object MergeTrain {
         val stack: Boolean,
         /** The PR's check rows (a status pill with none is readonly). */
         val checks: Int,
+        /** #EXP-2512: a runner declined its waiting job (pr-checks.json `prHeld`). */
+        val held: PrChecks.Held? = null,
     )
 
     /** [glyph] = an icons.json concept (`spinner` = THE Spinner); [tone]
@@ -197,6 +199,10 @@ object MergeTrain {
         StatusPillInput(state = "checks", wait = "approval", position = null, batchSize = null, holdReason = null, stack = false, checks = 0),
         StatusPillInput(state = "checks", wait = "approval", position = null, batchSize = null, holdReason = null, stack = true, checks = 3),
         StatusPillInput(state = "queued", wait = "forge", position = 1, batchSize = null, holdReason = null, stack = false, checks = 3),
+        // #EXP-2512: a runner's hold.
+        StatusPillInput(state = "checks", wait = "checks", stack = false, checks = 10, held = PrChecks.Held("mint", "game")),
+        StatusPillInput(state = "testing", wait = null, batchSize = 3, stack = false, checks = 10, held = PrChecks.Held("mint", "fullscreen")),
+        StatusPillInput(state = "checks", wait = "session", stack = false, checks = 10, held = PrChecks.Held("mint", "game")),
     )
 
     /** 1st 2nd 3rd 4th 11th 12th 13th 21st. */
@@ -228,7 +234,7 @@ object MergeTrain {
                 input.position?.takeIf { it > 0 }?.let { copy.QUEUED_AT.replace("{position}", ordinal(it)) } ?: copy.QUEUED,
                 "ci-queued",
             )
-            "testing" -> {
+            "testing" -> input.held?.let { status(PrChecks.heldText(it), "ci-queued") } ?: run {
                 val others = (input.batchSize ?: 1) - 1
                 status(if (others > 0) copy.TESTING_WITH.replace("{count}", others.toString()) else copy.TESTING, "spinner")
             }
@@ -247,7 +253,7 @@ object MergeTrain {
                     confirm = if (input.stack) "stack" else "merge",
                 )
                 "session" -> status(copy.SESSION_WORKING, "spinner")
-                else -> status(copy.CHECKS_RUNNING, "spinner")
+                else -> input.held?.let { status(PrChecks.heldText(it), "ci-queued") } ?: status(copy.CHECKS_RUNNING, "spinner")
             }
         }
     }
