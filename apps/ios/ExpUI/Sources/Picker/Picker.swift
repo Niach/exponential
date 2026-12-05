@@ -133,7 +133,8 @@ public struct PickerItem<Value: Hashable>: Identifiable, Sendable where Value: S
     }
 }
 
-/// #EXP-2231: THE tag a row carries after its label (`DeviceTag`).
+/// #EXP-2231: THE tag a row carries after its label (#EXP-2426: THE catalog
+/// outline Badge, `CatalogOutlineBadge`).
 public struct PickerTag: Hashable, Sendable {
     public let text: String
     public let icon: String?
@@ -147,7 +148,7 @@ public struct PickerTag: Hashable, Sendable {
 
     /// A shared device's sandbox badge (nil = none).
     public static func sandbox(_ badge: (badge: DeviceSandbox.Badge, tone: DeviceSandbox.Tone)?) -> PickerTag? {
-        badge.map { PickerTag(text: $0.badge.text, icon: $0.badge == .sandboxed ? DeviceSandbox.shieldIcon : nil, warning: $0.tone == .warning) }
+        badge.map { PickerTag(text: $0.badge.text, icon: $0.badge.icon, warning: $0.tone == .warning) }
     }
 }
 
@@ -1145,7 +1146,7 @@ public struct GlassPickerSheetRow<Value: Hashable & Sendable>: View {
                         )
                         .lineLimit(1)
                     if let tag = item.tag {
-                        DeviceTag(tag.text, icon: tag.icon, tone: tag.warning ? .warning : .muted)
+                        CatalogOutlineBadge(tag.text, icon: tag.icon ?? (tag.warning ? "ui-warning" : DeviceSandbox.shieldIcon))
                     }
                 }
                 if let description = item.description, !description.isEmpty {
