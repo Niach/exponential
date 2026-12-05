@@ -264,6 +264,107 @@ uint64_t uniffi_domain_ffi_fn_constructor_dccipageindex_new(RustCallStatus *_Non
 RustBuffer uniffi_domain_ffi_fn_method_dccipageindex_snapshot(uint64_t ptr, RustBuffer query, RustBuffer patch, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_ACCOUNT_VALUE
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_ACCOUNT_VALUE
+RustBuffer uniffi_domain_ffi_fn_func_agent_account_value(RustBuffer options, RustBuffer account, RustBuffer cli, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_ASSIGNEE_ORDER
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_ASSIGNEE_ORDER
+RustBuffer uniffi_domain_ffi_fn_func_agent_assignee_order(RustBuffer agents, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_CHAT_MEMBER_ORDER
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_CHAT_MEMBER_ORDER
+RustBuffer uniffi_domain_ffi_fn_func_agent_chat_member_order(RustBuffer members, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_CHAT_TEAMS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_CHAT_TEAMS
+RustBuffer uniffi_domain_ffi_fn_func_agent_chat_teams(RustBuffer own_team_id, RustBuffer synced_team_ids, RustBuffer picked_team_ids, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_CHECK_IN
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_CHECK_IN
+RustBuffer uniffi_domain_ffi_fn_func_agent_check_in(RustBuffer triggers, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_IN_TEAM
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_IN_TEAM
+RustBuffer uniffi_domain_ffi_fn_func_agent_in_team(RustBuffer agents, RustBuffer team_id, RustBuffer team_ids, RustBuffer me, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_LEAD_ORDER
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_LEAD_ORDER
+RustBuffer uniffi_domain_ffi_fn_func_agent_lead_order(RustBuffer members, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_MCP_SERVERS_VALUE
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_MCP_SERVERS_VALUE
+RustBuffer uniffi_domain_ffi_fn_func_agent_mcp_servers_value(RustBuffer names, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_MODEL_VALUE
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_MODEL_VALUE
+RustBuffer uniffi_domain_ffi_fn_func_agent_model_value(RustBuffer model, RustBuffer cli, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_ORDERED
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_ORDERED
+RustBuffer uniffi_domain_ffi_fn_func_agent_ordered(RustBuffer agents, RustBuffer me, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_PICK
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_PICK
+RustBuffer uniffi_domain_ffi_fn_func_agent_pick(RustBuffer agents, RustBuffer team_id, RustBuffer team_ids, RustBuffer me, RustBuffer page_agent_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_RUNS_ON_ROWS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_RUNS_ON_ROWS
+RustBuffer uniffi_domain_ffi_fn_func_agent_runs_on_rows(RustBuffer devices, RustBuffer bound_id, int8_t assistant, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_SETTINGS_SPEC
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_SETTINGS_SPEC
+RustBuffer uniffi_domain_ffi_fn_func_agent_settings_spec(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_TRIGGER_TEXTS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_TRIGGER_TEXTS
+RustBuffer uniffi_domain_ffi_fn_func_agent_trigger_texts(RustBuffer triggers, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_VALIDATE_FORM
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_VALIDATE_FORM
+RustBuffer uniffi_domain_ffi_fn_func_agent_validate_form(RustBuffer name, RustBuffer device_id, RustBuffer instructions, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_VOICE_OF
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_VOICE_OF
+RustBuffer uniffi_domain_ffi_fn_func_agent_voice_of(RustBuffer role, RustBuffer name, RustBuffer voice, RustBuffer member, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_WAKE_LISTENERS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_WAKE_LISTENERS
+RustBuffer uniffi_domain_ffi_fn_func_agent_wake_listeners(RustBuffer input, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_WAKE_ROW
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_WAKE_ROW
+RustBuffer uniffi_domain_ffi_fn_func_agent_wake_row(RustBuffer input, RustBuffer agent_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_WAKE_TOGGLE
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_WAKE_TOGGLE
+RustBuffer uniffi_domain_ffi_fn_func_agent_wake_toggle(RustBuffer input, RustBuffer agent_id, int8_t on, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_WITH_CHECK_IN
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_AGENT_WITH_CHECK_IN
+RustBuffer uniffi_domain_ffi_fn_func_agent_with_check_in(RustBuffer triggers, RustBuffer id, RustBuffer tz, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_BADGE
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_BADGE
 RustBuffer uniffi_domain_ffi_fn_func_ci_page_badge(RustBuffer input, RustCallStatus *_Nonnull out_status
@@ -778,6 +879,63 @@ int32_t uniffi_domain_ffi_fn_func_diff_unchanged_between(RustBuffer prev, RustBu
 RustBuffer uniffi_domain_ffi_fn_func_diff_unchanged_label(int32_t n, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DOCK_AUTO_OPEN
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DOCK_AUTO_OPEN
+RustBuffer uniffi_domain_ffi_fn_func_dock_auto_open(RustBuffer previous, RustBuffer cards, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DOCK_CHAT_DOCK_QUEUE
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DOCK_CHAT_DOCK_QUEUE
+RustBuffer uniffi_domain_ffi_fn_func_dock_chat_dock_queue(RustBuffer candidates, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DOCK_CHAT_QUEUE_CHILD_STATE
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DOCK_CHAT_QUEUE_CHILD_STATE
+RustBuffer uniffi_domain_ffi_fn_func_dock_chat_queue_child_state(int8_t open, int8_t remembered, RustBuffer stream, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DOCK_CHAT_QUEUE_PROBE
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DOCK_CHAT_QUEUE_PROBE
+RustBuffer uniffi_domain_ffi_fn_func_dock_chat_queue_probe(int8_t root_open, RustBuffer children, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DOCK_LAYOUT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DOCK_LAYOUT
+RustBuffer uniffi_domain_ffi_fn_func_dock_layout(RustBuffer cards, int8_t expanded, RustBuffer open_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DOCK_ROWS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DOCK_ROWS
+RustBuffer uniffi_domain_ffi_fn_func_dock_rows(RustBuffer sources, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DOCK_SPEC
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DOCK_SPEC
+RustBuffer uniffi_domain_ffi_fn_func_dock_spec(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DOCK_SUGGESTION_SOURCES
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DOCK_SUGGESTION_SOURCES
+RustBuffer uniffi_domain_ffi_fn_func_dock_suggestion_sources(RustBuffer rows, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_PROMPTS_DESTRUCTIVE_TOOL
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_PROMPTS_DESTRUCTIVE_TOOL
+int8_t uniffi_domain_ffi_fn_func_prompts_destructive_tool(RustBuffer tool, RustBuffer op, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_PROMPTS_RENDER
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_PROMPTS_RENDER
+RustBuffer uniffi_domain_ffi_fn_func_prompts_render(RustBuffer request, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_PROMPTS_SPECS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_PROMPTS_SPECS
+RustBuffer uniffi_domain_ffi_fn_func_prompts_specs(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_FFI_DOMAIN_FFI_RUSTBUFFER_ALLOC
 #define UNIFFI_FFIDEF_FFI_DOMAIN_FFI_RUSTBUFFER_ALLOC
 RustBuffer ffi_domain_ffi_rustbuffer_alloc(uint64_t size, RustCallStatus *_Nonnull out_status
@@ -1036,6 +1194,126 @@ void ffi_domain_ffi_rust_future_free_void(uint64_t handle
 #ifndef UNIFFI_FFIDEF_FFI_DOMAIN_FFI_RUST_FUTURE_COMPLETE_VOID
 #define UNIFFI_FFIDEF_FFI_DOMAIN_FFI_RUST_FUTURE_COMPLETE_VOID
 void ffi_domain_ffi_rust_future_complete_void(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_ACCOUNT_VALUE
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_ACCOUNT_VALUE
+uint16_t uniffi_domain_ffi_checksum_func_agent_account_value(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_ASSIGNEE_ORDER
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_ASSIGNEE_ORDER
+uint16_t uniffi_domain_ffi_checksum_func_agent_assignee_order(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_CHAT_MEMBER_ORDER
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_CHAT_MEMBER_ORDER
+uint16_t uniffi_domain_ffi_checksum_func_agent_chat_member_order(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_CHAT_TEAMS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_CHAT_TEAMS
+uint16_t uniffi_domain_ffi_checksum_func_agent_chat_teams(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_CHECK_IN
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_CHECK_IN
+uint16_t uniffi_domain_ffi_checksum_func_agent_check_in(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_IN_TEAM
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_IN_TEAM
+uint16_t uniffi_domain_ffi_checksum_func_agent_in_team(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_LEAD_ORDER
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_LEAD_ORDER
+uint16_t uniffi_domain_ffi_checksum_func_agent_lead_order(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_MCP_SERVERS_VALUE
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_MCP_SERVERS_VALUE
+uint16_t uniffi_domain_ffi_checksum_func_agent_mcp_servers_value(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_MODEL_VALUE
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_MODEL_VALUE
+uint16_t uniffi_domain_ffi_checksum_func_agent_model_value(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_ORDERED
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_ORDERED
+uint16_t uniffi_domain_ffi_checksum_func_agent_ordered(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_PICK
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_PICK
+uint16_t uniffi_domain_ffi_checksum_func_agent_pick(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_RUNS_ON_ROWS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_RUNS_ON_ROWS
+uint16_t uniffi_domain_ffi_checksum_func_agent_runs_on_rows(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_SETTINGS_SPEC
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_SETTINGS_SPEC
+uint16_t uniffi_domain_ffi_checksum_func_agent_settings_spec(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_TRIGGER_TEXTS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_TRIGGER_TEXTS
+uint16_t uniffi_domain_ffi_checksum_func_agent_trigger_texts(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_VALIDATE_FORM
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_VALIDATE_FORM
+uint16_t uniffi_domain_ffi_checksum_func_agent_validate_form(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_VOICE_OF
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_VOICE_OF
+uint16_t uniffi_domain_ffi_checksum_func_agent_voice_of(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_WAKE_LISTENERS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_WAKE_LISTENERS
+uint16_t uniffi_domain_ffi_checksum_func_agent_wake_listeners(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_WAKE_ROW
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_WAKE_ROW
+uint16_t uniffi_domain_ffi_checksum_func_agent_wake_row(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_WAKE_TOGGLE
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_WAKE_TOGGLE
+uint16_t uniffi_domain_ffi_checksum_func_agent_wake_toggle(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_WITH_CHECK_IN
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_AGENT_WITH_CHECK_IN
+uint16_t uniffi_domain_ffi_checksum_func_agent_with_check_in(void
+    
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_BADGE
@@ -1641,6 +1919,72 @@ uint16_t uniffi_domain_ffi_checksum_func_diff_unchanged_between(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_UNCHANGED_LABEL
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_UNCHANGED_LABEL
 uint16_t uniffi_domain_ffi_checksum_func_diff_unchanged_label(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DOCK_AUTO_OPEN
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DOCK_AUTO_OPEN
+uint16_t uniffi_domain_ffi_checksum_func_dock_auto_open(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DOCK_CHAT_DOCK_QUEUE
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DOCK_CHAT_DOCK_QUEUE
+uint16_t uniffi_domain_ffi_checksum_func_dock_chat_dock_queue(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DOCK_CHAT_QUEUE_CHILD_STATE
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DOCK_CHAT_QUEUE_CHILD_STATE
+uint16_t uniffi_domain_ffi_checksum_func_dock_chat_queue_child_state(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DOCK_CHAT_QUEUE_PROBE
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DOCK_CHAT_QUEUE_PROBE
+uint16_t uniffi_domain_ffi_checksum_func_dock_chat_queue_probe(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DOCK_LAYOUT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DOCK_LAYOUT
+uint16_t uniffi_domain_ffi_checksum_func_dock_layout(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DOCK_ROWS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DOCK_ROWS
+uint16_t uniffi_domain_ffi_checksum_func_dock_rows(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DOCK_SPEC
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DOCK_SPEC
+uint16_t uniffi_domain_ffi_checksum_func_dock_spec(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DOCK_SUGGESTION_SOURCES
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DOCK_SUGGESTION_SOURCES
+uint16_t uniffi_domain_ffi_checksum_func_dock_suggestion_sources(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_PROMPTS_DESTRUCTIVE_TOOL
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_PROMPTS_DESTRUCTIVE_TOOL
+uint16_t uniffi_domain_ffi_checksum_func_prompts_destructive_tool(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_PROMPTS_RENDER
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_PROMPTS_RENDER
+uint16_t uniffi_domain_ffi_checksum_func_prompts_render(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_PROMPTS_SPECS
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_PROMPTS_SPECS
+uint16_t uniffi_domain_ffi_checksum_func_prompts_specs(void
     
 );
 #endif

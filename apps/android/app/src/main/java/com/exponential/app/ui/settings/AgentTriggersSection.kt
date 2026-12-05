@@ -218,8 +218,9 @@ private fun AgentTriggerRow(
 ) {
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary)
     // The switch says paused; the sentence stays the trigger's own.
-    val sentence = AgentSettings.triggerSummary(trigger.copy(enabled = true))
-    val detail = AgentSettings.triggerDetail(trigger)
+    val text = remember(trigger) { AgentSettings.triggerText(trigger.copy(enabled = true)) }
+    val sentence = text.summary
+    val detail = text.detail
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
