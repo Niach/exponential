@@ -17,7 +17,12 @@ struct IssueTitleField: View {
     var onSubmit: () -> Void = {}
 
     var body: some View {
-        TextField(placeholder, text: $text)
+        // #EXP-2425: the placeholder at the muted text level (AA), not the
+        // system placeholder grey.
+        TextField(
+            text: $text,
+            prompt: Text(placeholder).foregroundStyle(.white.opacity(TextOpacity.tertiary))
+        ) { Text(placeholder) }
             .font(.expTitle2.weight(.semibold))
             .textFieldStyle(.plain)
             .foregroundStyle(.white)

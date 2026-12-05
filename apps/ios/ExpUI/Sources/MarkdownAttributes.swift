@@ -100,7 +100,8 @@ public enum MarkdownStyle {
     public static let tableCellPadY: CGFloat = 4.8
     public nonisolated(unsafe) static let blockquoteTextColor = PlatformColor.white.withAlphaComponent(0.6)
     public nonisolated(unsafe) static let blockquoteBarColor = PlatformColor.white.withAlphaComponent(0.25)
-    public nonisolated(unsafe) static let placeholderColor = PlatformColor.white.withAlphaComponent(0.3)
+    /// #EXP-2425: the muted text level (`TextOpacity.tertiary`, AA), never 0.3.
+    public nonisolated(unsafe) static let placeholderColor = PlatformColor.white.withAlphaComponent(TextOpacity.tertiary)
 
     /// The body font one render uses (EXP-787): the interchange default, or
     /// the point size a display-only render asked for — SCALED by the reader's
