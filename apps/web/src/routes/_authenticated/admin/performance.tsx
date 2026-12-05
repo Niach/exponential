@@ -505,7 +505,7 @@ function ServerSection({
           title="Requests by class"
           description="Trailing 60 minutes. Shape long-poll durations include the ~20s poll window by design."
         >
-          <div className="rounded-md border overflow-x-auto">
+          <div className="overflow-x-auto">
             <div className="min-w-[520px]">
               <div className="grid grid-cols-[1fr_80px_80px_90px_90px] items-center gap-3 border-b px-3 py-2 text-xs font-medium text-muted-foreground">
                 <div>Class</div>
@@ -542,7 +542,7 @@ function ServerSection({
           title="Schedulers"
           description="In-process sweeps started by the production server entry. “Never ran” is normal in dev and right after a deploy."
         >
-          <div className="rounded-md border overflow-x-auto">
+          <div className="overflow-x-auto">
             <div className="min-w-[640px]">
               <div className="grid grid-cols-[1fr_110px_80px_70px_1fr_90px] items-center gap-3 border-b px-3 py-2 text-xs font-medium text-muted-foreground">
                 <div>Sweep</div>
@@ -694,7 +694,7 @@ function ElectricSection({ metrics }: { metrics: RuntimeData[`metrics`] }) {
           {perTable.length === 0 ? (
             <ListEmpty>No shape traffic yet</ListEmpty>
           ) : (
-            <div className="rounded-md border overflow-x-auto">
+            <div className="overflow-x-auto">
               <div className="min-w-[400px]">
                 <div className="grid grid-cols-[1fr_110px_110px] items-center gap-3 border-b px-3 py-2 text-xs font-medium text-muted-foreground">
                   <div>Table</div>
@@ -769,7 +769,7 @@ function DatabaseSection({
           title="Largest tables"
           description="Total relation size (data + indexes + toast). Heavy seq scans on a big table usually mean a missing index."
         >
-          <div className="rounded-md border overflow-x-auto">
+          <div className="overflow-x-auto">
             <div className="min-w-[640px]">
               <div className="grid grid-cols-[1fr_90px_100px_100px_100px_100px] items-center gap-3 border-b px-3 py-2 text-xs font-medium text-muted-foreground">
                 <div>Table</div>

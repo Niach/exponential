@@ -236,11 +236,13 @@ function GithubSource({
     )
   }
 
+  // #EXP-2502 (one card level): the picker's notices are plain inline lines
+  // (glyph + sentence), never boxes of their own: hosts put it in a card.
   // App not configured on this server → no repo can be connected here.
   if (!data || !data.configured) {
     if (installEmptyState) return <>{installEmptyState}</>
     return (
-      <div className="flex items-start gap-2 rounded-md border border-dashed px-3 py-3 text-sm text-muted-foreground">
+      <div className="flex items-start gap-2 text-sm text-muted-foreground">
         <GithubGlyph className="mt-0.5 h-4 w-4 shrink-0" />
         <span>{GH_PICKER_NOT_CONFIGURED}</span>
       </div>
@@ -255,7 +257,7 @@ function GithubSource({
     const needsLink = !data.linked || data.needsReconnect
     return (
       <div className="space-y-3" data-testid="repo-picker-prerequisite">
-        <div className="flex items-start gap-2 rounded-md border border-dashed px-3 py-3 text-sm text-muted-foreground">
+        <div className="flex items-start gap-2 text-sm text-muted-foreground">
           <GithubGlyph className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
             {needsLink
@@ -298,7 +300,7 @@ function GithubSource({
       {/* Suspended installations list no repos at all — say why, or the empty
           state reads as "you have no repositories" (REV2-29). */}
       {suspendedAccounts.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="flex flex-wrap items-center gap-2 text-sm text-destructive">
           <WarningGlyph className="h-4 w-4 shrink-0" />
           <span className="min-w-0 flex-1">
             {ghPickerSuspendedBanner(suspendedAccounts)}
@@ -338,7 +340,7 @@ function GithubSource({
           hatch that runs the connect gate's own checks (its error names the
           real reason). */}
       <div
-        className="space-y-2 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground"
+        className="space-y-2 text-xs text-muted-foreground"
         data-testid="repo-picker-footer"
       >
         <p>

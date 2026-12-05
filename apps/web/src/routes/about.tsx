@@ -84,7 +84,8 @@ function AboutPage() {
               /* One <pre>, never a per-line .map() and never the TipTap
                  editor — 600 KB through either blocks the main thread. Raw
                  overflow-y-auto is the app's own layout idiom (whats-new). */
-              <pre className="max-h-[60vh] overflow-y-auto rounded-md border bg-muted/30 p-4 text-xs whitespace-pre-wrap">
+              /* #EXP-2502 (one card level): plain mono lines in the card, no box. */
+              <pre className="max-h-[60vh] overflow-y-auto text-xs whitespace-pre-wrap">
                 {notices}
               </pre>
             )}
