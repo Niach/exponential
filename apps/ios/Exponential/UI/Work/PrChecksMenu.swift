@@ -75,7 +75,9 @@ struct PrChecksMenuRows: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .disabled(url == nil)
+                // #EXP-2425: no system disabled alpha over the muted label.
+                .allowsHitTesting(url != nil)
+                .accessibilityAddTraits(url == nil ? .isStaticText : [])
                 .accessibilityIdentifier(PrChecks.TestIds.checkRow)
             }
         }

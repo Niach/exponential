@@ -35,7 +35,7 @@ describe(`Trace`, () => {
     expect(line.className).toContain(`data-[status=running]:*:data-[slot=trace-title]:shimmer`)
     expect(slot(container, `trace-title`)!.textContent).toBe(`Running bun test`)
     expect(slot(container, `trace-title`)!.className).toContain(`motion-reduce:shimmer-none`)
-    expect(slot(container, `trace-description`)!.className).toContain(`text-muted-foreground/70`)
+    expect(slot(container, `trace-description`)!.className).toContain(`text-muted-foreground`)
     expect(slot(container, `trace-icon`)!.getAttribute(`aria-hidden`)).toBe(`true`)
   })
 
