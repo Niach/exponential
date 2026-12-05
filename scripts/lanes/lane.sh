@@ -223,6 +223,20 @@ fi
 # above must outlive the command. #FEED-306: started in the background (its
 # stdin kept: fd 3) so a signal reaches this shell's traps at once instead
 # of after the command, and `job` names the tree the EXIT trap ends.
+# 2026-12-05 (#EXP-2351): a heavy or android job runs in a capped scope of
+# its own: `systemd-run --user --scope -p MemoryMax=$LANE_MEMORY_MAX` (16G
+# by default on Linux; 0 = none). In an agent run the run shim puts it in the
+# run's slice (expbg.slice) and stamps the session: the device ADOPTS it
+# (counted in the slice's cap, never flagged as an escape, stopped once the
+# session has no run left). Never wrap a lane job in systemd-run yourself.
+lane_mem_max=${LANE_MEMORY_MAX:-}
+if [ -z "$lane_mem_max" ]; then
+  if [ "$(uname -s)" = Linux ]; then lane_mem_max=16G; else lane_mem_max=0; fi
+fi
+if [ "$lane" != ios ] && [ "$lane_mem_max" != 0 ] && command -v systemd-run >/dev/null 2>&1 \
+  && systemd-run --user --scope --quiet --collect true >/dev/null 2>&1; then
+  set -- systemd-run --user --scope --quiet --collect -p "MemoryMax=$lane_mem_max" -- "$@"
+fi
 exec 3<&0
 if command -v ionice >/dev/null 2>&1; then
   nice -n 19 ionice -c 3 "$@" <&3 3<&- &

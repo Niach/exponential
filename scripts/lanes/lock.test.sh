@@ -26,7 +26,7 @@ export LANE_SWEEP_CLI="$root/no-sweep"
 # #EXP-2150: nor does the machine's own free disk decide a check.
 export LANE_MIN_FREE_GB=0
 # #EXP-2354: nor its own free memory (the memory checks below set their own).
-export LANE_MEMORY_WAIT=0
+export LANE_MEMORY_WAIT=0 LANE_MEMORY_MAX=0
 fails=0
 ok() { echo "ok - $1"; }
 no() { echo "not ok - $1"; fails=$((fails + 1)); }

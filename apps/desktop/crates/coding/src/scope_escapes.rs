@@ -13,8 +13,16 @@
 //! cgroup: the app's and the daemon's helpers), grouped by cgroup. Each such
 //! group is logged and told to its session ONCE (a device reply, so its
 //! parent hears it through the bus), and the device doctor shows the
-//! biggest (`device_doctor::add_escaped`). Nothing is ever stopped here:
-//! it may be the very server the person asked for.
+//! biggest (`device_doctor::add_escaped`). Nothing that escaped is ever
+//! stopped here: it may be the very server the person asked for.
+//!
+//! ADOPTED (2026-12-05): a session's own capped scope for a build
+//! (`systemd-run --user --scope -p MemoryMax=… <cmd>`, what `lane.sh` and
+//! the run shim make) lands in the slice its runs live in (expbg.slice): its
+//! memory counts against that slice's cap, so it is no escape. Such a group
+//! ([`adopted`]) is never told; once its session has had no run on this
+//! host for `session_teardown::LEFTOVER_GRACE`, the sweep stops its unit,
+//! as it stops a run's own leftover scope.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -102,12 +110,43 @@ fn under(cgroup: &str, dir: &str) -> bool {
     cgroup == dir || cgroup.strip_prefix(dir).is_some_and(|rest| rest.starts_with('/'))
 }
 
+/// (pure) The slices runs live in: the parent of every run scope a process
+/// in `procs` lies in (`…/expbg.slice`).
+pub fn run_slices(procs: &[ProcSeen]) -> Vec<String> {
+    let mut slices: Vec<String> = procs
+        .iter()
+        .filter_map(|proc| {
+            let parts: Vec<&str> = proc.cgroup.split('/').collect();
+            let at = parts.iter().position(|part| eagent::run_scope::scope_session(part).is_some())?;
+            Some(parts[..at].join("/"))
+        })
+        .filter(|slice| !slice.is_empty())
+        .collect();
+    slices.sort();
+    slices.dedup();
+    slices
+}
+
 /// (pure) The escaped groups in `procs`: processes with a session id whose
-/// cgroup is none of that session's run scopes and not a host's own (the
+/// cgroup is none of that session's run scopes, not a host's own (the
 /// cgroup of `self_pid`, of each of `host_pids`, or of a process that
-/// started a run scope: the app and the daemon), one per (session, cgroup),
-/// biggest first.
+/// started a run scope: the app and the daemon) and not inside a slice runs
+/// live in ([`adopted`] has those), one per (session, cgroup), biggest
+/// first.
 pub fn escapes(procs: &[ProcSeen], host_pids: &[u32], self_pid: u32) -> Vec<Escape> {
+    let slices = run_slices(procs);
+    outside_runs(procs, host_pids, self_pid, &|cgroup| !slices.iter().any(|slice| under(cgroup, slice)))
+}
+
+/// (pure) The ADOPTED groups: what [`escapes`] leaves out because it lives
+/// in a slice runs live in (a session's own capped build scope), same
+/// shape.
+pub fn adopted(procs: &[ProcSeen], host_pids: &[u32], self_pid: u32) -> Vec<Escape> {
+    let slices = run_slices(procs);
+    outside_runs(procs, host_pids, self_pid, &|cgroup| slices.iter().any(|slice| under(cgroup, slice)))
+}
+
+fn outside_runs(procs: &[ProcSeen], host_pids: &[u32], self_pid: u32, keep: &dyn Fn(&str) -> bool) -> Vec<Escape> {
     let mut hosts: HashSet<u32> = host_pids.iter().copied().collect();
     hosts.insert(self_pid);
     hosts.extend(procs.iter().filter_map(|proc| scope_owner(&proc.cgroup)));
@@ -120,6 +159,7 @@ pub fn escapes(procs: &[ProcSeen], host_pids: &[u32], self_pid: u32) -> Vec<Esca
             || proc.cgroup.is_empty()
             || in_run_of(&proc.cgroup, session)
             || host_cgroups.iter().any(|host| under(&proc.cgroup, host))
+            || !keep(&proc.cgroup)
         {
             continue;
         }
@@ -227,6 +267,53 @@ fn told_dir(data_dir: &Path) -> std::path::PathBuf {
     data_dir.join("scope-escapes")
 }
 
+/// (pure) The adopted units to stop: each of a session no run on this host
+/// drives (`live` false), seen so for [`crate::session_teardown::LEFTOVER_GRACE`]
+/// (`run_less_since`, updated here), and only a `.scope` or `.service`
+/// unit that is no run scope.
+pub fn adopted_to_stop(
+    adopted: &[Escape],
+    live: &dyn Fn(&str) -> bool,
+    now: std::time::Instant,
+    run_less_since: &mut HashMap<String, std::time::Instant>,
+) -> Vec<String> {
+    let run_less: Vec<&Escape> = adopted
+        .iter()
+        .filter(|group| !live(&group.session))
+        .filter(|group| group.unit.ends_with(".scope") || group.unit.ends_with(".service"))
+        .filter(|group| eagent::run_scope::scope_session(&group.unit).is_none())
+        .collect();
+    run_less_since.retain(|unit, _| run_less.iter().any(|group| &group.unit == unit));
+    let mut stop: Vec<String> = Vec::new();
+    for group in run_less {
+        let since = *run_less_since.entry(group.unit.clone()).or_insert(now);
+        if now.saturating_duration_since(since) >= crate::session_teardown::LEFTOVER_GRACE && !stop.contains(&group.unit) {
+            stop.push(group.unit.clone());
+        }
+    }
+    stop.sort();
+    stop
+}
+
+fn stop_run_less_adopted(data_dir: &Path, adopted: &[Escape]) {
+    static RUN_LESS: Mutex<Option<HashMap<String, std::time::Instant>>> = Mutex::new(None);
+    let live_runs = crate::run_registry::live_host_runs(data_dir);
+    let live = |session: &str| live_runs.iter().any(|(run, _)| run == session);
+    let stop = {
+        let mut seen = RUN_LESS.lock().unwrap_or_else(|p| p.into_inner());
+        adopted_to_stop(adopted, &live, std::time::Instant::now(), seen.get_or_insert_with(HashMap::new))
+    };
+    for unit in stop {
+        log::info!("scope escapes: {unit} (a session's own capped scope) has had no run of its session here for a while: stopping it");
+        let _ = eagent::process::background_command("systemctl")
+            .args(["--user", "stop", "--no-block", &unit])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+}
+
 /// The hosts' sweep beat: find the escapes ([`escapes`]), remember them for
 /// the doctor, and tell each new one once: a warning in the log and `reply`
 /// (session id, text: `pickup::device_reply`) into its session. The told
@@ -243,7 +330,9 @@ pub fn sweep(data_dir: &Path, reply: &dyn Fn(&str, &str) -> Result<String, Strin
     #[cfg(not(unix))]
     let uid = 0;
     let procs = scan_proc(Path::new("/proc"), uid);
-    let found = escapes(&procs, &crate::run_registry::live_host_pids(data_dir), std::process::id());
+    let hosts = crate::run_registry::live_host_pids(data_dir);
+    let found = escapes(&procs, &hosts, std::process::id());
+    stop_run_less_adopted(data_dir, &adopted(&procs, &hosts, std::process::id()));
     *LAST.lock().unwrap_or_else(|p| p.into_inner()) = found.clone();
     let dir = told_dir(data_dir);
     let told: HashSet<String> = std::fs::read_dir(&dir)
@@ -325,7 +414,7 @@ mod tests {
             seen(900, "", s, 1),
         ];
         let found = escapes(&procs, &[], 42);
-        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(
             found[0],
             Escape {
@@ -338,7 +427,11 @@ mod tests {
                 rss: 15_700 << 20,
             }
         );
-        assert_eq!((found[1].session.as_str(), found[1].unit.as_str()), ("other", "run-u12.scope"));
+        // A session's own capped scope in the runs' slice is adopted, not
+        // an escape (d60ed603's lane.sh java, 2026-12-05).
+        let kept = adopted(&procs, &[], 42);
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert_eq!((kept[0].session.as_str(), kept[0].unit.as_str()), ("other", "run-u12.scope"));
         // The daemon's cgroup is a host's only because it owns a run scope
         // (or is the sweeping process, or a registry host).
         let without_run: Vec<ProcSeen> = procs.iter().filter(|proc| proc.pid != 600).cloned().collect();
@@ -348,8 +441,41 @@ mod tests {
     }
 
     #[test]
+    fn an_adopted_scope_stops_after_its_session_has_no_run_for_the_grace() {
+        let group = |unit: &str, session: &str| Escape {
+            session: session.into(),
+            unit: unit.into(),
+            cgroup: format!("/x/expbg.slice/{unit}"),
+            pid: 1,
+            comm: "java".into(),
+            pids: 1,
+            rss: 1 << 30,
+        };
+        let groups = vec![
+            group("run-u81174.scope", "gone"),
+            group("run-u90000.scope", "working"),
+            group("run-exp-gone-10x2.scope", "gone"),
+            group("odd", "gone"),
+        ];
+        let live = |session: &str| session == "working";
+        let mut seen = HashMap::new();
+        let t0 = std::time::Instant::now();
+        let grace = crate::session_teardown::LEFTOVER_GRACE;
+        assert!(adopted_to_stop(&groups, &live, t0, &mut seen).is_empty(), "first sighting");
+        assert_eq!(adopted_to_stop(&groups, &live, t0 + grace, &mut seen), vec!["run-u81174.scope".to_string()]);
+        // Its session runs again before the grace: the clock starts over.
+        let mut seen = HashMap::new();
+        assert!(adopted_to_stop(&groups, &live, t0, &mut seen).is_empty());
+        assert!(adopted_to_stop(&groups, &|_| true, t0 + grace / 2, &mut seen).is_empty());
+        assert!(adopted_to_stop(&groups, &live, t0 + grace, &mut seen).is_empty());
+    }
+
+    #[test]
     fn each_escape_is_told_once_until_it_is_gone() {
-        let procs = vec![seen(700, LLAMA, Some("4d96941c"), 1 << 30), seen(800, RUN, Some("other"), 1 << 20)];
+        let procs = vec![
+            seen(700, LLAMA, Some("4d96941c"), 1 << 30),
+            seen(800, "/user.slice/user-1000.slice/user@1000.service/app.slice/other.service", Some("other"), 1 << 20),
+        ];
         let found = escapes(&procs, &[], 1);
         let mut told = HashSet::new();
         let (new, gone) = to_tell(&found, &told);
