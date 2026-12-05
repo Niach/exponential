@@ -473,6 +473,8 @@ internal fun DesignSystemSpecimen(document: JsonObject, themeJson: String, mode:
             mode = modeOf(mode),
             density = density,
             background = true,
+            // #EXP-2425: inset 16 like iOS and desktop, never flush on the border.
+            contentPadding = 16.dp,
             modifier = Modifier
                 .clip(shape)
                 .border(1.dp, GlassTokens.StrokeCard, shape)

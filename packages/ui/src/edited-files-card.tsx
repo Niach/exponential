@@ -119,7 +119,7 @@ export function EditedFilesCard({
            note a file list carries, so a card never silently shows a short
            diff. */
         <p
-          className="border-t border-glass-stroke px-3 py-1 text-[0.6875rem] text-muted-foreground/70"
+          className="border-t border-glass-stroke px-3 py-1 text-[0.6875rem] text-muted-foreground"
           data-testid="edited-files-truncation-note"
         >
           {truncatedLinesNote(view.truncatedLines)}

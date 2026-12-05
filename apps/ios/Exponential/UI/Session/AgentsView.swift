@@ -556,6 +556,7 @@ struct AgentsView: View {
                 version: device.version,
                 outdated: outdated,
                 isDefault: device.isDefaultDevice,
+                muted: cloudSource.presence(device).muted,
                 accessibilityName: device.owner.map { "\(device.deviceLabel), shared by \($0.name)" } ?? device.deviceLabel,
                 accessibilityId: "device-row-\(device.deviceId)"
             ) {
@@ -638,11 +639,11 @@ struct AgentsView: View {
                 onRemove: { removeAccountTarget = AccountRemoveTarget(row: $0) },
                 onSignOut: { signOutAccountTarget = AccountRemoveTarget(row: $0) }
             )
+            .opacity(cloudSource.presence(device).muted ? 0.6 : 1)
         }
         .padding(DevicesList.Card.padding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard()
-        .opacity(cloudSource.presence(device).muted ? 0.6 : 1)
         .sidebarRowMenu(
             .device, title: deviceName(device), actions: SidebarMenus.deviceMenu(mine: settings),
             onPick: { runMenu($0, device) }

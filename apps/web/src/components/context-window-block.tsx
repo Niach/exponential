@@ -46,7 +46,7 @@ function LegendRowBody({ row }: { row: ContextLegendRow }) {
       <span className="min-w-0 shrink-0 truncate">{row.label}</span>
       {row.detail && (
         <span
-          className="min-w-0 truncate text-[11px] text-muted-foreground/70"
+          className="min-w-0 truncate text-[11px] text-muted-foreground"
           title={row.detail}
         >
           {row.detail}

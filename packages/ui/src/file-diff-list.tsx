@@ -133,7 +133,7 @@ export function FileDiffList({
         ))}
         {truncatedLines != null && truncatedLines > 0 && (
           <p
-            className="px-1 text-[0.6875rem] text-muted-foreground/70"
+            className="px-1 text-[0.6875rem] text-muted-foreground"
             data-testid="diff-truncation-note"
           >
             {truncatedLinesNote(truncatedLines)}

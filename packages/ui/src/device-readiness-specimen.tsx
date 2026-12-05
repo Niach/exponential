@@ -19,7 +19,7 @@ const CANNOT_DRIVE = CASES.find((fixtureCase) => fixtureCase.switchDescription)
 const noop = () => {}
 
 function Caption({ children }: { children: string }) {
-  return <p className="pt-2.5 text-[0.6875rem] text-muted-foreground/70">{children}</p>
+  return <p className="pt-2.5 text-[0.6875rem] text-muted-foreground">{children}</p>
 }
 
 export function DeviceReadinessSpecimen() {

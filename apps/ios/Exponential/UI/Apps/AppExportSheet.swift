@@ -217,7 +217,7 @@ struct AppImportStep: View {
                                 Text(more)
                             }
                         }
-                        .font(.expMono(.caption))
+                        .font(.expCaption)
                         .foregroundStyle(DesignTokens.Semantic.red)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityElement(children: .contain)

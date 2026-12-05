@@ -41,6 +41,7 @@ final class AppExportTests: XCTestCase {
             "importAction": AppExport.Copy.importAction,
             "importNote": AppExport.Copy.importNote,
             "moreIssues": AppExport.Copy.moreIssues,
+            "issueRoot": AppExport.Copy.issueRoot,
         ]
         XCTAssertEqual(copy, mine)
         XCTAssertEqual(AppExport.Copy.exportTitle("Working hours"), "Export Working hours")
@@ -90,6 +91,17 @@ final class AppExportTests: XCTestCase {
         XCTAssertEqual(visible.shown.count, AppExport.Limits.issuesShown)
         XCTAssertEqual(visible.more, "and 3 more")
         XCTAssertNil(AppExport.visibleIssues(Array(issues.prefix(2))).more)
-        XCTAssertEqual(ImportIssue(path: "/package", message: "is required").line, "/package: is required")
+        XCTAssertEqual(ImportIssue(path: "/package", message: "is required").line, "Package is required")
+    }
+
+    func testIssueLineCases() throws {
+        let cases = try XCTUnwrap(try fixture()["issueLineCases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for item in cases {
+            let name = try XCTUnwrap(item["name"] as? String)
+            let issue = try XCTUnwrap(item["issue"] as? [String: String], name)
+            let line = ImportIssue(path: try XCTUnwrap(issue["path"], name), message: try XCTUnwrap(issue["message"], name)).line
+            XCTAssertEqual(line, item["expected"] as? String, name)
+        }
     }
 }

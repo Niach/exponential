@@ -843,7 +843,6 @@ internal fun DeviceCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (presence.muted) 0.6f else 1f)
             .glassCard()
             .then(onMenu?.let { Modifier.deviceLongPress(it) } ?: Modifier)
             .padding(DevicesList.Card.PADDING.dp)
@@ -859,7 +858,9 @@ internal fun DeviceCard(
                 deviceIcon(device, isCloudDevice(device)),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
-                modifier = Modifier.padding(top = 1.dp).size(DevicesList.Card.DEVICE_ICON_SIZE.dp),
+                // #EXP-2425 (devices-list.json): an offline card dims its icons
+                // and mutes its name; version + status keep their tone (AA).
+                modifier = Modifier.padding(top = 1.dp).size(DevicesList.Card.DEVICE_ICON_SIZE.dp).alpha(if (presence.muted) 0.6f else 1f),
             )
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -873,7 +874,7 @@ internal fun DeviceCard(
                         device.displayLabel,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = if (presence.muted) MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary) else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         // P30: the owner of a team device rides the
@@ -982,13 +983,15 @@ internal fun DeviceCard(
                     val icons = DevicesList.accountIcons(logins.size, expanded)
                     logins.take(icons.visible).forEach { login ->
                         key(login.key) {
-                            DeviceLoginIcon(
-                                row = login,
-                                item = itemFor(login),
-                                open = login.key == openKey,
-                                state = commandStates[deviceLoginCommandKey(login)],
-                                onToggle = { openAccount.toggle(login.key, openKey) },
-                            )
+                            Box(Modifier.alpha(if (presence.muted) 0.6f else 1f)) {
+                                DeviceLoginIcon(
+                                    row = login,
+                                    item = itemFor(login),
+                                    open = login.key == openKey,
+                                    state = commandStates[deviceLoginCommandKey(login)],
+                                    onToggle = { openAccount.toggle(login.key, openKey) },
+                                )
+                            }
                         }
                     }
                     if (icons.more) {

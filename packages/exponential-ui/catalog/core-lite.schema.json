@@ -18271,7 +18271,10 @@
               "match",
               "matchCurrent",
               "secondaryFill",
-              "destructiveFill"
+              "destructiveFill",
+              "strokeSection",
+              "destructiveBorder",
+              "destructiveSubtle"
             ]
           }
         },
@@ -18387,7 +18390,8 @@
               "tabBar",
               "toast",
               "avatarXl",
-              "iconXl"
+              "iconXl",
+              "menuItem"
             ]
           }
         },

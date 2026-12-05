@@ -18,7 +18,8 @@
     "chooseFile": "Choose file",
     "importAction": "Import",
     "importNote": "Imported",
-    "moreIssues": "and {n} more"
+    "moreIssues": "and {n} more",
+    "issueRoot": "The file"
   },
   "capture": {
     "importText": "{\"format\":\"exponential-app/1\",\"app\":{\"name\":\"Todos\"}}",

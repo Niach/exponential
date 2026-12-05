@@ -234,7 +234,12 @@ async function recipeOpenRecordUndo(page: Page): Promise<void> {
   await page.getByRole(`menuitem`, { name: `Delete` }).click()
   const confirm = page.getByRole(`alertdialog`).or(page.getByRole(`dialog`)).getByRole(`button`, { name: /^Delete/ })
   if (await appears(confirm, 1_500)) await confirm.click()
-  await page.getByRole(`button`, { name: `Undo` }).waitFor({ state: `visible`, timeout: 15_000 })
+  const undo = page.getByRole(`button`, { name: `Undo` })
+  await undo.waitFor({ state: `visible`, timeout: 15_000 })
+  // #EXP-2425: the toast lives `undoSeconds` (10 s) and the settle waits up to
+  // 10 s for network idle, so it was gone by the shutter: rest the pointer on
+  // the toast (sonner pauses its timer while hovered; KEEPS_POINTER).
+  await page.locator(`[data-sonner-toast]`).filter({ has: undo }).first().hover({ position: { x: 8, y: 8 } })
 }
 
 /** VAPP-219: the Data tab's Import…, a CSV pasted, the mapping + preview shown. */
@@ -1104,6 +1109,8 @@ export const KEEPS_POINTER: ReadonlySet<string> = new Set([`previewDeviceLimits`
   // #EXP-2124: the open submenu IS the view.
   `openSidebarTeamMenu`,
   `openNewTabMenu`,
+  // #EXP-2425: the pointer holds the Undo toast open.
+  `openRecordUndo`,
 ])
 
 /**

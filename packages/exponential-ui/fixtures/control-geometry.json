@@ -2027,9 +2027,10 @@
               "orientation": "horizontal"
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "type=single": {
@@ -2041,9 +2042,10 @@
               "orientation": "horizontal"
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "type=multiple": {
@@ -2055,9 +2057,10 @@
               "orientation": "horizontal"
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "variant=segmented": {
@@ -2069,9 +2072,10 @@
               "orientation": "horizontal"
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "variant=toggles": {
@@ -2124,7 +2128,8 @@
             "geometry": {
               "height": 24,
               "paddingHorizontal": 8,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "size=default": {
@@ -2136,9 +2141,10 @@
               "orientation": "horizontal"
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "size=lg": {
@@ -2152,7 +2158,8 @@
             "geometry": {
               "height": 36,
               "paddingHorizontal": 16,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "orientation=horizontal": {
@@ -2164,9 +2171,10 @@
               "orientation": "horizontal"
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "orientation=vertical": {
@@ -2178,9 +2186,10 @@
               "orientation": "vertical"
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "variant=bar,orientation=vertical": {
@@ -2193,7 +2202,7 @@
             },
             "geometry": {
               "width": 72,
-              "height": 56
+              "height": 52
             }
           }
         }
@@ -2212,7 +2221,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=text": {
@@ -2226,7 +2235,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=email": {
@@ -2240,7 +2249,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=password": {
@@ -2254,7 +2263,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=number": {
@@ -2268,7 +2277,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=search": {
@@ -2282,7 +2291,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=url": {
@@ -2296,7 +2305,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=tel": {
@@ -2310,7 +2319,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "variant=field": {
@@ -2324,7 +2333,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "variant=row": {
@@ -2398,7 +2407,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "size=sm": {
@@ -2412,7 +2421,7 @@
               "height": 32,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -2431,7 +2440,7 @@
               "paddingHorizontal": 12,
               "paddingVertical": 8,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "variant=field": {
@@ -2445,7 +2454,7 @@
               "paddingHorizontal": 12,
               "paddingVertical": 8,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "variant=row": {
@@ -2488,7 +2497,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "triggerVariant=field": {
@@ -2502,7 +2511,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "triggerVariant=row": {
@@ -2583,7 +2592,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -3211,9 +3220,10 @@
               "addable": false
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "variant=pill": {
@@ -3224,9 +3234,10 @@
               "addable": false
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "variant=strip": {
@@ -3240,6 +3251,7 @@
               "height": 24,
               "paddingHorizontal": 8,
               "gap": 4,
+              "borderWidth": 0,
               "borderRadius": 8
             }
           },
@@ -3251,9 +3263,10 @@
               "addable": false
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "closable=hover": {
@@ -3264,9 +3277,10 @@
               "addable": false
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "closable=always": {
@@ -3277,9 +3291,10 @@
               "addable": false
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           }
         }
@@ -3295,7 +3310,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -3313,7 +3328,7 @@
               "paddingVertical": 2,
               "gap": 4,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -3329,7 +3344,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -3343,7 +3358,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -5355,9 +5370,10 @@
               "orientation": "horizontal"
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "type=single": {
@@ -5369,9 +5385,10 @@
               "orientation": "horizontal"
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "type=multiple": {
@@ -5383,9 +5400,10 @@
               "orientation": "horizontal"
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "variant=segmented": {
@@ -5397,9 +5415,10 @@
               "orientation": "horizontal"
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "variant=toggles": {
@@ -5452,7 +5471,8 @@
             "geometry": {
               "height": 24,
               "paddingHorizontal": 8,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "size=default": {
@@ -5464,9 +5484,10 @@
               "orientation": "horizontal"
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "size=lg": {
@@ -5480,7 +5501,8 @@
             "geometry": {
               "height": 36,
               "paddingHorizontal": 16,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "orientation=horizontal": {
@@ -5492,9 +5514,10 @@
               "orientation": "horizontal"
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "orientation=vertical": {
@@ -5506,9 +5529,10 @@
               "orientation": "vertical"
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "variant=bar,orientation=vertical": {
@@ -5521,7 +5545,7 @@
             },
             "geometry": {
               "width": 72,
-              "height": 56
+              "height": 52
             }
           }
         }
@@ -5540,7 +5564,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=text": {
@@ -5554,7 +5578,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=email": {
@@ -5568,7 +5592,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=password": {
@@ -5582,7 +5606,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=number": {
@@ -5596,7 +5620,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=search": {
@@ -5610,7 +5634,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=url": {
@@ -5624,7 +5648,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=tel": {
@@ -5638,7 +5662,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "variant=field": {
@@ -5652,7 +5676,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "variant=row": {
@@ -5726,7 +5750,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "size=sm": {
@@ -5740,7 +5764,7 @@
               "height": 32,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -5759,7 +5783,7 @@
               "paddingHorizontal": 12,
               "paddingVertical": 8,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "variant=field": {
@@ -5773,7 +5797,7 @@
               "paddingHorizontal": 12,
               "paddingVertical": 8,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "variant=row": {
@@ -5816,7 +5840,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "triggerVariant=field": {
@@ -5830,7 +5854,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "triggerVariant=row": {
@@ -5911,7 +5935,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -6539,9 +6563,10 @@
               "addable": false
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "variant=pill": {
@@ -6552,9 +6577,10 @@
               "addable": false
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "variant=strip": {
@@ -6568,6 +6594,7 @@
               "height": 24,
               "paddingHorizontal": 8,
               "gap": 4,
+              "borderWidth": 0,
               "borderRadius": 8
             }
           },
@@ -6579,9 +6606,10 @@
               "addable": false
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "closable=hover": {
@@ -6592,9 +6620,10 @@
               "addable": false
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           },
           "closable=always": {
@@ -6605,9 +6634,10 @@
               "addable": false
             },
             "geometry": {
-              "height": 24,
+              "height": 28,
               "paddingHorizontal": 12,
-              "borderRadius": 8
+              "borderWidth": 1,
+              "borderRadius": 9999
             }
           }
         }
@@ -6623,7 +6653,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -6641,7 +6671,7 @@
               "paddingVertical": 2,
               "gap": 4,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -6657,7 +6687,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -6671,7 +6701,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }

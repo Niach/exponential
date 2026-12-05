@@ -297,7 +297,7 @@ export function TranscriptMarker({
   onPress?: () => void
   className?: string
 }) {
-  const text = <span className="min-w-0 shrink truncate text-muted-foreground/70">{label}</span>
+  const text = <span className="min-w-0 shrink truncate text-muted-foreground">{label}</span>
   return (
     <div
       data-testid="transcript-marker"

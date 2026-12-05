@@ -39,6 +39,7 @@ public struct GlassToggleRow<Leading: View>: View {
     @Binding var isOn: Bool
     let style: GlassToggleRowStyle
     let leading: Leading
+    @Environment(\.isEnabled) private var isEnabled
 
     public init(
         _ title: String?,
@@ -63,7 +64,7 @@ public struct GlassToggleRow<Leading: View>: View {
                         leading
                         VStack(alignment: .leading, spacing: 2) {
                             Text(title)
-                                .foregroundStyle(.white.opacity(TextOpacity.primary))
+                                .foregroundStyle(.white.opacity(isEnabled ? TextOpacity.primary : TextOpacity.tertiary))
                                 .lineLimit(1)
                             if let description, !description.isEmpty {
                                 Text(description)
@@ -74,6 +75,9 @@ public struct GlassToggleRow<Leading: View>: View {
                     }
                 }
                 .toggleStyle(.glass)
+                // #EXP-2425: a disabled row's text drops to the muted level
+                // (AA: the device's reason stays readable); only the track dims.
+                .environment(\.glassToggleDimsLabel, false)
             } else {
                 Toggle("", isOn: $isOn)
                     .labelsHidden()

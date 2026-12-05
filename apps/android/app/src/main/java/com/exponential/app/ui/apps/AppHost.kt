@@ -8,6 +8,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +39,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.exponential.app.ui.theme.glassRow
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
@@ -366,34 +367,43 @@ fun AppHostBanner(
     if (connect.isNotEmpty()) {
         Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             connect.forEach { banner ->
-                // The amber notice of ×4 (upstream.json `binding`): the
-                // OfflineBanner row: the notice rung, the yellow warning
-                // icon, the text, one text action.
+                // The amber notice of ×4 (upstream.json `binding`, iOS
+                // AppPreview `upstreamBanner`): the yellow tint, hairline,
+                // warning icon, text and one text action, all in yellow
+                // (#EXP-2425: was a grey glass row).
+                val shape = RoundedCornerShape(8.dp)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .glassRow(opaque = true)
-                        .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+                        .background(DesignTokens.Semantic.Yellow.copy(alpha = 0.1f), shape)
+                        .border(1.dp, DesignTokens.Semantic.Yellow.copy(alpha = 0.4f), shape)
+                        .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
+                        .heightIn(min = 32.dp)
                         .testTag("exponential-ui-upstream-connect"),
                 ) {
                     Icon(
                         ExpIcons.uiWarning,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(14.dp),
                         tint = DesignTokens.Semantic.Yellow,
                     )
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         banner.text,
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = DesignTokens.Semantic.Yellow,
                         modifier = Modifier.weight(1f),
                     )
                     if (onConnect != null && banner.connect) {
                         Spacer(Modifier.width(4.dp))
                         TextButton(onClick = onConnect, contentPadding = PaddingValues(horizontal = 12.dp)) {
-                            Text(AppUpstream.CONNECT, style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                AppUpstream.CONNECT,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = DesignTokens.Semantic.Yellow,
+                            )
                         }
                     }
                 }

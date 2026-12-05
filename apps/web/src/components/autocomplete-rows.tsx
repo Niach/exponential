@@ -100,7 +100,7 @@ export function CommandCandidateRow({
         {command.description}
       </span>
       {command.argHint && (
-        <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground/70">
+        <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
           {`<${command.argHint}>`}
         </span>
       )}

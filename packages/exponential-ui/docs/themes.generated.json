@@ -1167,6 +1167,72 @@
             "dark": "#ff646799"
           }
         }
+      },
+      {
+        "name": "strokeSection",
+        "ref": "$color.strokeSection",
+        "values": {
+          "neutral": {
+            "light": "#e5e5e5",
+            "dark": "#ffffff1a"
+          },
+          "exponential": {
+            "light": "#e5e5e5",
+            "dark": "#ffffff14"
+          },
+          "playful": {
+            "light": "#e9d5ff",
+            "dark": "#4c3a7a"
+          },
+          "orange": {
+            "light": "#e5e5e5",
+            "dark": "#ffffff14"
+          }
+        }
+      },
+      {
+        "name": "destructiveBorder",
+        "ref": "$color.destructiveBorder",
+        "values": {
+          "neutral": {
+            "light": "#e7000b80",
+            "dark": "#ff646780"
+          },
+          "exponential": {
+            "light": "#e7000b80",
+            "dark": "#ff646780"
+          },
+          "playful": {
+            "light": "#e11d4880",
+            "dark": "#fb718580"
+          },
+          "orange": {
+            "light": "#e7000b80",
+            "dark": "#ff646780"
+          }
+        }
+      },
+      {
+        "name": "destructiveSubtle",
+        "ref": "$color.destructiveSubtle",
+        "values": {
+          "neutral": {
+            "light": "#e7000b1a",
+            "dark": "#ff64671a"
+          },
+          "exponential": {
+            "light": "#e7000b1a",
+            "dark": "#ff64671a"
+          },
+          "playful": {
+            "light": "#e11d481a",
+            "dark": "#fb71851a"
+          },
+          "orange": {
+            "light": "#e7000b1a",
+            "dark": "#ff64671a"
+          }
+        }
       }
     ],
     "spacing": [
@@ -1817,9 +1883,9 @@
         "ref": "$control.tabBar",
         "values": {
           "neutral": 56,
-          "exponential": 56,
+          "exponential": 52,
           "playful": 56,
-          "orange": 56
+          "orange": 52
         }
       },
       {
@@ -1850,6 +1916,16 @@
           "exponential": 28,
           "playful": 28,
           "orange": 28
+        }
+      },
+      {
+        "name": "menuItem",
+        "ref": "$control.menuItem",
+        "values": {
+          "neutral": 32,
+          "exponential": 36,
+          "playful": 32,
+          "orange": 36
         }
       }
     ],
@@ -3012,7 +3088,8 @@
         "body"
       ],
       "props": [
-        "pressable"
+        "pressable",
+        "padded"
       ]
     },
     {

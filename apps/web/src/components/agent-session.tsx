@@ -3901,7 +3901,7 @@ function ApiErrorRow({
         {message}
       </span>
       {errorType && (
-        <span className="shrink-0 text-muted-foreground/60">
+        <span className="shrink-0 text-muted-foreground">
           {errorType.replaceAll(`_`, ` `)}
         </span>
       )}
@@ -4458,7 +4458,7 @@ function ExpToolRow({
           <TraceTitle title={subject ? `${caption} ${subject}` : caption}>
             {caption}
             {subject && (
-              <span className="text-muted-foreground/70">{` ${subject}`}</span>
+              <span className="text-muted-foreground">{` ${subject}`}</span>
             )}
           </TraceTitle>
         </TraceLine>

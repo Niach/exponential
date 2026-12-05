@@ -142,15 +142,17 @@ public struct GlassMenuItemLabel: View {
         self.chevron = chevron
     }
 
+    /// #EXP-2425: a disabled row (a check without logs) reads at the muted
+    /// text level (`TextOpacity.tertiary`, AA on the sheet), never quaternary.
     private var titleColor: Color {
-        guard enabled else { return .white.opacity(TextOpacity.quaternary) }
+        guard enabled else { return .white.opacity(TextOpacity.tertiary) }
         return destructive ? DesignTokens.Palette.destructive : .white.opacity(GlassMenuTokens.textOpacity)
     }
 
     private var iconColor: Color {
         // A disabled row keeps its tone, dimmed (a red check without logs).
         if let iconTint { return enabled ? iconTint : iconTint.opacity(0.5) }
-        guard enabled else { return .white.opacity(TextOpacity.quaternary) }
+        guard enabled else { return .white.opacity(TextOpacity.tertiary) }
         return destructive ? DesignTokens.Palette.destructive : .white.opacity(TextOpacity.secondary)
     }
 
@@ -180,7 +182,7 @@ public struct GlassMenuItemLabel: View {
                 Text(value)
                     .font(.exp(size: DesignTokens.Typography.Size.sm))
                     .monospacedDigit()
-                    .foregroundStyle(.white.opacity(enabled ? TextOpacity.tertiary : TextOpacity.quaternary))
+                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
                     .lineLimit(1)
             }
             if chevron {
