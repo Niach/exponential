@@ -151,6 +151,18 @@ class Round3Test {
         assertEquals(listOf("press", "select"), host.actions.map { it.name })
     }
 
+    @Test
+    fun aLongPressOnARowWithoutAMenuIsNoPress() {
+        val host = RecordingHost()
+        val m = render("""{"id":"root","component":"Box","style":{"display":"flex","flexDirection":"column"},"children":[{"id":"r","component":"Row","props":{"title":"Fix the login redirect","pressable":true},"on":{"press":{"event":{"name":"press"}}}}]}""", host)
+        val r = m.indexOf("r")!!
+        val f = m.frame(r)
+        val d = density
+        compose.onNodeWithTag("shot").performTouchInput { longClick(Offset((f.left + 40f) * d, f.center.y * d)) }
+        compose.waitForIdle()
+        assertTrue(host.actions.none { it.name == "press" })
+    }
+
     private fun openByLongPress(m: SurfaceModel) {
         val f = m.frame(m.indexOf("target")!!)
         val d = density

@@ -678,9 +678,17 @@ internal fun rowMenu(node: NodeInfo, model: SurfaceModel): String? {
     return found
 }
 
-/** #EXP-2460: the long press of a Row root with a trailing Menu, else null. */
-private fun rowLongPress(index: Int, node: NodeInfo, model: SurfaceModel): (() -> Unit)? =
-    rowMenu(node, model)?.let { { model.fire(index, "contextmenu") } }
+/**
+ * #EXP-2460: the long press of a Row root: its trailing Menu opens (the
+ * core's `contextmenu` on the row; without one the core walks on to an
+ * enclosing context Menu, else nothing); either way the release after it is
+ * no `press` (interactions-round1.json `rowLongPress`). Null off a Row root.
+ */
+private fun rowLongPress(index: Int, node: NodeInfo, model: SurfaceModel): (() -> Unit)? {
+    if (node.macroName != "Row" || node.owner != null) return null
+    if (rowMenu(node, model) != null) return { model.fire(index, "contextmenu") }
+    return imageOrContextMenu(node, model) ?: { model.fire(index, "contextmenu") }
+}
 
 /** The context Menu (`openOn: contextmenu`) whose target contains this node (a long press opens it, round 1). */
 private fun contextMenuOwner(node: NodeInfo, model: SurfaceModel): String? {
