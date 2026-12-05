@@ -7,7 +7,6 @@
 
 use std::sync::LazyLock;
 
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use std::collections::HashMap;
@@ -15,7 +14,7 @@ use std::collections::HashMap;
 use crate::rows::MessageRow;
 use crate::session_tree::{SessionChatRow, ChatTab};
 
-const ASK_DOCK_JSON: &str = include_str!("../../../../../packages/domain-contract/fixtures/ask-dock.json");
+runtime_fixture! { const ASK_DOCK_JSON = "ask-dock.json"; }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -119,9 +118,72 @@ pub fn ask_dock_label(kind: AskDockKind) -> &'static str {
     }
 }
 
-static BLOCK_MARKER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+|\[[ xX]\]\s+)").unwrap());
-static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[([^\]]*)\]\([^)]*\)").unwrap());
+/// The length of the block marker `line` starts with (a heading `#`–`######`,
+/// a quote `>`, a list bullet `-`/`*`/`+`, an ordered `1.`/`1)`, a task box
+/// `[ ]`/`[x]`, each with its trailing spaces), 0 = none. #EXP-2493: plain
+/// scanning, so the phones' build carries no regex engine.
+fn block_marker(line: &str) -> usize {
+    let spaces = |rest: &str| rest.len() - rest.trim_start().len();
+    let bytes = line.as_bytes();
+    let hashes = bytes.iter().take_while(|b| **b == b'#').count();
+    if (1..=6).contains(&hashes) {
+        let gap = spaces(&line[hashes..]);
+        return if gap > 0 { hashes + gap } else { 0 };
+    }
+    match bytes.first() {
+        Some(b'>') => {
+            let rest = &line[1..];
+            1 + rest.chars().next().filter(|c| c.is_whitespace()).map_or(0, char::len_utf8)
+        }
+        Some(b'-' | b'*' | b'+') => {
+            let gap = spaces(&line[1..]);
+            if gap > 0 { 1 + gap } else { 0 }
+        }
+        Some(b'[') if bytes.len() >= 3 && matches!(bytes[1], b' ' | b'x' | b'X') && bytes[2] == b']' => {
+            let gap = spaces(&line[3..]);
+            if gap > 0 { 3 + gap } else { 0 }
+        }
+        Some(b) if b.is_ascii_digit() => {
+            let digits = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+            if !matches!(bytes.get(digits), Some(b'.' | b')')) {
+                return 0;
+            }
+            let gap = spaces(&line[digits + 1..]);
+            if gap > 0 { digits + 1 + gap } else { 0 }
+        }
+        _ => 0,
+    }
+}
+
+/// `[text](url)` reduced to `text` (the text runs to the first `]`, the url
+/// to the first `)`), as the regex `\[([^\]]*)\]\([^)]*\)` did.
+fn strip_links(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(open) = rest.find('[') {
+        let after = &rest[open + 1..];
+        let link = after.find(']').and_then(|close| {
+            let tail = &after[close + 1..];
+            if !tail.starts_with('(') {
+                return None;
+            }
+            tail[1..].find(')').map(|end| (close, close + 1 + 1 + end + 1))
+        });
+        out.push_str(&rest[..open]);
+        match link {
+            Some((close, consumed)) => {
+                out.push_str(&after[..close]);
+                rest = &after[consumed..];
+            }
+            None => {
+                out.push('[');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
 
 /// The first plain line of a markdown body: fenced code blocks skipped whole,
 /// block markers (heading, quote, list, task box) stripped, links reduced to
@@ -138,14 +200,13 @@ pub fn ask_dock_title(text: &str) -> String {
             continue;
         }
         loop {
-            let stripped = BLOCK_MARKER.replace(&line, "").into_owned();
-            if stripped == line {
+            let marker = block_marker(&line);
+            if marker == 0 {
                 break;
             }
-            line = stripped;
+            line = line[marker..].to_string();
         }
-        let line = LINK
-            .replace_all(&line, "$1")
+        let line = strip_links(&line)
             .replace("**", "")
             .replace("__", "")
             .replace('`', "");
@@ -348,7 +409,7 @@ mod tests {
     use serde_json::Value;
 
     fn fixture() -> Value {
-        serde_json::from_str(ASK_DOCK_JSON).unwrap()
+        serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/ask-dock.json")).unwrap()
     }
 
     #[test]
@@ -365,6 +426,39 @@ mod tests {
         assert!(!cases.is_empty());
         for case in cases {
             assert_eq!(ask_dock_title(case["text"].as_str().unwrap()), case["expected"].as_str().unwrap());
+        }
+    }
+
+    /// #EXP-2493: the scanners strip exactly what the regexes they replaced did.
+    #[test]
+    fn the_title_scanners_match_the_old_regexes() {
+        let marker = regex::Regex::new(r"^(#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+|\[[ xX]\]\s+)").unwrap();
+        let link = regex::Regex::new(r"\[([^\]]*)\]\([^)]*\)").unwrap();
+        let lines = [
+            "# Title", "###### six", "####### seven", "#nospace", "> quote", ">quote", ">", "- item", "-item", "* a", "+ b",
+            "1. one", "12) twelve", "1.x", "[ ] box", "[x] done", "[X]  Done", "[y] no", "[x]", "## > - [ ] nested",
+            "[a](b)", "see [the plan](https://x/y) now", "[a [b](c)", "[open", "[x](no close", "[](empty)", "a](b) [c](d)e",
+            "`code` **bold** __u__", "  ", "", "1.\tstep", "#\u{a0}nbsp", "- [ ] [link](u)",
+        ];
+        for line in lines {
+            let mut old = line.to_string();
+            loop {
+                let next = marker.replace(&old, "").into_owned();
+                if next == old {
+                    break;
+                }
+                old = next;
+            }
+            let old = link.replace_all(&old, "$1").into_owned();
+            let mut new = line.to_string();
+            loop {
+                let cut = block_marker(&new);
+                if cut == 0 {
+                    break;
+                }
+                new = new[cut..].to_string();
+            }
+            assert_eq!(strip_links(&new), old, "{line:?}");
         }
     }
 

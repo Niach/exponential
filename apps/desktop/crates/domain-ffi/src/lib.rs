@@ -25,18 +25,29 @@
 //!   and comes back as [`DcError::Panic`] (the platform keeps its last good
 //!   view), a malformed JSON argument as [`DcError::Json`].
 //!
+//! #EXP-2493 (P5a) adds the settings group: [`agent_settings`] (Team
+//! settings › Agents, the Assistant, every agent's voice and wake phrase),
+//! [`dock`] (the cards over the composer) and [`prompts`] (every confirm's
+//! words). Their row lists cross as small typed records and orders come
+//! back as indices into the caller's list; no JSON crosses.
+//!
 //! `exports.json` lists every export; the platforms' smoke suites fail when
 //! one is not exercised (`tests.rs` keeps the list in step with this crate).
 
 uniffi::setup_scaffolding!();
 
+pub mod agent_settings;
 pub mod ci_page;
 pub mod ci_run;
 pub mod code_view;
 pub mod diff;
+pub mod dock;
+pub mod prompts;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_settings;
 
 /// What a call can fail with.
 #[derive(Debug, PartialEq, Eq, uniffi::Error)]

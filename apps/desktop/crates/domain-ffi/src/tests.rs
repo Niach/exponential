@@ -38,7 +38,15 @@ fn iso_ms(iso: &str) -> i64 {
 /// Every `#[uniffi::export] pub fn` of the crate, and every method of an
 /// exported object's `impl` as `Object.method`, sorted.
 fn exported_functions() -> Vec<String> {
-    let sources = [include_str!("ci_page.rs"), include_str!("ci_run.rs"), include_str!("code_view.rs"), include_str!("diff.rs")];
+    let sources = [
+        include_str!("agent_settings.rs"),
+        include_str!("ci_page.rs"),
+        include_str!("ci_run.rs"),
+        include_str!("code_view.rs"),
+        include_str!("diff.rs"),
+        include_str!("dock.rs"),
+        include_str!("prompts.rs"),
+    ];
     let mut names = Vec::new();
     for source in sources {
         let mut lines = source.lines();

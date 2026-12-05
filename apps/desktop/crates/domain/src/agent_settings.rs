@@ -101,12 +101,28 @@ pub struct AgentSettingsSpec {
     pub test_ids: AgentSettingsTestIds,
 }
 
-const AGENT_SETTINGS_JSON: &str =
-    include_str!("../../../../../packages/domain-contract/fixtures/agent-settings.json");
+runtime_fixture! { const AGENT_SETTINGS_JSON = "agent-settings.json"; }
 
 /// The agent page's fields, copy and test ids.
 pub static AGENT_SETTINGS: LazyLock<AgentSettingsSpec> = LazyLock::new(|| {
     serde_json::from_str(AGENT_SETTINGS_JSON).expect("agent-settings.json parses")
+});
+
+/// #EXP-1793 (agent-settings.json `mcpRow`): the MCP servers row's id, label,
+/// the row it follows, its empty value and cap.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct McpRowSpec {
+    pub id: String,
+    pub label: String,
+    pub after: String,
+    pub none: String,
+    pub max: usize,
+}
+
+/// `mcpRow` off the fixture.
+pub static MCP_ROW: LazyLock<McpRowSpec> = LazyLock::new(|| {
+    let fixture: Value = serde_json::from_str(AGENT_SETTINGS_JSON).expect("agent-settings.json parses");
+    serde_json::from_value(fixture["mcpRow"].clone()).expect("agent-settings.json mcpRow parses")
 });
 
 /// #EXP-1793 (agent-settings.json `mcpRow`): the agent page's MCP servers
@@ -249,19 +265,24 @@ pub fn agent_account_value(
     account: Option<&str>,
     cli: Option<&str>,
 ) -> Option<AgentAccountValue> {
-    let pinned = account.and_then(|account| {
-        options
-            .iter()
-            .find(|option| option.id == account && cli.is_none_or(|cli| option.agent == cli))
-    });
-    let picked = pinned
-        .or_else(|| cli.and_then(|cli| options.iter().find(|option| option.agent == cli)))
-        .or_else(|| options.iter().find(|option| option.is_last_used))
-        .or_else(|| options.first())?;
+    let picked = &options[agent_account_index(options, account, cli)?];
     Some(AgentAccountValue {
         agent: picked.agent.clone(),
         email: picked.email.clone(),
     })
+}
+
+/// [`agent_account_value`]'s pick as an index into `options`.
+pub fn agent_account_index(options: &[AgentAccountOption], account: Option<&str>, cli: Option<&str>) -> Option<usize> {
+    let pinned = account.and_then(|account| {
+        options
+            .iter()
+            .position(|option| option.id == account && cli.is_none_or(|cli| option.agent == cli))
+    });
+    pinned
+        .or_else(|| cli.and_then(|cli| options.iter().position(|option| option.agent == cli)))
+        .or_else(|| options.iter().position(|option| option.is_last_used))
+        .or_else(|| (!options.is_empty()).then_some(0))
 }
 
 /// #EXP-1383: a synced agent row as an actor / assignee resolves it.
@@ -321,18 +342,25 @@ pub const ASSIGNEE_AGENT_PREFIX: &str = "agent:";
 /// `unassigned`, the members in the given order, then the team's agents by
 /// sortOrder then name.
 pub fn assignee_options(member_ids: &[String], agents: &[(String, String, f64)]) -> Vec<String> {
-    let mut sorted: Vec<&(String, String, f64)> = agents.iter().collect();
-    sorted.sort_by(|a, b| {
+    std::iter::once("unassigned".to_string())
+        .chain(member_ids.iter().map(|id| format!("user:{id}")))
+        .chain(assignee_agent_order(agents).into_iter().map(|index| format!("{ASSIGNEE_AGENT_PREFIX}{}", agents[index].0)))
+        .collect()
+}
+
+/// The order of `(id, name, sortOrder)` agents in the assignee picker, as
+/// indices: sortOrder, then name, then id.
+pub fn assignee_agent_order(agents: &[(String, String, f64)]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..agents.len()).collect();
+    order.sort_by(|&a, &b| {
+        let (a, b) = (&agents[a], &agents[b]);
         a.2.partial_cmp(&b.2)
             .unwrap_or(std::cmp::Ordering::Equal)
             .then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
             .then_with(|| a.1.cmp(&b.1))
             .then_with(|| a.0.cmp(&b.0))
     });
-    std::iter::once("unassigned".to_string())
-        .chain(member_ids.iter().map(|id| format!("user:{id}")))
-        .chain(sorted.into_iter().map(|(id, _, _)| format!("{ASSIGNEE_AGENT_PREFIX}{id}")))
-        .collect()
+    order
 }
 
 // ---------------------------------------------------------------------------
@@ -1631,8 +1659,10 @@ pub fn wake_phrase_clash(phrase: &str, agent_id: &str, agents: &[WakeAgent<'_>])
 mod tests {
     use super::*;
 
+    const FIXTURE: &str = include_str!("../../../../../packages/domain-contract/fixtures/agent-settings.json");
+
     fn fixture() -> Value {
-        serde_json::from_str(AGENT_SETTINGS_JSON).unwrap()
+        serde_json::from_str(FIXTURE).unwrap()
     }
 
 
@@ -1913,7 +1943,7 @@ mod tests {
 
     #[test]
     fn assistant_widget_size_cases_match_the_fixture() {
-        let fixture: Value = serde_json::from_str(AGENT_SETTINGS_JSON).unwrap();
+        let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
         let size = |v: &Value| AssistantWidgetSize { width: v["width"].as_f64().unwrap() as f32, height: v["height"].as_f64().unwrap() as f32 };
         let cases = fixture["assistant"]["fab"]["widget"]["sizeCases"].as_array().unwrap();
         assert!(!cases.is_empty());
