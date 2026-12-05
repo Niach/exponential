@@ -571,6 +571,9 @@ function deriveColors(theme: ResolvedTheme): void {
     // #EXP-2419: a secondary / destructive Button's fill = `secondary` / `destructive` when the chain sets none.
     if (color.secondaryFill === undefined && color.secondary !== undefined) color.secondaryFill = color.secondary
     if (color.destructiveFill === undefined && color.destructive !== undefined) color.destructiveFill = color.destructive
+    // #EXP-2455: the quiet error stroke and wash = `destructive` at 50 % / 10 % when the chain sets none.
+    if (color.destructiveBorder === undefined && color.destructive !== undefined) color.destructiveBorder = withAlpha(color.destructive, 0.5)
+    if (color.destructiveSubtle === undefined && color.destructive !== undefined) color.destructiveSubtle = withAlpha(color.destructive, 0.1)
     // #EXP-2420: a segmented capsule's hairline = `border` when the chain sets none.
     if (color.strokeSection === undefined && color.border !== undefined) color.strokeSection = color.border
     // #EXP-1760: `shadow.popoverRing` = `popover` when the chain sets none.

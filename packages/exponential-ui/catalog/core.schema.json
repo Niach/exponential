@@ -25417,7 +25417,9 @@
               "matchCurrent",
               "secondaryFill",
               "destructiveFill",
-              "strokeSection"
+              "strokeSection",
+              "destructiveBorder",
+              "destructiveSubtle"
             ]
           }
         },
