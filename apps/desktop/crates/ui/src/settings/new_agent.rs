@@ -357,7 +357,10 @@ impl NewAgentPane {
             .iter()
             .map(|device| {
                 let mut option = json!({"label": device.label, "value": device.device_id, "icon": crate::icons::device_icon_name(device.icon.as_deref(), device.server)});
-                if !device.online {
+                // #EXP-2369 (`devicePresence`): a cloud device by its state.
+                if let Some(badge) = &device.cloud_badge {
+                    option["description"] = json!(badge.label);
+                } else if !device.online {
                     option["description"] = json!("Offline");
                 }
                 option

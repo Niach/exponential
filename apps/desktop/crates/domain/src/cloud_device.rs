@@ -621,6 +621,55 @@ pub fn create_card(state: Option<&str>, step: Option<&str>) -> CreateCard {
     }
 }
 
+/// Which inline Alert the dock's limit slot over the composer draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionAlertKind {
+    Cloud,
+    Weekly,
+}
+
+/// At a session (`sessionAlertCases`, TS `sessionAlert`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionAlert {
+    pub alert: Option<SessionAlertKind>,
+    pub send_disabled: bool,
+}
+
+/// The session's cloud device (`None` = not a cloud device): ONE Alert, the
+/// cloud one wins over the weekly one; any Alert disables Send.
+pub fn session_alert(cloud: Option<(&str, u64, &str)>, weekly_alert: bool) -> SessionAlert {
+    let alert = if cloud.is_some_and(|(tier, active, end)| limit_alert(tier, active, end).is_some()) {
+        Some(SessionAlertKind::Cloud)
+    } else if weekly_alert {
+        Some(SessionAlertKind::Weekly)
+    } else {
+        None
+    };
+    SessionAlert { alert, send_disabled: alert.is_some() }
+}
+
+/// A device row in a list or sidebar (`presenceCases`, TS `devicePresence`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct DevicePresence {
+    pub online: bool,
+    pub muted: bool,
+    pub badge: Option<CloudBadge>,
+}
+
+/// `cloud` = (state, queued) of its cloud_devices row (`None` = not a cloud
+/// device): a cloud device that is not running shows its state badge, never
+/// online or offline.
+pub fn device_presence(online: bool, cloud: Option<(&str, bool)>) -> DevicePresence {
+    match cloud {
+        Some((state, queued)) if state != "running" => {
+            DevicePresence { online: false, muted: false, badge: state_badge(state, queued) }
+        }
+        _ => DevicePresence { online, muted: !online, badge: None },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -869,6 +918,24 @@ mod tests {
         assert!(sp.page.as_ref().unwrap().limit_alert().is_none());
         assert!(sp.limit.as_ref().unwrap().limit_alert().is_some());
         assert_eq!(CLOUD_DEVICE.default_tier, "s");
+    }
+
+    #[test]
+    fn session_alert_cases() {
+        for c in cases("sessionAlertCases") {
+            let want: SessionAlert = serde_json::from_value(c["expected"].clone()).unwrap();
+            let cloud = c["cloud"].as_object().map(|o| (s(&o["tier"]), o["activeSeconds"].as_u64().unwrap(), s(&o["periodEnd"])));
+            assert_eq!(session_alert(cloud, c["weeklyAlert"].as_bool().unwrap()), want, "{}", name(&c));
+        }
+    }
+
+    #[test]
+    fn presence_cases() {
+        for c in cases("presenceCases") {
+            let want: DevicePresence = serde_json::from_value(c["expected"].clone()).unwrap();
+            let cloud = c["cloud"].as_object().map(|o| (s(&o["state"]), o["queued"].as_bool().unwrap()));
+            assert_eq!(device_presence(c["online"].as_bool().unwrap(), cloud), want, "{}", name(&c));
+        }
     }
 
     #[test]

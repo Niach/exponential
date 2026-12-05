@@ -134,6 +134,10 @@ pub(crate) struct DeviceCard {
     /// through [`crate::icons::device_icon`] (NULL = the kind default).
     pub(crate) icon: Option<String>,
     pub(crate) online: bool,
+    /// #EXP-2369 (cloud-device.json "PRESENCE IN LISTS"): a cloud device that
+    /// is not running: its state badge in place of the online dot or the
+    /// Offline line, never dimmed (`None` = the heartbeat as for any device).
+    pub(crate) cloud_badge: Option<domain::cloud_device::CloudBadge>,
     /// This very install.
     pub(crate) own: bool,
     /// Mine, as opposed to a teammate's shared server.
@@ -513,8 +517,13 @@ impl MachinesSection {
         // FEED-149: the owner's Remove reads the current team and my role in
         // it at render time, so a team switch or a role change repaints.
         let members_collection = sync::Store::global(cx).collections().team_members.clone();
+        // #EXP-2369: a cloud device's state (`devicePresence`) moves its card.
+        let cloud_collection = sync::Store::global(cx).collections().cloud_devices.clone();
         let subscriptions = vec![
             cx.observe(&devices_collection, |this: &mut Self, _, cx| {
+                this.refresh_cards(cx);
+            }),
+            cx.observe(&cloud_collection, |this: &mut Self, _, cx| {
                 this.refresh_cards(cx);
             }),
             cx.observe(&nav, |_, _, cx| cx.notify()),
@@ -826,6 +835,11 @@ impl MachinesSection {
             let device_id = row.device_id.clone().unwrap_or_default();
             let label = row.label.clone().unwrap_or_default();
             let update_requested = row.update_requested_at.is_some();
+            let presence = crate::cloud_device::presence(
+                row,
+                crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms),
+                cx,
+            );
             let card = DeviceCard {
                 row_id: row.id.clone(),
                 label: SharedString::from(if label.trim().is_empty() {
@@ -843,7 +857,8 @@ impl MachinesSection {
                 },
                 server: row.is_server(),
                 icon: row.icon.clone(),
-                online: crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms),
+                online: presence.online,
+                cloud_badge: presence.badge,
                 last_seen_at: row.last_seen_at.clone(),
                 version: row.version.clone(),
                 update_requested,
@@ -1072,7 +1087,8 @@ impl MachinesSection {
         let mut offline = Vec::new();
         for (index, device) in devices.iter().enumerate() {
             let card = device_card(self.card_props(offset + index, device, owned_team_id, cx), cx);
-            if device.online {
+            // #EXP-2369: a cloud device by its state leads, never muted.
+            if device.online || device.cloud_badge.is_some() {
                 online.push(card);
             } else {
                 offline.push(card);
@@ -1263,7 +1279,11 @@ pub(crate) fn device_card(props: DeviceCardProps, cx: &App) -> gpui::AnyElement 
                     .bg(theme::tokens::GREEN.to_hsla()),
             )
         })
-        .child(div().min_w_0().truncate().child(SharedString::from(status_line(&device))))
+        // #EXP-2369: a cloud device by its state: the badge, no status line.
+        .map(|this| match device.cloud_badge.as_ref() {
+            Some(badge) => this.child(crate::cloud_device::presence_badge(badge, cx)),
+            None => this.child(div().min_w_0().truncate().child(SharedString::from(status_line(&device)))),
+        })
         .when(updating, |this| this.child(div().flex_shrink_0().child("Updating…")))
         // EXP-696: the device this app IS.
         .when(device.own, |this| this.child(row_tag("This device", cx)))
@@ -1385,7 +1405,7 @@ pub(crate) fn device_card(props: DeviceCardProps, cx: &App) -> gpui::AnyElement 
         .p(px(CARD_PADDING))
         .gap_3()
         // EXP-1560: the offline group is dimmed.
-        .when(!device.online, |this| this.opacity(0.6))
+        .when(!device.online && device.cloud_badge.is_none(), |this| this.opacity(0.6))
         .child(top)
         .child(
             gpui_component::v_flex()
@@ -1884,6 +1904,7 @@ mod tests {
             server: false,
             icon: None,
             online,
+            cloud_badge: None,
             own: false,
             mine: true,
             owner_tooltip: None,

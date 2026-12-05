@@ -76,6 +76,14 @@ enum Glyph {
     Team(String, bool),
     /// #EXP-2027: an online device's green dot.
     Online,
+    /// #EXP-2369 (cloud-device.json "PRESENCE IN LISTS"): a cloud device that
+    /// is not running: its state badge (tone dot + label) in the mark's place.
+    CloudState(domain::cloud_device::CloudBadge),
+}
+
+/// The mark glyph of a cloud device row drawn by its state.
+fn cloud_state_mark(row_id: &str) -> String {
+    format!("ide:cloud:{row_id}")
 }
 
 /// The screen as the fixture's `<kind>` or `<kind>:<id>`.
@@ -233,6 +241,19 @@ fn gather_devices(teams: &[String], glyphs: &mut HashMap<String, Glyph>, cx: &Ap
             mine: me.is_some() && row.user_id == me,
             online: crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now),
             shared_team_ids: row.shared_team_ids.clone(),
+        })
+        .map(|mut input| {
+            // #EXP-2369 (`devicePresence`): a cloud device that is not
+            // running is never online; its badge replaces dot + muting
+            // ([`shaped`]).
+            if let Some(row) = rows.iter().find(|row| row.id == input.id) {
+                let presence = crate::cloud_device::presence(row, input.online, cx);
+                input.online = presence.online;
+                if let Some(badge) = presence.badge {
+                    glyphs.insert(cloud_state_mark(&row.id), Glyph::CloudState(badge));
+                }
+            }
+            input
         })
         .collect();
     sidebar_device_rows(&inputs, teams)
@@ -518,6 +539,12 @@ fn shaped(input: &IdeSidebarInput, glyphs: &HashMap<String, Glyph>, hover: Optio
         let mine = input.devices.iter().any(|d| d.id == row["id"].as_str().unwrap_or_default() && d.team_mark.is_none());
         row["menu"] = json!(if mine { "device-mine" } else { "device-other" });
         row["editing"] = json!(extras.editing_device.as_deref() == row["id"].as_str());
+        // #EXP-2369: a cloud device by its state: not muted, its badge.
+        let cloud = cloud_state_mark(row["id"].as_str().unwrap_or_default());
+        if glyphs.contains_key(&cloud) {
+            row["muted"] = json!(false);
+            row["mark"] = json!(cloud);
+        }
     }
     for team in value["teams"].as_array_mut().into_iter().flatten() {
         let id = team["id"].clone();
@@ -1856,6 +1883,7 @@ impl HostPlugin for RegionHost {
                 crate::user_avatar::team_avatar_of(image, size)
             }
             Glyph::Online => crate::sidebar::rail_dot(cx.theme().success).into_any_element(),
+            Glyph::CloudState(badge) => crate::cloud_device::presence_badge(badge, cx).into_any_element(),
         };
         Some(element)
     }

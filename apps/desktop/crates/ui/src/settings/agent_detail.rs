@@ -76,6 +76,9 @@ pub(crate) struct AgentDevice {
     /// The row's `kind` (`desktop` / `server` / ...; NEW-99 Runs on).
     pub(crate) kind: Option<String>,
     pub(crate) online: bool,
+    /// #EXP-2369 (cloud-device.json `devicePresence`): a cloud device that is
+    /// not running: its state badge, its picker line (never `Offline`).
+    pub(crate) cloud_badge: Option<domain::cloud_device::CloudBadge>,
     /// The signed-in user's DEFAULT machine (EXP-622) — a new agent seeds to it.
     pub(crate) is_default: bool,
     /// #EXP-1849: shared with the agent's team (an app agent's slot).
@@ -128,7 +131,13 @@ pub(crate) fn agent_devices(team_id: Option<&str>, cx: &App) -> Vec<AgentDevice>
                 None => mine,
             }
         })
-        .filter_map(|row| agent_device(row, me.as_deref(), team_id, now_ms))
+        .filter_map(|row| {
+            let mut device = agent_device(row, me.as_deref(), team_id, now_ms)?;
+            let presence = crate::cloud_device::presence(row, device.online, cx);
+            device.online = presence.online;
+            device.cloud_badge = presence.badge;
+            Some(device)
+        })
         .collect();
     devices.sort_by(|a, b| b.online.cmp(&a.online).then_with(|| a.label.cmp(&b.label)));
     devices
@@ -165,6 +174,7 @@ fn agent_device(row: &domain::rows::DeviceRow, me: Option<&str>, team_id: Option
         server: row.is_server(),
         kind: row.kind.clone(),
         online: crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms),
+        cloud_badge: None,
         is_default: me.is_some_and(|me| row.user_id.as_deref() == Some(me)) && row.is_default.unwrap_or(false),
         team_shared: team_id.is_some_and(|team_id| row.is_shared_with(team_id)),
         agents,
@@ -388,7 +398,8 @@ pub(crate) fn current_account<'a>(
 /// NEW-99-filtered) devices: THE Runs on rows ×4.
 fn runs_on_rows_of(devices: &[AgentDevice], bound: Option<&str>) -> Vec<domain::agent_settings::RunsOnRow> {
     let triples: Vec<(&str, Option<&str>, bool)> =
-        devices.iter().map(|device| (device.device_id.as_str(), device.kind.as_deref(), device.online)).collect();
+        // #EXP-2369: a cloud device by its state is never the offline row.
+        devices.iter().map(|device| (device.device_id.as_str(), device.kind.as_deref(), device.online || device.cloud_badge.is_some())).collect();
     domain::agent_settings::runs_on_rows(&triples, bound, false)
 }
 
@@ -427,7 +438,8 @@ pub(crate) fn device_picker_control(
                 icon: device.and_then(|device| device.icon.clone()),
                 server: device.is_some_and(|device| device.server),
                 id: row.id,
-                description: row.description,
+                // #EXP-2369: a cloud device by its state names it.
+                description: device.and_then(|device| device.cloud_badge.as_ref()).map(|badge| badge.label.clone()).or(row.description),
                 disabled: row.disabled,
                 badge: None,
             }

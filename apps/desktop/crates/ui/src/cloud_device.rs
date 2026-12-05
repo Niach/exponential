@@ -467,12 +467,7 @@ fn tone_color(tone: &str, cx: &App) -> gpui::Hsla {
 pub(crate) fn header_badges(view: &CloudDeviceView, cx: &App) -> Vec<AnyElement> {
     let mut out = vec![crate::device_sandbox::tag_frame(cx).font_weight(gpui::FontWeight::SEMIBOLD).child(view.tier_label()).into_any_element()];
     if let Some(badge) = view.state_badge() {
-        out.push(
-            crate::device_sandbox::tag_frame(cx)
-                .child(crate::surface::live_dot(tone_color(&badge.tone, cx), false))
-                .child(SharedString::from(badge.label))
-                .into_any_element(),
-        );
+        out.push(presence_badge(&badge, cx).into_any_element());
     }
     out
 }
@@ -650,6 +645,65 @@ pub(crate) fn usage_section(view: &CloudDeviceView, cx: &App) -> Div {
 /// are used up), then Usage. `device` = [`limit_alert`]'s.
 pub(crate) fn page_sections(id: &str, view: &CloudDeviceView, device: Option<&str>, cx: &App) -> Div {
     v_flex().w_full().min_w_0().gap_6().children(limit_alert(id, view, device, cx)).child(usage_section(view, cx))
+}
+
+// ---------------------------------------------------------------------------
+// At a session, in lists
+// ---------------------------------------------------------------------------
+
+/// The cloud Alert's test id at a session (web `cloud-device-limit`).
+pub(crate) const LIMIT_TEST_ID: &str = "cloud-device-limit";
+
+/// The cloud view of the device a session runs on (`device_id` = the
+/// session's `devices.device_id`; `None` = not a cloud device, or its
+/// cloud_devices row is not synced).
+pub(crate) fn session_view(device_id: Option<&str>, cx: &App) -> Option<CloudDeviceView> {
+    let device_id = device_id?;
+    let store = sync::Store::try_global(cx)?;
+    let devices = store.collections().devices.read(cx);
+    devices
+        .iter()
+        .filter(|row| row.device_id.as_deref() == Some(device_id))
+        .find_map(|row| CloudDeviceSource::view(row, cx))
+}
+
+/// #EXP-2369 (cloud-device.json "AT A SESSION", `sessionAlert`): which ONE
+/// Alert the dock's limit slot draws for `session_id` (the cloud one wins
+/// over the weekly one) and whether Send is walled, with the session's cloud
+/// view (`None` = not a cloud device).
+pub(crate) fn session_alert(session_id: &str, device_id: Option<&str>, cx: &App) -> (model::SessionAlert, Option<CloudDeviceView>) {
+    let view = session_view(device_id, cx);
+    let weekly = crate::weekly_usage::view(session_id).is_some_and(|weekly| weekly.alert.is_some());
+    let cloud = view.as_ref().map(|view| (view.tier.as_str(), view.active_seconds, view.period_end.as_str()));
+    (model::session_alert(cloud, weekly), view)
+}
+
+/// Whether `session_id`'s Send is walled (`sessionAlert.sendDisabled`: the
+/// weekly or the cloud Alert shows). Stop still stops.
+pub(crate) fn session_send_disabled(session_id: &str, device_id: Option<&str>, cx: &App) -> bool {
+    session_alert(session_id, device_id, cx).0.send_disabled
+}
+
+/// #EXP-2369 (cloud-device.json "PRESENCE IN LISTS", `devicePresence`): how a
+/// device row in a list or sidebar draws, `online` = its heartbeat. A cloud
+/// device that is not running = no live dot, not muted, its state badge.
+pub(crate) fn presence(row: &DeviceRow, online: bool, cx: &App) -> model::DevicePresence {
+    let view = CloudDeviceSource::view(row, cx);
+    model::device_presence(online, view.as_ref().map(|view| (view.state.as_str(), view.queued)))
+}
+
+/// The state badge of a list row (`devicePresence.badge`): the tone dot +
+/// its label, the device page's state badge.
+pub(crate) fn presence_badge(badge: &model::CloudBadge, cx: &App) -> Div {
+    crate::device_sandbox::tag_frame(cx)
+        .flex_shrink_0()
+        .child(crate::surface::live_dot(tone_color(&badge.tone, cx), false))
+        .child(SharedString::from(badge.label.clone()))
+}
+
+/// The cloud device's default glyph name (`kindIcon`).
+pub(crate) fn kind_glyph_name() -> &'static str {
+    model::kind_icon("cloud")
 }
 
 /// The cloud device's header glyph (`kindIcon`) when no icon was picked.
