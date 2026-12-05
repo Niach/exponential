@@ -511,6 +511,7 @@ fn ci_run_cases_replay_through_the_binding() {
     assert_eq!(limits.log_max_lines_wide, f["logMaxLines"]["wide"].as_i64().unwrap());
     assert_eq!(limits.log_max_lines_phone, f["logMaxLines"]["phone"].as_i64().unwrap());
     assert_eq!(limits.fix_log_lines, f["fixLogLines"].as_i64().unwrap());
+    assert_eq!(limits.job_filter_above, f["jobFilterAbove"].as_i64().unwrap());
 }
 
 #[test]

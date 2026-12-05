@@ -3486,14 +3486,22 @@ public struct DcCiRunLimits: Equatable, Hashable {
     public var logMaxLinesWide: Int64
     public var logMaxLinesPhone: Int64
     public var fixLogLines: Int64
+    /**
+     * #EXP-2439 `jobFilterAbove`: the jobs filter shows above this many jobs.
+     */
+    public var jobFilterAbove: Int64
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(liveTailMs: Int64, logMaxLinesWide: Int64, logMaxLinesPhone: Int64, fixLogLines: Int64) {
+    public init(liveTailMs: Int64, logMaxLinesWide: Int64, logMaxLinesPhone: Int64, fixLogLines: Int64, 
+        /**
+         * #EXP-2439 `jobFilterAbove`: the jobs filter shows above this many jobs.
+         */jobFilterAbove: Int64) {
         self.liveTailMs = liveTailMs
         self.logMaxLinesWide = logMaxLinesWide
         self.logMaxLinesPhone = logMaxLinesPhone
         self.fixLogLines = fixLogLines
+        self.jobFilterAbove = jobFilterAbove
     }
 
     
@@ -3515,7 +3523,8 @@ public struct FfiConverterTypeDcCiRunLimits: FfiConverterRustBuffer {
                 liveTailMs: FfiConverterInt64.read(from: &buf), 
                 logMaxLinesWide: FfiConverterInt64.read(from: &buf), 
                 logMaxLinesPhone: FfiConverterInt64.read(from: &buf), 
-                fixLogLines: FfiConverterInt64.read(from: &buf)
+                fixLogLines: FfiConverterInt64.read(from: &buf), 
+                jobFilterAbove: FfiConverterInt64.read(from: &buf)
         )
     }
 
@@ -3524,6 +3533,7 @@ public struct FfiConverterTypeDcCiRunLimits: FfiConverterRustBuffer {
         FfiConverterInt64.write(value.logMaxLinesWide, into: &buf)
         FfiConverterInt64.write(value.logMaxLinesPhone, into: &buf)
         FfiConverterInt64.write(value.fixLogLines, into: &buf)
+        FfiConverterInt64.write(value.jobFilterAbove, into: &buf)
     }
 }
 
@@ -9744,7 +9754,7 @@ public func ciRunJobsCaption(jobs: [DcCiJob])throws  -> String  {
 })
 }
 /**
- * `liveTailMs`, `logMaxLines`, `fixLogLines`.
+ * `liveTailMs`, `logMaxLines`, `fixLogLines`, `jobFilterAbove`.
  */
 public func ciRunLimits()throws  -> DcCiRunLimits  {
     return try  FfiConverterTypeDcCiRunLimits_lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
@@ -10615,7 +10625,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_domain_ffi_checksum_func_ci_run_jobs_caption() != 12533) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_func_ci_run_limits() != 37405) {
+    if (uniffi_domain_ffi_checksum_func_ci_run_limits() != 35914) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_ci_run_link() != 19441) {

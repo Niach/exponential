@@ -165,7 +165,10 @@ final class DomainFfiSmokeTests: XCTestCase {
             // ── ci_run ──
             "ci_run_copy": { XCTAssertEqual(try ciRunCopy(path: "title"), "Run #{number}") },
             "ci_run_test_id": { XCTAssertEqual(try ciRunTestId(key: "page"), "ci-run") },
-            "ci_run_limits": { XCTAssertEqual(try ciRunLimits().logMaxLinesPhone, 20) },
+            "ci_run_limits": {
+                XCTAssertEqual(try ciRunLimits().logMaxLinesPhone, 20)
+                XCTAssertEqual(try ciRunLimits().jobFilterAbove, 8)
+            },
             "ci_run_title": { XCTAssertEqual(try ciRunTitle(number: 482), "Run #482") },
             "ci_run_status": { XCTAssertEqual(try ciRunStatus(state: "failure", jobs: [self.job, self.passed]), .failed) },
             "ci_run_status_tone": { XCTAssertEqual(try ciRunStatusTone(status: .running), .info) },
