@@ -134,5 +134,5 @@ fn exponential_pill_rows_are_24_high_and_row_rows_32() {
     row["props"]["options"] = json!([{"label": "main", "value": "main"}, {"label": "develop", "value": "develop"}]);
     let mut s = themed(row);
     let out = open(&mut s);
-    assert_eq!(frame(&s, &out, "sel.item.0").h, 32.0, "row rows keep the base minimum");
+    assert_eq!(frame(&s, &out, "sel.item.0").h, 36.0, "row rows keep the base minimum (#EXP-2420: `$control.menuItem`)");
 }

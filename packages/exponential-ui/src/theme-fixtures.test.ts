@@ -65,7 +65,9 @@ describe(`recipe specificity`, () => {
     expect(track([`checked`], true).backgroundColor).toBe(exponential.modes.dark.color.primary)
     expect(track([], false).backgroundColor).toBe(exponential.modes.dark.color.accent)
     const field = resolveRecipe(exponential, { component: `Input`, part: `field`, props: { type: `text`, disabled: false }, states: [`focus`] }, `dark`)
-    expect(field.borderColor).toBe(exponential.modes.dark.color.ring)
+    // #EXP-2420: the exponential field's focus stroke is the glass active one (the app's).
+    expect(field.borderColor).toBe(exponential.modes.dark.color.strokeActive)
+    expect(resolveRecipe(exponential, { component: `Input`, part: `field`, props: { type: `text`, disabled: false }, states: [] }, `dark`).borderColor).toBe(exponential.modes.dark.color.border)
   })
 
   test(`ties keep source order`, () => {

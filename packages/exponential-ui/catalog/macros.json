@@ -73,7 +73,8 @@
     },
     "Card": {
       "recipeProps": [
-        "pressable"
+        "pressable",
+        "padded"
       ],
       "root": {
         "part": "root",
