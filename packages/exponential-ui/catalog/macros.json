@@ -8203,7 +8203,19 @@
                 "@path": "{props.source}/month/agenda/label"
               },
               "count": {
-                "@path": "{props.source}/month/agenda/count"
+                "$cond": [
+                  {
+                    "$lt": [
+                      0,
+                      {
+                        "@path": "{props.source}/month/agenda/count"
+                      }
+                    ]
+                  },
+                  {
+                    "@path": "{props.source}/month/agenda/count"
+                  }
+                ]
               }
             },
             "style": {
@@ -8249,6 +8261,38 @@
                     }
                   }
                 }
+              }
+            }
+          },
+          {
+            "part": "agendaEmpty",
+            "component": "Text",
+            "$if": [
+              "props.source",
+              {
+                "$eq": [
+                  "{props.view|month}",
+                  "month"
+                ]
+              },
+              {
+                "$eq": [
+                  0,
+                  {
+                    "@path": "{props.source}/month/agenda/count"
+                  }
+                ]
+              }
+            ],
+            "props": {
+              "text": "$string.calendarEmpty",
+              "variant": "muted"
+            },
+            "style": {
+              "display": "none",
+              "paddingHorizontal": "$spacing.md",
+              "@media (form-factor: phone)": {
+                "display": "flex"
               }
             }
           }

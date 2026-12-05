@@ -2396,7 +2396,21 @@
                           "@call": "text",
                           "args": {
                             "value": {
-                              "@path": "/leave/month/agenda/count"
+                              "@call": "cond",
+                              "args": {
+                                "if": {
+                                  "@call": "lt",
+                                  "args": {
+                                    "a": 0,
+                                    "b": {
+                                      "@path": "/leave/month/agenda/count"
+                                    }
+                                  }
+                                },
+                                "then": {
+                                  "@path": "/leave/month/agenda/count"
+                                }
+                              }
                             }
                           }
                         },
@@ -2407,7 +2421,21 @@
                         "@call": "cond",
                         "args": {
                           "if": {
-                            "@path": "/leave/month/agenda/count"
+                            "@call": "cond",
+                            "args": {
+                              "if": {
+                                "@call": "lt",
+                                "args": {
+                                  "a": 0,
+                                  "b": {
+                                    "@path": "/leave/month/agenda/count"
+                                  }
+                                }
+                              },
+                              "then": {
+                                "@path": "/leave/month/agenda/count"
+                              }
+                            }
                           },
                           "then": true,
                           "else": false
@@ -2523,6 +2551,38 @@
                   "tree": false,
                   "open": true,
                   "collapsible": false
+                }
+              }
+            },
+            {
+              "id": "cal.agendaEmpty",
+              "component": "Text",
+              "props": {
+                "text": "$string.calendarEmpty",
+                "variant": "muted"
+              },
+              "children": [],
+              "style": {
+                "display": "none",
+                "paddingHorizontal": "$spacing.md",
+                "@media (form-factor: phone)": {
+                  "display": "flex"
+                }
+              },
+              "visible": {
+                "@call": "eq",
+                "args": {
+                  "a": 0,
+                  "b": {
+                    "@path": "/leave/month/agenda/count"
+                  }
+                }
+              },
+              "recipe": {
+                "macro": "Calendar",
+                "part": "agendaEmpty",
+                "props": {
+                  "view": "month"
                 }
               }
             }
