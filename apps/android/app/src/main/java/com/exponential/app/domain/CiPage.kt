@@ -1,6 +1,29 @@
 package com.exponential.app.domain
 
 import at.exponential.domain.ffi.*
+import at.exponential.domain.ffi.DcFast.ciPageBadge
+import at.exponential.domain.ffi.DcFast.ciPageCopy
+import at.exponential.domain.ffi.DcFast.ciPageDayTitle
+import at.exponential.domain.ffi.DcFast.ciPageIsMine
+import at.exponential.domain.ffi.DcFast.ciPageNeedsYou
+import at.exponential.domain.ffi.DcFast.ciPageQueue
+import at.exponential.domain.ffi.DcFast.ciPageRepoName
+import at.exponential.domain.ffi.DcFast.ciPageRepoOptions
+import at.exponential.domain.ffi.DcFast.ciPageRunContext
+import at.exponential.domain.ffi.DcFast.ciPageRunGroups
+import at.exponential.domain.ffi.DcFast.ciPageRunKind
+import at.exponential.domain.ffi.DcFast.ciPageRunList
+import at.exponential.domain.ffi.DcFast.ciPageRunRow
+import at.exponential.domain.ffi.DcFast.ciPageRunnerChip
+import at.exponential.domain.ffi.DcFast.ciPageRunnerLabels
+import at.exponential.domain.ffi.DcFast.ciPageRunnerRows
+import at.exponential.domain.ffi.DcFast.ciPageRunningNow
+import at.exponential.domain.ffi.DcFast.ciPageSnapshot
+import at.exponential.domain.ffi.DcFast.ciPageSource
+import at.exponential.domain.ffi.DcFast.ciPageStatusTone
+import at.exponential.domain.ffi.DcFast.ciPageTabCounts
+import at.exponential.domain.ffi.DcFast.ciPageTrainEta
+import at.exponential.domain.ffi.DcFast.ciPageTypicalTrainMs
 
 /**
  * #EXP-2172 (fixtures/ci-page.json): THE CI page (one root destination across
