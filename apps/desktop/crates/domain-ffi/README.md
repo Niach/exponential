@@ -51,8 +51,9 @@ direct-mapped no-op: 0.04-0.06 µs). `gen-fast.ts` (run by
 (`bindings/kotlin/.../DcFast.kt`): every top-level export with the same
 signature, writing its arguments with copies of UniFFI's own converters
 (`Fc…`, over a string codec that writes ASCII straight into the frame) into
-one buffer per thread, crossing ONCE through a plain JNI function
-([`src/fast.rs`](src/fast.rs)) that calls UniFFI's own scaffolding symbol
+one buffer per thread, crossing ONCE through a primitive-only C function
+([`src/fast.rs`](src/fast.rs), bound by JNA direct mapping: as cheap as a
+JNI entry, and it binds in every class loader, Robolectric's included) that calls UniFFI's own scaffolding symbol
 in-process (`src/fast_gen.rs`). Same bytes, same errors and panics; one
 small record round-trips in 0.8 µs, the 50 rows in 18 µs. Android wrappers
 import `at.exponential.domain.ffi.DcFast.<export>`; objects

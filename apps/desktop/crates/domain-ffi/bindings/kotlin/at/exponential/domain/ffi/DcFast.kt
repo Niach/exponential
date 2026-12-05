@@ -21,8 +21,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Every top-level domain-ffi export over the fast transport: the same
- * signature and answers as UniFFI's function of the same name, one JNI
- * crossing over a direct buffer instead of JNA + RustBuffer structs.
+ * signature and answers as UniFFI's function of the same name, one
+ * primitive-only crossing over a direct buffer instead of JNA + RustBuffer
+ * structs.
  */
 object DcFast {
     @Throws(DcException::class) fun `agentAccountValue`(`options`: List<DcAccountOption>, `account`: kotlin.String?, `cli`: kotlin.String?): kotlin.UInt? = DcFastCall.call(0, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcAccountOption, `options`); c.buffer(FcOptionalString, `account`); c.buffer(FcOptionalString, `cli`) }) { c -> FcOptionalUInt.read(c.skip()) }
@@ -159,23 +160,25 @@ object DcFast {
     @Throws(DcException::class) fun `runnerUnsupported`(`kind`: kotlin.String?, `platform`: kotlin.String?): kotlin.Boolean = DcFastCall.call(131, FcTypeDcError, { c -> c.buffer(FcOptionalString, `kind`); c.buffer(FcOptionalString, `platform`) }) { c -> FfiConverterBoolean.lift(c.out.get()) }
 }
 
-/** The JNI half of the transport (domain-ffi's fast.rs): primitives only. */
+/**
+ * The native half of the transport (domain-ffi's fast.rs): two C functions
+ * taking primitives only, bound by JNA DIRECT mapping (no structs, no
+ * reflection per call; measured equal to a JNI entry, #EXP-2500). Not JNI:
+ * a JNI library binds to ONE class loader, and Robolectric's sandboxes
+ * each load the app's classes again. The library is UniFFI's (the
+ * libraryOverride [com.exponential.app.MobileNativeLibrary] sets).
+ */
 object DcFastNative {
     init {
-        val name = System.getProperty("uniffi.component.domain_ffi.libraryOverride") ?: "domain_ffi"
-        if (System.getProperty("java.vm.name") == "Dalvik") {
-            System.loadLibrary(name)
-        } else {
-            // JVM tests: the host build UniFFI loads through JNA's path.
-            val file = (System.getProperty("jna.library.path") ?: "").split(java.io.File.pathSeparator)
-                .map { java.io.File(it, System.mapLibraryName(name)) }.firstOrNull { it.exists() }
-            if (file != null) System.load(file.absolutePath) else System.loadLibrary(name)
-        }
+        com.sun.jna.Native.register(
+            DcFastNative::class.java,
+            System.getProperty("uniffi.component.domain_ffi.libraryOverride") ?: "domain_ffi",
+        )
     }
 
-    @JvmStatic external fun call(id: Int, addr: Long, len: Int, cap: Int): Int
+    @JvmStatic external fun domain_ffi_fast_call(id: Int, addr: Long, len: Int, cap: Int): Int
 
-    @JvmStatic external fun take(addr: Long, cap: Int): Int
+    @JvmStatic external fun domain_ffi_fast_take(addr: Long, cap: Int): Int
 }
 
 /**
@@ -216,10 +219,10 @@ class DcFastCall private constructor() {
         val len = out.position()
         wire.clear()
         wire.put(out.array(), 0, len)
-        var n = DcFastNative.call(id, addr, len, wire.capacity())
+        var n = DcFastNative.domain_ffi_fast_call(id, addr, len, wire.capacity())
         if (n < 0) {
             grow(-n)
-            n = DcFastNative.take(addr, wire.capacity())
+            n = DcFastNative.domain_ffi_fast_take(addr, wire.capacity())
         }
         if (n < 1) throw InternalException("domain-ffi fast: bad frame")
         wire.clear()
