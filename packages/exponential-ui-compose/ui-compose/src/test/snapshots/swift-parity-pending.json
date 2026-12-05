@@ -1,4 +1,18 @@
 {
   "$comment": "SnapshotTest.matchesTheSwiftSnapshot: shared cases whose Compose snapshot differs from the Swift one until the Swift snapshot re-records on a Mac (EXPONENTIAL_UI_RECORD=1 rewrites this list; empty it after the re-record).",
-  "cases": []
+  "cases": [
+    "ColorPicker/open=true",
+    "IconPicker/allowNone=false",
+    "IconPicker/allowNone=true",
+    "IconPicker/example",
+    "IconPicker/open=false",
+    "IconPicker/open=true",
+    "Input/variant=row",
+    "KeyRecorder/example",
+    "KeyRecorder/recording=false",
+    "KeyRecorder/recording=true",
+    "Select/triggerVariant=row",
+    "Textarea/variant=code",
+    "Textarea/variant=row"
+  ]
 }

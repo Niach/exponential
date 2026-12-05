@@ -429,7 +429,7 @@ final class Round1NativesTests: XCTestCase {
 
     /// #EXP-1629: a `row` Select's `description` stacks under its label in
     /// the `labels` column; the value and chevron sit in the `control`
-    /// column; the row grows past its 40.82 to hold the hint (10.5 around).
+    /// column; the row grows past its 46.65 to hold the hint (12 around).
     func testSelectRowDescription() throws {
         let options: JSONValue = .array(["English", "Deutsch"].map { .object(["label": .string($0), "value": .string($0)]) })
         let m = try surface(node("lang", "Select", ["label": .string("Language"), "description": .string("Spoken replies and dictation use it"), "triggerVariant": .string("row"), "value": .string("English"), "options": options]))
@@ -857,13 +857,13 @@ final class Round1NativesTests: XCTestCase {
         let props = m.node(field)!.props
         XCTAssertTrue(InputRow.isRow(props))
         XCTAssertEqual(props.str("label"), "Email")
-        XCTAssertEqual(m.frame(field).height, 40.82, accuracy: 0.01)
-        XCTAssertEqual(m.style(field).gap, 10.5, accuracy: 0.01)
-        XCTAssertEqual(m.style(field).paddingHorizontal, 14, accuracy: 0.01)
+        XCTAssertEqual(m.frame(field).height, 46.65, accuracy: 0.01)
+        XCTAssertEqual(m.style(field).gap, 12, accuracy: 0.01)
+        XCTAssertEqual(m.style(field).paddingHorizontal, 16, accuracy: 0.01)
         let look = m.part("Input", "label", props: m.ownerProps(field))
         let labelStyle = InputRow.labelStyle(m.textStyle(field), look)
-        XCTAssertEqual(labelStyle.fontSize, 12.25, accuracy: 0.001)
-        XCTAssertEqual(labelStyle.lineHeight, 19.82, accuracy: 0.001)
+        XCTAssertEqual(labelStyle.fontSize, 14, accuracy: 0.001)
+        XCTAssertEqual(labelStyle.lineHeight, 22.65, accuracy: 0.001)
         XCTAssertEqual(look.style.fontWeight, 400, "the row label is regular")
         XCTAssertEqual(InputRow.labelWidth("Email", labelStyle, width: 4), 4, "at most the row")
         XCTAssertEqual(InputRow.valueOpacity, 0.7, accuracy: 0.001)

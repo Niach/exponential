@@ -202,7 +202,7 @@ class ControlPaintTest {
         assertEquals(null, m.indexOf("access.label"))
         val trigger = m.frame(m.indexOf("access.trigger")!!)
         assertTrue("the trigger hugs its content (${trigger.width})", trigger.width in 40f..110f)
-        assertTrue("the trigger is a point shorter than its 19.82 line (${trigger.height})", kotlin.math.abs(trigger.height - 18.82f) < 0.6f)
+        assertTrue("the trigger is a point shorter than its 22.65 line (${trigger.height})", kotlin.math.abs(trigger.height - 21.65f) < 0.6f)
         capture("exp1629-inline-closed")
         m.press("access.trigger")
         compose.waitForIdle()

@@ -97,7 +97,7 @@ class MeasurerRulesTest {
      * #EXP-1629: a `row` Input IS a Group row: no label above (the core
      * hands the field the `label`), the field = label + gap + the field's
      * intrinsic width at the recipe's height and padding (the exponential
-     * theme's IDE row: 40.82 tall, px 14, gap 10.5); the typed text at the
+     * theme's IDE row at rem 16: 46.65 tall, px 16, gap 12); the typed text at the
      * field colour × 0.7. A default Input keeps its label above.
      */
     @Test
@@ -116,13 +116,13 @@ class MeasurerRulesTest {
         assertTrue(at.exponential.ui.compose.inputRowVariant(field.props))
         assertTrue(!at.exponential.ui.compose.inputRowVariant(m.node(m.indexOf("d.field")!!)!!.props))
         val frame = m.frame(field.index)
-        assertEquals("the recipe's row height", 40.82f, frame.height, 0.05f)
+        assertEquals("the recipe's row height", 46.65f, frame.height, 0.05f)
         val labelPart = m.part("Input", "label", field.props)
-        val lts = at.exponential.ui.compose.inputRowLabelStyle(ResolvedTextStyle(12.25f, 400, 17.5f, null), labelPart)
-        assertEquals(12.25f, lts.fontSize, 0.01f)
+        val lts = at.exponential.ui.compose.inputRowLabelStyle(ResolvedTextStyle(14f, 400, 20f, null), labelPart)
+        assertEquals(14f, lts.fontSize, 0.01f)
         assertEquals(400, lts.fontWeight)
         val labelW = m.textShaper().maxContent("Email", lts)
-        assertEquals("label + gap + field + px", labelW + 10.5f + 160f + 28f, frame.width, 0.5f)
+        assertEquals("label + gap + field + px", labelW + 12f + 160f + 32f, frame.width, 0.5f)
         val ink = androidx.compose.ui.graphics.Color(0xFF112233)
         assertEquals(0.7f, at.exponential.ui.compose.inputRowValueInk(ink).alpha, 0.01f)
         assertEquals(10.5f, at.exponential.ui.compose.inputRowGap(10.5f, 12f), 0f)

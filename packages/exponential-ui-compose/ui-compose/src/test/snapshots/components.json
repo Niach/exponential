@@ -13347,8 +13347,8 @@
         "frame" : [
           8,
           36,
-          294,
-          56
+          298,
+          60
         ],
         "id" : "color_picker.content",
         "part" : "content",
@@ -13360,8 +13360,8 @@
       {
         "component" : "Box",
         "frame" : [
-          22,
-          50,
+          24,
+          52,
           266,
           28
         ],
@@ -13371,8 +13371,8 @@
         "border" : 2,
         "component" : "Box",
         "frame" : [
-          22,
-          50,
+          24,
+          52,
           28,
           28
         ],
@@ -13383,8 +13383,8 @@
         "bg" : "#ef4444",
         "component" : "Box",
         "frame" : [
-          26,
-          54,
+          28,
+          56,
           20,
           20
         ],
@@ -13395,8 +13395,8 @@
         "border" : 2,
         "component" : "Box",
         "frame" : [
-          56,
-          50,
+          58,
+          52,
           28,
           28
         ],
@@ -13407,8 +13407,8 @@
         "bg" : "#22c55e",
         "component" : "Box",
         "frame" : [
-          60,
-          54,
+          62,
+          56,
           20,
           20
         ],
@@ -13419,8 +13419,8 @@
         "border" : 2,
         "component" : "Box",
         "frame" : [
-          90,
-          50,
+          92,
+          52,
           28,
           28
         ],
@@ -13431,8 +13431,8 @@
         "bg" : "#3b82f6",
         "component" : "Box",
         "frame" : [
-          94,
-          54,
+          96,
+          56,
           20,
           20
         ],
@@ -13443,8 +13443,8 @@
         "border" : 2,
         "component" : "Box",
         "frame" : [
-          124,
-          50,
+          126,
+          52,
           28,
           28
         ],
@@ -13455,8 +13455,8 @@
         "bg" : "#a855f7",
         "component" : "Box",
         "frame" : [
-          128,
-          54,
+          130,
+          56,
           20,
           20
         ],
@@ -18442,10 +18442,10 @@
       {
         "component" : "Icon",
         "frame" : [
-          9,
-          9,
-          14,
-          14
+          8,
+          8,
+          16,
+          16
         ],
         "id" : "icon_picker.trigger.pick"
       }
@@ -18480,10 +18480,10 @@
       {
         "component" : "Icon",
         "frame" : [
-          9,
-          9,
-          14,
-          14
+          8,
+          8,
+          16,
+          16
         ],
         "id" : "icon_picker.trigger.pick"
       }
@@ -18518,10 +18518,10 @@
       {
         "component" : "Icon",
         "frame" : [
-          9,
-          9,
-          14,
-          14
+          8,
+          8,
+          16,
+          16
         ],
         "id" : "icon_picker.trigger.pick"
       }
@@ -18556,10 +18556,10 @@
       {
         "component" : "Icon",
         "frame" : [
-          9,
-          9,
-          14,
-          14
+          8,
+          8,
+          16,
+          16
         ],
         "id" : "icon_picker.trigger.pick"
       }
@@ -18597,10 +18597,10 @@
       {
         "component" : "Icon",
         "frame" : [
-          9,
-          9,
-          14,
-          14
+          8,
+          8,
+          16,
+          16
         ],
         "id" : "icon_picker.trigger.pick"
       },
@@ -18610,8 +18610,8 @@
         "frame" : [
           8,
           36,
-          281,
-          42
+          321,
+          44
         ],
         "id" : "icon_picker.content",
         "part" : "content",
@@ -18623,9 +18623,9 @@
       {
         "component" : "Box",
         "frame" : [
-          15,
-          43,
-          267,
+          16,
+          44,
+          305,
           28
         ],
         "id" : "icon_picker.scroll"
@@ -18633,9 +18633,9 @@
       {
         "component" : "Box",
         "frame" : [
-          15,
-          43,
-          267,
+          16,
+          44,
+          305,
           28
         ],
         "id" : "icon_picker.scroll.grid"
@@ -18644,8 +18644,8 @@
         "border" : 1,
         "component" : "Box",
         "frame" : [
-          15,
-          43,
+          16,
+          44,
           28,
           28
         ],
@@ -18655,10 +18655,10 @@
       {
         "component" : "Icon",
         "frame" : [
-          22.88,
-          50.88,
-          12.25,
-          12.25
+          23,
+          51,
+          14,
+          14
         ],
         "id" : "icon_picker.scroll.grid.cell.0.glyph"
       },
@@ -18666,8 +18666,8 @@
         "border" : 1,
         "component" : "Box",
         "frame" : [
-          48.25,
-          43,
+          50,
+          44,
           28,
           28
         ],
@@ -18677,10 +18677,10 @@
       {
         "component" : "Icon",
         "frame" : [
-          56.13,
-          50.88,
-          12.25,
-          12.25
+          57,
+          51,
+          14,
+          14
         ],
         "id" : "icon_picker.scroll.grid.cell.1.glyph"
       },
@@ -18688,8 +18688,8 @@
         "border" : 1,
         "component" : "Box",
         "frame" : [
-          81.5,
-          43,
+          84,
+          44,
           28,
           28
         ],
@@ -18699,10 +18699,10 @@
       {
         "component" : "Icon",
         "frame" : [
-          89.38,
-          50.88,
-          12.25,
-          12.25
+          91,
+          51,
+          14,
+          14
         ],
         "id" : "icon_picker.scroll.grid.cell.2.glyph"
       },
@@ -18710,8 +18710,8 @@
         "border" : 1,
         "component" : "Box",
         "frame" : [
-          114.75,
-          43,
+          118,
+          44,
           28,
           28
         ],
@@ -18721,10 +18721,10 @@
       {
         "component" : "Icon",
         "frame" : [
-          122.63,
-          50.88,
-          12.25,
-          12.25
+          125,
+          51,
+          14,
+          14
         ],
         "id" : "icon_picker.scroll.grid.cell.3.glyph"
       }
@@ -19575,7 +19575,7 @@
     ]
   },
   "Input\/variant=row" : {
-    "height" : 40.81999969482422,
+    "height" : 46.650001525878906,
     "nodes" : [
       {
         "component" : "Input",
@@ -19583,7 +19583,7 @@
           0,
           0,
           390,
-          40.82
+          46.65
         ],
         "id" : "input"
       },
@@ -19594,7 +19594,7 @@
           0,
           0,
           390,
-          40.82
+          46.65
         ],
         "id" : "input.field",
         "part" : "field"
@@ -19703,7 +19703,7 @@
     ]
   },
   "KeyRecorder\/example" : {
-    "height" : 29,
+    "height" : 30,
     "nodes" : [
       {
         "component" : "Box",
@@ -19711,7 +19711,7 @@
           0,
           0,
           390,
-          29
+          30
         ],
         "id" : "key_recorder"
       },
@@ -19721,17 +19721,17 @@
         "frame" : [
           0,
           0,
-          108,
-          29
+          110,
+          30
         ],
         "id" : "key_recorder.field",
-        "radius" : 5.25
+        "radius" : 6
       },
       {
         "component" : "Box",
         "frame" : [
-          8,
-          4.5,
+          9,
+          5,
           92,
           20
         ],
@@ -19741,8 +19741,8 @@
         "bg" : "#ffffff1c",
         "component" : "Box",
         "frame" : [
-          8,
-          4.5,
+          9,
+          5,
           40,
           20
         ],
@@ -19752,8 +19752,8 @@
       {
         "component" : "Text",
         "frame" : [
-          12,
-          4.5,
+          13,
+          5,
           32,
           20
         ],
@@ -19763,8 +19763,8 @@
         "bg" : "#ffffff1c",
         "component" : "Box",
         "frame" : [
-          52,
-          4.5,
+          53,
+          5,
           48,
           20
         ],
@@ -19774,8 +19774,8 @@
       {
         "component" : "Text",
         "frame" : [
-          56,
-          4.5,
+          57,
+          5,
           40,
           20
         ],
@@ -19784,7 +19784,7 @@
     ]
   },
   "KeyRecorder\/recording=false" : {
-    "height" : 29,
+    "height" : 30,
     "nodes" : [
       {
         "component" : "Box",
@@ -19792,7 +19792,7 @@
           0,
           0,
           390,
-          29
+          30
         ],
         "id" : "key_recorder"
       },
@@ -19802,17 +19802,17 @@
         "frame" : [
           0,
           0,
-          108,
-          29
+          110,
+          30
         ],
         "id" : "key_recorder.field",
-        "radius" : 5.25
+        "radius" : 6
       },
       {
         "component" : "Box",
         "frame" : [
-          8,
-          4.5,
+          9,
+          5,
           92,
           20
         ],
@@ -19822,8 +19822,8 @@
         "bg" : "#ffffff1c",
         "component" : "Box",
         "frame" : [
-          8,
-          4.5,
+          9,
+          5,
           40,
           20
         ],
@@ -19833,8 +19833,8 @@
       {
         "component" : "Text",
         "frame" : [
-          12,
-          4.5,
+          13,
+          5,
           32,
           20
         ],
@@ -19844,8 +19844,8 @@
         "bg" : "#ffffff1c",
         "component" : "Box",
         "frame" : [
-          52,
-          4.5,
+          53,
+          5,
           48,
           20
         ],
@@ -19855,8 +19855,8 @@
       {
         "component" : "Text",
         "frame" : [
-          56,
-          4.5,
+          57,
+          5,
           40,
           20
         ],
@@ -19865,7 +19865,7 @@
     ]
   },
   "KeyRecorder\/recording=true" : {
-    "height" : 29,
+    "height" : 32.650001525878906,
     "nodes" : [
       {
         "component" : "Box",
@@ -19873,7 +19873,7 @@
           0,
           0,
           390,
-          29
+          32.65
         ],
         "id" : "key_recorder"
       },
@@ -19883,19 +19883,19 @@
         "frame" : [
           0,
           0,
-          248,
-          29
+          250,
+          32.65
         ],
         "id" : "key_recorder.field",
-        "radius" : 5.25
+        "radius" : 6
       },
       {
         "component" : "Text",
         "frame" : [
-          8,
-          4.5,
+          9,
+          5,
           232,
-          20
+          22.65
         ],
         "id" : "key_recorder.field.placeholder"
       }
@@ -36907,7 +36907,7 @@
     ]
   },
   "Select\/triggerVariant=row" : {
-    "height" : 41,
+    "height" : 46.650001525878906,
     "nodes" : [
       {
         "component" : "Select",
@@ -36915,7 +36915,7 @@
           0,
           0,
           390,
-          41
+          46.65
         ],
         "id" : "select"
       },
@@ -36926,7 +36926,7 @@
           0,
           0,
           390,
-          41
+          46.65
         ],
         "id" : "select.trigger",
         "part" : "trigger"
@@ -36934,10 +36934,10 @@
       {
         "component" : "Text",
         "frame" : [
-          14,
-          10.5,
+          16,
+          12,
           40,
-          20
+          22.65
         ],
         "id" : "select.label",
         "part" : "label"
@@ -36945,9 +36945,9 @@
       {
         "component" : "Box",
         "frame" : [
-          61,
-          20.5,
-          239,
+          64,
+          23.33,
+          230,
           0
         ],
         "id" : "select.spacer",
@@ -36956,9 +36956,9 @@
       {
         "component" : "Box",
         "frame" : [
-          307,
-          12.75,
-          69,
+          302,
+          15.58,
+          72,
           15.5
         ],
         "id" : "select.button",
@@ -36968,8 +36968,8 @@
       {
         "component" : "Text",
         "frame" : [
-          307,
-          10.5,
+          302,
+          13.33,
           48,
           20
         ],
@@ -36980,10 +36980,10 @@
       {
         "component" : "Icon",
         "frame" : [
-          362,
-          13.5,
-          14,
-          14
+          358,
+          15.33,
+          16,
+          16
         ],
         "id" : "select.chevron",
         "opacity" : 0.699999988079071,
@@ -45705,7 +45705,7 @@
     ]
   },
   "Textarea\/variant=code" : {
-    "height" : 117,
+    "height" : 122,
     "nodes" : [
       {
         "component" : "Textarea",
@@ -45713,7 +45713,7 @@
           0,
           0,
           390,
-          117
+          122
         ],
         "id" : "textarea"
       },
@@ -45724,7 +45724,7 @@
           0,
           0,
           390,
-          117
+          122
         ],
         "id" : "textarea.field",
         "part" : "field"
@@ -45772,7 +45772,7 @@
     ]
   },
   "Textarea\/variant=row" : {
-    "height" : 117,
+    "height" : 122,
     "nodes" : [
       {
         "component" : "Textarea",
@@ -45780,7 +45780,7 @@
           0,
           0,
           390,
-          117
+          122
         ],
         "id" : "textarea"
       },
@@ -45791,7 +45791,7 @@
           0,
           0,
           390,
-          117
+          122
         ],
         "id" : "textarea.field",
         "part" : "field"

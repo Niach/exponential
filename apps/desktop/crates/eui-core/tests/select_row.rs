@@ -71,10 +71,10 @@ fn a_row_trigger_is_label_spacer_value_and_chevron() {
     assert_eq!(node(&mut s, "sel.value").props["text"], json!("Sunday"));
     assert_eq!(node(&mut s, "sel.chevron").props["name"], json!("ui-chevron-right"), "Select.chevron");
     let f = frame(&s, &out, "sel.trigger");
-    // The recipe's minHeight 40.82 or 10.5 around the label (the fixed
+    // The recipe's minHeight 46.65 or 12 around the label (the fixed
     // measurer's lines are at least 20 tall).
     let label_h = frame(&s, &out, "sel.label").h;
-    assert!((f.h - (10.5 * 2.0 + label_h).max(40.82)).abs() < 0.01, "the exponential row recipe: the IDE picker row's height, {}", f.h);
+    assert!((f.h - (12.0 * 2.0 + label_h).max(46.65)).abs() < 0.01, "the exponential row recipe: the IDE picker row's height, {}", f.h);
     assert_eq!(f.w, 760.0 - 32.0, "the whole row");
     let value = frame(&s, &out, "sel.value");
     let chevron = frame(&s, &out, "sel.chevron");
@@ -110,17 +110,17 @@ fn a_row_description_stacks_under_the_label_and_wraps() {
     assert_eq!(held, ["sel.value", "sel.chevron"]);
     let (t, label, desc) = (frame(&s, &out, "sel.trigger"), frame(&s, &out, "sel.label"), frame(&s, &out, "sel.description"));
     assert!(desc.y >= label.y + label.h, "the hint sits under the label");
-    assert!((t.h - (10.5 * 2.0 + label.h + 1.75 + desc.h)).abs() < 0.01, "the row grows past its minHeight: {}", t.h);
-    assert!(frame(&s, &out, "sel.control").w >= 203.49, "the control column's minWidth");
+    assert!((t.h - (12.0 * 2.0 + label.h + 2.0 + desc.h)).abs() < 0.01, "the row grows past its minHeight: {}", t.h);
+    assert!(frame(&s, &out, "sel.control").w >= 203.99, "the control column's minWidth");
     assert!(desc.w <= 460.01, "selectRowDescriptionMaxWidth");
 
-    // Narrow: the labels column gives way, the control keeps its 203.5.
+    // Narrow: the labels column gives way, the control keeps its 204.
     let mut narrow = surface(select(json!({"triggerVariant": "row", "description": "x ".repeat(120)})));
     narrow.set_viewport(420.0, 900.0, None);
     let out = narrow.layout(&mut fixed());
     let (t, c) = (frame(&narrow, &out, "sel.trigger"), frame(&narrow, &out, "sel.control"));
-    assert!((c.w - 203.5).abs() < 0.01, "control at its min: {}", c.w);
-    assert!((frame(&narrow, &out, "sel.labels").w - (t.w - 28.0 - 7.0 - 203.5)).abs() < 0.01);
+    assert!((c.w - 204.0).abs() < 0.01, "control at its min: {}", c.w);
+    assert!((frame(&narrow, &out, "sel.labels").w - (t.w - 32.0 - 8.0 - 204.0)).abs() < 0.01);
 
     let mut field = surface(select(json!({"description": "Hint"})));
     let out = field.layout(&mut fixed());
@@ -282,8 +282,8 @@ fn a_trigger_icon_row_leads_its_value_with_the_chosen_options_icon() {
     assert_eq!(node(&mut s, "sel.valueIcon").props["name"], json!("brand-claude"));
     let icon = frame(&s, &out, "sel.valueIcon");
     let value = frame(&s, &out, "sel.value");
-    assert!((icon.w - 14.0).abs() < 0.01 && (icon.h - 14.0).abs() < 0.01, "the recipe's 14 square (the IDE Medium trigger's icon): {icon:?}");
-    assert!((value.x - (icon.x + icon.w + 7.0)).abs() < 0.01, "the button's gap (7) before the value, as after it");
+    assert!((icon.w - 16.0).abs() < 0.01 && (icon.h - 16.0).abs() < 0.01, "the recipe's 16 square (the IDE Medium trigger's icon): {icon:?}");
+    assert!((value.x - (icon.x + icon.w + 8.0)).abs() < 0.01, "the button's gap (8) before the value, as after it");
     assert_eq!(eui_core::layout_tree::icon_fill("brand-claude"), Some("#D97757"), "Claude's own orange");
     assert_eq!(eui_core::layout_tree::icon_fill("brand-codex"), None, "Codex rides the ink");
 
