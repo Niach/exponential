@@ -758,6 +758,22 @@
           "message": "missing value for $color.strokeSection"
         },
         {
+          "path": "modes.light.color.destructiveBorder",
+          "message": "missing value for $color.destructiveBorder"
+        },
+        {
+          "path": "modes.dark.color.destructiveBorder",
+          "message": "missing value for $color.destructiveBorder"
+        },
+        {
+          "path": "modes.light.color.destructiveSubtle",
+          "message": "missing value for $color.destructiveSubtle"
+        },
+        {
+          "path": "modes.dark.color.destructiveSubtle",
+          "message": "missing value for $color.destructiveSubtle"
+        },
+        {
           "path": "tokens.spacing.none",
           "message": "missing value for $spacing.none"
         },

@@ -49,13 +49,14 @@
         { "when": { "selected": true }, "style": { "backgroundColor": "$color.accent", "borderColor": "$color.strokeActive" } },
         { "when": { "tone": "neutral", "shape": "pill" }, "style": { "backgroundColor": "$color.card", "borderColor": "$color.border" } },
         { "when": { "tone": "neutral", "shape": "pill", "state": "hover" }, "style": { "backgroundColor": "$color.accent" } },
-        { "when": { "selected": true, "tone": "neutral", "shape": "pill" }, "style": { "backgroundColor": "$color.accent", "borderColor": "$color.strokeActive" } }
+        { "when": { "selected": true, "tone": "neutral", "shape": "pill" }, "style": { "backgroundColor": "$color.accent", "borderColor": "$color.strokeActive" } },
+        { "when": { "tone": "danger" }, "style": { "borderColor": "$color.destructiveBorder" } }
       ],
       "label": [ { "when": { "tone": "neutral", "shape": "pill" }, "style": { "color": "$color.foreground", "opacity": 0.7, "fontSize": "$type.size.xs", "lineHeight": "$type.lineHeight.xs", "fontWeight": "$type.weight.medium" } }, { "when": { "selected": true, "tone": "neutral", "shape": "pill" }, "style": { "opacity": 1 } } ]
     },
     "Row": { "root": [ { "when": { "state": "hover" }, "style": { "backgroundColor": "$color.secondary" } }, { "when": { "selected": true }, "style": { "backgroundColor": "$color.accent" } } ] },
     "Menu": { "trigger": [ { "style": { "height": "$control.toggle" } } ], "content": [ { "style": { "minWidth": 180, "borderRadius": "$radius.lg" } } ], "item": [ { "style": { "height": "$control.menuItem" } }, { "when": { "state": "hover" }, "style": { "backgroundColor": "$color.secondary" } }, { "when": { "state": "selected" }, "style": { "backgroundColor": "$color.accent" } }, { "when": { "destructive": true, "state": "hover" }, "style": { "backgroundColor": "$color.destructiveHover" } }, { "when": { "destructive": true, "state": "selected" }, "style": { "backgroundColor": "$color.destructiveHover" } } ], "identifier": [ { "style": { "fontSize": 12, "lineHeight": 16 } } ], "detail": [ { "style": { "fontSize": 12, "lineHeight": 16 } } ], "preview": [ { "style": { "width": 144, "padding": 8 } } ] },
-    "Alert": { "root": [ { "style": { "backgroundColor": "$color.card" } } ] },
+    "Alert": { "root": [ { "style": { "backgroundColor": "$color.card", "borderRadius": "$radius.md", "paddingVertical": "$spacing.sm", "paddingHorizontal": "$spacing.md" } }, { "when": { "type": "error" }, "style": { "backgroundColor": "$color.destructiveSubtle", "borderColor": "$color.destructiveBorder" } } ], "message": [ { "when": { "type": "error" }, "style": { "color": "$color.destructive" } } ] },
     "Dialog": { "close": [ { "style": { "width": "$control.toggle", "height": "$control.toggle" } } ], "content": [ { "style": { "backgroundColor": "$color.popover", "borderRadius": "$radius.xl2" } } ] },
     "Drawer": { "content": [ { "style": { "backgroundColor": "$color.popover", "borderRadius": "$radius.xl3" } } ] },
     "Checkbox": { "box": [ { "style": { "backgroundColor": "$color.card", "borderColor": "$color.borderStrong", "boxShadow": "$shadow.none" } } ], "check": [ { "style": { "width": 14, "height": 14 } } ] },

@@ -2290,6 +2290,14 @@
             "backgroundColor": "$color.accent",
             "borderColor": "$color.strokeActive"
           }
+        },
+        {
+          "when": {
+            "tone": "danger"
+          },
+          "style": {
+            "borderColor": "$color.destructiveBorder"
+          }
         }
       ],
       "label": [
@@ -2424,7 +2432,29 @@
       "root": [
         {
           "style": {
-            "backgroundColor": "$color.card"
+            "backgroundColor": "$color.card",
+            "borderRadius": "$radius.md",
+            "paddingVertical": "$spacing.sm",
+            "paddingHorizontal": "$spacing.md"
+          }
+        },
+        {
+          "when": {
+            "type": "error"
+          },
+          "style": {
+            "backgroundColor": "$color.destructiveSubtle",
+            "borderColor": "$color.destructiveBorder"
+          }
+        }
+      ],
+      "message": [
+        {
+          "when": {
+            "type": "error"
+          },
+          "style": {
+            "color": "$color.destructive"
           }
         }
       ]

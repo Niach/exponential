@@ -1136,7 +1136,8 @@ fn with_alpha(hex: &str, factor: f64) -> String {
 /// alpha in light and 20 % in dark (web's destructive menu item highlight,
 /// `bg-destructive/10` / `dark:bg-destructive/20`); #EXP-2419
 /// `secondaryFill` = `secondary`, `destructiveFill` = `destructive`; #EXP-2420
-/// `strokeSection` = `border`.
+/// `strokeSection` = `border`; #EXP-2455 `destructiveBorder` /
+/// `destructiveSubtle` = `destructive` at 50 % / 10 % alpha.
 fn derive_colors(theme: &mut ResolvedTheme) {
     for mode in Mode::ALL {
         let m = theme.modes.get_mut(mode);
@@ -1144,6 +1145,14 @@ fn derive_colors(theme: &mut ResolvedTheme) {
             if let Some(value) = m.color.get("destructive").cloned() {
                 let factor = if mode == Mode::Dark { 0.2 } else { 0.1 };
                 m.color.insert("destructiveHover".to_string(), with_alpha(&value, factor));
+            }
+        }
+        // #EXP-2455: the quiet error stroke and wash = `destructive` at 50 % / 10 % alpha.
+        for (name, factor) in [("destructiveBorder", 0.5), ("destructiveSubtle", 0.1)] {
+            if !m.color.contains_key(name) {
+                if let Some(value) = m.color.get("destructive").cloned() {
+                    m.color.insert(name.to_string(), with_alpha(&value, factor));
+                }
             }
         }
         // #EDE-95: search marks = `warning` at 30 % / 60 % alpha when the chain sets none.

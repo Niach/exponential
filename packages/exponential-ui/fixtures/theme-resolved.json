@@ -55,6 +55,8 @@
             "destructiveHover": "#e7000b1a",
             "secondaryFill": "#f5f5f5",
             "destructiveFill": "#e7000b",
+            "destructiveBorder": "#e7000b80",
+            "destructiveSubtle": "#e7000b1a",
             "strokeSection": "#e5e5e5"
           },
           "shadow": {
@@ -197,6 +199,8 @@
             "destructiveHover": "#ff646733",
             "secondaryFill": "#262626",
             "destructiveFill": "#ff6467",
+            "destructiveBorder": "#ff646780",
+            "destructiveSubtle": "#ff64671a",
             "strokeSection": "#ffffff1a"
           },
           "shadow": {
@@ -9712,7 +9716,9 @@
             "bubbleOwn": "#e7f0fe",
             "destructiveFill": "#e7000b",
             "strokeSection": "#e5e5e5",
-            "destructiveHover": "#e7000b1a"
+            "destructiveHover": "#e7000b1a",
+            "destructiveBorder": "#e7000b80",
+            "destructiveSubtle": "#e7000b1a"
           },
           "shadow": {
             "none": [],
@@ -9840,7 +9846,9 @@
             "bubbleOwn": "#132034",
             "destructiveFill": "#ff646799",
             "strokeSection": "#ffffff14",
-            "destructiveHover": "#ff646733"
+            "destructiveHover": "#ff646733",
+            "destructiveBorder": "#ff646780",
+            "destructiveSubtle": "#ff64671a"
           },
           "shadow": {
             "none": [],
@@ -16620,7 +16628,19 @@
             },
             {
               "style": {
-                "backgroundColor": "$color.card"
+                "backgroundColor": "$color.card",
+                "borderRadius": "$radius.md",
+                "paddingVertical": "$spacing.sm",
+                "paddingHorizontal": "$spacing.md"
+              }
+            },
+            {
+              "when": {
+                "type": "error"
+              },
+              "style": {
+                "backgroundColor": "$color.destructiveSubtle",
+                "borderColor": "$color.destructiveBorder"
               }
             }
           ],
@@ -16630,6 +16650,16 @@
                 "color": "$color.foreground"
               }
             },
+            {
+              "when": {
+                "type": "error"
+              },
+              "style": {
+                "color": "$color.destructive"
+              }
+            }
+          ],
+          "message": [
             {
               "when": {
                 "type": "error"
@@ -16919,6 +16949,14 @@
               "style": {
                 "backgroundColor": "$color.accent",
                 "borderColor": "$color.strokeActive"
+              }
+            },
+            {
+              "when": {
+                "tone": "danger"
+              },
+              "style": {
+                "borderColor": "$color.destructiveBorder"
               }
             }
           ],
@@ -21676,6 +21714,8 @@
             "destructiveHover": "#e11d481a",
             "secondaryFill": "#ccfbf1",
             "destructiveFill": "#e11d48",
+            "destructiveBorder": "#e11d4880",
+            "destructiveSubtle": "#e11d481a",
             "strokeSection": "#e9d5ff"
           },
           "shadow": {
@@ -21797,6 +21837,8 @@
             "destructiveHover": "#fb718533",
             "secondaryFill": "#134e4a",
             "destructiveFill": "#fb7185",
+            "destructiveBorder": "#fb718580",
+            "destructiveSubtle": "#fb71851a",
             "strokeSection": "#4c3a7a"
           },
           "shadow": {
@@ -32061,7 +32103,9 @@
             "bubbleOwn": "#e7f0fe",
             "destructiveFill": "#e7000b",
             "strokeSection": "#e5e5e5",
-            "destructiveHover": "#e7000b1a"
+            "destructiveHover": "#e7000b1a",
+            "destructiveBorder": "#e7000b80",
+            "destructiveSubtle": "#e7000b1a"
           },
           "shadow": {
             "none": [],
@@ -32189,7 +32233,9 @@
             "bubbleOwn": "#132034",
             "destructiveFill": "#ff646799",
             "strokeSection": "#ffffff14",
-            "destructiveHover": "#ff646733"
+            "destructiveHover": "#ff646733",
+            "destructiveBorder": "#ff646780",
+            "destructiveSubtle": "#ff64671a"
           },
           "shadow": {
             "none": [],
@@ -38969,7 +39015,19 @@
             },
             {
               "style": {
-                "backgroundColor": "$color.card"
+                "backgroundColor": "$color.card",
+                "borderRadius": "$radius.md",
+                "paddingVertical": "$spacing.sm",
+                "paddingHorizontal": "$spacing.md"
+              }
+            },
+            {
+              "when": {
+                "type": "error"
+              },
+              "style": {
+                "backgroundColor": "$color.destructiveSubtle",
+                "borderColor": "$color.destructiveBorder"
               }
             }
           ],
@@ -38979,6 +39037,16 @@
                 "color": "$color.foreground"
               }
             },
+            {
+              "when": {
+                "type": "error"
+              },
+              "style": {
+                "color": "$color.destructive"
+              }
+            }
+          ],
+          "message": [
             {
               "when": {
                 "type": "error"
@@ -39268,6 +39336,14 @@
               "style": {
                 "backgroundColor": "$color.accent",
                 "borderColor": "$color.strokeActive"
+              }
+            },
+            {
+              "when": {
+                "tone": "danger"
+              },
+              "style": {
+                "borderColor": "$color.destructiveBorder"
               }
             }
           ],

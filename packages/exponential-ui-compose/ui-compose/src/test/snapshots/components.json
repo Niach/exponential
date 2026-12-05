@@ -186,7 +186,7 @@
     ]
   },
   "Alert\/example" : {
-    "height" : 68,
+    "height" : 60,
     "nodes" : [
       {
         "bg" : "#ffffff0f",
@@ -196,16 +196,16 @@
           0,
           0,
           390,
-          68
+          60
         ],
         "id" : "alert",
-        "radius" : 12
+        "radius" : 10
       },
       {
         "component" : "Icon",
         "frame" : [
           13,
-          13,
+          9,
           16,
           16
         ],
@@ -215,7 +215,7 @@
         "component" : "Box",
         "frame" : [
           37,
-          13,
+          9,
           340,
           42
         ],
@@ -225,7 +225,7 @@
         "component" : "Text",
         "frame" : [
           37,
-          13,
+          9,
           340,
           20
         ],
@@ -235,7 +235,7 @@
         "component" : "Text",
         "frame" : [
           37,
-          35,
+          31,
           340,
           20
         ],
@@ -244,26 +244,26 @@
     ]
   },
   "Alert\/type=error" : {
-    "height" : 68,
+    "height" : 60,
     "nodes" : [
       {
-        "bg" : "#ffffff0f",
+        "bg" : "#ff64671a",
         "border" : 1,
         "component" : "Box",
         "frame" : [
           0,
           0,
           390,
-          68
+          60
         ],
         "id" : "alert",
-        "radius" : 12
+        "radius" : 10
       },
       {
         "component" : "Icon",
         "frame" : [
           13,
-          13,
+          9,
           16,
           16
         ],
@@ -273,7 +273,7 @@
         "component" : "Box",
         "frame" : [
           37,
-          13,
+          9,
           340,
           42
         ],
@@ -283,7 +283,7 @@
         "component" : "Text",
         "frame" : [
           37,
-          13,
+          9,
           340,
           20
         ],
@@ -293,7 +293,7 @@
         "component" : "Text",
         "frame" : [
           37,
-          35,
+          31,
           340,
           20
         ],
@@ -302,7 +302,7 @@
     ]
   },
   "Alert\/type=info" : {
-    "height" : 68,
+    "height" : 60,
     "nodes" : [
       {
         "bg" : "#ffffff0f",
@@ -312,16 +312,16 @@
           0,
           0,
           390,
-          68
+          60
         ],
         "id" : "alert",
-        "radius" : 12
+        "radius" : 10
       },
       {
         "component" : "Icon",
         "frame" : [
           13,
-          13,
+          9,
           16,
           16
         ],
@@ -331,7 +331,7 @@
         "component" : "Box",
         "frame" : [
           37,
-          13,
+          9,
           340,
           42
         ],
@@ -341,7 +341,7 @@
         "component" : "Text",
         "frame" : [
           37,
-          13,
+          9,
           340,
           20
         ],
@@ -351,7 +351,7 @@
         "component" : "Text",
         "frame" : [
           37,
-          35,
+          31,
           340,
           20
         ],
@@ -360,7 +360,7 @@
     ]
   },
   "Alert\/type=success" : {
-    "height" : 68,
+    "height" : 60,
     "nodes" : [
       {
         "bg" : "#ffffff0f",
@@ -370,16 +370,16 @@
           0,
           0,
           390,
-          68
+          60
         ],
         "id" : "alert",
-        "radius" : 12
+        "radius" : 10
       },
       {
         "component" : "Icon",
         "frame" : [
           13,
-          13,
+          9,
           16,
           16
         ],
@@ -389,7 +389,7 @@
         "component" : "Box",
         "frame" : [
           37,
-          13,
+          9,
           340,
           42
         ],
@@ -399,7 +399,7 @@
         "component" : "Text",
         "frame" : [
           37,
-          13,
+          9,
           340,
           20
         ],
@@ -409,7 +409,7 @@
         "component" : "Text",
         "frame" : [
           37,
-          35,
+          31,
           340,
           20
         ],
@@ -418,7 +418,7 @@
     ]
   },
   "Alert\/type=warning" : {
-    "height" : 68,
+    "height" : 60,
     "nodes" : [
       {
         "bg" : "#ffffff0f",
@@ -428,16 +428,16 @@
           0,
           0,
           390,
-          68
+          60
         ],
         "id" : "alert",
-        "radius" : 12
+        "radius" : 10
       },
       {
         "component" : "Icon",
         "frame" : [
           13,
-          13,
+          9,
           16,
           16
         ],
@@ -447,7 +447,7 @@
         "component" : "Box",
         "frame" : [
           37,
-          13,
+          9,
           340,
           42
         ],
@@ -457,7 +457,7 @@
         "component" : "Text",
         "frame" : [
           37,
-          13,
+          9,
           340,
           20
         ],
@@ -467,7 +467,7 @@
         "component" : "Text",
         "frame" : [
           37,
-          35,
+          31,
           340,
           20
         ],
