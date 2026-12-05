@@ -48,6 +48,7 @@ object DesignTokens {
         val CodeText: Color = Color(0xFF8AB4F8)
         val CodeFill: Color = Color(0x1F8AB4F8)
         val CodeStroke: Color = Color(0x338AB4F8)
+        val Live: Color = Color(0xFF34D399)
     }
 
     // Avatar fallback hues (EXP-698 r4) — index = fnv1a32(userId) % Hues.size,
@@ -62,6 +63,16 @@ object DesignTokens {
         val Violet: Color = Color(0xFFA78BFA)
         val Pink: Color = Color(0xFFF472B6)
         val Hues: List<Color> = listOf(Red, Orange, Yellow, Green, Teal, Blue, Violet, Pink)
+    }
+
+    // #EXP-2426: user-pickable colours as stored hex strings (boards, labels,
+    // statuses, agents, apps). Order is the contract; never reorder.
+    object Swatch {
+        const val AccentDefault: String = "#6366f1"
+        const val BoardFallback: String = "#71717a"
+        const val StatusWhite: String = "#fafafa"
+        val Label: List<String> = listOf("#ef4444", "#dc2626", "#f97316", "#f59e0b", "#eab308", "#84cc16", "#22c55e", "#10b981", "#14b8a6", "#06b6d4", "#0ea5e9", "#3b82f6", "#6366f1", "#8b5cf6", "#a855f7", "#ec4899", "#f43f5e", "#78716c", "#64748b", "#a3a3a3")
+        val LabelAuto: List<String> = listOf("#ef4444", "#f97316", "#f59e0b", "#eab308", "#84cc16", "#22c55e", "#10b981", "#14b8a6", "#06b6d4", "#3b82f6", "#6366f1", "#8b5cf6", "#a855f7", "#d946ef", "#ec4899", "#f43f5e", "#64748b", "#6b7280", "#71717a", "#737373")
     }
 
     // Glass surfaces (EXP-269) — read through the ui/theme/Glass.kt GlassTokens

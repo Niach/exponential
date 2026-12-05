@@ -24,7 +24,6 @@
 use std::rc::Rc;
 
 use gpui::{div, App, AppContext as _, Entity, IntoElement, ParentElement, Render, Styled, Subscription, Window};
-use gpui_component::ActiveTheme as _;
 use serde_json::{json, Value};
 use sync::Store;
 
@@ -227,8 +226,7 @@ impl AllBoardsPane {
 
     /// The pane's state as the document reads it.
     fn project(&self, team: Option<&str>, cx: &App) -> Value {
-        let muted = cx.theme().muted_foreground;
-        let tint = |color: Option<&str>| hex(color.and_then(parse_hex_color).unwrap_or(muted));
+        let tint = |color: Option<&str>| hex(color.and_then(parse_hex_color).unwrap_or_else(crate::issue_header::board_fallback_color));
         let Some(team_id) = team else {
             return json!({"noTeam": true, "live": [], "archived": [], "trash": [], "issues": []});
         };

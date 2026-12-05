@@ -36,6 +36,7 @@ pub const BLUE: Srgb8 = Srgb8 { r: 59, g: 130, b: 246, a: 255 };
 pub const CODE_TEXT: Srgb8 = Srgb8 { r: 138, g: 180, b: 248, a: 255 };
 pub const CODE_FILL: Srgb8 = Srgb8 { r: 138, g: 180, b: 248, a: 31 };
 pub const CODE_STROKE: Srgb8 = Srgb8 { r: 138, g: 180, b: 248, a: 51 };
+pub const LIVE: Srgb8 = Srgb8 { r: 52, g: 211, b: 153, a: 255 };
 
 // Avatar fallback hues (EXP-698 r4) — index = fnv1a32(user_id) % HUES.len(),
 // see crates/ui/src/user_avatar.rs. Order is the contract; never reorder.
@@ -50,6 +51,16 @@ pub mod avatar {
     pub const VIOLET: Srgb8 = Srgb8 { r: 167, g: 139, b: 250, a: 255 };
     pub const PINK: Srgb8 = Srgb8 { r: 244, g: 114, b: 182, a: 255 };
     pub const HUES: [Srgb8; 8] = [RED, ORANGE, YELLOW, GREEN, TEAL, BLUE, VIOLET, PINK];
+}
+
+// #EXP-2426: user-pickable colours as stored hex strings (boards, labels,
+// statuses, agents, apps). Order is the contract; never reorder.
+pub mod swatch {
+    pub const ACCENT_DEFAULT: &str = "#6366f1";
+    pub const BOARD_FALLBACK: &str = "#71717a";
+    pub const STATUS_WHITE: &str = "#fafafa";
+    pub const LABEL: [&str; 20] = ["#ef4444", "#dc2626", "#f97316", "#f59e0b", "#eab308", "#84cc16", "#22c55e", "#10b981", "#14b8a6", "#06b6d4", "#0ea5e9", "#3b82f6", "#6366f1", "#8b5cf6", "#a855f7", "#ec4899", "#f43f5e", "#78716c", "#64748b", "#a3a3a3"];
+    pub const LABEL_AUTO: [&str; 20] = ["#ef4444", "#f97316", "#f59e0b", "#eab308", "#84cc16", "#22c55e", "#10b981", "#14b8a6", "#06b6d4", "#3b82f6", "#6366f1", "#8b5cf6", "#a855f7", "#d946ef", "#ec4899", "#f43f5e", "#64748b", "#6b7280", "#71717a", "#737373"];
 }
 
 // Glass surfaces (EXP-269) — the mobile GlassTheme transcription. The nested

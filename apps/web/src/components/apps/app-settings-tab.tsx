@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { expressApp } from "@/lib/apps/express-run"
-import type { BoardIcon } from "@exp/db-schema/domain"
+import { DEFAULT_ACCENT_COLOR, type BoardIcon } from "@exp/db-schema/domain"
 import { eq, useLiveQuery } from "@tanstack/react-db"
 import { APPS_COPY, APPS_TEST_IDS, APP_DESCRIPTION_MAX, grantVersion, policyCaption, policyKinds } from "@exp/domain-contract/apps"
 import { recordPolicy } from "@exponential_app/eui/host"
@@ -26,7 +26,6 @@ import { useTeamBySlug } from "@/hooks/use-team-data"
 // here: they are THE session screen menu's entries (the editor's `…`).
 // Everyone but the creator or an owner reads it.
 
-const DEFAULT_COLOR = `#6366f1`
 const DEFAULT_ICON: BoardIcon = `puzzle`
 
 export function AppSettingsTab({
@@ -51,7 +50,7 @@ export function AppSettingsTab({
   const { agent: slotAgent } = useAgentRow(app.row?.agentId ?? null)
   const [name, setName] = useState(app.name ?? ``)
   const [icon, setIcon] = useState<BoardIcon>((app.icon as BoardIcon | null) ?? DEFAULT_ICON)
-  const [color, setColor] = useState(app.color ?? DEFAULT_COLOR)
+  const [color, setColor] = useState(app.color ?? DEFAULT_ACCENT_COLOR)
   const [description, setDescription] = useState(app.description ?? ``)
   // VAPP-122: the app's records (the synced shape) against the team's quota
   // (null = unlimited: self-hosted, or the plan still loading).
@@ -111,7 +110,7 @@ export function AppSettingsTab({
   useEffect(() => {
     setName(app.name ?? ``)
     setIcon((app.icon as BoardIcon | null) ?? DEFAULT_ICON)
-    setColor(app.color ?? DEFAULT_COLOR)
+    setColor(app.color ?? DEFAULT_ACCENT_COLOR)
     setDescription(app.description ?? ``)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appId])

@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useDevicePresence } from "@/components/devices/cloud-device"
 import { eq, useLiveQuery } from "@tanstack/react-db"
 import { useNavigate } from "@tanstack/react-router"
-import type {
-  AgentTrigger,
-  BoardIcon,
+import {
+  DEFAULT_ACCENT_COLOR,
+  type AgentTrigger,
+  type BoardIcon,
 } from "@exp/db-schema/domain"
 import {
   AccountPicker,
@@ -138,7 +139,6 @@ const UiDeleteIcon = conceptIcon(`ui-delete`)
 const SettingsAgentsIcon = conceptIcon(`settings-agents`)
 const TriggerEventIcon = conceptIcon(`trigger-event`)
 
-const DEFAULT_AGENT_COLOR = `#6366f1`
 const DEFAULT_AGENT_ICON = agentGlyph({}).icon as BoardIcon
 const EMPTY_PIN: TriggerAccountPin = { agent: ``, account: `` }
 
@@ -254,7 +254,7 @@ export function AgentSettingsPage({
   // pickers write at once and show the pick until the synced row agrees.
   const [name, setName] = useState(``)
   const [icon, setIcon] = useState<BoardIcon>(DEFAULT_AGENT_ICON)
-  const [color, setColor] = useState(DEFAULT_AGENT_COLOR)
+  const [color, setColor] = useState(DEFAULT_ACCENT_COLOR)
   const [deviceId, setDeviceId] = useState<string | null>(null)
   // #EXP-1659 (skills.json `agentRow`): the skills every run of the agent
   // starts with; a pick writes at once (`agents.update {skillIds}`).
@@ -283,7 +283,7 @@ export function AgentSettingsPage({
   useEffect(() => {
     setName(agent?.name ?? ``)
     setIcon(((agent?.icon as BoardIcon | null) ?? DEFAULT_AGENT_ICON))
-    setColor(agent?.color ?? DEFAULT_AGENT_COLOR)
+    setColor(agent?.color ?? DEFAULT_ACCENT_COLOR)
     setDeviceId(agent?.defaults?.deviceId || null)
     setSkillIds(agent?.skillIds ?? [])
     setMcpServerIds(agent?.mcpServerIds ?? [])

@@ -262,13 +262,9 @@ pub(crate) fn color_picker(
         })
 }
 
-/// Web `LABEL_COLORS` (`packages/ui/src/label-colors.ts`) — the swatch palette shared by
-/// board + label colors (fixed hex literals on web too).
-pub(crate) const SWATCH_COLORS: [&str; 20] = [
-    "#ef4444", "#dc2626", "#f97316", "#f59e0b", "#eab308", "#84cc16", "#22c55e", "#10b981",
-    "#14b8a6", "#06b6d4", "#0ea5e9", "#3b82f6", "#6366f1", "#8b5cf6", "#a855f7", "#ec4899",
-    "#f43f5e", "#78716c", "#64748b", "#a3a3a3",
-];
+/// The swatch palette shared by board + label colors: design-tokens
+/// `swatch.label`, the list every client reads (#EXP-2426).
+pub(crate) const SWATCH_COLORS: [&str; 20] = theme::tokens::swatch::LABEL;
 
 /// The icon grid inside [`icon_picker`]'s popover: one clickable cell per
 /// glyph of the OFFERED set (`registry::PICKABLE_ICONS` for boards and

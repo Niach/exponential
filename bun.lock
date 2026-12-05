@@ -534,6 +534,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@exp/db-schema": "workspace:*",
+        "@exp/design-tokens": "workspace:*",
         "@exp/domain-contract": "workspace:*",
         "@exp/emoji": "workspace:*",
         "@exp/etalk": "workspace:*",

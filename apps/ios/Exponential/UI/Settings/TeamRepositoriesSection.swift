@@ -269,7 +269,7 @@ struct TeamRepositoriesSection: View {
                                 size: GlassPillTokens.glyphSm
                             )
                             .foregroundStyle(
-                                Color(hex: board?.color ?? "#888888") ?? .gray
+                                Color(hex: board?.color ?? BOARD_FALLBACK_COLOR) ?? .gray
                             )
                         }
                     }

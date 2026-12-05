@@ -1883,7 +1883,7 @@ impl HostPlugin for RegionHost {
         let glyphs = self.glyphs.borrow();
         let element = match glyphs.get(name)? {
             Glyph::Board(board) => {
-                let tint = board.color.as_deref().and_then(crate::issue_header::parse_hex_color).unwrap_or(cx.theme().muted_foreground);
+                let tint = board.color.as_deref().and_then(crate::issue_header::parse_hex_color).unwrap_or_else(crate::issue_header::board_fallback_color);
                 crate::icons::board_icon(board).text_color(tint).with_size(gpui::px(size)).into_any_element()
             }
             Glyph::Agent(agent) => crate::icons::agent_row_icon(agent).with_size(gpui::px(size)).into_any_element(),

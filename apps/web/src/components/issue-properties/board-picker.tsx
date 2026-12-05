@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react"
-import { Pill, BoardGlyph } from "@exp/ui"
+import { Pill, BoardGlyph, BOARD_FALLBACK_COLOR } from "@exp/ui"
 import { MoveBoardConfirmDialog } from "@/components/issue-properties/move-board-confirm"
 import { ScopePicker } from "@/components/scope-picker"
 import { useMoveTargets } from "@/hooks/use-move-targets"
@@ -66,7 +66,7 @@ export function BoardPicker({
           trigger ?? (
             <Pill mode="action" disabled={disabled}>
               <BoardGlyph
-                board={selectedBoard ?? { color: `#71717a` }}
+                board={selectedBoard ?? { color: BOARD_FALLBACK_COLOR }}
                 className="size-3.5"
               />
               {selectedBoard ? (

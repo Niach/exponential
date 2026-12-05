@@ -544,7 +544,7 @@ private fun PutAwayRow(
             Icon(
                 checkNotNull(ExpIcons.byName(name)),
                 contentDescription = null,
-                tint = parseColor(color ?: "#888888"),
+                tint = parseColor(color ?: DesignTokens.Swatch.BoardFallback),
                 modifier = Modifier.size(16.dp),
             )
         }

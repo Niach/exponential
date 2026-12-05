@@ -64,7 +64,7 @@ struct TeamBoardsSection: View {
                         // Board glyph tinted with the board color — same idiom
                         // as the board switcher sheet (EXP-449).
                         AppIcon(BoardTypeDisplay.iconName(for: board), size: 16)
-                            .foregroundStyle(Color(hex: board.color ?? "#888888") ?? .gray)
+                            .foregroundStyle(Color(hex: board.color ?? BOARD_FALLBACK_COLOR) ?? .gray)
 
                         // EXP-698 (Android parity): the NAME owns the first
                         // line and the backing repo (one board = one repo)
@@ -250,7 +250,7 @@ private struct PutAwayRow<Pills: View>: View {
         HStack(spacing: 10) {
             if let icon {
                 AppIcon(icon, size: 16)
-                    .foregroundStyle(Color(hex: color ?? "#888888") ?? .gray)
+                    .foregroundStyle(Color(hex: color ?? BOARD_FALLBACK_COLOR) ?? .gray)
             }
             Text(text)
                 .font(.expSubheadline)

@@ -94,7 +94,7 @@ internal fun chatCardMuted(): Color = MaterialTheme.colorScheme.onSurface.copy(a
 internal val ChatCardRose: Color = DesignTokens.Semantic.Red
 
 /** A running lane's dot (web `emerald-400`). */
-private val LaneGreen = Color(0xFF34D399)
+private val LaneGreen = DesignTokens.Semantic.Live
 
 @Composable
 fun WorkCardView(

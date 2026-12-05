@@ -22,7 +22,7 @@ import com.exponential.app.ui.theme.DesignTokens
 // top-bar dot. EXP-1647: they outlived the issue page's PR card (web draws no
 // PR row on the issue page, EXP-1293), so they live here on their own.
 
-internal val LiveGreen = Color(0xFF34D399)
+internal val LiveGreen = DesignTokens.Semantic.Live
 
 // EXP-194/EXP-214: the parked states render a STATIC dot + label instead of
 // the running pulse, colored like the issue-status palette (StatusColors):
