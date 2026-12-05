@@ -2212,7 +2212,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=text": {
@@ -2226,7 +2226,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=email": {
@@ -2240,7 +2240,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=password": {
@@ -2254,7 +2254,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=number": {
@@ -2268,7 +2268,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=search": {
@@ -2282,7 +2282,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=url": {
@@ -2296,7 +2296,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=tel": {
@@ -2310,7 +2310,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "variant=field": {
@@ -2324,7 +2324,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "variant=row": {
@@ -2398,7 +2398,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "size=sm": {
@@ -2412,7 +2412,7 @@
               "height": 32,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -2431,7 +2431,7 @@
               "paddingHorizontal": 12,
               "paddingVertical": 8,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "variant=field": {
@@ -2445,7 +2445,7 @@
               "paddingHorizontal": 12,
               "paddingVertical": 8,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "variant=row": {
@@ -2488,7 +2488,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "triggerVariant=field": {
@@ -2502,7 +2502,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "triggerVariant=row": {
@@ -2583,7 +2583,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -3295,7 +3295,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -3313,7 +3313,7 @@
               "paddingVertical": 2,
               "gap": 4,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -3329,7 +3329,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -3343,7 +3343,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -5540,7 +5540,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=text": {
@@ -5554,7 +5554,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=email": {
@@ -5568,7 +5568,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=password": {
@@ -5582,7 +5582,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=number": {
@@ -5596,7 +5596,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=search": {
@@ -5610,7 +5610,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=url": {
@@ -5624,7 +5624,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "type=tel": {
@@ -5638,7 +5638,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "variant=field": {
@@ -5652,7 +5652,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "variant=row": {
@@ -5726,7 +5726,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "size=sm": {
@@ -5740,7 +5740,7 @@
               "height": 32,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -5759,7 +5759,7 @@
               "paddingHorizontal": 12,
               "paddingVertical": 8,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "variant=field": {
@@ -5773,7 +5773,7 @@
               "paddingHorizontal": 12,
               "paddingVertical": 8,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "variant=row": {
@@ -5816,7 +5816,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "triggerVariant=field": {
@@ -5830,7 +5830,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           },
           "triggerVariant=row": {
@@ -5911,7 +5911,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -6623,7 +6623,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -6641,7 +6641,7 @@
               "paddingVertical": 2,
               "gap": 4,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -6657,7 +6657,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }
@@ -6671,7 +6671,7 @@
               "height": 36,
               "paddingHorizontal": 12,
               "borderWidth": 1,
-              "borderRadius": 10
+              "borderRadius": 12
             }
           }
         }

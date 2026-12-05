@@ -13321,8 +13321,25 @@
             {
               "style": {
                 "backgroundColor": "$color.card",
-                "borderColor": "$color.input",
+                "borderColor": "$color.border",
+                "borderRadius": "$radius.lg",
                 "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "state": "focus"
+              },
+              "style": {
+                "borderColor": "$color.strokeActive"
+              }
+            },
+            {
+              "when": {
+                "state": "invalid"
+              },
+              "style": {
+                "borderColor": "$color.destructive"
               }
             },
             {
@@ -13533,8 +13550,25 @@
             {
               "style": {
                 "backgroundColor": "$color.card",
-                "borderColor": "$color.input",
+                "borderColor": "$color.border",
+                "borderRadius": "$radius.lg",
                 "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "state": "focus"
+              },
+              "style": {
+                "borderColor": "$color.strokeActive"
+              }
+            },
+            {
+              "when": {
+                "state": "invalid"
+              },
+              "style": {
+                "borderColor": "$color.destructive"
               }
             },
             {
@@ -14243,8 +14277,25 @@
             {
               "style": {
                 "backgroundColor": "$color.card",
-                "borderColor": "$color.input",
+                "borderColor": "$color.border",
+                "borderRadius": "$radius.lg",
                 "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "state": "focus"
+              },
+              "style": {
+                "borderColor": "$color.strokeActive"
+              }
+            },
+            {
+              "when": {
+                "state": "invalid"
+              },
+              "style": {
+                "borderColor": "$color.destructive"
               }
             },
             {
@@ -15332,8 +15383,25 @@
             {
               "style": {
                 "backgroundColor": "$color.card",
-                "borderColor": "$color.input",
+                "borderColor": "$color.border",
+                "borderRadius": "$radius.lg",
                 "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "state": "focus"
+              },
+              "style": {
+                "borderColor": "$color.strokeActive"
+              }
+            },
+            {
+              "when": {
+                "state": "invalid"
+              },
+              "style": {
+                "borderColor": "$color.destructive"
               }
             }
           ],
@@ -18485,8 +18553,25 @@
             {
               "style": {
                 "backgroundColor": "$color.card",
-                "borderColor": "$color.input",
+                "borderColor": "$color.border",
+                "borderRadius": "$radius.lg",
                 "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "state": "focus"
+              },
+              "style": {
+                "borderColor": "$color.strokeActive"
+              }
+            },
+            {
+              "when": {
+                "state": "invalid"
+              },
+              "style": {
+                "borderColor": "$color.destructive"
               }
             }
           ],
@@ -18660,8 +18745,25 @@
             {
               "style": {
                 "backgroundColor": "$color.card",
-                "borderColor": "$color.input",
+                "borderColor": "$color.border",
+                "borderRadius": "$radius.lg",
                 "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "state": "focus"
+              },
+              "style": {
+                "borderColor": "$color.strokeActive"
+              }
+            },
+            {
+              "when": {
+                "state": "invalid"
+              },
+              "style": {
+                "borderColor": "$color.destructive"
               }
             }
           ],
@@ -18820,8 +18922,25 @@
             {
               "style": {
                 "backgroundColor": "$color.card",
-                "borderColor": "$color.input",
+                "borderColor": "$color.border",
+                "borderRadius": "$radius.lg",
                 "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "state": "focus"
+              },
+              "style": {
+                "borderColor": "$color.strokeActive"
+              }
+            },
+            {
+              "when": {
+                "state": "invalid"
+              },
+              "style": {
+                "borderColor": "$color.destructive"
               }
             }
           ],
@@ -18961,8 +19080,25 @@
             {
               "style": {
                 "backgroundColor": "$color.card",
-                "borderColor": "$color.input",
+                "borderColor": "$color.border",
+                "borderRadius": "$radius.lg",
                 "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "state": "focus"
+              },
+              "style": {
+                "borderColor": "$color.strokeActive"
+              }
+            },
+            {
+              "when": {
+                "state": "invalid"
+              },
+              "style": {
+                "borderColor": "$color.destructive"
               }
             }
           ],
@@ -35388,8 +35524,25 @@
             {
               "style": {
                 "backgroundColor": "$color.card",
-                "borderColor": "$color.input",
+                "borderColor": "$color.border",
+                "borderRadius": "$radius.lg",
                 "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "state": "focus"
+              },
+              "style": {
+                "borderColor": "$color.strokeActive"
+              }
+            },
+            {
+              "when": {
+                "state": "invalid"
+              },
+              "style": {
+                "borderColor": "$color.destructive"
               }
             },
             {
@@ -35600,8 +35753,25 @@
             {
               "style": {
                 "backgroundColor": "$color.card",
-                "borderColor": "$color.input",
+                "borderColor": "$color.border",
+                "borderRadius": "$radius.lg",
                 "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "state": "focus"
+              },
+              "style": {
+                "borderColor": "$color.strokeActive"
+              }
+            },
+            {
+              "when": {
+                "state": "invalid"
+              },
+              "style": {
+                "borderColor": "$color.destructive"
               }
             },
             {
@@ -36310,8 +36480,25 @@
             {
               "style": {
                 "backgroundColor": "$color.card",
-                "borderColor": "$color.input",
+                "borderColor": "$color.border",
+                "borderRadius": "$radius.lg",
                 "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "state": "focus"
+              },
+              "style": {
+                "borderColor": "$color.strokeActive"
+              }
+            },
+            {
+              "when": {
+                "state": "invalid"
+              },
+              "style": {
+                "borderColor": "$color.destructive"
               }
             },
             {
@@ -37399,8 +37586,25 @@
             {
               "style": {
                 "backgroundColor": "$color.card",
-                "borderColor": "$color.input",
+                "borderColor": "$color.border",
+                "borderRadius": "$radius.lg",
                 "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "state": "focus"
+              },
+              "style": {
+                "borderColor": "$color.strokeActive"
+              }
+            },
+            {
+              "when": {
+                "state": "invalid"
+              },
+              "style": {
+                "borderColor": "$color.destructive"
               }
             }
           ],
@@ -40552,8 +40756,25 @@
             {
               "style": {
                 "backgroundColor": "$color.card",
-                "borderColor": "$color.input",
+                "borderColor": "$color.border",
+                "borderRadius": "$radius.lg",
                 "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "state": "focus"
+              },
+              "style": {
+                "borderColor": "$color.strokeActive"
+              }
+            },
+            {
+              "when": {
+                "state": "invalid"
+              },
+              "style": {
+                "borderColor": "$color.destructive"
               }
             }
           ],
@@ -40727,8 +40948,25 @@
             {
               "style": {
                 "backgroundColor": "$color.card",
-                "borderColor": "$color.input",
+                "borderColor": "$color.border",
+                "borderRadius": "$radius.lg",
                 "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "state": "focus"
+              },
+              "style": {
+                "borderColor": "$color.strokeActive"
+              }
+            },
+            {
+              "when": {
+                "state": "invalid"
+              },
+              "style": {
+                "borderColor": "$color.destructive"
               }
             }
           ],
@@ -40887,8 +41125,25 @@
             {
               "style": {
                 "backgroundColor": "$color.card",
-                "borderColor": "$color.input",
+                "borderColor": "$color.border",
+                "borderRadius": "$radius.lg",
                 "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "state": "focus"
+              },
+              "style": {
+                "borderColor": "$color.strokeActive"
+              }
+            },
+            {
+              "when": {
+                "state": "invalid"
+              },
+              "style": {
+                "borderColor": "$color.destructive"
               }
             }
           ],
@@ -41028,8 +41283,25 @@
             {
               "style": {
                 "backgroundColor": "$color.card",
-                "borderColor": "$color.input",
+                "borderColor": "$color.border",
+                "borderRadius": "$radius.lg",
                 "boxShadow": "$shadow.none"
+              }
+            },
+            {
+              "when": {
+                "state": "focus"
+              },
+              "style": {
+                "borderColor": "$color.strokeActive"
+              }
+            },
+            {
+              "when": {
+                "state": "invalid"
+              },
+              "style": {
+                "borderColor": "$color.destructive"
               }
             }
           ],
