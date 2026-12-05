@@ -195,7 +195,7 @@ export function MessageBubble({
       {time || mark ? (
         <div data-slot="user-message-footer" className="mt-1 flex items-center justify-end gap-1">
           {time ? (
-            <span data-slot="user-message-time" className="text-[0.6875rem] text-muted-foreground tabular-nums">
+            <span data-slot="user-message-time" className="text-caption text-muted-foreground tabular-nums">
               {time}
             </span>
           ) : null}
@@ -286,7 +286,7 @@ export function MessageBubble({
       {caption || action ? (
         <div className="flex items-center gap-1">
           {caption ? (
-            <div data-slot="user-message-caption" className="pr-1 text-[0.6875rem] text-muted-foreground">
+            <div data-slot="user-message-caption" className="pr-1 text-caption text-muted-foreground">
               {caption}
             </div>
           ) : null}

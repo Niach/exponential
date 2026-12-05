@@ -118,6 +118,9 @@ public struct GlassSubmitButton: View {
     var pendingWord: String?
     var compact: Bool = false
     var small: Bool = false
+    /// Web's `variant="outline"` (GlassSubmitLabel `outline`): a secondary
+    /// action beside the screen's one primary (#EXP-2429).
+    var outline: Bool = false
     let action: () -> Void
 
     public init(
@@ -127,6 +130,7 @@ public struct GlassSubmitButton: View {
         pendingWord: String? = nil,
         compact: Bool = false,
         small: Bool = false,
+        outline: Bool = false,
         action: @escaping () -> Void
     ) {
         self.label = label
@@ -135,13 +139,15 @@ public struct GlassSubmitButton: View {
         self.pendingWord = pendingWord
         self.compact = compact
         self.small = small
+        self.outline = outline
         self.action = action
     }
 
     public var body: some View {
         Button(action: action) {
             GlassSubmitLabel(
-                label, enabled: enabled, loading: loading, pendingWord: pendingWord, compact: compact, small: small
+                label, enabled: enabled, loading: loading, pendingWord: pendingWord, compact: compact, small: small,
+                outline: outline
             )
                 .contentShape(Rectangle())
         }

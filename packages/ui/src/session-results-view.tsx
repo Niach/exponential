@@ -152,7 +152,7 @@ function ResultTile({
             />
             <span
               data-testid="session-result-tall"
-              className="pointer-events-none absolute right-1.5 bottom-1.5 rounded-full border border-glass-stroke-card bg-black/60 px-1.5 py-0.5 text-[10px] leading-none text-white/90"
+              className="pointer-events-none absolute right-1.5 bottom-1.5 rounded-full border border-glass-stroke-card bg-black/60 px-1.5 py-0.5 text-caption leading-none text-white/90"
             >
               Tall
             </span>

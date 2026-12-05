@@ -86,7 +86,7 @@ export function ScriptCard({
       {open && script !== null && (
         <pre
           data-testid={TEST_IDS.source}
-          className="mx-3 mb-2 max-h-72 overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded-md border border-glass-stroke px-2 py-1.5 font-mono text-[0.6875rem] leading-relaxed text-muted-foreground"
+          className="mx-3 mb-2 max-h-72 overflow-auto overscroll-contain whitespace-pre-wrap break-words rounded-md border border-glass-stroke px-2 py-1.5 font-mono text-caption leading-relaxed text-muted-foreground"
         >
           {script}
         </pre>

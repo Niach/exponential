@@ -84,7 +84,7 @@ export function WidgetSubmissionCard({
           <div className="flex gap-2">
             <dt className="w-20 shrink-0 text-muted-foreground">Custom data</dt>
             <dd className="min-w-0 flex-1">
-              <pre className="overflow-x-auto rounded bg-muted/50 p-2 font-mono text-[11px] leading-relaxed">
+              <pre className="overflow-x-auto rounded bg-muted/50 p-2 font-mono text-caption leading-relaxed">
                 {customData}
               </pre>
             </dd>

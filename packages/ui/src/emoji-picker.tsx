@@ -151,7 +151,7 @@ const EmojiSection = memo(function EmojiSection({
 }) {
   return (
     <section className="emoji-picker-section" aria-label={label}>
-      <h3 className="sticky top-0 z-10 bg-popover/95 px-1 py-1 text-[0.6875rem] font-medium uppercase tracking-wide text-muted-foreground backdrop-blur">
+      <h3 className="sticky top-0 z-10 bg-popover/95 px-1 py-1 text-caption font-medium uppercase tracking-wide text-muted-foreground backdrop-blur">
         {label}
       </h3>
       <EmojiGrid emojis={emojis} onPick={onPick} />

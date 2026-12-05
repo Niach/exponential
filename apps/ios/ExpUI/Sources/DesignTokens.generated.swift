@@ -187,6 +187,7 @@ public enum DesignTokens {
         public static let baseSize: CGFloat = 16
 
         public enum Size {
+            public static let caption: CGFloat = 11
             public static let xs: CGFloat = 12
             public static let sm: CGFloat = 14
             public static let base: CGFloat = 16
@@ -196,6 +197,7 @@ public enum DesignTokens {
         }
 
         public enum LineHeight {
+            public static let caption: CGFloat = 16
             public static let xs: CGFloat = 16
             public static let sm: CGFloat = 20
             public static let base: CGFloat = 24

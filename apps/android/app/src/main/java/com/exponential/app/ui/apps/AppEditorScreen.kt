@@ -709,7 +709,8 @@ private fun AppPreviewPane(
             ) {
                 Text(Apps.viewing(viewing), fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 if (canPublish) {
-                    GlassPill(Apps.Copy.PUBLISH, size = PillSize.Sm, primary = true, onClick = onPublish, enabled = publishing == null, modifier = Modifier.testTag("app-viewing-publish"))
+                    // #EXP-2429: not primary; the screen's one primary is the header's Publish (×4).
+                    GlassPill(Apps.Copy.PUBLISH, size = PillSize.Sm, onClick = onPublish, enabled = publishing == null, modifier = Modifier.testTag("app-viewing-publish"))
                 }
                 if (canRestore) {
                     GlassPill(Apps.Copy.RESTORE, size = PillSize.Sm, onClick = onRestore, enabled = !restoring, modifier = Modifier.testTag("app-restore"))
