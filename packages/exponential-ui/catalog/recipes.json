@@ -41,7 +41,7 @@
     "CountBadge": { "parts": ["root"], "props": ["tone"] },
     "Chart": { "parts": ["root", "title", "axis", "grid", "legend", "tooltip", "valueLabel"], "props": ["kind"] },
     "Table": { "parts": ["root", "caption", "header", "headerCell", "sortIcon", "row", "cell", "checkbox", "empty", "body"], "props": ["selectable", "striped", "density", "stickyHeader", "align", "totals", "total"] },
-    "Button": { "parts": ["root", "icon", "label", "spinner"], "props": ["variant", "size", "disabled", "loading", "tone"] },
+    "Button": { "parts": ["root", "icon", "label", "spinner"], "props": ["variant", "size", "disabled", "loading", "tone", "hasIcon"] },
     "Link": { "parts": ["root"], "props": ["external"] },
     "Toggle": { "parts": ["root", "icon", "label"], "props": ["variant", "size", "pressed"] },
     "Form": { "parts": ["root", "summary"], "props": ["disabled", "busy"] },

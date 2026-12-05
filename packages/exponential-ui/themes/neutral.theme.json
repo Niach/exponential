@@ -1228,6 +1228,36 @@
         },
         {
           "when": {
+            "hasIcon": true,
+            "size": "default",
+            "variant": ["default", "secondary", "outline", "ghost", "destructive"]
+          },
+          "style": {
+            "paddingHorizontal": "$spacing.md"
+          }
+        },
+        {
+          "when": {
+            "hasIcon": true,
+            "size": "sm",
+            "variant": ["default", "secondary", "outline", "ghost", "destructive"]
+          },
+          "style": {
+            "paddingHorizontal": 10
+          }
+        },
+        {
+          "when": {
+            "hasIcon": true,
+            "size": "lg",
+            "variant": ["default", "secondary", "outline", "ghost", "destructive"]
+          },
+          "style": {
+            "paddingHorizontal": "$spacing.lg"
+          }
+        },
+        {
+          "when": {
             "tone": "muted"
           },
           "style": {

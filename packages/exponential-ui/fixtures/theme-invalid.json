@@ -257,7 +257,7 @@
       "issues": [
         {
           "path": "recipes.Button.root[0].when.side",
-          "message": "not a recipe prop of this part; known: state|variant|size|disabled|loading|tone"
+          "message": "not a recipe prop of this part; known: state|variant|size|disabled|loading|tone|hasIcon"
         }
       ]
     },
