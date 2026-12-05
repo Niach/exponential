@@ -676,6 +676,10 @@
           "type": "varchar(16)",
           "nullable": true
         },
+        "starter_repository_id": {
+          "type": "uuid",
+          "nullable": true
+        },
         "image_version": {
           "type": "varchar(64)",
           "nullable": true

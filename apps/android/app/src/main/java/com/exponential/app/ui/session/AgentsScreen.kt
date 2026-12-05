@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -95,7 +94,9 @@ import com.exponential.app.ui.components.PillSize
 import com.exponential.app.ui.components.PromptAlert
 import com.exponential.app.ui.components.SectionHeader
 import com.exponential.app.ui.components.CloudDeviceConfirm
+import com.exponential.app.ui.components.InlineSpinner
 import com.exponential.app.ui.components.LocalCloudDeviceSource
+import com.exponential.app.domain.CloudDevice
 import com.exponential.app.ui.components.cloudMenuItems
 import com.exponential.app.ui.components.isCloudDevice
 import com.exponential.app.ui.components.presence
@@ -403,7 +404,9 @@ fun AgentsScreen(
     }
 
     if (showAddDevice) {
-        AddDeviceSheet(onDismiss = { showAddDevice = false })
+        // #EXP-2372: the Devices tab is account-wide; a person owning ONE
+        // team creates in it (the starter team), else none.
+        AddDeviceSheet(onDismiss = { showAddDevice = false }, teamId = ownedTeamIds.singleOrNull())
     }
 
     // #EXP-2369 (cloud-device.json `menuCases`): a cloud device's owner gets
@@ -816,7 +819,10 @@ internal fun DeviceCard(
     // A repair only runs on one of MY machines that is listening — an offline
     // machine would hold the commands until it wakes, which reads as a dead tap.
     val actionable = mine && online
-    val canAdd = actionable && AgentAccountsRows.addableAgents(device).isNotEmpty()
+    // #EXP-2372 (`loginReachable`): a sign-in queues on a suspended own
+    // cloud device too (the `agent_login` queue wakes it).
+    val cloudState = device.rowId?.let { LocalCloudDeviceSource.current.view(it) }?.state
+    val canAdd = mine && CloudDevice.loginReachable(online, cloudState) && AgentAccountsRows.addableAgents(device).isNotEmpty()
     val updateItem = listRow.attention.firstOrNull {
         it.kind == DevicesList.Kind.Update || it.kind == DevicesList.Kind.UpdateQueued
     }
@@ -914,8 +920,8 @@ internal fun DeviceCard(
                     // A pending update outranks the presence caption: the daemon is
                     // about to restart, so "Online" would only read as a lie.
                     if (device.updateRequested && !device.updateBlocked) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(10.dp),
+                        InlineSpinner(
+                            size = 10.dp,
                             strokeWidth = 1.5.dp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
                         )
@@ -1184,8 +1190,8 @@ private fun DeviceLoginIcon(
         contentAlignment = Alignment.Center,
     ) {
         if (busy) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(DevicesList.Card.MARK_SIZE.dp - 2.dp),
+            InlineSpinner(
+                size = DevicesList.Card.MARK_SIZE.dp - 2.dp,
                 strokeWidth = 1.5.dp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
             )

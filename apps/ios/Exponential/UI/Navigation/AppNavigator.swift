@@ -1831,6 +1831,8 @@ extension MainNavigator {
         case .shortcut(.newChat):
             bus.pendingComposerFocus = true
             launch(.agent(accountId: accountId, seed: .empty))
+        case let .composer(seed):
+            launch(.agent(accountId: accountId, seed: seed))
         case .shortcut(.search):
             launch(.search)
         case let .shortcut(.chat(sessionId)):

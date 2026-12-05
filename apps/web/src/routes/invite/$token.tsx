@@ -9,8 +9,8 @@ import {
   GlassCard,
   IconDisc,
   SkeletonRows,
+  conceptIcon,
 } from "@exp/ui"
-import { Users } from "lucide-react"
 import { pageTitle } from "@/lib/page-title"
 import {
   clearPendingInviteFor,
@@ -21,6 +21,8 @@ import { fillPromptTemplate } from "@/lib/prompts"
 import { OnboardingWizard, WizardFrame, type WizardTeam } from "@/components/onboarding/wizard"
 import { SetupStepper } from "@/components/onboarding/setup-surface"
 import { InvitePreviewCard } from "@/components/onboarding/join-step"
+
+const Users = conceptIcon(`ui-team`)
 
 export const Route = createFileRoute(`/invite/$token`)({
   head: () => ({ meta: [{ title: pageTitle(`Team invite`) }] }),

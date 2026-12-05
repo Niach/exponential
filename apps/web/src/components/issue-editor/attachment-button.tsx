@@ -1,7 +1,9 @@
 import { useRef } from "react"
-import { Paperclip, type LucideIcon } from "lucide-react"
+import type { LucideIcon } from "lucide-react"
 import { acceptedImageContentTypes } from "@/lib/storage/issue-attachments"
-import { Button, Input, Tooltip, TooltipContent, TooltipTrigger } from "@exp/ui"
+import { Button, Input, Tooltip, TooltipContent, TooltipTrigger, conceptIcon } from "@exp/ui"
+
+const Paperclip = conceptIcon(`ui-attach`)
 
 interface IssueEditorAttachmentButtonProps {
   // Native file-picker filter. Defaults to the inline-image types; the Files

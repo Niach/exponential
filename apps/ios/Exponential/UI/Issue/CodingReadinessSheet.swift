@@ -117,7 +117,7 @@ struct CodingReadinessSheet: View {
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
                 .sheet(isPresented: $showAddDevice) {
-                    AddDeviceSheet(accountId: accountId)
+                    AddDeviceSheet(accountId: accountId, teamId: vm.board?.teamId)
                 }
         )
         .background(

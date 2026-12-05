@@ -83,6 +83,11 @@ fun DeviceSetup(
     instanceOrigin: String?,
     modifier: Modifier = Modifier,
     listDevices: Boolean = true,
+    /** #EXP-2372: the team the block is shown in (the cloud create's starter team). */
+    teamId: String? = null,
+    /** #EXP-2372: the cloud card's first prompt; null = THE composer on the
+     *  starter repository ([EntityTarget.NewChat]). The wizard stamps first. */
+    onFirstPrompt: ((CloudStarter) -> Unit)? = null,
     viewModel: DeviceSetupViewModel = hiltViewModel(),
 ) {
     val devices by viewModel.devices.collectAsStateWithLifecycle()
@@ -104,7 +109,20 @@ fun DeviceSetup(
         // FIRST: shown with a plan (`cloud.status`, read on show) or a device.
         val cloud = LocalCloudDeviceSource.current
         LaunchedEffect(cloud) { cloud.refresh() }
-        if (cloud.enabled) CloudCreateCard(cloud.mine())
+        // #EXP-2372: then the first prompt on the starter repository.
+        val navigator = com.exponential.app.navigation.LocalEntityNavigator.current
+        if (cloud.enabled) {
+            CloudCreateCard(
+                cloud.mine(),
+                teamId = teamId,
+                starter = cloud.starter(),
+                onFirstPrompt = onFirstPrompt ?: { starter ->
+                    navigator.open(
+                        com.exponential.app.navigation.EntityTarget.NewChat(starter.teamId, starter.repositoryId, starter.machineId),
+                    )
+                },
+            )
+        }
         InstallCard(
             icon = ExpIcons.uiDevice,
             title = GettingStartedCopy.DESKTOP_TITLE,

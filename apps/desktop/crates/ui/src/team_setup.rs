@@ -1410,8 +1410,22 @@ impl Render for TeamSetupView {
                 });
                 // #EXP-2369: the cloud card FIRST among the block's cards
                 // (with an active plan or a live cloud device).
-                let cloud = crate::cloud_device::live_card_shows(cx)
-                    .then(|| self.cloud_card.get_or_insert_with(|| cx.new(|_| crate::cloud_device::CloudCard::live("team-setup-cloud"))).clone());
+                // #EXP-2372: the run's team is the starter team; the first
+                // prompt ends the run (onboarding stamped) before the
+                // composer opens.
+                let team_id = self.team_id.clone();
+                let cloud = crate::cloud_device::live_card_shows(team_id.as_deref(), cx).then(|| {
+                    let wizard = cx.entity().downgrade();
+                    self.cloud_card
+                        .get_or_insert_with(|| {
+                            cx.new(|_| {
+                                crate::cloud_device::CloudCard::live("team-setup-cloud", team_id).before_first_prompt(std::rc::Rc::new(move |_, cx| {
+                                    let _ = wizard.update(cx, |this, cx| this.close(SetupOutcome::Open { team_id: this.team_id.clone() }, cx));
+                                }))
+                            })
+                        })
+                        .clone()
+                });
                 (doctor.is_some() || cloud.is_some() || card.is_some())
                     .then(|| v_flex().w_full().gap_4().children(doctor).children(cloud).children(card).into_any_element())
             }

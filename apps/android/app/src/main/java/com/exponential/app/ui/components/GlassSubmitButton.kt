@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -198,10 +197,10 @@ fun DestructiveButton(
             .padding(horizontal = DestructiveButtonTokens.HorizontalPadding),
     ) {
         if (loading) {
-            CircularProgressIndicator(
-                color = Color.White,
+            InlineSpinner(
+                size = DestructiveButtonTokens.Glyph,
                 strokeWidth = 1.5.dp,
-                modifier = Modifier.size(DestructiveButtonTokens.Glyph),
+                color = Color.White,
             )
         } else {
             Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(DestructiveButtonTokens.Glyph))

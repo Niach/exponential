@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +32,7 @@ import com.exponential.app.ui.components.AttachmentMarkdownPreviewSheet
 import com.exponential.app.ui.components.CircleIconButton
 import com.exponential.app.ui.components.GlassDropdownMenu
 import com.exponential.app.ui.components.GlassMenuItem
+import com.exponential.app.ui.components.InlineSpinner
 import com.exponential.app.ui.components.LocalToaster
 import com.exponential.app.ui.components.failedAction
 import com.exponential.app.ui.icons.ExpIcons
@@ -226,9 +226,10 @@ private fun FileRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (busy) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
+            InlineSpinner(
+                size = 18.dp,
                 strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.primary,
             )
         } else {
             Icon(
@@ -314,9 +315,10 @@ private fun PendingFileRow(upload: PendingFileUpload) {
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(18.dp),
+        InlineSpinner(
+            size = 18.dp,
             strokeWidth = 2.dp,
+            color = MaterialTheme.colorScheme.primary,
         )
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {

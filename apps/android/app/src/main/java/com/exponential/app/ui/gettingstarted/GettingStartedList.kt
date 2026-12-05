@@ -337,7 +337,7 @@ fun GettingStartedSection(
             onDismiss = { sheet = null },
         )
         GettingStartedTarget.AddDevice, GettingStartedTarget.AddServer ->
-            AddDeviceSheet(onDismiss = { sheet = null })
+            AddDeviceSheet(onDismiss = { sheet = null }, teamId = teamId)
         GettingStartedTarget.Push -> GlassSheet(
             title = GettingStartedCopy.PUSH_TITLE,
             onDismiss = { sheet = null },

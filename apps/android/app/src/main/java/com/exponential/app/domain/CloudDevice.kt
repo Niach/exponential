@@ -74,7 +74,7 @@ object CloudDevice {
         "notFound" to Refusal("NOT_FOUND", "Cloud device not found"),
         "invalidState" to Refusal("PRECONDITION_FAILED", "Not possible while the device is {state}"),
     )
-    val WAKE_TRIGGERS = listOf("sessionSend")
+    val WAKE_TRIGGERS = listOf("sessionSend", "accountLogin")
 
     data class Step(val key: String, val label: String)
 
@@ -128,7 +128,13 @@ object CloudDevice {
         const val DELETE_CONFIRM = "Delete"
         const val CREATE = "Create cloud device"
         const val TIER_SPEC = "{vcpu} vCPU · {ramGb} GB · {diskGb} GB"
+        const val FIRST_PROMPT = "Write the first prompt"
     }
+
+    /** The fixture's `starter`: the hosted repository a cloud device clones first (#EXP-2372). */
+    data class Starter(val name: String, val defaultBranch: String, val remote: String)
+
+    val STARTER = Starter("hello", "main", "exp://{team}/hello")
 
     const val DEFAULT_TIER = "s"
 
@@ -189,7 +195,7 @@ object CloudDevice {
         return ActionResult.Ok(next, false)
     }
 
-    /** Whether a trigger wakes a suspended device (only a session send). */
+    /** Whether a trigger wakes a suspended device (a session send, an account sign-in). */
     fun wakes(trigger: String): Boolean = trigger in WAKE_TRIGGERS
 
     fun hoursUsedUp(tier: String, activeSeconds: Long): Boolean = activeSeconds >= tier(tier).activeHours * HOUR
@@ -318,7 +324,9 @@ object CloudDevice {
 
     /** The create (and reset) card's steps. */
     fun createProgress(state: String, step: String?, queued: Boolean): CreateProgress {
-        val at = if (state == "running") CREATE_STEPS.size else maxOf(0, CREATE_STEPS.indexOfFirst { it.key == step })
+        // A running device on a step (signing in, cloning the starter
+        // repository) shows that step; without one it is all done.
+        val at = if (state == "running" && step == null) CREATE_STEPS.size else maxOf(0, CREATE_STEPS.indexOfFirst { it.key == step })
         val steps = CREATE_STEPS.mapIndexed { i, s ->
             val status = when {
                 i < at -> "done"
@@ -353,13 +361,39 @@ object CloudDevice {
         }
     }
 
-    /** Which card the device-setup block shows: `create`, `progress` or `none`. */
-    fun createCard(state: String?, step: String?): String = when {
+    /** Which card the device-setup block shows: `create`, `progress`,
+     *  `firstPrompt` (= [firstPrompt], #EXP-2372) or `none`. */
+    fun createCard(state: String?, step: String?, firstPrompt: Boolean = false): String = when {
         state == null || state == "deleted" -> "create"
         state == "creating" || state == "resetting" -> "progress"
-        state == "failed" && step != null -> "progress"
+        (state == "failed" || state == "running") && step != null -> "progress"
+        (state == "running" || state == "suspended") && firstPrompt -> "firstPrompt"
         else -> "none"
     }
+
+    // ── #EXP-2372: zero-setup onboarding ──
+
+    /** The card offers the first prompt: a starter repository and no session
+     *  on the device yet (ended ones count). */
+    fun firstPrompt(starterRepositoryId: String?, sessions: Int): Boolean = starterRepositoryId != null && sessions == 0
+
+    /** The create step after a boot, the guest's register, its clone (server). */
+    fun nextStep(step: String?, event: String, starterTeam: Boolean): String? = when (event) {
+        "booted" -> if (step == "reserving" || step == "booting") "signingIn" else step
+        "registered" -> if (step == "signingIn") (if (starterTeam) "repository" else null) else step
+        else -> if (step == "repository") null else step
+    }
+
+    /** The starter repository's remote in a team. */
+    fun starterRemote(teamSlug: String): String = STARTER.remote.replace("{team}", teamSlug)
+
+    /** The onboarding's plan step (#EXP-2286's Creem trial): shown only when a
+     *  trial is offered to a person without a plan; nothing offers one yet. */
+    fun planStep(entitled: Boolean, trialOffered: Boolean): Boolean = trialOffered && !entitled
+
+    /** A sign-in can be queued: online, or a suspended cloud device (the
+     *  `agent_login` queue wakes it). */
+    fun loginReachable(online: Boolean, cloudState: String?): Boolean = online || cloudState == "suspended"
 
     /** THE seam's record (#EXP-2369): what every cloud-device surface reads. */
     data class View(
@@ -380,6 +414,13 @@ object CloudDevice {
         val queued = View("s", "creating", true, "reserving", 0, 0, 0, "2027-01-03T00:00:00Z")
         val page = View("s", "running", false, null, 44640, 3_100_000_000, 1, "2027-01-03T00:00:00Z")
         val limit = View("s", "suspended", false, null, 216000, 3_100_000_000, 0, "2027-01-03T00:00:00Z")
-        val all: Map<String, View?> = linkedMapOf("create" to create, "progress" to progress, "queued" to queued, "page" to page, "limit" to limit)
+        val cloning = View("s", "running", false, "repository", 120, 0, 0, "2027-01-03T00:00:00Z")
+        val firstPrompt = View("s", "running", false, null, 180, 1_200_000_000, 0, "2027-01-03T00:00:00Z")
+        val all: Map<String, View?> = linkedMapOf(
+            "create" to create, "progress" to progress, "queued" to queued, "page" to page, "limit" to limit,
+            "cloning" to cloning, "firstPrompt" to firstPrompt,
+        )
+        /** The firstPrompt card's repository row (the team slug `acme`). */
+        const val starterRemote = "exp://acme/hello"
     }
 }

@@ -87,5 +87,12 @@ class CloudDeviceShapeTest {
         assertEquals("creating", bare.state)
         assertEquals(0L, bare.diskBytes)
         assertNull(bare.lastActiveAt)
+        assertNull(bare.starterRepositoryId)
+        // #EXP-2372 (v145): the starter repository's id syncs.
+        val starter = json.decodeFromString(
+            CloudDeviceEntity.serializer(),
+            """{"id": "c4", "starter_repository_id": "0b6f9a2e-1c3d-4e5f-8a7b-9c0d1e2f3a4b"}""",
+        )
+        assertEquals("0b6f9a2e-1c3d-4e5f-8a7b-9c0d1e2f3a4b", starter.starterRepositoryId)
     }
 }

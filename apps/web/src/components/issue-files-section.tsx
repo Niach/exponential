@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react"
 import { deleteFilePrompt, promptActions } from "@/lib/prompts"
 import { eq, useLiveQuery } from "@tanstack/react-db"
-import { Download, ExternalLink, Eye, Trash2 } from "lucide-react"
 import type { Attachment } from "@/db/schema"
 import { attachmentCollection, commentCollection } from "@/lib/collections"
 import { trpc } from "@/lib/trpc-client"
@@ -21,9 +20,15 @@ import {
   IconTooltip,
   Prompt,
   Spinner,
+  conceptIcon,
 } from "@exp/ui"
 import { IssueEditorAttachmentButton } from "@/components/issue-editor/attachment-button"
 import { AttachmentMarkdownPreviewDialog } from "@/components/attachment-markdown-preview"
+
+const Download = conceptIcon(`ui-download`)
+const ExternalLink = conceptIcon(`ui-external-link`)
+const Eye = conceptIcon(`ui-preview`)
+const Trash2 = conceptIcon(`ui-delete`)
 
 interface IssueFilesSectionProps {
   issueId: string

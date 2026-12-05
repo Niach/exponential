@@ -1,8 +1,9 @@
-import { Megaphone } from "lucide-react"
 import { conceptIcon } from "@exp/ui"
 import type { WidgetSubmission } from "@/hooks/use-widget-submission"
 import { relativeTime } from "@/components/comment-rows/format"
 import { reporterDisplayName } from "@/components/reporter-reply-copy"
+
+const Megaphone = conceptIcon(`ui-widget`)
 
 const AgentSourceIcon = conceptIcon(`ui-agent-source`)
 

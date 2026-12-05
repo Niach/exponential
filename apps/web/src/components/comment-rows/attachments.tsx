@@ -1,6 +1,5 @@
 import { useState } from "react"
 import { deleteFilePrompt, promptActions } from "@/lib/prompts"
-import { Download, ExternalLink, Eye } from "lucide-react"
 import type { Attachment } from "@/db/schema"
 import { trpc } from "@/lib/trpc-client"
 import { attachmentCollection } from "@/lib/collections"
@@ -25,9 +24,14 @@ import {
   ImagePreviewDialog,
   type PreviewMediaKind,
   Prompt,
+  conceptIcon,
 } from "@exp/ui"
 import { AttachmentMediaPlayer } from "@/components/attachment-media-player"
 import { AttachmentMarkdownPreviewDialog } from "@/components/attachment-markdown-preview"
+
+const Download = conceptIcon(`ui-download`)
+const ExternalLink = conceptIcon(`ui-external-link`)
+const Eye = conceptIcon(`ui-preview`)
 
 interface CommentAttachmentsProps {
   attachments: Attachment[]

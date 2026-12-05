@@ -197,6 +197,7 @@
         "state": {"type": "varchar(16)", "nullable": false},
         "queued": {"type": "boolean", "nullable": false},
         "step": {"type": "varchar(16)", "nullable": true},
+        "starter_repository_id": {"type": "uuid", "nullable": true},
         "image_version": {"type": "varchar(64)", "nullable": true},
         "period_start": {"type": "timestamp with time zone", "nullable": false},
         "active_seconds": {"type": "integer", "nullable": false},

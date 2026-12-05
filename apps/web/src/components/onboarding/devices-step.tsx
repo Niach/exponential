@@ -25,6 +25,9 @@ import {
   useOwnDevices,
 } from "@/components/device-setup"
 import { shareNeedsSandboxConfirm } from "@/components/devices/device-sandbox"
+import { CloudCardHostProvider, type CloudCardHost } from "@/components/devices/cloud-device"
+import { invalidateSessionCache } from "@/lib/auth/client"
+import { PlanStepSeam } from "@/components/onboarding/plan-step"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { fillPromptTemplate } from "@/lib/prompts"
 import { deviceIsOnline, type SteerDevice } from "@/lib/steer-devices"
@@ -115,6 +118,19 @@ export function DevicesStep({
   const [ticked, setTicked] = useState<string[] | null>(null)
   const [saving, setSaving] = useState(false)
   const origin = typeof window === `undefined` ? `https://app.exponential.at` : window.location.origin
+  // #EXP-2372: the cloud device's starter team is this team; its first
+  // prompt leaves the wizard, so it stamps onboarding complete first (as
+  // the done step's open does).
+  const cloudHost = useMemo<CloudCardHost>(
+    () => ({
+      teamId,
+      beforeFirstPrompt: async () => {
+        await trpc.onboarding.complete.mutate().catch(() => {})
+        invalidateSessionCache()
+      },
+    }),
+    [teamId]
+  )
 
   const byId = useMemo(() => new Map((devices ?? []).map((d) => [d.deviceId, d])), [devices])
   const rows = useMemo<SetupDeviceRow[]>(
@@ -167,7 +183,10 @@ export function DevicesStep({
             <SkeletonRows rowHeight={56} dot={false} />
           ) : (
             <>
-              <DeviceSetup origin={origin} />
+              <CloudCardHostProvider host={cloudHost}>
+                <PlanStepSeam />
+                <DeviceSetup origin={origin} />
+              </CloudCardHostProvider>
               <OwnDevicesList devices={devices} />
             </>
           )}

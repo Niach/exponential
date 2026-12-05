@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ReadMarkdown } from "@/components/read-markdown"
 import type * as React from "react"
-import { Files } from "lucide-react"
 import {
   FAB_CLEARANCE_CLASS,
   CollapsedTitle,
@@ -74,6 +73,8 @@ import { IssueTitleField } from "@/components/issue-title-field"
 import { PrGraphBadge } from "@/components/pr-graph-badge"
 import { IssueChatsRow } from "@/components/chat/issue-chats-row"
 import { failedAction } from "@/lib/action-error"
+
+const Files = conceptIcon(`ui-files`)
 
 const UiUndoIcon = conceptIcon(`ui-undo`)
 

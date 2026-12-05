@@ -22,6 +22,8 @@ struct CiPageScreen: View {
     @State private var input: CiPage.Input?
     @State private var state = CiPageView.State(phone: true)
     @State private var now = Date()
+    /// #EXP-2453: the rows the domain core holds across recomputes.
+    @State private var index = CiPage.Index()
 
     private var running: Bool { input?.runs.contains { $0.state == "pending" } ?? false }
 
@@ -30,7 +32,7 @@ struct CiPageScreen: View {
             AppBackground()
             if let input {
                 CiEvents { onEvent in
-                    CiPagePage(input: CiPage.withClock(input, now), state: drawn, onState: { state = $0 }, onEvent: onEvent)
+                    CiPagePage(input: CiPage.withClock(input, now), state: drawn, index: index, onState: { state = $0 }, onEvent: onEvent)
                 }
             } else {
                 SkeletonRows(rows: 4)
@@ -162,13 +164,17 @@ struct CiEvents<Content: View>: View {
 struct CiPagePage: View {
     let input: CiPage.Input
     let state: CiPageView.State
+    /// #EXP-2453: the screen's (nil = a one-shot read, the specimen).
+    var index: CiPage.Index?
     var onState: (CiPageView.State) -> Void = { _ in }
     var onEvent: (String, [String: CardJSON]?, [String: CardJSON]?) -> Void = { _, _, _ in }
 
     var body: some View {
-        let tree = CiPageView.ciPageTree(input, state: state)
+        // ONE core read per recompute: the tree and the tab counts.
+        let snapshot = CiPageView.snapshot(input, state: state, index: index)
+        let tree = CiPageView.ciPageTree(input, state: state, snapshot: snapshot)
         VStack(spacing: 0) {
-            tabs
+            tabs(snapshot.tabCounts)
             ScrollView {
                 surface(tree)
                     .padding(.horizontal, 16)
@@ -184,8 +190,7 @@ struct CiPagePage: View {
     /// the width). #EXP-2247: Overview · Merge queue · Runners (phones
     /// copy.phoneTabs), each count after its label as a muted number (none
     /// at zero).
-    private var tabs: some View {
-        let counts = CiPage.tabCounts(input)
+    private func tabs(_ counts: [CiPage.Tab: Int]) -> some View {
         let labels = state.phone ? CiPage.Copy.phoneTabs : CiPage.Copy.tabs
         func count(_ tab: CiPage.Tab) -> Int? { counts[tab].flatMap { $0 > 0 ? $0 : nil } }
         return ScrollView(.horizontal, showsIndicators: false) {
@@ -241,11 +246,13 @@ struct RepoRunsView: View {
     let repositoryId: String
     var tab: CiPage.Tab = .overview
     var phone = true
+    /// #EXP-2453: the host's (nil = a one-shot read, the specimen).
+    var index: CiPage.Index?
     var onTab: (CiPage.Tab) -> Void = { _ in }
     var onEvent: (String, [String: CardJSON]?, [String: CardJSON]?) -> Void = { _, _, _ in }
 
     var body: some View {
-        CiSurface(surfaceId: "repo-runs", tree: CiPageView.ciRepoRunsTree(input, repositoryId: repositoryId, tab: tab, phone: phone)) { name, context, payload in
+        CiSurface(surfaceId: "repo-runs", tree: CiPageView.ciRepoRunsTree(input, repositoryId: repositoryId, tab: tab, phone: phone, index: index)) { name, context, payload in
             if name == CiPageView.Events.tab {
                 if case let .string(value)? = payload?["value"], let next = CiPage.Tab(rawValue: value),
                    CiPageView.repoTabs.contains(next) { onTab(next) }
@@ -269,6 +276,7 @@ struct RepoRunsLive: View {
     @State private var input: CiPage.Input?
     @State private var tab: CiPage.Tab = .overview
     @State private var now = Date()
+    @State private var index = CiPage.Index()
 
     private var running: Bool {
         input?.runs.contains { $0.repositoryId == repositoryId && $0.state == "pending" } ?? false
@@ -280,7 +288,7 @@ struct RepoRunsLive: View {
                 CiEvents { onEvent in
                     RepoRunsView(
                         input: CiPage.withClock(input, now), repositoryId: repositoryId, tab: tab,
-                        phone: sizeClass != .regular, onTab: { tab = $0 }, onEvent: onEvent
+                        phone: sizeClass != .regular, index: index, onTab: { tab = $0 }, onEvent: onEvent
                     )
                 }
             } else {

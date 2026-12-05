@@ -31,7 +31,14 @@ struct TeamSetupFlow: View {
                             case .team: TeamSetupTeamStep(model: model)
                             case .board: TeamSetupBoardStep(model: model)
                             case .people: TeamSetupPeopleStep(model: model)
-                            case .devices: TeamSetupDevicesStep(model: model)
+                            case .devices:
+                                // #EXP-2372: Write the first prompt stamps the
+                                // onboarding complete (the done step's Open),
+                                // leaves the wizard and opens THE composer.
+                                TeamSetupDevicesStep(model: model) { seed in
+                                    deps.deepLinkBus.navigateToLaunch(.composer(seed))
+                                    onFinish(nil)
+                                }
                                 // #EXP-2369: the listed cloud devices' state.
                                 .liveCloudDevices(accountId: model.accountId)
                             case .done: TeamSetupDoneStep(model: model) { onFinish(model.teamId) }
@@ -529,6 +536,8 @@ struct TeamSetupDevicesStep: View {
     @Bindable var model: TeamSetupModel
     /// #EXP-2369: a listed cloud device's state (`devicePresence`).
     @Environment(\.cloudDeviceSource) private var cloudSource
+    /// #EXP-2372: the cloud card's Write the first prompt (THE composer).
+    var onFirstPrompt: ((AgentComposerSeed) -> Void)? = nil
 
     /// first and join without own devices: the device-setup block.
     private var setupBlock: Bool { model.devicesLoaded && model.deviceRows.isEmpty && model.entry != .newTeam }
@@ -537,7 +546,17 @@ struct TeamSetupDevicesStep: View {
         Group {
             if setupBlock {
                 TeamSetupCard(title: TeamSetup.Copy.Devices.title, id: "onboarding-devices-step") {
-                    DeviceSetup(accountId: model.accountId) { _ in }
+                    VStack(alignment: .leading, spacing: 0) {
+                        // #EXP-2372 THE PLAN STEP (#EXP-2286): draws nothing yet.
+                        CloudPlanStep()
+                        DeviceSetup(
+                            accountId: model.accountId,
+                            teamId: model.teamId,
+                            onFirstPrompt: onFirstPrompt,
+                            onDevicesChanged: { _ in }
+                        )
+                    }
+                    .liveCloudDevices(accountId: model.accountId)
                 }
             } else {
                 TeamSetupCard(title: TeamSetup.Copy.fill(TeamSetup.Copy.Devices.shareTitle, team: model.result.team), id: "onboarding-devices-step") {

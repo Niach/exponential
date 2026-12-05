@@ -191,6 +191,9 @@ enum LaunchTarget: Equatable {
     /// A needs-you row: its root opened by `opens` (needs-you.json) on
     /// `messageId`.
     case needsYouRow(rootId: String, messageId: String, opens: NeedsYou.Opens)
+    /// #EXP-2372: THE composer with this preselection (the cloud card's
+    /// Write the first prompt, from a sheet or the setup wizard).
+    case composer(AgentComposerSeed)
 
     /// The widgets' `exponential://` links (`HomeWidgets.Links`); nil =
     /// not a launcher link.

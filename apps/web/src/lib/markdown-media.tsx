@@ -8,7 +8,6 @@ import {
   type ReactNodeViewProps,
 } from "@tiptap/react"
 import { eq, useLiveQuery } from "@tanstack/react-db"
-import { Download, Eye, Ellipsis, Trash2 } from "lucide-react"
 import { attachmentCollection } from "@/lib/collections"
 import {
   attachmentIdFromSrc,
@@ -30,8 +29,14 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   ImagePreviewDialog,
+  conceptIcon,
 } from "@exp/ui"
 import { cn } from "@/lib/utils"
+
+const Download = conceptIcon(`ui-download`)
+const Eye = conceptIcon(`ui-preview`)
+const Ellipsis = conceptIcon(`ui-more`)
+const Trash2 = conceptIcon(`ui-delete`)
 
 // EXP-824 — inline video/audio in descriptions and comments.
 //

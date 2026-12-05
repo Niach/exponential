@@ -23,6 +23,7 @@ import com.exponential.app.ui.chat.ChatMenuPanel
 import com.exponential.app.ui.components.ChatMenuItem
 import com.exponential.app.ui.components.CloudCreateCard
 import com.exponential.app.ui.components.CloudDeviceSections
+import com.exponential.app.ui.components.CloudStarter
 import com.exponential.app.ui.components.LocalCloudDeviceSource
 import com.exponential.app.ui.components.LocalToaster
 import com.exponential.app.ui.components.Toaster
@@ -35,7 +36,8 @@ import com.exponential.app.ui.theme.glassCard
 
 // #EXP-2369 (fixtures/cloud-device.json `specimen`): the Android twin of web's
 // DEV-ONLY `?dev=cloud-device` (view `cloud-device`), in its order: the
-// create card, the progress card, the queued card, the device page's top
+// create card, the progress card, the queued card, the cloning card, the
+// first-prompt card (#EXP-2372), the device page's top
 // (badges, the gear menu's rows, Usage) and the hours-used-up state. Every
 // piece is the REAL component fed by the seam; captions = the specimen keys.
 
@@ -43,7 +45,15 @@ const val CloudDeviceSpecimenTestId = "cloud-device-specimen"
 
 private const val SPECIMEN_VERSION = "0.14.22"
 
-/** [part]: `cards` = sg_cloud-device (create, progress, queued), `page` =
+/** The firstPrompt card's starter (remote = `specimen.starterRemote`). */
+private val SPECIMEN_STARTER = CloudStarter(
+    repositoryId = "00000000-0000-4000-8000-000000000001",
+    teamId = "00000000-0000-4000-8000-000000000002",
+    remote = CloudDevice.Specimen.starterRemote,
+    machineId = "specimen-cloud",
+)
+
+/** [part]: `cards` = sg_cloud-device (create, progress, queued, cloning, firstPrompt), `page` =
  *  sg_cloud-device-page (the page top + the limit), null = both (the JVM shot). */
 @Composable
 fun CloudDeviceSpecimenScreen(part: String? = null) {
@@ -74,6 +84,11 @@ fun CloudDeviceSpecimenScreen(part: String? = null) {
                 CloudCreateCard(s.progress, Modifier.padding(horizontal = 16.dp))
                 Caption("queued")
                 CloudCreateCard(s.queued, Modifier.padding(horizontal = 16.dp))
+                // #EXP-2372: running on Repository, then the first prompt.
+                Caption("cloning")
+                CloudCreateCard(s.cloning, Modifier.padding(horizontal = 16.dp))
+                Caption("firstPrompt")
+                CloudCreateCard(s.firstPrompt, Modifier.padding(horizontal = 16.dp), starter = SPECIMEN_STARTER, onFirstPrompt = {})
                 }
                 if (page) {
                 Caption("page")

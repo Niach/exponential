@@ -2266,6 +2266,14 @@ export const cloudDevices = pgTable(
     state: varchar({ length: 16 }).notNull().default(`creating`),
     queued: boolean().notNull().default(false),
     step: varchar({ length: 16 }),
+    // #EXP-2372 (cloud-device.json ZERO-SETUP ONBOARDING): SERVER-ONLY, the
+    // team `cloud.create` named (kept only when the caller owns it); its
+    // starter hosted repository (`exp://<team>/hello`, synced) is created and
+    // cloned on the guest's register.
+    starterTeamId: uuid(`starter_team_id`).references((): AnyPgColumn => teams.id, { onDelete: `set null` }),
+    starterRepositoryId: uuid(`starter_repository_id`).references((): AnyPgColumn => repositories.id, {
+      onDelete: `set null`,
+    }),
     imageVersion: varchar(`image_version`, { length: 64 }),
     // The accounting period (cloud-device.json `periodEnd`): active seconds
     // and egress bytes count from `period_start` (host reports).

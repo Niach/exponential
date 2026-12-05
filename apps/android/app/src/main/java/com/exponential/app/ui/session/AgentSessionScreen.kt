@@ -73,7 +73,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -3622,8 +3621,8 @@ private fun AgentTabChip(
         onClick = onClick,
         leading = if (running) {
             {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(10.dp),
+                InlineSpinner(
+                    size = 10.dp,
                     strokeWidth = 1.5.dp,
                     color = LocalContentColor.current,
                 )
@@ -4740,8 +4739,8 @@ private fun AnsweredAskCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(12.dp),
+                    InlineSpinner(
+                        size = 12.dp,
                         strokeWidth = 2.dp,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -5251,8 +5250,8 @@ internal fun QuestionCard(
             ) {
                 // Locked until the synced row flips: ONE in-flight caption
                 // ×4 (plan-card.json `copy.answering`, web `AskPrompt`).
-                CircularProgressIndicator(
-                    modifier = Modifier.size(12.dp),
+                InlineSpinner(
+                    size = 12.dp,
                     strokeWidth = 2.dp,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -7572,8 +7571,8 @@ private fun SessionAccountRow(
             }
             Spacer(Modifier.width(8.dp))
             if (switching) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
+                InlineSpinner(
+                    size = 16.dp,
                     strokeWidth = 1.5.dp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
                 )

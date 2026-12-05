@@ -1,5 +1,6 @@
 import ExpUI
 import ExpCore
+import GRDB
 import SwiftUI
 
 /// The ONE device setup block (EXP-725, EXP-1169): point the user at the two
@@ -26,6 +27,12 @@ struct DeviceSetup: View {
     /// The onboarding hosts list the caller's machines under the cards; the
     /// Add device sheet does not.
     var listsDevices = true
+    /// #EXP-2372: the team the block is shown in (the wizard's team, the
+    /// Add device sheet's): the cloud card's `cloud.create {teamId}`.
+    var teamId: String? = nil
+    /// #EXP-2372: the cloud card's Write the first prompt (THE composer with
+    /// this seed); nil = the button does nothing.
+    var onFirstPrompt: ((AgentComposerSeed) -> Void)? = nil
     /// A host's trailing button, rendered by the host below this view. The
     /// block only reports whether at least one own machine exists.
     let onDevicesChanged: (Bool) -> Void
@@ -36,6 +43,9 @@ struct DeviceSetup: View {
     @Environment(\.cloudDeviceSource) private var cloudSource
 
     @State private var viewModel: AgentsViewModel?
+    /// `teamId`'s slug: the cloud card's starter remote before its
+    /// repository row synced (#EXP-2372).
+    @State private var teamSlug: String?
     @State private var settingsTarget: DeviceSettingsTarget?
     /// The server card's one-time install token (`devices.createInstallToken`).
     /// Nil until it lands, and after any failed mint: the box then shows the
@@ -73,7 +83,7 @@ struct DeviceSetup: View {
         VStack(alignment: .leading, spacing: 12) {
             // #EXP-2369: the cloud device's card comes first (none live until
             // the seam has data, #EXP-2363).
-            CloudDeviceCreateCard()
+            CloudDeviceCreateCard(teamId: teamId, teamSlug: teamSlug, onFirstPrompt: onFirstPrompt)
             desktopCard
             serverCard
             runnerSwitches
@@ -125,6 +135,10 @@ struct DeviceSetup: View {
         }
         // Cancelled on disappear, which orphans an in-flight mint.
         .task { await mintInstallTokens() }
+        .task(id: teamId) {
+            guard let teamId, let pool = try? deps.db.pool(forAccountId: accountId) else { return }
+            teamSlug = try? await pool.read { db in try TeamEntity.fetchOne(db, key: teamId)?.slug }
+        }
         .onChange(of: myDevices.isEmpty) { _, empty in
             onDevicesChanged(!empty)
         }

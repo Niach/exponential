@@ -5,6 +5,7 @@ import { router, authedProcedure, generateTxId } from "@/lib/trpc"
 import { cloudEntitlements } from "@/db/schema"
 import { currentUsage, runCloudAction, sqlCloudStore, type CloudActionInput } from "@/lib/cloud/devices"
 import { kickCloudScheduler } from "@/lib/cloud/scheduler"
+import { starterTeamFor } from "@/lib/cloud/starter"
 import { CLOUD_DEVICE_COLUMNS } from "@/lib/shape-columns"
 
 // #EXP-2363 (fixtures/cloud-device.json): the member's cloud device. The row
@@ -80,12 +81,18 @@ export const cloudRouter = router({
 
   /** Create the caller's cloud device on their plan's tier (Queued when no
    *  host has room: a create never refuses for capacity). */
-  create: authedProcedure.mutation(async ({ ctx }) => {
+  //  #EXP-2372: `teamId` = the team the card was shown in; its owner gets
+  //  the starter repository (`exp://<team>/hello`) cloned on the device.
+  create: authedProcedure
+    .input(z.object({ teamId: z.string().uuid().nullable().optional() }).optional())
+    .mutation(async ({ ctx, input }) => {
     const done = await ctx.db.transaction(async (tx) => {
+      const starterTeamId = await starterTeamFor(tx, ctx.session.user.id, input?.teamId)
       // The guest's install token is minted again at dispatch (scheduler).
       const { device, queued } = await runCloudAction(sqlCloudStore(tx), {
         action: `create`,
         callerId: ctx.session.user.id,
+        starterTeamId,
       })
       return { device: cloudDeviceWire(device), queued, txId: await generateTxId(tx) }
     })
