@@ -365,11 +365,15 @@ public enum CloudDevice {
         public let online: Bool
         public let muted: Bool
         public let badge: Badge?
+        /// A device picker offers it (#EXP-2473: a send wakes a suspended
+        /// one); the move rule's `online` for a cloud device.
+        public let pickable: Bool
 
-        public init(online: Bool, muted: Bool, badge: Badge?) {
+        public init(online: Bool, muted: Bool, badge: Badge?, pickable: Bool) {
             self.online = online
             self.muted = muted
             self.badge = badge
+            self.pickable = pickable
         }
     }
 
@@ -377,8 +381,13 @@ public enum CloudDevice {
     /// running shows its state badge, never online or offline. `cloud` nil =
     /// not a cloud device (or its row is not synced).
     public static func devicePresence(online: Bool, cloud: (state: String, queued: Bool)?) -> Presence {
-        guard let cloud, cloud.state != "running" else { return Presence(online: online, muted: !online, badge: nil) }
-        return Presence(online: false, muted: false, badge: stateBadge(state: cloud.state, queued: cloud.queued))
+        guard let cloud, cloud.state != "running" else {
+            return Presence(online: online, muted: !online, badge: nil, pickable: online)
+        }
+        return Presence(
+            online: false, muted: false, badge: stateBadge(state: cloud.state, queued: cloud.queued),
+            pickable: actions["wake"]?.contains(cloud.state) ?? false
+        )
     }
 
     public struct ProgressStep: Equatable, Sendable {

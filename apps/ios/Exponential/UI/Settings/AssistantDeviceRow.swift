@@ -106,11 +106,12 @@ struct AssistantDeviceRow: View {
     /// own row, never its raw id.
     private var own: [DevicePickerDevice] {
         let byId = Dictionary(devices.map { ($0.deviceId, $0) }, uniquingKeysWith: { a, _ in a })
-        // #EXP-2369 (`devicePresence`): a cloud device that is not running is
-        // never the muted `Offline` row; its state badge's label says why.
+        // #EXP-2369/#EXP-2473 (`devicePresence`): a cloud device that is not
+        // running is listed by `pickable` (a send wakes it; a failed one stays
+        // disabled), its line the state badge's label, never `Offline`.
         let presence = Dictionary(devices.map { ($0.deviceId, cloudSource.presence($0)) }, uniquingKeysWith: { a, _ in a })
         return AgentSettings.runsOnRows(
-            devices.map { (deviceId: $0.deviceId, kind: $0.kind, online: presence[$0.deviceId]?.muted == false) },
+            devices.map { (deviceId: $0.deviceId, kind: $0.kind, online: presence[$0.deviceId]?.pickable ?? $0.isOnline) },
             boundId: bound == nil ? draft.deviceId : nil,
             assistant: true
         ).map { row in

@@ -188,6 +188,8 @@ final class AppEditorModel {
         /// #EXP-1849 (apps.json `agentSlot`): the app agent's synced row;
         /// its `deviceId` is the app's slot ("" = each member's own device).
         let agent: AgentDefinitionEntity?
+        /// #EXP-2466: the cloud devices' states (`CloudDeviceRows.presence`).
+        let cloudStates: [String: CloudDeviceRows.State]
     }
 
     func bind(accountId: String, appId: String, userId: String?, db: DatabaseManager) {
@@ -221,10 +223,11 @@ final class AppEditorModel {
             }
             let recordsCount = try AppRecordEntity.filter(Column("app_id") == appId).fetchCount(db)
             let agent = try app?.agentId.flatMap { try AgentDefinitionEntity.fetchOne(db, key: $0) }
+            let cloudStates = try CloudDeviceRows.fetchStates(db)
             return Snapshot(
                 app: app, versions: versions, users: users, root: root, devices: devices,
                 deviceOwners: deviceOwners, isOwner: role == "owner", recordsCount: recordsCount,
-                agent: agent
+                agent: agent, cloudStates: cloudStates
             )
         }
         task = Task { [weak self] in
@@ -386,7 +389,10 @@ final class AppEditorModel {
             userId: boundUserId,
             now: Date()
         )
-        var candidates = devices.filter(\.isOnline)
+        // #EXP-2466: a cloud device counts by `devicePresence(...).pickable`
+        // (a suspended one is a target, the send wakes it).
+        let presence = { (device: SteerDevice) in CloudDeviceRows.presence(device, states: snapshot.cloudStates) }
+        var candidates = devices.filter { presence($0).pickable }
         if let root {
             let agent = SessionAccountSwitch.agent(
                 cli: root.cli,
@@ -399,7 +405,8 @@ final class AppEditorModel {
                     sessionShared: root.shared,
                     agent: agent,
                     starterId: root.userId,
-                    viewerId: boundUserId
+                    viewerId: boundUserId,
+                    online: presence(device).pickable
                 ) == nil
             }
         }
@@ -410,7 +417,15 @@ final class AppEditorModel {
             remembered: UserDefaults.standard.string(forKey: Self.editorDeviceKey(boundAppId)),
             slot: snapshot.agent?.deviceId
         )
-        var rows = candidates.map { DevicePickerDevice($0) }
+        // A cloud device that is not running: its state badge's label.
+        var rows = candidates.map { device in
+            let base = DevicePickerDevice(device)
+            guard let badge = presence(device).badge else { return base }
+            return DevicePickerDevice(
+                id: base.id, name: base.name, icon: base.icon, description: badge.label,
+                disabled: base.disabled, section: base.section, checked: base.checked, tag: base.tag
+            )
+        }
         if let shown = choice.deviceId, !rows.contains(where: { $0.id == shown }) {
             let device = devices.first { $0.deviceId == shown }
                 ?? SteerDevice(deviceId: shown, deviceLabel: shown)
@@ -419,7 +434,7 @@ final class AppEditorModel {
         deviceId = choice.deviceId
         deviceRows = rows
         deviceMove = choice.move
-        deviceOnline = choice.deviceId.map { id in devices.contains { $0.deviceId == id && $0.isOnline } } ?? false
+        deviceOnline = choice.deviceId.map { id in devices.contains { $0.deviceId == id && presence($0).pickable } } ?? false
         composedDevices = devices
         // #EXP-1729: the launch composer's seeding (a different device
         // reseeds Account and Model from its launch defaults) without a

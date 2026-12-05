@@ -641,6 +641,8 @@ final class AgentSessionModel {
             cli: session.cli,
             defaultAgent: hostSteerDevice?.launchDefaults?.defaultAgent
         )
+        // #EXP-2473: a cloud device's move-rule `online` = its `pickable`.
+        let cloud = cloudDevicePresence
         let rows = SessionDeviceMove.rows(
             devices: devices,
             currentDeviceId: session.deviceId,
@@ -653,7 +655,8 @@ final class AgentSessionModel {
                 hasSubSessions: hasSubSessions
             ),
             starterId: session.userId,
-            viewerId: currentUserId
+            viewerId: currentUserId,
+            online: { cloud($0).pickable }
         )
         let current = devices.first { $0.deviceId == session.deviceId } ?? hostSteerDevice
         let currentName = current.map(LaunchVocabulary.deviceName)
@@ -664,7 +667,7 @@ final class AgentSessionModel {
         return SessionDevicePin(
             label: currentName,
             icon: current.map { DeviceIconDisplay.iconName(for: $0) },
-            rows: rows.map(DevicePickerDevice.init(moveRow:)),
+            rows: rows.map { DevicePickerDevice(moveRow: $0, stateLabel: cloud($0.device).badge?.label) },
             currentDeviceId: session.deviceId,
             blockedReason: SessionDeviceMove.blockedReason(canSteer: canSteer, ended: !session.isLive),
             sending: movingDevice,
@@ -672,6 +675,14 @@ final class AgentSessionModel {
                 Task { await self?.moveDevice(to: deviceId) }
             }
         )
+    }
+
+    /// #EXP-2369/#EXP-2473 (cloud-device.json `devicePresence`): a device by
+    /// its cloud state (a `cloud_devices` row naming its `devices` row, not
+    /// deleted); not a cloud device = the heartbeat.
+    private var cloudDevicePresence: (SteerDevice) -> CloudDevice.Presence {
+        let states = CloudDeviceRows.states(cloudDeviceRows)
+        return { CloudDeviceRows.presence($0, states: states) }
     }
 
     /// A move request is out — the pin stays put until it lands.
@@ -1373,6 +1384,9 @@ final class AgentSessionModel {
     /// "we don't know" back into knowledge.
     private var deviceFreshnessTask: Task<Void, Never>?
     private var deviceRows: [DeviceEntity] = []
+    /// #EXP-2473: the synced `cloud_devices` rows (the move pin's cloud
+    /// presence), observed with `deviceRows`.
+    private var cloudDeviceRows: [CloudDeviceEntity] = []
     /// EXP-802: the rows behind the composer's @-mention vocabulary — every
     /// synced user plus the membership rows that scope them to THIS run's team.
     private var mentionObservationTask: Task<Void, Never>?
@@ -2231,7 +2245,7 @@ final class AgentSessionModel {
         guard deviceObservationTask == nil else { return }
         guard let pool = try? db.pool(forAccountId: accountId) else { return }
         let observation = ValueObservation.tracking { db in
-            try DeviceEntity.fetchAll(db)
+            (try DeviceEntity.fetchAll(db), try CloudDeviceEntity.fetchAll(db))
         }
         deviceObservationTask = Task { [weak self] in
             // Same re-subscribe loop as the session observation: the GRDB
@@ -2239,11 +2253,12 @@ final class AgentSessionModel {
             // its last known state forever.
             while !Task.isCancelled {
                 do {
-                    for try await rows in observation.values(in: pool) {
+                    for try await (rows, cloudRows) in observation.values(in: pool) {
                         guard let self else { return }
                         // #EXP-1625: every devices-table write (a heartbeat)
                         // re-emits; an equal list must not invalidate readers.
                         if rows != self.deviceRows { self.deviceRows = rows }
+                        if cloudRows != self.cloudDeviceRows { self.cloudDeviceRows = cloudRows }
                         self.rebuildHostDevice()
                     }
                     return

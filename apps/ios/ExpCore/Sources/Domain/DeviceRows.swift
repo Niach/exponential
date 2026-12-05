@@ -206,8 +206,17 @@ public enum DeviceQueries {
         userId: String?,
         now: Date = Date()
     ) async -> [SteerDevice] {
-        await devices(db: db, accountId: accountId, teamId: teamId, userId: userId, now: now)
-            .filter(\.isOnline)
+        // #EXP-2466: a cloud device counts by `devicePresence(...).pickable`
+        // (a suspended one is a target: the send wakes it).
+        let cloud = await cloudStates(db: db, accountId: accountId)
+        return await devices(db: db, accountId: accountId, teamId: teamId, userId: userId, now: now)
+            .filter { CloudDeviceRows.presence($0, states: cloud).pickable }
+    }
+
+    /// #EXP-2466: the synced cloud devices' states (`CloudDeviceRows.presence`).
+    public static func cloudStates(db: DatabaseManager, accountId: String) async -> [String: CloudDeviceRows.State] {
+        guard let pool = try? db.pool(forAccountId: accountId) else { return [:] }
+        return (try? await pool.read { db in try CloudDeviceRows.fetchStates(db) }) ?? [:]
     }
 
     /// EXP-1169: the join rule's one input. After a `teamInvites.accept`, a

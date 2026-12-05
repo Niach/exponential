@@ -397,6 +397,23 @@ export function useDevicePresence() {
   )
 }
 
+/** #EXP-2473 (`devicePresence(...).pickable`): a device picker's devices with
+ *  a cloud device that is not running counted as online while a send wakes
+ *  it (`online` = pickable), its badge label as `wakeLabel` (the row's line,
+ *  never Offline). Other devices pass through unchanged. */
+export function useWakeableDevices<T extends { deviceId: string; online?: boolean }>(
+  devices: readonly T[] | null | undefined
+): Array<T & { wakeLabel?: string }> | null {
+  const presenceOf = useDevicePresence()
+  return useMemo(() => {
+    if (!devices) return null
+    return devices.map((device) => {
+      const presence = presenceOf(device.deviceId, device.online !== false)
+      return presence.badge ? { ...device, online: presence.pickable, wakeLabel: presence.badge.label } : device
+    })
+  }, [devices, presenceOf])
+}
+
 /** The state badge where a list draws its online dot (tone dot + label). */
 export function CloudPresenceBadge({ badge, className }: { badge: { label: string; tone: CloudTone }; className?: string }) {
   return (

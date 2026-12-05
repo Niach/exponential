@@ -137,6 +137,8 @@ final class ShareTargetsPublisher {
         let users = try UserEntity.fetchAll(db)
         let teamIds = Set(try TeamEntity.fetchAll(db).map(\.id))
         let rowIds = Dictionary(grouping: deviceRows, by: \.deviceId).mapValues { $0.map(\.id) }
+        // #EXP-2466: a pickable cloud device (a send wakes it) counts as online.
+        let cloudStates = try CloudDeviceRows.fetchStates(db)
         let devices = DeviceQueries.compose(rows: deviceRows, users: users, teamIds: teamIds, userId: userId)
             .filter(\.hasRunnableAgent)
             .map { device in
@@ -145,7 +147,7 @@ final class ShareTargetsPublisher {
                     rowIds: rowIds[device.deviceId] ?? [],
                     label: LaunchVocabulary.deviceName(device),
                     glyph: DeviceIconDisplay.iconName(for: device),
-                    online: device.isOnline,
+                    online: CloudDeviceRows.presence(device, states: cloudStates).pickable,
                     isDefault: device.isDefaultDevice,
                     isMine: device.owner == nil,
                     sharedTeamIds: device.sharedTeamIds

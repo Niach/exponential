@@ -241,16 +241,25 @@ export function runsOnPickerRows(
   presenceOf?: PresenceOf
 ): DevicePickerDevice[] {
   const byId = new Map(all.map((device) => [device.deviceId, device]))
-  const badge = (device: SteerDevice) => presenceOf?.(device.deviceId, deviceIsOnline(device)).badge ?? null
+  const presence = (device: SteerDevice) => presenceOf?.(device.deviceId, deviceIsOnline(device)) ?? null
+  const badge = (device: SteerDevice) => presence(device)?.badge ?? null
   return runsOnRows(
-    all.map((device) => ({ deviceId: device.deviceId, kind: device.kind, online: deviceIsOnline(device) || !!badge(device) })),
+    all.map((device) => ({ deviceId: device.deviceId, kind: device.kind, online: presence(device)?.pickable ?? deviceIsOnline(device) })),
     boundId,
     assistant
   ).map((row) => {
     const device = byId.get(row.id)
     if (!device) return { id: row.id, name: row.id }
     const state = badge(device)
-    if (state) return { id: row.id, name: device.deviceLabel || device.deviceId, icon: device.icon, kind: device.kind, description: state.label }
+    if (state)
+      return {
+        id: row.id,
+        name: device.deviceLabel || device.deviceId,
+        icon: device.icon,
+        kind: device.kind,
+        description: state.label,
+        disabled: row.disabled,
+      }
     return {
       id: row.id,
       name: device.deviceLabel || device.deviceId,

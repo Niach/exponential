@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
+import { useWakeableDevices } from "@/components/devices/cloud-device"
 import { useNavigate } from "@tanstack/react-router"
 import { TRPCClientError } from "@trpc/client"
 import { editorDevice } from "@exp/domain-contract/apps"
@@ -158,7 +159,9 @@ export function DesignSystemEditor({
   const { rows: teamSessions } = useTeamSessions(teamId)
   const root = useMemo(() => (chatId ? (teamSessions.find((row) => row.id === chatId) ?? null) : null), [teamSessions, chatId])
   const devices = useSteerDevices({ enabled: true, currentUserId: me ?? undefined, teamId })
-  const candidates = useMemo(() => (devices.devices ?? []).filter(deviceIsOnline), [devices.devices])
+  // #EXP-2466: a suspended cloud device is sendable (a send wakes it).
+  const wakeable = useWakeableDevices(devices.devices)
+  const candidates = useMemo(() => (wakeable ?? []).filter(deviceIsOnline), [wakeable])
   const [picked, setPicked] = useState<string | null>(null)
   const device = editorDevice(root ? { status: root.status, deviceId: root.deviceId } : null, candidates, picked ?? loadEditorDevice(deviceKey(system.id)))
   const deviceId = device.deviceId

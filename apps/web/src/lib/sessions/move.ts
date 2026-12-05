@@ -9,6 +9,8 @@ import { sessionDeviceOwner } from "@/lib/sessions/host"
 import { effectiveCli, resolveSessionDevice } from "@/lib/sessions/send"
 import { visibilityMove } from "@/lib/session-device-move"
 import { deviceRowIsOnline } from "@/lib/steer-devices"
+import { CLOUD_DEVICE } from "@exp/domain-contract/cloud-device"
+import { cloudDeviceOf } from "@/lib/cloud/wake"
 import { emitEventInTx } from "@/lib/events"
 import type { Tx } from "@/lib/sessions/tx"
 
@@ -144,7 +146,7 @@ export async function resolveMoveTarget(
   if (!row) {
     throw new TRPCError({ code: `PRECONDITION_FAILED`, message: MOVE_COPY.offline })
   }
-  if (opts.requireOnline && !deviceRowIsOnline(row.lastSeenAt, opts.now ?? new Date())) {
+  if (opts.requireOnline && !deviceRowIsOnline(row.lastSeenAt, opts.now ?? new Date()) && !(await cloudWakeable(deviceId))) {
     throw new TRPCError({ code: `PRECONDITION_FAILED`, message: MOVE_COPY.offline })
   }
   const agent = await sessionAgent(session)
@@ -399,4 +401,13 @@ export async function recordHandOff(
     })
     return { outcome: input.outcome, leftover }
   })
+}
+
+/** #EXP-2473 (session-device-move.json OFFLINE, cloud-device.json
+ *  `devicePresence(...).pickable`): a cloud device a send wakes (or queues
+ *  on: `actions.wake`) is a move target without a fresh heartbeat; the
+ *  send's own wake (`wakeCloudDeviceForSend`) has already run or refused. */
+async function cloudWakeable(deviceId: string): Promise<boolean> {
+  const cloud = await cloudDeviceOf(deviceId)
+  return cloud !== null && CLOUD_DEVICE.actions.wake.includes(cloud.state)
 }

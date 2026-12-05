@@ -261,7 +261,8 @@ final class CloudDeviceFixtureTests: XCTestCase {
             let e = try XCTUnwrap(c["expected"] as? Object)
             let want = CloudDevice.Presence(
                 online: try bool(e, "online"), muted: try bool(e, "muted"),
-                badge: (e["badge"] as? [String: String]).map { CloudDevice.Badge(label: $0["label"]!, tone: $0["tone"]!) }
+                badge: (e["badge"] as? [String: String]).map { CloudDevice.Badge(label: $0["label"]!, tone: $0["tone"]!) },
+                pickable: try bool(e, "pickable")
             )
             XCTAssertEqual(CloudDevice.devicePresence(online: try bool(c, "online"), cloud: cloud), want, name(c))
         }
