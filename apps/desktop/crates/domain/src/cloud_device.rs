@@ -699,6 +699,7 @@ pub fn device_presence(online: bool, cloud: Option<(&str, bool)>) -> DevicePrese
         }
         _ => DevicePresence { online, muted: !online, badge: None, pickable: online },
     }
+}
 
 // ── #EXP-2372: zero-setup onboarding ─────────────────────────────────────
 
