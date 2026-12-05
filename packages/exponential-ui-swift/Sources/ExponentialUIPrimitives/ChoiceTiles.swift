@@ -4,7 +4,8 @@ import SwiftUI
 /// and `plan-card.json` `tiles` ×4: padding 8 (7 under the selected 2pt
 /// ring, so the content never shifts), gap 8, radius 10, a 1pt border, the
 /// picture at aspect 1.6 with radius 6, picture → label 4, label →
-/// description 4, the label 14 medium over the 12 muted description, the
+/// description 4, the label (sans `type.size.sm` medium: Inter 14 / 500)
+/// over the muted description (`type.size.xs`: Inter 12 / 400), the
 /// placeholder glyph 20 at 0.6, inert tiles at 0.5; fills card / secondary
 /// (hover) / accent (selected) off the theme tokens (`default(_:)`).
 public struct ChoiceTilesStyle: Equatable, Sendable {
@@ -54,8 +55,8 @@ public struct ChoiceTilesStyle: Equatable, Sendable {
         pictureFill: Color = PrimitiveTokens.system.muted,
         label: Color = PrimitiveTokens.system.foreground,
         description: Color = PrimitiveTokens.system.mutedForeground,
-        labelFont: Font = .system(size: 14, weight: .medium),
-        descriptionFont: Font = .system(size: 12),
+        labelFont: Font = ChoiceTilesStyle.labelFont(.system),
+        descriptionFont: Font = ChoiceTilesStyle.descriptionFont(.system),
         labelGap: CGFloat = 4,
         descriptionGap: CGFloat = 4,
         placeholderGlyph: CGFloat = 20,
@@ -88,7 +89,8 @@ public struct ChoiceTilesStyle: Equatable, Sendable {
     }
 
     /// The control on `tokens` (the recipe's colours: card tiles, secondary
-    /// hover, accent selected, border hairlines, the primary ring).
+    /// hover, accent selected, border hairlines, the primary ring; its
+    /// fonts in the tokens' sans and type scale).
     public static func `default`(_ tokens: PrimitiveTokens) -> ChoiceTilesStyle {
         ChoiceTilesStyle(
             tileFill: tokens.card,
@@ -99,8 +101,20 @@ public struct ChoiceTilesStyle: Equatable, Sendable {
             accent: tokens.primary,
             pictureFill: tokens.muted,
             label: tokens.foreground,
-            description: tokens.mutedForeground
+            description: tokens.mutedForeground,
+            labelFont: labelFont(tokens),
+            descriptionFont: descriptionFont(tokens)
         )
+    }
+
+    /// The label's font on `tokens` (the recipe's `label`: `type.size.sm`, medium).
+    public static func labelFont(_ tokens: PrimitiveTokens) -> Font {
+        tokens.sans(tokens.type.sm, weight: tokens.type.medium)
+    }
+
+    /// The description's font on `tokens` (the recipe's `description`: `type.size.xs`).
+    public static func descriptionFont(_ tokens: PrimitiveTokens) -> Font {
+        tokens.sans(tokens.type.xs, weight: tokens.type.regular)
     }
 }
 

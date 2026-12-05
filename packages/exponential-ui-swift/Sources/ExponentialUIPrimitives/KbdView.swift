@@ -13,7 +13,8 @@ public enum KbdMetrics {
 /// THE keycap outside a surface (the painter draws the `Kbd` macro inside
 /// one): 20pt tall, at least 20pt wide, 4pt side padding, the `radius.sm`
 /// corner, the `accent` fill with no border (the theme's `recipes.Kbd`),
-/// 12pt medium muted text.
+/// muted text in the sans at `type.size.xs` / `type.weight.medium` (Inter
+/// 12 / 500 in the `exponential` theme, web `text-xs font-medium`).
 public struct KbdView: View {
     @Environment(\.primitiveTokens) private var tokens
     let label: String
@@ -24,7 +25,7 @@ public struct KbdView: View {
 
     public var body: some View {
         Text(label)
-            .font(.system(size: 12, weight: .medium))
+            .font(tokens.sans(tokens.type.xs, weight: tokens.type.medium))
             .foregroundStyle(tokens.mutedForeground)
             .lineLimit(1)
             .padding(.horizontal, KbdMetrics.horizontalPadding)
