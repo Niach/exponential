@@ -2567,7 +2567,7 @@ export const issueSubscribers = pgTable(
 // is `sessions.send` and the DATABASE is the bus: a new session is a
 // `queued` row naming its device, which picks it up off the sessions shape;
 // the SERVER posts every child transition into the parent's conversation
-// (`lib/sessions/bus.ts`) and into every live session whose `wake_on`
+// (`lib/sessions/bus.ts`) and into every live session whose watch
 // names the child, and a watchdog (`lib/sessions/watchdog.ts`) flags what
 // stalls.
 //
@@ -2678,10 +2678,6 @@ export const sessions = pgTable(
     // {designSystemId}`); its brief carries the editor section. Deleting the
     // system leaves the chat as a plain one.
     designSystemId: uuid(`design_system_id`).references((): AnyPgColumn => designSystems.id, { onDelete: `set null` }),
-    // DEPRECATED (#NEW-49): read by nothing since `session_watches` took
-    // the watched sessions over (migrated there); dropped in a later release
-    // so an older image can still roll back onto this schema.
-    wakeOn: jsonb(`wake_on`).$type<string[]>(),
     repositoryId: uuid(`repository_id`).references(() => repositories.id, {
       onDelete: `set null`,
     }),
@@ -2811,8 +2807,6 @@ export const sessions = pgTable(
     index(`idx_sessions_parent`).on(table.parentId),
     index(`idx_sessions_root`).on(table.rootId),
     index(`idx_sessions_user`).on(table.userId),
-    // The bus's reverse lookup of the deprecated `wake_on` (#NEW-49).
-    index(`idx_sessions_wake_on`).using(`gin`, table.wakeOn),
     // The device pickup + the watchdog.
     index(`idx_sessions_device_live`)
       .on(table.deviceId, table.status)
@@ -3585,7 +3579,7 @@ export const sessionIssues = pgTable(
 // session has exactly one, created by the `create_session_conversation`
 // trigger, `session_id` set; an agent DM IS the agent's conversation session
 // for that member, NEW-2), `dm` / `channel` = people talking to people
-// (step 2, NEW-8: `session_id` NULL, members in `conversation_members`).
+// (step 2, NEW-8: `session_id` NULL).
 // Visibility: a session conversation follows the session rule through the
 // mirrored `shared` / `owner_id` (trigger-written, immutable like a
 // message's), a dm/channel = its members. Synced (`/api/shapes/conversations`).
@@ -3636,25 +3630,6 @@ export const conversations = pgTable(
   (table) => [
     uniqueIndex(`uniq_conversations_session`).on(table.sessionId),
     index(`idx_conversations_team`).on(table.teamId),
-  ]
-)
-
-// NEW-3: who is in a dm/channel (step 2 writes rows; a session conversation
-// has none: the session rule decides). SERVER-ONLY until NEW-8.
-export const conversationMembers = pgTable(
-  `conversation_members`,
-  {
-    conversationId: uuid(`conversation_id`)
-      .notNull()
-      .references(() => conversations.id, { onDelete: `cascade` }),
-    userId: text(`user_id`)
-      .notNull()
-      .references(() => users.id, { onDelete: `cascade` }),
-    createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.conversationId, table.userId] }),
-    index(`idx_conversation_members_user`).on(table.userId),
   ]
 )
 
@@ -5017,13 +4992,6 @@ export const emailDeliveries = pgTable(
     // NULL on rows written before the column existed and on rows whose send
     // never produced a result (queued-only digest rows, invite-cap refusals).
     subject: text(),
-    // Legacy: the pre-digest per-event pipeline wrote one delivery per
-    // notification row. No current path sets it (a digest email covers many
-    // notifications; the widget-reporter paths have none) — kept for old
-    // rows' audit trail.
-    notificationId: uuid(`notification_id`).references(() => notifications.id, {
-      onDelete: `set null`,
-    }),
     issueId: uuid(`issue_id`).references(() => issues.id, {
       onDelete: `set null`,
     }),
@@ -5048,9 +5016,6 @@ export const emailDeliveries = pgTable(
     index(`idx_email_deliveries_issue`).on(table.issueId),
     // The admin console's global sent-mail list orders by created_at desc.
     index(`idx_email_deliveries_created`).on(table.createdAt),
-    // Legacy pre-digest idempotency guard — inert on new rows (Postgres
-    // treats NULLs as distinct, and notification_id is now always NULL).
-    unique(`uniq_email_delivery_notification`).on(table.notificationId),
   ]
 )
 
@@ -5900,7 +5865,6 @@ export const selectSessionSchema = createSelectSchema(sessions, {
 export const selectSyncedSessionSchema = selectSessionSchema.omit({
   mcpServerIds: true,
   skillIds: true,
-  wakeOn: true,
   // EXP-1374: the stuck rule's clock, server-only.
   lastActivityAt: true,
   // EXP-1413 / #EXP-1402: server-only, outside the shape's columns.
@@ -5928,7 +5892,6 @@ export const selectPromptSchema = createSelectSchema(prompts)
 export const selectConversationSchema = createSelectSchema(conversations, {
   kind: conversationKindSchema,
 })
-export const selectConversationMemberSchema = createSelectSchema(conversationMembers)
 export const selectSyncedConversationSchema = selectConversationSchema.omit({
   shared: true,
   ownerId: true,
@@ -6150,7 +6113,6 @@ export type SessionIssue = InferSelectModel<typeof sessionIssues>
 export type Message = InferSelectModel<typeof messages>
 // NEW-3
 export type Conversation = InferSelectModel<typeof conversations>
-export type ConversationMember = InferSelectModel<typeof conversationMembers>
 export type PullRequest = InferSelectModel<typeof pullRequests>
 export type PullRequestIssue = InferSelectModel<typeof pullRequestIssues>
 export type PullRequestCheck = InferSelectModel<typeof pullRequestChecks>

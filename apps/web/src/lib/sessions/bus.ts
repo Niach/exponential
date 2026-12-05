@@ -24,7 +24,7 @@ import { dropEventWatchesOf, forgetWatched, watchesSession, watchSessions } from
 import { endSessionTasks, touchSessionTasks, type TaskFailure } from "@/lib/sessions/task-watchers"
 
 // NEW-1: THE server bus. Every transition of a session S is posted into
-// S's PARENT conversation and into every live session whose `wake_on`
+// S's PARENT conversation and into every live session whose watch
 // names S (#NEW-49: a `session` row of `session_watches`; a watcher: `sessions.send({wakeOn})`, or the starter of a root
 // started from inside a session, again once a message revives it:
 // `rewatchRevived`, #FEED-206). A row that must wake its reader is
