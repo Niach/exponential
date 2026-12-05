@@ -210,14 +210,14 @@ impl Ink {
 
     /// [`Ink::skeleton_rows`] at another row height (a dense list's own).
     pub(super) fn skeleton_rows_at(&self, id: &str, fill: &str, row_h: f32, visible: Value) -> Value {
-        const TAILS: [f32; 3] = [200., 150., 240.];
+        use crate::feedback::{SKELETON_BAR_H as BAR, SKELETON_DOT as DOT, SKELETON_LEAD_W as LEAD, SKELETON_RADIUS as RADIUS, SKELETON_TAILS as TAILS};
         let block = |id: String, width: f32, height: f32, radius: f32| json!({"id": id, "component": "Skeleton", "props": {"width": width.to_string(), "height": height.to_string()},
             "style": {"width": width, "height": height, "flexShrink": 0, "borderRadius": radius, "backgroundColor": fill}});
         let rows: Vec<Value> = (0..crate::feedback::SKELETON_ROWS)
             .map(|ix| {
                 let row = format!("{id}_{ix}");
                 json!({"id": row, "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "width": "100%", "height": row_h, "flexShrink": 0, "gap": self.r(0.5), "paddingHorizontal": self.r(0.75)},
-                    "children": [block(format!("{row}_dot"), 12., 12., 6.), block(format!("{row}_lead"), 72., 8., 4.), block(format!("{row}_tail"), TAILS[ix % TAILS.len()], 8., 4.)]})
+                    "children": [block(format!("{row}_dot"), DOT, DOT, DOT / 2.), block(format!("{row}_lead"), LEAD, BAR, RADIUS), block(format!("{row}_tail"), TAILS[ix % TAILS.len()], BAR, RADIUS)]})
             })
             .collect();
         json!({"id": id, "component": "Box", "visible": visible, "style": {"display": "flex", "flexDirection": "column", "width": "100%"}, "children": rows})
