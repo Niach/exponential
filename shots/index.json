@@ -228,8 +228,8 @@
         "file": "shots/app-catalog/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 58808,
-        "sha256": "ac7f3e1e0a05fa45a7b33d0b02ac904ac2a002baab6b61314aac97a04b3b1bd0"
+        "bytes": 61560,
+        "sha256": "233792a4349195f59cdcc96c9de0de8fbf7b0f5911dedd130c8d866fee3217cf"
       },
       "ios": {
         "file": "shots/app-catalog/ios.webp",
