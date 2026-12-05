@@ -254,7 +254,7 @@ class CloudDeviceTest {
             }
             val e = c["expected"]!!.jsonObject
             val badge = e["badge"]!!.takeIf { it !is JsonNull }?.jsonObject?.let { CloudDevice.Badge(it.str("label"), it.str("tone")) }
-            val want = CloudDevice.Presence(e.bool("online"), e.bool("muted"), badge)
+            val want = CloudDevice.Presence(e.bool("online"), e.bool("muted"), badge, e.bool("pickable"))
             assertEquals(c.name, want, CloudDevice.devicePresence(c.bool("online"), cloud))
         }
     }

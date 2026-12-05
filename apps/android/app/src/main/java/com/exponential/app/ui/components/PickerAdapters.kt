@@ -107,24 +107,28 @@ fun IssueEntity.toPickerIssue(disabled: Boolean = false): IssuePickerIssue {
  */
 fun SteerDevice.toPickerDevice(
     startGate: Boolean = true,
-    /** #EXP-2369 (`devicePresence`): a cloud device that is not running reads its
-     *  state badge's label (never Offline) and stays pickable: a send wakes it. */
+    /** #EXP-2369/#EXP-2473 (`devicePresence`), default = the device's own: a
+     *  cloud device that is not running reads its state badge's label (never
+     *  Offline) and stays pickable while a send wakes it (`pickable`); a
+     *  failed one is disabled. */
     presence: com.exponential.app.domain.CloudDevice.Presence? = null,
-): DevicePickerDevice = DevicePickerDevice(
-    id = deviceId,
-    name = deviceOptionLabel(this),
-    icon = icon,
-    isServer = isServer,
-    description = when {
-        !startGate -> null
-        presence?.badge != null -> presence?.badge?.label
-        !online -> "Offline"
-        else -> LaunchDeviceRules.blockedCaption(this)
-    },
-    // #EXP-2369: a non-running cloud device stays pickable (a send wakes it).
-    disabled = startGate && presence?.badge == null && !LaunchDeviceRules.startable(this),
-    sandbox = com.exponential.app.domain.DeviceSandbox.badge(this),
-)
+): DevicePickerDevice {
+    val p = presence ?: this.presence
+    return DevicePickerDevice(
+        id = deviceId,
+        name = deviceOptionLabel(this),
+        icon = icon,
+        isServer = isServer,
+        description = when {
+            !startGate -> null
+            p.badge != null -> p.badge.label
+            !online -> "Offline"
+            else -> LaunchDeviceRules.blockedCaption(this)
+        },
+        disabled = startGate && !(p.pickable && hasRunnableAgent),
+        sandbox = com.exponential.app.domain.DeviceSandbox.badge(this),
+    )
+}
 
 /**
  * One of a machine's logins (EXP-872) as an account row: the health verdict

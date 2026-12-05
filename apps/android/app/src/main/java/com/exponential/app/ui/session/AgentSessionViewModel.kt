@@ -1,5 +1,6 @@
 package com.exponential.app.ui.session
 
+import com.exponential.app.domain.CloudDevice
 import kotlinx.coroutines.flow.shareIn
 import com.exponential.app.data.db.observeCardRowsBySession
 import com.exponential.app.data.db.observeFirstTitleRowsByRoot
@@ -315,16 +316,21 @@ class AgentSessionViewModel @AssistedInject constructor(
     private val deviceRows: Flow<List<DeviceEntity>> =
         dbFlow.scopedQuery(emptyList<DeviceEntity>()) { it.deviceDao().observeAll() }
 
+    /** #EXP-2466: the synced cloud_devices rows (a cloud host's state). */
+    private val cloudRows: Flow<List<com.exponential.app.data.db.CloudDeviceEntity>> =
+        dbFlow.scopedQuery(emptyList<com.exponential.app.data.db.CloudDeviceEntity>()) { it.cloudDeviceDao().observeAll() }
+
     val hostDevice: StateFlow<SessionDevicePresentation> = combine(
         session,
         deviceRows,
         DeviceLiveness.ticker(),
         devicesPolledAt,
-    ) { row, devices, now, polledAt ->
+        cloudRows,
+    ) { row, devices, now, polledAt, cloud ->
         if (row == null) {
             SessionDevicePresentation.Unknown
         } else {
-            resolveSessionDevice(
+            val resolved = resolveSessionDevice(
                 row,
                 devices,
                 now,
@@ -335,6 +341,20 @@ class AgentSessionViewModel @AssistedInject constructor(
                     SystemClock.elapsedRealtime(),
                 ),
             )
+            // #EXP-2466 (cloud-device.json `devicePresence`): a cloud host a
+            // send wakes (creating, suspended, resetting) is never offline;
+            // its presence reads unknown, so nothing pauses or says Offline.
+            val hostRowId = devices
+                .filter { it.deviceId == row.deviceId }
+                .let { m -> (m.firstOrNull { it.userId == row.userId } ?: m.firstOrNull())?.id }
+            val cloudRow = cloud.firstOrNull { it.deviceRowId != null && it.deviceRowId == hostRowId && it.state != "deleted" }
+            if (cloudRow != null && cloudRow.state != "running" &&
+                CloudDevice.devicePresence(false, CloudDevice.CloudPresenceInput(cloudRow.state, cloudRow.queued)).pickable
+            ) {
+                resolved.copy(online = null)
+            } else {
+                resolved
+            }
         }
     }.flowOn(Dispatchers.Default).stateIn(
         viewModelScope,

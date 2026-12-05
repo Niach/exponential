@@ -81,7 +81,7 @@ class DesignSystemChatSender @Inject constructor(
     suspend fun device(teamId: String): String? {
         val devices = withTimeoutOrNull(5_000) {
             steerDeviceFlow(dbFlow, flowOf(teamId), auth.userId).filterNotNull().first()
-        }.orEmpty().filter { it.online }
+        }.orEmpty().filter { it.pickable }
         return (devices.firstOrNull { it.isDefault } ?: devices.firstOrNull())?.deviceId
     }
 

@@ -4039,7 +4039,8 @@ internal fun rememberSessionDock(viewModel: AgentSessionViewModel, onOpenUsage: 
                             name = move.name,
                             icon = move.icon,
                             isServer = move.isServer,
-                            description = move.reason,
+                            // #EXP-2473: a refusal, else a cloud device's state badge label.
+                            description = move.reason ?: move.badge,
                             disabled = move.reason != null,
                         )
                     },

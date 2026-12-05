@@ -116,7 +116,7 @@ fun isCloudDevice(device: SteerDevice): Boolean = LocalCloudDeviceSource.current
  */
 fun CloudDeviceSource.presence(device: SteerDevice): CloudDevice.Presence {
     val view = device.rowId?.let(::view)
-    return CloudDevice.devicePresence(device.online, view?.let { CloudDevice.CloudPresenceInput(it.state, it.queued) })
+    return CloudDevice.devicePresence(device.online, view?.let { CloudDevice.CloudPresenceInput(it.state, it.queued) } ?: device.cloud)
 }
 
 /** [CloudDeviceSource.presence] through the composition's seam. */
