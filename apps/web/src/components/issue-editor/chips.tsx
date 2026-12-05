@@ -1,5 +1,4 @@
 import type { ReactNode } from "react"
-import { Ellipsis } from "lucide-react"
 import type { User } from "@/db/schema"
 import type { IssuePriority } from "@/lib/domain"
 import { useTeamStatusesContext } from "@/hooks/use-team-statuses"
@@ -31,6 +30,8 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@exp/ui"
+
+const Ellipsis = conceptIcon(`ui-more`)
 
 const DueDateGlyph = conceptIcon(`ui-due-date`)
 

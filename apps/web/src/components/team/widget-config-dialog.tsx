@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react"
-import { Trash2 } from "lucide-react"
 import { useLiveQuery, eq } from "@tanstack/react-db"
 import { isPickableIcon, type PickableIcon } from "@exp/icons"
 import { PICKABLE_ICON_SVG } from "@exp/icons/pickable-svg"
@@ -40,10 +39,13 @@ import {
   TabsTrigger,
   Textarea,
   Picker,
+  conceptIcon,
 } from "@exp/ui"
 import type { BoardIcon } from "@exp/db-schema/domain"
 import { LabelPicker } from "@/components/issue-properties/label-picker"
 import type { Label as TeamLabel } from "@/db/schema"
+
+const Trash2 = conceptIcon(`ui-delete`)
 
 // The create/edit dialog extracted from widget-section.tsx (EXP-435), now
 // organized into General / Form / Appearance tabs with a live whole-panel

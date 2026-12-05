@@ -652,11 +652,19 @@ impl AddRepositoryDialogView {
     /// #EXP-1616: `repositories.create` (owners) → close + refetch the pane;
     /// a refusal (a taken or invalid name) is the error toast, the dialog
     /// stays open.
+    /// #EXP-2424: the hosted form can be submitted (web
+    /// `add-ecode-repository.tsx` `valid`): a valid name and, while the
+    /// page syncs (#EXP-2176), an https URL. Create repository is disabled
+    /// otherwise, like web and the phones.
+    fn ecode_valid(&self) -> bool {
+        let syncing = self.page && self.ecode_sync_mode != "none";
+        valid_ecode_name(self.ecode_name.trim()) && (!syncing || self.ecode_mirror_url.trim().starts_with("https://"))
+    }
+
     fn create(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
         let name = self.ecode_name.trim().to_string();
-        // #EXP-2176: the page's sync needs an https URL.
         let syncing = self.page && self.ecode_sync_mode != "none";
-        if self.creating || !valid_ecode_name(&name) || (syncing && !self.ecode_mirror_url.trim().starts_with("https://")) {
+        if self.creating || !self.ecode_valid() {
             return;
         }
         let Some(trpc) = queries::trpc_client(cx) else {
@@ -805,6 +813,7 @@ impl AddRepositoryDialogView {
         projection["ecodeSyncMode"] = json!(self.ecode_sync_mode);
         projection["ecodeSyncing"] = json!(syncing);
         projection["ecodeSyncToken"] = json!(self.ecode_sync_token);
+        projection["ecodeCreateOff"] = json!(!self.ecode_valid() || self.creating);
         projection["ecodeSyncNeedsToken"] = json!(syncing && domain::repo_page::repo_sync_needs_token(Some(&self.ecode_mirror_url)));
         projection
     }
@@ -1083,7 +1092,7 @@ fn document(ink: &Ink, chrome: &Chrome, page: bool) -> Value {
 
 /// #EXP-1616: a repo name of `[A-Za-z0-9._-]` (repo-page.json `copy.add.name`).
 fn valid_ecode_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 100 && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    !name.is_empty() && name.len() <= 100 && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) && !name.starts_with('.') && !name.ends_with(".git")
 }
 
 /// #EXP-1616: the provider pick (owners): `ChoiceTiles` GitHub | Exponential.
@@ -1128,10 +1137,22 @@ fn ecode_form(page: bool) -> Value {
     fields.push(json!({"id": "ecode_mirror_url", "component": "Input", "visible": path("/pane/ecodeMirror"), "props": {"label": copy.mirror_url, "name": "mirrorUrl", "placeholder": "https://github.com/acme/repo.git", "value": path("/pane/ecodeMirrorUrl")},
         "on": {"change": {"event": {"name": "edit", "context": {"field": "ecode_mirror_url"}}}}}));
     let submit = if page { &all.new.create } else { &copy.create };
-    fields.push(json!({"id": "ecode_actions", "component": "FormActions", "props": {"submit": submit, "cancel": true}, "on": {"cancel": {"event": {"name": "cancel"}}}}));
+    fields.push(ecode_actions(submit));
     json!({"id": "ecode", "component": "Form", "visible": path("/pane/isEcode"), "props": {"name": "ecode", "busy": path("/pane/ecodeBusy")},
         "on": {"submit": {"event": {"name": "create"}}},
         "children": [{"id": "ecode_fields", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%", "gap": 12}, "children": fields}]})
+}
+
+/// The hosted form's Cancel / submit row: `FormActions`' own expansion
+/// (end-aligned, outline Cancel, then THE submit), its submit disabled
+/// until the form is valid (#EXP-2424: the macro has no `disabled`, so the
+/// desktop drew Create repository enabled on an empty name).
+fn ecode_actions(submit: &str) -> Value {
+    json!({"id": "ecode_actions", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "flexWrap": "wrap", "justifyContent": "flex-end", "alignItems": "center", "gap": "$spacing.sm", "width": "100%"},
+        "children": [
+            {"id": "ecode_cancel", "component": "Button", "props": {"label": "Cancel", "variant": "outline"}, "on": {"press": {"event": {"name": "cancel"}}}},
+            {"id": "ecode_submit", "component": "Button", "props": {"label": submit, "variant": "default", "submit": true, "disabled": path("/pane/ecodeCreateOff")}},
+        ]})
 }
 
 /// #EXP-2171 (repo-page.json NEW › REPOSITORY): the page's hosted form as
@@ -1174,7 +1195,7 @@ fn ecode_page_form(ink: &Ink) -> Value {
         json!({"id": "ecode_sync_token", "component": "Input", "visible": path("/pane/ecodeSyncNeedsToken"), "props": {"variant": "row", "type": "password", "label": all.settings.sync_token, "name": "syncToken", "value": path("/pane/ecodeSyncToken")},
             "on": {"change": {"event": {"name": "edit", "context": {"field": "ecode_sync_token"}}}}}),
     ]);
-    let actions = json!({"id": "ecode_actions", "component": "FormActions", "props": {"submit": all.new.create, "cancel": true}, "on": {"cancel": {"event": {"name": "cancel"}}}});
+    let actions = ecode_actions(&all.new.create);
     json!({"id": "ecode", "component": "Form", "visible": path("/pane/isEcode"), "props": {"name": "ecode", "busy": path("/pane/ecodeBusy")},
         "on": {"submit": {"event": {"name": "create"}}},
         "children": [{"id": "ecode_fields", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%", "gap": 12}, "children": [group, actions]}]})
@@ -1209,5 +1230,21 @@ mod tests {
             let issues = super::super::doc::unexpected_issues(&bound, &outcome.issues);
             assert!(issues.is_empty(), "{issues:?}");
         }
+    }
+
+    /// #EXP-2424: Create repository is disabled while the name is not a
+    /// valid one (web's `valid`), on the dialog and on the page.
+    #[test]
+    fn create_is_off_until_the_name_is_valid() {
+        for name in ["", ".hidden", "app.git", "has space", "a/b"] {
+            assert!(!valid_ecode_name(name), "{name:?}");
+        }
+        for name in ["app", "my-repo", "a.b_c"] {
+            assert!(valid_ecode_name(name), "{name:?}");
+        }
+        let actions = ecode_actions("Create repository");
+        let submit = &actions["children"][1];
+        assert_eq!(submit["props"]["submit"], json!(true));
+        assert_eq!(submit["props"]["disabled"], path("/pane/ecodeCreateOff"));
     }
 }

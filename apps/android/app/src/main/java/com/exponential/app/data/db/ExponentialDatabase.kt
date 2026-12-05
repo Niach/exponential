@@ -4,6 +4,8 @@ import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.AutoMigrationSpec
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -160,10 +162,14 @@ import androidx.room.TypeConverters
     //      bumps [ROOM_SCHEMA_VERSION] (rows-kotlin.json `room`) when the
     //      synced schema moves; add its AutoMigration below. Proof:
     //      RoomSchemaMigrationTest (a real v143 file upgraded in place).
+    // v145 (#EXP-2372): cloud_devices.starter_repository_id (the zero-setup
+    //      onboarding's starter repository), AutoMigration 144 -> 145; only
+    //      the cloud_devices shape refetches ([RefetchCloudDevices]).
     version = ROOM_SCHEMA_VERSION,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 143, to = 144),
+        AutoMigration(from = 144, to = 145, spec = RefetchCloudDevices::class),
     ],
 )
 @TypeConverters(StringListConverters::class)
@@ -214,4 +220,14 @@ abstract class ExponentialDatabase : RoomDatabase() {
     abstract fun appRecordOutboxDao(): AppRecordOutboxDao
     abstract fun outboxDao(): OutboxDao
     abstract fun electricOffsetDao(): ElectricOffsetDao
+}
+
+/** v145 (#EXP-2372): the cloud_devices shape refetches so rows re-arrive with `starter_repository_id`. */
+class RefetchCloudDevices : AutoMigrationSpec {
+    override fun onPostMigrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
+                "`needs_refetch` = 1 WHERE `shape` = 'cloud_devices'",
+        )
+    }
 }

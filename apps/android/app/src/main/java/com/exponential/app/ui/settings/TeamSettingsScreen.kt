@@ -1404,7 +1404,7 @@ private fun LabelsSection(
             title = "New label",
             confirmLabel = "Create",
             initialName = "",
-            initialColor = LabelPalette.colors.first(),
+            initialColor = LabelPalette.picker.first(),
             onConfirm = { name, color ->
                 if (name.isNotBlank()) viewModel.createLabel(name, color)
                 showCreate = false

@@ -6,7 +6,6 @@ import {
   promptActions,
   removeMemberPrompt,
 } from "@/lib/prompts"
-import { Ellipsis, Trash2 } from "lucide-react"
 import {
   conceptIcon,
   Pill,
@@ -41,6 +40,9 @@ import {
   placeholderStatuses,
   type PlaceholderStatus,
 } from "@/lib/placeholder-status"
+
+const Ellipsis = conceptIcon(`ui-more`)
+const Trash2 = conceptIcon(`ui-delete`)
 
 // EXP-687: leaving a team is a sign-out, removing someone is a user-minus —
 // both red, both the same concepts the natives draw.

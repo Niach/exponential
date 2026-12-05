@@ -2893,6 +2893,48 @@ fn run_device_command(
                 }
             }
         }
+        // #EXP-2372 (cloud-device.json ZERO-SETUP ONBOARDING): clone the
+        // starter repository into the trunk path a session start uses (an
+        // empty one gets its first commit). Long-running: its OWN thread,
+        // completing itself (done or failed, either is the server's `cloned`);
+        // the claim set makes a redelivered id a no-op.
+        "repo_clone" => match coding::RepoCloneRequest::from_payload(&command.payload) {
+            None => (false, "Malformed command payload.".to_string()),
+            Some(req) => {
+                {
+                    let Ok(mut guard) = logins_inflight.lock() else {
+                        return;
+                    };
+                    if !guard.insert(command.id.clone()) {
+                        return;
+                    }
+                }
+                let ctx = Arc::clone(ctx);
+                let command_id = command.id.clone();
+                let claimed = Arc::clone(logins_inflight);
+                let repos_root = settings.repos_root_path();
+                let spawned = std::thread::Builder::new().name("exp-repo-clone".to_string()).spawn(move || {
+                    let (ok, message) = match coding::clone_repository(&ctx.trpc, &repos_root, &req) {
+                        Ok(_) => (true, format!("Cloned {}.", req.full_name)),
+                        Err(err) => (false, format!("Could not clone {}: {err}", req.full_name)),
+                    };
+                    if let Err(err) = api::devices::complete_command(&ctx.trpc, &command_id, ok, Some(&message)) {
+                        log::debug!("completeCommand failed (redelivery will retry): {err}");
+                    }
+                    if let Ok(mut guard) = claimed.lock() {
+                        guard.remove(&command_id);
+                    }
+                });
+                if spawned.is_err() {
+                    if let Ok(mut guard) = logins_inflight.lock() {
+                        guard.remove(&command.id);
+                    }
+                    (false, "This machine could not start the clone.".to_string())
+                } else {
+                    return;
+                }
+            }
+        },
         // EXP-862 — "remove account": delete this machine's copy of a login
         // (the profile dir, credentials included, and its index row). The
         // ACCOUNT is untouched — never `codex logout`, which revokes it

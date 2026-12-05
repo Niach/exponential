@@ -28,6 +28,10 @@ struct DeviceLogins: View {
     /// A team device: the panel never acts — no account actions and no
     /// "Add account".
     var readOnly = false
+    /// #EXP-2372 (cloud-device.json `loginCases`): the owner's cloud
+    /// device's state (nil = not one). A SUSPENDED one still takes a sign-in:
+    /// the `agent_login` queue wakes it.
+    var cloudState: String? = nil
     /// Sign this login in — the host opens `AgentLoginSheet` on it (the
     /// PROFILE rides along, so a re-login repairs the login that was tapped).
     let onSignIn: (AgentProfileUsageRow) -> Void
@@ -177,7 +181,12 @@ struct DeviceLogins: View {
     /// the server gates on that cap, and an offline machine would hold the
     /// command until it wakes, which reads as a dead tap.
     private func isActionable(_ row: AgentProfileUsageRow) -> Bool {
-        !readOnly && row.mine && device.isOnline && device.canAgentLogin
+        !readOnly && row.mine && reachable && device.canAgentLogin
+    }
+
+    /// Online, or a suspended cloud device (`loginReachable`, #EXP-2372).
+    private var reachable: Bool {
+        CloudDevice.loginReachable(online: device.isOnline, cloudState: cloudState)
     }
 
     // MARK: - Adding one
@@ -186,7 +195,7 @@ struct DeviceLogins: View {
     /// machine, listening, advertising `agent-login`, with at least one agent
     /// installed — and never on a team device.
     private var showsAddAccount: Bool {
-        !readOnly && device.isMine && device.isOnline && device.canAgentLogin
+        !readOnly && device.isMine && reachable && device.canAgentLogin
             && !installedAgents.isEmpty
     }
 
@@ -251,9 +260,7 @@ struct DeviceLoginIcon: View {
         Button(action: onToggle) {
             ZStack {
                 if pending {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .tint(.white)
+                    InlineSpinner(size: InlineSpinner.compact, color: .white)
                 } else {
                     BeatingAgentMark(agent: agent, beating: false)
                         .frame(width: DevicesList.Card.markSize, height: DevicesList.Card.markSize)

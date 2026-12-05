@@ -3,19 +3,18 @@ import { Link } from "@tanstack/react-router"
 import { agentChatRows } from "@exp/domain-contract/chats"
 import { rowBadge, type CountBadgeValue } from "@exp/domain-contract/nav-badges"
 import {
-  Badge,
   ExponentialLogo,
   agentGlyph,
   BoardGlyph,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarMenuTrailing,
   type MenuTargetProps,
 } from "@exp/ui"
 import type { AgentRow } from "@/lib/session-tree"
 import { cn } from "@/lib/utils"
 import { useTeamAgentRows } from "@/hooks/use-agent-row"
 import { useSidebarTreeDensity, type SidebarRowItemProps } from "@/components/team/sidebar-folders"
+import { NavCountBadge } from "@/components/team/sidebar-shared"
 import { useDigestMessages, useSessionReads, useTeamSessions } from "@/hooks/use-session-tree"
 
 // EXP-1293 / #EXP-2027: an AGENT's row, drawn like a board's inside its
@@ -73,18 +72,16 @@ export function useAgentBadges(
   }, [agents, tree, messages, reads, me])
 }
 
-/** The trailing count badge, in the row's trailing column (EXP-1477). */
+/** The trailing count badge: the nav rows' NavCountBadge, inset on a
+ *  touch-density row (EXP-1477). */
 function AgentBadge({ badge }: { badge: CountBadgeValue | undefined }) {
   const density = useSidebarTreeDensity()
-  if (!badge || badge.count <= 0) return null
   return (
-    <SidebarMenuTrailing className={cn(`pointer-events-none`, density === `touch` && `right-4`)}>
-      <Badge
-        count={badge.count}
-        tone={badge.tone}
-        data-testid={badge.tone === `attention` ? `agent-needs-you` : `agent-unread`}
-      />
-    </SidebarMenuTrailing>
+    <NavCountBadge
+      value={badge}
+      trailingClassName={density === `touch` ? `right-4` : undefined}
+      data-testid={badge?.tone === `attention` ? `agent-needs-you` : `agent-unread`}
+    />
   )
 }
 

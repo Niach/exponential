@@ -250,7 +250,7 @@ export async function runEmailDigestSweep(
     const to = items[0].email
 
     try {
-      // Ledger row per digest email (kind='digest', no notification_id —
+      // Ledger row per digest email (kind='digest' —
       // one email covers many rows; per-notification idempotency is the
       // emailed_at claim above).
       const [ledger] = await db

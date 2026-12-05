@@ -654,4 +654,36 @@ describe(`icon call sites`, () => {
     }
     expect([...new Set(bad)].sort()).toEqual([])
   })
+
+  it(`the web app draws icons only through concepts (#EXP-2426)`, () => {
+    // A glyph imported straight from lucide-react skips the registry, so the
+    // same meaning can drift to a different icon than iOS, Android and the
+    // desktop draw. The app takes every icon from `conceptIcon(...)` (add a
+    // concept to packages/icons/icons.json when one is missing); only the
+    // `LucideIcon` TYPE may still come from lucide-react.
+    const bad: string[] = []
+    const sources = walk(join(repoRoot, `apps/web/src`), `.tsx`).concat(
+      walk(join(repoRoot, `apps/web/src`), `.ts`)
+    )
+    for (const file of sources) {
+      if (/\.test\.tsx?$/.test(file)) continue
+      const source = readFileSync(file, `utf8`)
+      for (const m of source.matchAll(
+        /import\s+(type\s+)?(\{[^}]*\}|\*\s+as\s+\w+|\w+)\s*from\s*"lucide-react(?:\/[^"]*)?"/g
+      )) {
+        if (m[1]) continue
+        const names = m[2].startsWith(`{`)
+          ? m[2]
+              .slice(1, -1)
+              .split(`,`)
+              .map((raw) => raw.trim())
+              .filter((raw) => raw && !raw.startsWith(`type `))
+          : [m[2]]
+        for (const name of names) {
+          bad.push(`${file.slice(repoRoot.length + 1)}: ${name}`)
+        }
+      }
+    }
+    expect(bad).toEqual([])
+  })
 })

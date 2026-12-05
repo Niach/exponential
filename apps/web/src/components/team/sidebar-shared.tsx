@@ -9,6 +9,7 @@ import {
   UserAvatar as UserAvatarView,
 } from "@exp/ui"
 import type { CountBadgeValue } from "@exp/domain-contract/nav-badges"
+import { cn } from "@/lib/utils"
 import { isAdminUser } from "@/lib/auth/app-user"
 import { useSession } from "@/hooks/use-session"
 import { useSignOut } from "@/hooks/use-sign-out"
@@ -24,11 +25,16 @@ const NavSignOutIcon = conceptIcon(`nav-sign-out`)
  *  trailing column (EXP-1477); a count of 0 renders nothing. */
 export function NavCountBadge({
   value,
+  trailingClassName,
   ...rest
-}: { value: CountBadgeValue } & Omit<React.ComponentProps<`span`>, `children`>) {
-  if (value.count <= 0) return null
+}: {
+  value: CountBadgeValue | undefined
+  /** Extra classes on the trailing column (a touch-density row's inset). */
+  trailingClassName?: string
+} & Omit<React.ComponentProps<`span`>, `children`>) {
+  if (!value || value.count <= 0) return null
   return (
-    <SidebarMenuTrailing className="pointer-events-none">
+    <SidebarMenuTrailing className={cn(`pointer-events-none`, trailingClassName)}>
       <Badge count={value.count} tone={value.tone} {...rest} />
     </SidebarMenuTrailing>
   )

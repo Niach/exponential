@@ -334,7 +334,9 @@ struct AgentsView: View {
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
                 .sheet(isPresented: $showAddDevice) {
-                    AddDeviceSheet(accountId: accountId)
+                    // #EXP-2372: the person's first team is the starter team
+                    // (kept by the server only when they own it).
+                    AddDeviceSheet(accountId: accountId, teamId: teamState.orderedTeams.first?.id)
                 }
         )
         .background(
@@ -628,6 +630,7 @@ struct AgentsView: View {
                 noAccount: row.noAccount,
                 attention: row.attention,
                 readOnly: !device.isMine,
+                cloudState: cloud?.state,
                 onSignIn: { signIn(device, agent: $0.agent, profileId: $0.profileId) },
                 onPersistLogin: { persistLogin(device, row: $0) },
                 onRemove: { removeAccountTarget = AccountRemoveTarget(row: $0) },
@@ -711,7 +714,7 @@ struct AgentsView: View {
             if isUpdateQueued(device) {
                 Text("Update queued")
             } else if isUpdating(device) {
-                ProgressView().controlSize(.mini).tint(.white)
+                InlineSpinner(size: InlineSpinner.compact, color: .white)
                 Text("Updating…")
             } else if device.isOnline {
                 DeviceOnlineStatus()

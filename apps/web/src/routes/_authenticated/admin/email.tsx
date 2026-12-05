@@ -3,7 +3,6 @@ import {
   createFileRoute,
   useRouter,
 } from "@tanstack/react-router"
-import { ShieldBan, ShieldCheck } from "lucide-react"
 import { trpc } from "@/lib/trpc-client"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import {
@@ -17,6 +16,7 @@ import {
   TabsList,
   TabsTrigger,
   Picker,
+  conceptIcon,
 } from "@exp/ui"
 import {
   AdminLoadFailure,
@@ -24,6 +24,9 @@ import {
   formatRelative,
 } from "./-shared"
 import { pageTitle } from "@/lib/page-title"
+
+const ShieldBan = conceptIcon(`admin-suppress`)
+const ShieldCheck = conceptIcon(`admin-suppressed`)
 
 type BounceRow = Awaited<
   ReturnType<typeof trpc.admin.listEmailBounces.query>

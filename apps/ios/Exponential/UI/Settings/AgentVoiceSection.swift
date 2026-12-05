@@ -235,9 +235,7 @@ struct AgentVoiceSection: View {
             .accessibilityValue(resolved.clipLabel)
             .accessibilityIdentifier("agent-voice-clip")
             if clipBusy {
-                ProgressView()
-                    .controlSize(.mini)
-                    .tint(.white)
+                InlineSpinner(size: InlineSpinner.compact, color: .white)
             } else if canEdit, voice.clipId?.isEmpty == false {
                 Button(action: removeClip) {
                     AppIcon(AppIcons.uiDelete, size: 16)

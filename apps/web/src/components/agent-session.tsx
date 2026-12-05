@@ -66,7 +66,6 @@ import {
 } from "@exp/domain-contract/trace"
 import { expToolGroupCaption } from "@exp/domain-contract/exp-tool-group"
 import { linkSegments } from "@/lib/linkify"
-import { Check, X } from "lucide-react"
 import {
   AskCard,
   TranscriptMarker,
@@ -288,6 +287,9 @@ import {
   steerTailUnreachable,
 } from "@exp/domain-contract/steer-enet"
 import { syncedTailMessages } from "@/lib/steer-synced-tail"
+
+const Check = conceptIcon(`ui-check`)
+const X = conceptIcon(`ui-close`)
 
 // EXP-317: the session glyphs the native clients also draw resolve through
 // the shared registry (packages/icons/icons.json).

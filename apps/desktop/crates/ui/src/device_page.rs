@@ -416,7 +416,10 @@ impl DevicePageView {
             &me,
             |last_seen| crate::device_settings::row_is_online(last_seen, now_ms),
         ));
-        let actionable = mine && (own || online);
+        // #EXP-2372 (`loginCases`): a suspended own cloud device takes a
+        // sign-in too (the `agent_login` queue wakes it).
+        let cloud_state = crate::cloud_device::CloudDeviceSource::state_of(row, cx);
+        let actionable = mine && (own || domain::cloud_device::login_reachable(online, cloud_state.as_deref()));
         let installed = !row.agent_ids().is_empty() || !row.unauthed_agent_ids().is_empty();
         let device_id = row.device_id.clone().unwrap_or_default();
         let label: SharedString = row_name(row).into();

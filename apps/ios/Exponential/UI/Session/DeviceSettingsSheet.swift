@@ -376,7 +376,7 @@ struct DeviceSettingsSheet: View {
                     EmptyView()
                 } trailing: {
                     if savingName {
-                        ProgressView().controlSize(.small)
+                        InlineSpinner(size: InlineSpinner.compact, color: InlineSpinner.systemColor)
                     }
                 }
                 .focused($nameFocused)
@@ -945,7 +945,7 @@ struct DeviceSettingsSheet: View {
             GlassPill("Queued", icon: AppIcons.uiUpdate, enabled: false)
         } else if isUpdating(device) {
             HStack(spacing: 6) {
-                ProgressView().controlSize(.mini)
+                InlineSpinner(size: InlineSpinner.compact, color: InlineSpinner.systemColor)
                 Text("Updating…")
                     .font(.expCaption)
                     .foregroundStyle(.white.opacity(TextOpacity.tertiary))

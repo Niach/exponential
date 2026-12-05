@@ -1806,6 +1806,10 @@ pub(crate) fn open_add_server_dialog(window: &mut Window, cx: &mut gpui::App) {
     // #EXP-2369: the cloud card, FIRST in the block (with an active plan or
     // a live cloud device).
     let cloud_card: Rc<RefCell<Option<Entity<crate::cloud_device::CloudCard>>>> = Rc::new(RefCell::new(None));
+    // #EXP-2372: the dialog's team (the screen's under it): `cloud.create
+    // {teamId}` and the first prompt's.
+    let cloud_team = crate::navigation::nav_for_window_id(window.window_handle().window_id(), cx)
+        .and_then(|nav| crate::navigation::screen_team_id(&nav, cx));
     // #EXP-2175: the runner switches under the two cards.
     let runner_switches: Rc<RefCell<Option<Entity<crate::device_setup::RunnerSwitches>>>> =
         Rc::new(RefCell::new(None));
@@ -1830,10 +1834,11 @@ pub(crate) fn open_add_server_dialog(window: &mut Window, cx: &mut gpui::App) {
                 cx.new(|cx| crate::device_setup::RunnerSwitches::new(window, cx))
             })
             .clone();
-        let cloud = crate::cloud_device::live_card_shows(cx).then(|| {
+        let cloud = crate::cloud_device::live_card_shows(cloud_team.as_deref(), cx).then(|| {
+            let team = cloud_team.clone();
             cloud_card
                 .borrow_mut()
-                .get_or_insert_with(|| cx.new(|_| crate::cloud_device::CloudCard::live("add-device-cloud")))
+                .get_or_insert_with(|| cx.new(|_| crate::cloud_device::CloudCard::live("add-device-cloud", team)))
                 .clone()
         });
         gpui_component::v_flex()

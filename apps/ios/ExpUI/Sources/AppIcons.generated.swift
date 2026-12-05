@@ -157,6 +157,7 @@ public enum AppIcons {
         "arrow-left",
         "arrow-left-right",
         "arrow-right",
+        "arrow-up",
         "arrow-up-left",
         "arrow-up-right",
         "at-sign",
@@ -234,9 +235,16 @@ public enum AppIcons {
         "eye-off",
         "fast-forward",
         "file",
+        "file-archive",
+        "file-audio",
+        "file-code",
         "file-diff",
+        "file-image",
         "file-pen-line",
+        "file-play",
+        "file-spreadsheet",
         "file-text",
+        "files",
         "fingerprint",
         "flag",
         "flame",
@@ -279,8 +287,10 @@ public enum AppIcons {
         "laptop",
         "layers",
         "layers-2",
+        "layout-dashboard",
         "layout-grid",
         "leaf",
+        "life-buoy",
         "lightbulb",
         "link",
         "link-2",
@@ -297,6 +307,7 @@ public enum AppIcons {
         "log-out",
         "mail",
         "mail-open",
+        "mail-warning",
         "map",
         "map-pin",
         "maximize-2",
@@ -313,6 +324,7 @@ public enum AppIcons {
         "minus",
         "monitor",
         "monitor-off",
+        "monitor-up",
         "moon",
         "mountain",
         "move",
@@ -352,6 +364,7 @@ public enum AppIcons {
         "puzzle",
         "qr-code",
         "quote",
+        "radio",
         "refresh-cw",
         "remove-formatting",
         "repeat",
@@ -367,6 +380,7 @@ public enum AppIcons {
         "settings",
         "share-2",
         "shield",
+        "shield-ban",
         "shield-check",
         "shield-question-mark",
         "shopping-bag",
@@ -399,6 +413,7 @@ public enum AppIcons {
         "terminal",
         "trash-2",
         "tree-pine",
+        "trending-up",
         "triangle-alert",
         "trophy",
         "truck",
@@ -439,7 +454,22 @@ public enum AppIcons {
         "action-repository": "git-branch",
         "action-run": "play",
         "action-suggestion": "lightbulb",
+        "admin-connections": "radio",
+        "admin-conversions": "trending-up",
+        "admin-email": "mail-warning",
+        "admin-overview": "layout-dashboard",
+        "admin-performance": "activity",
+        "admin-suppress": "shield-ban",
+        "admin-suppressed": "shield-check",
         "app-editor-chat": "message-square",
+        "attachment-archive": "file-archive",
+        "attachment-audio": "file-audio",
+        "attachment-code": "file-code",
+        "attachment-file": "file",
+        "attachment-image": "file-image",
+        "attachment-spreadsheet": "file-spreadsheet",
+        "attachment-text": "file-text",
+        "attachment-video": "file-play",
         "auth-passkey": "fingerprint",
         "automation-off": "ban",
         "call-end": "phone-off",
@@ -463,6 +493,7 @@ public enum AppIcons {
         "coding-needs-input": "triangle-alert",
         "coding-plan": "clipboard-list",
         "coding-running": "play",
+        "coding-start": "monitor-up",
         "coding-stop": "circle-x",
         "coding-subagent": "bot",
         "coding-tool": "wrench",
@@ -621,6 +652,7 @@ public enum AppIcons {
         "status-in-progress": "progress-2-4",
         "status-in-review": "progress-3-4",
         "status-todo": "circle",
+        "support-help": "life-buoy",
         "support-open": "circle-dot",
         "support-resolved": "circle-check",
         "thread-results": "images",
@@ -648,6 +680,7 @@ public enum AppIcons {
         "ui-archive": "archive",
         "ui-arrow-down": "arrow-down",
         "ui-arrow-right": "arrow-right",
+        "ui-arrow-up": "arrow-up",
         "ui-assignee": "circle-user",
         "ui-attach": "paperclip",
         "ui-avatar-placeholder": "user",
@@ -682,6 +715,7 @@ public enum AppIcons {
         "ui-external-link": "external-link",
         "ui-favorite-off": "heart-off",
         "ui-file": "file",
+        "ui-files": "files",
         "ui-float": "panel-left-close",
         "ui-folder": "folder",
         "ui-folder-open": "folder-open",
@@ -710,13 +744,17 @@ public enum AppIcons {
         "ui-minus": "minus",
         "ui-more": "ellipsis",
         "ui-more-vertical": "ellipsis-vertical",
+        "ui-move-to-backlog": "list-todo",
+        "ui-no-action": "ban",
         "ui-offline": "wifi-off",
         "ui-organization": "building-2",
         "ui-owner": "crown",
         "ui-pane-collapse": "panel-right-close",
         "ui-permission": "shield-question-mark",
+        "ui-personal-account": "user",
         "ui-photos": "images",
         "ui-pin": "pin",
+        "ui-preview": "eye",
         "ui-print": "printer",
         "ui-private": "lock",
         "ui-properties": "sliders-horizontal",
@@ -812,8 +850,38 @@ public enum AppIcons {
     public static let actionRun: String = "play"
     /// Concept `action-suggestion`.
     public static let actionSuggestion: String = "lightbulb"
+    /// Concept `admin-connections`.
+    public static let adminConnections: String = "radio"
+    /// Concept `admin-conversions`.
+    public static let adminConversions: String = "trending-up"
+    /// Concept `admin-email`.
+    public static let adminEmail: String = "mail-warning"
+    /// Concept `admin-overview`.
+    public static let adminOverview: String = "layout-dashboard"
+    /// Concept `admin-performance`.
+    public static let adminPerformance: String = "activity"
+    /// Concept `admin-suppress`.
+    public static let adminSuppress: String = "shield-ban"
+    /// Concept `admin-suppressed`.
+    public static let adminSuppressed: String = "shield-check"
     /// Concept `app-editor-chat`.
     public static let appEditorChat: String = "message-square"
+    /// Concept `attachment-archive`.
+    public static let attachmentArchive: String = "file-archive"
+    /// Concept `attachment-audio`.
+    public static let attachmentAudio: String = "file-audio"
+    /// Concept `attachment-code`.
+    public static let attachmentCode: String = "file-code"
+    /// Concept `attachment-file`.
+    public static let attachmentFile: String = "file"
+    /// Concept `attachment-image`.
+    public static let attachmentImage: String = "file-image"
+    /// Concept `attachment-spreadsheet`.
+    public static let attachmentSpreadsheet: String = "file-spreadsheet"
+    /// Concept `attachment-text`.
+    public static let attachmentText: String = "file-text"
+    /// Concept `attachment-video`.
+    public static let attachmentVideo: String = "file-play"
     /// Concept `auth-passkey`.
     public static let authPasskey: String = "fingerprint"
     /// Concept `automation-off`.
@@ -860,6 +928,8 @@ public enum AppIcons {
     public static let codingPlan: String = "clipboard-list"
     /// Concept `coding-running`.
     public static let codingRunning: String = "play"
+    /// Concept `coding-start`.
+    public static let codingStart: String = "monitor-up"
     /// Concept `coding-stop`.
     public static let codingStop: String = "circle-x"
     /// Concept `coding-subagent`.
@@ -1176,6 +1246,8 @@ public enum AppIcons {
     public static let statusInReview: String = "progress-3-4"
     /// Concept `status-todo`.
     public static let statusTodo: String = "circle"
+    /// Concept `support-help`.
+    public static let supportHelp: String = "life-buoy"
     /// Concept `support-open`.
     public static let supportOpen: String = "circle-dot"
     /// Concept `support-resolved`.
@@ -1230,6 +1302,8 @@ public enum AppIcons {
     public static let uiArrowDown: String = "arrow-down"
     /// Concept `ui-arrow-right`.
     public static let uiArrowRight: String = "arrow-right"
+    /// Concept `ui-arrow-up`.
+    public static let uiArrowUp: String = "arrow-up"
     /// Concept `ui-assignee`.
     public static let uiAssignee: String = "circle-user"
     /// Concept `ui-attach`.
@@ -1298,6 +1372,8 @@ public enum AppIcons {
     public static let uiFavoriteOff: String = "heart-off"
     /// Concept `ui-file`.
     public static let uiFile: String = "file"
+    /// Concept `ui-files`.
+    public static let uiFiles: String = "files"
     /// Concept `ui-float`.
     public static let uiFloat: String = "panel-left-close"
     /// Concept `ui-folder`.
@@ -1354,6 +1430,10 @@ public enum AppIcons {
     public static let uiMore: String = "ellipsis"
     /// Concept `ui-more-vertical`.
     public static let uiMoreVertical: String = "ellipsis-vertical"
+    /// Concept `ui-move-to-backlog`.
+    public static let uiMoveToBacklog: String = "list-todo"
+    /// Concept `ui-no-action`.
+    public static let uiNoAction: String = "ban"
     /// Concept `ui-offline`.
     public static let uiOffline: String = "wifi-off"
     /// Concept `ui-organization`.
@@ -1364,10 +1444,14 @@ public enum AppIcons {
     public static let uiPaneCollapse: String = "panel-right-close"
     /// Concept `ui-permission`.
     public static let uiPermission: String = "shield-question-mark"
+    /// Concept `ui-personal-account`.
+    public static let uiPersonalAccount: String = "user"
     /// Concept `ui-photos`.
     public static let uiPhotos: String = "images"
     /// Concept `ui-pin`.
     public static let uiPin: String = "pin"
+    /// Concept `ui-preview`.
+    public static let uiPreview: String = "eye"
     /// Concept `ui-print`.
     public static let uiPrint: String = "printer"
     /// Concept `ui-private`.

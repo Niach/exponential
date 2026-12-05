@@ -734,6 +734,9 @@ private fun AuthenticatedNav(
                 EntityTarget.Inbox -> navController.navigate(MainTabs.INBOX) { launchSingleTop = true }
                 is EntityTarget.NewRepository -> navController.navigate(Routes.newRepository(target.teamId))
                 EntityTarget.Ci -> navController.navigate(Routes.CI) { launchSingleTop = true }
+                is EntityTarget.NewChat -> navController.navigateDeepLink(
+                    agentRoute(AgentComposerSeed(teamId = target.teamId, repositoryId = target.repositoryId, deviceId = target.deviceId)),
+                )
             }
         } }
     }

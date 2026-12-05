@@ -927,6 +927,10 @@ pub struct ScreensPanel {
     local_app: Option<Entity<crate::local_app_screen::LocalAppView>>,
     /// VAPP-93: the open specimen (rebuilt when another id opens).
     exponential_ui_specimen: Option<Entity<crate::exponential_ui_screen::ExponentialUiSpecimen>>,
+    /// #EXP-2424: the dev-only `specimen:` screen's scroller, and where
+    /// `EXP_DEV_SCROLL_TO=end` last parked it ([`dev_park_at_end`]).
+    specimen_scroll: gpui::ScrollHandle,
+    specimen_parked: std::cell::Cell<gpui::Pixels>,
     /// #EXP-1804: the open CI run page.
     ci_run: Option<Entity<crate::ci_run::CiRunView>>,
     /// EXP-746: one session screen per session a tab SHOWS, keyed by the
@@ -1317,6 +1321,8 @@ impl ScreensPanel {
             app_editor: None,
             local_app: None,
             exponential_ui_specimen: None,
+            specimen_scroll: gpui::ScrollHandle::new(),
+            specimen_parked: std::cell::Cell::new(gpui::px(0.)),
             ci_run: None,
             sessions: HashMap::new(),
             chats: HashMap::new(),
@@ -3117,13 +3123,19 @@ impl Render for ScreensPanel {
             }
             // EXP-1259: one specimen, full-window (dev-only).
             Some(Screen::Specimen { id }) => match crate::specimens::entries::find(id) {
-                Some(entry) => div()
-                    .id("specimen")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .p_6()
-                    .child((entry.render)(window, cx))
-                    .into_any_element(),
+                Some(entry) => {
+                    // #EXP-2424: a specimen taller than the capture window
+                    // (chat-selection's docked bar) parks at its end.
+                    dev_park_at_end(&self.specimen_scroll, &self.specimen_parked, window);
+                    div()
+                        .id("specimen")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.specimen_scroll)
+                        .p_6()
+                        .child((entry.render)(window, cx))
+                        .into_any_element()
+                }
                 None => self.render_empty(window, cx),
             },
             // EXP-851: nothing open at all (a fresh window, the last tab

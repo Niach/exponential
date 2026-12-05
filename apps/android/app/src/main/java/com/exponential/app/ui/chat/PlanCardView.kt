@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -71,6 +70,7 @@ import com.exponential.app.ui.components.DockSheetFooter
 import com.exponential.app.ui.components.DockSheetScope
 import com.exponential.app.ui.components.GlassHostMenu
 import com.exponential.app.ui.components.GlassMenuItem
+import com.exponential.app.ui.components.InlineSpinner
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.semantics.contentDescription
@@ -589,7 +589,7 @@ internal fun AnsweringLine() {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurface)
+        InlineSpinner(size = 12.dp, strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurface)
         Text(
             PlanCard.Copy.ANSWERING,
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),

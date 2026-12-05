@@ -3,8 +3,8 @@ import Foundation
 import XCTest
 
 // #EXP-2444 (P4a of #EXP-2408): every export of the domain core's facade
-// (`domain-ffi`, module `ExponentialDomainFFI`, compiled into ExpCore when
-// the mobile library is built: `ENET_NODE`) called once THROUGH the Swift
+// (`domain-ffi`, module `ExponentialDomainFFI`, compiled into ExpCore; since
+// #EXP-2453 in every build, the SwiftPM package's too) called once THROUGH the Swift
 // binding. This catches what the Rust replays cannot: names, optionals,
 // enums, nested lists and Unicode crossing the C ABI. The behaviour itself is
 // the fixtures' (replayed in `domain` and through the exports in
@@ -13,7 +13,6 @@ import XCTest
 // this table does not exercise (or the table names one that is gone).
 // Mirrors Android's DomainFfiSmokeTest case for case.
 
-#if ENET_NODE
 final class DomainFfiSmokeTests: XCTestCase {
     let now = "2026-11-27T10:30:00.000Z"
     let jobNowMs: Int64 = 1_794_564_600_000 // 2026-11-13T10:10:00Z
@@ -196,6 +195,17 @@ final class DomainFfiSmokeTests: XCTestCase {
                 XCTAssertEqual(items, [DcCiTraceItem(title: "Checkout", status: .done, description: "4s")])
             },
             "ci_run_log_view": { XCTAssertEqual(try ciRunLogView(text: "ok\n##[error]boom\n").highlight, [2]) },
+            // #EXP-2453: the run page's reads in one call.
+            "ci_run_page": {
+                let page = try ciRunPage(
+                    run: self.ciRun, jobs: [self.passed, self.job], pullRequest: nil, author: "Mara Lind", nowMs: self.jobNowMs,
+                    selected: nil, selectedSteps: [], log: "ok\n##[error]Error: boom\n"
+                )
+                XCTAssertEqual(page.selected, "j1")
+                XCTAssertEqual(page.jobStatuses, [.passed, .failed])
+                XCTAssertEqual(page.selectedSummary, "Failed after 8m 25s on mint")
+                XCTAssertEqual(page.failureSummary, DcCiFailureSummary(title: "Failed in test (linux)", message: "Error: boom"))
+            },
             "ci_run_actions": { XCTAssertEqual(try ciRunActions(run: self.ciRun), DcCiRunActions(primary: .rerunFailed, fix: true, menu: ["rerunAll"])) },
             "ci_run_fix_prompt": {
                 XCTAssertTrue(try ciRunFixPrompt(run: self.ciRun, repository: "acme/engine", job: "test (linux)", log: "boom").hasPrefix("CI run #12 (ci) failed on acme/engine"))
@@ -302,6 +312,14 @@ final class DomainFfiSmokeTests: XCTestCase {
                 XCTAssertEqual(parsed.files.map(\.path), ["src/café.rs"])
                 XCTAssertEqual(parsed.files.first?.additions, 2)
             },
+            // #EXP-2453: the same parse as one byte payload (the diff screen).
+            "diff_parse_compact": {
+                let bytes = [UInt8](try diffParseCompact(text: self.unified))
+                let path = Array("src/café.rs".utf8)
+                XCTAssertEqual(Array(bytes[0..<12]), [0xFF, 0xFF, 0xFF, 0xFF, 1, 0, 0, 0, UInt8(path.count), 0, 0, 0])
+                XCTAssertEqual(Array(bytes[12..<(12 + path.count)]), path)
+                XCTAssertEqual(Diff.parse(self.unified), Diff.Parsed(try diffParse(text: self.unified)))
+            },
             "diff_parse_patch": { XCTAssertEqual(self.file.hunks.first?.lines.map(\.kind), [.context, .del, .add, .add]) },
             "diff_from_pull_file": {
                 let pulled = try diffFromPullFile(filename: "b.rs", previousFilename: "a.rs", status: "renamed", additions: 3, deletions: 1, patch: nil)
@@ -322,6 +340,13 @@ final class DomainFfiSmokeTests: XCTestCase {
             "diff_deletions_label": { XCTAssertEqual(try diffDeletionsLabel(n: 3), "−3") },
             "diff_summary_label": { XCTAssertEqual(try diffSummaryLabel(files: 1, additions: 2, deletions: 1), "1 file +2 −1") },
             "diff_render": { XCTAssertFalse(try diffRender(parsed: diffParse(text: self.unified)).isEmpty) },
+            // #EXP-2453: the same tree over bytes (`DiffTree.fileTree`).
+            "diff_file_tree_compact": {
+                let files = Diff.parse(self.unified).files + [Diff.File(path: "src/b.rs", additions: 1), Diff.File(path: "README.md")]
+                let compact = try DiffTree.Node.tree(compact: diffFileTreeCompact(files: DiffTree.Node.compact(files), query: ""))
+                XCTAssertEqual(compact, try diffFileTree(files: files.map(\.dc), query: "").map(DiffTree.Node.init))
+                XCTAssertEqual(compact.first?.kind, .dir)
+            },
             "diff_file_tree": {
                 let tree = try diffFileTree(files: [self.file], query: "")
                 XCTAssertEqual(tree.first?.kind, .dir)
@@ -360,4 +385,3 @@ final class DomainFfiSmokeTests: XCTestCase {
         }
     }
 }
-#endif

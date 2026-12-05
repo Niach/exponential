@@ -1,11 +1,17 @@
 package com.exponential.app.ui.theme
 
 /**
- * The 20-swatch label color palette: design-tokens `swatch.labelAuto`
- * (#EXP-2426), the same generated list iOS's `autoLabelPalette` reads, so a
- * label created or recolored on either client offers the same choices.
+ * The two label palettes, both generated from design-tokens' `swatch` group
+ * (#EXP-2426). [picker] is what every colour picker offers (board, label,
+ * agent, app): `swatch.label`, the list web, iOS and desktop pickers read,
+ * same 20 swatches in the same order (#EXP-2485). [colors] is ONLY the
+ * quick-create auto palette behind [autoColor] (`swatch.labelAuto`, iOS's
+ * `autoLabelPalette` too), so a quick-created label gets the same colour on
+ * every client.
  */
 object LabelPalette {
+    val picker: List<String> = DesignTokens.Swatch.Label
+
     val colors: List<String> = DesignTokens.Swatch.LabelAuto
 
     /**

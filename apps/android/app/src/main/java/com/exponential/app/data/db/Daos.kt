@@ -1461,6 +1461,21 @@ interface DesignSystemDefaultDao {
 /** #EXP-2369: one cloud device's busy-session count ([CloudDeviceDao.observeBusySessions]). */
 data class CloudBusyCount(val deviceRowId: String, val busy: Int)
 
+/**
+ * #EXP-2372 (cloud-device.json `firstPromptCases`): a cloud device's starter
+ * repository ([CloudDeviceDao.observeStarters]): its team's slug (the remote
+ * `exp://<team>/hello`), the device's machine id and how many sessions (ended
+ * ones count) ran on it.
+ */
+data class CloudStarterRow(
+    val cloudId: String,
+    val repositoryId: String,
+    val teamId: String,
+    val teamSlug: String?,
+    val machineId: String?,
+    val sessions: Int,
+)
+
 /** #EXP-2363: the synced `cloud_devices` shape (the member's cloud device). */
 @Dao
 interface CloudDeviceDao {
@@ -1480,6 +1495,18 @@ interface CloudDeviceDao {
             "GROUP BY cd.device_row_id",
     )
     fun observeBusySessions(): Flow<List<CloudBusyCount>>
+
+    /** #EXP-2372: every cloud device whose starter repository is synced ([CloudStarterRow]). */
+    @Query(
+        "SELECT cd.id AS cloudId, r.id AS repositoryId, r.team_id AS teamId, t.slug AS teamSlug, " +
+            "d.device_id AS machineId, " +
+            "(SELECT COUNT(*) FROM sessions s WHERE s.device_id = d.device_id) AS sessions " +
+            "FROM cloud_devices cd " +
+            "JOIN repositories r ON r.id = cd.starter_repository_id " +
+            "LEFT JOIN teams t ON t.id = r.team_id " +
+            "LEFT JOIN devices d ON d.id = cd.device_row_id",
+    )
+    fun observeStarters(): Flow<List<CloudStarterRow>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: CloudDeviceEntity)

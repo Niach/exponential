@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react"
-import { Download } from "lucide-react"
 import {
   Button,
   Dialog,
@@ -10,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
   SkeletonRows,
+  conceptIcon,
 } from "@exp/ui"
 import { ReadMarkdown } from "@/components/read-markdown"
 import {
@@ -17,6 +17,8 @@ import {
   buildAttachmentDownloadUrl,
   formatAttachmentSize,
 } from "@/lib/attachment-files"
+
+const Download = conceptIcon(`ui-download`)
 
 /** The row fields the preview needs — every attachment list has them. */
 export interface MarkdownPreviewTarget {

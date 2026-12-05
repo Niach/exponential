@@ -213,9 +213,7 @@ private struct PictureViewerPage: View {
         Group {
             switch phase {
             case .loading:
-                ProgressView()
-                    .controlSize(.regular)
-                    .tint(.white)
+                InlineSpinner(size: InlineSpinner.regular, color: .white)
             case .failed:
                 Text("Image unavailable")
                     .font(.expCallout)

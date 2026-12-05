@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Github, X } from "lucide-react"
 import type { NestedNode } from "@exponential_app/eui"
 import type { SurfaceActionEvent } from "@exponential_app/eui-react"
 import { DEFAULT_ACCENT_COLOR, type BoardIcon } from "@exp/db-schema/domain"
 import { slugPreview, TEAM_SETUP_COPY, type SetupEntry } from "@exp/domain-contract/team-setup"
-import { Button, GlassGroup, Pill } from "@exp/ui"
+import { Button, GlassGroup, Pill, conceptIcon } from "@exp/ui"
 import { trpc } from "@/lib/trpc-client"
 import { invalidateSessionCache } from "@/lib/auth/client"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
@@ -19,6 +18,9 @@ import { derivePrefix } from "@/lib/board"
 import { fillPromptTemplate } from "@/lib/prompts"
 import { CiSurface } from "@/components/ci/ci-surface"
 import { StepBody, StepCard, StepNav } from "@/components/onboarding/step-card"
+
+const Github = conceptIcon(`ui-github`)
+const X = conceptIcon(`ui-close`)
 
 const COPY = TEAM_SETUP_COPY.board
 

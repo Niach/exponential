@@ -40,8 +40,8 @@ vi.mock(`@/lib/integrations/github-app`, async (importOriginal) => ({
 
 const ready = await probeRealDb(`
   SELECT (
-    EXISTS (SELECT 1 FROM information_schema.columns
-      WHERE table_name = 'sessions' AND column_name = 'wake_on')
+    EXISTS (SELECT 1 FROM information_schema.tables
+      WHERE table_name = 'session_watches')
     AND EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'populate_message_session_mirrors')
   ) AS ok
 `)
