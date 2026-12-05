@@ -57,6 +57,26 @@ export const CONTRACT_STEPS: ContractStep[] = [
     drops: [{ table: `pins` }],
     sql: `DROP TABLE IF EXISTS "pins" CASCADE; DROP TYPE IF EXISTS "public"."pin_kind"`,
   },
+  // #EXP-2472: objects nothing reads or writes. `conversation_members` was
+  // never written (NEW-8 never shipped); `sessions.wake_on` moved to
+  // `session_watches` (#NEW-49); `email_deliveries.notification_id` was the
+  // pre-digest per-notification ledger. Migration 0327 dropped their index
+  // and constraints in-band.
+  {
+    id: `0327_drop_conversation_members`,
+    drops: [{ table: `conversation_members` }],
+    sql: `DROP TABLE IF EXISTS "conversation_members"`,
+  },
+  {
+    id: `0327_drop_sessions_wake_on`,
+    drops: [{ table: `sessions`, column: `wake_on` }],
+    sql: `ALTER TABLE "sessions" DROP COLUMN IF EXISTS "wake_on"`,
+  },
+  {
+    id: `0327_drop_email_deliveries_notification_id`,
+    drops: [{ table: `email_deliveries`, column: `notification_id` }],
+    sql: `ALTER TABLE "email_deliveries" DROP COLUMN IF EXISTS "notification_id"`,
+  },
 ]
 
 // A statement that breaks the release still serving during a rollout.
