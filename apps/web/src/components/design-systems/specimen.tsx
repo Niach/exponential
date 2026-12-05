@@ -12,6 +12,7 @@ import {
 } from "@exp/domain-contract/design-system-pages"
 import type { DesignSystemDocument, DesignSystemSource } from "@exp/domain-contract/design-systems"
 import { Button, DesignSystemSurface, GlassSectionHeader, ListRow, Pill, SegmentedControl, SETTINGS_LIST_CLASS, conceptIcon } from "@exp/ui"
+import { cn } from "@/lib/utils"
 
 // #EXP-2329 (fixtures/design-system-pages.json SPECIMEN PAGE): the component
 // specimen and the screen specimens of ONE document, painted by the genUI
@@ -53,7 +54,7 @@ export function DesignSystemSpecimens({
     <div className="flex flex-col gap-6" data-testid={TEST_IDS.specimen}>
       <section className="flex flex-col gap-2">
         <GlassSectionHeader label={COPY.sections.components} />
-        <SpecimenFrame>
+        <SpecimenFrame padded>
           <DesignSystemSurface
             surface={DESIGN_SYSTEM_SPECIMEN.components}
             theme={theme}
@@ -87,10 +88,11 @@ export function DesignSystemSpecimens({
 }
 
 /** The framed box a specimen surface paints in (the surface's own ground). */
-function SpecimenFrame({ children, height }: { children: React.ReactNode; height?: number }) {
+function SpecimenFrame({ children, height, padded }: { children: React.ReactNode; height?: number; padded?: boolean }) {
+  // #EXP-2425: the component specimen sits 16 in from its frame ×4, never flush on the border.
   return (
     <div
-      className="overflow-hidden rounded-xl border border-glass-stroke-card"
+      className={cn(`overflow-hidden rounded-xl border border-glass-stroke-card`, padded && `p-4`)}
       style={height ? { height, overflowY: `auto` } : undefined}
     >
       {children}
