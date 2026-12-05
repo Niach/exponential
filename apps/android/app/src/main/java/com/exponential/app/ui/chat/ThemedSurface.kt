@@ -3,10 +3,13 @@ package com.exponential.app.ui.chat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import at.exponential.ui.compose.ExponentialSurface
 import at.exponential.ui.model.SurfaceOptions
 import at.exponential.ui.model.SurfaceSettings
@@ -51,6 +54,7 @@ fun ThemedSurface(
     density: String = "default",
     modifier: Modifier = Modifier,
     background: Boolean = false,
+    contentPadding: Dp = 0.dp,
 ) {
     if (!surface.readable) return
     val theme = remember(themeJson) { themeJson?.let { ThemeHandle.loadOrDefault(it) } }
@@ -70,6 +74,7 @@ fun ThemedSurface(
         modifier
             .fillMaxWidth()
             .then(if (canvas != null) Modifier.background(canvas) else Modifier)
+            .padding(contentPadding)
             .blockTouches(),
     ) { ExponentialSurface(model) }
 }
@@ -84,11 +89,12 @@ fun ThemedSurface(
     density: String = "default",
     modifier: Modifier = Modifier,
     background: Boolean = false,
+    contentPadding: Dp = 0.dp,
 ) {
     val surface = remember(surfaceJson) {
         runCatching { SessionTree.cardSurface(Json.parseToJsonElement(surfaceJson)) }.getOrNull()
     } ?: return
-    ThemedSurface(surface, themeJson, mode, density, modifier, background)
+    ThemedSurface(surface, themeJson, mode, density, modifier, background, contentPadding)
 }
 
 /** [ThemedSurface] over a parsed surface element. */
@@ -100,7 +106,8 @@ fun ThemedSurface(
     density: String = "default",
     modifier: Modifier = Modifier,
     background: Boolean = false,
+    contentPadding: Dp = 0.dp,
 ) {
     val parsed = remember(surface) { SessionTree.cardSurface(surface) } ?: return
-    ThemedSurface(parsed, themeJson, mode, density, modifier, background)
+    ThemedSurface(parsed, themeJson, mode, density, modifier, background, contentPadding)
 }
