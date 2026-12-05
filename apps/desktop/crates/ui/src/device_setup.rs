@@ -29,7 +29,7 @@
 use std::time::Duration;
 
 use gpui::{
-    div, px, App, AppContext as _, ClipboardItem, Entity, IntoElement, ParentElement, Render,
+    div, App, AppContext as _, ClipboardItem, Entity, IntoElement, ParentElement, Render,
     SharedString, Styled, Subscription, Task, Window,
 };
 use gpui_component::{
