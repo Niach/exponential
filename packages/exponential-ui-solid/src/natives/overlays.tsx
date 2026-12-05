@@ -20,13 +20,14 @@
 import { For, Show, createContext, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, onMount, untrack, useContext, type Accessor, type Component, type JSX } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import type { VirtualElement } from "@floating-ui/dom"
-import { OVERLAY_OFFSET, OVERLAY_PADDING } from "@exponential_app/eui"
-import { absolutePath, findAnchor, isFieldAnchorElement, isPickerPopover, propColor, popoverPanelWidth, holdDialogBottom, isBinding, linkAnchor, markAnchor, overlayOpenFocus, tooltipFocusHost, tooltipPhysicalSide, watchAnchor, withinAnchor, withinOtherOverlay, hostedPopupOf, mountHostedPopup, imageMenuOwns, menuSwitchParts, switchTravel, type AnchorLink, type HostedPopup } from "@exponential_app/eui/web"
+import { MENU_SHEET_BREAKPOINT, OVERLAY_OFFSET, OVERLAY_PADDING, menuSheetMedia, type UiNode } from "@exponential_app/eui"
+import { MENU_OPEN_EVENT, absolutePath, findAnchor, isFieldAnchorElement, isPickerPopover, propColor, popoverPanelWidth, holdDialogBottom, isBinding, linkAnchor, markAnchor, overlayOpenFocus, tooltipFocusHost, tooltipPhysicalSide, watchAnchor, withinAnchor, withinOtherOverlay, hostedPopupOf, mountHostedPopup, imageMenuOwns, menuSwitchParts, switchTravel, type AnchorLink, type HostedPopup } from "@exponential_app/eui/web"
 import { useSurfaceContext } from "../context"
 import { ClosePickerContext, CloseOnSubmitContext } from "../form"
 import { IconGlyph } from "../icons"
 import type { NativeProps } from "../node-view"
 import { createBoundState } from "./bound"
+import { createMediaQuery } from "../platform"
 import { bool, BuiltinIcon, css, num, objects, parts, str, type Attrs, type PartFn } from "./shared"
 import { SearchBody, type SearchItem } from "./search"
 import { MenuPreviewContext, MenuPreviewPanel, anyPreview, createMenuPreview, hasPreview, insidePreview, menuPreviewRow, useMenuPreviewApi } from "./menu-preview"
@@ -1153,9 +1154,31 @@ function createMenuRoot(props: NativeProps, part: PartFn, close: () => void, ope
   return { close, dir: () => ctx.direction, overlay: `Menu`, openOn, part, emit: props.emit, scope: () => props.scope }
 }
 
+/** #EXP-2460: the Drawer recipe props a Menu's bottom sheet paints with. */
+const MENU_SHEET_PROPS = { side: `bottom`, dismissible: true }
+
+/** #EXP-2460 (overlay-geometry.json `sheet`): a press Menu on a compact
+ *  touch viewport (`menuSheetMedia` at the theme's `md`), and not hosted,
+ *  presents as THE bottom action sheet: the Drawer's
+ *  overlay, content and handle parts (a drag down dismisses), its rows the
+ *  Menu's. The Drawer parts while it does, else null. */
+function createMenuSheet(node: () => UiNode): Accessor<PartFn | null> {
+  const ctx = useSurfaceContext()
+  const md = () => Number(ctx.theme.tokens.breakpoint?.md) || MENU_SHEET_BREAKPOINT
+  const compact = createMemo(() => createMediaQuery(menuSheetMedia(md()))())
+  const sheetPart = parts({
+    get node() {
+      return { ...node(), component: `Drawer`, recipe: undefined }
+    },
+    props: MENU_SHEET_PROPS,
+  })
+  return () => (compact() && !ctx.host.popupHost ? sheetPart : null)
+}
+
 function PressMenuOpening(props: NativeProps): JSX.Element {
   const ctx = useSurfaceContext()
   const part = parts(props)
+  const sheet = createMenuSheet(() => props.node)
   const label = () => str(props.props.label)
   const icon = () => str(props.props.icon)
   // #EDE-253: `open` (bindable, like Popover's): a host opens it; a dismiss,
@@ -1169,9 +1192,18 @@ function PressMenuOpening(props: NativeProps): JSX.Element {
   const [wrapper, setWrapper] = createSignal<HTMLElement>()
   const contentId = createUniqueId()
   const linked = createAnchor(anchorId, wrapper, { haspopup: `menu`, toggle: () => setOpen(!untrack(open)), open: () => setOpen(true) }, open, contentId)
+  // #EXP-2460: a Row's long-press (`attachRowLongPress`) opens this Menu.
+  createEffect(() => {
+    const el = wrapper()
+    if (!el) return
+    const onOpen = () => setOpen(true)
+    el.addEventListener(MENU_OPEN_EVENT, onOpen)
+    onCleanup(() => el.removeEventListener(MENU_OPEN_EVENT, onOpen))
+  })
   return (
     <PressMenu
       part={part}
+      sheet={sheet}
       emit={props.emit}
       scope={props.scope}
       items={objects<MenuItem>(props.props.items)}
@@ -1250,6 +1282,9 @@ export function PressMenu(props: {
   contentId?: string
   /** VAPP-281: the Menu's id: `host.popupHost` may host it outside the surface. */
   hostAs?: string
+  /** #EXP-2460: the Drawer parts while the Menu presents as the bottom
+   *  sheet (`createMenuSheet`), else null. */
+  sheet?: Accessor<PartFn | null>
   trigger: (t: PressMenuTrigger) => JSX.Element
 }): JSX.Element {
   const ctx = useSurfaceContext()
@@ -1265,6 +1300,8 @@ export function PressMenu(props: {
   const root: MenuRoot = { close: () => setOpen(false), dir: () => ctx.direction, overlay: `Menu`, openOn: `press`, part: props.part, emit: props.emit, scope: () => props.scope }
   const preview = createMenuPreview(open)
   const presence = createPresence(open)
+  const sheet = () => props.sheet?.() ?? null
+  const drag = createDragToDismiss(() => `bottom`, () => !!sheet(), () => setOpen(false), () => ctx.reducedMotion)
   let interactedOutside = false
   const triggerAttrs = (): Attrs => ({
     type: `button`,
@@ -1290,12 +1327,20 @@ export function PressMenu(props: {
     <MenuRootContext.Provider value={root}>
     <MenuPreviewContext.Provider value={anyPreview(props.items) ? preview : null}>
       {props.trigger({ ref: setTrigger, attrs: triggerAttrs, onPointerDown, onKeyDown })}
+      <Show when={open() && sheet()}>
+        {(s) => (
+          <LayerPortal mount={ctx.portal ?? document.body}>
+            <div data-state="open" {...s()(`overlay`, `open`)} data-xui-overlay-backdrop="Menu" style={{ "pointer-events": `auto` }} aria-hidden="true" />
+          </LayerPortal>
+        )}
+      </Show>
       <LayerPortal mount={popupMount(hosted(), ctx.portal)}>
         <Show when={presence.mounted()}>
           <MenuContent
             anchor={trigger()}
-            side={props.side ?? `bottom`}
-            align={props.align ?? `start`}
+            side={sheet() ? `bottom` : (props.side ?? `bottom`)}
+            align={sheet() ? `start` : (props.align ?? `start`)}
+            avoidCollisions={sheet() ? false : undefined}
             sideOffset={OVERLAY_OFFSET}
             dir={root.dir()}
             kind={menuKind(root)}
@@ -1303,8 +1348,17 @@ export function PressMenu(props: {
             id={contentId}
             labelledBy={triggerId}
             state={() => (open() ? `open` : `closed`)}
-            attrs={() => ({ ...props.part(`content`, open() && `open`), "data-xui-overlay": `Menu`, "data-open-on": `press` })}
-            setContent={(el) => el && presence.ref(el)}
+            attrs={() => {
+              const s = sheet()
+              // #EXP-2460: the bottom sheet (the popper wrapper pinned to the
+              // viewport's bottom edge by the base CSS on `data-xui-sheet`).
+              return s ? { ...s(`content`, open() && `open`), "data-xui-sheet": ``, "data-xui-overlay": `Menu`, "data-open-on": `press` } : { ...props.part(`content`, open() && `open`), "data-xui-overlay": `Menu`, "data-open-on": `press` }
+            }}
+            setContent={(el) => {
+              if (!el) return
+              presence.ref(el)
+              drag.setPanel(el)
+            }}
             onDismiss={() => setOpen(false)}
             onInteractOutside={(e) => {
               if (insidePreview(e)) return
@@ -1318,6 +1372,9 @@ export function PressMenu(props: {
               e.preventDefault()
             }}
           >
+            <Show when={sheet()}>
+              {(s) => <div {...s()(`handle`)} aria-hidden="true" onPointerDown={drag.onPointerDown} onPointerMove={drag.onPointerMove} onPointerUp={drag.onPointerUp} on:pointercancel={drag.onPointerCancel} />}
+            </Show>
             <MenuEntries items={props.items} raws={props.raws} path="" />
           </MenuContent>
         </Show>

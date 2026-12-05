@@ -3600,7 +3600,7 @@
       "group": "overlay",
       "lite": false,
       "specimenId": "exponential-ui-menu",
-      "description": "Actions, checkboxes, groups, submenus; opens from its child.",
+      "description": "Actions, checkboxes, groups, submenus; opens from its child; phones: a bottom action sheet.",
       "children": "one",
       "slots": [],
       "events": [
@@ -8064,7 +8064,7 @@
       "group": "list",
       "lite": true,
       "specimenId": "exponential-ui-row",
-      "description": "THE list row: lead, title, subtitle, trailing meta/value/slot; nests, folds.",
+      "description": "THE list row: lead, title, subtitle, trailing meta/value/slot; nests, folds; a long-press opens its trailing Menu.",
       "children": "many",
       "slots": [
         "leading",

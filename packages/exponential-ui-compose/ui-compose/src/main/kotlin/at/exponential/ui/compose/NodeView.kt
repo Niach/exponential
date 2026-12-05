@@ -290,7 +290,7 @@ private fun NodeBody(index: Int, node: NodeInfo, model: SurfaceModel, modifier: 
                     enabled = !disabled,
                     onLongClick = when {
                         tooltip != null -> ({ toggleTooltip(model, tooltip) })
-                        else -> imageOrContextMenu(node, model)
+                        else -> rowLongPress(index, node, model) ?: imageOrContextMenu(node, model)
                     },
                     onClick = { model.press(index) },
                 )
@@ -312,6 +312,8 @@ private fun NodeBody(index: Int, node: NodeInfo, model: SurfaceModel, modifier: 
             detectTapGestures(onLongPress = { toggleTooltip(model, tooltip) })
         }
         isImageMenuNode(node, model) -> Modifier.pointerInput(node.id, model.host) { imageLongPress(node, model) }
+        // #EXP-2460: a static Row with a trailing Menu still opens it on a long press.
+        rowMenu(node, model) != null -> Modifier.pointerInput(node.id) { detectTapGestures(onLongPress = { model.fire(index, "contextmenu") }) }
         else -> contextMenuOwner(node, model)?.let { owner ->
             Modifier.pointerInput(owner) { detectTapGestures(onLongPress = { openContextMenu(model, owner) }) }
         } ?: Modifier
@@ -649,6 +651,43 @@ private fun tooltipTarget(node: NodeInfo, model: SurfaceModel): String? {
 /** A long press on a Tooltip trigger toggles it (touch has no hover). */
 private fun toggleTooltip(model: SurfaceModel, target: String) {
     model.setOpen(target, model.layers.none { it.owner == target })
+}
+
+/**
+ * #EXP-2460 (interactions-round1.json `rowLongPress`): a Row's root opens the
+ * LAST press Menu inside it (its trailing slot's ⋯; never a nested Row's) on
+ * a long press, the core's `contextmenu` on the row (a phone: the Menu's
+ * bottom action sheet). Only the root takes the gesture, so its parts keep
+ * their taps.
+ */
+internal fun rowMenu(node: NodeInfo, model: SurfaceModel): String? {
+    if (node.macroName != "Row" || node.owner != null) return null
+    var found: String? = null
+    val stack = ArrayDeque(node.children.reversed())
+    var guard = 0
+    while (stack.isNotEmpty() && guard < 10_000) {
+        guard += 1
+        val c = model.node(stack.removeLast()) ?: continue
+        if (c.removed || c.layer != node.layer || (c.macroName == "Row" && c.owner == null)) continue
+        if (c.component == "Menu" && c.part == null && !c.isContextMenu) {
+            found = c.id
+            continue
+        }
+        for (k in c.children.reversed()) stack.addLast(k)
+    }
+    return found
+}
+
+/**
+ * #EXP-2460: the long press of a Row root: its trailing Menu opens (the
+ * core's `contextmenu` on the row; without one the core walks on to an
+ * enclosing context Menu, else nothing); either way the release after it is
+ * no `press` (interactions-round1.json `rowLongPress`). Null off a Row root.
+ */
+private fun rowLongPress(index: Int, node: NodeInfo, model: SurfaceModel): (() -> Unit)? {
+    if (node.macroName != "Row" || node.owner != null) return null
+    if (rowMenu(node, model) != null) return { model.fire(index, "contextmenu") }
+    return imageOrContextMenu(node, model) ?: { model.fire(index, "contextmenu") }
 }
 
 /** The context Menu (`openOn: contextmenu`) whose target contains this node (a long press opens it, round 1). */

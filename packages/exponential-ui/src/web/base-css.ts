@@ -314,6 +314,10 @@ ${TOUCH_CSS}
 [data-xui-overlay-root="stretch"].xui-el{align-items:stretch}
 [data-xui-overlay-root="none"].xui-el{display:contents}
 [data-xui-hosted]>[data-radix-popper-content-wrapper]{position:static!important;transform:none!important;min-width:0!important}
+[data-radix-popper-content-wrapper]:has(>[data-xui-sheet]){position:fixed!important;inset:auto 0 0 0!important;transform:none!important;min-width:0!important}
+.xui-Drawer-content[data-xui-sheet]{max-height:85dvh!important}
+.xui-Drawer-content[data-xui-sheet]>.xui-Menu-item{white-space:normal;flex-shrink:0}
+@media (hover:none){[data-xui-part="Row/root"]:has([data-xui-c="Menu"][data-r-open-on="press"]){-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}}
 .xui-trigger{display:flex;flex-direction:row;align-items:stretch;flex:1 1 auto;min-width:0}
 .xui-Tooltip-anchor{display:flex;flex-direction:row;flex:1 1 auto;min-width:0}
 .xui-field-column{display:flex;flex-direction:column;gap:var(--xui-spacing-xs);min-width:0}

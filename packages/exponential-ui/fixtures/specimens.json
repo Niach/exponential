@@ -18696,6 +18696,69 @@
             ]
           },
           {
+            "id": "specimen_row_case_11",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_row_case_11_label",
+                "component": "Text",
+                "props": {
+                  "text": "trailing · a Menu (long-press opens it)",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c11_waiting",
+                "component": "Row",
+                "props": {
+                  "title": "Fix the login redirect",
+                  "identifier": "EXP-12",
+                  "subtitle": "Working · wakes on its reply",
+                  "meta": "12m",
+                  "icon": "coding-running",
+                  "pressable": true
+                },
+                "slots": {
+                  "trailing": {
+                    "id": "c11_waiting_menu",
+                    "component": "Menu",
+                    "props": {
+                      "items": [
+                        {
+                          "label": "Open session",
+                          "value": "open",
+                          "icon": "ui-external-link"
+                        },
+                        {
+                          "label": "Stop waiting",
+                          "value": "stop",
+                          "icon": "ui-stop"
+                        }
+                      ]
+                    },
+                    "children": [
+                      {
+                        "id": "c11_waiting_more",
+                        "component": "Button",
+                        "props": {
+                          "icon": "ui-more",
+                          "label": "More",
+                          "variant": "ghost",
+                          "size": "icon-xs"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
             "id": "specimen_row_state_0",
             "component": "Stack",
             "props": {

@@ -27,6 +27,6 @@ export async function startHarness(): Promise<Harness> {
   }
 }
 
-export async function openPage(h: Harness, query: Query, viewport = { width: 1200, height: 900 }): Promise<Page> {
-  return openHarnessPage(h.browser, new URL(h.url({})).origin, query, viewport)
+export async function openPage(h: Harness, query: Query, viewport = { width: 1200, height: 900 }, opts: Parameters<typeof openHarnessPage>[4] = {}): Promise<Page> {
+  return openHarnessPage(h.browser, new URL(h.url({})).origin, query, viewport, opts)
 }

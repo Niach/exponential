@@ -1318,6 +1318,17 @@
         "result": "none"
       },
       {
+        "name": "repositories_sync",
+        "title": "Set repository sync",
+        "blurb": "Imports into or mirrors a hosted repository to another git host.",
+        "progressive": "Setting repository sync",
+        "done": "Set repository sync",
+        "progressiveMany": "Setting repository sync {n} times",
+        "doneMany": "Set repository sync {n} times",
+        "subjectKey": "repositoryId",
+        "result": "none"
+      },
+      {
         "name": "repositories_restore",
         "title": "Restore repository",
         "blurb": "Restores a hosted repository from one of its backups.",
@@ -2521,6 +2532,7 @@
       { "name": "repositories_run_log", "refs": "" },
       { "name": "repositories_rerun", "refs": "" },
       { "name": "repositories_restore", "refs": "" },
+      { "name": "repositories_sync", "refs": "" },
       { "name": "devices_list", "refs": "list:device@" },
       { "name": "devices_account_login", "refs": "" },
       { "name": "devices_share", "refs": "" },

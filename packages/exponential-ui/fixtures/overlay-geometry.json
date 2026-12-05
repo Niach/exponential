@@ -975,5 +975,78 @@
         }
       }
     ]
+  },
+  "sheet": {
+    "$comment": "#EXP-2460: WHERE a Menu opens (src/overlay.ts `menuPresentsAsSheet`, the core's `overlay::menu_presents_as_sheet`). A PRESS Menu (`openOn: press`, the default; an `anchor`ed one too) on a touch phone presents as a BOTTOM ACTION SHEET of its items instead of the anchored popup: the host's `formFactor` when set (`phone | wide`), else `phone` below the theme's `md` breakpoint (`md`, 768 by default, strict <), AND no hover-capable pointer (`hover: false`; a narrow desktop window keeps the popup), AND not a hosted popup (`hosted`, VAPP-281: the host's window system places it). A context Menu (`openOn: contextmenu`) still opens at the pointer. THE SHEET: the Drawer bottom-sheet path (the Drawer/overlay scrim, Drawer/content chrome, the Drawer/handle; `geometry`: the viewport's full width at x 0, its bottom edge on the viewport's, capped like a Drawer), its rows THE Menu/item rows at the sheet's full width (the shared theme's row height, not the platforms' taller action-sheet rows); a scrim tap, a drag down on it, Escape and back dismiss it like any dismiss (writes `open` false, fires `change`); a pick selects and closes it. Each renderer: the core (gpui, SwiftUI and Compose paint its layer as their Drawer sheet), React and Solid (the same recipes on compact viewports, matchMedia `(max-width: md - 0.02px) and (hover: none)`).",
+    "md": 768,
+    "cases": [
+      {
+        "name": "a phone: the action sheet",
+        "width": 390,
+        "hover": false,
+        "expected": "sheet"
+      },
+      {
+        "name": "a narrow desktop window (a mouse): the popup",
+        "width": 390,
+        "hover": true,
+        "expected": "popup"
+      },
+      {
+        "name": "a tablet without a pointer: the popup",
+        "width": 1024,
+        "hover": false,
+        "expected": "popup"
+      },
+      {
+        "name": "exactly md is not a phone",
+        "width": 768,
+        "hover": false,
+        "expected": "popup"
+      },
+      {
+        "name": "the host's phone frame (an editor preview) on a wide surface",
+        "width": 1024,
+        "hover": false,
+        "formFactor": "phone",
+        "expected": "sheet"
+      },
+      {
+        "name": "the host says wide on a narrow surface",
+        "width": 390,
+        "hover": false,
+        "formFactor": "wide",
+        "expected": "popup"
+      },
+      {
+        "name": "a context Menu opens at the pointer",
+        "width": 390,
+        "hover": false,
+        "openOn": "contextmenu",
+        "expected": "popup"
+      },
+      {
+        "name": "a hosted popup stays the host's",
+        "width": 390,
+        "hover": false,
+        "hosted": true,
+        "expected": "popup"
+      }
+    ],
+    "geometry": [
+      {
+        "name": "the sheet spans the viewport, its bottom on the viewport's",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        },
+        "height": 200,
+        "expected": {
+          "x": 0,
+          "y": 644,
+          "width": 390
+        }
+      }
+    ]
   }
 }

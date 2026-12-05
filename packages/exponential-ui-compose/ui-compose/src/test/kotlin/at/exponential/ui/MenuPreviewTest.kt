@@ -60,7 +60,9 @@ class MenuPreviewTest {
     fun setUp() = Fixtures.require()
 
     private fun mount(tree: JsonValue, host: RecordingHost, scope: kotlinx.coroutines.CoroutineScope): SurfaceModel {
-        val m = SurfaceModel("menu", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light), host, scope, noShaper)
+        // A mouse (hover): previews are a pointer feature; a touch phone's
+        // Menu is the bottom sheet (#EXP-2460).
+        val m = SurfaceModel("menu", SurfaceOptions(theme = ThemeHandle.builtin("neutral"), mode = Mode.Light, settings = at.exponential.ui.model.SurfaceSettings(hover = true)), host, scope, noShaper)
         m.fixedMeasure = true
         m.setNested(tree.json)
         m.setViewport(390f, 800f)

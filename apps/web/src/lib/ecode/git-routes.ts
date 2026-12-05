@@ -212,8 +212,14 @@ async function afterPush(caller: Caller, pushed: RefUpdate[]): Promise<void> {
   // (PR sync, CI, merge train), no mirror, no code index.
   const updates = pushed.filter((u) => !u.ref.startsWith(WIP))
   if (updates.length > 0) await announcePush(caller, updates)
+  const { queueMaintenance } = await import(`@/lib/ecode/jobs`)
+  // #EXP-2377: a push that moves the default branch is backed up like a
+  // landing (an import, a mirror source or a repo that never lands a PR had
+  // no bundle at all); a pending backup coalesces the next ones.
+  if (updates.some((u) => u.ref === `${HEADS}${caller.repo.defaultBranch}` && u.new !== null)) {
+    await queueMaintenance(caller.repo, { op: `backup` }).catch(() => null)
+  }
   if ((await livePacks(caller.repo.id)).length >= REPACK_AT) {
-    const { queueMaintenance } = await import(`@/lib/ecode/jobs`)
     await queueMaintenance(caller.repo, { op: `repack` }).catch(() => null)
   }
 }

@@ -1008,8 +1008,11 @@ impl SurfaceView {
                     .size_full(),
                 );
         }
-        // A Drawer's handle (or its sheet) drags toward its edge to dismiss.
-        if owner == "Drawer" && matches!(n.part.as_deref(), Some("handle" | "content")) {
+        // A Drawer's handle (or its sheet) drags toward its edge to dismiss;
+        // #EXP-2460: so does a Menu presented as a bottom sheet (its layer's
+        // kind is the Drawer's).
+        let sheet_menu = owner == "Menu" && n.owner.as_deref().is_some_and(|o| self.layers.iter().any(|l| l.owner == o && l.kind == "Drawer"));
+        if (owner == "Drawer" || sheet_menu) && matches!(n.part.as_deref(), Some("handle" | "content")) {
             let root = if n.part.as_deref() == Some("content") { Some(index) } else { n.owner.as_deref().and_then(|o| self.layers.iter().find(|l| l.owner == o)).map(|l| l.root) };
             if let Some(root) = root {
                 el = el.on_mouse_down(MouseButton::Left, cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| this.sheet_drag_start(root, ev.position, cx)));

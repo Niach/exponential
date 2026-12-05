@@ -140,6 +140,22 @@ fn room(side: OverlaySide, anchor: &Rect, viewport: &Size, padding: f64) -> f64 
     }
 }
 
+/// #EXP-2460 (`overlay-geometry.json` `sheet`, `src/overlay.ts`
+/// `menuPresentsAsSheet`): a PRESS Menu on a touch phone presents as a
+/// bottom action sheet of its items (the Drawer bottom-sheet path), not the
+/// anchored popup: the host's `form_factor` when set, else `phone` below
+/// `md` (strict), with no hover-capable pointer and not hosted. A context
+/// Menu (`context_menu`) opens at the pointer.
+pub fn menu_presents_as_sheet(width: f32, md: f32, form_factor: Option<crate::conditions::FormFactor>, hover: bool, hosted: bool, context_menu: bool) -> bool {
+    if context_menu || hover || hosted {
+        return false;
+    }
+    match form_factor {
+        Some(f) => f == crate::conditions::FormFactor::Phone,
+        None => width < md,
+    }
+}
+
 /// #EDE-65 (interactions-round1.json typeaheadFocus): a Popover whose
 /// `anchor` is a TEXT FIELD (a Composer, an Input or a Textarea: the node
 /// itself or its `field` part) is a typeahead: opening it never moves the
