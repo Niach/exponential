@@ -22,6 +22,10 @@ if (!ready.ok) console.info(`[cloud starter.real-db] skipped: ${ready.reason}`)
 
 const { cloudDeviceCloned, cloudDeviceRegistered, starterTeamFor, REPO_CLONE } = await import(`@/lib/cloud/starter`)
 
+/** A dozen round trips plus the starter repository's creation: vitest's
+ *  5 s default timed out in the loaded CI migrations job (#4077's run). */
+const REAL_DB_TIMEOUT = 30_000
+
 const id8 = () => crypto.randomUUID().slice(0, 8)
 const made = { users: [] as string[], teams: [] as string[] }
 
@@ -100,7 +104,7 @@ describe.skipIf(!ready.ok)(`cloud starter repository (real db)`, () => {
     const pending = (await commands(g.rowId)).find((c) => c.status === `pending`)!
     await cloudDeviceCloned(db, pending.id, false, `unknown command`)
     expect((await read(g.cloudId)).step).toBeNull()
-  })
+  }, REAL_DB_TIMEOUT)
 
   it(`no starter team (a member's team): register = ready, nothing queued`, async () => {
     const member = await user()
@@ -112,5 +116,5 @@ describe.skipIf(!ready.ok)(`cloud starter repository (real db)`, () => {
     expect(after.step).toBeNull()
     expect(after.starterRepositoryId).toBeNull()
     expect(await commands(g.rowId)).toHaveLength(0)
-  })
+  }, REAL_DB_TIMEOUT)
 })
