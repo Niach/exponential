@@ -120,7 +120,7 @@ class Round3Test {
     // #EXP-2460 (interactions-round1.json rowLongPress, overlay-geometry.json
     // sheet): a long press on a Row opens the Menu in its trailing slot, on a
     // phone as the Drawer's bottom sheet; a tap still presses the row.
-    private val rowMenuJson = """{"id":"root","component":"Box","children":[{"id":"r","component":"Row","props":{"title":"Fix the login redirect","subtitle":"Working","pressable":true},
+    private val rowMenuJson = """{"id":"root","component":"Box","style":{"display":"flex","flexDirection":"column"},"children":[{"id":"r","component":"Row","props":{"title":"Fix the login redirect","subtitle":"Working","pressable":true},
         "on":{"press":{"event":{"name":"press"}}},
         "slots":{"trailing":{"id":"m","component":"Menu","props":{"items":[{"label":"Open session","value":"open"},{"label":"Stop waiting","value":"stop","destructive":true}]},
           "on":{"select":{"event":{"name":"select"}}},
