@@ -1,6 +1,11 @@
 package com.exponential.app.ui.styleguide
 
 import androidx.compose.foundation.layout.Box
+import com.exponential.app.ui.components.GlassSegmentedControl
+import com.exponential.app.ui.components.PinnedScaffold
+import com.exponential.app.ui.components.PageHeader
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -137,22 +142,42 @@ const val RepoCiSpecimenTestId = "repo-ci-specimen"
 /** #EXP-1617 / #EXP-2169 (ci-page-view.json `repositoryId` cases, shot
  *  sg_repo-runs): the repo page's Runs tab = #EXP-2247 THE CI page's
  *  Overview · Merge queue of `acme/engine` over ci-page.json `scenario`, as
- *  a phone draws it (its switch works in place). */
+ *  a phone draws it (its switch works in place). #EXP-2425: inside the repo
+ *  page's own frame (RepoPageScreen): the PageHeader (back + the repo's full
+ *  name) and the repo tab strip on Runs, like iOS and web-mobile. */
 @Composable
 fun RepoRunsSpecimenScreen() {
     var tab by remember { mutableStateOf(CiPageView.REPO_TABS.first()) }
+    val repo = CiPageSpecimen.INPUT.repos.first { it.id == "repo-engine" }
     AppBackground {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp)
-                .testTag(RepoRunsSpecimenTestId),
-        ) {
-            RepoRunsTab(CiPageSpecimen.INPUT, "repo-engine", tab) { name, _, payload ->
-                val value = (payload?.get("value") as? JsonPrimitive)?.contentOrNull
-                if (name == CiPageView.Events.TAB && value in CiPageView.REPO_TABS) tab = value!!
+        PinnedScaffold(
+            topBar = {
+                PageHeader(title = repo.fullName, onBack = {}, modifier = Modifier.statusBarsPadding())
+            },
+        ) { padding ->
+            Column(
+                Modifier
+                    .padding(padding)
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp)
+                    .testTag(RepoRunsSpecimenTestId),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    GlassSegmentedControl(
+                        options = RepoPage.TABS.map { it.id },
+                        selected = RepoPage.TAB_RUNS,
+                        label = { id -> RepoPage.TABS.firstOrNull { it.id == id }?.label ?: id },
+                        onSelect = {},
+                        testTag = { id -> "repo-tab-$id" },
+                        hug = true,
+                    )
+                }
+                RepoRunsTab(CiPageSpecimen.INPUT, repo.id, tab) { name, _, payload ->
+                    val value = (payload?.get("value") as? JsonPrimitive)?.contentOrNull
+                    if (name == CiPageView.Events.TAB && value in CiPageView.REPO_TABS) tab = value!!
+                }
             }
         }
     }
