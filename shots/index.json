@@ -547,8 +547,8 @@
         "file": "shots/app-import/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 30620,
-        "sha256": "a9682e316a8fb25a5028f6b4a0e3f912a3462bac649739d04f90bf4e6d9fcd55"
+        "bytes": 30128,
+        "sha256": "c50ca28a46694c191e3ba05ebfcab75f16e7f684c28db8e0eed734cebbe448bc"
       },
       "web": {
         "file": "shots/app-import/web.webp",
