@@ -7324,7 +7324,7 @@
         ],
         "id" : "chip_input.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "bg" : "#ffffff1c",
@@ -7446,7 +7446,7 @@
         "id" : "chip_input.field",
         "opacity" : 0.5,
         "part" : "field",
-        "radius" : 10,
+        "radius" : 12,
         "states" : [
           "disabled"
         ]
@@ -7548,7 +7548,7 @@
         ],
         "id" : "chip_input.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "bg" : "#ffffff1c",
@@ -13714,7 +13714,7 @@
         ],
         "id" : "date_picker.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -13754,7 +13754,7 @@
         ],
         "id" : "date_picker.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -14606,7 +14606,7 @@
         ],
         "id" : "date_range_picker.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -18886,7 +18886,7 @@
         ],
         "id" : "input.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -18927,7 +18927,7 @@
         "id" : "input.field",
         "opacity" : 0.5,
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -18967,7 +18967,7 @@
         ],
         "id" : "input.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -19007,7 +19007,7 @@
         ],
         "id" : "input.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -19047,7 +19047,7 @@
         ],
         "id" : "input.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -19087,7 +19087,7 @@
         ],
         "id" : "input.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -19127,7 +19127,7 @@
         ],
         "id" : "input.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -19167,7 +19167,7 @@
         ],
         "id" : "input.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -19207,7 +19207,7 @@
         ],
         "id" : "input.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -19247,7 +19247,7 @@
         ],
         "id" : "input.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -19287,7 +19287,7 @@
         ],
         "id" : "input.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -19327,7 +19327,7 @@
         ],
         "id" : "input.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -19367,7 +19367,7 @@
         ],
         "id" : "input.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -19407,7 +19407,7 @@
         ],
         "id" : "input.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -19447,7 +19447,7 @@
         ],
         "id" : "input.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -19570,7 +19570,7 @@
         ],
         "id" : "input.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -22886,7 +22886,7 @@
         ],
         "id" : "number_field.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "bg" : "#00000000",
@@ -22964,7 +22964,7 @@
         "id" : "number_field.field",
         "opacity" : 0.5,
         "part" : "field",
-        "radius" : 10,
+        "radius" : 12,
         "states" : [
           "disabled"
         ]
@@ -23052,7 +23052,7 @@
         ],
         "id" : "number_field.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "bg" : "#00000000",
@@ -23129,7 +23129,7 @@
         ],
         "id" : "number_field.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "bg" : "#00000000",
@@ -23206,7 +23206,7 @@
         ],
         "id" : "number_field.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "bg" : "#00000000",
@@ -23283,7 +23283,7 @@
         ],
         "id" : "number_field.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "bg" : "#00000000",
@@ -27077,7 +27077,7 @@
         ],
         "id" : "record_form.fields.field.0.text.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Box",
@@ -27122,7 +27122,7 @@
         ],
         "id" : "record_form.fields.field.1.number.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "bg" : "#00000000",
@@ -27204,7 +27204,7 @@
         ],
         "id" : "record_form.fields.field.2.select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Box",
@@ -27249,7 +27249,7 @@
         ],
         "id" : "record_form.fields.field.3.date.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Box",
@@ -27341,7 +27341,7 @@
         ],
         "id" : "record_form.fields.field.0.text.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Box",
@@ -27386,7 +27386,7 @@
         ],
         "id" : "record_form.fields.field.1.number.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "bg" : "#00000000",
@@ -27468,7 +27468,7 @@
         ],
         "id" : "record_form.fields.field.2.select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Box",
@@ -27513,7 +27513,7 @@
         ],
         "id" : "record_form.fields.field.3.date.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Box",
@@ -27618,7 +27618,7 @@
         ],
         "id" : "record_form.fields.field.0.text.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Box",
@@ -27663,7 +27663,7 @@
         ],
         "id" : "record_form.fields.field.1.number.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "bg" : "#00000000",
@@ -27745,7 +27745,7 @@
         ],
         "id" : "record_form.fields.field.2.select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Box",
@@ -27790,7 +27790,7 @@
         ],
         "id" : "record_form.fields.field.3.date.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Box",
@@ -27882,7 +27882,7 @@
         ],
         "id" : "record_form.fields.field.0.text.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Box",
@@ -27927,7 +27927,7 @@
         ],
         "id" : "record_form.fields.field.1.number.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "bg" : "#00000000",
@@ -28009,7 +28009,7 @@
         ],
         "id" : "record_form.fields.field.2.select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Box",
@@ -28054,7 +28054,7 @@
         ],
         "id" : "record_form.fields.field.3.date.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Box",
@@ -28191,7 +28191,7 @@
         ],
         "id" : "record_form.fields.field.0.text.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Box",
@@ -28236,7 +28236,7 @@
         ],
         "id" : "record_form.fields.field.1.number.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "bg" : "#00000000",
@@ -28318,7 +28318,7 @@
         ],
         "id" : "record_form.fields.field.2.select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Box",
@@ -28363,7 +28363,7 @@
         ],
         "id" : "record_form.fields.field.3.date.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Box",
@@ -28457,7 +28457,7 @@
         "id" : "record_form.fields.field.0.text.field",
         "opacity" : 0.5,
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Box",
@@ -28503,7 +28503,7 @@
         "id" : "record_form.fields.field.1.number.field",
         "opacity" : 0.5,
         "part" : "field",
-        "radius" : 10,
+        "radius" : 12,
         "states" : [
           "disabled"
         ]
@@ -28597,7 +28597,7 @@
         "id" : "record_form.fields.field.2.select.trigger",
         "opacity" : 0.5,
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Box",
@@ -28643,7 +28643,7 @@
         "id" : "record_form.fields.field.3.date.trigger",
         "opacity" : 0.5,
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -30820,7 +30820,7 @@
         ],
         "id" : "record_table.editor.form.fields.field.0.text.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Box",
@@ -30865,7 +30865,7 @@
         ],
         "id" : "record_table.editor.form.fields.field.1.number.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "bg" : "#00000000",
@@ -30947,7 +30947,7 @@
         ],
         "id" : "record_table.editor.form.fields.field.2.select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Box",
@@ -30992,7 +30992,7 @@
         ],
         "id" : "record_table.editor.form.fields.field.3.date.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Box",
@@ -32396,7 +32396,7 @@
         ],
         "id" : "record_table.toolbar.search.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       },
       {
         "component" : "Text",
@@ -36227,7 +36227,7 @@
         ],
         "id" : "select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -36267,7 +36267,7 @@
         ],
         "id" : "select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -36307,7 +36307,7 @@
         ],
         "id" : "select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -36347,7 +36347,7 @@
         ],
         "id" : "select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -36388,7 +36388,7 @@
         "id" : "select.trigger",
         "opacity" : 0.5,
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -36428,7 +36428,7 @@
         ],
         "id" : "select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -36468,7 +36468,7 @@
         ],
         "id" : "select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -36508,7 +36508,7 @@
         ],
         "id" : "select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -36548,7 +36548,7 @@
         ],
         "id" : "select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -36588,7 +36588,7 @@
         ],
         "id" : "select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -36628,7 +36628,7 @@
         ],
         "id" : "select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -36668,7 +36668,7 @@
         ],
         "id" : "select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -36708,7 +36708,7 @@
         ],
         "id" : "select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -36748,7 +36748,7 @@
         ],
         "id" : "select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -36846,7 +36846,7 @@
         ],
         "id" : "select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -37027,7 +37027,7 @@
         ],
         "id" : "select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -37067,7 +37067,7 @@
         ],
         "id" : "select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -37107,7 +37107,7 @@
         ],
         "id" : "select.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -45419,7 +45419,7 @@
         ],
         "id" : "textarea.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -45459,7 +45459,7 @@
         ],
         "id" : "textarea.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -45499,7 +45499,7 @@
         ],
         "id" : "textarea.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -45540,7 +45540,7 @@
         "id" : "textarea.field",
         "opacity" : 0.5,
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -45580,7 +45580,7 @@
         ],
         "id" : "textarea.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -45620,7 +45620,7 @@
         ],
         "id" : "textarea.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -45660,7 +45660,7 @@
         ],
         "id" : "textarea.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -45700,7 +45700,7 @@
         ],
         "id" : "textarea.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -45767,7 +45767,7 @@
         ],
         "id" : "textarea.field",
         "part" : "field",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -45834,7 +45834,7 @@
         ],
         "id" : "time_picker.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -45875,7 +45875,7 @@
         "id" : "time_picker.trigger",
         "opacity" : 0.5,
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
@@ -45915,7 +45915,7 @@
         ],
         "id" : "time_picker.trigger",
         "part" : "trigger",
-        "radius" : 10
+        "radius" : 12
       }
     ]
   },
