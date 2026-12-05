@@ -32,6 +32,11 @@ use crate::chrome::Chrome;
 /// fields one step tighter than the other three clients'; the refinement is
 /// replayed after the component's own `.rounded(theme.radius)`, so it wins
 /// without forking the theme (buttons and rows keep their 10).
+///
+/// #EXP-2428: the box is web's Input, `h-9 px-3` (36/12), not
+/// gpui-component's medium 32/10. A caller that wants another rung says so
+/// AFTER this (`web_input_sm`, a row's `h_auto().px_0()`, its own height and
+/// padding): a `small()`/`xsmall()` alone no longer sizes the box.
 pub fn glass_input(state: &Entity<InputState>, window: &Window, cx: &App) -> Input {
     let chrome = Chrome::global(cx);
     let focused = state.focus_handle(cx).is_focused(window);
@@ -39,8 +44,13 @@ pub fn glass_input(state: &Entity<InputState>, window: &Window, cx: &App) -> Inp
     Input::new(state)
         .focus_bordered(false)
         .rounded(px(chrome.radius_lg))
+        .web_input()
+        .px(px(FIELD_PX))
         .when(focused, |input| input.border_color(active))
 }
+
+/// #EXP-2428: web's Input `px-3`, every [`glass_input`] rung's inset.
+pub const FIELD_PX: f32 = 12.;
 
 /// The two rungs of the search field (EXP-963, web `SearchField size`):
 /// `Md` is the stock 36px field, `Sm` the 28px one dense columns use (the
@@ -94,7 +104,7 @@ pub fn search_field(
         SearchFieldSize::Md => input.web_input(),
         // `Styled::h`, named: `Input` has an inherent `h` of its own that
         // only sizes a MULTI-line editor, and it would shadow the box height.
-        SearchFieldSize::Sm => Styled::h(input.small(), px(SEARCH_FIELD_SM_H)),
+        SearchFieldSize::Sm => Styled::h(input.small(), px(SEARCH_FIELD_SM_H)).px_2(),
     };
     if !has_text {
         return input;

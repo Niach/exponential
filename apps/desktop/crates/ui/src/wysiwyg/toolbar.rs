@@ -438,7 +438,7 @@ impl WysiwygDescription {
         let mut items: Vec<gpui::AnyElement> = vec![
             div()
                 .w_48()
-                .child(glass_input(&url_input, window, cx).xsmall())
+                .child(gpui::Styled::h(glass_input(&url_input, window, cx).xsmall(), gpui::px(20.)).px_1())
                 .into_any_element(),
             Self::icon_button("wysiwyg-rail-link-apply", registry::UI_CHECK, "Apply link", false)
                 .on_click(cx.listener(|this, _, window, cx| this.apply_link(window, cx)))
