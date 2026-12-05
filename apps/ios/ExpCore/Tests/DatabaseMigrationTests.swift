@@ -2004,7 +2004,7 @@ final class DatabaseMigrationTests: XCTestCase {
             ["id", "team_id", "run_id", "key", "check", "position", "runs_on", "needs", "matrix",
              "timeout_min", "status", "conclusion", "reason", "runner_device_id", "steps",
              "log_key", "log_bytes", "queued_at", "started_at", "completed_at", "created_at", "updated_at",
-             "provider", "external_id", "external_url"]
+             "provider", "external_id", "external_url", "held_by", "held_reason"]
         )
         XCTAssertTrue(try columnNames(pool, "devices").contains("runner"))
         // #EXP-1832: the sidebar-layout allowlist, column for column.
@@ -3688,9 +3688,10 @@ final class DatabaseMigrationTests: XCTestCase {
         )
         try pool.read { db in
             XCTAssertFalse(try db.tableExists("conversations"))
+            // #EXP-2512: reconcile adds ci_jobs.held_by/held_reason and re-snapshots ci-jobs.
             XCTAssertEqual(
                 try String.fetchAll(db, sql: "SELECT \"shape\" FROM \"electric_offsets\" ORDER BY \"shape\""),
-                ["messages"]
+                ["ci-jobs", "messages"]
             )
         }
     }
