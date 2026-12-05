@@ -1,6 +1,5 @@
 import { useRef, useState, type ReactNode } from "react"
 import { Link, useParams } from "@tanstack/react-router"
-import { MonitorUp } from "lucide-react"
 import {
   Button,
   Pill,
@@ -34,6 +33,8 @@ import { openGithubConnect, POPUP_BLOCKED_MESSAGE } from "@/lib/github-connect"
 import { GithubRepoPicker } from "@/components/github-repo-picker"
 import { AddDeviceDialog } from "@/components/add-device-dialog"
 import type { CodingReadinessState } from "@/hooks/use-coding-readiness"
+
+const MonitorUp = conceptIcon(`coding-start`)
 
 // EXP-1121: the "Ready to code?" checklist. Start coding ALWAYS renders for a
 // member; while a step is missing it is a dashed amber capsule, and a click

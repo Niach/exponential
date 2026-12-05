@@ -1,7 +1,6 @@
 import { useState } from "react"
 import { promptActions, WEB_PROMPTS } from "@/lib/prompts"
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router"
-import { ArrowDown, ArrowUp, Ellipsis, Trash2 } from "lucide-react"
 import { trpc } from "@/lib/trpc-client"
 import { useSession } from "@/hooks/use-session"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
@@ -16,10 +15,16 @@ import {
   DropdownMenuTrigger,
   Prompt,
   UserAvatar,
+  conceptIcon,
 } from "@exp/ui"
 import { cn } from "@/lib/utils"
 import { formatDate, formatRelative, PlatformPills } from "./-shared"
 import { pageTitle } from "@/lib/page-title"
+
+const ArrowDown = conceptIcon(`ui-arrow-down`)
+const ArrowUp = conceptIcon(`ui-arrow-up`)
+const Ellipsis = conceptIcon(`ui-more`)
+const Trash2 = conceptIcon(`ui-delete`)
 
 type AdminUser = Awaited<ReturnType<typeof trpc.admin.listUsers.query>>[number]
 

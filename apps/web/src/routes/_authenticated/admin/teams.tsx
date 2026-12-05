@@ -1,7 +1,6 @@
 import { useState } from "react"
 import { deleteTeamPrompt, promptActions } from "@/lib/prompts"
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router"
-import { Ellipsis, Trash2 } from "lucide-react"
 import { trpc } from "@/lib/trpc-client"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import {
@@ -13,9 +12,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Prompt,
+  conceptIcon,
 } from "@exp/ui"
 import { PlanBadge, formatStorageMb } from "./-shared"
 import { pageTitle } from "@/lib/page-title"
+
+const Ellipsis = conceptIcon(`ui-more`)
+const Trash2 = conceptIcon(`ui-delete`)
 
 type AdminTeam = Awaited<
   ReturnType<typeof trpc.admin.listTeams.query>

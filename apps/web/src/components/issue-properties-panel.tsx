@@ -1,4 +1,3 @@
-import { Megaphone } from "lucide-react"
 import {
   conceptIcon,
   Picker,
@@ -38,6 +37,8 @@ import { useAgentRows } from "@/hooks/use-agent-row"
 import type { IssueAssignee } from "@/lib/issue-assignee"
 import { LabelPicker } from "@/components/issue-properties/label-picker"
 import { BoardPicker } from "@/components/issue-properties/board-picker"
+
+const Megaphone = conceptIcon(`ui-widget`)
 
 export interface IssuePropertiesPanelProps {
   // EXP-314: the RESOLVED team status row. The duplicate-category row stays in

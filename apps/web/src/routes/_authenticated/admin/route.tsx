@@ -4,21 +4,26 @@ import type React from "react"
 import { useEffect, useRef, useState } from "react"
 import type { LucideIcon } from "lucide-react"
 import {
-  Activity,
-  ArrowLeft,
-  LayoutDashboard,
-  MailWarning,
-  Shield,
-  TrendingUp,
-  Users,
-  Building2,
-  Radio,
-} from "lucide-react"
-import { Button, Separator, SEGMENTED_ITEM, SEGMENTED_LIST } from "@exp/ui"
+  Button,
+  Separator,
+  SEGMENTED_ITEM,
+  SEGMENTED_LIST,
+  conceptIcon,
+} from "@exp/ui"
 import { isAdminUser } from "@/lib/auth/app-user"
 import { getRuntimeConfig } from "@/lib/runtime-config"
 import { cn } from "@/lib/utils"
 import { pageTitle } from "@/lib/page-title"
+
+const Activity = conceptIcon(`admin-performance`)
+const ArrowLeft = conceptIcon(`ui-back`)
+const LayoutDashboard = conceptIcon(`admin-overview`)
+const MailWarning = conceptIcon(`admin-email`)
+const Shield = conceptIcon(`nav-admin`)
+const TrendingUp = conceptIcon(`admin-conversions`)
+const Users = conceptIcon(`settings-members`)
+const Building2 = conceptIcon(`settings-general`)
+const Radio = conceptIcon(`admin-connections`)
 
 export const Route = createFileRoute(`/_authenticated/admin`)({
   head: () => ({ meta: [{ title: pageTitle(`Admin`) }] }),

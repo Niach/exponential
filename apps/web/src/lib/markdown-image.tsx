@@ -8,7 +8,6 @@ import {
   type ReactNodeViewProps,
 } from "@tiptap/react"
 import { eq, useLiveQuery } from "@tanstack/react-db"
-import { Copy, Download, Eye, Ellipsis, Trash2 } from "lucide-react"
 import { attachmentCollection } from "@/lib/collections"
 import { IMAGE_ACTIONS_COPY } from "@exp/domain-contract/image-actions"
 import {
@@ -21,8 +20,15 @@ import {
   copyImage,
   imageMenuProps,
   pictureSource,
+  conceptIcon,
 } from "@exp/ui"
 import { cn } from "@/lib/utils"
+
+const Copy = conceptIcon(`ui-copy`)
+const Download = conceptIcon(`ui-download`)
+const Eye = conceptIcon(`ui-preview`)
+const Ellipsis = conceptIcon(`ui-more`)
+const Trash2 = conceptIcon(`ui-delete`)
 
 /** Pull the attachment id out of a `/api/attachments/{id}` (relative or
  *  absolute) image src so we can look up its probed pixel dimensions. */
