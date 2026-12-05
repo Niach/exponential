@@ -81,6 +81,16 @@ pub struct CloudDeviceCopy {
     pub delete_confirm: String,
     pub create: String,
     pub tier_spec: String,
+    pub first_prompt: String,
+}
+
+/// `starter` (#EXP-2372): the starter hosted repository.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudStarterSpec {
+    pub name: String,
+    pub default_branch: String,
+    pub remote: String,
 }
 
 /// `restoreRetry`.
@@ -112,6 +122,7 @@ pub struct CloudDeviceSpec {
     pub badges: BTreeMap<String, CloudBadge>,
     pub kind_icons: BTreeMap<String, String>,
     pub copy: CloudDeviceCopy,
+    pub starter: CloudStarterSpec,
     pub default_tier: String,
     pub specimen: CloudSpecimen,
 }
@@ -158,9 +169,10 @@ impl CloudDeviceView {
         tier(&self.tier).label.as_str()
     }
 
-    /// Which card the device-setup block shows for it.
-    pub fn card(&self) -> CreateCard {
-        create_card(Some(&self.state), self.step.as_deref())
+    /// Which card the device-setup block shows for it (`first_prompt` =
+    /// [`first_prompt`] over its row).
+    pub fn card(&self, first_prompt: bool) -> CreateCard {
+        create_card(Some(&self.state), self.step.as_deref(), first_prompt)
     }
 }
 
@@ -197,12 +209,16 @@ pub fn busy_sessions<'a>(sessions: impl IntoIterator<Item = &'a crate::rows::Ses
 
 /// The fixture's `specimen` views (`create` = no device: the create card).
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CloudSpecimen {
     pub create: Option<CloudDeviceView>,
     pub progress: Option<CloudDeviceView>,
     pub queued: Option<CloudDeviceView>,
     pub page: Option<CloudDeviceView>,
     pub limit: Option<CloudDeviceView>,
+    pub cloning: Option<CloudDeviceView>,
+    pub first_prompt: Option<CloudDeviceView>,
+    pub starter_remote: String,
 }
 
 pub static CLOUD_DEVICE: LazyLock<CloudDeviceSpec> =
@@ -508,7 +524,9 @@ pub struct CreateProgress {
 
 pub fn create_progress(state: &str, step: Option<&str>, queued: bool) -> CreateProgress {
     let all = &CLOUD_DEVICE.create_steps;
-    let at = if state == "running" { all.len() } else { all.iter().position(|s| Some(s.key.as_str()) == step).unwrap_or(0) };
+    // A running device on a step (signing in, cloning the starter
+    // repository) shows that step; without one it is all done.
+    let at = if state == "running" && step.is_none() { all.len() } else { all.iter().position(|s| Some(s.key.as_str()) == step).unwrap_or(0) };
     let steps = all
         .iter()
         .enumerate()
@@ -599,6 +617,7 @@ pub fn tier_rows(selected: Option<&str>) -> Vec<TierRow> {
 pub enum CreateCard {
     Create,
     Progress,
+    FirstPrompt,
     None,
 }
 
@@ -607,18 +626,63 @@ impl CreateCard {
         match self {
             CreateCard::Create => "create",
             CreateCard::Progress => "progress",
+            CreateCard::FirstPrompt => "firstPrompt",
             CreateCard::None => "none",
         }
     }
 }
 
-pub fn create_card(state: Option<&str>, step: Option<&str>) -> CreateCard {
+/// `first_prompt` = [`first_prompt`] (#EXP-2372).
+pub fn create_card(state: Option<&str>, step: Option<&str>, first_prompt: bool) -> CreateCard {
     match state {
         None | Some("deleted") => CreateCard::Create,
         Some("creating" | "resetting") => CreateCard::Progress,
-        Some("failed") if step.is_some() => CreateCard::Progress,
+        Some("failed" | "running") if step.is_some() => CreateCard::Progress,
+        Some("running" | "suspended") if first_prompt => CreateCard::FirstPrompt,
         _ => CreateCard::None,
     }
+}
+
+// ── #EXP-2372: zero-setup onboarding ─────────────────────────────────────
+
+/// The card offers the first prompt: a starter repository and no session on
+/// the device yet (ended ones count).
+pub fn first_prompt(starter_repository_id: Option<&str>, sessions: u32) -> bool {
+    starter_repository_id.is_some() && sessions == 0
+}
+
+/// The create step after a boot, the guest's register, its clone (server).
+pub fn next_step(step: Option<&str>, event: &str, starter_team: bool) -> Option<String> {
+    let next = match (event, step) {
+        ("booted", Some("reserving" | "booting")) => Some("signingIn"),
+        ("registered", Some("signingIn")) => starter_team.then_some("repository"),
+        ("cloned", Some("repository")) => None,
+        _ => step,
+    };
+    next.map(str::to_string)
+}
+
+/// The starter repository's remote in a team.
+pub fn starter_remote(team_slug: &str) -> String {
+    CLOUD_DEVICE.starter.remote.replace("{team}", team_slug)
+}
+
+/// The onboarding's plan step (#EXP-2286's Creem trial): shown only when a
+/// trial is offered to a person without a plan; nothing offers one yet.
+pub fn plan_step(entitled: bool, trial_offered: bool) -> bool {
+    trial_offered && !entitled
+}
+
+/// A sign-in can be queued: online, or a suspended cloud device (the
+/// `agent_login` queue wakes it).
+pub fn login_reachable(online: bool, cloud_state: Option<&str>) -> bool {
+    online || cloud_state == Some("suspended")
+}
+
+/// The sessions (ended included) that ran on a device's text id: the
+/// `sessions` input of [`first_prompt`].
+pub fn device_sessions<'a>(sessions: impl IntoIterator<Item = &'a crate::rows::SessionRow>, device_id: &str) -> u32 {
+    sessions.into_iter().filter(|s| s.device_id.as_deref() == Some(device_id)).count() as u32
 }
 
 #[cfg(test)]
@@ -632,8 +696,10 @@ mod tests {
             "id": "c1", "user_id": "u1", "device_row_id": "d1", "tier": "m", "state": "running",
             "queued": "false", "step": null, "period_start": "2026-01-31T10:00:00Z",
             "active_seconds": "7200", "egress_bytes": 5, "disk_bytes": 3_200_000_000i64,
+            "starter_repository_id": "r-hello",
         }))
         .unwrap();
+        assert_eq!(row.starter_repository_id.as_deref(), Some("r-hello"));
         let view = view_of_row(&row, 2);
         assert_eq!(
             view,
@@ -649,7 +715,7 @@ mod tests {
             }
         );
         assert_eq!(view.usage_rows()[2].value, "2 of 3");
-        assert_eq!(view.card(), CreateCard::None);
+        assert_eq!(view.card(false), CreateCard::None);
 
         let creating: crate::rows::CloudDeviceRow = serde_json::from_value(serde_json::json!({
             "id": "c2", "tier": "s", "state": "creating", "queued": true, "step": "reserving",
@@ -659,7 +725,7 @@ mod tests {
         let view = view_of_row(&creating, 0);
         assert_eq!((view.active_seconds, view.disk_bytes, view.queued), (0, 0, true));
         assert_eq!(view.period_end, "2026-04-15T00:00:00Z");
-        assert_eq!(view.card(), CreateCard::Progress);
+        assert_eq!(view.card(false), CreateCard::Progress);
 
         // The shape's Postgres spelling (not RFC 3339) reads the same.
         let pg: crate::rows::CloudDeviceRow = serde_json::from_value(serde_json::json!({
@@ -855,17 +921,72 @@ mod tests {
     #[test]
     fn card_cases() {
         for c in cases("cardCases") {
-            assert_eq!(create_card(c["state"].as_str(), c["step"].as_str()).key(), s(&c["expected"]), "{}", name(&c));
+            let got = create_card(c["state"].as_str(), c["step"].as_str(), c["firstPrompt"].as_bool().unwrap());
+            assert_eq!(got.key(), s(&c["expected"]), "{}", name(&c));
         }
+    }
+
+    #[test]
+    fn first_prompt_cases() {
+        for c in cases("firstPromptCases") {
+            let got = first_prompt(c["starterRepositoryId"].as_str(), c["sessions"].as_u64().unwrap() as u32);
+            assert_eq!(got, c["expected"].as_bool().unwrap(), "{}", name(&c));
+        }
+    }
+
+    #[test]
+    fn step_cases() {
+        for c in cases("stepCases") {
+            let got = next_step(c["step"].as_str(), s(&c["event"]), c["starterTeam"].as_bool().unwrap());
+            assert_eq!(got.as_deref(), c["expected"].as_str(), "{}", name(&c));
+        }
+    }
+
+    #[test]
+    fn starter_cases() {
+        for c in cases("starterCases") {
+            assert_eq!(starter_remote(s(&c["team"])), s(&c["expected"]), "{}", name(&c));
+        }
+        assert_eq!((CLOUD_DEVICE.starter.name.as_str(), CLOUD_DEVICE.starter.default_branch.as_str()), ("hello", "main"));
+    }
+
+    #[test]
+    fn plan_cases() {
+        for c in cases("planCases") {
+            let got = plan_step(c["entitled"].as_bool().unwrap(), c["trialOffered"].as_bool().unwrap());
+            assert_eq!(got, c["expected"].as_bool().unwrap(), "{}", name(&c));
+        }
+    }
+
+    #[test]
+    fn login_cases() {
+        for c in cases("loginCases") {
+            let got = login_reachable(c["online"].as_bool().unwrap(), c["cloudState"].as_str());
+            assert_eq!(got, c["expected"].as_bool().unwrap(), "{}", name(&c));
+        }
+    }
+
+    #[test]
+    fn device_sessions_count_ended_ones() {
+        let session = |id: &str, device: &str, status: &str| -> crate::rows::SessionRow {
+            serde_json::from_value(serde_json::json!({ "id": id, "device_id": device, "status": status })).unwrap()
+        };
+        let sessions = [session("a", "vm-1", "ended"), session("b", "vm-2", "active")];
+        assert_eq!(device_sessions(&sessions, "vm-1"), 1);
+        assert_eq!(device_sessions(&sessions, "vm-3"), 0);
+        assert!(!first_prompt(Some("r"), device_sessions(&sessions, "vm-1")));
     }
 
     #[test]
     fn the_specimen_views_parse() {
         let sp = &CLOUD_DEVICE.specimen;
         assert!(sp.create.is_none());
-        assert_eq!(sp.progress.as_ref().unwrap().card(), CreateCard::Progress);
+        assert_eq!(sp.progress.as_ref().unwrap().card(false), CreateCard::Progress);
+        assert_eq!(sp.cloning.as_ref().unwrap().card(false), CreateCard::Progress);
+        assert_eq!(sp.first_prompt.as_ref().unwrap().card(true), CreateCard::FirstPrompt);
+        assert_eq!(sp.starter_remote, starter_remote("acme"));
         assert_eq!(sp.queued.as_ref().unwrap().state_badge().unwrap().label, CLOUD_DEVICE.badges["queued"].label);
-        assert_eq!(sp.page.as_ref().unwrap().card(), CreateCard::None);
+        assert_eq!(sp.page.as_ref().unwrap().card(false), CreateCard::None);
         assert!(sp.page.as_ref().unwrap().limit_alert().is_none());
         assert!(sp.limit.as_ref().unwrap().limit_alert().is_some());
         assert_eq!(CLOUD_DEVICE.default_tier, "s");

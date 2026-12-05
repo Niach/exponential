@@ -42,7 +42,9 @@ final class CloudDeviceRowsTests: XCTestCase {
             tier: "m", state: "running", queued: false, step: nil, activeSeconds: 9000,
             diskBytes: 3_200_000_000, busySessions: 2, periodEnd: CloudDevice.periodEnd("2026-11-15T00:00:00Z")
         )
-        XCTAssertEqual(snapshot.mine, CloudDeviceRows.Entry(id: "cd-1", view: want))
+        XCTAssertEqual(snapshot.mine, CloudDeviceRows.Entry(id: "cd-1", view: want, deviceId: "dev-cloud", sessions: 4))
+        // A session ran (ended ones count): no first prompt.
+        XCTAssertEqual(snapshot.mine?.firstPrompt, false)
         // The kind never decides: the row's `device_row_id` does.
         XCTAssertEqual(snapshot.byDeviceRow["row-1"]?.view, want)
         XCTAssertEqual(snapshot.byDeviceRow.count, 1)
@@ -51,6 +53,33 @@ final class CloudDeviceRowsTests: XCTestCase {
         XCTAssertEqual(mate.mine?.id, "cd-2")
         XCTAssertEqual(mate.mine?.view.step, "booting")
         XCTAssertNil(try pool.read { db in try CloudDeviceRows.fetch(db, me: "nobody") }.mine)
+    }
+
+    /// #EXP-2372: the starter repository (its synced row's team and
+    /// remote) and the first prompt until a session exists on the machine.
+    func testStarterRepositoryAndFirstPrompt() throws {
+        let at = "2026-12-01T00:00:00Z"
+        try pool.write { db in
+            try DeviceEntity(id: "row-1", userId: "me", deviceId: "dev-cloud", label: "Cloud", kind: "cloud").save(db)
+            try RepositoryEntity(id: "r-hello", teamId: "t-acme", provider: "ecode", fullName: "acme/hello").save(db)
+            try CloudDeviceEntity(
+                id: "cd-1", userId: "me", deviceRowId: "row-1", state: "running", starterRepositoryId: "r-hello", periodStart: at
+            ).save(db)
+        }
+        let before = try XCTUnwrap(try pool.read { db in try CloudDeviceRows.fetch(db, me: "me") }.mine)
+        XCTAssertEqual(before.deviceId, "dev-cloud")
+        XCTAssertEqual(before.starterRepositoryId, "r-hello")
+        XCTAssertEqual(before.starterTeamId, "t-acme")
+        XCTAssertEqual(before.starterRemote, CloudDevice.starterRemote(teamSlug: "acme"))
+        XCTAssertTrue(before.firstPrompt)
+        XCTAssertEqual(CloudDevice.createCard(state: before.view.state, step: before.view.step, firstPrompt: before.firstPrompt), "firstPrompt")
+
+        try pool.write { db in
+            try SessionEntity(id: "s-1", teamId: "t-acme", userId: "me", deviceId: "dev-cloud", status: "ended", createdAt: at, updatedAt: at).save(db)
+        }
+        let after = try XCTUnwrap(try pool.read { db in try CloudDeviceRows.fetch(db, me: "me") }.mine)
+        XCTAssertEqual(after.sessions, 1)
+        XCTAssertFalse(after.firstPrompt)
     }
 
     func testPostgresPeriodStartReadsLikeRfc3339() {

@@ -215,6 +215,7 @@ export const CLOUD_DEVICE_COLUMNS = [
   `state`,
   `queued`,
   `step`,
+  `starter_repository_id`,
   `image_version`,
   `period_start`,
   `active_seconds`,

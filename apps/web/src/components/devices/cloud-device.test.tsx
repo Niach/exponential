@@ -10,9 +10,18 @@ import { WEEKLY_USAGE } from "@exp/domain-contract/weekly-usage"
 
 const calls = vi.hoisted(() => ({ failedAction: vi.fn() }))
 vi.mock(`@/lib/action-error`, () => ({ failedAction: calls.failedAction, SKIP_ERROR_TOAST: {} }))
-vi.mock(`@/lib/collections`, () => ({ cloudDeviceCollection: {}, deviceCollection: {}, sessionCollection: {} }))
+vi.mock(`@/lib/collections`, () => ({
+  cloudDeviceCollection: {},
+  deviceCollection: {},
+  sessionCollection: {},
+  repositoryCollection: {},
+  teamCollection: {},
+}))
+const nav = vi.hoisted(() => ({ navigate: vi.fn() }))
+vi.mock(`@tanstack/react-router`, () => ({ useNavigate: () => nav.navigate, useParams: () => ({}) }))
 vi.mock(`@/lib/trpc-client`, () => ({ trpc: {} }))
 const {
+  CloudCardHostProvider,
   CloudDeviceBadges,
   CloudDeviceCard,
   CloudDeviceSetupCard,
@@ -45,7 +54,7 @@ describe(`cloud device`, () => {
     fireEvent.click(radios[1]!)
     expect(screen.getAllByRole(`radio`)[1]!.getAttribute(`aria-checked`)).toBe(`true`)
     fireEvent.click(screen.getByText(COPY.create))
-    await waitFor(() => expect(act).toHaveBeenCalledWith(`create`, `m`))
+    await waitFor(() => expect(act).toHaveBeenCalledWith(`create`, `m`, null))
   })
 
   it(`live with a plan: its tier is ticked and fixed, Create runs on it`, async () => {
@@ -60,7 +69,64 @@ describe(`cloud device`, () => {
     fireEvent.click(radios[0]!)
     expect(screen.getAllByRole(`radio`)[1]!.getAttribute(`aria-checked`)).toBe(`true`)
     fireEvent.click(screen.getByText(COPY.create))
-    await waitFor(() => expect(act).toHaveBeenCalledWith(`create`, `m`))
+    await waitFor(() => expect(act).toHaveBeenCalledWith(`create`, `m`, null))
+  })
+
+  it(`#EXP-2372: the create names the host's team as the starter team`, async () => {
+    const act = vi.fn().mockResolvedValue(undefined)
+    render(
+      <CloudCardHostProvider host={{ teamId: `team-1` }}>
+        <CloudDeviceSourceProvider source={{ ...LIVE_CLOUD_SOURCE, enabled: true, act }}>
+          <CloudDeviceSetupCard />
+        </CloudDeviceSourceProvider>
+      </CloudCardHostProvider>
+    )
+    fireEvent.click(screen.getByText(COPY.create))
+    await waitFor(() => expect(act).toHaveBeenCalledWith(`create`, `s`, `team-1`))
+  })
+
+  it(`#EXP-2372: a running device on a step shows the progress`, () => {
+    render(<CloudDeviceCard view={CLOUD_SPECIMEN.cloning} />)
+    const steps = screen.getByTestId(`cloud-device-progress`).querySelectorAll(`[data-step]`)
+    expect([...steps].map((s) => s.getAttribute(`data-status`))).toEqual([`done`, `done`, `done`, `running`])
+  })
+
+  it(`#EXP-2372: ready with the starter repository = the first prompt, which opens the composer after the wizard's stamp`, async () => {
+    const order: string[] = []
+    nav.navigate.mockImplementation(() => order.push(`navigate`))
+    const starter = { repositoryId: `r-hello`, teamId: `team-1`, remote: `exp://acme/hello`, machineId: `m-cloud` }
+    render(
+      <CloudCardHostProvider
+        host={{
+          teamId: `team-1`,
+          beforeFirstPrompt: async () => {
+            order.push(`complete`)
+          },
+        }}
+      >
+        <CloudDeviceSourceProvider source={{ ...LIVE_CLOUD_SOURCE, enabled: true, mine: CLOUD_SPECIMEN.firstPrompt, starter }}>
+          <CloudDeviceSetupCard />
+        </CloudDeviceSourceProvider>
+      </CloudCardHostProvider>
+    )
+    expect(screen.getByTestId(`cloud-device-starter`).textContent).toBe(`exp://acme/hello`)
+    fireEvent.click(screen.getByText(COPY.firstPrompt))
+    await waitFor(() =>
+      expect(nav.navigate).toHaveBeenCalledWith({
+        to: `/home`,
+        search: { team: `team-1`, repo: `r-hello`, device: `m-cloud` },
+      })
+    )
+    expect(order).toEqual([`complete`, `navigate`])
+  })
+
+  it(`#EXP-2372: once a session ran (no starter offered) a ready device shows no card`, () => {
+    const { container } = render(
+      <CloudDeviceSourceProvider source={{ ...LIVE_CLOUD_SOURCE, enabled: true, mine: CLOUD_SPECIMEN.firstPrompt }}>
+        <CloudDeviceSetupCard />
+      </CloudDeviceSourceProvider>
+    )
+    expect(container.innerHTML).toBe(``)
   })
 
   it(`a synced row maps to THE view (period end from period_start)`, () => {

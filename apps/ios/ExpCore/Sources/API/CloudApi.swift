@@ -6,7 +6,10 @@ import Foundation
 // create card needs (the plan). A refusal is a tRPC error whose message is
 // the fixture's copy (`TrpcError.localizedDescription`).
 
-private struct EmptyInput: Encodable {}
+/// `teamId` nil is omitted (synthesized `encodeIfPresent`).
+private struct CloudCreateInput: Encodable {
+    let teamId: String?
+}
 
 private struct CloudIdInput: Encodable {
     let id: String
@@ -55,9 +58,11 @@ public final class CloudApi: Sendable {
         try await trpc.query(accountId: accountId, path: "cloud.status")
     }
 
-    /// `cloud.create`: no input, the tier is the plan's.
-    public func create(accountId: String) async throws {
-        try await trpc.mutationVoid(accountId: accountId, path: "cloud.create", input: EmptyInput())
+    /// `cloud.create {teamId}`: the tier is the plan's; `teamId` = the team
+    /// the create card was shown in (#EXP-2372: its owner gets the starter
+    /// repository `exp://<team>/hello` cloned on the device; nil = none).
+    public func create(accountId: String, teamId: String?) async throws {
+        try await trpc.mutationVoid(accountId: accountId, path: "cloud.create", input: CloudCreateInput(teamId: teamId))
     }
 
     /// `cloud.suspend|restart|reset|delete` on the `cloud_devices` row `id`.

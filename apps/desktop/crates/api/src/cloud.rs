@@ -41,9 +41,18 @@ pub fn cloud_status(trpc: &TrpcClient) -> Result<CloudStatus, ApiError> {
     trpc.query("cloud.status")
 }
 
-/// `cloud.create` — mutation, no input (the tier = the entitlement's).
-pub fn cloud_create(trpc: &TrpcClient) -> Result<(), ApiError> {
-    trpc.mutation_no_input::<serde_json::Value>("cloud.create").map(|_| ())
+/// `cloud.create {teamId}` (the tier = the entitlement's). #EXP-2372:
+/// `team_id` = the team the create card was shown in; its owner gets the
+/// starter repository cloned on the device (none = no Repository step).
+pub fn cloud_create(trpc: &TrpcClient, team_id: Option<&str>) -> Result<(), ApiError> {
+    trpc.mutation::<_, serde_json::Value>("cloud.create", &CreateInput { team_id }).map(|_| ())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateInput<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    team_id: Option<&'a str>,
 }
 
 /// `cloud.<action> {id}` — `suspend` | `restart` | `reset` | `delete` on the
@@ -59,6 +68,12 @@ pub fn cloud_act(trpc: &TrpcClient, action: &str, id: &str) -> Result<(), ApiErr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn create_names_the_team_when_there_is_one() {
+        assert_eq!(serde_json::to_value(CreateInput { team_id: Some("t1") }).unwrap(), serde_json::json!({ "teamId": "t1" }));
+        assert_eq!(serde_json::to_value(CreateInput { team_id: None }).unwrap(), serde_json::json!({}));
+    }
 
     #[test]
     fn status_decodes_with_and_without_an_entitlement() {

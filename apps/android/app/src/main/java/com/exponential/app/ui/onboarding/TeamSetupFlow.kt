@@ -81,6 +81,7 @@ import com.exponential.app.data.ARG_TEAM
 import com.exponential.app.data.api.SetupPerson
 import com.exponential.app.data.api.SteerDevice
 import com.exponential.app.domain.DeviceSandbox
+import com.exponential.app.domain.CloudDevice
 import com.exponential.app.ui.gettingstarted.GettingStarted
 import com.exponential.app.domain.TeamImage
 import com.exponential.app.domain.TeamSetup
@@ -111,6 +112,8 @@ import com.exponential.app.ui.components.TeamImageRow
 import com.exponential.app.ui.components.TextFieldRow
 import com.exponential.app.ui.components.deviceIcon
 import com.exponential.app.ui.components.isCloudDevice
+import com.exponential.app.ui.components.CloudStarter
+import com.exponential.app.ui.components.LocalCloudDeviceSource
 import com.exponential.app.ui.gettingstarted.GettingStartedViewModel
 import com.exponential.app.ui.gettingstarted.stepIcon
 import com.exponential.app.ui.icons.ExpIcons
@@ -168,6 +171,18 @@ fun TeamSetupFlow(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             val finish = { model.finish { onFinish(model.teamId) } }
+            // #EXP-2372 (cloud-device.json `firstPrompt`): the cloud card's
+            // first prompt stamps onboarding complete (as Open does), leaves
+            // the wizard, then opens THE composer on the starter repository.
+            val navigator = com.exponential.app.navigation.LocalEntityNavigator.current
+            val firstPrompt = { starter: CloudStarter ->
+                model.finish {
+                    onFinish(model.teamId)
+                    navigator.open(
+                        com.exponential.app.navigation.EntityTarget.NewChat(starter.teamId, starter.repositoryId, starter.machineId),
+                    )
+                }
+            }
             TopRow(model, onClose = onClose?.let { close -> { if (model.teamId == null) close() else finish() } })
             AnimatedContent(
                 targetState = model.step,
@@ -189,7 +204,7 @@ fun TeamSetupFlow(
                     TeamSetup.Step.Team -> TeamStep(model)
                     TeamSetup.Step.Board -> BoardStep(model)
                     TeamSetup.Step.People -> PeopleStep(model)
-                    TeamSetup.Step.Devices -> DevicesStep(model)
+                    TeamSetup.Step.Devices -> DevicesStep(model, onFirstPrompt = firstPrompt)
                     TeamSetup.Step.Done -> DoneStep(model, onOpen = finish)
                     TeamSetup.Step.Join -> JoinStep(model)
                 }
@@ -693,12 +708,19 @@ private fun Suggestion(person: SetupPerson, ticked: Boolean, onToggle: () -> Uni
 // ── Devices ──
 
 @Composable
-private fun DevicesStep(model: TeamSetupViewModel) {
+private fun DevicesStep(model: TeamSetupViewModel, onFirstPrompt: (CloudStarter) -> Unit) {
     val rows = model.deviceRows
+    // #EXP-2372 (cloud-device.json `planCases`): THE plan step's seam for
+    // #EXP-2286's Creem trial. Nothing offers a trial yet, so it draws nothing.
+    val cloud = LocalCloudDeviceSource.current
+    if (CloudDevice.planStep(entitled = cloud.entitlementTier != null, trialOffered = false)) {
+        // #EXP-2286: the plan step goes here.
+    }
     // first and join without own servers: the device-setup block.
     if (model.devicesLoaded && rows.isEmpty() && model.entry != TeamSetup.Entry.NewTeam) {
         SetupCard(title = Copy.Devices.TITLE, testTag = "onboarding-devices-step") {
-            DeviceSetup(instanceOrigin = model.instanceOrigin)
+            // The team the wizard set up = the cloud create's starter team.
+            DeviceSetup(instanceOrigin = model.instanceOrigin, teamId = model.teamId, onFirstPrompt = onFirstPrompt)
         }
         return
     }

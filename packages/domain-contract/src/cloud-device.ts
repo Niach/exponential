@@ -211,7 +211,12 @@ export function createProgress(input: { state: CloudState; step: string | null; 
   steps: ProgressStep[]
 } {
   const all = fixture.createSteps
-  const at = input.state === `running` ? all.length : Math.max(0, all.findIndex((s) => s.key === input.step))
+  // A running device on a step (signing in, cloning the starter repository)
+  // shows that step; without one it is all done.
+  const at =
+    input.state === `running` && input.step === null
+      ? all.length
+      : Math.max(0, all.findIndex((s) => s.key === input.step))
   const steps = all.map((s, i): ProgressStep => {
     const status = i < at ? `done` : i > at ? `pending` : input.state === `failed` ? `error` : `running`
     const detail = i === at && s.key === `reserving` && input.queued ? fixture.copy.queued : null
@@ -248,13 +253,48 @@ export function tierRows(selected: CloudTier | null): TierRow[] {
   })
 }
 
-/** Which card the device-setup block shows for the person's cloud device. */
-export function createCard(state: CloudState | null, step: string | null): `create` | `progress` | `none` {
+export type CloudCard = `create` | `progress` | `firstPrompt` | `none`
+
+/** Which card the device-setup block shows for the person's cloud device.
+ *  `firstPrompt` = `firstPrompt({...})` (#EXP-2372). */
+export function createCard(state: CloudState | null, step: string | null, firstPrompt = false): CloudCard {
   if (state === null || state === `deleted`) return `create`
   if (state === `creating` || state === `resetting`) return `progress`
-  if (state === `failed` && step !== null) return `progress`
+  if ((state === `failed` || state === `running`) && step !== null) return `progress`
+  if ((state === `running` || state === `suspended`) && firstPrompt) return `firstPrompt`
   return `none`
 }
+
+// ── #EXP-2372: zero-setup onboarding ─────────────────────────────────────
+
+export const CLOUD_STARTER = fixture.starter
+
+/** The card offers the first prompt: a starter repository and no session
+ *  on the device yet (ended ones count). */
+export const firstPrompt = (input: { starterRepositoryId: string | null; sessions: number }): boolean =>
+  input.starterRepositoryId !== null && input.sessions === 0
+
+export type CloudStepEvent = `booted` | `registered` | `cloned`
+
+/** The create step after a boot, the guest's register, its clone (server). */
+export function nextStep(step: string | null, event: CloudStepEvent, starterTeam: boolean): string | null {
+  if (event === `booted`) return step === `reserving` || step === `booting` ? `signingIn` : step
+  if (event === `registered`) return step === `signingIn` ? (starterTeam ? `repository` : null) : step
+  return step === `repository` ? null : step
+}
+
+/** The starter repository's remote in a team. */
+export const starterRemote = (teamSlug: string): string => fixture.starter.remote.replace(`{team}`, teamSlug)
+
+/** The onboarding's plan step (#EXP-2286's Creem trial): shown only when a
+ *  trial is offered to a person without a plan; nothing offers one yet. */
+export const planStep = (input: { entitled: boolean; trialOffered: boolean }): boolean =>
+  input.trialOffered && !input.entitled
+
+/** A sign-in can be queued: online, or a suspended cloud device (the
+ *  `agent_login` queue wakes it). */
+export const loginReachable = (input: { online: boolean; cloudState: CloudState | null }): boolean =>
+  input.online || input.cloudState === `suspended`
 
 /** THE seam's record (#EXP-2369): what every cloud-device surface reads.
  *  Until the cloud_devices shape (#EXP-2363) it is fed by `specimen` only. */
@@ -269,7 +309,7 @@ export type CloudDeviceView = {
   periodEnd: string
 }
 
-export const CLOUD_SPECIMEN = fixture.specimen as Record<
-  `create` | `progress` | `queued` | `page` | `limit`,
+export const CLOUD_SPECIMEN = fixture.specimen as unknown as Record<
+  `create` | `progress` | `queued` | `page` | `limit` | `cloning` | `firstPrompt`,
   CloudDeviceView | null
->
+> & { starterRemote: string }

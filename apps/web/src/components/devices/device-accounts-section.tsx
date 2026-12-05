@@ -12,6 +12,8 @@ import {
 import { deviceIsMine, deviceIsOnline, deviceUpdateAvailable, type SteerDevice } from "@/lib/steer-devices"
 import { loginLabel, usageAge, usageState, type AgentProfileUsageRow } from "@/lib/agent-usage"
 import { addableAgents } from "@/lib/agent-account-add"
+import { loginReachable } from "@exp/domain-contract/cloud-device"
+import { useCloudDeviceSource } from "@/components/devices/cloud-device"
 import { AddAccountDialog } from "@/components/add-account-dialog"
 import { AgentUsageWindows } from "@/components/agent-usage-windows"
 import { accountChipActionable } from "@/components/device-agent-account"
@@ -84,7 +86,11 @@ export function DeviceAccountsSection({
       (item): item is LoginAttention =>
         item.kind === `login` && item.agent === row.agent && item.profileId === row.profileId
     ) ?? null
-  const canAdd = mine && online && addableAgents(device).length > 0
+  // #EXP-2372 (`loginReachable`): a suspended own cloud device too (the
+  // sign-in wakes it).
+  const cloud = useCloudDeviceSource().view(device.rowId ?? ``)
+  const canAdd =
+    mine && loginReachable({ online, cloudState: cloud?.state ?? null }) && addableAgents(device).length > 0
 
   return (
     <section data-testid="device-accounts">

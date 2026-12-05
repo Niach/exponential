@@ -33,6 +33,8 @@ function row(state: CloudState): CloudDeviceRow {
     state,
     queued: false,
     step: null,
+    starterTeamId: null,
+    starterRepositoryId: null,
     imageVersion: `2026.12.03`,
     periodStart: new Date(`2026-12-01T00:00:00Z`),
     activeSeconds: 0,

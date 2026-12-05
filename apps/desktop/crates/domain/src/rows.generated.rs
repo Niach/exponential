@@ -1413,6 +1413,8 @@ pub struct CloudDeviceRow {
     #[serde(default)]
     pub step: Option<String>,
     #[serde(default)]
+    pub starter_repository_id: Option<String>,
+    #[serde(default)]
     pub image_version: Option<String>,
     #[serde(default)]
     pub period_start: Option<String>,
