@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 import ExponentialUIPrimitives
 
 /// A layer's tree: the layer root at (0, 0) with its subtree nested.
@@ -310,6 +313,31 @@ private struct LayerHover: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// #EXP-2460: a Row with a Menu in its trailing slot: a long press on the
+/// row (its root takes it; touch only, a Mac keeps its right click) opens
+/// that Menu, on a phone as the bottom action sheet.
+struct RowLongPress: ViewModifier {
+    let node: NodeInfo
+    let model: SurfaceModel
+
+    func body(content: Content) -> some View {
+        #if canImport(UIKit)
+        if model.rowMenu(node.index) != nil {
+            content.simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+                #if os(iOS)
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                #endif
+                model.rowLongPress(node.index)
+            })
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
     }
 }
 

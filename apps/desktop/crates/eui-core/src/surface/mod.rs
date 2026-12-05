@@ -628,6 +628,10 @@ pub struct Surface {
     ghost_roots: HashSet<u32>,
     responsive: bool,
     breakpoint: Option<String>,
+    /// #EXP-2460: the last build presented press Menus as bottom sheets
+    /// ([`Surface::menu_sheet`]); a viewport or settings change that flips
+    /// it rebuilds.
+    built_menu_sheet: bool,
     delta_added: BTreeSet<u32>,
     delta_removed: BTreeSet<u32>,
     delta_changed: BTreeSet<u32>,
@@ -769,6 +773,7 @@ impl Surface {
             ghost_roots: HashSet::new(),
             responsive: false,
             breakpoint: None,
+            built_menu_sheet: false,
             delta_added: BTreeSet::new(),
             delta_removed: BTreeSet::new(),
             delta_changed: BTreeSet::new(),
@@ -975,6 +980,9 @@ impl Surface {
         if old.insets != s.insets {
             self.engine.mark_all_dirty();
         }
+        if self.menu_sheet() != self.built_menu_sheet {
+            self.needs_build = true;
+        }
     }
 
     /// #VAPP-300: an Express block is still streaming this surface (the
@@ -1097,7 +1105,7 @@ impl Surface {
         }
         // Windowed lists size their range off the viewport height; a
         // responsive native follows the breakpoint.
-        if (height_changed && !self.lists.is_empty()) || (self.responsive && self.active_breakpoint() != self.breakpoint) {
+        if (height_changed && !self.lists.is_empty()) || (self.responsive && self.active_breakpoint() != self.breakpoint) || self.menu_sheet() != self.built_menu_sheet {
             self.needs_build = true;
         }
         true
@@ -1143,6 +1151,14 @@ impl Surface {
     /// The breakpoint of the current width (theme tokens, else the defaults).
     fn active_breakpoint(&self) -> Option<String> {
         crate::conditions::active_breakpoint(self.viewport.0, &self.breakpoints())
+    }
+
+    /// #EXP-2460 (`overlay-geometry.json` `sheet`): press Menus present as
+    /// bottom action sheets on this surface (a touch phone).
+    pub(crate) fn menu_sheet(&self) -> bool {
+        let md = self.breakpoints().get("md").copied().unwrap_or(crate::conditions::DEFAULT_FORM_FACTOR_BREAKPOINT);
+        let width = if self.viewport.0 > 0.0 { self.viewport.0 } else { 2000.0 };
+        crate::overlay::menu_presents_as_sheet(width, md, self.settings.form_factor, self.settings.hover, self.settings.hosted_popups, false)
     }
 
     fn breakpoints(&self) -> IndexMap<String, f32> {

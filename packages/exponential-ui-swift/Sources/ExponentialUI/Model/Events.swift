@@ -123,6 +123,12 @@ extension SurfaceModel {
         // EXP-1832: a List drag's release is no press.
         if swallowsListPress { return }
         guard !isDisabled(index), let n = node(index) else { return }
+        // #EXP-2460: the release ending a row's long press, while the Menu it
+        // opened shows, is no press.
+        if let held = rowLongPressed, held.row == n.id {
+            rowLongPressed = nil
+            if layers.contains(where: { $0.owner == held.menu }) { return }
+        }
         if let target = n.triggerFor {
             if justDismissed == target {
                 justDismissed = nil
@@ -590,6 +596,34 @@ extension SurfaceModel {
 
     /// A right click / long press (or Shift+F10) inside a context Menu (`openOn: contextmenu`): open
     /// it at `point` (surface coordinates; nil = at the node).
+    /// #EXP-2460 (interactions-round1.json `rowLongPress`): the LAST press
+    /// Menu inside the Row whose root is `index` (its trailing slot's ⋯;
+    /// never a nested Row's), else nil.
+    public func rowMenu(_ index: Int) -> String? {
+        guard let row = node(index), row.macroName == "Row", row.owner == nil else { return nil }
+        var found: String?
+        var stack = Array((children[safe: index] ?? []).reversed())
+        var guardCount = 0
+        while let i = stack.popLast(), guardCount < 10_000 {
+            guardCount += 1
+            guard let c = node(i), !c.removed, c.layer == row.layer, !(c.macroName == "Row" && c.owner == nil) else { continue }
+            if c.component == "Menu", c.part == nil, c.props.str("openOn") != "contextmenu" {
+                found = c.id
+                continue
+            }
+            stack.append(contentsOf: (children[safe: i] ?? []).reversed())
+        }
+        return found
+    }
+
+    /// #EXP-2460: a long press on a Row opens the Menu in its trailing slot
+    /// (the core's `contextmenu` on the row; a phone: the bottom sheet).
+    public func rowLongPress(_ index: Int) {
+        guard let row = node(index), let menu = rowMenu(index) else { return }
+        rowLongPressed = (row.id, menu)
+        fire(index, "contextmenu", payload: nil)
+    }
+
     public func contextMenu(_ index: Int, at point: CGPoint? = nil) {
         let p = point ?? CGPoint(x: frame(index).midX, y: frame(index).midY)
         fire(index, "contextmenu", payload: .object(["x": .number(Double(p.x)), "y": .number(Double(p.y))]))

@@ -161,6 +161,7 @@ private struct NodeBody: View {
             }
         }
         .modifier(TooltipLongPress(node: node, model: model))
+        .modifier(RowLongPress(node: node, model: model))
         .modifier(NativeHooks(node: node, model: model))
         // #EXP-1629: a recording KeyRecorder field captures the keyboard.
         .modifier(KeyRecorderCaptureModifier(node: node, model: model, enabled: interactive))

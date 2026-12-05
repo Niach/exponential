@@ -1525,3 +1525,93 @@ fn event_args_read_the_payload_and_a_toggle_presses_like_the_reference() {
         }
     }
 }
+
+/// #EXP-2460 rowLongPress at the core (so gpui and the natives through the
+/// FFI): the natives' long-press reaches the core as `contextmenu` on the
+/// row (no point); a Row opens the LAST press Menu inside it (its trailing
+/// slot's) as a press on its trigger would, fires no `press`; a row without
+/// one opens nothing; a tap still presses.
+#[test]
+fn row_long_press_opens_its_trailing_menu_like_the_reference() {
+    let f = fixture();
+    let fx = &f["rowLongPress"];
+    assert!(fx["cases"].as_array().unwrap().len() >= 5);
+    for c in fx["cases"].as_array().unwrap() {
+        let name = c["name"].as_str().unwrap();
+        let mut s = surface(fx["surfaces"][c["surface"].as_str().unwrap()].clone());
+        let mut m = fixed();
+        s.layout(&mut m);
+        let (mut presses, mut selects) = (0, vec![]);
+        for (i, step) in c["steps"].as_array().unwrap().iter().enumerate() {
+            let at = format!("{name}: step {i} ({})", step["do"]);
+            let row = s.index_of("r").unwrap_or_else(|| panic!("{at}: no row"));
+            let events = match step["do"].as_str().unwrap() {
+                "longPress" => s.event(row, "contextmenu", None),
+                "tap" => s.event(row, "press", None),
+                "pick" => s.event(s.index_of("m.item.0").unwrap_or_else(|| panic!("{at}: no item")), "press", None),
+                other => panic!("{at}: unknown step {other}"),
+            };
+            let out = s.layout(&mut m);
+            for e in events {
+                if let OutEvent::Action { name, context, .. } = e {
+                    match name.as_str() {
+                        "press" => presses += 1,
+                        "select" => selects.push(context["value"].clone()),
+                        _ => {}
+                    }
+                }
+            }
+            assert_eq!(out.layers.iter().any(|l| l.owner == "m"), step["shown"].as_bool().unwrap(), "{at}: shown");
+            assert_eq!(json!(presses), step["presses"], "{at}: presses");
+            assert_eq!(Value::Array(selects.clone()), step["selects"], "{at}: selects");
+        }
+    }
+}
+
+/// #EXP-2460 (overlay-geometry.json `sheet`): on a touch phone a press Menu
+/// opens as the Drawer's bottom sheet: an Edge(bottom) MODAL layer whose
+/// kind is the Drawer's (every painter's sheet path), the viewport's full
+/// width, its bottom on the viewport's, the Drawer's chrome (content +
+/// handle recipes), the Menu's rows inside; a mouse keeps the popup, and a
+/// pointer appearing turns the open sheet back into the popup.
+#[test]
+fn a_press_menu_on_a_phone_is_the_drawer_bottom_sheet() {
+    let f = fixture();
+    let fx = &f["rowLongPress"];
+    let tree: NestedNode = serde_json::from_value(fx["surfaces"]["menu"].clone()).unwrap();
+    let mut s = Surface::new("t", SurfaceOptions::default());
+    s.set_nested(tree);
+    s.set_viewport(390.0, 844.0, None);
+    s.set_pointer(false, false);
+    let mut m = fixed();
+    s.layout(&mut m);
+    s.event(s.index_of("t").unwrap(), "press", None);
+    let out = s.layout(&mut m);
+    let l = out.layers.iter().find(|l| l.owner == "m").expect("open");
+    assert_eq!(l.kind, "Drawer", "presented through the Drawer sheet");
+    assert!(l.modal, "a scrim under it");
+    assert_eq!(l.position, "bottom");
+    let root = l.frames.iter().find(|f| f.index == l.root).unwrap();
+    assert_eq!((root.x, root.w), (0.0, 390.0), "full width");
+    assert!((root.y + root.h - 844.0).abs() < 0.5, "its bottom on the viewport's: {root:?}");
+    let mut node = |id: &str| s.nodes().into_iter().find(|n| n.id == id).unwrap_or_else(|| panic!("no {id}"));
+    assert_eq!(node("m.content").owner_component.as_deref(), Some("Menu"));
+    assert_eq!(node("m.handle").part.as_deref(), Some("handle"));
+    assert_eq!(node("m.item.1").props.get("destructive"), Some(&json!(true)));
+    // A pick still selects and closes it.
+    let events = s.event(s.index_of("m.item.0").unwrap(), "press", None);
+    assert!(events.iter().any(|e| matches!(e, OutEvent::Action { name, .. } if name == "select")));
+    assert!(!s.layout(&mut m).layers.iter().any(|l| l.owner == "m"));
+    // A mouse (hover) keeps the anchored popup.
+    s.set_pointer(true, false);
+    s.layout(&mut m);
+    s.event(s.index_of("t").unwrap(), "press", None);
+    let out = s.layout(&mut m);
+    let l = out.layers.iter().find(|l| l.owner == "m").expect("open");
+    assert_eq!(l.kind, "Menu");
+    assert!(!l.modal);
+    // The pointer goes away while it is open: the sheet again.
+    s.set_pointer(false, false);
+    let out = s.layout(&mut m);
+    assert_eq!(out.layers.iter().find(|l| l.owner == "m").map(|l| l.kind.as_str()), Some("Drawer"));
+}
