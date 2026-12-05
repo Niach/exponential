@@ -551,7 +551,12 @@ function walk(node: UiNode, visit: (n: UiNode) => void): void {
   node.children.forEach((c) => walk(c, visit))
 }
 
-const COMBO_TUPLES: [string, Record<string, unknown>][] = [[`Button`, { variant: `ghost`, size: `icon-xs`, tone: `muted` }]]
+const COMBO_TUPLES: [string, Record<string, unknown>][] = [
+  [`Button`, { variant: `ghost`, size: `icon-xs`, tone: `muted` }],
+  // #EXP-2421: an icon + label Button (the derived `hasIcon`) per size, and a link one.
+  ...[`default`, `sm`, `lg`].map((size): [string, Record<string, unknown>] => [`Button`, { hasIcon: true, size }]),
+  [`Button`, { hasIcon: true, variant: `link` }],
+]
 
 /** Part-level boolean discriminators a painter supplies (catalog/recipes.json
  *  lists them among the component's when-props): [component, part, prop]. */
@@ -667,6 +672,8 @@ export function invalidFixture(file: { $comment: string; cases: { name: string; 
  *  `bar` = the navigation rail; the `bars` meter per size). */
 const GEOMETRY_EXTRA: Record<string, Record<string, unknown>[]> = {
   Segmented: [{ variant: `bar`, orientation: `vertical` }],
+  // #EXP-2421: an icon + label Button pads 12 / 10 / 16 (shadcn's `has-[>svg]`); a link stays at 0.
+  Button: [...[`default`, `sm`, `lg`].map((size) => ({ hasIcon: true, size })), { hasIcon: true, variant: `link` }],
   VoiceWave: [`sm`, `md`, `lg`, `xl`].map((size) => ({ variant: `bars`, size })),
 }
 
