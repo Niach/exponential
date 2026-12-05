@@ -25,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +64,7 @@ import com.exponential.app.ui.components.GlassSheet
 import com.exponential.app.ui.components.GlassSheetDefaults
 import com.exponential.app.ui.components.GlassSheetRow
 import com.exponential.app.ui.components.GlassSheetSearchField
+import com.exponential.app.ui.components.InlineSpinner
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.onboarding.GithubRepoPickerSheet
 import com.exponential.app.ui.theme.DesignTokens
@@ -518,8 +518,8 @@ private fun ColumnScope.RepositoryPicker(
                     },
                     trailing = {
                         if (settingId == row.repo.id) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
+                            InlineSpinner(
+                                size = 16.dp,
                                 strokeWidth = 2.dp,
                                 color = Color.White,
                             )

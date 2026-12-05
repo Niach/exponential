@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
@@ -185,8 +184,8 @@ fun ComposerSubmitButton(
         modifier = modifier,
     ) {
         if (pendingShown) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(GlassComposerDefaults.SpinnerSize),
+            InlineSpinner(
+                size = GlassComposerDefaults.SpinnerSize,
                 strokeWidth = 2.dp,
                 color = Color.White,
             )

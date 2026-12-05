@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -58,6 +57,7 @@ import coil3.request.ImageRequest
 import com.exponential.app.domain.tallImageStripRanges
 import com.exponential.app.ui.components.CircleIconButton
 import com.exponential.app.ui.components.ImageActionsMenu
+import com.exponential.app.ui.components.InlineSpinner
 import com.exponential.app.ui.components.OverlayToastHost
 import com.exponential.app.ui.components.attachmentImageBytes
 import com.exponential.app.ui.components.imageBytesForSrc
@@ -218,7 +218,7 @@ private fun PictureViewerPage(item: PictureViewerItem, current: Boolean, onZoome
         } else {
             val load = rememberTallImage(attachmentId)
             when (val source = load.source) {
-                TallImageSource.Loading -> PictureViewerSpinner()
+                TallImageSource.Loading -> InlineSpinner(size = 24.dp, strokeWidth = 2.dp, color = Color.White)
                 is TallImageSource.Failed -> PictureViewerFailure(source.message, load.retry)
                 TallImageSource.Unsupported -> CoilPicture(item, state, onZoomed)
                 is TallImageSource.Regions -> StripPicture(item, source, state, onZoomed)
@@ -358,17 +358,8 @@ private fun CoilPicture(item: PictureViewerItem, state: ZoomableImageState, onZo
             }
         }
         is AsyncImagePainter.State.Error -> PictureViewerFailure("Couldn't load this picture.", painter::restart)
-        else -> PictureViewerSpinner()
+        else -> InlineSpinner(size = 24.dp, strokeWidth = 2.dp, color = Color.White)
     }
-}
-
-@Composable
-private fun PictureViewerSpinner() {
-    CircularProgressIndicator(
-        color = Color.White,
-        strokeWidth = 2.dp,
-        modifier = Modifier.size(24.dp),
-    )
 }
 
 @Composable

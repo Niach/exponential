@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -26,6 +25,7 @@ import coil3.compose.AsyncImage
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.markdown.model.PendingImage
 import kotlinx.coroutines.launch
+import com.exponential.app.ui.components.InlineSpinner
 
 /**
  * An image block while editing: full-width tile pre-sized by the pending/probed
@@ -108,8 +108,8 @@ internal fun UploadingBadge(modifier: Modifier, text: String = "Uploading…") {
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(14.dp),
+        InlineSpinner(
+            size = 14.dp,
             strokeWidth = 2.dp,
             color = Color.White,
         )
