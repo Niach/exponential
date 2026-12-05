@@ -45,6 +45,9 @@ pub enum DcError {
     Json { reason: String },
     /// The core panicked (a bug): the caller keeps its last good result.
     Panic { reason: String },
+    /// #EXP-2452: a patch named a row the index does not hold: the caller
+    /// sends the whole table.
+    Stale { reason: String },
 }
 
 impl std::fmt::Display for DcError {
@@ -52,6 +55,7 @@ impl std::fmt::Display for DcError {
         match self {
             DcError::Json { reason } => write!(f, "domain core json: {reason}"),
             DcError::Panic { reason } => write!(f, "domain core panic: {reason}"),
+            DcError::Stale { reason } => write!(f, "domain core stale: {reason}"),
         }
     }
 }

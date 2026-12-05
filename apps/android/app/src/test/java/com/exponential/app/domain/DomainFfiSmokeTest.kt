@@ -51,6 +51,24 @@ class DomainFfiSmokeTest {
     private val unified = "diff --git a/src/café.rs b/src/café.rs\n--- a/src/café.rs\n+++ b/src/café.rs\n$patch\n"
     private val file: DcDiffFile by lazy { diffParsePatch("src/café.rs", DcDiffStatus.MODIFIED, patch) }
 
+    // #EXP-2452: the index (rows patched in, one call per recompute) answers what the one-shot snapshot
+    // answers over the same rows.
+    private val anyFilter = DcCiRunFilter(status = null, repositoryId = null, source = null)
+    private fun query(tab: DcCiTab, input: DcCiPageInput = scenario) = DcCiPageQuery(tab, anyFilter, null, null, input.now, input.utcOffsetMinutes)
+    private fun whole(i: DcCiPageInput) = DcCiPagePatch(
+        viewerId = i.viewerId,
+        runs = DcCiRunsPatch(i.runs.map { it.id }, emptyList(), i.runs, emptyList()),
+        jobs = DcCiJobsPatch(i.jobs.map { it.id }, emptyList(), i.jobs, emptyList()),
+        repos = DcCiReposPatch(i.repos.map { it.id }, emptyList(), i.repos, emptyList()),
+        pullRequests = DcCiPullRequestsPatch(i.pullRequests.map { it.id }, emptyList(), i.pullRequests, emptyList()),
+        sessions = DcCiSessionsPatch(i.sessions.map { it.id }, emptyList(), i.sessions, emptyList()),
+        runners = DcCiRunnersPatch(i.runners.map { it.id }, emptyList(), i.runners, emptyList()),
+        users = DcCiUsersPatch(i.users.map { it.id }, emptyList(), i.users, emptyList()),
+        trains = DcCiTrainsPatch(i.trains.map { it.id }, emptyList(), i.trains, emptyList()),
+        trainEvents = DcCiTrainEventsPatch(i.trainEvents.map { it.id }, emptyList(), i.trainEvents, emptyList()),
+    )
+    private val noPatch = DcCiPagePatch(null, null, null, null, null, null, null, null, null, null)
+
     private val smokes: Map<String, () -> Unit> = linkedMapOf(
         // ── ci_page ──
         "ci_page_copy" to { assertEquals("CI", ciPageCopy("title")) },
@@ -102,6 +120,29 @@ class DomainFfiSmokeTest {
             assertEquals("Testing #211, #212, #213 together", context.title)
         },
         "ci_page_scenario" to { assertEquals("u-me", scenario.viewerId) },
+        "ci_page_snapshot" to {
+            val snap = ciPageSnapshot(scenario, DcCiTab.RUNNERS, DcCiRunFilter(status = null, repositoryId = null, source = null), null, null)
+            assertEquals(scenario.runners.size, snap.runnerRows.size)
+            assertEquals(ciPageTabCounts(scenario), snap.tabCounts)
+            assertTrue(snap.queue.isEmpty() && snap.needsYou.isEmpty())
+        },
+        "DcCiPageIndex.new" to {
+            DcCiPageIndex().use { assertEquals(0L, it.snapshot(query(DcCiTab.RUNNERS), noPatch).tabCounts.runners) }
+        },
+        "DcCiPageIndex.snapshot" to {
+            DcCiPageIndex().use { index ->
+                // Whole, then a clock tick with no rows, then one run changed in place.
+                for (tab in DcCiTab.entries) {
+                    assertEquals(ciPageSnapshot(scenario, tab, anyFilter, null, null), index.snapshot(query(tab), if (tab == DcCiTab.OVERVIEW) whole(scenario) else noPatch))
+                }
+                val later = scenario.copy(now = "2026-11-27T10:31:00.000Z", runs = scenario.runs.mapIndexed { i, r -> if (i == 0) r.copy(state = "failure") else r })
+                val flip = noPatch.copy(runs = DcCiRunsPatch(null, emptyList(), listOf(later.runs[0]), listOf(-1L)))
+                assertEquals(ciPageSnapshot(later, DcCiTab.OVERVIEW, anyFilter, null, null), index.snapshot(query(DcCiTab.OVERVIEW, later), flip))
+                // A row it does not hold: Stale, nothing applied.
+                val stale = noPatch.copy(runs = DcCiRunsPatch(null, listOf("nope"), emptyList(), emptyList()))
+                try { index.snapshot(query(DcCiTab.OVERVIEW, later), stale); throw AssertionError("not stale") } catch (_: DcException.Stale) {}
+            }
+        },
         // ── ci_run ──
         "ci_run_copy" to { assertEquals("Run #{number}", ciRunCopy("title")) },
         "ci_run_test_id" to { assertEquals("ci-run", ciRunTestId("page")) },

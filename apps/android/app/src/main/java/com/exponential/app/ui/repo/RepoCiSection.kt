@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -262,7 +263,10 @@ internal fun RepoRunsTab(
     tab: String,
     onEvent: (name: String, context: JsonObject?, payload: JsonObject?) -> Unit,
 ) {
-    val tree = remember(input, repositoryId, tab) { CiPageView.ciRepoRunsTree(input, repositoryId, tab, phone = true) }
+    // #EXP-2452: the rows stay in the core between recomputes (CiPage.Index).
+    val index = remember { CiPage.Index() }
+    DisposableEffect(index) { onDispose { index.close() } }
+    val tree = remember(input, repositoryId, tab) { CiPageView.ciRepoRunsTree(input, repositoryId, tab, phone = true, index = index) }
     CiSurface(surfaceId = "repo-runs-$repositoryId-$tab", tree = tree, modifier = Modifier.fillMaxWidth().testTag(RepoCi.TestIds.RUNS), onAction = onEvent)
 }
 

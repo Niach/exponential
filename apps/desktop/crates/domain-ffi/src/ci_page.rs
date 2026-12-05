@@ -6,7 +6,10 @@ use domain::ci_page as d;
 use domain::ci_run::CiRunStatus;
 use domain::nav_badges::CountBadgeTone;
 
-use crate::{guard, int, DcOption, DcResult};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+
+use crate::{guard, int, DcError, DcOption, DcResult};
 
 // ── the input ────────────────────────────────────────────────────────────
 
@@ -378,6 +381,28 @@ pub struct DcCiRunContext {
     pub title: Option<String>,
     pub caption: Option<String>,
     pub outcome: Vec<DcCiRunOutcome>,
+}
+
+/// #EXP-2452: everything ONE tab of the page reads, from one crossing of the
+/// input (a recompute marshals the rows once, not once per section). The
+/// other tabs' parts stay empty.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DcCiPageSnapshot {
+    pub tab_counts: DcCiTabCounts,
+    /// Overview: the Repository picker's options.
+    pub repo_options: Vec<DcOption>,
+    /// Overview: the toolbar's runner chip.
+    pub runner_chip: Option<DcCiRunnerChip>,
+    /// Overview: the finished runs of the filter by day.
+    pub run_groups: Vec<DcCiRunGroup>,
+    /// Overview: Needs you (every repository; the caller narrows).
+    pub needs_you: Vec<DcCiNeedsRow>,
+    /// Overview: Running now (of `repository_id` when given).
+    pub running_now: Vec<DcCiLiveRow>,
+    /// Merge queue: every repository.
+    pub queue: Vec<DcCiQueueRepo>,
+    /// Runners.
+    pub runner_rows: Vec<DcCiRunnerRow>,
 }
 
 // ── conversions (exhaustive: a new domain field fails to compile here) ───
@@ -1281,6 +1306,340 @@ pub fn ci_page_train_eta(typical_ms: Option<i64>, elapsed_ms: i64) -> DcResult<O
 #[uniffi::export]
 pub fn ci_page_queue(input: DcCiPageInput) -> DcResult<Vec<DcCiQueueRepo>> {
     guard(|| Ok(all(d::ci_queue(&input.into()))))
+}
+
+/// #EXP-2452: one tab's whole read in one call ([`DcCiPageSnapshot`]).
+/// A screen that recomputes keeps a [`DcCiPageIndex`] instead: this crosses
+/// every row on every call.
+#[uniffi::export]
+pub fn ci_page_snapshot(
+    input: DcCiPageInput,
+    tab: DcCiTab,
+    filter: DcCiRunFilter,
+    kinds: Option<Vec<DcCiRunKind>>,
+    repository_id: Option<String>,
+) -> DcResult<DcCiPageSnapshot> {
+    guard(|| Ok(snapshot_of(&input.into(), tab, filter, kinds, repository_id)))
+}
+
+fn snapshot_of(
+    input: &d::CiPageInput,
+    tab: DcCiTab,
+    filter: DcCiRunFilter,
+    kinds: Option<Vec<DcCiRunKind>>,
+    repository_id: Option<String>,
+) -> DcCiPageSnapshot {
+    let overview = tab == DcCiTab::Overview;
+    DcCiPageSnapshot {
+        tab_counts: d::ci_tab_counts(input).into(),
+        repo_options: if overview { all(d::ci_repo_options(input)) } else { Vec::new() },
+        runner_chip: if overview { d::ci_runner_chip(input).map(|(label, online)| DcCiRunnerChip { label, online }) } else { None },
+        run_groups: if overview { all(d::ci_run_groups(input, &filter.into(), kinds_of(kinds).as_deref())) } else { Vec::new() },
+        needs_you: if overview { all(d::ci_needs_you(input)) } else { Vec::new() },
+        running_now: if overview { all(d::ci_running_now(input, repository_id.as_deref())) } else { Vec::new() },
+        queue: if tab == DcCiTab::Train { all(d::ci_queue(input)) } else { Vec::new() },
+        runner_rows: if tab == DcCiTab::Runners { all(d::ci_runner_rows(input)) } else { Vec::new() },
+    }
+}
+
+/// #EXP-2452: what a recompute asks the index: the tab and its filter, and
+/// the clock (it ticks; the rows do not).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DcCiPageQuery {
+    pub tab: DcCiTab,
+    pub filter: DcCiRunFilter,
+    pub kinds: Option<Vec<DcCiRunKind>>,
+    /// Narrows Running now (the repository page).
+    pub repository_id: Option<String>,
+    /// ISO now.
+    pub now: String,
+    pub utc_offset_minutes: i64,
+}
+
+/// #EXP-2452: the page's rows, held on the core's side of the boundary. A
+/// screen keeps one per page; a recompute ([`Self::snapshot`]) is ONE call
+/// carrying the tab, the filter, the clock and a [`DcCiPagePatch`] of the
+/// rows that changed since the last call (usually none or a few). Same
+/// answers as [`ci_page_snapshot`] over the same rows.
+#[derive(Debug, Default, uniffi::Object)]
+pub struct DcCiPageIndex {
+    held: Mutex<Held>,
+}
+
+/// The rows held, and per table its ids (a patch checks against them
+/// without hashing the table).
+#[derive(Debug, Default)]
+struct Held {
+    input: d::CiPageInput,
+    keys: [HashSet<String>; 9],
+}
+
+macro_rules! table_patch {
+    ($($(#[$doc:meta])* $name:ident: $row:ty;)*) => {$(
+        $(#[$doc])*
+        #[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
+        pub struct $name {
+            /// Every id in the table's new order: the table is `rows` + the
+            /// held rows it names (`removed`, `at` empty). `None` = edits.
+            pub order: Option<Vec<String>>,
+            /// The ids that left the table.
+            pub removed: Vec<String>,
+            /// The new and the changed rows.
+            pub rows: Vec<$row>,
+            /// Per row: its index in the new table when it is new (ascending),
+            /// -1 when it replaces the held row of its id in place.
+            pub at: Vec<i64>,
+        }
+    )*};
+}
+
+table_patch! {
+    /// One table's patch ([`DcCiPagePatch`]), `ci_runs`.
+    DcCiRunsPatch: DcCiPageRun;
+    /// `ci_jobs`.
+    DcCiJobsPatch: DcCiPageJob;
+    /// The repositories.
+    DcCiReposPatch: DcCiPageRepo;
+    /// The pull requests.
+    DcCiPullRequestsPatch: DcCiPagePr;
+    /// The PRs' root sessions.
+    DcCiSessionsPatch: DcCiPageSession;
+    /// The runner devices.
+    DcCiRunnersPatch: DcCiPageRunner;
+    /// The people a run names.
+    DcCiUsersPatch: DcCiPageUser;
+    /// The merge queue's runs.
+    DcCiTrainsPatch: DcCiPageTrain;
+    /// The merge queue's history.
+    DcCiTrainEventsPatch: DcCiPageTrainEvent;
+}
+
+/// #EXP-2452: what changed since the index's last call; `None` = unchanged.
+/// A patch that does not fit the rows held fails WHOLE with
+/// [`DcError::Stale`] (nothing applied): the caller sends every table whole.
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
+pub struct DcCiPagePatch {
+    pub viewer_id: Option<String>,
+    pub runs: Option<DcCiRunsPatch>,
+    pub jobs: Option<DcCiJobsPatch>,
+    pub repos: Option<DcCiReposPatch>,
+    pub pull_requests: Option<DcCiPullRequestsPatch>,
+    pub sessions: Option<DcCiSessionsPatch>,
+    pub runners: Option<DcCiRunnersPatch>,
+    pub users: Option<DcCiUsersPatch>,
+    pub trains: Option<DcCiTrainsPatch>,
+    pub train_events: Option<DcCiTrainEventsPatch>,
+}
+
+/// A synced row: its primary key.
+trait Keyed {
+    fn key(&self) -> &str;
+}
+
+macro_rules! keyed {
+    ($($t:ty),*) => { $(impl Keyed for $t { fn key(&self) -> &str { &self.id } })* };
+}
+keyed!(DcCiPageRun, DcCiPageJob, DcCiPageRepo, DcCiPagePr, DcCiPageSession, DcCiPageRunner, DcCiPageUser, DcCiPageTrain, DcCiPageTrainEvent);
+keyed!(d::CiPageRun, d::CiPageJob, d::CiPageRepo, d::CiPagePr, d::CiPageSession, d::CiPageRunner, d::CiPageUser, d::CiPageTrain, d::CiPageTrainEvent);
+
+/// One table's patch, unpacked.
+struct Edit<D> {
+    order: Option<Vec<String>>,
+    removed: Vec<String>,
+    rows: Vec<D>,
+    at: Vec<i64>,
+}
+
+macro_rules! edit_of {
+    ($($name:ident: $row:ty),*) => {$(
+        impl From<$name> for Edit<$row> {
+            fn from(p: $name) -> Self {
+                Edit { order: p.order, removed: p.removed, rows: p.rows, at: p.at }
+            }
+        }
+    )*};
+}
+edit_of!(
+    DcCiRunsPatch: DcCiPageRun,
+    DcCiJobsPatch: DcCiPageJob,
+    DcCiReposPatch: DcCiPageRepo,
+    DcCiPullRequestsPatch: DcCiPagePr,
+    DcCiSessionsPatch: DcCiPageSession,
+    DcCiRunnersPatch: DcCiPageRunner,
+    DcCiUsersPatch: DcCiPageUser,
+    DcCiTrainsPatch: DcCiPageTrain,
+    DcCiTrainEventsPatch: DcCiPageTrainEvent
+);
+
+fn stale(what: impl std::fmt::Display) -> DcError {
+    DcError::Stale { reason: format!("ci page index: {what}") }
+}
+
+impl<D: Keyed> Edit<D> {
+    /// Whether this patch fits a table of `len` rows with the ids `held`
+    /// (checked before anything applies).
+    fn check(&self, len: usize, held: &HashSet<String>) -> DcResult<()> {
+        let fresh: HashSet<&str> = self.rows.iter().map(Keyed::key).collect();
+        if fresh.len() != self.rows.len() {
+            return Err(stale("a row twice"));
+        }
+        if let Some(order) = &self.order {
+            let mut seen = HashSet::with_capacity(order.len());
+            if !self.removed.is_empty() || !self.at.is_empty() {
+                return Err(stale("an order with edits"));
+            }
+            return match order.iter().find(|id| !seen.insert(id.as_str()) || !(fresh.contains(id.as_str()) || held.contains(id.as_str()))) {
+                Some(id) => Err(stale(format_args!("no row {id}"))),
+                None => Ok(()),
+            };
+        }
+        if self.at.len() != self.rows.len() {
+            return Err(stale("rows and indices differ"));
+        }
+        let removed: HashSet<&str> = self.removed.iter().map(String::as_str).collect();
+        if removed.len() != self.removed.len() || self.removed.iter().any(|id| !held.contains(id.as_str())) {
+            return Err(stale("a removed row it does not hold"));
+        }
+        let mut len = len - removed.len();
+        let mut last = -1i64;
+        for (row, &at) in self.rows.iter().zip(&self.at) {
+            let id = row.key();
+            if at < 0 {
+                if !held.contains(id) || removed.contains(id) {
+                    return Err(stale(format_args!("no row {id} to replace")));
+                }
+            } else {
+                if held.contains(id) && !removed.contains(id) || at <= last || at as usize > len {
+                    return Err(stale(format_args!("row {id} cannot go to {at}")));
+                }
+                last = at;
+                len += 1;
+            }
+        }
+        Ok(())
+    }
+
+    /// Applies a checked patch to `table` and its ids.
+    fn apply<T: Keyed + From<D>>(self, table: &mut Vec<T>, held: &mut HashSet<String>) {
+        if let Some(order) = self.order {
+            let mut fresh: HashMap<String, T> = self.rows.into_iter().map(|row| (row.key().to_string(), T::from(row))).collect();
+            let at: HashMap<String, usize> = table.iter().enumerate().map(|(i, row)| (row.key().to_string(), i)).collect();
+            let mut rows: Vec<Option<T>> = std::mem::take(table).into_iter().map(Some).collect();
+            *table = order
+                .iter()
+                .map(|id| fresh.remove(id).or_else(|| at.get(id).and_then(|&i| rows[i].take())).expect("checked"))
+                .collect();
+            *held = order.into_iter().collect();
+            return;
+        }
+        if !self.removed.is_empty() {
+            for id in &self.removed {
+                held.remove(id);
+            }
+            let removed: HashSet<String> = self.removed.into_iter().collect();
+            table.retain(|row| !removed.contains(row.key()));
+        }
+        let mut inserts = Vec::new();
+        let mut replaced = Vec::new();
+        for (row, at) in self.rows.into_iter().zip(self.at) {
+            if at < 0 {
+                replaced.push(T::from(row));
+            } else {
+                held.insert(row.key().to_string());
+                inserts.push((at as usize, T::from(row)));
+            }
+        }
+        // A sync changes a few rows: find each by a scan (no table hashing).
+        for row in replaced {
+            if let Some(slot) = table.iter_mut().find(|slot| slot.key() == row.key()) {
+                *slot = row;
+            }
+        }
+        for (at, row) in inserts {
+            table.insert(at, row);
+        }
+    }
+}
+
+impl DcCiPageIndex {
+    fn patch(held: &mut Held, patch: DcCiPagePatch) -> DcResult<()> {
+        let DcCiPagePatch { viewer_id, runs, jobs, repos, pull_requests, sessions, runners, users, trains, train_events } = patch;
+        let runs = runs.map(Edit::from);
+        let jobs = jobs.map(Edit::from);
+        let repos = repos.map(Edit::from);
+        let pull_requests = pull_requests.map(Edit::from);
+        let sessions = sessions.map(Edit::from);
+        let runners = runners.map(Edit::from);
+        let users = users.map(Edit::from);
+        let trains = trains.map(Edit::from);
+        let train_events = train_events.map(Edit::from);
+        let Held { input, keys } = held;
+        fn check<D: Keyed>(edit: &Option<Edit<D>>, len: usize, held: &HashSet<String>) -> DcResult<()> {
+            edit.as_ref().map_or(Ok(()), |edit| edit.check(len, held))
+        }
+        check(&runs, input.runs.len(), &keys[0])?;
+        check(&jobs, input.jobs.len(), &keys[1])?;
+        check(&repos, input.repos.len(), &keys[2])?;
+        check(&pull_requests, input.pull_requests.len(), &keys[3])?;
+        check(&sessions, input.sessions.len(), &keys[4])?;
+        check(&runners, input.runners.len(), &keys[5])?;
+        check(&users, input.users.len(), &keys[6])?;
+        check(&trains, input.trains.len(), &keys[7])?;
+        check(&train_events, input.train_events.len(), &keys[8])?;
+        if let Some(viewer_id) = viewer_id {
+            input.viewer_id = viewer_id;
+        }
+        if let Some(edit) = runs {
+            edit.apply(&mut input.runs, &mut keys[0]);
+        }
+        if let Some(edit) = jobs {
+            edit.apply(&mut input.jobs, &mut keys[1]);
+        }
+        if let Some(edit) = repos {
+            edit.apply(&mut input.repos, &mut keys[2]);
+        }
+        if let Some(edit) = pull_requests {
+            edit.apply(&mut input.pull_requests, &mut keys[3]);
+        }
+        if let Some(edit) = sessions {
+            edit.apply(&mut input.sessions, &mut keys[4]);
+        }
+        if let Some(edit) = runners {
+            edit.apply(&mut input.runners, &mut keys[5]);
+        }
+        if let Some(edit) = users {
+            edit.apply(&mut input.users, &mut keys[6]);
+        }
+        if let Some(edit) = trains {
+            edit.apply(&mut input.trains, &mut keys[7]);
+        }
+        if let Some(edit) = train_events {
+            edit.apply(&mut input.train_events, &mut keys[8]);
+        }
+        Ok(())
+    }
+}
+
+#[uniffi::export]
+impl DcCiPageIndex {
+    /// An empty page (no rows, no viewer).
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self::default())
+    }
+
+    /// [`ci_page_snapshot`] over the rows held after `patch`, at `query`'s clock.
+    pub fn snapshot(&self, query: DcCiPageQuery, patch: DcCiPagePatch) -> DcResult<DcCiPageSnapshot> {
+        guard(|| {
+            // A panic while holding the lock is caught by `guard`; the rows stay usable.
+            let mut held = self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            Self::patch(&mut held, patch)?;
+            let input = &mut held.input;
+            input.now = query.now;
+            input.utc_offset_minutes = query.utc_offset_minutes;
+            Ok(snapshot_of(input, query.tab, query.filter, query.kinds, query.repository_id))
+        })
+    }
 }
 
 /// `ciRunContext`: the run page's context band.
