@@ -427,7 +427,7 @@ struct AgentSessionView: View {
                 // EXP-1211: the agent's quick replies, directly above the
                 // composer; gone whenever the composer is.
                 // Web's `/` menu floats over them: they yield while it is up.
-                if !bandRetired(model), composerMenu(model) != .slash {
+                if AgentSessionGates.showsReplies(bandRetired: bandRetired(model), menu: composerMenu(model)) {
                     SessionComposerReplies(sessionId: session.id)
                         .environment(\.accountId, accountId)
                 }
@@ -2644,16 +2644,7 @@ struct AgentSessionView: View {
     /// #EXP-2293: the band's waiting asks (no elicitation: it keeps its own
     /// card), the tree's for a root, this session's own otherwise.
     private var bandAsks: [SessionChatRow] {
-        guard agentTab == nil else { return [] }
-        var seen = Set<String>()
-        return (treeAsks + toolAsks).filter { row in
-            switch row {
-            case let .plan(card) where card.decision == nil: return seen.insert(card.id).inserted
-            case let .question(card) where !card.answered && card.elicitation == nil:
-                return seen.insert(card.id).inserted
-            default: return false
-            }
-        }
+        AgentSessionGates.bandAsks(treeAsks: treeAsks, toolAsks: toolAsks, onAgentTab: agentTab != nil)
     }
 
     /// #EXP-2293: THE decision card of a band row (nil = not an ask).
@@ -3155,7 +3146,7 @@ struct AgentSessionView: View {
     /// once the session is over. EXP-1295: a viewer who may not post (a
     /// private session) never gets one.
     private func bandRetired(_ model: AgentSessionModel) -> Bool {
-        model.isOver || !model.mayPost
+        AgentSessionGates.bandRetired(isOver: model.isOver, mayPost: model.mayPost)
     }
 
     @ViewBuilder
@@ -3231,8 +3222,10 @@ struct AgentSessionView: View {
     /// draft or a pending image (the model outlives this screen, so a draft
     /// typed before navigating away reopens the field on return).
     private func composerOpen(_ model: AgentSessionModel) -> Bool {
-        composerExpanded || !model.trimmedDraft.isEmpty || !model.pendingImages.isEmpty
-            || !model.pendingFiles.isEmpty
+        AgentSessionGates.composerOpen(
+            expanded: composerExpanded, trimmedDraft: model.trimmedDraft,
+            pendingImages: model.pendingImages.count, pendingFiles: model.pendingFiles.count
+        )
     }
 
     /// 0…1 of the context window, off the engine's latest `usage` slot.
@@ -3279,20 +3272,16 @@ struct AgentSessionView: View {
     /// start-of-text or whitespace and carry its own sigil. So this is DEFENCE
     /// against two menus stacking (and against the ↑/↓/Return keys being
     /// claimed twice), not arbitration logic: there is nothing to arbitrate.
-    private enum ComposerMenu {
-        case none
-        case slash
-        case autocomplete
-    }
-
-    private func composerMenu(_ model: AgentSessionModel) -> ComposerMenu {
+    private func composerMenu(_ model: AgentSessionModel) -> AgentSessionGates.ComposerMenu {
         // A folded composer has no field to complete into. Both menus need
         // focus already, but the editor's focus outlives the text view it was
         // handed to, so say it here rather than trust that.
-        guard composerOpen(model) else { return .none }
-        if slashMenuVisible(model) { return .slash }
-        if model.draftEditor.showsAutocompleteMenu { return .autocomplete }
-        return .none
+        let open = composerOpen(model)
+        return AgentSessionGates.composerMenu(
+            open: open,
+            slashVisible: open && slashMenuVisible(model),
+            autocompleteVisible: open && model.draftEditor.showsAutocompleteMenu
+        )
     }
 
     /// `sessions.markRead` on this session; a background failure stays silent.
