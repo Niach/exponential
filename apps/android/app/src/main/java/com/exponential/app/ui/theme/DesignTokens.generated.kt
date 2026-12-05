@@ -123,6 +123,7 @@ object DesignTokens {
         val ControlSm: Dp = 24.dp
         val InputHeight: Dp = 36.dp
         val RowHeight: Dp = 32.dp
+        val Hairline: Dp = 1.dp
         val PillPaddingSm: Dp = 8.dp
         val PillPaddingMd: Dp = 12.dp
         val PillGapSm: Dp = 4.dp

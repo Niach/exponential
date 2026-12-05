@@ -77,13 +77,11 @@ class GlassTokensTest {
         assertEquals(32.dp, GlassTokens.ControlSize)
     }
 
-    /**
-     * The hairline has no generated twin: Compose draws a border at device
-     * pixels, and 0.5dp is the thinnest line that survives every density.
-     */
+    /** #EXP-2428: web's 1px `border`, the generated `size.hairline`. */
     @Test
-    fun theHairlineIsHalfADp() {
-        assertEquals(0.5.dp, GlassTokens.Hairline)
+    fun theHairlineIsWebsOnePixel() {
+        assertEquals(DesignTokens.Size.Hairline, GlassTokens.Hairline)
+        assertEquals(1.dp, GlassTokens.Hairline)
     }
 
     @Test

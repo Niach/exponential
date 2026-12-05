@@ -87,10 +87,10 @@ final class GlassTokensTests: XCTestCase {
 
     // MARK: - Geometry
 
-    // One physical pixel on a 2x screen. Every glass stroke uses it; a 1pt
-    // border reads as a heavy outline next to the rest of the app.
-    func testHairlineIsHalfAPoint() {
-        XCTAssertEqual(GlassTokens.hairline, 0.5)
+    // #EXP-2428: web's 1px `border`, one point. Every glass stroke uses it.
+    func testHairlineIsWebsOnePixel() {
+        XCTAssertEqual(GlassTokens.hairline, DesignTokens.Size.hairline)
+        XCTAssertEqual(GlassTokens.hairline, 1)
     }
 
     func testRadiiAreTheSharedRungs() {

@@ -26,7 +26,7 @@ final class GlassSegmentedControlTokenTests: XCTestCase {
         )
         assertSameColor(GlassSegmentedControlTokens.stroke, GlassTokens.strokeSection, "stroke")
         XCTAssertEqual(GlassSegmentedControlTokens.hairline, GlassTokens.hairline)
-        XCTAssertEqual(GlassSegmentedControlTokens.hairline, 0.5)
+        XCTAssertEqual(GlassSegmentedControlTokens.hairline, 1)
     }
 
     // The container must stay dimmer than the segment it holds — the whole
