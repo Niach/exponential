@@ -6871,15 +6871,15 @@
         "file": "shots/pr-checks/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 36198,
-        "sha256": "41f08cd2425d2e48da02c89c4ccc237ba12d314b361ccc5da0f56b0aebdf6695"
+        "bytes": 46818,
+        "sha256": "f62e0168865ec848d2c0e063846543773ce853c9419e15dfba5ded9752d920dc"
       },
       "desktop": {
         "file": "shots/pr-checks/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 48934,
-        "sha256": "bde57b3e7b4103a6f02f68dba8a75e21cbffaec69c4d5b3371f0370bc44da5b9"
+        "bytes": 54930,
+        "sha256": "f920c898070e4a420122e1f3e85a08b75c43b9b092501e6676b5f71cce0004fb"
       },
       "ios": {
         "file": "shots/pr-checks/ios.webp",
