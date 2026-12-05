@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,6 +16,7 @@ import com.exponential.app.data.electric.SyncStats
 import com.exponential.app.domain.TeamPermissions
 import com.exponential.app.ui.components.GlassPill
 import com.exponential.app.ui.components.GlassPillDefaults
+import com.exponential.app.ui.components.InlineSpinner
 import com.exponential.app.ui.components.PillMode
 import com.exponential.app.ui.components.PillSize
 import com.exponential.app.ui.theme.TextEmphasis
@@ -61,9 +61,9 @@ fun GlobalSyncChip(visible: Boolean, modifier: Modifier = Modifier) {
         size = PillSize.Sm,
         mode = PillMode.Readonly,
         leading = {
-            CircularProgressIndicator(
+            InlineSpinner(
+                size = GlassPillDefaults.SmGlyphSize,
                 strokeWidth = 2.dp,
-                modifier = Modifier.size(GlassPillDefaults.SmGlyphSize),
                 color = LocalContentColor.current,
             )
         },
@@ -82,7 +82,7 @@ fun SyncBannerRow(banner: SyncBanner, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+        InlineSpinner(size = 16.dp, strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
         Text(
             when (banner) {
                 SyncBanner.Stalled -> "Sync stalled. Open Settings → Sync diagnostics."

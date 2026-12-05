@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -95,6 +94,7 @@ import com.exponential.app.ui.components.PillSize
 import com.exponential.app.ui.components.PromptAlert
 import com.exponential.app.ui.components.SectionHeader
 import com.exponential.app.ui.components.CloudDeviceConfirm
+import com.exponential.app.ui.components.InlineSpinner
 import com.exponential.app.ui.components.LocalCloudDeviceSource
 import com.exponential.app.domain.CloudDevice
 import com.exponential.app.ui.components.cloudMenuItems
@@ -913,8 +913,8 @@ internal fun DeviceCard(
                     // A pending update outranks the presence caption: the daemon is
                     // about to restart, so "Online" would only read as a lie.
                     if (device.updateRequested && !device.updateBlocked) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(10.dp),
+                        InlineSpinner(
+                            size = 10.dp,
                             strokeWidth = 1.5.dp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
                         )
@@ -1180,8 +1180,8 @@ private fun DeviceLoginIcon(
         contentAlignment = Alignment.Center,
     ) {
         if (busy) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(DevicesList.Card.MARK_SIZE.dp - 2.dp),
+            InlineSpinner(
+                size = DevicesList.Card.MARK_SIZE.dp - 2.dp,
                 strokeWidth = 1.5.dp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
             )
