@@ -655,6 +655,40 @@ fn overlay_geometry_hosted_cases_sit_against_the_anchor_without_flip_or_shift() 
     }
 }
 
+/// #EXP-2460: where a Menu opens: a press Menu on a touch phone is a
+/// bottom action sheet (the host's form factor, else below `md`; no hover
+/// pointer; not hosted), a context Menu opens at the pointer.
+#[test]
+fn overlay_geometry_sheet_cases_pick_the_action_sheet_on_a_touch_phone() {
+    let fx = fixture("overlay-geometry.json");
+    let sheet = &fx["sheet"];
+    let md = sheet["md"].as_f64().unwrap() as f32;
+    assert_eq!(md, eui_core::conditions::DEFAULT_FORM_FACTOR_BREAKPOINT);
+    let cases = sheet["cases"].as_array().unwrap();
+    assert!(cases.len() >= 8);
+    for c in cases {
+        let form = c.get("formFactor").and_then(Value::as_str).map(|f| eui_core::conditions::FormFactor::parse(f).unwrap());
+        let got = eui_core::overlay::menu_presents_as_sheet(c["width"].as_f64().unwrap() as f32, md, form, c["hover"].as_bool().unwrap(), c.get("hosted").and_then(Value::as_bool).unwrap_or(false), c.get("openOn").and_then(Value::as_str) == Some("contextmenu"));
+        assert_eq!(if got { "sheet" } else { "popup" }, c["expected"].as_str().unwrap(), "{}", c["name"]);
+    }
+    // The sheet's geometry through the layer manager.
+    for g in sheet["geometry"].as_array().unwrap() {
+        let (w, h) = (g["viewport"]["width"].as_f64().unwrap() as f32, g["viewport"]["height"].as_f64().unwrap() as f32);
+        let tree: NestedNode = serde_json::from_value(json!({"id": "root", "component": "Stack", "children": [{"id": "m", "component": "Menu", "props": {"open": true, "items": [{"label": "Open", "value": "open"}]}, "children": [{"id": "t", "component": "Button", "props": {"label": "More"}}]}]})).unwrap();
+        let mut surface = Surface::new("t", SurfaceOptions::default());
+        surface.set_nested(tree);
+        surface.set_viewport(w, h, None);
+        surface.set_pointer(false, false);
+        let mut measure = FixedMeasure { sizes: HashMap::new(), wrap: true };
+        let out = surface.layout(&mut measure);
+        let l = out.layers.iter().find(|l| l.owner == "m").expect("open");
+        let f = l.frames.iter().find(|f| f.index == l.root).unwrap();
+        let e = &g["expected"];
+        assert_eq!((f.x, f.w), (e["x"].as_f64().unwrap() as f32, e["width"].as_f64().unwrap() as f32), "{}", g["name"]);
+        assert!((f.y + f.h - h).abs() < 0.5, "{}: the bottom on the viewport's ({f:?})", g["name"]);
+    }
+}
+
 /// #EXP-1765 / #EXP-1629: a popup whose box reaches `inset` outside its
 /// content (the Select pill's) is placed in gpui-component's Popover order:
 /// the inset, the flip and padding clamp, then whole px from the anchor.

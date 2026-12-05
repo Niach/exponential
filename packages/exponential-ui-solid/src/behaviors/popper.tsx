@@ -59,7 +59,7 @@ export interface PopperState {
  *  translated, `min-width: max-content`, the content's z-index, the
  *  `--radix-popper-*` variables) around the content `children(state)`.
  *  Placement = floating-ui with Radix's middleware, auto-updated. */
-export function Popper(props: { anchor: Element | VirtualElement | null | undefined; side: Side; align: Align; sideOffset: number; alignOffset?: number; collisionPadding: number; dir?: string; children: (state: PopperState) => JSX.Element }): JSX.Element {
+export function Popper(props: { anchor: Element | VirtualElement | null | undefined; side: Side; align: Align; sideOffset: number; alignOffset?: number; collisionPadding: number; dir?: string; avoidCollisions?: boolean; children: (state: PopperState) => JSX.Element }): JSX.Element {
   const desired = () => (props.align === `center` ? props.side : `${props.side}-${props.align}`) as Placement
   const [placement, setPlacement] = createSignal<Placement>(untrack(desired))
   const [isPositioned, setPositioned] = createSignal(false)
@@ -102,8 +102,8 @@ export function Popper(props: { anchor: Element | VirtualElement | null | undefi
     const detect = { padding, boundary: [] as Element[], altBoundary: false }
     const middleware = [
       offset({ mainAxis: props.sideOffset, alignmentAxis: props.alignOffset ?? 0 }),
-      shift({ mainAxis: true, crossAxis: false, limiter: limitShift(), ...detect }),
-      flip({ ...detect }),
+      // Radix's `avoidCollisions` (default true): false = no shift, no flip.
+      ...(props.avoidCollisions === false ? [] : [shift({ mainAxis: true, crossAxis: false, limiter: limitShift(), ...detect }), flip({ ...detect })]),
       size({
         ...detect,
         apply: ({ elements, rects, availableWidth, availableHeight }) => {

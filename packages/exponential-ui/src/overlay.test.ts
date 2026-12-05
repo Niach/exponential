@@ -3,7 +3,7 @@
 // reproduces it).
 
 import { describe, expect, test } from "bun:test"
-import { OVERLAY_OFFSET, OVERLAY_PADDING, anchorPosition, placeInsetOverlay, placeOverlay } from "./overlay"
+import { MENU_SHEET_BREAKPOINT, OVERLAY_OFFSET, OVERLAY_PADDING, anchorPosition, menuPresentsAsSheet, menuSheetMedia, placeInsetOverlay, placeOverlay } from "./overlay"
 import fixture from "../fixtures/overlay-geometry.json" with { type: "json" }
 import type { OverlayAlign, OverlayPlacement, OverlaySide } from "./overlay"
 
@@ -46,6 +46,15 @@ describe(`overlay-geometry.json`, () => {
     // In-surface the same popup shifts inside; hosted it does not.
     const c = fixture.hosted.find((h) => h.expected.x < 0 && h.align === `end`)!
     expect(placeOverlay(c.anchor, c.size, { width: c.surface.width, height: 600 }, { side: c.side as OverlaySide, align: `end` }).x).toBe(fixture.padding)
+  })
+  test(`#EXP-2460: a press Menu on a touch phone is a bottom action sheet`, () => {
+    expect(fixture.sheet.md).toBe(MENU_SHEET_BREAKPOINT)
+    expect(fixture.sheet.cases.length).toBeGreaterThanOrEqual(8)
+    for (const c of fixture.sheet.cases) {
+      const k = c as { width: number; hover: boolean; formFactor?: `phone` | `wide`; hosted?: boolean; openOn?: string; expected: string }
+      expect(menuPresentsAsSheet({ width: k.width, hover: k.hover, md: fixture.sheet.md, formFactor: k.formFactor, hosted: k.hosted, openOn: k.openOn }) ? `sheet` : `popup`, c.name).toBe(k.expected)
+    }
+    expect(menuSheetMedia()).toBe(`(max-width: 767.98px) and (hover: none)`)
   })
   test(`#EXP-1765: an inset popup takes the inset, then the clamp, then whole px from its anchor`, () => {
     expect(fixture.inset.length).toBeGreaterThanOrEqual(5)

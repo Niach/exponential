@@ -134,6 +134,8 @@ impl Surface {
         let window_height = if vh > 0.0 { vh } else { self.max_height.unwrap_or(2000.0) };
         let gaps: HashMap<&str, f32> = ["none", "xxs", "xs", "sm", "md", "lg", "xl", "xl2", "xl3"].iter().map(|g| (*g, self.gap_px(g))).collect();
         let wide = self.breakpoints().get("md").is_some_and(|md| vw >= *md);
+        let menu_sheet = self.menu_sheet();
+        self.built_menu_sheet = menu_sheet;
         let token = |name: &str, default: f32| self.effective.as_ref().and_then(|t| t.tokens.control.get(name).copied()).map(|v| v as f32).unwrap_or(default);
         // #EXP-2419: a menu row is the theme's `Menu/item` height (the
         // exponential theme pins it apart from the Button ladder), else
@@ -184,6 +186,7 @@ impl Surface {
                 breakpoint,
                 locale: &self.settings.locale,
                 wide,
+                menu_sheet,
                 today: self.settings.today.clone(),
                 formatter: &*self.formatter,
                 now: self.clock.unwrap_or_else(crate::format::now_ms),

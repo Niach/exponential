@@ -1280,7 +1280,7 @@
           "description": "Whether it shows; bind it."
         }
       },
-      "description": "Actions, checkboxes, groups, submenus; opens from its child.",
+      "description": "Actions, checkboxes, groups, submenus; opens from its child; phones: a bottom action sheet.",
       "example": {
         "label": "More",
         "items": [
@@ -2933,7 +2933,7 @@
           "description": "Marks a search term in title and subtitle."
         }
       },
-      "description": "THE list row: lead, title, subtitle, trailing meta/value/slot; nests, folds.",
+      "description": "THE list row: lead, title, subtitle, trailing meta/value/slot; nests, folds; a long-press opens its trailing Menu.",
       "example": {
         "title": "r/selfhosted",
         "meta": "312 posts",

@@ -80,6 +80,7 @@ export type { KeyRecorderPayload } from "./key-recorder"
 // #EDE-247: the Box's `auxPress` + `scroll` in the DOM (React + Solid Box).
 export { attachBoxPointer, wheelSteps, WHEEL_PIXEL_STEP, WHEEL_LINES_PER_NOTCH } from "./box-pointer"
 export type { BoxAuxButton, BoxScrollDirection, WheelAccumulator } from "./box-pointer"
+export { MENU_OPEN_EVENT, ROW_LONG_PRESS_MS, ROW_LONG_PRESS_SLOP, attachRowLongPress, rowLongPressMenu } from "./row-long-press"
 export { isPickerPick, isPickerPopover } from "./picker"
 // #EDE-65 lane M: Embed's sandboxed host plugin + box (React + Solid).
 export { embedHost, embedDenied, embedBoxStyle } from "./embed-host"

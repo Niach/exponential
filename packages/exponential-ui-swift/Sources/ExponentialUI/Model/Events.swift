@@ -123,6 +123,12 @@ extension SurfaceModel {
         // EXP-1832: a List drag's release is no press.
         if swallowsListPress { return }
         guard !isDisabled(index), let n = node(index) else { return }
+        // #EXP-2460: the release ending a row's long press is no press (it
+        // opened the row's Menu, or the row has none: a long press does nothing).
+        if let held = rowLongPressed, held.row == n.id {
+            rowLongPressed = nil
+            guard let menu = held.menu, !layers.contains(where: { $0.owner == menu }) else { return }
+        }
         if let target = n.triggerFor {
             if justDismissed == target {
                 justDismissed = nil
@@ -175,6 +181,8 @@ extension SurfaceModel {
     /// not `focus-visible`.
     public func pressDown(_ id: String) {
         keyboardFocus = false
+        // #EXP-2460: a new touch: a long press whose release never came is spent.
+        rowLongPressed = nil
         if let prev = pressedId, prev != id { setInteraction(prev) { $0.pressed = false } }
         if let i = byId[id], isDisabled(i) { return }
         pressedId = id
@@ -586,6 +594,36 @@ extension SurfaceModel {
     public func carouselPage(_ index: Int, page: Int) {
         guard let o = owner(of: index) else { return }
         fire(o.index, "change", payload: .object(["page": .number(Double(page))]))
+    }
+
+    /// #EXP-2460 (interactions-round1.json `rowLongPress`): the LAST press
+    /// Menu inside the Row whose root is `index` (its trailing slot's ⋯;
+    /// never a nested Row's), else nil.
+    public func rowMenu(_ index: Int) -> String? {
+        guard let row = node(index), row.macroName == "Row", row.owner == nil else { return nil }
+        var found: String?
+        var stack = Array((children[safe: index] ?? []).reversed())
+        var guardCount = 0
+        while let i = stack.popLast(), guardCount < 10_000 {
+            guardCount += 1
+            guard let c = node(i), !c.removed, c.layer == row.layer, !(c.macroName == "Row" && c.owner == nil) else { continue }
+            if c.component == "Menu", c.part == nil, c.props.str("openOn") != "contextmenu" {
+                found = c.id
+                continue
+            }
+            stack.append(contentsOf: (children[safe: i] ?? []).reversed())
+        }
+        return found
+    }
+
+    /// #EXP-2460: a long press on a Row opens the Menu in its trailing slot
+    /// (the core's `contextmenu` on the row; a phone: the bottom sheet); a
+    /// row without one does nothing (its release presses nothing either).
+    public func rowLongPress(_ index: Int) {
+        guard let row = node(index), row.macroName == "Row", row.owner == nil else { return }
+        let menu = rowMenu(index)
+        rowLongPressed = (row.id, menu)
+        if menu != nil { fire(index, "contextmenu", payload: nil) }
     }
 
     /// A right click / long press (or Shift+F10) inside a context Menu (`openOn: contextmenu`): open

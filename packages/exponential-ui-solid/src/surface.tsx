@@ -31,7 +31,7 @@ import {
   normalizeForcedStates,
 } from "@exponential_app/eui"
 import type { FormFactor, ModeName, ResolvedTheme, ScrollAlign, ThemeIssue, ThemeSource, UiNode, SurfaceCommand } from "@exponential_app/eui"
-import { BASE_CSS, CLIENT_FUNCTIONS, compileNodeSheet, compiledTheme, memoFormatter, nodeSheetBatches, layoutSize, openAllowed, queryToken, setPointer, share, surfaceClass, walkNodes, type DataModel, type NodeSheetBatch } from "@exponential_app/eui/web"
+import { BASE_CSS, CLIENT_FUNCTIONS, attachRowLongPress, compileNodeSheet, compiledTheme, memoFormatter, nodeSheetBatches, layoutSize, openAllowed, queryToken, setPointer, share, surfaceClass, walkNodes, type DataModel, type NodeSheetBatch } from "@exponential_app/eui/web"
 import { SurfaceContext, type SurfaceContextValue } from "./context"
 import { extensionCatalogs, extensionMacroNames, registeredExtensions, type SolidExtension } from "./extensions"
 import type { HostPlugin } from "./host"
@@ -424,6 +424,10 @@ export function ExponentialSurface(input: ExponentialSurfaceProps): JSX.Element 
   )
   const breakpoint = () => layout().breakpoint
   const xq = () => layout().xq
+  // #EXP-2460: a long-press on a Row opens its trailing press Menu.
+  onMount(() => {
+    if (rootEl) onCleanup(attachRowLongPress(rootEl))
+  })
   onMount(() => {
     const el = rootEl
     if (!el) return

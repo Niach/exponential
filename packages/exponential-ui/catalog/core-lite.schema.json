@@ -9397,7 +9397,7 @@
     },
     "Row": {
       "type": "object",
-      "description": "THE list row: lead, title, subtitle, trailing meta/value/slot; nests, folds.",
+      "description": "THE list row: lead, title, subtitle, trailing meta/value/slot; nests, folds; a long-press opens its trailing Menu.",
       "properties": {
         "component": {
           "const": "Row"
