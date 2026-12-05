@@ -40,7 +40,6 @@ import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.ui.theme.GlassTokens
 import com.exponential.app.ui.theme.TextEmphasis
-import com.exponential.app.ui.theme.glassCard
 import com.exponential.app.ui.theme.glassRow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
@@ -185,7 +184,7 @@ private fun meterColor(tone: String): Color = when (tone) {
 // ── THE create card ──
 
 /**
- * The device-setup block's FIRST card for [view] (`createCard`): `create` =
+ * The device-setup block's FIRST section for [view] (`createCard`): `create` =
  * the tier rows + `copy.create`, `progress` = the Progress bar over the four
  * steps, `firstPrompt` (#EXP-2372, [starter] set) = the starter repository's
  * row + `copy.firstPrompt` ([onFirstPrompt] opens THE composer), `none` =
@@ -209,7 +208,10 @@ fun CloudCreateCard(
     var pickedState by remember { mutableStateOf(tierPick) }
     val picked = planTier ?: pickedState
     Column(
-        modifier = modifier.fillMaxWidth().glassCard().padding(12.dp).testTag("cloud-device-card"),
+        // #EXP-2502 (one card level): a plain section of its host's card (the
+        // team-setup step card, the Add device sheet), never a card of its
+        // own. The tier rows are radio controls, so they keep their outline.
+        modifier = modifier.fillMaxWidth().testTag("cloud-device-card"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         CardHeader(icon = ExpIcons.uiCloud, title = CloudDevice.Copy.TITLE)
@@ -260,8 +262,8 @@ private fun StarterRow(remote: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .glassRow()
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            // #EXP-2502: a plain row of the card, no box of its own.
+            .padding(vertical = 4.dp)
             .testTag("cloud-device-starter"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

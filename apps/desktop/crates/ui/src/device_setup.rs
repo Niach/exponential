@@ -179,8 +179,11 @@ fn card_description(text: &'static str, cx: &App) -> impl IntoElement {
         .child(text)
 }
 
+/// #EXP-2502 (one card level): every block is a plain SECTION of its host's
+/// card (the team-setup step card, the Add device dialog), never a card of
+/// its own (web `device-setup.tsx`).
 pub(crate) fn card_shell() -> gpui::Div {
-    crate::surface::glass_row_card().p_3().flex().flex_col().gap_3()
+    div().w_full().min_w_0().flex().flex_col().gap_3()
 }
 
 /// The desktop card's secondary button (web `device-setup.tsx`).
@@ -397,8 +400,8 @@ impl ServerCard {
         .detach();
     }
 
-    /// The command box (the EXP-725 box's look): mono lines, copy control
-    /// in its top-right corner.
+    /// The install command: mono lines, the copy control in the top-right
+    /// corner (#EXP-2502: no box).
     fn command_box(&self, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let origin = crate::machines::server_install_origin(cx);
         let lines = install_command_lines(&origin, self.token.as_deref());
@@ -407,13 +410,11 @@ impl ServerCard {
         } else {
             registry::UI_COPY
         };
+        // #EXP-2502: plain mono lines, no box of their own.
         div()
             .relative()
-            .p_2()
+            .py_1p5()
             .pr_8()
-            .rounded(px(theme::tokens::radius::SM))
-            .border_1()
-            .border_color(theme::tokens::glass::STROKE_CARD.to_hsla())
             .text_xs()
             .font_family(theme::terminal::FONT_FAMILY)
             .text_color(cx.theme().foreground)

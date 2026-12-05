@@ -79,16 +79,16 @@ fun CloudDeviceSpecimenScreen(part: String? = null) {
             ) {
                 if (cards) {
                 Caption("create")
-                CloudCreateCard(source.mine(), Modifier.padding(horizontal = 16.dp))
+                CloudCreateCard(source.mine(), Modifier.padding(horizontal = 16.dp).glassCard().padding(12.dp))
                 Caption("progress")
-                CloudCreateCard(s.progress, Modifier.padding(horizontal = 16.dp))
+                CloudCreateCard(s.progress, Modifier.padding(horizontal = 16.dp).glassCard().padding(12.dp))
                 Caption("queued")
-                CloudCreateCard(s.queued, Modifier.padding(horizontal = 16.dp))
+                CloudCreateCard(s.queued, Modifier.padding(horizontal = 16.dp).glassCard().padding(12.dp))
                 // #EXP-2372: running on Repository, then the first prompt.
                 Caption("cloning")
-                CloudCreateCard(s.cloning, Modifier.padding(horizontal = 16.dp))
+                CloudCreateCard(s.cloning, Modifier.padding(horizontal = 16.dp).glassCard().padding(12.dp))
                 Caption("firstPrompt")
-                CloudCreateCard(s.firstPrompt, Modifier.padding(horizontal = 16.dp), starter = SPECIMEN_STARTER, onFirstPrompt = {})
+                CloudCreateCard(s.firstPrompt, Modifier.padding(horizontal = 16.dp).glassCard().padding(12.dp), starter = SPECIMEN_STARTER, onFirstPrompt = {})
                 }
                 if (page) {
                 Caption("page")

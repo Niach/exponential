@@ -210,7 +210,8 @@ export function PeopleStep({
         </div>
 
         {suggestions.length > 0 && (
-          <GlassGroup>
+          // #EXP-2502: the step card's band over its rows (no group frame).
+          <GlassGroup bare>
             <GlassSectionHeader label={COPY.suggestions} count={suggestions.length} />
             {suggestions.map((person) => {
               const checked = draft.ticked.includes(person.userId)
