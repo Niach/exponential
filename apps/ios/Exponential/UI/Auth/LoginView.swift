@@ -88,9 +88,8 @@ struct LoginView: View {
     private func loginContent(_ vm: LoginViewModel) -> some View {
         VStack(spacing: 16) {
             if vm.configLoading {
-                ProgressView()
-                    .tint(.white)
-                    .frame(maxWidth: .infinity, alignment: .center)
+                // #EXP-2481: the sign-in buttons' placeholder.
+                SkeletonRows(rows: 3, rowHeight: 52, dividers: false)
             } else if vm.configError != nil {
                 // FEED-79: the load ran on appear, so no toast; the screen
                 // keeps only the way back in.

@@ -60,20 +60,20 @@ struct SignInMethodsSection: View {
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     GlassSectionBand("Sign-in methods")
-                    HStack(spacing: 8) {
-                        if loadFailed {
+                    if loadFailed {
+                        HStack(spacing: 8) {
                             GlassPill(FeedbackStates.Errors.retry, mode: .action {
                                 Task { await load(retried: true) }
                             })
                             Spacer()
-                        } else {
-                            ProgressView().tint(.white)
-                            Spacer()
                         }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .flatRow()
+                    } else {
+                        // #EXP-2481: the method rows' placeholder.
+                        SkeletonRows(rows: 2, rowHeight: 52)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .flatRow()
                 }
             }
         }
