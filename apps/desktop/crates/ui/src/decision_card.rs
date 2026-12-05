@@ -20,7 +20,7 @@ use domain::decision_card::{
     decision_counter, decision_counts_line, decision_footer, decision_headline, decision_steps, plan_card_title, review_rows, DecisionKind, DecisionPage, DecisionPrimary, DecisionSecondary, DecisionStepKind, DECISION_CARD,
 };
 use domain::dock::{DockKind, DockRow, DockTint};
-use domain::session_tree::{PlanQuestion, QuestionOption, SessionChatRow};
+use domain::session_tree::{PlanQuestion, SessionChatRow};
 use gpui::{
     div, prelude::FluentBuilder as _, px, AnyElement, App, Entity, FontWeight, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
@@ -113,9 +113,9 @@ pub(crate) struct DecisionModel {
     pub title: String,
 }
 
-/// The synced card (stored `pages` included), else the card rebuilt from
-/// the row (the legacy `{plan, questions}` / question).
-fn card_json(row: &SessionChatRow, cx: &App) -> Value {
+/// A question card as JSON: the synced card (its `text` / `textPictures`
+/// included), else the card rebuilt from the row.
+fn question_json(row: &SessionChatRow, cx: &App) -> Value {
     let synced = sync::Store::try_global(cx)
         .and_then(|store| store.collections().messages.read(cx).get(row.id()).and_then(|message| message.card.clone()))
         .filter(Value::is_object);
@@ -123,18 +123,6 @@ fn card_json(row: &SessionChatRow, cx: &App) -> Value {
         return card;
     }
     match row {
-        SessionChatRow::Plan { plan, questions, title, .. } => json!({
-            "kind": "plan",
-            "title": title,
-            "plan": plan,
-            "questions": questions.iter().map(|question| json!({
-                "id": question.id,
-                "prompt": question.prompt,
-                "multi": question.multi,
-                "custom": question.custom,
-                "options": question.options.iter().map(|option| json!({"label": option.label, "description": option.description})).collect::<Vec<_>>(),
-            })).collect::<Vec<_>>(),
-        }),
         SessionChatRow::Question { question, options, multi, custom, .. } => json!({
             "kind": "question",
             "question": question,
@@ -147,66 +135,72 @@ fn card_json(row: &SessionChatRow, cx: &App) -> Value {
     }
 }
 
+/// A page's pictures appended to its text as embeds (the resolved
+/// attachment once uploaded, else `upload:<label>`).
+fn with_picture_embeds(mut page: DecisionPage, embeds: Vec<String>) -> DecisionPage {
+    if !embeds.is_empty() {
+        let mut blocks = page.text.take().into_iter().collect::<Vec<_>>();
+        blocks.extend(embeds);
+        page.text = Some(blocks.join("\n\n"));
+    }
+    page
+}
+
+fn picture_embed(label: &str, attachment_id: Option<&str>) -> String {
+    match attachment_id {
+        Some(id) => format!("![{label}](/api/attachments/{id})"),
+        None => format!("![{label}](upload:{label})"),
+    }
+}
+
+/// The model: a plan reads its row's pages and questions (#EXP-2296:
+/// `planPages` / `planQuestions`, always set on the row; no client splits
+/// `plan`); a question card = ONE page.
 pub(crate) fn model_of(row: &SessionChatRow, cx: &App) -> DecisionModel {
-    let card = card_json(row, cx);
-    let raw = domain::plan_card::plan_pages(&card);
-    let pictures = card.get("pictures");
-    let pages = domain::decision_card::titled_pages(raw.iter().map(|page| {
-        let mut page = DecisionPage::from(page);
-        let images = page.pictures.iter().map(|label| {
-            match domain::plan_card::picture_for(pictures, Some(label)) {
-                Some(id) => format!("![{label}](/api/attachments/{id})"),
-                None => format!("![{label}](upload:{label})"),
-            }
-        }).collect::<Vec<_>>();
-        if !images.is_empty() {
-            let mut blocks = page.text.take().into_iter().collect::<Vec<_>>();
-            blocks.extend(images);
-            page.text = Some(blocks.join("\n\n"));
-        }
-        page
-    }).collect());
-    let (kind, questions) = match row {
-        // Stored pages carry their own questions; a legacy card's are the row's.
-        SessionChatRow::Plan { questions, .. } if card.get("pages").and_then(Value::as_array).is_none_or(Vec::is_empty) => {
-            (DecisionKind::Plan, questions.clone())
-        }
-        SessionChatRow::Plan { .. } => {
-            let pictures = card.get("pictures");
-            let questions = raw
+    if let SessionChatRow::Plan { pages: row_pages, questions, title, .. } = row {
+        let pages = domain::decision_card::titled_pages(
+            row_pages
                 .iter()
-                .filter_map(|page| page.question.as_ref())
-                .map(|question| PlanQuestion {
-                    id: question.id.clone(),
-                    prompt: question.prompt.clone(),
-                    multi: question.multi,
-                    custom: question.custom,
-                    options: question
-                        .options
-                        .iter()
-                        .map(|option| QuestionOption {
-                            label: option.label.clone(),
-                            description: option.description.clone(),
-                            attachment_id: domain::plan_card::picture_for(pictures, option.picture.as_deref()),
-                        })
-                        .collect(),
+                .map(|page| {
+                    let embeds = page.pictures.iter().map(|picture| picture_embed(&picture.label, picture.attachment_id.as_deref())).collect();
+                    let decision_page = DecisionPage {
+                        title: page.title.clone(),
+                        text: page.text.clone(),
+                        pictures: page.pictures.iter().map(|picture| picture.label.clone()).collect(),
+                        surface: page.surface.as_ref().and_then(|surface| serde_json::to_value(surface).ok()),
+                        question: page.question_id.as_ref().and_then(|id| questions.iter().find(|question| &question.id == id)).map(|question| {
+                            domain::decision_card::DecisionPageQuestion { id: question.id.clone(), prompt: question.prompt.clone() }
+                        }),
+                    };
+                    with_picture_embeds(decision_page, embeds)
                 })
-                .collect();
-            (DecisionKind::Plan, questions)
-        }
-        _ => (DecisionKind::Question, Vec::new()),
-    };
-    let title = card_title(row, card.get("title").and_then(Value::as_str), &pages);
-    DecisionModel { kind, pages, questions, title }
+                .collect(),
+        );
+        let title = card_title(row, title.as_deref(), &pages);
+        return DecisionModel { kind: DecisionKind::Plan, pages, questions: questions.clone(), title };
+    }
+    let card = question_json(row, cx);
+    let pictures = card.get("pictures");
+    let pages = domain::decision_card::titled_pages(
+        domain::plan_card::plan_pages(&card)
+            .iter()
+            .map(|page| {
+                let embeds = page.pictures.iter().map(|label| picture_embed(label, domain::plan_card::picture_for(pictures, Some(label)).as_deref())).collect();
+                with_picture_embeds(DecisionPage::from(page), embeds)
+            })
+            .collect(),
+    );
+    let title = card_title(row, None, &pages);
+    DecisionModel { kind: DecisionKind::Question, pages, questions: Vec::new(), title }
 }
 
 /// The card's title: `planCardTitle` for a plan (#EXP-2327: the card's own
-/// `title`, else the plan's first plain line, else the first page's title),
-/// the question's WHOLE prompt (#EXP-2326; [`decision_headline`] makes it
-/// the open or folded headline).
+/// `title`, else the first page's title, else the first page text's plain
+/// line), the question's WHOLE prompt (#EXP-2326; [`decision_headline`]
+/// makes it the open or folded headline).
 pub(crate) fn card_title(row: &SessionChatRow, title: Option<&str>, pages: &[DecisionPage]) -> String {
     match row {
-        SessionChatRow::Plan { plan, .. } => plan_card_title(title, pages, plan),
+        SessionChatRow::Plan { .. } => plan_card_title(title, pages),
         SessionChatRow::Question { question, .. } => question.trim().to_string(),
         _ => String::new(),
     }
@@ -1097,6 +1091,7 @@ pub(crate) fn decision_card(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use domain::session_tree::ChatPlanPage;
 
     fn plan(id: &str, decision: Option<&str>) -> SessionChatRow {
         SessionChatRow::Plan {
@@ -1104,6 +1099,12 @@ mod tests {
             session_id: "s".into(),
             plan: "# Reduce cold start\n\n## Where we are\n740 ms.\n\n## The editor\nEager.".into(),
             questions: vec![PlanQuestion { id: "q1".into(), prompt: "Lazy-load it?".into(), multi: false, custom: true, options: Vec::new() }],
+            pages: vec![
+                ChatPlanPage::text(None, "# Reduce cold start"),
+                ChatPlanPage::text(Some("Where we are"), "740 ms."),
+                ChatPlanPage::text(Some("The editor"), "Eager."),
+                ChatPlanPage::question("q1"),
+            ],
             surface: None,
             decision: decision.map(str::to_string),
             fresh: false,
@@ -1146,7 +1147,6 @@ mod tests {
         json!({
             "kind": "plan",
             "title": "Lazy-load the markdown editor",
-            "plan": "## Where we are\n\nCold start is down to 740 ms.",
             "pictures": [
                 { "label": "desktop-cold-start", "attachmentId": "00000000-0000-4000-8000-0000000000a1", "width": null, "height": null },
                 { "label": "desktop-trace", "attachmentId": "00000000-0000-4000-8000-0000000000f2", "width": null, "height": null },

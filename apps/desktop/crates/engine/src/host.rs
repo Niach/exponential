@@ -173,7 +173,7 @@ mod tests {
         // DeliverAnswer text = `answer_text`, its attachment block last).
         const SPEC: &str = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff";
         let card = serde_json::json!({
-            "kind": "plan", "plan": "1. One", "decision": "rejected", "fresh": false,
+            "kind": "plan", "pages": [{"text": "1. One"}], "decision": "rejected", "fresh": false,
             "feedback": "Match [Image #1]; the spec is attached.",
             "answerAttachments": [
                 {"id": SPEC, "name": "spec.pdf", "image": false},

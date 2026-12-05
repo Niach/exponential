@@ -7,7 +7,7 @@
 //! band with the plan folded to its one-row DockCard in the pile.
 
 use domain::dock::{dock_rows, DockQueue, DockQueueCompleted, DockQueueItem, DockQueueTodo, DockSource};
-use domain::session_tree::{PlanQuestion, QuestionOption, SessionChatRow};
+use domain::session_tree::{ChatPlanPage, PlanQuestion, QuestionOption, SessionChatRow};
 use gpui::{div, px, App, Div, ParentElement as _, Styled as _, Window};
 use gpui_component::{v_flex, ActiveTheme as _};
 
@@ -51,6 +51,16 @@ fn plan(id: &str) -> SessionChatRow {
         session_id: "a".into(),
         plan: PLAN_TEXT.to_string(),
         questions: questions(),
+        pages: vec![
+            ChatPlanPage::text(None, "# Lazy-load the markdown editor"),
+            ChatPlanPage::text(Some("Where we are"), "Cold start is down to **740 ms** on the Pixel 6a, under the 800 ms target."),
+            ChatPlanPage::text(
+                Some("The markdown editor"),
+                "It loads eagerly with the first screen. Lazy-loading it saves another ~90 ms but touches the editor entry point.",
+            ),
+            ChatPlanPage::question("q-lazy"),
+            ChatPlanPage::question("q-devices"),
+        ],
         surface: None,
         decision: None,
         fresh: false,

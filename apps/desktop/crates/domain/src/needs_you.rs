@@ -181,7 +181,8 @@ fn row_of(
         }
         let plan = kind == Some("plan");
         let title = if plan {
-            plan_row_label(field("plan").unwrap_or_default())
+            // #EXP-2296: a digest's cut `plan`, else the pages as markdown.
+            plan_row_label(&crate::plan_card::plan_preview_text(card))
         } else {
             let title = ask_dock_title(field("question").unwrap_or_default());
             if title.is_empty() { ask_dock_label(AskDockKind::Question).to_string() } else { title }

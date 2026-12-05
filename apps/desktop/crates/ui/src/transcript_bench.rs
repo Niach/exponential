@@ -26,34 +26,53 @@ const SECTIONS: usize = 40;
 const SCROLL_STEP: f32 = 48.;
 const VIEWPORT: (f32, f32) = (1100., 900.);
 
-pub(crate) fn long_plan(sections: usize) -> String {
-    let mut out = String::from("# Plan\n\nThe whole change, step by step.\n\n");
-    for n in 0..sections {
-        out.push_str(&format!("## {n}. Step number {n}\n\n"));
-        for p in 0..3 {
-            out.push_str(&format!(
-                "Paragraph {p} of step {n} explains **why** the change lands in `crates/ui/src/file_{n}.rs`, \
-                 what it touches (see #EXP-{n}) and how [the docs](https://example.com/{n}) read. \
-                 It wraps over several lines at the reading column's measure, like real prose does.\n\n"
-            ));
-        }
-        for i in 0..6 {
-            out.push_str(&format!("- item {i}: a bullet with `code` and *emphasis* in step {n}\n"));
-        }
-        out.push_str("\n```rust\n");
-        for line in 0..12 {
-            out.push_str(&format!("fn step_{n}_line_{line}() -> usize {{ {line} * {n} }}\n"));
-        }
-        out.push_str("```\n\n| Column | Before | After |\n| --- | --- | --- |\n");
-        for row in 0..4 {
-            out.push_str(&format!("| row {row} | {} ms | {} ms |\n", row * 3 + n, row + 1));
-        }
+const LONG_PLAN_INTRO: &str = "# Plan\n\nThe whole change, step by step.";
+
+fn long_plan_title(n: usize) -> String {
+    format!("{n}. Step number {n}")
+}
+
+fn long_plan_section(n: usize) -> String {
+    let mut out = String::new();
+    for p in 0..3 {
         out.push_str(&format!(
-            "\n![before {n}](/api/attachments/00000000-0000-4000-8000-{n:012})\n\n\
-             ![after {n}](/api/attachments/00000000-0000-4000-9000-{n:012})\n\n"
+            "Paragraph {p} of step {n} explains **why** the change lands in `crates/ui/src/file_{n}.rs`, \
+             what it touches (see #EXP-{n}) and how [the docs](https://example.com/{n}) read. \
+             It wraps over several lines at the reading column's measure, like real prose does.\n\n"
         ));
     }
+    for i in 0..6 {
+        out.push_str(&format!("- item {i}: a bullet with `code` and *emphasis* in step {n}\n"));
+    }
+    out.push_str("\n```rust\n");
+    for line in 0..12 {
+        out.push_str(&format!("fn step_{n}_line_{line}() -> usize {{ {line} * {n} }}\n"));
+    }
+    out.push_str("```\n\n| Column | Before | After |\n| --- | --- | --- |\n");
+    for row in 0..4 {
+        out.push_str(&format!("| row {row} | {} ms | {} ms |\n", row * 3 + n, row + 1));
+    }
+    out.push_str(&format!(
+        "\n![before {n}](/api/attachments/00000000-0000-4000-8000-{n:012})\n\n\
+         ![after {n}](/api/attachments/00000000-0000-4000-9000-{n:012})\n\n"
+    ));
     out
+}
+
+pub(crate) fn long_plan(sections: usize) -> String {
+    let mut out = format!("{LONG_PLAN_INTRO}\n\n");
+    for n in 0..sections {
+        out.push_str(&format!("## {}\n\n{}", long_plan_title(n), long_plan_section(n)));
+    }
+    out
+}
+
+/// [`long_plan`] as the row's pages (#EXP-2296: rows carry pages).
+fn long_plan_pages(sections: usize) -> Vec<domain::session_tree::ChatPlanPage> {
+    use domain::session_tree::ChatPlanPage;
+    std::iter::once(ChatPlanPage::text(None, LONG_PLAN_INTRO))
+        .chain((0..sections).map(|n| ChatPlanPage::text(Some(&long_plan_title(n)), long_plan_section(n).trim())))
+        .collect()
 }
 
 fn surface() -> CardSurface {
@@ -92,6 +111,7 @@ pub(crate) fn rows() -> Vec<SessionChatRow> {
         session_id: "s".into(),
         plan: long_plan(SECTIONS),
         questions: Vec::new(),
+        pages: long_plan_pages(SECTIONS),
         surface: Some(surface()),
         decision: None,
         fresh: false,

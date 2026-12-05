@@ -485,6 +485,7 @@ mod tests {
                 session_id: s("sessionId"),
                 plan: s("plan"),
                 questions: Vec::new(),
+                pages: Vec::new(),
                 surface: None,
                 decision: row["decision"].as_str().map(str::to_string),
                 fresh: row["fresh"].as_bool().unwrap_or(false),
