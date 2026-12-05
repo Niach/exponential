@@ -499,6 +499,9 @@ pub struct BuildContext<'a> {
     pub locale: &'a str,
     /// The surface is at least `md` wide (the toast stack sits bottom-end).
     pub wide: bool,
+    /// #EXP-2460: a press Menu opens as a bottom action sheet (a touch
+    /// phone; [`crate::overlay::menu_presents_as_sheet`]).
+    pub menu_sheet: bool,
     /// Today as `yyyy-mm-dd` (the host's clock; calendars open on it).
     pub today: Option<String>,
     /// Round 2: the surface formatter (Table cells, NumberField, chart

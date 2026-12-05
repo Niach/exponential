@@ -127,3 +127,25 @@ export function snapInset(at: number, origin: number, inset: number): number {
 const roundAway = (n: number) => Math.sign(n) * Math.round(Math.abs(n))
 
 const round = (n: number) => Math.round(n * 1000) / 1000
+
+/** #EXP-2460: the `md` breakpoint a Menu's sheet falls back to (the
+ *  built-in themes'). */
+export const MENU_SHEET_BREAKPOINT = 768
+
+/** #EXP-2460 (`fixtures/overlay-geometry.json` `sheet`): a PRESS Menu on a
+ *  touch phone presents as a bottom action sheet of its items, not the
+ *  anchored popup: the host's form factor when given, else `phone` below
+ *  `md` (strict), with no hover-capable pointer and not hosted. A context
+ *  Menu opens at the pointer. The Rust core's `menu_presents_as_sheet`
+ *  mirrors it. */
+export function menuPresentsAsSheet(input: { width: number; hover: boolean; md?: number; formFactor?: `phone` | `wide` | null; hosted?: boolean; openOn?: string | null }): boolean {
+  if (input.openOn === `contextmenu` || input.hover || input.hosted) return false
+  const formFactor = input.formFactor ?? (input.width < (input.md ?? MENU_SHEET_BREAKPOINT) ? `phone` : `wide`)
+  return formFactor === `phone`
+}
+
+/** #EXP-2460: the web renderers' media query for `menuPresentsAsSheet`
+ *  without a host form factor (a phone viewport, a touch pointer). */
+export function menuSheetMedia(md: number = MENU_SHEET_BREAKPOINT): string {
+  return `(max-width: ${md - 0.02}px) and (hover: none)`
+}

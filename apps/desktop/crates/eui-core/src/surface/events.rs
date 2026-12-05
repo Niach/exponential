@@ -918,9 +918,15 @@ impl Surface {
     }
 
     fn context_menu(&mut self, n: &LNode, payload: Option<Value>) -> Vec<OutEvent> {
-        // The nearest context Menu (`openOn: contextmenu`) at or above the node.
+        // The nearest context Menu (`openOn: contextmenu`) at or above the
+        // node; #EXP-2460 (interactions-round1.json `rowLongPress`): a Row on
+        // the way opens the press Menu in its trailing slot instead (the
+        // natives' long-press), as a press on its trigger would.
         let mut cur = Some(n.index);
         while let Some(c) = cur {
+            if let Some(menu) = self.row_menu(c) {
+                return self.set_open(&menu, true);
+            }
             let node = &self.nodes[c as usize];
             if crate::layout_tree::is_context_menu(&node.component, &node.props) {
                 let id = node.id.clone();
@@ -939,6 +945,29 @@ impl Surface {
             cur = node.parent;
         }
         vec![]
+    }
+
+    /// #EXP-2460: when `index` is a Row's root, the id of the LAST press
+    /// Menu inside it (its trailing slot's), never one of a nested Row.
+    pub(crate) fn row_menu(&self, index: u32) -> Option<String> {
+        let row = self.nodes.get(index as usize)?;
+        if !is_row_root(row) {
+            return None;
+        }
+        let mut found = None;
+        let mut stack: Vec<u32> = row.children.iter().rev().copied().collect();
+        while let Some(i) = stack.pop() {
+            let Some(c) = self.nodes.get(i as usize) else { continue };
+            if !self.live.get(i as usize).copied().unwrap_or(false) || c.layer != row.layer || is_row_root(c) {
+                continue;
+            }
+            if c.component == "Menu" && c.part.is_none() && !crate::layout_tree::is_context_menu(&c.component, &c.props) {
+                found = Some(c.id.clone());
+                continue;
+            }
+            stack.extend(c.children.iter().rev().copied());
+        }
+        found
     }
 
     /// A menu entry pressed: a checkbox (or switch) toggles (its `checked` binding
@@ -2028,4 +2057,10 @@ impl Surface {
         out.extend(self.fire(id, "select", Some(json!({"anchor": anchor, "start": range.start, "end": range.end}))));
         out
     }
+}
+
+/// #EXP-2460: the expanded root of a `Row` macro (its part recipe names the
+/// macro, no owner).
+fn is_row_root(n: &LNode) -> bool {
+    n.owner.is_none() && n.part_query.as_ref().is_some_and(|q| q.component == "Row" && q.part == "root")
 }

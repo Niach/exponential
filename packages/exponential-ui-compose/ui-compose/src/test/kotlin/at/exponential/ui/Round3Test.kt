@@ -117,6 +117,52 @@ class Round3Test {
         "on":{"select":{"event":{"name":"select"}}},
         "children":[{"id":"target","component":"Text","props":{"text":"Long-press me"}}]}]}"""
 
+    // #EXP-2460 (interactions-round1.json rowLongPress, overlay-geometry.json
+    // sheet): a long press on a Row opens the Menu in its trailing slot, on a
+    // phone as the Drawer's bottom sheet; a tap still presses the row.
+    private val rowMenuJson = """{"id":"root","component":"Box","style":{"display":"flex","flexDirection":"column"},"children":[{"id":"r","component":"Row","props":{"title":"Fix the login redirect","subtitle":"Working","pressable":true},
+        "on":{"press":{"event":{"name":"press"}}},
+        "slots":{"trailing":{"id":"m","component":"Menu","props":{"items":[{"label":"Open session","value":"open"},{"label":"Stop waiting","value":"stop","destructive":true}]},
+          "on":{"select":{"event":{"name":"select"}}},
+          "children":[{"id":"t","component":"Button","props":{"icon":"ui-more","label":"More","variant":"ghost","size":"icon-xs"}}]}}}]}"""
+
+    @Test
+    fun aLongPressOnARowOpensItsTrailingMenuAsTheBottomSheet() {
+        val host = RecordingHost()
+        val m = render(rowMenuJson, host)
+        val r = m.indexOf("r")!!
+        assertEquals("the row's trailing Menu", "m", at.exponential.ui.compose.rowMenu(m.node(r)!!, m))
+        tap(m, "r")
+        assertEquals("a tap presses the row", listOf("press"), host.actions.map { it.name })
+        assertTrue(m.layers.isEmpty())
+        val f = m.frame(r)
+        val d = density
+        // A long press on the row's title (a part: the root takes the gesture).
+        compose.onNodeWithTag("shot").performTouchInput { longClick(Offset((f.left + 40f) * d, f.center.y * d)) }
+        compose.waitForIdle()
+        val sheet = m.layers.single { it.owner == "m" }
+        assertEquals("presented as the Drawer's sheet", "Drawer", sheet.kind)
+        assertTrue("modal", sheet.isModal)
+        assertEquals("bottom", sheet.position)
+        assertEquals("no press from the long press", listOf("press"), host.actions.map { it.name })
+        m.press(m.indexOf("m.item.0")!!)
+        compose.waitForIdle()
+        assertTrue(m.layers.none { it.owner == "m" })
+        assertEquals(listOf("press", "select"), host.actions.map { it.name })
+    }
+
+    @Test
+    fun aLongPressOnARowWithoutAMenuIsNoPress() {
+        val host = RecordingHost()
+        val m = render("""{"id":"root","component":"Box","style":{"display":"flex","flexDirection":"column"},"children":[{"id":"r","component":"Row","props":{"title":"Fix the login redirect","pressable":true},"on":{"press":{"event":{"name":"press"}}}}]}""", host)
+        val r = m.indexOf("r")!!
+        val f = m.frame(r)
+        val d = density
+        compose.onNodeWithTag("shot").performTouchInput { longClick(Offset((f.left + 40f) * d, f.center.y * d)) }
+        compose.waitForIdle()
+        assertTrue(host.actions.none { it.name == "press" })
+    }
+
     private fun openByLongPress(m: SurfaceModel) {
         val f = m.frame(m.indexOf("target")!!)
         val d = density

@@ -1536,6 +1536,17 @@ const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
     // #EDE-95: a search result row: the term in title and subtitle; matches
     // number title first, so `current: 1` is the subtitle's first.
     { label: `highlight · current`, node: { id: `hit`, component: `Row`, props: { title: `Printer offline after update`, subtitle: `The printer driver crashed on resume`, icon: `settings-issues`, highlight: { query: `printer`, current: 1 } } } },
+    // #EXP-2460: a row's ⋯ Menu in its trailing slot; a long-press on the
+    // row opens it too (a phone: as the bottom action sheet).
+    {
+      label: `trailing · a Menu (long-press opens it)`,
+      node: {
+        id: `waiting`,
+        component: `Row`,
+        props: { title: `Fix the login redirect`, identifier: `EXP-12`, subtitle: `Working · wakes on its reply`, meta: `12m`, icon: `coding-running`, pressable: true },
+        slots: { trailing: { id: `waiting_menu`, component: `Menu`, props: { items: [{ label: `Open session`, value: `open`, icon: `ui-external-link` }, { label: `Stop waiting`, value: `stop`, icon: `ui-stop` }] }, children: [{ id: `waiting_more`, component: `Button`, props: { icon: `ui-more`, label: `More`, variant: `ghost`, size: `icon-xs` } }] } },
+      },
+    },
   ],
   // VAPP-276: a bottom panel's buttons open popovers ABOVE them by `anchor`
   // (no trigger of their own): top-start at the start button, top-end at
