@@ -497,7 +497,14 @@
             "authorId": null,
             "card": {
               "kind": "plan",
-              "plan": "# Plan\nLazy-load the markdown editor"
+              "pages": [
+                {
+                  "title": null,
+                  "text": "# Plan\nLazy-load the markdown editor",
+                  "pictures": [],
+                  "question": null
+                }
+              ]
             },
             "answeredAt": null,
             "consumedAt": "2026-10-23T08:00:00.000Z",

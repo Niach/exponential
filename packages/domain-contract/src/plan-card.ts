@@ -81,15 +81,17 @@ export interface PlanPageQuestion {
   options: { label: string; description: string | null; picture: string | null }[]
 }
 
-/** The `plan` card as stored (additive on the EXP-1291 shape). */
+/** The `plan` card as stored: `title` + `pages` (#EXP-2296: pages only). */
 export interface PlanCardLike {
   kind: `plan`
-  /** #EXP-2294: the legacy markdown, `legacyPlan(title, pages)` on a paged card. */
-  plan: string
-  /** #EXP-2294: the plan's title and pages (absent on a legacy card). */
   title?: string | null
   pages?: unknown[] | null
   pictures?: PlanCardPicture[] | null
+  /** #EXP-2296 SEALED FALLBACK (permanent): a SEALED card from before
+   *  #EXP-2294 holds only the markdown `plan` + `questions`; the server
+   *  cannot rewrite ciphertext, so `planPages` splits it at read time. A
+   *  plaintext card never carries them (backfilled to `pages`). */
+  plan?: string | null
   questions?: PlanCardQuestion[] | null
   surface?: CardSurface | null
   /** FEED-140 `superseded` / #EXP-1561 `dismissed` are the server's. */
@@ -171,7 +173,7 @@ export function answerIssue(card: AskCardLike, input: CardAnswerInput): AnswerIs
   if (card.kind === `plan`) {
     if (input.decision !== `approved` && input.decision !== `rejected`) return `decision`
     const answers = isRecord(input.answers) ? input.answers : {}
-    const questions = card.questions ?? []
+    const questions = planQuestions(card)
     for (const id of Object.keys(answers)) {
       if (!questions.some((question) => question.id === id)) return `unknown`
     }
@@ -219,12 +221,12 @@ export function answerText(card: AskCardLike): string {
   const parts: string[] = []
   if (card.kind === `plan`) {
     if (card.decision === `approved`) {
-      parts.push(card.fresh === true ? t.approvedFresh.replace(`{plan}`, card.plan) : t.approved)
+      parts.push(card.fresh === true ? t.approvedFresh.replace(`{plan}`, () => planMarkdown(card)) : t.approved)
     } else {
       parts.push(t.rejected)
     }
     const answers = card.answers ?? {}
-    const lines = (card.questions ?? [])
+    const lines = planQuestions(card)
       .filter((question) => (answers[question.id] ?? []).length > 0)
       .map((question) =>
         t.answerLine.replace(`{prompt}`, question.prompt).replace(`{answer}`, (answers[question.id] ?? []).join(t.joiner))
@@ -280,8 +282,7 @@ export function resolveUpload<T extends AskCardLike>(card: T, upload: ResolvedUp
   const embed = (text: string) =>
     text.split(`](${fixture.uploadScheme}${upload.label})`).join(`](/api/attachments/${upload.attachmentId})`)
   if (next.kind === `plan`) {
-    next.plan = embed(next.plan)
-    // #EXP-2294: every page's text too.
+    // Every page's text (#EXP-2294).
     if (Array.isArray(next.pages)) {
       next.pages = next.pages.map((page) =>
         isObject(page) && typeof page.text === `string` ? { ...page, text: embed(page.text) } : page
@@ -317,7 +318,7 @@ export function joinAnswers(answers: readonly string[]): string {
 export function stepperApplies(card: AskCardLike): boolean {
   if (card.kind !== `plan`) return false
   if (card.decision === `approved` || card.decision === `rejected`) return false
-  return (card.questions ?? []).length >= fixture.stepper.minQuestions
+  return planQuestions(card).length >= fixture.stepper.minQuestions
 }
 
 /** The step line `copy.stepLabel`: `step` 1-based of `count`. */
@@ -361,8 +362,10 @@ export function pageQuestion(raw: unknown): PlanPageQuestion | null {
 const FENCE = /^ {0,3}(```|~~~)/
 const HEADING = /^## /
 
-/** The card as pages: stored `pages`, else the legacy `plan` split at its
- *  `## ` headings then one page per question; a question card = one page.
+/** The card as pages: stored `pages`; a question card = one page. #EXP-2296
+ *  SEALED FALLBACK (permanent): a plan without pages (a sealed card from
+ *  before #EXP-2294) = its `plan` split at its `## ` headings, then one page
+ *  per question.
  *  #EXP-2374: a declared picture no page shows (`placedLabels`) joins the
  *  FIRST page's pictures, so it never vanishes. */
 export function planPages(card: AskCardLike): PlanPage[] {
@@ -438,7 +441,7 @@ function readPages(card: AskCardLike): PlanPage[] {
     const text = trimmedOrNull(lines.join(`\n`))
     if (headed || text) pages.push({ title, text, pictures: [], surface: null, question: null })
   }
-  for (const line of card.plan.split(`\n`)) {
+  for (const line of (card.plan ?? ``).split(`\n`)) {
     if (FENCE.test(line)) fenced = !fenced
     if (!fenced && HEADING.test(line)) {
       flush()
@@ -461,19 +464,36 @@ function labelsOf(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((label): label is string => typeof label === `string`) : []
 }
 
-/** The legacy fields a paged plan keeps writing for old clients (server +
- *  desktop gateway): the joined markdown and the questions in page order. */
-export function legacyPlan(title: string | null, pages: readonly StoredPlanPage[]): { plan: string; questions: PlanPageQuestion[] } {
-  const texts = pages.flatMap((page) => {
-    const blocks = [
-      ...(page.title ? [`## ${page.title}`] : []),
-      ...(page.text ? [page.text] : []),
-      ...page.pictures.map((label) => `![${label}](${fixture.uploadScheme}${label})`),
-    ]
+/** The questions of a plan in page order (a question card's: its one
+ *  question as a page question). What answers are keyed by. */
+export function planQuestions(card: AskCardLike): PlanPageQuestion[] {
+  return planPages(card).flatMap((page) => (page.question ? [page.question] : []))
+}
+
+/** #EXP-2296: a plan's one-line-preview source: a DIGEST card's cut `plan`
+ *  (chats.json digest: no pages ride a digest), else `planMarkdown(card)`. */
+export function planPreviewText(card: { kind?: unknown; plan?: unknown; pages?: unknown }): string {
+  if (typeof card.plan === `string` && !Array.isArray(card.pages)) return card.plan
+  return planMarkdown({ ...card, kind: `plan` } as AskCardLike)
+}
+
+/** #EXP-2296: the plan as ONE markdown text (`planMarkdownCases`): what a
+ *  fresh approval carries (`answerText`) and every one-line preview reads.
+ *  Each page of `planPages` gives its blocks `## {title}`, the text and one
+ *  picture embed per picture (`![{label}](/api/attachments/{id})` once
+ *  uploaded, else `![{label}](upload:{label})`); blocks and pages join by a
+ *  blank line (a question-only page adds nothing); nothing at all = the
+ *  card's title, else "". */
+export function planMarkdown(card: AskCardLike): string {
+  if (card.kind !== `plan`) return ``
+  const pictures = card.pictures ?? []
+  const embed = (label: string) => {
+    const id = pictureFor(pictures, label)
+    return `![${label}](${id ? `/api/attachments/${id}` : `${fixture.uploadScheme}${label}`})`
+  }
+  const texts = planPages(card).flatMap((page) => {
+    const blocks = [...(page.title ? [`## ${page.title}`] : []), ...(page.text ? [page.text] : []), ...page.pictures.map(embed)]
     return blocks.length > 0 ? [blocks.join(`\n\n`)] : []
   })
-  return {
-    plan: texts.join(`\n\n`) || title?.trim() || ``,
-    questions: pages.flatMap((page) => (page.question ? [page.question] : [])),
-  }
+  return texts.join(`\n\n`) || (typeof card.title === `string` ? card.title.trim() : ``)
 }

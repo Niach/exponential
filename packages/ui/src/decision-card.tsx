@@ -13,7 +13,7 @@ import {
   reviewRows,
   type DecisionStep,
 } from "@exp/domain-contract/decision-card"
-import { answerIssue, joinAnswers, optionRows, PLAN_CARD_COPY, planPages, type CardSurface } from "@exp/domain-contract/plan-card"
+import { answerIssue, joinAnswers, optionRows, PLAN_CARD_COPY, type CardSurface } from "@exp/domain-contract/plan-card"
 import type { ChatPlanQuestion, ChatQuestionOption, SessionChatRow } from "@exp/domain-contract/session-tree"
 import { Button } from "./button"
 import { useComposerFileDrop } from "./composer"
@@ -54,10 +54,8 @@ export interface DecisionCardPage {
 
 const H1_LINE = /^#\s+(.+?)\s*#*\s*$/
 
-/** A card's pages = planPages(card) (#EXP-2294, plan-card.ts): a paged
- *  card's stored pages (their pictures as markdown images), else the legacy
- *  plan cut at its `## ` headings, then one page per question; a question
- *  card = ONE page holding its question. decision-card.json: an untitled
+/** A card's pages = the row's `pages` (planPages, #EXP-2294; their pictures
+ *  as markdown images); a question card = ONE page holding its question. decision-card.json: an untitled
  *  FIRST page opening with an h1 takes it as its title. */
 export function decisionPagesOf(row: DecisionRow): DecisionCardPage[] {
   if (row.type === `question`) {
@@ -71,26 +69,18 @@ export function decisionPagesOf(row: DecisionRow): DecisionCardPage[] {
     ]
   }
   const byId = new Map(row.questions.map((question) => [question.id, question]))
-  const raw: { title: string | null; text: string | null; surface?: CardSurface | null; questionId: string | null }[] = row.pages
-    ? row.pages.map((page) => {
-        const pictures = page.pictures.map(
-          (picture) => `![${picture.label}](${picture.attachmentId ? `/api/attachments/${picture.attachmentId}` : `upload:${picture.label}`})`
-        )
-        const text = [page.text, ...pictures].filter(Boolean).join(`\n\n`)
-        return { title: page.title, text: text === `` ? null : text, surface: page.surface ?? null, questionId: page.questionId }
-      })
-    : planPages({ kind: `plan`, plan: stripPendingUploads(row.plan), questions: [] }).map((page) => ({
-        title: page.title,
-        text: page.text,
-        questionId: null,
-      }))
-  const pages: DecisionCardPage[] = raw.map((page) => ({
-    title: page.title,
-    text: page.text,
-    surface: page.surface ?? null,
-    question: page.questionId ? (byId.get(page.questionId) ?? null) : null,
-  }))
-  if (!row.pages) for (const question of row.questions) pages.push({ title: null, text: null, question })
+  const pages: DecisionCardPage[] = row.pages.map((page) => {
+    const pictures = page.pictures.map(
+      (picture) => `![${picture.label}](${picture.attachmentId ? `/api/attachments/${picture.attachmentId}` : `upload:${picture.label}`})`
+    )
+    const text = [page.text, ...pictures].filter(Boolean).join(`\n\n`)
+    return {
+      title: page.title,
+      text: text === `` ? null : text,
+      surface: page.surface ?? null,
+      question: page.questionId ? (byId.get(page.questionId) ?? null) : null,
+    }
+  })
   const first = pages[0]
   if (first && !first.title && first.text) {
     const [head, ...rest] = first.text.split(`\n`)
@@ -113,7 +103,7 @@ export function decisionTitle(row: DecisionRow, pages: readonly DecisionCardPage
 export function decisionFullTitle(row: DecisionRow, pages: readonly DecisionCardPage[]): string {
   if (row.type === `question`) return stripPendingUploads(row.question)
   // The card's own title, else the plan's h1, else the first page's title.
-  return planCardTitle(row.title, pages, row.plan)
+  return planCardTitle(row.title, pages)
 }
 
 // ── THE draft: picks, free text and notes per card, shared by the band's
@@ -255,7 +245,7 @@ export function useDecision(row: DecisionRow, busy: boolean, handlers: DecisionH
   }, [pages, draft.picks, draft.custom, decided, row])
   const approveIssue =
     row.type === `plan`
-      ? answerIssue({ kind: `plan`, plan: row.plan, questions: row.questions }, { decision: `approved`, answers })
+      ? answerIssue({ kind: `plan`, pages: row.questions.map((question) => ({ question })) }, { decision: `approved`, answers })
       : answerIssue(
           { kind: `question`, question: row.question, options: row.options.map((o) => o.label), multi: row.multi, custom: row.custom },
           { answers: answers.question ?? [] }

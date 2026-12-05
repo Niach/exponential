@@ -111,7 +111,7 @@ describe(`conversation digest`, () => {
     const rand = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31)
     const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)]!
     const sessions = [`s1`, `s2`, `s3`]
-    const cards = [null, null, null, { kind: `question`, question: `Ship it?` }, { kind: `plan`, plan: `# Plan\n- a` }, { kind: `ask`, question: `Pick` }, { kind: `picture` }, { kind: `surface`, title: `Board` }, { kind: `event` }, { kind: `replies`, items: [] }]
+    const cards = [null, null, null, { kind: `question`, question: `Ship it?` }, { kind: `plan`, pages: [{ title: null, text: `# Plan\n- a`, pictures: [], question: null }] }, { kind: `ask`, question: `Pick` }, { kind: `picture` }, { kind: `surface`, title: `Board` }, { kind: `event` }, { kind: `replies`, items: [] }]
     const bodies = [``, `  `, `hello **world**`, `![shot](/a.png)`, `![x](/a.png)\nsecond line`, `/new`, `/compact now`, `a [link](https://x.y) here`]
     for (let round = 0; round < 200; round++) {
       const messages: TreeMessage[] = []
@@ -160,7 +160,7 @@ describe(`conversation digest`, () => {
       const messages: TreeMessage[] = [
         { id: `u1`, sessionId: `s1`, authorKind: `user`, authorId: null, authorSessionId: null, body, card: null, answeredAt: null, consumedAt: null, createdAt: `2026-10-24T12:00:01.000Z` },
         { id: `a1`, sessionId: `s1`, authorKind: `agent`, authorId: null, authorSessionId: null, body, card: null, answeredAt: null, consumedAt: null, createdAt: `2026-10-24T12:00:02.000Z` },
-        { id: `p1`, sessionId: `s1`, authorKind: `agent`, authorId: null, authorSessionId: null, body: ``, card: { kind: `plan`, plan: body }, answeredAt: null, consumedAt: null, createdAt: `2026-10-24T12:00:03.000Z` },
+        { id: `p1`, sessionId: `s1`, authorKind: `agent`, authorId: null, authorSessionId: null, body: ``, card: { kind: `plan`, pages: [{ title: null, text: body, pictures: [], question: null }] }, answeredAt: null, consumedAt: null, createdAt: `2026-10-24T12:00:03.000Z` },
       ]
       const session = { id: `s1`, rootId: `s1`, title: null }
       expect(sessionTitle(session, [], [], viaDigest(messages))).toBe(sessionTitle(session, [], [], messages))

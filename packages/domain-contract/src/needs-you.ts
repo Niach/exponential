@@ -7,6 +7,7 @@ import fixture from "../fixtures-runtime/needs-you.json" with { type: "json" }
 import { askDockLabel, askDockTitle } from "./ask-dock"
 import { askPreview } from "./chats"
 import { planRowLabel } from "./plan-page"
+import { planPreviewText } from "./plan-card"
 import { resultAge } from "./results-tab"
 import type { TreeMessage } from "./session-tree"
 import { cardState } from "./waiting-cards"
@@ -102,7 +103,7 @@ function rowOf(
       kind: plan ? `plan` : `question`,
       opens: plan ? `plan` : `card`,
       title: plan
-        ? planRowLabel(String(card.plan ?? ``))
+        ? planRowLabel(planPreviewText(card))
         : askDockTitle(String(card.question ?? ``)) || askDockLabel(`question`),
       meta: ``,
     }

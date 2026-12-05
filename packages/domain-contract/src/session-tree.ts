@@ -13,7 +13,7 @@ import listFixture from "../fixtures-runtime/chat-list.json" with { type: "json"
 import chats from "../fixtures-runtime/chats.json" with { type: "json" }
 import mergeTrainFixture from "../fixtures-runtime/merge-train.json" with { type: "json" }
 import { sessionTitles, titleIndex } from "./session-title"
-import { pictureFor, planPages, type CardSurface, type PlanCardPicture } from "./plan-card"
+import { pictureFor, planMarkdown, planPages, planQuestions as cardPlanQuestions, type CardSurface, type PlanCardPicture } from "./plan-card"
 import { chatTimeLabel, commandDivider } from "./chats"
 import type { LockedReason } from "./sealed-content"
 import type { ElicitationSidecar } from "./elicitation-card"
@@ -731,36 +731,22 @@ export function cardPictures(raw: unknown): PlanCardPicture[] {
   })
 }
 
-/** EXP-1280: a plan card's `questions` in the row form; a malformed
- *  question (no string id/prompt) or option drops. */
-export function planQuestions(card: { questions?: unknown; pictures?: unknown }): ChatPlanQuestion[] {
-  if (!Array.isArray(card.questions)) return []
+/** EXP-1280: a plan card's questions in the row form: `planQuestions` of
+ *  plan-card.ts (its pages' questions in page order, #EXP-2296), each
+ *  option's picture resolved. */
+export function planQuestions(card: Record<string, unknown>): ChatPlanQuestion[] {
   const pictures = cardPictures(card.pictures)
-  const rows: ChatPlanQuestion[] = []
-  for (const raw of card.questions) {
-    if (!raw || typeof raw !== `object`) continue
-    const question = raw as Record<string, unknown>
-    if (typeof question.id !== `string` || typeof question.prompt !== `string`) continue
-    const options: ChatQuestionOption[] = []
-    for (const entry of Array.isArray(question.options) ? question.options : []) {
-      if (!entry || typeof entry !== `object`) continue
-      const option = entry as Record<string, unknown>
-      if (typeof option.label !== `string`) continue
-      options.push({
-        label: option.label,
-        description: typeof option.description === `string` && option.description !== `` ? option.description : null,
-        attachmentId: pictureFor(pictures, typeof option.picture === `string` ? option.picture : null),
-      })
-    }
-    rows.push({
-      id: question.id,
-      prompt: question.prompt,
-      multi: question.multi === true,
-      custom: question.custom !== false,
-      options,
-    })
-  }
-  return rows
+  return cardPlanQuestions({ ...card, kind: `plan` } as never).map((question) => ({
+    id: question.id,
+    prompt: question.prompt,
+    multi: question.multi,
+    custom: question.custom,
+    options: question.options.map((option) => ({
+      label: option.label,
+      description: option.description,
+      attachmentId: pictureFor(pictures, option.picture),
+    })),
+  }))
 }
 
 /** EXP-1280: a card's inline surface (tolerant read; an object with a `root` object, else null). */
@@ -867,6 +853,7 @@ export type SessionChatRow =
       type: `plan`
       id: string
       sessionId: string
+      /** #EXP-2296: `planMarkdown(card)` (previews, a fresh approval). */
       plan: string
       /** EXP-1280: the choice questions, the inline surface. */
       questions: ChatPlanQuestion[]
@@ -878,11 +865,11 @@ export type SessionChatRow =
       answers: Record<string, string[]> | null
       feedback: string | null
       surfaceData: Record<string, unknown> | null
-      /** #EXP-2294/#EXP-2293: a paged card's stored pages (planPages), its
-       *  pictures resolved; absent = a legacy card (its `plan` splits). */
-      pages?: ChatPlanPage[]
-      /** The paged card's title. */
-      title?: string | null
+      /** #EXP-2294/#EXP-2293: the card's pages (planPages), its pictures
+       *  resolved; #EXP-2296: always set (`plan` = planMarkdown, a preview). */
+      pages: ChatPlanPage[]
+      /** The card's title. */
+      title: string | null
       /** #EXP-2324: the answer's pictures and files (present only when some). */
       answerAttachments?: ChatAnswerAttachment[]
       /** #FEED-344: withdrawn by its session (+ the reason); present only when set. */
@@ -946,7 +933,7 @@ function askRow(
     type: `plan`,
     id: message.id,
     sessionId: message.sessionId,
-    plan: String(card.plan ?? ``),
+    plan: planMarkdown({ ...card, kind: `plan` } as never),
     questions: planQuestions(card),
     surface: cardSurface(card.surface),
     decision: typeof card.decision === `string` ? card.decision : null,
@@ -998,22 +985,12 @@ export interface ChatPlanPage {
   questionId: string | null
 }
 
-/** #EXP-2294 + #EXP-2374: the row's pages = `planPages(card)` (its pictures
- *  resolved) when the card has stored pages, or when a declared picture no
- *  page showed had to join the first page (a legacy card then reads paged,
- *  so the picture never vanishes); else absent (the legacy `plan` splits). */
-function pagedFields(card: Record<string, unknown>): { pages?: ChatPlanPage[]; title?: string | null } {
-  const paged = Array.isArray(card.pages) && card.pages.length > 0
+/** #EXP-2294 + #EXP-2374: the row's pages = `planPages(card)`, its pictures
+ *  resolved (#EXP-2296: always set; a sealed card from before pages splits
+ *  here, the one fallback, so no client splits `plan`). */
+function pagedFields(card: Record<string, unknown>): { pages: ChatPlanPage[]; title: string | null } {
   const pictures = Array.isArray(card.pictures) ? (card.pictures as PlanCardPicture[]) : null
-  const read = planPages({
-    kind: `plan`,
-    plan: String(card.plan ?? ``),
-    pages: paged ? card.pages : null,
-    questions: Array.isArray(card.questions) ? card.questions : null,
-    pictures,
-  } as never)
-  if (!paged && !read.some((page) => page.pictures.length > 0)) return {}
-  const pages = read.map((page) => ({
+  const pages = planPages({ ...card, kind: `plan` } as never).map((page) => ({
     title: page.title,
     text: page.text,
     pictures: page.pictures.map((label) => ({ label, attachmentId: pictureFor(pictures, label) })),
