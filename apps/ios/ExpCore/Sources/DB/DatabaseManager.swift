@@ -3729,6 +3729,26 @@ public final class DatabaseManager: @unchecked Sendable {
             }
         }
 
+        // v128 (#EXP-2516, app-link.json `teamSlugCases`): `teams.previous_slugs`
+        // (the slugs a renamed team went by, a Postgres text[] stored as text);
+        // the teams cursor resets only when the column was added, so synced
+        // rows re-arrive carrying it.
+        migrator.registerMigration("v128_team_previous_slugs") { db in
+            guard try db.tableExists("teams") else { return }
+            let existing = Set(try db.columns(in: "teams").map(\.name))
+            guard !existing.contains("previous_slugs") else { return }
+            try db.alter(table: "teams") { t in
+                t.add(column: "previous_slugs", .text)
+            }
+            if try db.tableExists("electric_offsets") {
+                try db.execute(sql: """
+                    UPDATE "electric_offsets"
+                    SET "handle" = '', "offset" = '-1', "needs_refetch" = 1, "is_live" = 0
+                    WHERE "shape" = 'teams'
+                    """)
+            }
+        }
+
         return migrator
     }
 
