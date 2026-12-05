@@ -1,7 +1,6 @@
 import { useMemo } from "react"
 import { useLiveQuery } from "@tanstack/react-db"
 import {
-  ciBadge,
   type CiPageInput,
   type CiPageJob,
   type CiPagePr,
@@ -171,12 +170,4 @@ export function useCiPageRows(viewerId: string): Omit<CiPageInput, `now` | `repo
     }),
     [isReady, viewerId, runs, jobs, prs, sessions, devices, users, trains, trainEvents]
   )
-}
-
-/** nav-badges.json destination `ci` (the sidebar's CI row; #EXP-2247: the
- *  CI page's Needs you rows, none = no badge). */
-export function useCiBadge(viewerId: string): { count: number; tone: `attention` } {
-  const rows = useCiPageRows(viewerId)
-  const repos = useCiRepos()
-  return useMemo(() => ciBadge({ ...rows, repos }), [rows, repos])
 }
