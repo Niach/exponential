@@ -16,6 +16,10 @@ const plan = {
   plan: `## One\n\nFirst.`,
   title: `Ship it`,
   questions: [{ id: `scope`, prompt: `Which scope?`, multi: true, custom: true, options: [{ label: `A` }, { label: `B` }] }],
+  pages: [
+    { title: `One`, text: `First.`, pictures: [], surface: null, questionId: null },
+    { title: null, text: null, pictures: [], surface: null, questionId: `scope` },
+  ],
   surface: null,
   decision: null,
   fresh: false,

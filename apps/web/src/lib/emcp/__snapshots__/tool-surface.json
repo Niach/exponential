@@ -2022,19 +2022,6 @@
           "plan": {
             "type": "object",
             "properties": {
-              "text": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 65536
-              },
-              "questions": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {},
-                  "additionalProperties": {}
-                }
-              },
               "title": {
                 "type": "string",
                 "maxLength": 500
@@ -2048,7 +2035,7 @@
                 }
               }
             },
-            "additionalProperties": false
+            "additionalProperties": {}
           },
           "pictures": {
             "maxItems": 10,
@@ -6393,19 +6380,6 @@
               "plan": {
                 "type": "object",
                 "properties": {
-                  "text": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 65536
-                  },
-                  "questions": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {},
-                      "additionalProperties": {}
-                    }
-                  },
                   "title": {
                     "type": "string",
                     "maxLength": 500
@@ -6419,7 +6393,7 @@
                     }
                   }
                 },
-                "additionalProperties": false
+                "additionalProperties": {}
               },
               "pictures": {
                 "maxItems": 10,
@@ -7552,19 +7526,6 @@
           "plan": {
             "type": "object",
             "properties": {
-              "text": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 65536
-              },
-              "questions": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {},
-                  "additionalProperties": {}
-                }
-              },
               "title": {
                 "type": "string",
                 "maxLength": 500
@@ -7578,7 +7539,7 @@
                 }
               }
             },
-            "additionalProperties": false
+            "additionalProperties": {}
           },
           "pictures": {
             "maxItems": 10,
