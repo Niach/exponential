@@ -873,6 +873,16 @@ impl SurfaceView {
         Ok(())
     }
 
+    /// [`Self::set_data`] from inside the render of a view that renders this
+    /// one in the same frame (its parent, uncached): the frame picks the
+    /// write up already, so no notify. #PERF-31: a notify while the window
+    /// draws is kept for the NEXT frame, which re-rendered and re-prepainted
+    /// the parent's whole subtree a second time for nothing.
+    pub fn set_data_in_render(&mut self, path: &str, value: Option<serde_json::Value>) -> Result<(), String> {
+        self.changed = true;
+        self.surface.set_data(path, value)
+    }
+
     /// #VAPP-288: a PROGRAMMATIC write (a package action's `sets`): like
     /// [`SurfaceView::set_data`], and it bumps the surface's write epoch, so
     /// a focused field bound to `path` adopts the value.

@@ -141,6 +141,17 @@ pub(crate) fn full_rows(team_id: &str, now_ms: i64, cx: &App) -> Vec<ChatsListGr
 }
 
 impl ChatRows {
+    /// #PERF-31: the team's sessions of `id`'s tree as of the last derive:
+    /// the sessions it roots, plus `id` itself when it is not a root (what
+    /// a pass over every team session collects for a rail row).
+    pub(crate) fn tree<'a>(&self, id: &str, team_id: &str, sessions: &'a sync::Collection<SessionRow>) -> Vec<&'a SessionRow> {
+        let mut tree: Vec<&SessionRow> = self.trees.get(id).into_iter().flatten().filter_map(|member| sessions.get(member)).collect();
+        if let Some(row) = sessions.get(id).filter(|row| row.team_id.as_deref() == Some(team_id) && row.root_id_or_self() != row.id) {
+            tree.push(row);
+        }
+        tree
+    }
+
     /// The team's bands as of the store now.
     pub(crate) fn derive(&mut self, team_id: &str, now_ms: i64, cx: &App) -> Vec<ChatsListGroup> {
         let _span = tracing::trace_span!("chat_rows.derive").entered();
