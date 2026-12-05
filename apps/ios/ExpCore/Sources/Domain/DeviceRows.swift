@@ -300,7 +300,8 @@ public enum DeviceQueries {
             .filter { row in
                 guard row.userId != userId, !teamIds.isEmpty else { return false }
                 // FEED-33: shared with several teams — one of these among them.
-                return row.kind == "server"
+                // #EXP-2466: a cloud device is headless and lists like a server.
+                return (row.kind == "server" || row.kind == "cloud")
                     && row.sharedTeamIds.contains(where: teamIds.contains)
             }
             .sorted(by: stableOrder)
