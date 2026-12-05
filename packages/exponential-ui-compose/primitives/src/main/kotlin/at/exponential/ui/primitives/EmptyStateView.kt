@@ -72,7 +72,7 @@ fun EmptyStateView(
         EmptyStateSize.Page -> LocalPrimitiveTokens.current.foreground
         EmptyStateSize.List -> LocalPrimitiveTokens.current.mutedForeground
     },
-    descriptionStyle: TextStyle = TextStyle(fontSize = 13.sp),
+    descriptionStyle: TextStyle = TextStyle(fontSize = 14.sp), // #EXP-2421: type.size.sm (web `text-sm`)
     descriptionColor: Color = LocalPrimitiveTokens.current.mutedForeground,
     descriptionPadding: Dp = 0.dp,
     spacing: Dp = when (size) {
@@ -133,7 +133,7 @@ fun EmptyStateView(
                     ) {
                         BasicText(
                             actionLabel,
-                            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = tokens.foreground).inPrimitiveSans(),
+                            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = tokens.foreground).inPrimitiveSans(), // #EXP-2421: type.size.sm
                         )
                     }
                 }

@@ -64,7 +64,7 @@ import {
   selectTeamInviteSchema,
   selectTeamMemberSchema,
   selectTeamSchema,
-} from "@/db/schema"
+} from "@exp/db-schema/rows"
 
 /** Bump to drop every stored collection (a change of what a row holds that
  *  its column names do not show: the parser, a key). */

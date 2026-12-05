@@ -240,11 +240,8 @@ function PlanCardLiveSurface({
         // `inert`: an answered card's surface takes no input at all.
         inert={disabled || undefined}
         aria-disabled={disabled || undefined}
-        className={cn(
-          `overflow-hidden border border-glass-stroke-card bg-background/40`,
-          disabled && `opacity-80`
-        )}
-        style={{ borderRadius: PLAN_CARD_GEOMETRY.surfaceRadius, padding: PLAN_CARD_GEOMETRY.surfacePadding }}
+        // #EXP-2440 (one card level): the surface sits IN its card, no frame of its own.
+        className={cn(`min-w-0`, disabled && `opacity-80`)}
       >
         <ExponentialSurface surface={state} host={host} theme={DEFAULT_THEME_ID} mode={documentMode()} />
       </div>

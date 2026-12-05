@@ -40,7 +40,7 @@ class GlassMenuDefaultsTest {
     @Test
     fun strokeIsTheGlassHairline() {
         assertEquals(GlassTokens.Hairline, GlassMenuDefaults.Border.width)
-        assertEquals(0.5.dp, GlassMenuDefaults.Border.width)
+        assertEquals(1.dp, GlassMenuDefaults.Border.width)
     }
 
     @Test

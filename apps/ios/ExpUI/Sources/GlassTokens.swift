@@ -46,8 +46,9 @@ public enum GlassTokens {
     /// Pairs with `fillActive`.
     public static let strokeActive: Color = DesignTokens.Glass.strokeActive
 
-    /// Every glass stroke is a hairline — one physical pixel on a 2x screen.
-    public static let hairline: CGFloat = 0.5
+    /// Every glass stroke is a hairline: web's 1px `border`, one point
+    /// (#EXP-2428: was 0.5, half web's line).
+    public static let hairline: CGFloat = DesignTokens.Size.hairline
 
     // MARK: - Meters
 

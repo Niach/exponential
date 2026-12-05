@@ -695,17 +695,13 @@ fn framed_surface(
         .min_w_0()
         .gap(px(card.surface_label_gap))
         .when(with_caption, |block| block.child(caption(&copy.surface, cx).font_weight(FontWeight::MEDIUM)))
+        // #EXP-2440 (one card level): the surface sits IN its card, no
+        // frame of its own (web `PlanCardSurface`).
         .child(
             div()
                 .relative()
                 .w_full()
                 .min_w_0()
-                .p(px(card.surface_padding))
-                .rounded(px(card.surface_radius))
-                .border_1()
-                .border_color(theme::tokens::glass::STROKE_CARD.to_hsla())
-                .bg(theme::tokens::glass::FILL_ROW.to_hsla())
-                .overflow_hidden()
                 .map(|frame| match view {
                     Some(view) => frame.child(view),
                     None => frame.min_h(px(48.)),

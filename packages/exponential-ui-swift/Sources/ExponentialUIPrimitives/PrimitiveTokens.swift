@@ -32,9 +32,13 @@ public struct PrimitiveTokens: Sendable, Equatable {
     public var radiusSm: CGFloat
     public var radiusMd: CGFloat
     public var radiusLg: CGFloat
-    /// The sans and mono families by NAME (nil = the system font).
+    /// The sans and mono families by NAME (nil = the system font; the
+    /// default sans is the bundled Inter, the `exponential` theme's).
     public var sansFamily: String?
     public var monoFamily: String?
+    /// #EXP-2421: the theme's type scale and weights (`type.size.*`,
+    /// `type.weight.*`); primitives set their text through `sans(_:weight:)`.
+    public var type: PrimitiveType
 
     public init(
         foreground: Color = .primary,
@@ -60,8 +64,9 @@ public struct PrimitiveTokens: Sendable, Equatable {
         radiusSm: CGFloat = 4,
         radiusMd: CGFloat = 6,
         radiusLg: CGFloat = 8,
-        sansFamily: String? = nil,
-        monoFamily: String? = nil
+        sansFamily: String? = InterFont.family,
+        monoFamily: String? = nil,
+        type: PrimitiveType = PrimitiveType()
     ) {
         self.foreground = foreground
         self.mutedForeground = mutedForeground
@@ -88,10 +93,63 @@ public struct PrimitiveTokens: Sendable, Equatable {
         self.radiusLg = radiusLg
         self.sansFamily = sansFamily
         self.monoFamily = monoFamily
+        self.type = type
     }
 
-    /// Tokens that read as the system's own look (the default).
+    /// The default tokens (system colours, the `exponential` theme's type).
     public static let system = PrimitiveTokens()
+
+    /// The sans family at `size` pt and a CSS `weight` (`type.weight.*`):
+    /// Inter = the bundled faces, another family by name, nil = the system.
+    public func sans(_ size: CGFloat, weight: Int) -> Font {
+        let w = PrimitiveType.fontWeight(weight)
+        guard let sansFamily else { return .system(size: size, weight: w) }
+        if sansFamily == InterFont.family { return .inter(size: size, weight: w) }
+        let base = Font.custom(sansFamily, fixedSize: size)
+        return w == .regular ? base : base.weight(w)
+    }
+}
+
+/// #EXP-2421: the theme's type scale in pt (`type.size.*`) and its weights
+/// as CSS numbers (`type.weight.*`); the defaults are the `exponential`
+/// theme's. The painter fills it from the surface's theme.
+public struct PrimitiveType: Sendable, Equatable {
+    public var xs: CGFloat
+    public var sm: CGFloat
+    public var base: CGFloat
+    public var lg: CGFloat
+    public var xl: CGFloat
+    public var regular: Int
+    public var medium: Int
+    public var semibold: Int
+    public var bold: Int
+
+    public init(xs: CGFloat = 12, sm: CGFloat = 14, base: CGFloat = 16, lg: CGFloat = 18, xl: CGFloat = 20, regular: Int = 400, medium: Int = 500, semibold: Int = 600, bold: Int = 700) {
+        self.xs = xs
+        self.sm = sm
+        self.base = base
+        self.lg = lg
+        self.xl = xl
+        self.regular = regular
+        self.medium = medium
+        self.semibold = semibold
+        self.bold = bold
+    }
+
+    /// A CSS weight as a SwiftUI weight (CSS font matching over 100…900).
+    public static func fontWeight(_ css: Int) -> Font.Weight {
+        switch css {
+        case ..<150: .ultraLight
+        case ..<250: .thin
+        case ..<350: .light
+        case ..<450: .regular
+        case ..<550: .medium
+        case ..<650: .semibold
+        case ..<750: .bold
+        case ..<850: .heavy
+        default: .black
+        }
+    }
 }
 
 private struct PrimitiveTokensKey: EnvironmentKey {

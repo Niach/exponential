@@ -1,7 +1,5 @@
 package com.exponential.app.ui.session
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,7 +18,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -58,7 +54,6 @@ import com.exponential.app.ui.issue.longRelativeTime
 import com.exponential.app.ui.issue.relativeTime
 import com.exponential.app.ui.markdown.LocalIssueRefs
 import com.exponential.app.ui.markdown.MarkdownView
-import com.exponential.app.ui.theme.GlassTokens
 import kotlinx.coroutines.flow.flowOf
 
 // EXP-1241 (EXP-1259 D14): an `exponential_comments_create` call renders the
@@ -270,7 +265,6 @@ fun CommentCallCard(
         if (body != null) {
             var expanded by remember { mutableStateOf(false) }
             var overflows by remember(body) { mutableStateOf(false) }
-            val shape = RoundedCornerShape(8.dp)
             // #VAPP-258: the clamp snaps to the body's whole lines (the genUI
             // layout's line boxes), so the fold never cuts a line in half.
             var laid by remember(body) { mutableStateOf<at.exponential.ui.primitives.MarkdownLaidOut?>(null) }
@@ -279,17 +273,15 @@ fun CommentCallCard(
                 laid?.let { it.foldHeight(it.styles.body.lineHeight * CommentCallCopy.CLAMP_LINES + 1f).dp.roundToPx() }
                     ?: (CommentCallBodyStyle.fontSize * CommentCallCopy.CLAMP_EM).roundToPx()
             }
+            // #EXP-2440 (one card level): the comment sits IN the card, no
+            // box of its own (web `comment-call-body`).
             Column(
                 modifier = Modifier
                     .padding(top = 10.dp)
                     .fillMaxWidth()
-                    .clip(shape)
-                    .background(GlassTokens.RowFill, shape)
-                    .border(GlassTokens.Hairline, GlassTokens.StrokeRow, shape)
                     .then(
                         if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier,
-                    )
-                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp),
+                    ),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

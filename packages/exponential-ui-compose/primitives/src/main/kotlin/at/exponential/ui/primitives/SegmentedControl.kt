@@ -60,7 +60,7 @@ data class SegmentedStyle(
     /** A segment's horizontal padding around its content. */
     val horizontalPadding: Dp = 12.dp,
     /** The label size when [textStyle] does not set one. */
-    val fontSize: TextUnit = 13.sp,
+    val fontSize: TextUnit = 14.sp, // #EXP-2421: type.size.sm (web `text-sm font-medium`)
     /** The label weight; wins over [textStyle] (labels never change weight). */
     val fontWeight: FontWeight = FontWeight.Medium,
     /** A base text style for the labels. */

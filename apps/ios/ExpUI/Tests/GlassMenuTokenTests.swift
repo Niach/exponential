@@ -20,7 +20,7 @@ final class GlassMenuTokenTests: XCTestCase {
     // default that reads as a different product.
     func testMenuGeometryMatchesTheAndroidDefaults() {
         XCTAssertEqual(GlassMenuTokens.radius, 12)
-        XCTAssertEqual(GlassMenuTokens.hairline, 0.5)
+        XCTAssertEqual(GlassMenuTokens.hairline, 1)
         XCTAssertEqual(GlassMenuTokens.strokeOpacity, 0.10, accuracy: 0.0001)
     }
 

@@ -113,6 +113,7 @@ pub mod size {
     pub const CONTROL_SM: f32 = 24.0;
     pub const INPUT_HEIGHT: f32 = 36.0;
     pub const ROW_HEIGHT: f32 = 32.0;
+    pub const HAIRLINE: f32 = 1.0;
     pub const PILL_PADDING_SM: f32 = 8.0;
     pub const PILL_PADDING_MD: f32 = 12.0;
     pub const PILL_GAP_SM: f32 = 4.0;
