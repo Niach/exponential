@@ -4709,7 +4709,8 @@
         "more",
         "agenda",
         "entry",
-        "entryTone"
+        "entryTone",
+        "agendaEmpty"
       ],
       "props": [
         "view",
