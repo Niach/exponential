@@ -139,9 +139,7 @@ struct IssueFaceView: View {
     // sees "we're catching up" instead of a silently read-only issue.
     private var syncingBanner: some View {
         HStack(spacing: 8) {
-            ProgressView()
-                .controlSize(.small)
-                .tint(.white)
+            InlineSpinner(size: InlineSpinner.compact, color: .white)
             Text("Syncing team…")
                 .font(.expCaption)
                 .foregroundStyle(.white.opacity(TextOpacity.secondary))

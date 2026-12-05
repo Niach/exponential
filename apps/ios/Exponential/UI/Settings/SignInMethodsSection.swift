@@ -132,7 +132,7 @@ struct SignInMethodsSection: View {
                         enabled: !addingPasskey
                     ) {
                         if addingPasskey {
-                            ProgressView().controlSize(.mini).tint(.white)
+                            InlineSpinner(size: InlineSpinner.compact, color: .white)
                         }
                     }
                     .accessibilityIdentifier("passkey-add")

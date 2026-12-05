@@ -30,6 +30,13 @@ public struct InlineSpinner: View {
     /// One turn, in seconds.
     static let period: TimeInterval = 0.8
 
+    /// EXP-2426: the box the system `ProgressView` filled at `.mini`/`.small`
+    /// and at `.regular`, so a call site that swapped it keeps its size.
+    public static let compact: CGFloat = 14
+    public static let regular: CGFloat = 20
+    /// The system `ProgressView`'s untinted colour (secondary label).
+    public static let systemColor = Color(uiColor: .secondaryLabel)
+
     public var body: some View {
         Group {
             if reduceMotion {
