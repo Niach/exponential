@@ -1546,6 +1546,21 @@ final class StyleguideScreenshots: XCTestCase {
             month.locale = Locale(identifier: "en_US")
             month.dateFormat = "MMMM yyyy"
             expect(anyElement(app, containing: month.string(from: Date())), within: Wait.sync, "Leave planner drew no Calendar")
+            // #EXP-2425: the seed leaves every month's 7th free: select it so the
+            // agenda pictures an empty day ("Nothing on this day"), not today. The
+            // painted grid has no accessibility children, so the tap is placed on
+            // it: 7 Monday-first columns under the subtitle, 50 pt rows.
+            let header = anyElement(app, containing: month.string(from: Date())).frame
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.firstWeekday = 2
+            if let first = calendar.date(from: calendar.dateComponents([.year, .month], from: Date())) {
+                let cell = (calendar.component(.weekday, from: first) + 5) % 7 + 6
+                let column = (header.width - 8) / 7
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+                    dx: header.minX + 4 + column * (CGFloat(cell % 7) + 0.5),
+                    dy: header.maxY + 117 + 50 * CGFloat(cell / 7)
+                )).tap()
+            }
             snapshot("sg_app-calendar", settle: 2)
             if ScreenshotShots.isWanted("sg_app-timeline") {
                 openAppScreen(app, "timeline")
