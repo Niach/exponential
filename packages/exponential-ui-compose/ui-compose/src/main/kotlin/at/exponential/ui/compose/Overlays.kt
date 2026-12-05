@@ -1,6 +1,19 @@
 package at.exponential.ui.compose
 
 import androidx.compose.animation.core.Animatable
+import at.exponential.ui.theme.ResolvedTextStyle
+import at.exponential.ui.json.JsonValue
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -16,14 +29,13 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -496,17 +508,79 @@ internal fun DatePopup(model: SurfaceModel) {
             initialSelectedDateMillis = DateModel.millis(model.dateValue(fieldIndex)),
             selectableDates = selectable,
         )
+        // #EXP-2421: the M3 dialog in the theme's colours (the genUI Dialog's
+        // fill and corner), not M3's default light scheme.
+        val sheet = model.part("Dialog", "content", emptyMap())
+        val fg = model.color("foreground") ?: Color.White
+        val muted = model.color("mutedForeground") ?: fg
+        val fill = sheet.style.background ?: model.color("popover") ?: Color.Black
+        val colors = DatePickerDefaults.colors(
+            containerColor = fill,
+            titleContentColor = muted,
+            headlineContentColor = fg,
+            weekdayContentColor = muted,
+            subheadContentColor = muted,
+            navigationContentColor = fg,
+            yearContentColor = fg,
+            currentYearContentColor = fg,
+            selectedYearContentColor = model.color("primaryForeground") ?: Color.Black,
+            selectedYearContainerColor = model.color("primary") ?: fg,
+            dayContentColor = fg,
+            disabledDayContentColor = muted.copy(alpha = 0.5f),
+            selectedDayContentColor = model.color("primaryForeground") ?: Color.Black,
+            selectedDayContainerColor = model.color("primary") ?: fg,
+            todayContentColor = fg,
+            todayDateBorderColor = model.color("ring") ?: muted,
+            dividerColor = model.color("border") ?: muted,
+        )
         DatePickerDialog(
             onDismissRequest = { model.popup = null },
+            shape = RoundedCornerShape(sheet.style.radius.dp),
+            colors = colors,
             confirmButton = {
-                TextButton(onClick = {
+                RecipeButton(model, model.string("confirm"), "default") {
                     val ms = state.selectedDateMillis
                     if (ms != null) model.pickDate(fieldIndex, DateModel.iso(fromMillis = ms)) else model.popup = null
-                }) { Text(model.string("confirm")) }
+                }
             },
-            dismissButton = { TextButton(onClick = { model.popup = null }) { Text(model.string("cancel")) } },
+            dismissButton = { RecipeButton(model, model.string("cancel"), "outline") { model.popup = null } },
         ) {
-            DatePicker(state = state)
+            DatePicker(state = state, colors = colors)
         }
     }
 }
+
+/**
+ * #EXP-2421: a Button outside the node tree (the DatePicker popup's Cancel /
+ * Done): the core's `Button/root` recipe for [variant] at the default size
+ * (height, padding, radius, fill, border, label type), `pressed` while held,
+ * never a Material button.
+ */
+@Composable
+private fun RecipeButton(model: SurfaceModel, label: String, variant: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val look = model.part("Button", "root", mapOf("variant" to JsonValue.Str(variant), "size" to JsonValue.Str("default")), if (pressed) listOf("pressed") else emptyList())
+    val style = look.style
+    val shape = RoundedCornerShape(style.radius.dp)
+    var box = Modifier.height((look.height ?: model.control("buttonMd", 36f)).dp)
+    style.background?.let { box = box.background(it, shape) }
+    if (style.borderWidth > 0f) style.borderColor?.let { box = box.border(style.borderWidth.dp, it, shape) }
+    val ts = ResolvedTextStyle(
+        style.fontSize ?: look.px("fontSize") ?: 14f,
+        style.fontWeight ?: look.props["fontWeight"]?.number?.toInt() ?: 500,
+        style.lineHeight ?: look.px("lineHeight") ?: 20f,
+        look.fontFamily,
+    )
+    Box(
+        box
+            .clip(shape)
+            .alpha(style.opacity ?: 1f)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .padding(horizontal = (style.paddingHorizontal + style.borderWidth).dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(label, style = model.textShaper().style(ts).copy(color = look.color ?: Color.Unspecified), maxLines = 1, softWrap = false)
+    }
+}
+

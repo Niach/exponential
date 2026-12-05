@@ -33,7 +33,10 @@ suspend fun <T : Any> NavHostController.drainDeepLink(
 }
 
 /** #ERR-44: suspends until this controller's NavHost has set its graph (its
- *  start destination is on the back stack). */
+ *  start destination is on the back stack). The public entry flow, not
+ *  `currentBackStack` (restricted to the navigation library group: lint
+ *  RestrictedApi). It replays the current entry and emits none before the
+ *  graph is set. */
 suspend fun NavHostController.awaitGraph() {
-    currentBackStack.first { it.isNotEmpty() }
+    currentBackStackEntryFlow.first()
 }

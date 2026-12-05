@@ -1,5 +1,5 @@
 {
-  "id": "f9712c71-3c75-4088-a40f-0a882b9f8fd3",
+  "id": "a4993855-c6c4-4451-8d84-4f4162758eae",
   "prevId": "17726a32-5046-4c8d-b2ce-6d0eccc36169",
   "version": "7",
   "dialect": "postgresql",
@@ -2902,24 +2902,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "held_device_id": {
-          "name": "held_device_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "held_by": {
-          "name": "held_by",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "held_reason": {
-          "name": "held_reason",
-          "type": "varchar(16)",
-          "primaryKey": false,
-          "notNull": false
-        },
         "log_chunks": {
           "name": "log_chunks",
           "type": "jsonb",
@@ -3084,22 +3066,106 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.ci_log_tail": {
+      "name": "ci_log_tail",
+      "schema": "",
+      "columns": {
+        "log_key": {
+          "name": "log_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
         },
-        "ci_jobs_held_device_id_devices_id_fk": {
-          "name": "ci_jobs_held_device_id_devices_id_fk",
-          "tableFrom": "ci_jobs",
-          "tableTo": "devices",
+        "seq": {
+          "name": "seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_ci_log_tail_job": {
+          "name": "idx_ci_log_tail_job",
+          "columns": [
+            {
+              "expression": "job_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_ci_log_tail_created": {
+          "name": "idx_ci_log_tail_created",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ci_log_tail_job_id_ci_jobs_id_fk": {
+          "name": "ci_log_tail_job_id_ci_jobs_id_fk",
+          "tableFrom": "ci_log_tail",
+          "tableTo": "ci_jobs",
           "columnsFrom": [
-            "held_device_id"
+            "job_id"
           ],
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
+      "compositePrimaryKeys": {
+        "ci_log_tail_log_key_seq_pk": {
+          "name": "ci_log_tail_log_key_seq_pk",
+          "columns": [
+            "log_key",
+            "seq"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

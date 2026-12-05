@@ -181,7 +181,6 @@ extension PendingLabel where Icon == EmptyView {
 
 // MARK: - Placeholder
 
-#if !SHARE_EXTENSION
 /// (3) PLACEHOLDER — skeleton rows in the real row geometry: the row's own
 /// height, a dot where its glyph sits, bars where its text sits, one slow
 /// opacity pulse (`FeedbackStates.Placeholder`), static under Reduce Motion.
@@ -222,7 +221,13 @@ public struct SkeletonRows: View {
         VStack(spacing: 0) {
             ForEach(0..<rows, id: \.self) { index in
                 row(index)
-                if dividers, index < rows - 1 { GlassDivider() }
+                // `GlassDivider`'s hairline, drawn here: the share extension
+                // compiles this file without GlassTheme.
+                if dividers, index < rows - 1 {
+                    Rectangle()
+                        .fill(GlassTokens.strokeRow)
+                        .frame(height: GlassTokens.hairline)
+                }
             }
         }
         .opacity(opacity)
@@ -265,4 +270,3 @@ public struct SkeletonRows: View {
             .frame(width: max(0, width), height: CGFloat(FeedbackStates.Placeholder.barHeight))
     }
 }
-#endif

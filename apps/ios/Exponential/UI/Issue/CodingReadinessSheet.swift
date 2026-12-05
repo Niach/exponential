@@ -406,10 +406,9 @@ struct CodingReadinessRepoPickerSheet: View {
         }, content: {
             VStack(alignment: .leading, spacing: 0) {
                 if model.repos == nil {
-                    ProgressView()
-                        .tint(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 20)
+                    // #EXP-2481: the repository rows' placeholder.
+                    SkeletonRows(rows: 3, rowHeight: GlassPickerTokens.rowMinHeight, dividers: false)
+                        .padding(.horizontal, GlassPickerTokens.listHPadding)
                 } else if rows.isEmpty && query.isEmpty {
                     Text(CodingReadiness.Copy.pickerEmpty)
                         .font(.expSubheadline)

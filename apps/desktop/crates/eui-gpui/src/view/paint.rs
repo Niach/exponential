@@ -784,7 +784,7 @@ impl SurfaceView {
             return None;
         }
         let f = self.frames.get(index as usize).copied().unwrap_or_default();
-        let line = n.children.first().and_then(|c| self.frames.get(*c as usize)).map(|c| c.h).filter(|h| *h > 0.0).unwrap_or(22.75);
+        let line = n.children.first().and_then(|c| self.frames.get(*c as usize)).map(|c| c.h).filter(|h| *h > 0.0).unwrap_or(20.0); // #EXP-2421: the theme's `type.lineHeight.sm` (14 / 20), not 22.75
         let over = eui_core::list::DEFAULT_OVERSCAN as f32 * line;
         // Child frames are in the surface's space, unscrolled.
         let top = f.y + s.offset_y - over;
@@ -2722,7 +2722,7 @@ impl SurfaceView {
         let primary = color("primary").unwrap_or(gpui::blue());
         let background = color("background").unwrap_or(gpui::black());
         let popover = color("popover").or_else(|| color("card")).unwrap_or(background);
-        let radius = theme.as_deref().and_then(|t| t.tokens.radius.get("md").copied()).unwrap_or(6.0) as f32;
+        let radius = theme.as_deref().and_then(|t| t.tokens.radius.get("md").copied()).unwrap_or(10.0) as f32; // #EXP-2421: the default theme's `radius.md`
         let mut layer = div().id("exponential-ui-list-drag").absolute().top_0().left_0().size_full();
         for p in &self.list_paint {
             let (sx, sy) = self.scroll_above(p.list_index);

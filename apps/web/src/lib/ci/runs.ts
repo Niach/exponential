@@ -1052,6 +1052,8 @@ export async function finishJob(args: {
     now
   )
   await afterChange(job.runId, changed, teamId)
+  // #PERF-33: the job's last log chunks go to the bucket now (not awaited).
+  void import(`@/lib/ci/logs`).then((m) => m.flushJobLog(job.logKey))
   return { ok: !!outcome && !outcome.failure }
 }
 

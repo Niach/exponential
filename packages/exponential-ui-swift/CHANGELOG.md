@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- Primitives in Inter at the theme's type scale (#EXP-2421): `PrimitiveTokens.type` carries `type.size.*` / `type.weight.*` (the painter fills it from the surface theme), the default sans is the bundled Inter, and `tokens.sans(_:weight:)` sets text. EmptyStateView (title 18 / 600, description and list line 14, the action 14 / 500), ChoiceTiles (14 / 500 over 12) and Kbd (12 / 500) no longer use the system font. The keyboard focus ring is the web's: 3 pt at 50 % of `ring`, no offset; a destructive Button rings in `destructive` at 20 % light / 40 % dark.
 - AudioPlayer plays one at a time per app (#FEED-346): an audio `MediaPlayback` joins the app's one audio session, so starting one pauses the one playing. A pause while a source is still opening drops that open. Video is not in the session. The session is `ExponentialUIPrimitives`' `AudioSessionPlayer.app`, so a host's own audio players join it too (`AudioSessionPlayer(pause:)`, `start()`, `stop()`).
 - AudioPlayer plays one at a time per app (#FEED-346): an audio `MediaPlayback` joins `MediaPlayback.audioSession`, so starting one pauses the one playing. A pause while a source is still opening drops that open. Video is not in the session.
 - `HostOptions.runAction` (#VAPP-324): a host runs a press `actions_<name>` itself (a format 7 app's engine, for a view marked `express: {actions}`); a nil outcome falls back to the surface's package action.

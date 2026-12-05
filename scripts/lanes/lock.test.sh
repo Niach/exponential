@@ -361,7 +361,7 @@ for l in heavy android; do
   disk_lane 30 30 "$l"; rc=$?
   [ "$rc" -eq 0 ] && [ -e "$root/disk.ran" ] && ok "$l: runs at the floor" || no "$l: runs at the floor (rc $rc)"
 done
-rm -f "$root/disk.ran"; disk_lane 30 1 ios && [ -e "$root/disk.ran" ] && ok "ios: never refused" || no "ios: never refused"
+rm -f "$root/disk.ran"; ! disk_lane 30 1 ios && [ ! -e "$root/disk.ran" ] && ok "ios: refused on a full disk too" || no "ios: refused on a full disk too"
 rm -f "$root/disk.ran"; disk_lane 0 1 heavy && [ -e "$root/disk.ran" ] && ok "LANE_MIN_FREE_GB=0: never refused" || no "LANE_MIN_FREE_GB=0: never refused"
 
 # #EXP-2354: a heavy or emulator job waits while the machine is short of

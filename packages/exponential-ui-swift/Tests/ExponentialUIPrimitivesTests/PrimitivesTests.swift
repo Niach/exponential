@@ -209,8 +209,9 @@ final class ChoiceTilesStyleTests: XCTestCase {
         XCTAssertEqual(Double(style.descriptionGap), tiles["labelGap"])
         XCTAssertEqual(style.inertOpacity, tiles["inertOpacity"])
         XCTAssertEqual(style.placeholderOpacity, 0.6)
-        XCTAssertEqual(style.labelFont, .system(size: 14, weight: .medium))
-        XCTAssertEqual(style.descriptionFont, .system(size: 12))
+        // #EXP-2421: Inter at the theme's type scale (recipe label 14 / 500, description 12 / 400).
+        XCTAssertEqual(style.labelFont, .inter(size: 14, weight: .medium))
+        XCTAssertEqual(style.descriptionFont, .inter(size: 12))
         // The recipe's fills ride the theme tokens.
         let tokens = PrimitiveTokens(card: .red, accent: .green, secondary: .blue)
         let themed = ChoiceTilesStyle.default(tokens)
@@ -218,6 +219,32 @@ final class ChoiceTilesStyleTests: XCTestCase {
         XCTAssertEqual(themed.tileFillSelected, .green)
         XCTAssertEqual(themed.tileFillHover, .blue)
         XCTAssertEqual(ChoiceTilesStyle.default(PrimitiveTokens()).radius, style.radius)
+        var serif = PrimitiveTokens(sansFamily: nil)
+        serif.type.sm = 15
+        XCTAssertEqual(ChoiceTilesStyle.default(serif).labelFont, .system(size: 15, weight: .medium))
+    }
+}
+
+/// #EXP-2421: the primitives set text in the tokens' sans at the theme's
+/// type scale (EmptyState, Kbd, ChoiceTiles), never a fixed system font.
+final class PrimitiveTypeTests: XCTestCase {
+    func testDefaultsAreTheExponentialThemesType() {
+        let t = PrimitiveTokens.system
+        XCTAssertEqual(t.sansFamily, InterFont.family)
+        XCTAssertEqual([t.type.xs, t.type.sm, t.type.base, t.type.lg, t.type.xl], [12, 14, 16, 18, 20])
+        XCTAssertEqual([t.type.regular, t.type.medium, t.type.semibold, t.type.bold], [400, 500, 600, 700])
+        XCTAssertEqual(PrimitiveType.fontWeight(500), .medium)
+        XCTAssertEqual(PrimitiveType.fontWeight(600), .semibold)
+    }
+
+    func testEmptyStateFontsRideTheScale() {
+        let fonts = EmptyStateFonts.standard
+        XCTAssertEqual(fonts.title, .inter(size: 18, weight: .semibold))
+        XCTAssertEqual(fonts.description, .inter(size: 14))
+        XCTAssertEqual(fonts.listTitle, .inter(size: 14))
+        var big = PrimitiveTokens()
+        big.type.lg = 20
+        XCTAssertEqual(EmptyStateFonts(big).title, .inter(size: 20, weight: .semibold))
     }
 }
 
