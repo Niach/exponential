@@ -3985,7 +3985,8 @@ export const ciRuns = pgTable(
 // `needs` = job ids of this run. `steps` = [{name, status, conclusion,
 // startedAt, completedAt}] as the runner reports them (the run page's
 // trace). The log lives in the bucket as chunks under `log_key`
-// (`lib/ci/logs.ts`); `log_bytes` counts toward the team's storage. Server
+// (`lib/ci/logs.ts`; #PERF-33: chunks not uploaded yet wait in `ci_log_tail`);
+// `log_bytes` counts toward the team's storage. Server
 // only (outside the shape allowlist): `spec` (the planned steps with their
 // scripts, env and secret NAMES), the job token's hash, the dispatch and
 // beat stamps and the chunk index.
@@ -4484,6 +4485,26 @@ export const repoPackIndexes = pgTable(`repo_pack_indexes`, {
   data: bytea().notNull(),
   createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
 })
+
+// #PERF-33 (SERVER-ONLY, never a shape): a CI log chunk the runner appended
+// that is not in the bucket yet. `ci.appendLog` writes it here (one row, no
+// object-storage round trip), a background flush uploads it as the chunk
+// object `<log_key>/<seq>` (`lib/ci/logs.ts`) and only then deletes the row;
+// a read takes a chunk from here first, else from the bucket. Goes with its
+// job (cascade).
+export const ciLogTail = pgTable(
+  `ci_log_tail`,
+  {
+    logKey: text(`log_key`).notNull(),
+    seq: integer().notNull(),
+    jobId: uuid(`job_id`)
+      .notNull()
+      .references(() => ciJobs.id, { onDelete: `cascade` }),
+    body: bytea().notNull(),
+    createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.logKey, table.seq] }), index(`idx_ci_log_tail_job`).on(table.jobId), index(`idx_ci_log_tail_created`).on(table.createdAt)]
+)
 
 // #EXP-2226 (SERVER-ONLY): every commit of an `ecode` repo, written at push
 // (`lib/ecode/code/commit-index.ts`), so the Code tab's last commit per
