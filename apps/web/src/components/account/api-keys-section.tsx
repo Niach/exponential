@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react"
-import { Check, Copy } from "lucide-react"
 import { trpc } from "@/lib/trpc-client"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { Empty } from "@/components/empty"
@@ -29,7 +28,11 @@ import {
   scopeCaption,
   type ScopePickerTeam,
   type ScopeSelection,
+  conceptIcon,
 } from "@exp/ui"
+
+const Check = conceptIcon(`ui-check`)
+const Copy = conceptIcon(`ui-copy`)
 
 type ApiKeyRow = Awaited<
   ReturnType<typeof trpc.users.listPersonalApiKeys.query>

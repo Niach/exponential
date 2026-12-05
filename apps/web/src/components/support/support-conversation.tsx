@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { ReactNode } from "react"
-import { LifeBuoy } from "lucide-react"
 import {
   Button,
   Pill,
@@ -16,6 +15,8 @@ import { relativeTime } from "@/components/comment-rows/format"
 import { pageTitle, usePageTitle } from "@/lib/page-title"
 import { unescapeReporterText } from "@/lib/reporter/report-text"
 import { failedAction } from "@/lib/action-error"
+
+const LifeBuoy = conceptIcon(`support-help`)
 
 // The reporter's conversation page of `/support/$token` (the route keeps
 // only its options, #EXP-2422).

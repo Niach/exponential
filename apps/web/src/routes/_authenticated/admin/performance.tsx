@@ -4,7 +4,6 @@ import {
 } from "@tanstack/react-router"
 import { useCallback, useEffect, useState } from "react"
 import type React from "react"
-import { ChevronDown } from "lucide-react"
 import { trpc } from "@/lib/trpc-client"
 import {
   Pill,
@@ -13,6 +12,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   ListEmpty,
+  conceptIcon,
 } from "@exp/ui"
 import { cn } from "@/lib/utils"
 import {
@@ -34,6 +34,8 @@ import {
   MinuteBars,
 } from "./-perf-shared"
 import { pageTitle } from "@/lib/page-title"
+
+const ChevronDown = conceptIcon(`ui-chevron-down`)
 
 // Admin console → Performance (EXP-553): live process/Electric/database/relay
 // insight plus windowed notification+email aggregates. In-memory series reset

@@ -1,7 +1,6 @@
 import { useState } from "react"
 import { deleteLabelPrompt, promptActions } from "@/lib/prompts"
 import { useLiveQuery, eq } from "@tanstack/react-db"
-import { Plus, Trash2 } from "lucide-react"
 import { labelCollection } from "@/lib/collections"
 import { trpc } from "@/lib/trpc-client"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
@@ -21,7 +20,11 @@ import {
   LABEL_COLORS,
   ColorSwatchGrid,
   Prompt,
+  conceptIcon,
 } from "@exp/ui"
+
+const Plus = conceptIcon(`ui-add`)
+const Trash2 = conceptIcon(`ui-delete`)
 
 const DUPLICATE_LABEL = `A label with this name already exists.`
 

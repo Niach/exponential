@@ -12,7 +12,6 @@ import {
   issueTrashRowText,
 } from "@exp/domain-contract/issue-lifecycle"
 import { useNavigate } from "@tanstack/react-router"
-import { Archive, Plus, Trash2 } from "lucide-react"
 import { trpc } from "@/lib/trpc-client"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import {
@@ -26,6 +25,7 @@ import {
   Prompt,
   BoardGlyph,
   Spinner,
+  conceptIcon,
 } from "@exp/ui"
 import { CreateBoardDialog } from "@/components/create-board-dialog"
 import {
@@ -37,6 +37,10 @@ import { BoardRepoField } from "@/components/board-repo-field"
 import { Empty } from "@/components/empty"
 import { NEW_BOARD_LABEL } from "@/routes/t/$teamSlug/settings/-shared"
 import type { Board, Team } from "@/db/schema"
+
+const Archive = conceptIcon(`ui-archive`)
+const Plus = conceptIcon(`ui-add`)
+const Trash2 = conceptIcon(`ui-delete`)
 
 // EXP-862: the Boards settings section is no longer one list page with an
 // edit DIALOG per row — the settings nav lists every board (the desktop

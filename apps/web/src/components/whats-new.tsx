@@ -1,10 +1,12 @@
 import { Suspense, lazy, useCallback, useState } from "react"
-import { Megaphone, X } from "lucide-react"
-import { Button } from "@exp/ui"
+import { Button, conceptIcon } from "@exp/ui"
 import { cn } from "@/lib/utils"
 import type { ChangelogEntry } from "@/lib/changelog"
 import { LATEST_CHANGELOG } from "@/lib/changelog-latest"
 import { markChangelogSeen, readSeenChangelogId } from "@/lib/changelog-seen"
+
+const Megaphone = conceptIcon(`nav-changelog`)
+const X = conceptIcon(`ui-close`)
 
 // "What's new" changelog surfaces (EXP-164): a small dismissable card floating
 // over the bottom of the sidebar's scroll area previewing the latest release

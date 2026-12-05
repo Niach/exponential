@@ -8,18 +8,6 @@ import { ProviderBadge } from "@/components/repo/repo-page"
 import { checksDotColor, checksLabel } from "@/components/repo/checks-dot"
 import { AddEcodeRepositoryForm } from "@/components/repo/add-ecode-repository"
 import {
-  TriangleAlert,
-  Building2,
-  ExternalLink,
-  Github,
-  Lock,
-  Plus,
-  RefreshCw,
-  Trash2,
-  User,
-  X,
-} from "lucide-react"
-import {
   openGithubConnect,
   openGithubPopup,
   POPUP_BLOCKED_MESSAGE,
@@ -89,6 +77,17 @@ import {
   GithubRepoPicker,
   type PickerRepo,
 } from "@/components/github-repo-picker"
+
+const TriangleAlert = conceptIcon(`ui-warning`)
+const Building2 = conceptIcon(`ui-organization`)
+const ExternalLink = conceptIcon(`ui-external-link`)
+const Github = conceptIcon(`ui-github`)
+const Lock = conceptIcon(`ui-private`)
+const Plus = conceptIcon(`ui-add`)
+const RefreshCw = conceptIcon(`ui-refresh`)
+const Trash2 = conceptIcon(`ui-delete`)
+const User = conceptIcon(`ui-personal-account`)
+const X = conceptIcon(`ui-close`)
 
 const UiChevronDownIcon = conceptIcon(`ui-chevron-down`)
 const RepositoriesIcon = conceptIcon(`settings-repositories`)
