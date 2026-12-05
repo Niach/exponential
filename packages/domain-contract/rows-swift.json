@@ -71,7 +71,7 @@
     "sessions": {
       "struct": "SessionEntity",
       "doc": "ONE session tree. A chat IS a root session (`parent_id` NULL); an agent's conversation is a root with `agent_id` (its name, icon, color and order come from that `agents` definition); children are sub-sessions on any device (`depth` > 0). The root carries the chat facets (title, the ONE Guide); issues and PRs hang off it through `session_issues` / `pull_requests`. NEW-8 dropped the legacy columns (`kind`, `dispatch`, `caption`, `aside`, `move_to_device_id`, the action and agent mirrors); the shape no longer sends them. Visibility is the shape's (`shared OR user_id = me`), so every row here may be shown. Mirrors the sessions shape allowlist (`host_user_id`, `mcp_server_ids` and an agent's `instructions` stay server-only).",
-      "skip": ["ultracode", "subagent_model", "seal_rotate_epoch", "subagent_key"],
+      "skip": ["subagent_model", "seal_rotate_epoch", "subagent_key"],
       "columns": {
         "root_id": {"preset": "strOr", "default": "id", "init": "nil", "initType": "String?", "initAssign": "rootId ?? id"},
         "status": {"preset": "strOr", "default": "DomainContract.sessionStatusQueued", "sql": "TEXT NOT NULL DEFAULT 'queued'"},
@@ -79,7 +79,7 @@
         "scope_team_ids": "optList"
       },
       "order": ["id", "teamId", "parentId", "rootId", "depth", "userId", "deviceId", "cli", "account", "model", "effort", "computerUse", "repositoryId", "branch", "status", "busy", "background", "needsInput", "blocked", "startedAt", "lastTurnAt", "endedAt", "shared", "title", "guide", "createdAt", "updatedAt", "agentId", "appId", "agentInstructionsAt", "startedByAgentId", "sealPublicKey", "sealEpoch", "sealedTitle", "viaAppId", "scopeTeamIds", "digest", "watching", "clearTree", "voiceCall", "sandboxed"],
-      "store": {"drop": ["subagent_model", "seal_rotate_epoch", "subagent_key"], "add": {"plan_mode": "BOOLEAN NOT NULL DEFAULT 0", "ultracode": "BOOLEAN NOT NULL DEFAULT 0"}}
+      "store": {"drop": ["subagent_model", "seal_rotate_epoch", "subagent_key"], "add": {"plan_mode": "BOOLEAN NOT NULL DEFAULT 0"}}
     },
     "session_issues": {
       "struct": "SessionIssueEntity",

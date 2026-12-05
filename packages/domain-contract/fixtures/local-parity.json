@@ -811,7 +811,6 @@
                 "effort": null,
                 "plan_mode": false,
                 "computer_use": false,
-                "ultracode": false,
                 "subagent_model": null,
                 "repository_id": null,
                 "branch": null,

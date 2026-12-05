@@ -1415,9 +1415,6 @@
           "computerUse": {
             "type": "boolean"
           },
-          "ultracode": {
-            "type": "boolean"
-          },
           "mcpServerIds": {
             "type": "array",
             "items": {
@@ -1757,9 +1754,6 @@
             "maxLength": 32
           },
           "computerUse": {
-            "type": "boolean"
-          },
-          "ultracode": {
             "type": "boolean"
           }
         },
@@ -7360,9 +7354,6 @@
           "computerUse": {
             "type": "boolean"
           },
-          "ultracode": {
-            "type": "boolean"
-          },
           "mcpServerIds": {
             "type": "array",
             "items": {
@@ -8460,7 +8451,7 @@
     {
       "name": "exponential_sessions_write",
       "title": "Change sessions",
-      "description": "Sessions (roots, agents, children): get a tree (no id = yours; each session's watching = what it waits on, exponential_sessions_send {wakeOn: [\"-<id>\"]} cancels one), list, link/unlink issues, configure (model, account, effort; no message), escalate a waiting card to the managing agent's conversation, end one. Reads: exponential_sessions. op = link{issueIds, sessionId?} | unlink{issueId, sessionId?} | configure{sessionId?, model?, account?, effort?, computerUse?, ultracode?} | escalate{messageId, sealedCard?} | end{id?, summary?, sealedReport?, copies?}",
+      "description": "Sessions (roots, agents, children): get a tree (no id = yours; each session's watching = what it waits on, exponential_sessions_send {wakeOn: [\"-<id>\"]} cancels one), list, link/unlink issues, configure (model, account, effort; no message), escalate a waiting card to the managing agent's conversation, end one. Reads: exponential_sessions. op = link{issueIds, sessionId?} | unlink{issueId, sessionId?} | configure{sessionId?, model?, account?, effort?, computerUse?} | escalate{messageId, sealedCard?} | end{id?, summary?, sealedReport?, copies?}",
       "annotations": {
         "title": "Change sessions",
         "readOnlyHint": false,

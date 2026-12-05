@@ -123,8 +123,6 @@ export function registerSessionTools(scope: ToolScope) {
         model: z.string().optional(),
         effort: z.string().optional(),
         computerUse: z.boolean().optional(),
-        // #EXP-2306: undocumented, accepted and ignored until #EXP-2307 (strict input).
-        ultracode: z.boolean().optional(),
         // Caps live in sessionsSendInputSchema (a sealed text runs longer).
         mcpServerIds: z.array(uuidString).optional(),
         name: z.string().optional(),
@@ -443,8 +441,6 @@ export function registerSessionTools(scope: ToolScope) {
         account: z.string().min(1).max(64).optional(),
         effort: z.string().max(32).optional(),
         computerUse: z.boolean().optional(),
-        // #EXP-2306: undocumented, accepted and ignored until #EXP-2307 (strict input).
-        ultracode: z.boolean().optional(),
       }),
     },
     async ({ sessionId: sessionIdArg, ...picks }) => {

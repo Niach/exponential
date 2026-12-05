@@ -702,7 +702,6 @@ public struct SessionReadEntity: Codable, FetchableRecord, PersistableRecord, Id
     public let sessionId: String
     public let readAt: String
     public let archivedAt: String?
-    public let storySeenAt: String?
     public let createdAt: String
     public let updatedAt: String
 
@@ -712,7 +711,6 @@ public struct SessionReadEntity: Codable, FetchableRecord, PersistableRecord, Id
         sessionId: String,
         readAt: String,
         archivedAt: String? = nil,
-        storySeenAt: String? = nil,
         createdAt: String,
         updatedAt: String
     ) {
@@ -721,7 +719,6 @@ public struct SessionReadEntity: Codable, FetchableRecord, PersistableRecord, Id
         self.sessionId = sessionId
         self.readAt = readAt
         self.archivedAt = archivedAt
-        self.storySeenAt = storySeenAt
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -732,7 +729,6 @@ public struct SessionReadEntity: Codable, FetchableRecord, PersistableRecord, Id
         case sessionId = "session_id"
         case readAt = "read_at"
         case archivedAt = "archived_at"
-        case storySeenAt = "story_seen_at"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
     }
@@ -744,7 +740,6 @@ public struct SessionReadEntity: Codable, FetchableRecord, PersistableRecord, Id
         sessionId = try c.decode(String.self, forKey: .sessionId)
         readAt = try c.decode(String.self, forKey: .readAt)
         archivedAt = try c.decodeIfPresent(String.self, forKey: .archivedAt)
-        storySeenAt = try c.decodeIfPresent(String.self, forKey: .storySeenAt)
         createdAt = try c.decode(String.self, forKey: .createdAt)
         updatedAt = try c.decode(String.self, forKey: .updatedAt)
     }
@@ -3820,7 +3815,6 @@ public enum SyncedSchema {
             Column("created_at", "TEXT", notNull: true, default: nil),
             Column("updated_at", "TEXT", notNull: true, default: nil),
             Column("plan_mode", "BOOLEAN", notNull: true, default: "0"),
-            Column("ultracode", "BOOLEAN", notNull: true, default: "0"),
         ]),
         Table(name: "session_issues", shape: "session-issues", primaryKey: ["id"], columns: [
             Column("id", "TEXT", notNull: true, default: nil),
@@ -3858,7 +3852,6 @@ public enum SyncedSchema {
             Column("session_id", "TEXT", notNull: true, default: nil),
             Column("read_at", "TEXT", notNull: true, default: nil),
             Column("archived_at", "TEXT", notNull: false, default: nil),
-            Column("story_seen_at", "TEXT", notNull: false, default: nil),
             Column("created_at", "TEXT", notNull: true, default: nil),
             Column("updated_at", "TEXT", notNull: true, default: nil),
         ]),

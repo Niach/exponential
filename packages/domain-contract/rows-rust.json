@@ -127,7 +127,7 @@
       "struct": "SessionRow",
       "doc": "EXP-1294 `sessions` shape row — ONE table = the session TREE. Roots (`parent_id` NULL, `root_id = id`, depth 0) are chats or an agent's conversation (`agent_id` set; its name/icon/color live on the `agents` definition); children are chat sessions under a root. The runner columns (`device_id`, `cli`, `account`, `model`, …) say where and how it runs; `status` = contract `sessionStatus` (`queued`/`running`/`idle`/`ended`), with `busy`/`needs_input`/`blocked` device-written beside it. Chat facets (`title`, `guide`) live on roots. NEW-8: the legacy columns (`kind`, `dispatch`, `caption`, `aside`, `action_*`, `name`, `icon`, …) are never decoded: present today, absent after the drop, ignored both ways (serde is non-strict). Server-only (never synced): `host_user_id`, `mcp_server_ids`, `instructions` (`sessions.getAgent`).\n\nOnly `id` is required; the bools the UI branches on read `false` when absent or unparsable, jsonb arrives tolerant (a TEXT cell re-parses).",
       "derive": "Debug, Clone, Default, PartialEq, Deserialize",
-      "skip": ["ultracode", "subagent_key"],
+      "skip": ["subagent_key"],
       "columns": {
         "computer_use": "bool",
         "busy": "bool",

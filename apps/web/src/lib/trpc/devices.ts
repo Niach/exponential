@@ -127,9 +127,6 @@ const capsInput = z.array(z.string().min(1).max(32)).max(24)
  * claude's authorization codes are ~80 chars of `code#state`; the cap only
  * has to keep a paste of the wrong thing from becoming a 2000-char payload. */
 const AGENT_LOGIN_CODE_MAX = 512
-/** EXP-1532: the refusal of a retired `agent_login` import (byte-identical
- *  to the device's `agent_login::IMPORT_REMOVED`). */
-export const AGENT_IMPORT_REMOVED = `Import was removed: sign this account in on this device instead.`
 /** EXP-1600: a long-lived login for any agent but claude (byte-identical to
  *  the device's `agent_login::LONG_LIVED_CLAUDE_ONLY`). */
 export const AGENT_LONG_LIVED_CLAUDE_ONLY = `A long-lived login is Claude only.`
@@ -195,7 +192,7 @@ function clampLaunchDefaults(
       }
       // #EXP-1734: old devices may still send subagentModel/threadModel:
       // the settings are gone (opus everywhere), the schema strips them
-      // (#EXP-2306: ultracode too).
+      // (and an old stored ultracode, #EXP-2306).
       // `typeof === boolean`, not `!== undefined`: the nullish schema lets
       // explicit-null toggles through (EXP-495) and stored jsonb must stay
       // null-free (native clients parse it off the devices shape).
@@ -1781,10 +1778,6 @@ export const devicesRouter = router({
         // only feeds the device's duplicate check — the login lands on the
         // profile whose email it signed in as; absent = Add account.
         profileId: z.string().min(1).max(64).optional(),
-        // EXP-1532: the RETIRED `agent_login` import. Still parsed (not
-        // stripped) so an old client's import is refused with a sentence
-        // instead of silently turning into an Add account sign-in.
-        import: z.boolean().optional(),
         // EXP-1533 `agent_login`: mint a one-year `claude setup-token` login
         // instead of a browser login (claude only). EXP-1626: current
         // clients send it only WITH a `profileId` (Persist login on an
@@ -1824,12 +1817,6 @@ export const devicesRouter = router({
           throw new TRPCError({
             code: `BAD_REQUEST`,
             message: `agent_login needs an agent`,
-          })
-        }
-        if (input.import === true) {
-          throw new TRPCError({
-            code: `BAD_REQUEST`,
-            message: AGENT_IMPORT_REMOVED,
           })
         }
         if (input.longLived === true && input.agent !== `claude`) {

@@ -368,8 +368,6 @@ describe.skipIf(!ready.ok)(`sessions.send — a root works on its own picks`, ()
         cli: `claude`,
         model: `opus`,
         effort: `high`,
-        // #EXP-2306: an old client's ultracode is accepted and ignored.
-        ultracode: true,
         computerUse: true,
         text: `build it`,
       },
@@ -378,7 +376,6 @@ describe.skipIf(!ready.ok)(`sessions.send — a root works on its own picks`, ()
       cli: `claude`,
       model: `opus`,
       effort: `high`,
-      ultracode: false,
       computerUse: true,
     }
     expect(await row(root.sessionId)).toMatchObject(picks)
@@ -1883,8 +1880,6 @@ describe.skipIf(!ready.ok)(`the sessions router: device procedures and answers`,
       sessionId: child.sessionId,
       model: `sonnet`,
       effort: `high`,
-      // #EXP-2306: accepted, never stored.
-      ultracode: true,
       computerUse: true,
       mcpServerIds: [server!.id, server!.id],
     })
@@ -1892,7 +1887,6 @@ describe.skipIf(!ready.ok)(`the sessions router: device procedures and answers`,
     expect(await row(child.sessionId)).toMatchObject({
       model: `sonnet`,
       effort: `high`,
-      ultracode: false,
       computerUse: true,
       mcpServerIds: [server!.id],
     })
@@ -1916,9 +1910,6 @@ describe.skipIf(!ready.ok)(`the sessions router: device procedures and answers`,
       userId: w.owner,
       input: { parentId: root.sessionId, cli: `codex`, text: `codex work` },
     })
-    // #EXP-2306: an old client's ultracode-only configure is a successful no-op.
-    await owner.configure({ sessionId: codex.sessionId, ultracode: true })
-    expect((await row(codex.sessionId)).ultracode).toBe(false)
     await owner.configure({ sessionId: codex.sessionId, model: `gpt-5.6-luna` })
     expect((await row(codex.sessionId)).model).toBe(`gpt-5.6-luna`)
 
