@@ -4,14 +4,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "bun test ./src"
+    "test": "bun test ./src",
+    "generate": "bun run scripts/rows-codegen.ts"
   },
   "exports": {
     ".": "./src/schema.ts",
     "./schema": "./src/schema.ts",
     "./auth-schema": "./src/auth-schema.ts",
     "./domain": "./src/domain.ts",
-    "./date": "./src/date.ts"
+    "./date": "./src/date.ts",
+    "./rows": "./src/rows.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
