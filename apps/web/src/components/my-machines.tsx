@@ -502,14 +502,16 @@ function DeviceCard({
   }
   const shared = mine && (device.sharedTeamIds?.length ?? 0) > 0
   const DeviceIcon = getDeviceIcon({ icon: device.icon, kind: device.kind })
+  const dimmed = presence.muted || (online && !runnable)
   return (
     <GlassCard
       data-testid={`device-row-${device.deviceId}`}
       {...menuProps(DEVICE_CARD_MENU, device.deviceId)}
       className={cn(
         `flex min-w-0 flex-col gap-3`,
-        presence.muted && `opacity-60`,
-        online && !runnable && `opacity-60`
+        // #EXP-2425 (devices-list.json): a dimmed card dims its icons and
+        // mutes its name; the version and status keep their tone (AA).
+        dimmed && `[&_[data-slot=device-dim]]:opacity-60`
       )}
       style={{ padding: DEVICE_CARD.padding }}
     >
@@ -517,6 +519,7 @@ function DeviceCard({
         {/* #EXP-1643: the device's own icon leads the card. */}
         <DeviceIcon
           aria-hidden
+          data-slot="device-dim"
           className="mt-px shrink-0 text-muted-foreground"
           style={{ width: DEVICE_CARD.deviceIconSize, height: DEVICE_CARD.deviceIconSize }}
         />
@@ -537,7 +540,7 @@ function DeviceCard({
               />
             ) : (
               <span
-                className="min-w-0 truncate text-sm font-medium"
+                className={cn(`min-w-0 truncate text-sm font-medium`, dimmed && `text-muted-foreground`)}
                 // EXP-525: a teammate's shared card keeps the attribution here.
                 title={!mine && device.owner ? `Shared by ${device.owner.name}` : label}
               >
@@ -604,13 +607,15 @@ function DeviceCard({
           <span aria-hidden className="size-7 shrink-0" />
         )}
       </div>
-      <DeviceAccountIcons
-        device={device}
-        rows={logins}
-        attention={row.attention}
-        now={now}
-        readOnly={readOnly}
-      />
+      <div data-slot="device-dim" className="empty:hidden">
+        <DeviceAccountIcons
+          device={device}
+          rows={logins}
+          attention={row.attention}
+          now={now}
+          readOnly={readOnly}
+        />
+      </div>
     </GlassCard>
   )
 }
