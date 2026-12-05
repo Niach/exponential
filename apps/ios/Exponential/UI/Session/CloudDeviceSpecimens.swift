@@ -30,6 +30,9 @@ struct CloudDeviceSpecimens: View {
             }
             .padding()
         }
+        // Five create cards outgrow a phone screen: the shot opens at the
+        // bottom so the first-prompt card (#EXP-2372) is whole in it.
+        .defaultScrollAnchor(page ? .top : .bottom)
         .preferredColorScheme(.dark)
         .tint(DesignTokens.Palette.primary)
     }

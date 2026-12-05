@@ -1,5 +1,6 @@
 import ExpUI
 import ExpCore
+import GRDB
 import SwiftUI
 
 /// The ONE device setup block (EXP-725, EXP-1169): point the user at the two
