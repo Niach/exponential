@@ -153,7 +153,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
              "v120_device_sandbox", "v121_device_models", "v122_apps_express",
              "v123_design_systems", "v124_cloud_devices", "v125_cloud_device_starter",
-             "v126_drop_ultracode_story_seen_at"]
+             "v126_drop_ultracode_story_seen_at", "v127_ci_job_held"]
         )
     }
 
@@ -228,7 +228,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
              "v120_device_sandbox", "v121_device_models", "v122_apps_express",
              "v123_design_systems", "v124_cloud_devices", "v125_cloud_device_starter",
-             "v126_drop_ultracode_story_seen_at"]
+             "v126_drop_ultracode_story_seen_at", "v127_ci_job_held"]
         )
     }
 
@@ -775,7 +775,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
              "v120_device_sandbox", "v121_device_models", "v122_apps_express",
              "v123_design_systems", "v124_cloud_devices", "v125_cloud_device_starter",
-             "v126_drop_ultracode_story_seen_at"]
+             "v126_drop_ultracode_story_seen_at", "v127_ci_job_held"]
         )
         let teamIdColumn = try pool.read { db in
             try db.columns(in: "notifications").first { $0.name == "team_id" }
@@ -898,7 +898,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
              "v120_device_sandbox", "v121_device_models", "v122_apps_express",
              "v123_design_systems", "v124_cloud_devices", "v125_cloud_device_starter",
-             "v126_drop_ultracode_story_seen_at"]
+             "v126_drop_ultracode_story_seen_at", "v127_ci_job_held"]
         )
         let emailColumn = try pool.read { db in
             try db.columns(in: "team_invites").first { $0.name == "email" }
@@ -3688,10 +3688,9 @@ final class DatabaseMigrationTests: XCTestCase {
         )
         try pool.read { db in
             XCTAssertFalse(try db.tableExists("conversations"))
-            // #EXP-2512: reconcile adds ci_jobs.held_by/held_reason and re-snapshots ci-jobs.
             XCTAssertEqual(
                 try String.fetchAll(db, sql: "SELECT \"shape\" FROM \"electric_offsets\" ORDER BY \"shape\""),
-                ["ci-jobs", "messages"]
+                ["messages"]
             )
         }
     }
