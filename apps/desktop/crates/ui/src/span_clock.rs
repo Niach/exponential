@@ -42,6 +42,9 @@ struct State {
     inclusive: HashMap<String, (Duration, Duration)>,
     /// Each label's inclusive time directly under a `sync.apply(..)` span.
     under_apply: HashMap<String, Duration>,
+    /// #PERF-31: spans closing meanwhile count nowhere (a bench's untimed
+    /// stretch between two samples).
+    paused: bool,
 }
 
 /// Self time and entries per span label.
@@ -80,6 +83,9 @@ impl Subscriber for Sub {
         let Some(at) = state.stack.iter().rposition(|(live, ..)| *live == id.into_u64()) else { return };
         let (_, start, children) = state.stack.remove(at);
         let total = start.elapsed();
+        if state.paused {
+            return;
+        }
         if let Some(parent) = at.checked_sub(1).and_then(|ix| state.stack.get_mut(ix)) {
             parent.2 += total;
         }
@@ -115,6 +121,16 @@ impl SpanClock {
         state.totals.clear();
         state.inclusive.clear();
         state.under_apply.clear();
+    }
+
+    /// #PERF-31: stop counting until [`Self::resume`] (the untimed part of
+    /// a bench's loop).
+    pub(crate) fn pause(&self) {
+        self.state.borrow_mut().paused = true;
+    }
+
+    pub(crate) fn resume(&self) {
+        self.state.borrow_mut().paused = false;
     }
 
     /// The spans right under a `sync.apply(..)`, most time first.

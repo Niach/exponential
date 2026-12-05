@@ -61,10 +61,18 @@ pub(crate) fn can_delete(row: &SessionRow, cx: &App) -> bool {
 /// row that is not a chat root or one the viewer cannot steer, and no delete
 /// entries for a viewer who is neither its starter nor a team owner.
 pub(crate) fn chat_entries(root_id: &str, cx: &App) -> Vec<ChatMenuEntry> {
-    let Some(root) = crate::session_data::session(root_id, cx).filter(is_chat_root) else {
+    let Some(root) = crate::session_data::session(root_id, cx) else {
         return Vec::new();
     };
-    chat_menu_entries(root.status.as_deref().unwrap_or_default(), can_steer(&root, cx), can_delete(&root, cx))
+    chat_entries_of(&root, cx)
+}
+
+/// [`chat_entries`] of a row already read.
+pub(crate) fn chat_entries_of(root: &SessionRow, cx: &App) -> Vec<ChatMenuEntry> {
+    if !is_chat_root(root) {
+        return Vec::new();
+    }
+    chat_menu_entries(root.status.as_deref().unwrap_or_default(), can_steer(root, cx), can_delete(root, cx))
 }
 
 /// Append the chat's entries to `menu` (a row's context menu, the header

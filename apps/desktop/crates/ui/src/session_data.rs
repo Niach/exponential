@@ -1272,6 +1272,62 @@ fn is_first_prompt_candidate(message: &MessageRow, owner: &str) -> bool {
         && domain::session_title::first_line(message.body_text()).is_some()
 }
 
+/// A session's first prompt off its digest (`is_first_prompt_candidate`,
+/// the oldest).
+fn first_prompt(session: &SessionRow) -> Option<MessageRow> {
+    let digest = domain::chats::ConversationDigest::decode(session.digest.as_ref());
+    domain::chats::digest_messages(&session.id, digest.as_ref())
+        .into_iter()
+        .filter(|message| is_first_prompt_candidate(message, &session.id))
+        .min_by_key(|message| (message.created_at.as_deref().and_then(domain::session_tree::iso_ms).unwrap_or(0), message.id.clone()))
+}
+
+/// #PERF-31: every session's [`first_prompt`] (those with one), kept per
+/// sessions write: only the written rows decode their digest again. A
+/// chat's view folds in every other team session's (each session update
+/// decoded ~3,000 digests for the Assistant's chat).
+fn first_prompts(sessions: &sync::Collection<SessionRow>, cx: &App) -> Rc<HashMap<String, MessageRow>> {
+    type Memo = Option<((gpui::EntityId, u64), Rc<HashMap<String, MessageRow>>)>;
+    thread_local! {
+        static MEMO: std::cell::RefCell<Memo> = const { std::cell::RefCell::new(None) };
+    }
+    let Some(store) = Store::try_global(cx) else { return Rc::default() };
+    let entity = store.collections().sessions.entity_id();
+    MEMO.with(|memo| {
+        let mut memo = memo.borrow_mut();
+        let now = (entity, sessions.revision());
+        if let Some((at, firsts)) = memo.as_mut() {
+            if *at == now {
+                return firsts.clone();
+            }
+            if at.0 == entity {
+                let written: Option<Vec<&String>> = sessions.changed_since(at.1).and_then(|keys| {
+                    keys.into_iter()
+                        .map(|key| match key {
+                            sync::protocol::RowKey::Single(id) => Some(id),
+                            _ => None,
+                        })
+                        .collect()
+                });
+                if let Some(written) = written {
+                    let map = Rc::make_mut(firsts);
+                    for id in written {
+                        match sessions.get(id).and_then(first_prompt) {
+                            Some(first) => map.insert(id.clone(), first),
+                            None => map.remove(id),
+                        };
+                    }
+                    *at = now;
+                    return firsts.clone();
+                }
+            }
+        }
+        let firsts: Rc<HashMap<String, MessageRow>> = Rc::new(sessions.iter().filter_map(|session| Some((session.id.clone(), first_prompt(session)?))).collect());
+        *memo = Some((now, firsts.clone()));
+        firsts
+    })
+}
+
 fn chat_view(
     root_id: &str,
     focus: Option<&str>,
@@ -1334,19 +1390,15 @@ fn chat_view(
         }
     }
     // Each other team session's first prompt, off its digest (session
-    // e4a04d22: never another chat's transcript).
-    let firsts: Vec<MessageRow> = team_sessions
-        .iter()
-        .filter(|session| session.id != root_id && !tree_ids.contains(session.id.as_str()))
-        .filter_map(|session| {
-            let digest = domain::chats::ConversationDigest::decode(session.digest.as_ref());
-            domain::chats::digest_messages(&session.id, digest.as_ref())
-                .into_iter()
-                .filter(|message| is_first_prompt_candidate(message, &session.id))
-                .min_by_key(|message| (message.created_at.as_deref().and_then(domain::session_tree::iso_ms).unwrap_or(0), message.id.clone()))
-        })
-        .collect();
-    picked.extend(firsts.iter());
+    // e4a04d22: never another chat's transcript); #PERF-31: kept per
+    // session ([`first_prompts`]).
+    let firsts = first_prompts(&sessions, cx);
+    picked.extend(
+        team_sessions
+            .iter()
+            .filter(|session| session.id != root_id && !tree_ids.contains(session.id.as_str()))
+            .filter_map(|session| firsts.get(session.id.as_str())),
+    );
     // #EXP-1399: an `ask` mirror from another tree draws THE origin card,
     // read from the origin message (`card.messageId`): load those by id.
     let mut picked_ids: HashSet<&str> = picked.iter().map(|message| message.id.as_str()).collect();
@@ -1848,6 +1900,32 @@ fn derive_chats_model(team_id: &str, groups: &[ChatsListGroup], cx: &App) -> Cha
 /// conversation with it (the Chats model's `agent_rows[].unread_count`),
 /// derived alone: the rail reads only these, and the whole model (every
 /// chat's preview and time) was most of a rail derive.
+/// #PERF-31: the ids of `me`'s root sessions with an agent, in the
+/// collection's order: [`agent_unread_counts`]' candidates, ONE pass per
+/// sessions write (each team's call walked every synced session).
+fn my_agent_roots(me: &str, cx: &App) -> Rc<Vec<String>> {
+    type Memo = Option<((gpui::EntityId, u64, String), Rc<Vec<String>>)>;
+    thread_local! {
+        static MEMO: std::cell::RefCell<Memo> = const { std::cell::RefCell::new(None) };
+    }
+    let Some(store) = Store::try_global(cx) else { return Rc::default() };
+    let sessions = &store.collections().sessions;
+    let key = (sessions.entity_id(), sessions.read(cx).revision(), me.to_string());
+    if let Some(hit) = MEMO.with(|memo| memo.borrow().as_ref().filter(|(at, _)| *at == key).map(|(_, ids)| ids.clone())) {
+        return hit;
+    }
+    let ids: Rc<Vec<String>> = Rc::new(
+        sessions
+            .read(cx)
+            .iter()
+            .filter(|session| session.parent_id.as_deref().is_none_or(str::is_empty) && session.user_id.as_deref() == Some(me) && session.agent_id.is_some())
+            .map(|session| session.id.clone())
+            .collect(),
+    );
+    MEMO.with(|memo| *memo.borrow_mut() = Some((key, ids.clone())));
+    ids
+}
+
 pub(crate) fn agent_unread_counts(team_id: &str, cx: &App) -> HashMap<String, usize> {
     let Some(store) = Store::try_global(cx) else {
         return HashMap::new();
@@ -1862,11 +1940,9 @@ pub(crate) fn agent_unread_counts(team_id: &str, cx: &App) -> HashMap<String, us
     // `agent_chat_rows`' conversation (`agent_chat_of`, #EXP-1990): the
     // agent's group chat, else my first root with it.
     let mut conversations: HashMap<&str, &SessionRow> = HashMap::new();
-    for session in sessions.iter().filter(|session| in_team_or_personal(session, team_id, &team_ids, Some(me.as_str()))) {
-        if session.parent_id.as_deref().is_none_or(str::is_empty) && session.user_id.as_deref() == Some(me.as_str()) {
-            if let Some(agent) = session.agent_id.as_deref() {
-                conversations.entry(agent).or_insert(session);
-            }
+    for session in my_agent_roots(&me, cx).iter().filter_map(|id| sessions.get(id)).filter(|session| in_team_or_personal(session, team_id, &team_ids, Some(me.as_str()))) {
+        if let Some(agent) = session.agent_id.as_deref() {
+            conversations.entry(agent).or_insert(session);
         }
     }
     let session_reads = collections.session_reads.read(cx);
@@ -2098,6 +2174,13 @@ fn live_roots_with(groups: &[ChatsListGroup], sessions: &[&SessionRow], words: &
     let rows = domain::session_tree::rail_chats(groups, |row| words.word(&row.session_id, row.busy, row.needs_you, row.wall.is_some()));
     // #LOGS-11 / #PERF-3: the trees of the rail's rows only, in one pass.
     let wanted: HashSet<&str> = rows.iter().map(|row| row.session_id.as_str()).collect();
+    let trees = rail_trees(&wanted, sessions);
+    live_rows(rows, |id| trees.get(id).cloned().unwrap_or_default())
+}
+
+/// The sessions of each `wanted` row's tree: the sessions it roots, and a
+/// wanted session that is not a root itself.
+fn rail_trees<'a>(wanted: &HashSet<&str>, sessions: &[&'a SessionRow]) -> HashMap<&'a str, Vec<&'a SessionRow>> {
     let mut trees: HashMap<&str, Vec<&SessionRow>> = HashMap::new();
     if !wanted.is_empty() {
         for session in sessions.iter().copied() {
@@ -2110,9 +2193,14 @@ fn live_roots_with(groups: &[ChatsListGroup], sessions: &[&SessionRow], words: &
             }
         }
     }
+    trees
+}
+
+/// The rail's rows as live roots, each with its tree (`tree_of`).
+fn live_rows<'a>(rows: Vec<domain::session_tree::ChatsListRow>, tree_of: impl Fn(&str) -> Vec<&'a SessionRow>) -> Vec<LiveRootRow> {
     rows.into_iter()
         .map(|row| {
-            let tree: Vec<&SessionRow> = trees.get(row.session_id.as_str()).cloned().unwrap_or_default();
+            let tree = tree_of(row.session_id.as_str());
             LiveRootRow {
                 session_ids: tree_order(&tree).iter().map(|session| session.id.clone()).collect(),
                 root_id: row.session_id,
@@ -2189,11 +2277,18 @@ pub(crate) fn live_roots_for_rail(team_id: &str, cx: &mut App) -> Vec<LiveRootRo
         return rows;
     }
     let sessions = sessions.read(cx);
-    let rows: Vec<&SessionRow> = sessions
-        .iter()
-        .filter(|session| session.team_id.as_deref() == Some(team_id))
-        .collect();
-    let live = live_roots_with(&groups, &rows, &words);
+    // #PERF-31: the trees as the team's chat rows keep them (by root, per
+    // sessions write), not a pass over every synced session per team.
+    let live = match cx.try_global::<IncrementalChatRows>().and_then(|kept| kept.0.get(team_id)) {
+        Some(kept) => {
+            let rows = domain::session_tree::rail_chats(&groups, |row| words.word(&row.session_id, row.busy, row.needs_you, row.wall.is_some()));
+            live_rows(rows, |id| kept.tree(id, team_id, &sessions))
+        }
+        None => {
+            let rows: Vec<&SessionRow> = sessions.iter().filter(|session| session.team_id.as_deref() == Some(team_id)).collect();
+            live_roots_with(&groups, &rows, &words)
+        }
+    };
     MEMO.with(|memo| memo.borrow_mut().insert(team_id.to_string(), ((groups, words, stamp.0, stamp.1), live.clone())));
     live
 }
@@ -2291,6 +2386,106 @@ mod tests {
         });
         // Budget: the written tree (was every team's whole derive = 2,400).
         assert!(refresh(cx) <= 1, "one write derives its own tree only");
+    }
+
+    /// #PERF-31: the first prompts a chat's view folds in are kept per
+    /// session: after writes, removals and a new session they equal a
+    /// fresh decode of every digest.
+    #[gpui::test]
+    fn kept_first_prompts_equal_a_fresh_decode(cx: &mut gpui::TestAppContext) {
+        use sync::ShapeRow as _;
+        let row = |id: &str, prompt: Option<&str>| -> SessionRow {
+            let digest = prompt.map(|body| json!({"first": {"id": format!("{id}-m"), "authorKind": "user", "body": body, "createdAt": "2026-11-01T09:00:00.000Z"}}));
+            serde_json::from_value(json!({"id": id, "team_id": "t1", "root_id": id, "status": "idle", "shared": true, "created_at": "2026-11-01T09:00:00.000Z", "digest": digest})).unwrap()
+        };
+        let write = |rows: Vec<SessionRow>, removed: Vec<&str>, cx: &mut gpui::TestAppContext| {
+            cx.update(|cx| {
+                let sessions = Store::global(cx).collections().sessions.clone();
+                sessions.update(cx, |c, cx| {
+                    for r in rows {
+                        c.seed(r.key(), r);
+                    }
+                    for id in &removed {
+                        c.remove_for_test(&sync::protocol::RowKey::Single((*id).into()));
+                    }
+                    cx.notify();
+                });
+            });
+        };
+        let same = |cx: &mut gpui::TestAppContext| {
+            cx.update(|cx| {
+                let sessions = Store::global(cx).collections().sessions.read(cx);
+                let kept = first_prompts(sessions, cx);
+                let fresh: HashMap<String, MessageRow> = sessions.iter().filter_map(|session| Some((session.id.clone(), first_prompt(session)?))).collect();
+                assert_eq!(*kept, fresh);
+            })
+        };
+        cx.update(|cx| {
+            let store = Store::open(cx, None, None);
+            cx.set_global(store);
+        });
+        write((0..10).map(|n| row(&format!("s{n}"), (n % 3 != 0).then_some("Fix the flaky list"))).collect(), vec![], cx);
+        same(cx);
+        write(vec![row("s1", Some("Another first line")), row("s2", None), row("s3", Some("Now it has one")), row("s10", Some("A new chat"))], vec!["s4"], cx);
+        same(cx);
+    }
+
+    /// #PERF-31: the rail's live roots read their trees off the kept chat
+    /// rows (no pass over every session): after every kind of tree move
+    /// they equal the reference pass over the team's sessions.
+    #[gpui::test]
+    fn live_roots_off_the_kept_trees_equal_a_pass_over_the_sessions(cx: &mut gpui::TestAppContext) {
+        use sync::ShapeRow as _;
+        let row = |id: &str, root: Option<&str>, team: &str, status: &str, created: &str| -> SessionRow {
+            serde_json::from_value(json!({"id": id, "team_id": team, "root_id": root.unwrap_or(id), "parent_id": root, "status": status, "busy": status == "running", "shared": true, "created_at": created, "updated_at": "2026-11-10T10:00:00.000Z"})).unwrap()
+        };
+        let write = |rows: Vec<SessionRow>, removed: Vec<&str>, cx: &mut gpui::TestAppContext| {
+            cx.update(|cx| {
+                let sessions = Store::global(cx).collections().sessions.clone();
+                sessions.update(cx, |c, cx| {
+                    for r in rows {
+                        c.seed(r.key(), r);
+                    }
+                    for id in &removed {
+                        c.remove_for_test(&sync::protocol::RowKey::Single((*id).into()));
+                    }
+                    cx.notify();
+                });
+            });
+        };
+        let same = |cx: &mut gpui::TestAppContext| {
+            cx.update(|cx| {
+                for team in ["t1", "t2"] {
+                    let kept = live_roots_for_rail(team, cx);
+                    let groups = chat_lists(team, cx);
+                    let sessions = Store::global(cx).collections().sessions.read(cx);
+                    let rows: Vec<&SessionRow> = sessions.iter().filter(|s| s.team_id.as_deref() == Some(team)).collect();
+                    let pass = live_roots_from(&groups, &rows, &team_pulls(team, cx));
+                    assert_eq!(kept, pass, "team {team}");
+                }
+            })
+        };
+        cx.update(|cx| {
+            let store = Store::open(cx, None, None);
+            cx.set_global(store);
+        });
+        let mut rows = Vec::new();
+        for n in 0..12 {
+            let team = if n % 3 == 0 { "t2" } else { "t1" };
+            let root = format!("r{n}");
+            rows.push(row(&root, None, team, if n % 2 == 0 { "running" } else { "idle" }, &format!("2026-11-01T09:00:{n:02}.000Z")));
+            for k in 0..(n % 4) {
+                rows.push(row(&format!("{root}-c{k}"), Some(&root), team, if k == 0 { "running" } else { "ended" }, &format!("2026-11-02T09:00:{k:02}.000Z")));
+            }
+        }
+        write(rows, vec![], cx);
+        same(cx);
+        // A child joins another tree; a root starts running; a child ends.
+        write(vec![row("r3-c1", Some("r6"), "t2", "running", "2026-11-03T09:00:00.000Z"), row("r1", None, "t1", "running", "2026-11-01T09:00:01.000Z"), row("r5-c0", Some("r5"), "t1", "ended", "2026-11-02T09:00:00.000Z")], vec![], cx);
+        same(cx);
+        // A session moves team; a child and a root go.
+        write(vec![row("r4", None, "t2", "running", "2026-11-01T09:00:04.000Z")], vec!["r2-c1", "r8"], cx);
+        same(cx);
     }
 
     /// #LOGS-11: a chat's view and messages after agent replies stream in

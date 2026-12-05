@@ -76,7 +76,9 @@ fn seed(cx: &mut gpui::App) -> usize {
             repos.push(json!({"id": format!("repo{t}-{r}"), "team_id": team, "provider": "github", "full_name": format!("acme/repo-{t}-{r}"), "default_branch": "master", "sort_order": r}));
         }
         for a in 0..4 {
-            agents.push(json!({"id": format!("ag{t}-{a}"), "team_id": team, "name": if a == 0 { "Assistant".to_string() } else { format!("Agent {a}") }, "role": if a == 0 { "assistant" } else { "agent" }, "owner_id": ME, "sort_order": a}));
+            // ONE Assistant (team 0's, the long conversation below): with
+            // one per team the widget showed any of them, run by run.
+            agents.push(json!({"id": format!("ag{t}-{a}"), "team_id": team, "name": if a == 0 && t == 0 { "Assistant".to_string() } else { format!("Agent {a}") }, "role": if a == 0 && t == 0 { "assistant" } else { "agent" }, "owner_id": ME, "sort_order": a}));
             sessions.push(json!({
                 "id": format!("conv{t}-{a}"), "team_id": team, "root_id": format!("conv{t}-{a}"), "agent_id": format!("ag{t}-{a}"),
                 "user_id": ME, "status": "idle", "busy": false, "shared": true, "cli": "claude",
@@ -354,11 +356,26 @@ fn lag_bench() {
         cx.run_until_parked();
         frame(window, &mut cx);
         deltas.push(started.elapsed().as_secs_f64() * 1e3);
+        // The spans name the sample alone, not the frame after the gap.
+        spans.pause();
         cx.advance_clock(Duration::from_millis(500));
         cx.run_until_parked();
         frame(window, &mut cx);
+        spans.resume();
     }
+    println!("[lag] session delta frames drawn per sample: {:.1}", spans.entries("frame.prepaint") as f64 / deltas.len() as f64);
+    // #PERF-31: the rail renders (and prepaints its rows) ONCE per update
+    // (its rows' surface notified from inside its render re-rendered it on
+    // the next frame: 2 per update). The budget: one frame, p95 (machine
+    // bound: `EXP_LAG_BUDGET=1` asserts it).
+    let rail_renders = spans.entries("render(RailView)");
+    let mut sorted = deltas.clone();
+    sorted.sort_by(f64::total_cmp);
+    let p95 = percentile(&sorted, 0.95);
     report("session delta (write + frame)", &deltas, &spans);
+    println!("[lag] session delta budget: p95 {p95:.2} ms of 16.7 ms ({})", if p95 < 16.7 { "within" } else { "OVER" });
+    assert!(rail_renders as usize <= deltas.len() + 1, "the rail rendered {rail_renders} times for {} updates", deltas.len());
+    assert!(std::env::var_os("EXP_LAG_BUDGET").is_none() || p95 < 16.7, "a session update took {p95:.2} ms p95 (budget: one frame, 16.7 ms)");
 
     // The pointer moving down the sidebar's rows (no scroll).
     let mut hover = Vec::new();
