@@ -102,6 +102,9 @@ export function useGettingStartedProgress(
         ? query
             .from({ sessions: sessionCollection })
             .where(({ sessions }) => eq(sessions.teamId, teamId))
+            // #EXP-2423: the id alone, so an agent streaming into a
+            // session's digest never re-derives the steps.
+            .select(({ sessions }) => ({ id: sessions.id }))
         : undefined
   )
 
