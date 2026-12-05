@@ -117,8 +117,8 @@
         "file": "shots/agents/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 22806,
-        "sha256": "1e191a0b918fc3c7b948dc5fce8cc27644d9099ebfd29231913fcd9eccca0a07"
+        "bytes": 24560,
+        "sha256": "961c5e04d6aeb539fa9bdedeb56b4dbd3ff01d3f0e9ffcda78c124079cf2b223"
       },
       "desktop": {
         "file": "shots/agents/desktop.webp",
@@ -138,8 +138,8 @@
         "file": "shots/agents/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 21870,
-        "sha256": "68dcb0d19f65c573ea98a2692b7b17c68bd1873cdb0f15265098b2b54ef191df"
+        "bytes": 21358,
+        "sha256": "3c624aebdb75090bffeaa5b504b4b1df5c9222c2951c8510df4cc1b172b0cce7"
       }
     },
     "app": {
@@ -5846,15 +5846,15 @@
         "file": "shots/feedback-states/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 55194,
-        "sha256": "6256aaa471c30134b22630578e90bd3d0c575e8adaf0189d886b08f3556d98df"
+        "bytes": 55800,
+        "sha256": "e7a4d28a6a325c82646cca00c03222105f437c81f467acf0c1eb54e1ca7c721a"
       },
       "web-mobile": {
         "file": "shots/feedback-states/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 26094,
-        "sha256": "d4ee281a1560f890170d930db9d913463281f497c14eaf7eb85d46b88016fb9f"
+        "bytes": 26596,
+        "sha256": "7920dc3b2035d1ba160c2216144220da178cc853c6f202acdc426865e6ae843d"
       }
     },
     "files": {
@@ -6121,15 +6121,15 @@
         "file": "shots/issue-create/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 37930,
-        "sha256": "bf09aee3e7c5100811520e2f74a7d4327f848daf993d9a6610e4ad25ef7aa5d7"
+        "bytes": 38802,
+        "sha256": "af252bfc386dd66d3a3e024afeea63fa70363f6627cac5e7a6fcb9ea0e9c298f"
       },
       "web-mobile": {
         "file": "shots/issue-create/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 12240,
-        "sha256": "91db17278b3a27fcd7d1baf86e3afc81e334921054558f02f4717425f5819c0d"
+        "bytes": 14242,
+        "sha256": "b052a502a0a901e8b874e5108ee329551bde90422ef4ba36530414466b6d6d5a"
       }
     },
     "issue-detail": {
