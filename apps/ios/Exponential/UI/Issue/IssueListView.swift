@@ -291,9 +291,7 @@ struct IssueListView: View {
     // sees "we're catching up" rather than silently-disabled controls.
     private var syncingBanner: some View {
         HStack(spacing: 8) {
-            ProgressView()
-                .controlSize(.small)
-                .tint(.white)
+            InlineSpinner(size: InlineSpinner.compact, color: .white)
             Text("Syncing team…")
                 .font(.expCaption)
                 .foregroundStyle(.white.opacity(TextOpacity.secondary))
