@@ -55,6 +55,9 @@
             "destructiveHover": "#e7000b1a",
             "secondaryFill": "#f5f5f5",
             "destructiveFill": "#e7000b",
+            "primaryHover": "#171717e6",
+            "secondaryFillHover": "#f5f5f5cc",
+            "destructiveFillHover": "#e7000be6",
             "destructiveBorder": "#e7000b80",
             "destructiveSubtle": "#e7000b1a",
             "strokeSection": "#e5e5e5"
@@ -199,6 +202,9 @@
             "destructiveHover": "#ff646733",
             "secondaryFill": "#262626",
             "destructiveFill": "#ff6467",
+            "primaryHover": "#e5e5e5e6",
+            "secondaryFillHover": "#262626cc",
+            "destructiveFillHover": "#ff6467e6",
             "destructiveBorder": "#ff646780",
             "destructiveSubtle": "#ff64671a",
             "strokeSection": "#ffffff1a"
@@ -1147,7 +1153,7 @@
                 "state": "hover"
               },
               "style": {
-                "opacity": 0.9
+                "backgroundColor": "$color.primaryHover"
               }
             },
             {
@@ -1165,7 +1171,7 @@
                 "state": "hover"
               },
               "style": {
-                "opacity": 0.8
+                "backgroundColor": "$color.secondaryFillHover"
               }
             },
             {
@@ -1224,7 +1230,7 @@
                 "state": "hover"
               },
               "style": {
-                "opacity": 0.9
+                "backgroundColor": "$color.destructiveFillHover"
               }
             },
             {
@@ -9717,6 +9723,9 @@
             "destructiveFill": "#e7000b",
             "strokeSection": "#e5e5e5",
             "destructiveHover": "#e7000b1a",
+            "primaryHover": "#171717e6",
+            "secondaryFillHover": "#f5f5f5cc",
+            "destructiveFillHover": "#e7000be6",
             "destructiveBorder": "#e7000b80",
             "destructiveSubtle": "#e7000b1a"
           },
@@ -9847,6 +9856,9 @@
             "destructiveFill": "#ff646799",
             "strokeSection": "#ffffff14",
             "destructiveHover": "#ff646733",
+            "primaryHover": "#e5e5e5e6",
+            "secondaryFillHover": "#262626cc",
+            "destructiveFillHover": "#ff64678a",
             "destructiveBorder": "#ff646780",
             "destructiveSubtle": "#ff64671a"
           },
@@ -11125,7 +11137,7 @@
                 "state": "hover"
               },
               "style": {
-                "opacity": 0.9
+                "backgroundColor": "$color.primaryHover"
               }
             },
             {
@@ -11143,7 +11155,7 @@
                 "state": "hover"
               },
               "style": {
-                "opacity": 0.8
+                "backgroundColor": "$color.secondaryFillHover"
               }
             },
             {
@@ -11202,7 +11214,7 @@
                 "state": "hover"
               },
               "style": {
-                "opacity": 0.9
+                "backgroundColor": "$color.destructiveFillHover"
               }
             },
             {
@@ -21726,6 +21738,9 @@
             "destructiveHover": "#e11d481a",
             "secondaryFill": "#ccfbf1",
             "destructiveFill": "#e11d48",
+            "primaryHover": "#7c3aede6",
+            "secondaryFillHover": "#ccfbf1cc",
+            "destructiveFillHover": "#e11d48e6",
             "destructiveBorder": "#e11d4880",
             "destructiveSubtle": "#e11d481a",
             "strokeSection": "#e9d5ff"
@@ -21849,6 +21864,9 @@
             "destructiveHover": "#fb718533",
             "secondaryFill": "#134e4a",
             "destructiveFill": "#fb7185",
+            "primaryHover": "#c4b5fde6",
+            "secondaryFillHover": "#134e4acc",
+            "destructiveFillHover": "#fb7185e6",
             "destructiveBorder": "#fb718580",
             "destructiveSubtle": "#fb71851a",
             "strokeSection": "#4c3a7a"
@@ -22828,7 +22846,7 @@
                 "state": "hover"
               },
               "style": {
-                "opacity": 0.9
+                "backgroundColor": "$color.primaryHover"
               }
             },
             {
@@ -22846,7 +22864,7 @@
                 "state": "hover"
               },
               "style": {
-                "opacity": 0.8
+                "backgroundColor": "$color.secondaryFillHover"
               }
             },
             {
@@ -22905,7 +22923,7 @@
                 "state": "hover"
               },
               "style": {
-                "opacity": 0.9
+                "backgroundColor": "$color.destructiveFillHover"
               }
             },
             {
@@ -32116,6 +32134,9 @@
             "destructiveFill": "#e7000b",
             "strokeSection": "#e5e5e5",
             "destructiveHover": "#e7000b1a",
+            "primaryHover": "#c2410ce6",
+            "secondaryFillHover": "#f5f5f5cc",
+            "destructiveFillHover": "#e7000be6",
             "destructiveBorder": "#e7000b80",
             "destructiveSubtle": "#e7000b1a"
           },
@@ -32246,6 +32267,9 @@
             "destructiveFill": "#ff646799",
             "strokeSection": "#ffffff14",
             "destructiveHover": "#ff646733",
+            "primaryHover": "#fb923ce6",
+            "secondaryFillHover": "#262626cc",
+            "destructiveFillHover": "#ff64678a",
             "destructiveBorder": "#ff646780",
             "destructiveSubtle": "#ff64671a"
           },
@@ -33524,7 +33548,7 @@
                 "state": "hover"
               },
               "style": {
-                "opacity": 0.9
+                "backgroundColor": "$color.primaryHover"
               }
             },
             {
@@ -33542,7 +33566,7 @@
                 "state": "hover"
               },
               "style": {
-                "opacity": 0.8
+                "backgroundColor": "$color.secondaryFillHover"
               }
             },
             {
@@ -33601,7 +33625,7 @@
                 "state": "hover"
               },
               "style": {
-                "opacity": 0.9
+                "backgroundColor": "$color.destructiveFillHover"
               }
             },
             {

@@ -185,6 +185,15 @@
                 },
                 "destructiveSubtle": {
                   "$ref": "#/$defs/hex"
+                },
+                "primaryHover": {
+                  "$ref": "#/$defs/hex"
+                },
+                "secondaryFillHover": {
+                  "$ref": "#/$defs/hex"
+                },
+                "destructiveFillHover": {
+                  "$ref": "#/$defs/hex"
                 }
               }
             },
@@ -367,6 +376,15 @@
                   "$ref": "#/$defs/hex"
                 },
                 "destructiveSubtle": {
+                  "$ref": "#/$defs/hex"
+                },
+                "primaryHover": {
+                  "$ref": "#/$defs/hex"
+                },
+                "secondaryFillHover": {
+                  "$ref": "#/$defs/hex"
+                },
+                "destructiveFillHover": {
                   "$ref": "#/$defs/hex"
                 }
               }
@@ -558,6 +576,15 @@
                 },
                 "destructiveSubtle": {
                   "$ref": "#/$defs/hex"
+                },
+                "primaryHover": {
+                  "$ref": "#/$defs/hex"
+                },
+                "secondaryFillHover": {
+                  "$ref": "#/$defs/hex"
+                },
+                "destructiveFillHover": {
+                  "$ref": "#/$defs/hex"
                 }
               }
             },
@@ -740,6 +767,15 @@
                   "$ref": "#/$defs/hex"
                 },
                 "destructiveSubtle": {
+                  "$ref": "#/$defs/hex"
+                },
+                "primaryHover": {
+                  "$ref": "#/$defs/hex"
+                },
+                "secondaryFillHover": {
+                  "$ref": "#/$defs/hex"
+                },
+                "destructiveFillHover": {
                   "$ref": "#/$defs/hex"
                 }
               }
