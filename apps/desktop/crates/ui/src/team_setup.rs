@@ -1318,7 +1318,15 @@ pub(crate) fn body_tree(shape: &Shape) -> Value {
                     yours["props"] = json!({"title": copy("devices.yours")});
                 }
                 children.push(yours);
-                children.push(json!({"id": "devices_sandbox", "component": "Alert", "visible": path("anyTicked"), "props": {"title": copy("devices.sandboxTitle"), "message": copy("devices.sandboxBody"), "type": "info"}}));
+                // #EXP-2502 (one card level): the sandbox notice is an inline
+                // row of the step card, never a framed box (web `devices-step.tsx`).
+                children.push(json!({"id": "devices_sandbox", "component": "Box", "visible": path("anyTicked"), "style": {"display": "flex", "flexDirection": "row", "alignItems": "flex-start", "gap": "$spacing.sm"}, "children": [
+                    {"id": "devices_sandbox_icon", "component": "Icon", "props": {"name": "ui-info", "size": "sm", "tone": "info"}},
+                    {"id": "devices_sandbox_body", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": "$spacing.xxs", "flexGrow": 1, "minWidth": 0}, "children": [
+                        {"id": "devices_sandbox_title", "component": "Text", "props": {"text": copy("devices.sandboxTitle"), "variant": "label"}},
+                        {"id": "devices_sandbox_message", "component": "Text", "props": {"text": copy("devices.sandboxBody"), "variant": "muted"}}
+                    ]}
+                ]}));
             }
         }
         SetupStep::Done => {

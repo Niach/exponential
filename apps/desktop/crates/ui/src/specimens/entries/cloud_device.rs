@@ -31,6 +31,12 @@ fn caption(text: &str, cx: &App) -> Div {
     div().px_1().pb_1().text_xs().text_color(cx.theme().muted_foreground).child(SharedString::from(text.to_string()))
 }
 
+/// #EXP-2502: the cloud section has no frame of its own; here each sits in
+/// the card that hosts it (the team-setup step card, the Add device dialog).
+fn host(card: gpui::Entity<CloudCard>) -> Div {
+    crate::surface::glass_card().p_4().child(card)
+}
+
 fn card(key: &str, view: Option<CloudDeviceView>, window: &mut Window, cx: &mut App) -> gpui::Entity<CloudCard> {
     let id = format!("specimen-cloud-{key}");
     window.use_keyed_state(SharedString::from(id.clone()), cx, move |_, _| CloudCard::specimen(&id, view))
@@ -129,15 +135,15 @@ pub(crate) fn render(window: &mut Window, cx: &mut App) -> Div {
         .w(px(CARDS_W))
         .gap_2()
         .child(caption("create", cx))
-        .child(card("create", sp.create.clone(), window, cx))
+        .child(host(card("create", sp.create.clone(), window, cx)))
         .child(caption("progress", cx))
-        .child(card("progress", sp.progress.clone(), window, cx))
+        .child(host(card("progress", sp.progress.clone(), window, cx)))
         .child(caption("queued", cx))
-        .child(card("queued", sp.queued.clone(), window, cx))
+        .child(host(card("queued", sp.queued.clone(), window, cx)))
         .child(caption("cloning", cx))
-        .child(card("cloning", sp.cloning.clone(), window, cx))
+        .child(host(card("cloning", sp.cloning.clone(), window, cx)))
         .child(caption("firstPrompt", cx))
-        .child(first_prompt_card(sp.first_prompt.clone(), window, cx));
+        .child(host(first_prompt_card(sp.first_prompt.clone(), window, cx)));
     let mut pages = v_flex().w(px(PAGE_W)).gap_2();
     if let Some(view) = sp.page.as_ref() {
         pages = pages.child(caption("page", cx)).child(page("page", view, true, cx));

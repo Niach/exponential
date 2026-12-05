@@ -17,7 +17,6 @@ import {
   Button,
   cn,
   conceptIcon,
-  GlassRow,
   GlassSectionHeader,
   HeaderAction,
   Menu,
@@ -580,7 +579,9 @@ const STEP_TONE: Record<ProgressStep[`status`], string> = {
   error: `text-destructive`,
 }
 
-/** The device-setup block's FIRST card: create (tier rows + Create cloud
+/** The device-setup block's FIRST section (#EXP-2502: a plain section of
+ *  its host's card, never a card of its own; the tier rows are radio
+ *  controls, so they keep their outline): create (tier rows + Create cloud
  *  device), the progress of a create/reset, then (#EXP-2372) the first
  *  prompt on the starter repository; nothing once a session ran. */
 export function CloudDeviceCard({
@@ -607,10 +608,11 @@ export function CloudDeviceCard({
   )
   if (card === `firstPrompt` && starter) {
     return (
-      <GlassRow className="flex-col items-stretch gap-3" data-testid="cloud-device-first-prompt">
+      <section className="flex flex-col gap-3" data-testid="cloud-device-first-prompt">
         {title}
-        {/* The tier rows' box, as the natives draw it. */}
-        <div className="flex items-center gap-3 rounded-md border border-glass-stroke px-3 py-2">
+        {/* #EXP-2502: the starter repository is a plain row of the card (no box
+            of its own). */}
+        <div className="flex items-center gap-3 py-1">
           <RepositoryIcon className="size-4 shrink-0 text-foreground/70" />
           <span className="min-w-0 flex-1 truncate text-sm" data-testid="cloud-device-starter">
             {starter.remote}
@@ -633,13 +635,13 @@ export function CloudDeviceCard({
             {COPY.firstPrompt}
           </Button>
         </div>
-      </GlassRow>
+      </section>
     )
   }
   if (card === `progress` && view) {
     const progress = createProgress(view)
     return (
-      <GlassRow className="flex-col items-stretch gap-3" data-testid="cloud-device-progress">
+      <section className="flex flex-col gap-3" data-testid="cloud-device-progress">
         {title}
         <Progress value={progress.value * 100} aria-label={COPY.title} className="h-1" />
         <Trace>
@@ -662,7 +664,7 @@ export function CloudDeviceCard({
             </TraceLine>
           ))}
         </Trace>
-      </GlassRow>
+      </section>
     )
   }
   // Live the plan decides the tier (a create runs on it): its row ticked.
@@ -670,7 +672,7 @@ export function CloudDeviceCard({
   const rows = tierRows(plan ?? tier)
   const picked = rows.find((row) => row.selected)!.key
   return (
-    <GlassRow className="flex-col items-stretch gap-3" data-testid="cloud-device-create">
+    <section className="flex flex-col gap-3" data-testid="cloud-device-create">
       {title}
       <div role="radiogroup" aria-label={COPY.title} className="flex flex-col gap-2">
         {rows.map((row) => (
@@ -710,7 +712,7 @@ export function CloudDeviceCard({
           {COPY.create}
         </Button>
       </div>
-    </GlassRow>
+    </section>
   )
 }
 

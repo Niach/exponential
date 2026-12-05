@@ -59,8 +59,6 @@ import com.exponential.app.ui.issue.compactRelativeTime
 import com.exponential.app.ui.onboarding.OnboardingCopy
 import com.exponential.app.ui.session.DeviceSettingsSheet
 import com.exponential.app.ui.theme.TextEmphasis
-import com.exponential.app.ui.theme.glassCard
-import com.exponential.app.ui.theme.glassRow
 
 /**
  * THE device setup block (EXP-725, EXP-1169): one block, four hosts. The
@@ -186,8 +184,15 @@ fun DeviceSetup(
                 )
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                rows.forEach { device ->
+            // #EXP-2502: the host card's rows, hairline-divided (no card per row).
+            Column {
+                rows.forEachIndexed { index, device ->
+                    if (index > 0) {
+                        androidx.compose.material3.HorizontalDivider(
+                            thickness = com.exponential.app.ui.theme.GlassTokens.Hairline,
+                            color = com.exponential.app.ui.theme.GlassTokens.StrokeRow,
+                        )
+                    }
                     OwnDeviceRow(
                         device = device,
                         onClick = { settingsTarget = device.deviceId },
@@ -209,7 +214,9 @@ fun DeviceSetup(
     }
 }
 
-/** One install card: title, one line of why, one pill. */
+/** One install section: title, one line of why, one pill. #EXP-2502 (one
+ *  card level): every block is a plain section of its host's card (the
+ *  team-setup step card, the Add device sheet), never a card of its own. */
 @Composable
 private fun InstallCard(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -222,7 +229,7 @@ private fun InstallCard(
     onSecondary: (() -> Unit)? = null,
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().glassCard().padding(12.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         CardHeader(icon = icon, title = title)
@@ -304,7 +311,7 @@ private fun ServerCard(
         }
     }
     Column(
-        modifier = Modifier.fillMaxWidth().glassCard().padding(12.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         CardHeader(icon = ExpIcons.uiServer, title = GettingStartedCopy.SERVER_TITLE)
@@ -314,14 +321,16 @@ private fun ServerCard(
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
         )
         if (instanceOrigin == null) return@Column
-        Box(modifier = Modifier.fillMaxWidth().glassRow().testTag("install-snippet")) {
+        // #EXP-2502: the command is plain mono lines, the copy control
+        // trailing (no box of its own).
+        Box(modifier = Modifier.fillMaxWidth().testTag("install-snippet")) {
             Text(
                 breakAnywhere(AppConstants.serverInstallSnippetDisplayed(instanceOrigin, state.token)),
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = ExpMono),
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 44.dp),
+                    .padding(top = 6.dp, bottom = 6.dp, end = 44.dp),
             )
             CircleIconButton(
                 icon = if (justCopied) ExpIcons.uiCheck else ExpIcons.uiCopy,
@@ -335,7 +344,7 @@ private fun ServerCard(
                 },
                 borderless = true,
                 glyphSize = 16.dp,
-                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+                modifier = Modifier.align(Alignment.TopEnd),
             )
         }
         if (state.approved) {
@@ -414,9 +423,8 @@ private fun OwnDeviceRow(device: SteerDevice, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .glassRow()
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(

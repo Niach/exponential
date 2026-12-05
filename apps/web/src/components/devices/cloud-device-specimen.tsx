@@ -1,4 +1,4 @@
-import { conceptIcon, HeaderAction, MenuPanel } from "@exp/ui"
+import { conceptIcon, GlassCard, HeaderAction, MenuPanel } from "@exp/ui"
 import { CLOUD_DEVICE_COPY as COPY, CLOUD_SPECIMEN, type CloudDeviceView } from "@exp/domain-contract/cloud-device"
 import cloudDeviceFixture from "@exp/domain-contract/fixtures/cloud-device.json" with { type: "json" }
 import { SIDEBAR_TREE_COPY } from "@exp/domain-contract/sidebar-tree"
@@ -62,6 +62,9 @@ function SpecimenPage({ view, menuOpen }: { view: CloudDeviceView; menuOpen?: bo
 export function CloudDeviceSpecimen() {
   const s = CLOUD_SPECIMEN
   const caption = (text: string) => <p className="px-1 pb-1 text-xs text-muted-foreground">{text}</p>
+  // #EXP-2502: the cloud section has no frame of its own; here each sits in
+  // the card that hosts it (the onboarding step card, the Add device dialog).
+  const host = (node: React.ReactNode) => <GlassCard className="p-4">{node}</GlassCard>
   return (
     <CloudDeviceSourceProvider source={SPECIMEN_SOURCE}>
       <div
@@ -70,20 +73,20 @@ export function CloudDeviceSpecimen() {
       >
         <div className="flex min-w-0 flex-col gap-2">
           {caption(cloudDeviceFixture.cardCases[0]!.name)}
-          <CloudDeviceCard view={s.create} />
+          {host(<CloudDeviceCard view={s.create} />)}
           {/* #EXP-2372: the first prompt once the starter repository cloned. */}
           {caption(cloudDeviceFixture.cardCases.find((c) => c.expected === `firstPrompt`)?.name ?? ``)}
-          <CloudDeviceCard view={s.firstPrompt} starter={{ remote: s.starterRemote }} />
+          {host(<CloudDeviceCard view={s.firstPrompt} starter={{ remote: s.starterRemote }} />)}
         </div>
         <div className="flex min-w-0 flex-col gap-2">
           {caption(cloudDeviceFixture.progressCases.find((c) => c.queued)?.name ?? ``)}
-          <CloudDeviceCard view={s.queued} />
+          {host(<CloudDeviceCard view={s.queued} />)}
           {caption(cloudDeviceFixture.progressCases.find((c) => c.step === s.progress?.step && !c.queued)?.name ?? ``)}
-          <CloudDeviceCard view={s.progress} />
+          {host(<CloudDeviceCard view={s.progress} />)}
           {caption(
             cloudDeviceFixture.progressCases.find((c) => c.state === `running` && c.step === s.cloning?.step)?.name ?? ``
           )}
-          <CloudDeviceCard view={s.cloning} />
+          {host(<CloudDeviceCard view={s.cloning} />)}
         </div>
         <div className="flex min-w-0 flex-col gap-6 md:col-span-2 xl:col-span-1">
           {s.page && <SpecimenPage view={s.page} menuOpen />}

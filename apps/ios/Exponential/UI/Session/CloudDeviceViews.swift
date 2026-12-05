@@ -268,7 +268,10 @@ struct CloudDeviceCreateCard: View {
         }
     }
 
-    /// The install cards' chrome: the title row, then the content.
+    /// The section's chrome: the title row, then the content. #EXP-2502 (one
+    /// card level): a plain section of its host's card (the team-setup step
+    /// card, the Add device sheet), never a card of its own. The tier rows
+    /// are radio controls, so they keep their outline.
     private func chrome(@ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
@@ -282,9 +285,7 @@ struct CloudDeviceCreateCard: View {
             }
             content()
         }
-        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("cloud-device-card")
     }
@@ -341,9 +342,8 @@ struct CloudDeviceCreateCard: View {
                     .truncationMode(.middle)
                 Spacer(minLength: 8)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .glassRow()
+            // #EXP-2502: a plain row of the card, no box of its own.
+            .padding(.vertical, 4)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("cloud-device-starter")
             GlassPill(CloudDevice.Copy.firstPrompt, size: .sm, mode: .action {

@@ -106,8 +106,13 @@ struct DeviceSetup: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
                 } else {
-                    ForEach(myDevices) { device in
-                        deviceRow(device)
+                    // #EXP-2502: the host card's rows, hairline-divided (no
+                    // card per row).
+                    VStack(spacing: 0) {
+                        ForEach(Array(myDevices.enumerated()), id: \.element.id) { index, device in
+                            if index > 0 { GlassDivider() }
+                            deviceRow(device)
+                        }
                     }
                 }
             }
@@ -238,9 +243,9 @@ struct DeviceSetup: View {
                 codeEntry
             }
         }
-        .padding(10)
+        // #EXP-2502 (one card level): a plain section of its host's card
+        // (the team-setup step card, the Add device sheet), no card of its own.
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard()
     }
 
     private func commandBox(origin: String) -> some View {
@@ -250,8 +255,8 @@ struct DeviceSetup: View {
                 .foregroundStyle(.white.opacity(TextOpacity.secondary))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10)
-                .padding(.trailing, 28)
+                .padding(.vertical, 6)
+                .padding(.trailing, 36)
                 .accessibilityIdentifier("install-snippet")
 
             Button {
@@ -267,11 +272,7 @@ struct DeviceSetup: View {
             .accessibilityLabel(DeviceSetupCopy.copyCommand)
             .accessibilityIdentifier("install-snippet-copy")
         }
-        .background(GlassTokens.fillCard, in: RoundedRectangle(cornerRadius: GlassTokens.fieldRadius))
-        .overlay(
-            RoundedRectangle(cornerRadius: GlassTokens.fieldRadius)
-                .stroke(GlassTokens.strokeCard, lineWidth: GlassTokens.hairline)
-        )
+        // #EXP-2502: plain mono lines, the copy control trailing (no box).
     }
 
     private var codeEntry: some View {
@@ -364,9 +365,9 @@ struct DeviceSetup: View {
                 }
             }
         }
-        .padding(10)
+        // #EXP-2502 (one card level): a plain section of its host's card
+        // (the team-setup step card, the Add device sheet), no card of its own.
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard()
     }
 
     /// The web box wraps with `break-all`: a long token breaks where the line
@@ -416,12 +417,10 @@ struct DeviceSetup: View {
 
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 12)
             .padding(.vertical, 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .glassRow()
         .opacity(device.needsAgentSignIn ? 0.6 : 1)
     }
 
