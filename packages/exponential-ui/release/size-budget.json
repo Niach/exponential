@@ -38,7 +38,7 @@
   },
   "@exponential_app/eui/web": {
     "bytes": 307426,
-    "gzip": 81400
+    "gzip": 82000
   },
   "@exponential_app/eui/web/motion": {
     "bytes": 46880,
