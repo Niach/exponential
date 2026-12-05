@@ -551,7 +551,7 @@ object CiRunView {
                 },
             ),
         ) {
-            putJsonObject("style") { put("display", "flex"); put("flexDirection", "row"); put("alignItems", "flex-start"); put("gap", "\$spacing.sm") }
+            putJsonObject("style") { put("display", "flex"); put("flexDirection", "row"); put("alignItems", "flex-start"); put("gap", "\$spacing.sm"); put("paddingHorizontal", "\$spacing.lg") }
         }
     }
 

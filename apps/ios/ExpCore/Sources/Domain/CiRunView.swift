@@ -561,7 +561,7 @@ public enum CiRunView {
                 "display": .string("flex"), "flexDirection": .string("column"), "gap": .string("$spacing.xxs"), "flexGrow": .number(1), "minWidth": .number(0),
             ])]),
         ], extra: ["style": .object([
-            "display": .string("flex"), "flexDirection": .string("row"), "alignItems": .string("flex-start"), "gap": .string("$spacing.sm"),
+            "display": .string("flex"), "flexDirection": .string("row"), "alignItems": .string("flex-start"), "gap": .string("$spacing.sm"), "paddingHorizontal": .string("$spacing.lg"),
         ])])
     }
 
