@@ -993,7 +993,20 @@ impl TeamSetupView {
         let origin = origin.split_once("://").map_or(origin.as_str(), |(_, host)| host).trim_end_matches('/');
         let rows = if self.step == SetupStep::Devices { self.device_rows(cx) } else { Vec::new() };
         let own = if rows.is_empty() { Vec::new() } else { self.setup_devices(cx) };
-        let status = |id: &str| own.iter().find(|d| d.device_id == id).map(device_status).unwrap_or_default();
+        // #EXP-2369 (`devicePresence`): a cloud device that is not running
+        // reads its state badge's label, never Online / Offline.
+        let cloud: Vec<(String, String)> = if rows.is_empty() {
+            Vec::new()
+        } else {
+            self.own_devices(cx)
+                .iter()
+                .filter_map(|d| Some((d.device_id.clone().unwrap_or_else(|| d.id.clone()), crate::cloud_device::presence(d, false, cx).badge?.label)))
+                .collect()
+        };
+        let status = |id: &str| {
+            let badge = cloud.iter().find(|(device, _)| device == id).map(|(_, label)| label.as_str());
+            own.iter().find(|d| d.device_id == id).map(|d| device_status(d, badge)).unwrap_or_default()
+        };
         let devices: Vec<Value> = rows
             .iter()
             .map(|r| json!({"status": status(&r.device_id), "checked": r.checked, "shield": r.badge.is_some_and(|b| !b.warning()), "warning": r.badge.is_some_and(SandboxBadge::warning), "badge": r.badge.map(SandboxBadge::label).unwrap_or_default()}))
@@ -1102,8 +1115,9 @@ const BRAND_MARK_PX: u32 = 56;
 /// The catalog's `xl` Icon (`$control.iconXl`).
 const ICON_XL_PX: f32 = 24.;
 
-/// A device row's muted line ×4: `Linux server · Online`.
-fn device_status(device: &SetupDevice) -> String {
+/// A device row's muted line ×4: `Linux server · Online`. `badge` = a cloud
+/// device's state badge label (#EXP-2369), in place of Online / Offline.
+fn device_status(device: &SetupDevice, badge: Option<&str>) -> String {
     let platform = match device.platform.as_deref() {
         Some("macos") => "macOS",
         Some("windows") => "Windows",
@@ -1111,7 +1125,7 @@ fn device_status(device: &SetupDevice) -> String {
         _ => "",
     };
     let kind = if device.kind == "server" { format!("{platform} server") } else { platform.to_string() };
-    let state = if device.online { "Online" } else { "Offline" };
+    let state = badge.unwrap_or(if device.online { "Online" } else { "Offline" });
     [kind.trim(), state].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ")
 }
 
@@ -1396,8 +1410,22 @@ impl Render for TeamSetupView {
                 });
                 // #EXP-2369: the cloud card FIRST among the block's cards
                 // (with an active plan or a live cloud device).
-                let cloud = crate::cloud_device::live_card_shows(cx)
-                    .then(|| self.cloud_card.get_or_insert_with(|| cx.new(|_| crate::cloud_device::CloudCard::live("team-setup-cloud"))).clone());
+                // #EXP-2372: the run's team is the starter team; the first
+                // prompt ends the run (onboarding stamped) before the
+                // composer opens.
+                let team_id = self.team_id.clone();
+                let cloud = crate::cloud_device::live_card_shows(team_id.as_deref(), cx).then(|| {
+                    let wizard = cx.entity().downgrade();
+                    self.cloud_card
+                        .get_or_insert_with(|| {
+                            cx.new(|_| {
+                                crate::cloud_device::CloudCard::live("team-setup-cloud", team_id).before_first_prompt(std::rc::Rc::new(move |_, cx| {
+                                    let _ = wizard.update(cx, |this, cx| this.close(SetupOutcome::Open { team_id: this.team_id.clone() }, cx));
+                                }))
+                            })
+                        })
+                        .clone()
+                });
                 (doctor.is_some() || cloud.is_some() || card.is_some())
                     .then(|| v_flex().w_full().gap_4().children(doctor).children(cloud).children(card).into_any_element())
             }
@@ -1455,8 +1483,9 @@ mod tests {
     #[test]
     fn a_device_row_names_its_kind_and_state() {
         let device = |platform: Option<&str>, kind: &str, online| SetupDevice { device_id: "d".into(), label: "d".into(), kind: kind.into(), platform: platform.map(str::to_string), online, sandbox_decided: false, sandbox_ready: false, sandbox: false, shared_team_ids: Vec::new() };
-        assert_eq!(device_status(&device(Some("linux"), "server", true)), "Linux server · Online");
-        assert_eq!(device_status(&device(None, "desktop", false)), "Offline");
+        assert_eq!(device_status(&device(Some("linux"), "server", true), None), "Linux server · Online");
+        assert_eq!(device_status(&device(None, "desktop", false), None), "Offline");
+        assert_eq!(device_status(&device(Some("linux"), "cloud", true), Some("Suspended")), "Linux · Suspended");
     }
 
     /// Every step's documents parse as catalog trees and name each node once.

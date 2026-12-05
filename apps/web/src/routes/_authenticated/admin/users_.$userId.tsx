@@ -1,7 +1,6 @@
 import { useState } from "react"
 import { promptActions, WEB_PROMPTS } from "@/lib/prompts"
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router"
-import { ArrowLeft, Trash2 } from "lucide-react"
 import { trpc } from "@/lib/trpc-client"
 import { useSession } from "@/hooks/use-session"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
@@ -12,6 +11,7 @@ import {
   Prompt,
   UserAvatar,
   ListEmpty,
+  conceptIcon,
 } from "@exp/ui"
 import {
   AdminCard,
@@ -24,6 +24,9 @@ import {
   platformLabel,
 } from "./-shared"
 import { pageTitle } from "@/lib/page-title"
+
+const ArrowLeft = conceptIcon(`ui-back`)
+const Trash2 = conceptIcon(`ui-delete`)
 
 // Spelled out from the tRPC client, not inferred through `Route`: TanStack
 // Router's loader-data inference via the route tree gives up (falls to `any`)

@@ -2814,7 +2814,7 @@ impl ChatScreenView {
                 .devices
                 .iter()
                 // #EXP-2231: THE sandbox badge of a shared device.
-                .map(|device| (device.device_id.clone(), device.label.clone(), crate::device_sandbox::device_id_badge(&device.device_id, cx)))
+                .map(|device| (device.device_id.clone(), device.label.clone(), crate::device_sandbox::device_id_badge(&device.device_id, cx), device.description.clone()))
                 .collect(),
             device_picked: self.device.device_id.clone(),
             repos: self.team_repos.clone(),
@@ -3483,8 +3483,9 @@ pub(crate) fn composer_menu_rows(surface: ComposerSurface, conditions: ComposerM
 /// Model, Repository), read off the host view in ONE pass for the menu.
 #[derive(Clone, Default)]
 pub(crate) struct RunnerMenu {
-    /// `(device_id, label, sandbox badge)` candidates; the picked id.
-    pub(crate) devices: Vec<(String, String, Option<domain::device_sandbox::SandboxBadge>)>,
+    /// `(device_id, label, sandbox badge, line)` candidates (#EXP-2473: the
+    /// line = a cloud device's state badge label); the picked id.
+    pub(crate) devices: Vec<(String, String, Option<domain::device_sandbox::SandboxBadge>, Option<String>)>,
     pub(crate) device_picked: Option<String>,
     pub(crate) accounts: Vec<coding::AccountOption>,
     pub(crate) account_picked: String,
@@ -3522,7 +3523,7 @@ impl RunnerMenu {
 
     fn device_value(&self) -> Option<String> {
         let picked = self.device_picked.as_deref()?;
-        self.devices.iter().find(|(id, _, _)| id == picked).map(|(_, label, _)| label.clone())
+        self.devices.iter().find(|(id, _, _, _)| id == picked).map(|(_, label, _, _)| label.clone())
     }
 
     pub(crate) fn account_value(&self) -> Option<String> {
@@ -3721,7 +3722,7 @@ pub(crate) fn plus_menu(
                     window,
                     cx,
                     move |mut sub, _, _| {
-                        for (id, label, badge) in &devices {
+                        for (id, label, badge, line) in &devices {
                             let view = view.clone();
                             let id = id.clone();
                             let checked = picked.as_deref() == Some(id.as_str());
@@ -3734,11 +3735,25 @@ pub(crate) fn plus_menu(
                                 }
                             };
                             // #EXP-2231: THE sandbox badge, then the check.
+                            // #EXP-2473: a cloud device's state line first.
                             let badge = *badge;
+                            let line = line.clone();
                             sub = sub.item(crate::controls::pointer_check_item_hinted(
                                 label.clone(),
                                 checked,
-                                move |cx| badge.map(|badge| crate::device_sandbox::sandbox_tag(badge, cx).into_any_element()),
+                                move |cx| {
+                                    let sandbox = badge.map(|badge| crate::device_sandbox::sandbox_tag(badge, cx).into_any_element());
+                                    match line.clone() {
+                                        Some(line) => Some(
+                                            gpui_component::h_flex()
+                                                .gap_1()
+                                                .child(gpui::div().text_xs().text_color(cx.theme().muted_foreground).child(SharedString::from(line)))
+                                                .children(sandbox)
+                                                .into_any_element(),
+                                        ),
+                                        None => sandbox,
+                                    }
+                                },
                                 on_pick,
                             ));
                         }

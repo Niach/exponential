@@ -1750,11 +1750,7 @@ impl Surface {
         set_pointer(&mut self.data, path, value)?;
         match changed {
             // The same value again changes nothing.
-            Some(paths) => {
-                for p in paths {
-                    self.data_written(&p);
-                }
-            }
+            Some(paths) => self.data_written_all(&paths),
             None => self.data_written(path),
         }
         Ok(())

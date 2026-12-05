@@ -1,19 +1,19 @@
-import {
-  File as FileIcon,
-  FileArchive,
-  FileAudio,
-  FileCode,
-  FileImage,
-  FileSpreadsheet,
-  FileText,
-  FilePlay,
-  type LucideIcon,
-} from "lucide-react"
+import type { LucideIcon } from "lucide-react"
+import { conceptIcon } from "@exp/ui"
 import {
   isAcceptedImageContentType,
   isAudioContentType,
   isVideoContentType,
 } from "@/lib/storage/issue-attachments"
+
+const FileIcon = conceptIcon(`attachment-file`)
+const FileArchive = conceptIcon(`attachment-archive`)
+const FileAudio = conceptIcon(`attachment-audio`)
+const FileCode = conceptIcon(`attachment-code`)
+const FileImage = conceptIcon(`attachment-image`)
+const FileSpreadsheet = conceptIcon(`attachment-spreadsheet`)
+const FileText = conceptIcon(`attachment-text`)
+const FilePlay = conceptIcon(`attachment-video`)
 
 /**
  * What the classifiers read: a bare content type (a local `File.type` before

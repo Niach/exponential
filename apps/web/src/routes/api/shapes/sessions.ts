@@ -10,7 +10,7 @@ import { SESSION_COLUMNS } from "@/lib/shape-columns"
 // and their sub-sessions). ONE visibility rule: `shared OR user_id = me`
 // inside the member's teams. A device picks up its `queued` rows from this
 // shape (the DB is the bus). SERVER-ONLY, behind the allowlist:
-// `mcp_server_ids` and `wake_on`. NEW-2 adds `agent_id`.
+// `mcp_server_ids`. NEW-2 adds `agent_id`.
 export const Route = createFileRoute(`/api/shapes/sessions`)({
   server: {
     handlers: {

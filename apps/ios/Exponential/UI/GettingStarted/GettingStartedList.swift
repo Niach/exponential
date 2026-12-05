@@ -42,7 +42,7 @@ struct GettingStartedList: View {
         if !progress.loading, !progress.complete, let state = progress.state, !state.entries.isEmpty {
             GettingStartedListFace(state: state, fullWidth: fullWidth, onSelect: run)
                 .sheet(isPresented: $showAddDevice) {
-                    AddDeviceSheet(accountId: accountId)
+                    AddDeviceSheet(accountId: accountId, teamId: teamId)
                 }
                 .sheet(isPresented: $showInvite) {
                     GlassSheetChrome(title: GettingStarted.title(.invite)) {

@@ -30,7 +30,7 @@ use gpui::{
 };
 use gpui_component::{
     button::{Button, ButtonVariants as _},
-    h_flex, v_flex, ActiveTheme as _, Icon,
+    h_flex, v_flex, ActiveTheme as _, ElementExt as _, Icon,
 };
 use sync::Store;
 use theme::tokens as t;
@@ -1330,6 +1330,14 @@ pub(crate) fn open_dialog(window: &mut Window, cx: &mut App) {
 struct GettingStartedDialog {
     team_id: String,
     progress: Entity<GettingStartedProgress>,
+    /// #EXP-2424: the block's painted height, which the dialog follows
+    /// ([`GettingStartedDialog::fit`]): the opening estimate
+    /// ([`dialog_content_h`]) misses the hairlines and the expanded row's
+    /// real line heights, and cut the last row in half.
+    content_h: std::rc::Rc<std::cell::Cell<gpui::Pixels>>,
+    /// The content height the dialog was last fitted to: a refit only when
+    /// the block moved, never against another layer on top.
+    fitted: std::cell::Cell<Option<gpui::Pixels>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -1342,14 +1350,41 @@ impl GettingStartedDialog {
         Self {
             team_id,
             progress,
+            content_h: Default::default(),
+            fitted: Default::default(),
             _subscriptions: subscriptions,
+        }
+    }
+
+    /// Size the dialog to the painted block plus the shell's 16 px padding
+    /// on each side, at most 90% of the window (the shell scrolls the rest).
+    fn fit(&self, window: &mut Window, cx: &mut App) {
+        let content = self.content_h.get();
+        if content <= px(0.) || self.fitted.get() == Some(content) {
+            return;
+        }
+        self.fitted.set(Some(content));
+        let Some(current) = native_dialog::dialog_size(window, cx) else {
+            return;
+        };
+        let cap = window.viewport_size().height * 0.9;
+        let target = (content + px(32.)).min(cap);
+        if (target - current.height).abs() > px(1.) {
+            // Deferred: the shell already drew this frame; a resize from
+            // inside its content's render never reached the screen.
+            window.defer(cx, move |window, cx| {
+                native_dialog::resize_dialog_keeping_top(window, cx, size(current.width, target));
+            });
         }
     }
 }
 
 impl Render for GettingStartedDialog {
-    fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let _span = tracing::trace_span!("render", view = "GettingStartedDialog").entered();
+        self.fit(window, cx);
+        let content_h = self.content_h.clone();
+        let view_id = cx.entity_id();
         let team_id = self.team_id.clone();
         let snapshot = self.progress.update(cx, |progress, cx| {
             progress.ensure(&team_id, true, cx);
@@ -1358,7 +1393,14 @@ impl Render for GettingStartedDialog {
         div()
             .w_full()
             .min_w_0()
+            .flex_shrink_0()
             .text_color(cx.theme().foreground)
+            .on_prepaint(move |bounds, _, cx| {
+                if content_h.get() != bounds.size.height {
+                    content_h.set(bounds.size.height);
+                    cx.notify(view_id);
+                }
+            })
             .when(!snapshot.loading, |this| {
                 this.child(GettingStartedList::new(snapshot.model, Some(team_id)))
             })

@@ -94,7 +94,7 @@ object CiPageView {
     /** The filter bar (#EXP-2169 "one look"): ONE Toolbar of `Select{button}`
      *  pickers. #EXP-2247: Kind, status (Any status, Failed, Mine: the live
      *  runs are Running now) and, wide, repository; wide adds the runner Chip. */
-    private fun filters(input: CiPage.Input, state: State): JsonObject {
+    private fun filters(snap: CiPage.Snapshot, state: State): JsonObject {
         fun picker(id: String, label: String, value: String, options: List<JsonObject>, event: String) = node(id, "Select", {
             put("name", id)
             put("label", label)
@@ -113,9 +113,9 @@ object CiPageView {
         )
         val repository = picker(
             ids.REPO_FILTER, labels.getValue("repository"), state.filter.repositoryId ?: "all",
-            CiPage.repoOptions(input).map { option(it.label, it.value) }, Events.REPOSITORY,
+            snap.repoOptions.map { option(it.label, it.value) }, Events.REPOSITORY,
         )
-        val chip = if (state.phone) null else CiPage.runnerChip(input)
+        val chip = if (state.phone) null else snap.runnerChip
         val runners = chip?.let {
             node(ids.RUNNER_CHIP, "Chip", {
                 put("label", it.label)
@@ -173,8 +173,8 @@ object CiPageView {
     }
 
     /** The finished runs as day Sections, or the EmptyState. */
-    private fun runSections(id: String, input: CiPage.Input, filter: CiPage.RunFilter, kind: String, phone: Boolean, empty: String): JsonObject {
-        val groups = CiPage.runGroups(input, filter, if (kind == "all") null else listOf(kind))
+    private fun runSections(id: String, snap: CiPage.Snapshot, phone: Boolean, empty: String): JsonObject {
+        val groups = snap.runGroups
         if (groups.isEmpty()) return node(id, "EmptyState", { put("icon", "nav-ci"); put("title", empty); put("size", "list") })
         return vstack(
             id,
@@ -255,9 +255,9 @@ object CiPageView {
     }
 
     /** Needs you (danger tint) and Running now, each only when it has rows. */
-    private fun nowSections(input: CiPage.Input, repositoryId: String?, phone: Boolean): List<JsonObject> {
-        val needs = CiPage.needsYou(input).filter { repositoryId == null || needsRepo(input, it) == repositoryId }
-        val live = CiPage.runningNow(input, repositoryId)
+    private fun nowSections(input: CiPage.Input, snap: CiPage.Snapshot, repositoryId: String?, phone: Boolean): List<JsonObject> {
+        val needs = snap.needsYou.filter { repositoryId == null || needsRepo(input, it) == repositoryId }
+        val live = snap.runningNow
         val out = ArrayList<JsonObject>()
         if (needs.isNotEmpty()) {
             out += node(ids.NEEDS, "Section", {
@@ -274,11 +274,11 @@ object CiPageView {
 
     /** THE OVERVIEW: Needs you, Running now, the filter bar, the finished
      *  runs by day (the filters apply to these only). */
-    private fun overviewPanel(input: CiPage.Input, state: State): JsonObject = vstack(
+    private fun overviewPanel(input: CiPage.Input, snap: CiPage.Snapshot, state: State): JsonObject = vstack(
         ids.OVERVIEW,
-        nowSections(input, null, state.phone) + listOf(
-            filters(input, state),
-            runSections(ids.RUNS, input, state.filter, state.kind, state.phone, if (filtered(state)) CiPage.Copy.EMPTY_FILTERED else CiPage.Copy.EMPTY_RUNS),
+        nowSections(input, snap, null, state.phone) + listOf(
+            filters(snap, state),
+            runSections(ids.RUNS, snap, state.phone, if (filtered(state)) CiPage.Copy.EMPTY_FILTERED else CiPage.Copy.EMPTY_RUNS),
         ),
         "lg",
     )
@@ -410,8 +410,8 @@ object CiPageView {
         })
     }
 
-    private fun queuePanel(input: CiPage.Input, phone: Boolean, repositoryId: String?): JsonObject {
-        val repos = CiPage.queue(input).filter { repositoryId == null || it.repositoryId == repositoryId }
+    private fun queuePanel(snap: CiPage.Snapshot, phone: Boolean, repositoryId: String?): JsonObject {
+        val repos = snap.queue.filter { repositoryId == null || it.repositoryId == repositoryId }
         if (repos.isEmpty()) {
             return node(ids.QUEUE, "EmptyState", { put("icon", "pr-batch"); put("title", CiPage.Copy.EMPTY_TRAIN); put("size", "list") })
         }
@@ -422,8 +422,8 @@ object CiPageView {
 
     // ── Runners ───────────────────────────────────────────────────────
 
-    private fun runnersPanel(input: CiPage.Input): JsonObject {
-        val rows = CiPage.runnerRows(input)
+    private fun runnersPanel(snap: CiPage.Snapshot): JsonObject {
+        val rows = snap.runnerRows
         if (rows.isEmpty()) {
             return node(ids.RUNNERS, "EmptyState", { put("icon", "server"); put("title", CiPage.Copy.EMPTY_RUNNERS); put("size", "list") })
         }
@@ -456,10 +456,20 @@ object CiPageView {
      *  The tab switcher is the platform's own segmented control (labels
      *  copy.tabs, phones copy.phoneTabs; counts [CiPage.tabCounts]), drawn
      *  by the host above this tree. */
-    fun ciPageTree(input: CiPage.Input, state: State): JsonObject = when (state.tab) {
-        "overview" -> overviewPanel(input, state)
-        "train" -> queuePanel(input, state.phone, null)
-        else -> runnersPanel(input)
+    fun ciPageTree(input: CiPage.Input, state: State): JsonObject = ciPageTree(input, state, snapshot(input, state))
+
+    /** #EXP-2452: the ONE core call a recompute makes: [state]'s tab, filter
+     *  and kind; through the screen's [index] (only changed rows cross) when given. */
+    fun snapshot(input: CiPage.Input, state: State, index: CiPage.Index? = null): CiPage.Snapshot {
+        val kinds = if (state.kind == "all") null else listOf(state.kind)
+        return index?.snapshot(input, state.tab, state.filter, kinds) ?: CiPage.snapshot(input, state.tab, state.filter, kinds)
+    }
+
+    /** The page body over [snap] (= [snapshot] of the same input and state). */
+    fun ciPageTree(input: CiPage.Input, state: State, snap: CiPage.Snapshot): JsonObject = when (state.tab) {
+        "overview" -> overviewPanel(input, snap, state)
+        "train" -> queuePanel(snap, state.phone, null)
+        else -> runnersPanel(snap)
     }
 
     /** The repo page's Runs tab's own switch (#EXP-2247): Overview · Merge queue. */
@@ -469,15 +479,17 @@ object CiPageView {
      *  Merge queue (copy.tabs, phones copy.phoneTabs; `ci-tab` carries the
      *  value), then that panel for ONE repository: its Needs you, Running
      *  now and finished runs (no filter bar), or its merge queue. */
-    fun ciRepoRunsTree(input: CiPage.Input, repositoryId: String, tab: String, phone: Boolean): JsonObject {
+    fun ciRepoRunsTree(input: CiPage.Input, repositoryId: String, tab: String, phone: Boolean, index: CiPage.Index? = null): JsonObject {
         val labels = if (phone) CiPage.Copy.PHONE_TABS else CiPage.Copy.TABS
         val filter = CiPage.RunFilter("all", repositoryId, null)
+        val coreTab = if (tab == "train") "train" else "overview"
+        val snap = index?.snapshot(input, coreTab, filter, null, repositoryId) ?: CiPage.snapshot(input, coreTab, filter, null, repositoryId)
         val panel = if (tab == "train") {
-            queuePanel(input, phone, repositoryId)
+            queuePanel(snap, phone, repositoryId)
         } else {
             vstack(
                 ids.OVERVIEW,
-                nowSections(input, repositoryId, phone) + runSections("${ids.RUNS}.history", input, filter, "all", phone, CiPage.Copy.EMPTY_RUNS),
+                nowSections(input, snap, repositoryId, phone) + runSections("${ids.RUNS}.history", snap, phone, CiPage.Copy.EMPTY_RUNS),
                 "lg",
             )
         }

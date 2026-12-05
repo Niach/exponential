@@ -117,16 +117,74 @@ async fn fetch_now(session_id: &str, cx: &mut gpui::AsyncApp) {
     }
 }
 
+/// THE dock's limit Alert over the composer (#EXP-2370 weekly-usage.json
+/// `alert`; #EXP-2369 the cloud device's `limitAlert` in the same slot): the
+/// warning glyph, `title`, `detail` (the reset line on M), then the
+/// `(id, label)` actions as buttons in a row (the first primary, the rest
+/// outline). `upgrade` opens the pricing page (`upgradeUrl`); `ownAccount` =
+/// THE session account switch (`switch`'s picker; `None` = no login
+/// reported). `test_id` = the Alert's id (and its buttons' prefix).
+pub(crate) fn dock_limit_alert(
+    test_id: &str,
+    title: String,
+    detail: Option<String>,
+    actions: Vec<(String, String)>,
+    switch: Option<crate::account_switch::SwitchContext>,
+    cx: &App,
+) -> gpui::AnyElement {
+    use gpui::{div, prelude::FluentBuilder as _, ClickEvent, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString, Styled as _};
+    use gpui_component::button::{Button, ButtonVariants as _};
+    use gpui_component::{h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _};
+    let spec = &*domain::weekly_usage::WEEKLY_USAGE;
+    let mut buttons = h_flex().flex_wrap().gap_2().pt_1();
+    for (index, (action_id, label)) in actions.into_iter().enumerate() {
+        let button = Button::new(SharedString::from(format!("{test_id}-{action_id}"))).small().cursor_pointer().label(label);
+        let button = if index == 0 { button.primary() } else { button.outline() };
+        let element = if action_id == domain::weekly_usage::ACTION_UPGRADE {
+            let url = spec.upgrade_url.clone();
+            button
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    cx.open_url(&url);
+                })
+                .into_any_element()
+        } else {
+            let switch = switch.clone();
+            gpui_component::popover::Popover::new(SharedString::from(format!("{test_id}-switch")))
+                .p_2()
+                .trigger(button)
+                .content(move |_, _window, cx| {
+                    switch.as_ref().and_then(|switch| switch.render(cx)).unwrap_or_else(|| {
+                        div().text_xs().text_color(cx.theme().muted_foreground).child(crate::usage_bar::NO_LOGIN_REPORTED).into_any_element()
+                    })
+                })
+                .into_any_element()
+        };
+        buttons = buttons.child(element);
+    }
+    let warning = cx.theme().warning;
+    div()
+        .id(SharedString::from(test_id.to_string()))
+        .w_full()
+        .min_w_0()
+        .child(
+            crate::controls::alert(crate::controls::AlertVariant::Default, Some(Icon::new(crate::icons::registry::UI_WARNING).text_color(warning)), cx).child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(crate::controls::alert_title(title))
+                    .when_some(detail, |this, detail| this.child(div().text_color(cx.theme().muted_foreground).child(SharedString::from(detail))))
+                    .child(buttons),
+            ),
+        )
+        .into_any_element()
+}
+
 /// The weekly view of `session_id` now (`None` = nothing draws).
 pub(crate) fn view(session_id: &str) -> Option<WeeklyUsageView> {
     let feed = CACHE.with(|cache| cache.borrow().get(session_id).and_then(|entry| entry.feed.clone()))?;
     let now_ms = chrono::Utc::now().timestamp_millis();
     let offset_minutes = i64::from(chrono::Local::now().offset().local_minus_utc()) / 60;
     domain::weekly_usage::weekly_usage_view(Some(&feed), now_ms, offset_minutes)
-}
-
-/// Whether the session's Send is walled (`sendDisabled`: the week is used up
-/// on the Exponential AI account). Stop still stops.
-pub(crate) fn send_disabled(session_id: &str) -> bool {
-    view(session_id).is_some_and(|view| view.send_disabled)
 }

@@ -70,7 +70,7 @@ public enum CloudDevice {
         "notFound": Refusal(code: "NOT_FOUND", copy: "Cloud device not found"),
         "invalidState": Refusal(code: "PRECONDITION_FAILED", copy: "Not possible while the device is {state}"),
     ]
-    public static let wakeTriggers = ["sessionSend"]
+    public static let wakeTriggers = ["sessionSend", "accountLogin"]
     /// `createSteps` (key, label).
     public static let createSteps: [(key: String, label: String)] = [
         ("reserving", "Reserving"), ("booting", "Booting"), ("signingIn", "Signing in"), ("repository", "Repository"),
@@ -117,6 +117,14 @@ public enum CloudDevice {
         public static let deleteConfirm = "Delete"
         public static let create = "Create cloud device"
         public static let tierSpec = "{vcpu} vCPU · {ramGb} GB · {diskGb} GB"
+        public static let firstPrompt = "Write the first prompt"
+    }
+
+    /// Fixture `starter` (#EXP-2372): the hosted repository a cloud device clones first.
+    public enum Starter {
+        public static let name = "hello"
+        public static let defaultBranch = "main"
+        public static let remote = "exp://{team}/hello"
     }
 
     public static let defaultTier = "s"
@@ -208,7 +216,7 @@ public enum CloudDevice {
         return .ok(state: next, queued: false)
     }
 
-    /// Whether a trigger wakes a suspended device (only a session send).
+    /// Whether a trigger wakes a suspended device (a session send, an account sign-in).
     public static func wakes(_ trigger: String) -> Bool { wakeTriggers.contains(trigger) }
 
     public static func hoursUsedUp(tier key: String, activeSeconds: Int64) -> Bool {
@@ -338,6 +346,58 @@ public enum CloudDevice {
         return badges[state == "creating" && queued ? "queued" : state]
     }
 
+    public struct SessionAlert: Equatable, Sendable {
+        /// `cloud` | `weekly` | nil (none).
+        public let alert: String?
+        public let sendDisabled: Bool
+
+        public init(alert: String?, sendDisabled: Bool) {
+            self.alert = alert
+            self.sendDisabled = sendDisabled
+        }
+    }
+
+    /// At a session (`sessionAlertCases`): which inline Alert the Dock band
+    /// over the composer draws (the cloud one wins) and whether Send is
+    /// disabled. `cloud` nil = not a cloud device.
+    public static func sessionAlert(
+        cloud: (tier: String, activeSeconds: Int64, periodEnd: String)?, weeklyAlert: Bool
+    ) -> SessionAlert {
+        let isCloud = cloud.map { limitAlert(tier: $0.tier, activeSeconds: $0.activeSeconds, periodEnd: $0.periodEnd) != nil } ?? false
+        let alert: String? = isCloud ? "cloud" : weeklyAlert ? "weekly" : nil
+        return SessionAlert(alert: alert, sendDisabled: alert != nil)
+    }
+
+    public struct Presence: Equatable, Sendable {
+        /// Draw the live dot.
+        public let online: Bool
+        public let muted: Bool
+        public let badge: Badge?
+        /// A device picker offers it (#EXP-2473: a send wakes a suspended
+        /// one); the move rule's `online` for a cloud device.
+        public let pickable: Bool
+
+        public init(online: Bool, muted: Bool, badge: Badge?, pickable: Bool) {
+            self.online = online
+            self.muted = muted
+            self.badge = badge
+            self.pickable = pickable
+        }
+    }
+
+    /// A device row in a list (`presenceCases`): a cloud device that is not
+    /// running shows its state badge, never online or offline. `cloud` nil =
+    /// not a cloud device (or its row is not synced).
+    public static func devicePresence(online: Bool, cloud: (state: String, queued: Bool)?) -> Presence {
+        guard let cloud, cloud.state != "running" else {
+            return Presence(online: online, muted: !online, badge: nil, pickable: online)
+        }
+        return Presence(
+            online: false, muted: false, badge: stateBadge(state: cloud.state, queued: cloud.queued),
+            pickable: actions["wake"]?.contains(cloud.state) ?? false
+        )
+    }
+
     public struct ProgressStep: Equatable, Sendable {
         public let key: String
         public let label: String
@@ -352,7 +412,9 @@ public enum CloudDevice {
 
     /// The create (and reset) card's steps.
     public static func createProgress(state: String, step: String?, queued: Bool) -> CreateProgress {
-        let at = state == "running" ? createSteps.count : (createSteps.firstIndex { $0.key == step } ?? 0)
+        // A running device on a step (signing in, cloning the starter
+        // repository) shows that step; without one it is all done.
+        let at = state == "running" && step == nil ? createSteps.count : (createSteps.firstIndex { $0.key == step } ?? 0)
         let steps = createSteps.enumerated().map { i, s in
             let status = i < at ? "done" : i > at ? "pending" : state == "failed" ? "error" : "running"
             return ProgressStep(key: s.key, label: s.label, status: status, detail: i == at && s.key == "reserving" && queued ? Copy.queued : nil)
@@ -396,12 +458,47 @@ public enum CloudDevice {
         }
     }
 
-    /// Which card the device-setup block shows: `create`, `progress` or `none`.
-    public static func createCard(state: String?, step: String?) -> String {
+    /// Which card the device-setup block shows: `create`, `progress`,
+    /// `firstPrompt` (= `firstPrompt(...)`, #EXP-2372) or `none`.
+    public static func createCard(state: String?, step: String?, firstPrompt: Bool = false) -> String {
         guard let state, state != "deleted" else { return "create" }
         if state == "creating" || state == "resetting" { return "progress" }
-        if state == "failed" && step != nil { return "progress" }
+        if (state == "failed" || state == "running") && step != nil { return "progress" }
+        if (state == "running" || state == "suspended") && firstPrompt { return "firstPrompt" }
         return "none"
+    }
+
+    // ── #EXP-2372: zero-setup onboarding ──
+
+    /// The card offers the first prompt: a starter repository and no session
+    /// on the device yet (ended ones count).
+    public static func firstPrompt(starterRepositoryId: String?, sessions: Int) -> Bool {
+        starterRepositoryId != nil && sessions == 0
+    }
+
+    /// The create step after a boot (`booted`), the guest's register
+    /// (`registered`), its clone (`cloned`); server-only, replayed here.
+    public static func nextStep(step: String?, event: String, starterTeam: Bool) -> String? {
+        switch event {
+        case "booted": return step == "reserving" || step == "booting" ? "signingIn" : step
+        case "registered": return step == "signingIn" ? (starterTeam ? "repository" : nil) : step
+        default: return step == "repository" ? nil : step
+        }
+    }
+
+    /// The starter repository's remote in a team.
+    public static func starterRemote(teamSlug: String) -> String {
+        Starter.remote.replacingOccurrences(of: "{team}", with: teamSlug)
+    }
+
+    /// The onboarding's plan step (#EXP-2286's Creem trial): shown only when a
+    /// trial is offered to a person without a plan; nothing offers one yet.
+    public static func planStep(entitled: Bool, trialOffered: Bool) -> Bool { trialOffered && !entitled }
+
+    /// A sign-in can be queued: online, or a suspended cloud device (the
+    /// `agent_login` queue wakes it).
+    public static func loginReachable(online: Bool, cloudState: String?) -> Bool {
+        online || cloudState == "suspended"
     }
 
     /// THE seam's record (#EXP-2369): what every cloud-device surface reads.
@@ -434,6 +531,29 @@ public enum CloudDevice {
         public static let queued = View(tier: "s", state: "creating", queued: true, step: "reserving", activeSeconds: 0, diskBytes: 0, busySessions: 0, periodEnd: "2027-01-03T00:00:00Z")
         public static let page = View(tier: "s", state: "running", queued: false, step: nil, activeSeconds: 44640, diskBytes: 3_100_000_000, busySessions: 1, periodEnd: "2027-01-03T00:00:00Z")
         public static let limit = View(tier: "s", state: "suspended", queued: false, step: nil, activeSeconds: 216_000, diskBytes: 3_100_000_000, busySessions: 0, periodEnd: "2027-01-03T00:00:00Z")
-        public static let all: [String: View?] = ["create": create, "progress": progress, "queued": queued, "page": page, "limit": limit]
+        public static let cloning = View(tier: "s", state: "running", queued: false, step: "repository", activeSeconds: 120, diskBytes: 0, busySessions: 0, periodEnd: "2027-01-03T00:00:00Z")
+        public static let firstPrompt = View(tier: "s", state: "running", queued: false, step: nil, activeSeconds: 180, diskBytes: 1_200_000_000, busySessions: 0, periodEnd: "2027-01-03T00:00:00Z")
+        /// The starter repository's remote the `firstPrompt` card shows.
+        public static let starterRemote = "exp://acme/hello"
+        public static let all: [String: View?] = [
+            "create": create, "progress": progress, "queued": queued, "page": page, "limit": limit,
+            "cloning": cloning, "firstPrompt": firstPrompt,
+        ]
+    }
+}
+
+extension CloudDevice.LimitAlert {
+    /// #EXP-2369 (AT A SESSION): this Alert in THE inline Alert slot over the
+    /// composer, drawn by the weekly Alert's own tree (`WeeklyUsage.alertTree`
+    /// with `testId` `cloud-device-limit`): the same keys (`upgrade`,
+    /// `ownAccount`), the same buttons.
+    public var composerAlert: WeeklyAlert {
+        WeeklyAlert(
+            title: title,
+            detail: nil,
+            actions: actions.compactMap { action in
+                WeeklyAlertAction.Id(rawValue: action.key).map { WeeklyAlertAction(id: $0, label: action.label) }
+            }
+        )
     }
 }

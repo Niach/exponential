@@ -102,9 +102,7 @@ struct IssueFilesSection: View {
             subtitle: formatSize(attachment.sizeBytes)
         ) {
             if isDownloading || isDeleting {
-                ProgressView()
-                    .controlSize(.small)
-                    .tint(.white)
+                InlineSpinner(size: InlineSpinner.compact, color: .white)
             } else {
                 AppIcon(isMarkdown ? AppIcons.uiWatch : AppIcons.uiDownload, size: AppIcon.Size.small)
                     .foregroundStyle(.white.opacity(TextOpacity.tertiary))
@@ -145,9 +143,7 @@ struct IssueFilesSection: View {
                 : DesignTokens.Semantic.red
         ) {
             if pending.failure == nil {
-                ProgressView()
-                    .controlSize(.small)
-                    .tint(.white)
+                InlineSpinner(size: InlineSpinner.compact, color: .white)
             } else {
                 HStack(spacing: 6) {
                     Button("Retry") {

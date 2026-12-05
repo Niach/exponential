@@ -8778,7 +8778,10 @@
           "kind": "screen",
           "value": "specimen:chat-selection"
         },
-        "anchorDelayMs": 1500
+        "anchorDelayMs": 1500,
+        "env": {
+          "EXP_DEV_SCROLL_TO": "end"
+        }
       },
       "notes": {
         "web": "EXP-1654: the DEV-ONLY `?dev=chat-selection` on the Agent route (never parsed in a production build): `@exp/ui` `ChatSelectionSpecimen`, the real ChatList fed chats.json's selection rows (Archived entry, two selected, THE bulk bar), the rows desktop and the phones photograph; the live page's selection (`openChatSelection` over the seed) stays an e2e walk.",

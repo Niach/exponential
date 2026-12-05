@@ -31,6 +31,9 @@ sealed interface EntityTarget {
     data class NewRepository(val teamId: String) : EntityTarget
     /** #EXP-2175 (getting-started.json `ci`): THE CI page. */
     data object Ci : EntityTarget
+    /** #EXP-2372 (cloud-device.json `firstPrompt`): THE composer with the
+     *  team, the repository and the machine ([deviceId]) picked. */
+    data class NewChat(val teamId: String, val repositoryId: String, val deviceId: String) : EntityTarget
 }
 
 fun interface EntityNavigator {

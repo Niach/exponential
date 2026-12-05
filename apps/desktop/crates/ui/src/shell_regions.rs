@@ -76,6 +76,14 @@ enum Glyph {
     Team(String, bool),
     /// #EXP-2027: an online device's green dot.
     Online,
+    /// #EXP-2369 (cloud-device.json "PRESENCE IN LISTS"): a cloud device that
+    /// is not running: its state badge (tone dot + label) in the mark's place.
+    CloudState(domain::cloud_device::CloudBadge),
+}
+
+/// The mark glyph of a cloud device row drawn by its state.
+fn cloud_state_mark(row_id: &str) -> String {
+    format!("ide:cloud:{row_id}")
 }
 
 /// The screen as the fixture's `<kind>` or `<kind>:<id>`.
@@ -233,6 +241,19 @@ fn gather_devices(teams: &[String], glyphs: &mut HashMap<String, Glyph>, cx: &Ap
             mine: me.is_some() && row.user_id == me,
             online: crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now),
             shared_team_ids: row.shared_team_ids.clone(),
+        })
+        .map(|mut input| {
+            // #EXP-2369 (`devicePresence`): a cloud device that is not
+            // running is never online; its badge replaces dot + muting
+            // ([`shaped`]).
+            if let Some(row) = rows.iter().find(|row| row.id == input.id) {
+                let presence = crate::cloud_device::presence(row, input.online, cx);
+                input.online = presence.online;
+                if let Some(badge) = presence.badge {
+                    glyphs.insert(cloud_state_mark(&row.id), Glyph::CloudState(badge));
+                }
+            }
+            input
         })
         .collect();
     sidebar_device_rows(&inputs, teams)
@@ -470,13 +491,15 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
     for (team, rows) in all_teams.iter().zip(live_roots) {
         debug_assert_eq!(team.id, rows.0);
         for row in rows.1 {
+            // #PERF-31: the rows by reference (a clone per tree member
+            // copied every digest).
             let agent = row
                 .session_ids
                 .iter()
                 .rev()
-                .filter_map(|id| crate::session_data::session(id, cx))
-                .find(crate::session_data::session_is_working)
-                .or_else(|| crate::session_data::session(&row.root_id, cx))
+                .filter_map(|id| session_rows.get(id))
+                .find(|session| crate::session_data::session_is_working(session))
+                .or_else(|| session_rows.get(&row.root_id))
                 .and_then(|session| crate::run_rows::run_agent(session.cli.as_deref()));
             let icon = format!("ide:run:{}", row.root_id);
             glyphs.insert(icon.clone(), Glyph::Run(agent, crate::sidebar::running_row_state(row.busy, row.needs_you)));
@@ -484,7 +507,7 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
                 glyphs.insert(format!("ide:device:{}", row.root_id), Glyph::Device { device: device.clone(), row: row.root_id.clone() });
             }
             let team_mark = shown.contains(&team.id).then(|| team_mark_icon(&team.id));
-            if crate::chat_actions::chat_entries(&row.root_id, cx).contains(&domain::chats::ChatMenuEntry::Delete) {
+            if session_rows.get(&row.root_id).is_some_and(|root| crate::chat_actions::chat_entries_of(root, cx).contains(&domain::chats::ChatMenuEntry::Delete)) {
                 extras.deletable.insert(row.root_id.clone());
             }
 
@@ -518,6 +541,12 @@ fn shaped(input: &IdeSidebarInput, glyphs: &HashMap<String, Glyph>, hover: Optio
         let mine = input.devices.iter().any(|d| d.id == row["id"].as_str().unwrap_or_default() && d.team_mark.is_none());
         row["menu"] = json!(if mine { "device-mine" } else { "device-other" });
         row["editing"] = json!(extras.editing_device.as_deref() == row["id"].as_str());
+        // #EXP-2369: a cloud device by its state: not muted, its badge.
+        let cloud = cloud_state_mark(row["id"].as_str().unwrap_or_default());
+        if glyphs.contains_key(&cloud) {
+            row["muted"] = json!(false);
+            row["mark"] = json!(cloud);
+        }
     }
     for team in value["teams"].as_array_mut().into_iter().flatten() {
         let id = team["id"].clone();
@@ -712,6 +741,8 @@ pub(crate) struct SidebarRegion {
     doc: uicore_gpui::inline::Document,
     /// The `prs` the document's tree holds.
     prs_built: Value,
+    /// #PERF-31: a push from the rail's render (no notify: the frame shows it).
+    in_render: bool,
     glyphs: Rc<RefCell<HashMap<String, Glyph>>>,
     hover: Rc<RefCell<Option<String>>>,
     pub(crate) input: IdeSidebarInput,
@@ -800,6 +831,7 @@ impl SidebarRegion {
                 team_marks,
                 doc,
                 prs_built: json!([]),
+                in_render: false,
                 glyphs,
                 hover,
                 input: IdeSidebarInput::default(),
@@ -836,17 +868,17 @@ impl SidebarRegion {
             *self.team_marks.borrow_mut() = marks;
             out
         };
-        // A glyph is host-painted: its state changes without the data. The
-        // rail renders on every tick of a mark inside it (#LOGS-4): repaint
-        // the document only when a glyph or the Computer button changed.
-        let glyphs_changed = *self.glyphs.borrow() != glyphs;
+        // A glyph is host-painted: its state changes without the data.
+        // #PERF-31: no notify for it, nor for the rows' data: `refresh` runs
+        // in the rail's render, which renders the rows' surface (and so its
+        // glyphs) in this very frame; a notify now only re-rendered and
+        // re-prepainted the whole rail once more on the next frame.
         *self.glyphs.borrow_mut() = glyphs;
         self.input = input;
         self.extras = RowExtras { editing_device: self.extras.editing_device.take(), ..extras };
+        self.in_render = true;
         self.push(cx);
-        if glyphs_changed {
-            self.view.update(cx, |_, cx| cx.notify());
-        }
+        self.in_render = false;
         self.repaint_computer(cx);
     }
 
@@ -1079,7 +1111,7 @@ impl SidebarRegion {
         self.dev_open_row_menu(cx);
         self.dev_scroll_rows(cx);
         self.input.editing_folder = self.editing.borrow().clone();
-        let value = shaped(&self.input, &self.glyphs.borrow(), self.hover_shown.as_deref(), &self.extras);
+        let value = tracing::trace_span!("rail.shaped").in_scope(|| shaped(&self.input, &self.glyphs.borrow(), self.hover_shown.as_deref(), &self.extras));
         if self.focus_pending {
             self.focus_editing(&value, cx);
         }
@@ -1100,7 +1132,14 @@ impl SidebarRegion {
                 });
             }
         }
+        let in_render = self.in_render;
         self.view.update(cx, |view, cx| {
+            let _span = tracing::trace_span!("rail.set_data").entered();
+            if in_render {
+                let _ = view.set_data_in_render("/shell/rail", Some(json!(false)));
+                let _ = view.set_data_in_render("/shell/ide", Some(value));
+                return;
+            }
             // The IDE's sidebar never folds: the nodes the rail hides read it.
             let _ = view.set_data("/shell/rail", Some(json!(false)), cx);
             let _ = view.set_data("/shell/ide", Some(value), cx);
@@ -1856,6 +1895,7 @@ impl HostPlugin for RegionHost {
                 crate::user_avatar::team_avatar_of(image, size)
             }
             Glyph::Online => crate::sidebar::rail_dot(cx.theme().success).into_any_element(),
+            Glyph::CloudState(badge) => crate::cloud_device::presence_badge(badge, cx).into_any_element(),
         };
         Some(element)
     }

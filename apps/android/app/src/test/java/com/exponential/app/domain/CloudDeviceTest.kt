@@ -80,13 +80,16 @@ class CloudDeviceTest {
             "hoursUsedUp" to c.HOURS_USED_UP, "upgrade" to c.UPGRADE, "ownAccount" to c.OWN_ACCOUNT, "queued" to c.QUEUED,
             "resetTitle" to c.RESET_TITLE, "resetBody" to c.RESET_BODY, "resetConfirm" to c.RESET_CONFIRM,
             "deleteTitle" to c.DELETE_TITLE, "deleteBody" to c.DELETE_BODY, "deleteConfirm" to c.DELETE_CONFIRM,
-            "create" to c.CREATE, "tierSpec" to c.TIER_SPEC,
+            "create" to c.CREATE, "tierSpec" to c.TIER_SPEC, "firstPrompt" to c.FIRST_PROMPT,
         )
         assertEquals(fixture["copy"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }, mine)
         assertTrue("cloud" in DomainContract.deviceKindValues)
         assertEquals(fixture.str("defaultTier"), CloudDevice.DEFAULT_TIER)
+        val starter = fixture["starter"]!!.jsonObject
+        assertEquals(CloudDevice.Starter(starter.str("name"), starter.str("defaultBranch"), starter.str("remote")), CloudDevice.STARTER)
         val specimen = fixture["specimen"]!!.jsonObject
-        assertEquals(specimen.keys.toList(), CloudDevice.Specimen.all.keys.toList())
+        assertEquals(specimen.str("starterRemote"), CloudDevice.Specimen.starterRemote)
+        assertEquals(specimen.keys.filter { it != "starterRemote" }, CloudDevice.Specimen.all.keys.toList())
         for ((key, view) in CloudDevice.Specimen.all) {
             val v = specimen[key]!!.takeIf { it !is JsonNull }?.jsonObject
             val want = v?.let {
@@ -109,7 +112,32 @@ class CloudDeviceTest {
 
     @Test
     fun cardCases() {
-        for (c in cases("cardCases")) assertEquals(c.name, c.str("expected"), CloudDevice.createCard(c.strOrNull("state"), c.strOrNull("step")))
+        for (c in cases("cardCases")) assertEquals(c.name, c.str("expected"), CloudDevice.createCard(c.strOrNull("state"), c.strOrNull("step"), c.bool("firstPrompt")))
+    }
+
+    @Test
+    fun firstPromptCases() {
+        for (c in cases("firstPromptCases")) assertEquals(c.name, c.bool("expected"), CloudDevice.firstPrompt(c.strOrNull("starterRepositoryId"), c.int("sessions")))
+    }
+
+    @Test
+    fun stepCases() {
+        for (c in cases("stepCases")) assertEquals(c.name, c.strOrNull("expected"), CloudDevice.nextStep(c.strOrNull("step"), c.str("event"), c.bool("starterTeam")))
+    }
+
+    @Test
+    fun starterCases() {
+        for (c in cases("starterCases")) assertEquals(c.name, c.str("expected"), CloudDevice.starterRemote(c.str("team")))
+    }
+
+    @Test
+    fun planCases() {
+        for (c in cases("planCases")) assertEquals(c.name, c.bool("expected"), CloudDevice.planStep(c.bool("entitled"), c.bool("trialOffered")))
+    }
+
+    @Test
+    fun loginCases() {
+        for (c in cases("loginCases")) assertEquals(c.name, c.bool("expected"), CloudDevice.loginReachable(c.bool("online"), c.strOrNull("cloudState")))
     }
 
     @Test
@@ -232,5 +260,30 @@ class CloudDeviceTest {
     @Test
     fun kindCases() {
         for (c in cases("kindCases")) assertEquals(c.name, c.str("expected"), CloudDevice.kindIcon(c.str("kind")))
+    }
+
+    @Test
+    fun sessionAlertCases() {
+        for (c in cases("sessionAlertCases")) {
+            val cloud = c["cloud"]!!.takeIf { it !is JsonNull }?.jsonObject?.let {
+                CloudDevice.CloudLimitInput(it.str("tier"), it.long("activeSeconds"), it.str("periodEnd"))
+            }
+            val e = c["expected"]!!.jsonObject
+            val want = CloudDevice.SessionAlert(e.strOrNull("alert"), e.bool("sendDisabled"))
+            assertEquals(c.name, want, CloudDevice.sessionAlert(cloud, c.bool("weeklyAlert")))
+        }
+    }
+
+    @Test
+    fun presenceCases() {
+        for (c in cases("presenceCases")) {
+            val cloud = c["cloud"]!!.takeIf { it !is JsonNull }?.jsonObject?.let {
+                CloudDevice.CloudPresenceInput(it.str("state"), it.bool("queued"))
+            }
+            val e = c["expected"]!!.jsonObject
+            val badge = e["badge"]!!.takeIf { it !is JsonNull }?.jsonObject?.let { CloudDevice.Badge(it.str("label"), it.str("tone")) }
+            val want = CloudDevice.Presence(e.bool("online"), e.bool("muted"), badge, e.bool("pickable"))
+            assertEquals(c.name, want, CloudDevice.devicePresence(c.bool("online"), cloud))
+        }
     }
 }

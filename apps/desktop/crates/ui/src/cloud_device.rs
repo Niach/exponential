@@ -6,7 +6,9 @@
 //! - [`CloudCard`]: the FIRST card of the device-setup block (the Add device
 //!   dialog, onboarding's devices step), the same chrome as the desktop and
 //!   server cards: `create` = the tier rows + `copy.create`, `progress` = a
-//!   Progress bar over the four steps with the readiness marks.
+//!   Progress bar over the four steps with the readiness marks (a running
+//!   device on a step too), `firstPrompt` (#EXP-2372) = the starter
+//!   repository's row + `copy.firstPrompt`, which opens THE composer on it.
 //! - the device page of a `cloud` device: [`header_badges`] (tier + state),
 //!   [`gear_button`] (the `menu` items, Reset/Delete behind the destructive
 //!   confirm, then Device settings), [`limit_alert`] and [`usage_section`].
@@ -49,7 +51,9 @@ const METER_H: f32 = 6.;
 /// What an action through the seam asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CloudAct {
-    Create(String),
+    /// The tier, and the team the card is shown in (`cloud.create {teamId}`:
+    /// its owner gets the starter repository, #EXP-2372).
+    Create(String, Option<String>),
     Menu(String),
     Upgrade,
     OwnAccount,
@@ -61,7 +65,7 @@ impl CloudAct {
         let c = &CLOUD_DEVICE.copy;
         let device = c.title.to_lowercase();
         match self {
-            CloudAct::Create(_) => ("create".into(), device),
+            CloudAct::Create(..) => ("create".into(), device),
             CloudAct::Menu(key) => (key.clone(), device),
             CloudAct::Upgrade => ("upgrade".into(), device),
             CloudAct::OwnAccount => {
@@ -184,6 +188,47 @@ impl CloudDeviceSource {
         Self::mine_row(cx).map(|row| Self::view_of(&row, cx))
     }
 
+    /// The live `cloud_devices` state of a synced device row (`None` = not a
+    /// cloud device): `login_reachable`'s `cloudState`.
+    pub(crate) fn state_of(row: &DeviceRow, cx: &App) -> Option<String> {
+        let store = sync::Store::try_global(cx)?;
+        let rows = store.collections().cloud_devices.read(cx);
+        rows.iter()
+            .find(|cloud| cloud.device_row_id.as_deref() == Some(row.id.as_str()) && cloud.state != "deleted")
+            .map(|cloud| cloud.state.clone())
+    }
+
+    /// #EXP-2372: the person's own device's first prompt (`firstPrompt`: a
+    /// starter repository and no session, ended ones included, on its
+    /// machine yet). `team_id` = the team the card is shown in (the
+    /// composer's team and the remote's slug while the repository row has
+    /// not synced).
+    pub(crate) fn first_prompt(team_id: Option<&str>, cx: &App) -> Option<FirstPrompt> {
+        let row = Self::mine_row(cx)?;
+        let store = sync::Store::try_global(cx)?;
+        let collections = store.collections();
+        let device_id = row
+            .device_row_id
+            .as_deref()
+            .and_then(|id| collections.devices.read(cx).get(id).and_then(|device| device.device_id.clone()));
+        let sessions = device_id.as_deref().map(|id| model::device_sessions(collections.sessions.read(cx).iter(), id)).unwrap_or(0);
+        if !model::first_prompt(row.starter_repository_id.as_deref(), sessions) {
+            return None;
+        }
+        let repository_id = row.starter_repository_id?;
+        let (team_id, remote) = match collections.repository(&repository_id, cx) {
+            Some(repo) => {
+                let remote = domain::sidebar_tree::repository_clone_url(repo.provider(), &repo.full_name);
+                (Some(repo.team_id), remote)
+            }
+            None => {
+                let slug = team_id.and_then(|id| collections.teams.read(cx).get(id).and_then(|team| team.slug.clone()));
+                (team_id.map(str::to_string), model::starter_remote(slug.as_deref().unwrap_or(&CLOUD_DEVICE.starter.name)))
+            }
+        };
+        Some(FirstPrompt { team_id, repository_id: Some(repository_id), device_id, remote })
+    }
+
     /// The view of a synced device row: the live `cloud_devices` row naming
     /// it (`None` = not a cloud device).
     pub(crate) fn view(row: &DeviceRow, cx: &App) -> Option<CloudDeviceView> {
@@ -211,9 +256,9 @@ impl CloudDeviceSource {
     pub(crate) fn act(act: CloudAct, cx: &mut App) {
         let (verb, thing) = act.words();
         let target = match &act {
-            CloudAct::Create(_) => None,
+            CloudAct::Create(_, team_id) => Err(team_id.clone()),
             CloudAct::Menu(key) => match Self::mine_row(cx) {
-                Some(row) => Some((key.clone(), row.id)),
+                Some(row) => Ok((key.clone(), row.id)),
                 None => return crate::action_error::failed_action(&verb, &thing, None, cx),
             },
             CloudAct::Upgrade | CloudAct::OwnAccount => return crate::action_error::failed_action(&verb, &thing, None, cx),
@@ -229,8 +274,8 @@ impl CloudDeviceSource {
                 .background_executor()
                 .spawn(async move {
                     match target {
-                        None => api::cloud::cloud_create(&trpc),
-                        Some((action, id)) => api::cloud::cloud_act(&trpc, &action, &id),
+                        Err(team_id) => api::cloud::cloud_create(&trpc, team_id.as_deref()),
+                        Ok((action, id)) => api::cloud::cloud_act(&trpc, &action, &id),
                     }
                 })
                 .await;
@@ -248,6 +293,40 @@ impl CloudDeviceSource {
             });
         })
         .detach();
+    }
+}
+
+/// #EXP-2372: what the `firstPrompt` card shows and opens: the starter
+/// repository's remote, and the composer's team, repository and device.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FirstPrompt {
+    pub(crate) team_id: Option<String>,
+    pub(crate) repository_id: Option<String>,
+    /// The cloud device's `devices.device_id` (the composer's Device pick).
+    pub(crate) device_id: Option<String>,
+    pub(crate) remote: String,
+}
+
+impl FirstPrompt {
+    /// The composer seed: the team, the repository and the device picked.
+    pub(crate) fn seed(&self) -> crate::navigation::ChatSeed {
+        crate::navigation::ChatSeed {
+            team_id: self.team_id.clone(),
+            repository_id: self.repository_id.clone(),
+            device_id: self.device_id.clone(),
+            ..Default::default()
+        }
+    }
+}
+
+/// Opens THE composer for `first` (closing the dialog the card sits in
+/// first, the Add device dialog's).
+pub(crate) fn open_first_prompt(first: &FirstPrompt, window: &mut Window, cx: &mut App) {
+    let seed = first.seed();
+    if crate::native_dialog::has_open_dialog(window, cx) {
+        crate::native_dialog::close_then(window, cx, move |window, cx| crate::navigation::navigate_to_chat(window, cx, seed));
+    } else {
+        crate::navigation::navigate_to_chat(window, cx, seed);
     }
 }
 
@@ -292,19 +371,25 @@ fn specimen_act(act: CloudAct, cx: &mut App) {
     crate::action_error::failed_action(&verb, &thing, None, cx);
 }
 
-/// Whether the live device-setup block draws the cloud card.
-pub(crate) fn live_card_shows(cx: &mut App) -> bool {
+/// Whether the live device-setup block draws the cloud card (`team_id` =
+/// the team it is shown in).
+pub(crate) fn live_card_shows(team_id: Option<&str>, cx: &mut App) -> bool {
     CloudDeviceSource::watch(cx);
     if !CloudDeviceSource::enabled(cx) {
         return false;
     }
     let mine = CloudDeviceSource::mine(cx);
-    model::create_card(mine.as_ref().map(|v| v.state.as_str()), mine.as_ref().and_then(|v| v.step.as_deref())) != CreateCard::None
+    let first = CloudDeviceSource::first_prompt(team_id, cx).is_some();
+    model::create_card(mine.as_ref().map(|v| v.state.as_str()), mine.as_ref().and_then(|v| v.step.as_deref()), first) != CreateCard::None
 }
 
 // ---------------------------------------------------------------------------
 // The create card
 // ---------------------------------------------------------------------------
+
+/// The setup wizard's hook before the first prompt opens the composer (it
+/// stamps onboarding complete and closes the wizard).
+pub(crate) type BeforeFirstPrompt = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// The device-setup block's cloud card.
 pub(crate) struct CloudCard {
@@ -314,15 +399,38 @@ pub(crate) struct CloudCard {
     /// `Some` = a specimen's fixed view (`Some(None)` = no device); `None` =
     /// the seam's `mine()`.
     specimen: Option<Option<CloudDeviceView>>,
+    /// The specimen's first prompt (its `firstPrompt` view).
+    specimen_first: Option<FirstPrompt>,
+    /// The team the card is shown in (`cloud.create {teamId}`).
+    team_id: Option<String>,
+    before_first_prompt: Option<BeforeFirstPrompt>,
 }
 
 impl CloudCard {
-    pub(crate) fn live(id: &str) -> Self {
-        Self { id: id.to_string().into(), selected: None, specimen: None }
+    pub(crate) fn live(id: &str, team_id: Option<String>) -> Self {
+        Self { id: id.to_string().into(), selected: None, specimen: None, specimen_first: None, team_id, before_first_prompt: None }
     }
 
     pub(crate) fn specimen(id: &str, view: Option<CloudDeviceView>) -> Self {
-        Self { id: id.to_string().into(), selected: None, specimen: Some(view) }
+        Self { id: id.to_string().into(), selected: None, specimen: Some(view), specimen_first: None, team_id: None, before_first_prompt: None }
+    }
+
+    /// The specimen's `firstPrompt` card (remote = `specimen.starterRemote`).
+    pub(crate) fn specimen_first_prompt(id: &str, view: Option<CloudDeviceView>) -> Self {
+        let first = FirstPrompt { team_id: None, repository_id: None, device_id: None, remote: CLOUD_DEVICE.specimen.starter_remote.clone() };
+        Self { specimen_first: Some(first), ..Self::specimen(id, view) }
+    }
+
+    pub(crate) fn before_first_prompt(mut self, hook: BeforeFirstPrompt) -> Self {
+        self.before_first_prompt = Some(hook);
+        self
+    }
+
+    fn first_prompt(&self, cx: &App) -> Option<FirstPrompt> {
+        match &self.specimen {
+            Some(_) => self.specimen_first.clone(),
+            None => CloudDeviceSource::first_prompt(self.team_id.as_deref(), cx),
+        }
     }
 
     fn view(&self, cx: &App) -> Option<CloudDeviceView> {
@@ -341,6 +449,7 @@ impl CloudCard {
         let selected = if live { CloudDeviceSource::entitled_tier(cx) } else { self.selected.clone() };
         let rows = model::tier_rows(selected.as_deref());
         let pick = rows.iter().find(|row| row.selected).map(|row| row.key.clone()).unwrap_or_else(|| CLOUD_DEVICE.default_tier.clone());
+        let team_id = self.team_id.clone();
         let list = v_flex().gap_2().children(rows.into_iter().enumerate().map(|(ix, row)| {
             let key = row.key.clone();
             let label = SharedString::from(format!("{} {}", row.label, row.spec));
@@ -377,7 +486,7 @@ impl CloudCard {
                         .web_sm()
                         .label(CLOUD_DEVICE.copy.create.clone())
                         .on_click(move |_, _, cx| {
-                            let act = CloudAct::Create(pick.clone());
+                            let act = CloudAct::Create(pick.clone(), team_id.clone());
                             if live { CloudDeviceSource::act(act, cx) } else { specimen_act(act, cx) }
                         }),
                 ),
@@ -394,6 +503,50 @@ impl CloudCard {
                     .accessibility_label(CLOUD_DEVICE.copy.title.clone()),
             )
             .child(v_flex().gap_2().children(progress.steps.iter().map(|step| step_row(step, cx))))
+    }
+
+    /// #EXP-2372: the title row, the starter repository's row, the primary
+    /// `copy.firstPrompt`.
+    fn render_first_prompt(&self, first: FirstPrompt, cx: &App) -> Div {
+        let theme = cx.theme();
+        let remote = SharedString::from(first.remote.clone());
+        let repo_row = h_flex()
+            .id(SharedString::from(format!("{}-repository", self.id)))
+            .role(gpui::Role::ListItem)
+            .aria_label(remote.clone())
+            .w_full()
+            .min_w_0()
+            .items_center()
+            .gap_3()
+            .px_3()
+            .py_2()
+            .rounded(px(theme::tokens::radius::MD))
+            .border_1()
+            .border_color(theme::tokens::glass::STROKE_CARD.to_hsla())
+            .child(Icon::new(registry::UI_REPOSITORY).size_4().flex_shrink_0().text_color(theme.muted_foreground))
+            .child(div().flex_1().min_w_0().truncate().text_sm().text_color(theme.foreground).child(remote));
+        let live = self.specimen.is_none();
+        let hook = self.before_first_prompt.clone();
+        crate::device_setup::card_shell()
+            .child(crate::device_setup::card_header(registry::UI_CLOUD, CLOUD_DEVICE.copy.title.clone()))
+            .child(repo_row)
+            .child(
+                h_flex().child(
+                    Button::new(SharedString::from(format!("{}-first-prompt", self.id)))
+                        .primary()
+                        .web_sm()
+                        .label(CLOUD_DEVICE.copy.first_prompt.clone())
+                        .on_click(move |_, window, cx| {
+                            if !live {
+                                return;
+                            }
+                            if let Some(hook) = hook.as_ref() {
+                                hook(window, cx);
+                            }
+                            open_first_prompt(&first, window, cx);
+                        }),
+                ),
+            )
     }
 }
 
@@ -438,10 +591,12 @@ impl Render for CloudCard {
             return div();
         }
         let view = self.view(cx);
-        let card = model::create_card(view.as_ref().map(|v| v.state.as_str()), view.as_ref().and_then(|v| v.step.as_deref()));
-        match (card, view) {
-            (CreateCard::Create, _) => self.render_create(cx),
-            (CreateCard::Progress, Some(view)) => self.render_progress(&view, cx),
+        let first = self.first_prompt(cx);
+        let card = model::create_card(view.as_ref().map(|v| v.state.as_str()), view.as_ref().and_then(|v| v.step.as_deref()), first.is_some());
+        match (card, view, first) {
+            (CreateCard::Create, _, _) => self.render_create(cx),
+            (CreateCard::Progress, Some(view), _) => self.render_progress(&view, cx),
+            (CreateCard::FirstPrompt, _, Some(first)) => self.render_first_prompt(first, cx),
             _ => div(),
         }
     }
@@ -467,12 +622,7 @@ fn tone_color(tone: &str, cx: &App) -> gpui::Hsla {
 pub(crate) fn header_badges(view: &CloudDeviceView, cx: &App) -> Vec<AnyElement> {
     let mut out = vec![crate::device_sandbox::tag_frame(cx).font_weight(gpui::FontWeight::SEMIBOLD).child(view.tier_label()).into_any_element()];
     if let Some(badge) = view.state_badge() {
-        out.push(
-            crate::device_sandbox::tag_frame(cx)
-                .child(crate::surface::live_dot(tone_color(&badge.tone, cx), false))
-                .child(SharedString::from(badge.label))
-                .into_any_element(),
-        );
+        out.push(presence_badge(&badge, cx).into_any_element());
     }
     out
 }
@@ -652,6 +802,65 @@ pub(crate) fn page_sections(id: &str, view: &CloudDeviceView, device: Option<&st
     v_flex().w_full().min_w_0().gap_6().children(limit_alert(id, view, device, cx)).child(usage_section(view, cx))
 }
 
+// ---------------------------------------------------------------------------
+// At a session, in lists
+// ---------------------------------------------------------------------------
+
+/// The cloud Alert's test id at a session (web `cloud-device-limit`).
+pub(crate) const LIMIT_TEST_ID: &str = "cloud-device-limit";
+
+/// The cloud view of the device a session runs on (`device_id` = the
+/// session's `devices.device_id`; `None` = not a cloud device, or its
+/// cloud_devices row is not synced).
+pub(crate) fn session_view(device_id: Option<&str>, cx: &App) -> Option<CloudDeviceView> {
+    let device_id = device_id?;
+    let store = sync::Store::try_global(cx)?;
+    let devices = store.collections().devices.read(cx);
+    devices
+        .iter()
+        .filter(|row| row.device_id.as_deref() == Some(device_id))
+        .find_map(|row| CloudDeviceSource::view(row, cx))
+}
+
+/// #EXP-2369 (cloud-device.json "AT A SESSION", `sessionAlert`): which ONE
+/// Alert the dock's limit slot draws for `session_id` (the cloud one wins
+/// over the weekly one) and whether Send is walled, with the session's cloud
+/// view (`None` = not a cloud device).
+pub(crate) fn session_alert(session_id: &str, device_id: Option<&str>, cx: &App) -> (model::SessionAlert, Option<CloudDeviceView>) {
+    let view = session_view(device_id, cx);
+    let weekly = crate::weekly_usage::view(session_id).is_some_and(|weekly| weekly.alert.is_some());
+    let cloud = view.as_ref().map(|view| (view.tier.as_str(), view.active_seconds, view.period_end.as_str()));
+    (model::session_alert(cloud, weekly), view)
+}
+
+/// Whether `session_id`'s Send is walled (`sessionAlert.sendDisabled`: the
+/// weekly or the cloud Alert shows). Stop still stops.
+pub(crate) fn session_send_disabled(session_id: &str, device_id: Option<&str>, cx: &App) -> bool {
+    session_alert(session_id, device_id, cx).0.send_disabled
+}
+
+/// #EXP-2369 (cloud-device.json "PRESENCE IN LISTS", `devicePresence`): how a
+/// device row in a list or sidebar draws, `online` = its heartbeat. A cloud
+/// device that is not running = no live dot, not muted, its state badge.
+pub(crate) fn presence(row: &DeviceRow, online: bool, cx: &App) -> model::DevicePresence {
+    let view = CloudDeviceSource::view(row, cx);
+    model::device_presence(online, view.as_ref().map(|view| (view.state.as_str(), view.queued)))
+}
+
+/// The state badge of a list row (`devicePresence.badge`): the tone dot +
+/// its label, the device page's state badge.
+pub(crate) fn presence_badge(badge: &model::CloudBadge, cx: &App) -> Div {
+    crate::device_sandbox::tag_frame(cx)
+        .flex_shrink_0()
+        .child(crate::surface::live_dot(tone_color(&badge.tone, cx), false))
+        .child(SharedString::from(badge.label.clone()))
+}
+
+/// The cloud device's default glyph name (`kindIcon`).
+pub(crate) fn kind_glyph_name() -> &'static str {
+    model::kind_icon("cloud")
+}
+
 /// The cloud device's header glyph (`kindIcon`) when no icon was picked.
 pub(crate) fn kind_glyph() -> crate::icons::ExpIcon {
     registry::icon_by_name(model::kind_icon("cloud")).unwrap_or(registry::UI_CLOUD)
@@ -665,7 +874,7 @@ mod tests {
     fn act_words_read_the_fixture() {
         assert_eq!(CloudAct::Menu("reset".into()).words(), ("reset".into(), "cloud device".into()));
         assert_eq!(CloudAct::OwnAccount.words(), ("use".into(), "own account".into()));
-        assert_eq!(CloudAct::Create("s".into()).words().0, "create");
+        assert_eq!(CloudAct::Create("s".into(), None).words().0, "create");
     }
 
     #[test]

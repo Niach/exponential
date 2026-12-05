@@ -10,7 +10,7 @@ import { CONVERSATION_COLUMNS } from "@/lib/shape-columns"
 // session's own (kind `session`), so a row is visible exactly when its
 // session is: the mirrored `shared` / `owner_id` replay the session rule
 // (`buildSessionVisibleWhere`). Step 2 (NEW-8) adds dm/channel rows whose
-// readers are their `conversation_members` (server-only until then).
+// readers are their members.
 export const Route = createFileRoute(`/api/shapes/conversations`)({
   server: {
     handlers: {

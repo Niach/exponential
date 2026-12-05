@@ -36,6 +36,17 @@ final class AgentsViewModel {
     /// page only. Nil (the Agent page, the onboarding step) = the accounts
     /// are still derived but nothing is ever queued from there.
     var devicesApi: DevicesApi?
+    /// #EXP-2473: the synced `cloud_devices` rows' state by the `devices`
+    /// ROW id they name (`device_row_id`; deleted rows dropped): what
+    /// `presence` reads.
+    private(set) var cloudStates: [String: CloudDeviceRows.State] = [:]
+
+    /// #EXP-2369/#EXP-2473 (cloud-device.json `devicePresence`): a listed
+    /// device by its cloud state; not a cloud device = the heartbeat.
+    /// `pickable` = a picker offers it (a send wakes a suspended one).
+    func presence(_ device: SteerDevice) -> CloudDevice.Presence {
+        CloudDeviceRows.presence(device, states: cloudStates)
+    }
 
     /// The composer's team, kept current by the surrounding view. It scopes
     /// `devices`
@@ -72,6 +83,7 @@ final class AgentsViewModel {
     private var livenessTask: Task<Void, Never>?
     private var deviceTask: Task<Void, Never>?
     private var userTask: Task<Void, Never>?
+    private var cloudTask: Task<Void, Never>?
     /// EXP-656: wakes when our own `devices` shape completes a poll — the
     /// missing foreground re-derivation hook. Presence is only as current as
     /// that cursor, so a machine's badge must repaint the moment it advances
@@ -119,6 +131,17 @@ final class AgentsViewModel {
                 }
             } catch {}
         }
+        // #EXP-2473: the cloud devices' state (`presence`).
+        let cloudObservation = ValueObservation.tracking { db in
+            try CloudDeviceRows.fetchStates(db)
+        }
+        cloudTask = Task { [weak self] in
+            do {
+                for try await next in cloudObservation.values(in: pool) {
+                    if self?.cloudStates != next { self?.cloudStates = next }
+                }
+            } catch {}
+        }
         let userObservation = ValueObservation.tracking { db in
             try UserEntity.fetchAll(db)
         }
@@ -162,6 +185,8 @@ final class AgentsViewModel {
         deviceTask = nil
         userTask?.cancel()
         userTask = nil
+        cloudTask?.cancel()
+        cloudTask = nil
         freshnessTask?.cancel()
         freshnessTask = nil
     }

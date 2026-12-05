@@ -69,12 +69,18 @@ final class CloudDeviceFixtureTests: XCTestCase {
             "upgrade": c.upgrade, "ownAccount": c.ownAccount, "queued": c.queued,
             "resetTitle": c.resetTitle, "resetBody": c.resetBody, "resetConfirm": c.resetConfirm,
             "deleteTitle": c.deleteTitle, "deleteBody": c.deleteBody, "deleteConfirm": c.deleteConfirm,
-            "create": c.create, "tierSpec": c.tierSpec,
+            "create": c.create, "tierSpec": c.tierSpec, "firstPrompt": c.firstPrompt,
         ]
         XCTAssertEqual(ours, f["copy"] as? [String: String])
         XCTAssertTrue(DomainContract.deviceKindValues.contains("cloud"))
         XCTAssertEqual(CloudDevice.defaultTier, try str(f, "defaultTier"))
-        let specimen = try XCTUnwrap(f["specimen"] as? Object)
+        let starter = try XCTUnwrap(f["starter"] as? [String: String])
+        XCTAssertEqual(
+            starter,
+            ["name": CloudDevice.Starter.name, "defaultBranch": CloudDevice.Starter.defaultBranch, "remote": CloudDevice.Starter.remote]
+        )
+        var specimen = try XCTUnwrap(f["specimen"] as? Object)
+        XCTAssertEqual(CloudDevice.Specimen.starterRemote, specimen.removeValue(forKey: "starterRemote") as? String)
         XCTAssertEqual(Set(specimen.keys), Set(CloudDevice.Specimen.all.keys))
         for (key, value) in specimen {
             let want: CloudDevice.View? = try (value as? Object).map {
@@ -240,7 +246,78 @@ final class CloudDeviceFixtureTests: XCTestCase {
 
     func testCardCases() throws {
         for c in try cases("cardCases") {
-            XCTAssertEqual(CloudDevice.createCard(state: opt(c, "state"), step: opt(c, "step")), try str(c, "expected"), name(c))
+            XCTAssertEqual(
+                CloudDevice.createCard(state: opt(c, "state"), step: opt(c, "step"), firstPrompt: try bool(c, "firstPrompt")),
+                try str(c, "expected"), name(c)
+            )
+        }
+    }
+
+    // #EXP-2372: zero-setup onboarding.
+
+    func testFirstPromptCases() throws {
+        for c in try cases("firstPromptCases") {
+            XCTAssertEqual(
+                CloudDevice.firstPrompt(starterRepositoryId: opt(c, "starterRepositoryId"), sessions: try int(c, "sessions")),
+                try bool(c, "expected"), name(c)
+            )
+        }
+    }
+
+    func testStepCases() throws {
+        for c in try cases("stepCases") {
+            XCTAssertEqual(
+                CloudDevice.nextStep(step: opt(c, "step"), event: try str(c, "event"), starterTeam: try bool(c, "starterTeam")),
+                opt(c, "expected"), name(c)
+            )
+        }
+    }
+
+    func testStarterCases() throws {
+        for c in try cases("starterCases") {
+            XCTAssertEqual(CloudDevice.starterRemote(teamSlug: try str(c, "team")), try str(c, "expected"), name(c))
+        }
+    }
+
+    func testPlanCases() throws {
+        for c in try cases("planCases") {
+            XCTAssertEqual(
+                CloudDevice.planStep(entitled: try bool(c, "entitled"), trialOffered: try bool(c, "trialOffered")),
+                try bool(c, "expected"), name(c)
+            )
+        }
+    }
+
+    func testLoginCases() throws {
+        for c in try cases("loginCases") {
+            XCTAssertEqual(
+                CloudDevice.loginReachable(online: try bool(c, "online"), cloudState: opt(c, "cloudState")),
+                try bool(c, "expected"), name(c)
+            )
+        }
+    }
+
+    func testSessionAlertCases() throws {
+        for c in try cases("sessionAlertCases") {
+            let cloud = try (c["cloud"] as? Object).map {
+                (tier: try str($0, "tier"), activeSeconds: try int64($0, "activeSeconds"), periodEnd: try str($0, "periodEnd"))
+            }
+            let e = try XCTUnwrap(c["expected"] as? Object)
+            let want = CloudDevice.SessionAlert(alert: opt(e, "alert"), sendDisabled: try bool(e, "sendDisabled"))
+            XCTAssertEqual(CloudDevice.sessionAlert(cloud: cloud, weeklyAlert: try bool(c, "weeklyAlert")), want, name(c))
+        }
+    }
+
+    func testPresenceCases() throws {
+        for c in try cases("presenceCases") {
+            let cloud = try (c["cloud"] as? Object).map { (state: try str($0, "state"), queued: try bool($0, "queued")) }
+            let e = try XCTUnwrap(c["expected"] as? Object)
+            let want = CloudDevice.Presence(
+                online: try bool(e, "online"), muted: try bool(e, "muted"),
+                badge: (e["badge"] as? [String: String]).map { CloudDevice.Badge(label: $0["label"]!, tone: $0["tone"]!) },
+                pickable: try bool(e, "pickable")
+            )
+            XCTAssertEqual(CloudDevice.devicePresence(online: try bool(c, "online"), cloud: cloud), want, name(c))
         }
     }
 }

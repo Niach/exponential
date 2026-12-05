@@ -60,13 +60,14 @@ private fun AppAgentSlotBody(editable: Boolean, viewModel: AgentSettingsViewMode
 
     val all = teamDevices.orEmpty()
     val rows = Apps.AgentSlot.rows(
-        all.map { Apps.AgentSlot.Device(it.deviceId, it.online, row.teamId in it.sharedTeamIds) },
+        all.map { Apps.AgentSlot.Device(it.deviceId, it.pickable, row.teamId in it.sharedTeamIds) },
     )
     val byId = all.associateBy { it.deviceId }
     val pickerDevices = rows.map { entry ->
         byId[entry.id]?.toPickerDevice(startGate = false)?.copy(
             disabled = entry.disabled,
-            description = if (entry.disabled) "Offline" else null,
+            // #EXP-2466: a cloud device a send wakes = its state badge's label.
+            description = if (entry.disabled) "Offline" else byId[entry.id]?.presence?.badge?.label,
         ) ?: DevicePickerDevice(id = entry.id, name = Apps.AgentSlot.EACH_MEMBER)
     }
     val device = slot?.let(byId::get)

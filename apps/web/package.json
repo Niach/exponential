@@ -22,6 +22,7 @@
     "rows:generate": "bun scripts/rows-manifest.ts",
     "screenshots:ids": "bun scripts/screenshot-ids.ts",
     "screenshots:prune-devices": "bun scripts/screenshot-prune-devices.ts",
+    "screenshots:clear-drafts": "bun scripts/screenshot-clear-drafts.ts",
     "screenshots:desktop": "bun scripts/screenshot-desktop.ts",
     "screenshots:social": "bun scripts/capture-social-shots.ts",
     "capture:views": "bun scripts/capture-views.ts",

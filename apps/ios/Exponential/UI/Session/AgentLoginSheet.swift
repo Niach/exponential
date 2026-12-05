@@ -133,7 +133,7 @@ struct AgentLoginSheet: View {
     private var statusLine: some View {
         HStack(spacing: 8) {
             if pendingLogin || pendingCode {
-                ProgressView().controlSize(.small).tint(.white)
+                InlineSpinner(size: InlineSpinner.compact, color: .white)
             }
             Text(statusText)
                 .font(.expCaption)

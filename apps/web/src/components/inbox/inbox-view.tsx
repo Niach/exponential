@@ -2,7 +2,6 @@ import { useMemo, useState } from "react"
 import { isGroupChatRoot } from "@/lib/group-chat"
 import { Link, useNavigate, useParams } from "@tanstack/react-router"
 import { inArray, useLiveQuery } from "@tanstack/react-db"
-import { Bell } from "lucide-react"
 import { Button, conceptIcon, ListRow, LiveDot } from "@exp/ui"
 import { Empty } from "@/components/empty"
 import type { NotificationType } from "@exp/db-schema/domain"
@@ -27,6 +26,8 @@ import { sessionTarget } from "@/lib/session-back"
 import type { SessionRow } from "@/lib/session-tree"
 import { cn } from "@/lib/utils"
 import { compactRelativeTime as relativeTime } from "@/lib/relative-time"
+
+const Bell = conceptIcon(`nav-notifications`)
 
 // EXP-273: derived from the shared registry rather than hand-listed, so the
 // inbox can't drift from the other three clients (it had: `issue_mention`

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,6 +54,7 @@ import com.exponential.app.ui.components.GlassSheet
 import com.exponential.app.ui.components.GlassTextField
 import com.exponential.app.ui.components.GroupDivider
 import com.exponential.app.ui.components.IconPicker
+import com.exponential.app.ui.components.InlineSpinner
 import com.exponential.app.ui.components.LaunchOptionsSection
 import com.exponential.app.ui.components.LaunchOptionsVariant
 import com.exponential.app.ui.components.OptionGroup
@@ -394,8 +394,10 @@ fun DeviceSettingsSheet(
                                     },
                             )
                             if (nameBusy) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp).padding(end = 2.dp),
+                                InlineSpinner(
+                                    // The 14dp box keeps its 2dp end inset: a 12dp ring at its top start.
+                                    modifier = Modifier.size(14.dp).padding(end = 2.dp, bottom = 2.dp),
+                                    size = 12.dp,
                                     strokeWidth = 2.dp,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )

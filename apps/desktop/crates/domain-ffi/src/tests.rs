@@ -35,7 +35,8 @@ fn iso_ms(iso: &str) -> i64 {
 
 // ── exports.json ─────────────────────────────────────────────────────────
 
-/// Every `#[uniffi::export] pub fn` of the crate, sorted.
+/// Every `#[uniffi::export] pub fn` of the crate, and every method of an
+/// exported object's `impl` as `Object.method`, sorted.
 fn exported_functions() -> Vec<String> {
     let sources = [include_str!("ci_page.rs"), include_str!("ci_run.rs"), include_str!("code_view.rs"), include_str!("diff.rs")];
     let mut names = Vec::new();
@@ -46,7 +47,18 @@ fn exported_functions() -> Vec<String> {
                 continue;
             }
             let next = lines.next().unwrap_or_default().trim();
-            let name = next.strip_prefix("pub fn ").and_then(|rest| rest.split('(').next()).expect("an export is a pub fn");
+            if let Some(object) = next.strip_prefix("impl ").and_then(|rest| rest.strip_suffix(" {")) {
+                for line in lines.by_ref() {
+                    if line == "}" {
+                        break;
+                    }
+                    if let Some(method) = line.trim().strip_prefix("pub fn ").and_then(|rest| rest.split('(').next()) {
+                        names.push(format!("{object}.{method}"));
+                    }
+                }
+                continue;
+            }
+            let name = next.strip_prefix("pub fn ").and_then(|rest| rest.split('(').next()).expect("an export is a pub fn or an impl");
             names.push(name.to_string());
         }
     }
@@ -651,4 +663,306 @@ fn ci_page_views_match_the_domain_through_the_binding() {
             }
         }
     }
+}
+
+/// #EXP-2452: a tab's snapshot = the per-section exports over the same input.
+#[test]
+fn ci_page_snapshot_is_the_sections_in_one_call() {
+    let input = ci_page_scenario().unwrap();
+    let filter = DcCiRunFilter { status: Some(DcCiFilter::Failed), repository_id: None, source: None };
+    let kinds = Some(vec![DcCiRunKind::PullRequest]);
+    let overview = ci_page_snapshot(input.clone(), DcCiTab::Overview, filter.clone(), kinds.clone(), Some("repo-engine".into())).unwrap();
+    assert_eq!(overview.tab_counts, ci_page_tab_counts(input.clone()).unwrap());
+    assert_eq!(overview.repo_options, ci_page_repo_options(input.clone()).unwrap());
+    assert_eq!(overview.runner_chip, ci_page_runner_chip(input.clone()).unwrap());
+    assert_eq!(overview.run_groups, ci_page_run_groups(input.clone(), filter.clone(), kinds.clone()).unwrap());
+    assert_eq!(overview.needs_you, ci_page_needs_you(input.clone()).unwrap());
+    assert_eq!(overview.running_now, ci_page_running_now(input.clone(), Some("repo-engine".into())).unwrap());
+    assert!(overview.queue.is_empty() && overview.runner_rows.is_empty());
+    let train = ci_page_snapshot(input.clone(), DcCiTab::Train, filter.clone(), None, None).unwrap();
+    assert_eq!(train.queue, ci_page_queue(input.clone()).unwrap());
+    assert!(train.needs_you.is_empty() && train.run_groups.is_empty() && train.runner_rows.is_empty());
+    let runners = ci_page_snapshot(input.clone(), DcCiTab::Runners, filter, None, None).unwrap();
+    assert_eq!(runners.runner_rows, ci_page_runner_rows(input).unwrap());
+    assert!(runners.queue.is_empty() && runners.repo_options.is_empty());
+}
+
+/// #EXP-2452: the index answers what the one-shot snapshot answers over the
+/// same rows: after every table was sent whole, after a row changed in place,
+/// after a run arrived and one left (edits), after a reorder (an order), and a
+/// stale patch fails whole, applying nothing.
+#[test]
+fn ci_page_index_is_the_snapshot_over_the_rows_it_holds() {
+    fn order<T>(rows: &[T], id: impl Fn(&T) -> &String) -> Option<Vec<String>> {
+        Some(rows.iter().map(|row| id(row).clone()).collect())
+    }
+    let input = ci_page_scenario().unwrap();
+    let whole = |i: &DcCiPageInput| DcCiPagePatch {
+        viewer_id: Some(i.viewer_id.clone()),
+        runs: Some(DcCiRunsPatch { order: order(&i.runs, |r| &r.id), rows: i.runs.clone(), ..Default::default() }),
+        jobs: Some(DcCiJobsPatch { order: order(&i.jobs, |r| &r.id), rows: i.jobs.clone(), ..Default::default() }),
+        repos: Some(DcCiReposPatch { order: order(&i.repos, |r| &r.id), rows: i.repos.clone(), ..Default::default() }),
+        pull_requests: Some(DcCiPullRequestsPatch { order: order(&i.pull_requests, |r| &r.id), rows: i.pull_requests.clone(), ..Default::default() }),
+        sessions: Some(DcCiSessionsPatch { order: order(&i.sessions, |r| &r.id), rows: i.sessions.clone(), ..Default::default() }),
+        runners: Some(DcCiRunnersPatch { order: order(&i.runners, |r| &r.id), rows: i.runners.clone(), ..Default::default() }),
+        users: Some(DcCiUsersPatch { order: order(&i.users, |r| &r.id), rows: i.users.clone(), ..Default::default() }),
+        trains: Some(DcCiTrainsPatch { order: order(&i.trains, |r| &r.id), rows: i.trains.clone(), ..Default::default() }),
+        train_events: Some(DcCiTrainEventsPatch { order: order(&i.train_events, |r| &r.id), rows: i.train_events.clone(), ..Default::default() }),
+    };
+    let query = |i: &DcCiPageInput, tab, filter: &DcCiRunFilter, repository_id: Option<&str>| DcCiPageQuery {
+        tab,
+        filter: filter.clone(),
+        kinds: None,
+        repository_id: repository_id.map(Into::into),
+        now: i.now.clone(),
+        utc_offset_minutes: i.utc_offset_minutes,
+    };
+    let any = DcCiRunFilter { status: None, repository_id: None, source: None };
+    let same = |index: &DcCiPageIndex, i: &DcCiPageInput, patch: DcCiPagePatch| {
+        let mut patch = Some(patch);
+        for tab in [DcCiTab::Overview, DcCiTab::Train, DcCiTab::Runners] {
+            let got = index.snapshot(query(i, tab, &any, None), patch.take().unwrap_or_default()).unwrap();
+            assert_eq!(got, ci_page_snapshot(i.clone(), tab, any.clone(), None, None).unwrap(), "{tab:?}");
+        }
+    };
+    let index = DcCiPageIndex::new();
+    same(&index, &input, whole(&input));
+
+    // One job flips in place, the clock ticks.
+    let mut next = input.clone();
+    next.jobs[0].status = "completed".into();
+    next.jobs[0].conclusion = Some("failure".into());
+    next.now = "2026-11-27T10:31:00.000Z".into();
+    let flip = DcCiJobsPatch { rows: vec![next.jobs[0].clone()], at: vec![-1], ..Default::default() };
+    let failed = DcCiRunFilter { status: Some(DcCiFilter::Failed), repository_id: None, source: None };
+    assert_eq!(
+        index.snapshot(query(&next, DcCiTab::Overview, &failed, Some("repo-engine")), DcCiPagePatch { jobs: Some(flip), ..Default::default() }).unwrap(),
+        ci_page_snapshot(next.clone(), DcCiTab::Overview, failed, None, Some("repo-engine".into())).unwrap()
+    );
+
+    // A run arrives first and one in the middle, the last leaves, one changes: edits.
+    let mut first = next.runs[1].clone();
+    first.id = "r-new".into();
+    first.number = 999;
+    let mut middle = first.clone();
+    middle.id = "r-mid".into();
+    let gone = next.runs.pop().unwrap().id;
+    next.runs[2].state = "failure".into();
+    let changed = next.runs[2].clone();
+    next.runs.insert(0, first.clone());
+    next.runs.insert(4, middle.clone());
+    let edits = DcCiRunsPatch { order: None, removed: vec![gone], rows: vec![first, changed, middle], at: vec![0, -1, 4] };
+    same(&index, &next, DcCiPagePatch { runs: Some(edits), ..Default::default() });
+
+    // A reorder: the order crosses, no rows.
+    next.runs.swap(1, 2);
+    same(&index, &next, DcCiPagePatch { runs: Some(DcCiRunsPatch { order: order(&next.runs, |r| &r.id), ..Default::default() }), ..Default::default() });
+
+    // Stale: nothing applies, not even the valid jobs patch beside it.
+    let mut jobs = next.clone();
+    jobs.jobs[0].status = "queued".into();
+    let valid_jobs = Some(DcCiJobsPatch { rows: vec![jobs.jobs[0].clone()], at: vec![-1], ..Default::default() });
+    let stale = [
+        DcCiRunsPatch { rows: vec![DcCiPageRun { id: "nope".into(), ..Default::default() }], at: vec![-1], ..Default::default() },
+        DcCiRunsPatch { removed: vec!["nope".into()], ..Default::default() },
+        DcCiRunsPatch { rows: vec![next.runs[0].clone()], at: vec![0], ..Default::default() },
+        DcCiRunsPatch { rows: vec![DcCiPageRun { id: "far".into(), ..Default::default() }], at: vec![999], ..Default::default() },
+        DcCiRunsPatch { order: Some(vec![next.runs[0].id.clone(), next.runs[0].id.clone()]), ..Default::default() },
+    ];
+    for runs in stale {
+        let patch = DcCiPagePatch { viewer_id: Some("u-other".into()), runs: Some(runs.clone()), jobs: valid_jobs.clone(), ..Default::default() };
+        assert!(matches!(index.snapshot(query(&next, DcCiTab::Overview, &any, None), patch), Err(crate::DcError::Stale { .. })), "{runs:?}");
+    }
+    same(&index, &next, DcCiPagePatch::default());
+}
+
+// #EXP-2453: `diff_parse_compact` = `diff_parse` + the labels, byte for byte.
+#[test]
+fn diff_parse_compact_matches_parse_and_labels() {
+    struct R<'a>(&'a [u8], usize);
+    impl R<'_> {
+        fn take(&mut self, n: usize) -> &[u8] {
+            self.1 += n;
+            &self.0[self.1 - n..self.1]
+        }
+        fn u8(&mut self) -> u8 {
+            self.take(1)[0]
+        }
+        fn u32(&mut self) -> u32 {
+            u32::from_le_bytes(self.take(4).try_into().unwrap())
+        }
+        fn i32(&mut self) -> Option<i32> {
+            Some(i32::from_le_bytes(self.take(4).try_into().unwrap())).filter(|n| *n >= 0)
+        }
+        fn str(&mut self) -> String {
+            let n = self.u32() as usize;
+            String::from_utf8(self.take(n).to_vec()).unwrap()
+        }
+    }
+    let statuses = [DcDiffStatus::Added, DcDiffStatus::Removed, DcDiffStatus::Modified, DcDiffStatus::Renamed, DcDiffStatus::Copied];
+    let kinds = [DcDiffLineKind::Add, DcDiffLineKind::Del, DcDiffLineKind::Context, DcDiffLineKind::Meta];
+    let cases = fixture("diff/cases.json");
+    let mut inputs: Vec<String> = cases.as_array().unwrap().iter().filter_map(|c| c["input"].as_str().map(String::from)).collect();
+    inputs.push(String::new());
+    for input in inputs {
+        let parsed = diff_parse(input.clone()).unwrap();
+        let bytes = diff_parse_compact(input.clone()).unwrap();
+        let mut r = R(&bytes, 0);
+        assert_eq!(r.i32(), parsed.truncated_lines, "{input}");
+        let files = r.u32() as usize;
+        assert_eq!(files, parsed.files.len(), "{input}");
+        for file in &parsed.files {
+            assert_eq!(r.str(), file.path);
+            let previous = if r.u8() == 1 { Some(r.str()) } else { None };
+            assert_eq!(previous, file.previous_path);
+            assert_eq!(statuses[r.u8() as usize], file.status);
+            assert_eq!(r.u32() as i32, file.additions);
+            assert_eq!(r.u32() as i32, file.deletions);
+            assert_eq!(r.u8() == 1, file.binary);
+            assert_eq!(r.str(), diff_additions_label(file.additions).unwrap());
+            assert_eq!(r.str(), diff_deletions_label(file.deletions).unwrap());
+            assert_eq!(r.u32() as usize, file.hunks.len());
+            for (index, hunk) in file.hunks.iter().enumerate() {
+                assert_eq!(
+                    [r.u32() as i32, r.u32() as i32, r.u32() as i32, r.u32() as i32],
+                    [hunk.old_start, hunk.old_lines, hunk.new_start, hunk.new_lines]
+                );
+                assert_eq!(r.str(), hunk.header);
+                let gap = match index {
+                    0 => diff_unchanged_before(hunk.clone()).unwrap(),
+                    _ => diff_unchanged_between(file.hunks[index - 1].clone(), hunk.clone()).unwrap(),
+                };
+                assert_eq!(r.u32() as i32, gap);
+                let label = r.str();
+                assert_eq!(label, if gap > 0 { diff_unchanged_label(gap).unwrap() } else { String::new() });
+                assert_eq!(r.u32() as usize, hunk.lines.len());
+                for line in &hunk.lines {
+                    assert_eq!(kinds[r.u8() as usize], line.kind);
+                    assert_eq!(r.i32(), line.old_no);
+                    assert_eq!(r.i32(), line.new_no);
+                    assert_eq!(r.str(), line.text);
+                }
+            }
+        }
+        assert_eq!(r.1, bytes.len(), "{input}: trailing bytes");
+    }
+}
+
+// #EXP-2453: `ci_run_page` = the run page's single reads, bundled.
+#[test]
+fn ci_run_page_bundles_the_single_reads() {
+    let job = |id: &str, status: &str, conclusion: Option<&str>| DcCiJob {
+        id: id.into(),
+        check: format!("check {id}"),
+        position: 0,
+        status: status.into(),
+        conclusion: conclusion.map(Into::into),
+        reason: None,
+        runner_label: Some("mint".into()),
+        started_at: Some("2026-11-13T10:00:00.000Z".into()),
+        completed_at: (status == "completed").then(|| "2026-11-13T10:08:25.000Z".into()),
+    };
+    let jobs = vec![job("a", "completed", Some("success")), job("b", "completed", Some("failure")), job("c", "in_progress", None)];
+    let run = DcCiRun {
+        id: "r1".into(),
+        number: 7,
+        name: "ci".into(),
+        state: "failure".into(),
+        error: None,
+        sha: "0123456789abcdef".into(),
+        started_at: Some("2026-11-13T10:00:00.000Z".into()),
+        completed_at: None,
+        ref_name: Some("main".into()),
+        provider: None,
+        external_url: None,
+        external_access: None,
+        title: None,
+        created_at: None,
+    };
+    let steps = vec![DcCiStep { name: "build".into(), status: "completed".into(), conclusion: Some("failure".into()), started_at: Some(0), completed_at: Some(5_000) }];
+    let now = 1_794_564_600_000;
+    let log = Some("##[error]boom\n".to_string());
+    for selected in [None, Some("a".to_string()), Some("b".to_string()), Some("gone".to_string())] {
+        let page = ci_run_page(run.clone(), jobs.clone(), None, Some("Ann".into()), now, selected.clone(), steps.clone(), log.clone()).unwrap();
+        let shown = selected.clone().or(ci_run_default_job(jobs.clone(), None).unwrap());
+        assert_eq!(page.selected, shown);
+        assert_eq!(page.chips, ci_run_chips(run.clone(), jobs.clone(), None, Some("Ann".into()), now).unwrap());
+        assert_eq!(page.actions, ci_run_actions(run.clone()).unwrap());
+        assert_eq!(page.job_rows, ci_run_job_rows(jobs.clone(), now).unwrap());
+        assert_eq!(page.jobs_caption, ci_run_jobs_caption(jobs.clone()).unwrap());
+        let statuses: Vec<_> = jobs.iter().map(|j| ci_run_job_status(j.status.clone(), j.conclusion.clone()).unwrap()).collect();
+        assert_eq!(page.job_statuses, statuses);
+        let at = shown.as_deref().and_then(|id| jobs.iter().position(|j| j.id == id));
+        assert_eq!(page.selected_summary, at.map(|i| ci_run_job_summary(jobs[i].clone(), now).unwrap()));
+        assert_eq!(page.selected_steps, ci_run_steps(steps.clone(), now).unwrap());
+        assert_eq!(page.log_view, ci_run_log_view(log.clone().unwrap()).unwrap());
+        let failed = at.filter(|i| statuses[*i] == DcCiRunStatus::Failed);
+        assert_eq!(
+            page.failure_summary,
+            ci_run_failure_summary(failed.map(|i| jobs[i].check.clone()), failed.and(log.clone())).unwrap(),
+            "{selected:?}"
+        );
+    }
+}
+
+// #EXP-2453: `diff_file_tree_compact` = `diff_file_tree`, node for node.
+#[test]
+fn diff_file_tree_compact_matches_the_tree() {
+    fn read(bytes: &[u8], at: &mut usize) -> Vec<DcDiffTreeNode> {
+        let u32_ = |at: &mut usize| {
+            *at += 4;
+            u32::from_le_bytes(bytes[*at - 4..*at].try_into().unwrap())
+        };
+        let count = u32_(at);
+        (0..count)
+            .map(|_| {
+                *at += 1;
+                let kind = if bytes[*at - 1] == 0 { DcDiffTreeKind::Dir } else { DcDiffTreeKind::File };
+                let text = |at: &mut usize| {
+                    let n = u32::from_le_bytes(bytes[*at..*at + 4].try_into().unwrap()) as usize;
+                    *at += 4 + n;
+                    String::from_utf8(bytes[*at - n..*at].to_vec()).unwrap()
+                };
+                let path = text(at);
+                let name = text(at);
+                let additions = u32_(at) as i32;
+                let deletions = u32_(at) as i32;
+                let files = u32_(at) as i64;
+                let index = u32_(at) as i32;
+                let children = read(bytes, at);
+                DcDiffTreeNode { kind, path, name, additions, deletions, files, index: (index >= 0).then_some(index as i64), children }
+            })
+            .collect()
+    }
+    let cases = fixture("diff/tree.json");
+    for case in cases.as_array().unwrap() {
+        let files: Vec<DcDiffFile> = case["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| DcDiffFile {
+                path: text(&f["path"]),
+                previous_path: None,
+                status: DcDiffStatus::Modified,
+                additions: f["additions"].as_i64().unwrap_or(0) as i32,
+                deletions: f["deletions"].as_i64().unwrap_or(0) as i32,
+                binary: false,
+                hunks: Vec::new(),
+            })
+            .collect();
+        for query in ["", "MOD", "  a  "].map(String::from) {
+        let mut input = (files.len() as u32).to_le_bytes().to_vec();
+        for f in &files {
+            input.extend_from_slice(&(f.path.len() as u32).to_le_bytes());
+            input.extend_from_slice(f.path.as_bytes());
+            input.extend_from_slice(&(f.additions as u32).to_le_bytes());
+            input.extend_from_slice(&(f.deletions as u32).to_le_bytes());
+        }
+        let bytes = diff_file_tree_compact(input, query.clone()).unwrap();
+        let mut at = 0;
+        assert_eq!(read(&bytes, &mut at), diff_file_tree(files.clone(), query).unwrap(), "{}", case["name"]);
+        assert_eq!(at, bytes.len());
+        }
+    }
+    assert!(diff_file_tree_compact(vec![1, 0, 0, 0], String::new()).is_err());
 }

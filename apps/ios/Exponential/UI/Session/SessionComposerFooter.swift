@@ -219,14 +219,16 @@ struct SessionDevicePin {
 
 extension DevicePickerDevice {
     /// EXP-1252: a move target — the ONE device row bridge, a refused row
-    /// disabled with its reason as the description.
-    init(moveRow row: SessionDeviceMove.Row) {
+    /// disabled with its reason as the description. #EXP-2473: `stateLabel`
+    /// = a cloud device's state badge label (`Suspended`), its line when
+    /// not refused, never Offline.
+    init(moveRow row: SessionDeviceMove.Row, stateLabel: String? = nil) {
         let base = DevicePickerDevice(row.device)
         self.init(
             id: base.id,
             name: base.name,
             icon: base.icon,
-            description: row.blockedReason ?? base.description,
+            description: row.blockedReason ?? stateLabel ?? base.description,
             disabled: row.blockedReason != nil,
             tag: base.tag
         )

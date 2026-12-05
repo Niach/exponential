@@ -2,6 +2,7 @@ package com.exponential.app.ui.components
 
 import com.exponential.app.data.db.CloudBusyCount
 import com.exponential.app.data.db.CloudDeviceEntity
+import com.exponential.app.data.db.CloudStarterRow
 import com.exponential.app.domain.CloudDevice
 import java.time.Instant
 import org.junit.Assert.assertEquals
@@ -20,6 +21,8 @@ class LiveCloudDeviceSourceTest {
         deviceRowId: String? = "d-row-1",
         state: String = "running",
         periodStart: String = "2026-12-03 00:00:00+00",
+        starterRepositoryId: String? = null,
+        step: String? = "booting",
     ) = CloudDeviceEntity(
         id = id,
         userId = userId,
@@ -27,10 +30,11 @@ class LiveCloudDeviceSourceTest {
         tier = "m",
         state = state,
         queued = true,
-        step = "booting",
+        step = step,
         periodStart = periodStart,
         activeSeconds = 44640,
         diskBytes = 3_100_000_000,
+        starterRepositoryId = starterRepositoryId,
     )
 
     @Test
@@ -85,5 +89,21 @@ class LiveCloudDeviceSourceTest {
         assertTrue(source.isCloud("d-row-1"))
         assertFalse(source.isCloud("d-row-2"))
         assertFalse(source.isCloud(null))
+    }
+
+    @Test
+    fun `#EXP-2372 the starter rides the own row until its machine ran a session`() {
+        val starter = CloudStarterRow("c1", "r-hello", "t-acme", "acme", "m-cloud", sessions = 0)
+        val own = row(step = null, starterRepositoryId = "r-hello")
+        val snap = CloudDeviceSnapshot.of("acc", "u-me", listOf(own), emptyList(), now, listOf(starter))
+        assertEquals(CloudStarter("r-hello", "t-acme", "exp://acme/hello", "m-cloud"), snap.starter)
+        // The first session started (ended ones count): no first prompt.
+        assertNull(CloudDeviceSnapshot.of("acc", "u-me", listOf(own), emptyList(), now, listOf(starter.copy(sessions = 1))).starter)
+        // No starter repository on the row (not the team's owner).
+        assertNull(CloudDeviceSnapshot.of("acc", "u-me", listOf(row(step = null)), emptyList(), now, listOf(starter)).starter)
+        // Not registered yet (no machine to pick).
+        assertNull(CloudDeviceSnapshot.of("acc", "u-me", listOf(own), emptyList(), now, listOf(starter.copy(machineId = null))).starter)
+        // A teammate's row is never mine.
+        assertNull(CloudDeviceSnapshot.of("acc", "u-me", listOf(row(userId = "u-mate", starterRepositoryId = "r-hello")), emptyList(), now, listOf(starter)).starter)
     }
 }

@@ -1,10 +1,11 @@
 import { forwardRef, useState, type CSSProperties } from "react"
-import { Maximize2 } from "lucide-react"
 import { isVideoContentType } from "@/lib/storage/issue-attachments"
 import { buildAttachmentPosterUrl } from "@/lib/storage/issue-attachments"
 import { formatDuration } from "@/lib/storage/video-metadata"
-import { Button } from "@exp/ui"
+import { Button, conceptIcon } from "@exp/ui"
 import { cn } from "@/lib/utils"
+
+const Maximize2 = conceptIcon(`ui-fullscreen`)
 
 /** The subset of an `attachments` row the player needs (synced shape or
  *  the tRPC storage list). */

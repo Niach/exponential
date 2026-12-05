@@ -258,6 +258,8 @@ struct AgentSettingsPage: View {
     @Environment(\.accountId) private var accountId
     @Environment(\.dismiss) private var dismiss
     @Environment(\.toaster) private var toaster
+    /// #EXP-2466: a cloud device by its state (`devicePresence`).
+    @Environment(\.cloudDeviceSource) private var cloudSource
 
     @State private var draft = AgentSettingsDraft()
     @State private var agent: AgentDefinitionEntity?
@@ -371,7 +373,8 @@ struct AgentSettingsPage: View {
             seeded = true
             draft.seedNew()
             // EXP-622: the caller's default machine, else the first one.
-            let pool = devices.filter { $0.isOnline && $0.hasRunnableAgent }
+            // #EXP-2466: a pickable cloud device (a send wakes it) counts.
+            let pool = devices.filter { cloudSource.presence($0).pickable && $0.hasRunnableAgent }
             draft.deviceId = (pool.first(where: \.isDefaultDevice) ?? pool.first)?.deviceId
             draft.snapshotBaseline()
             return
@@ -724,6 +727,8 @@ struct AgentDeviceRow: View {
     let devices: [SteerDevice]
     let canEdit: Bool
     let title: String
+    /// #EXP-2369: a cloud device by its state (`devicePresence`).
+    @Environment(\.cloudDeviceSource) private var cloudSource
 
     private var device: SteerDevice? {
         devices.first { $0.deviceId == draft.deviceId }
@@ -733,8 +738,12 @@ struct AgentDeviceRow: View {
     /// `Offline`, disabled unless bound; a bound id no device matches by its id.
     private var rows: [DevicePickerDevice] {
         let byId = Dictionary(devices.map { ($0.deviceId, $0) }, uniquingKeysWith: { a, _ in a })
+        // #EXP-2369/#EXP-2473 (`devicePresence`): a cloud device that is not
+        // running is listed by `pickable` (a send wakes it; a failed one stays
+        // disabled), its line the state badge's label, never `Offline`.
+        let presence = Dictionary(devices.map { ($0.deviceId, cloudSource.presence($0)) }, uniquingKeysWith: { a, _ in a })
         return AgentSettings.runsOnRows(
-            devices.map { (deviceId: $0.deviceId, kind: $0.kind, online: $0.isOnline) },
+            devices.map { (deviceId: $0.deviceId, kind: $0.kind, online: presence[$0.deviceId]?.pickable ?? $0.isOnline) },
             boundId: draft.deviceId,
             assistant: false
         ).map { row in
@@ -744,7 +753,7 @@ struct AgentDeviceRow: View {
                 id: base.id,
                 name: base.name,
                 icon: base.icon,
-                description: row.description ?? base.description,
+                description: presence[row.id]?.badge?.label ?? row.description ?? base.description,
                 disabled: row.disabled,
                 tag: base.tag
             )

@@ -1,7 +1,6 @@
 import { useState } from "react"
 import { deleteTeamPrompt, promptActions, WEB_PROMPTS } from "@/lib/prompts"
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router"
-import { ArrowLeft, Trash2 } from "lucide-react"
 import { trpc } from "@/lib/trpc-client"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import {
@@ -11,6 +10,7 @@ import {
   UserAvatar,
   ListEmpty,
   Picker,
+  conceptIcon,
 } from "@exp/ui"
 import {
   issueEventActorFallback,
@@ -31,6 +31,9 @@ import type { NestedNode } from "@exponential_app/eui"
 import type { SurfaceActionEvent } from "@exponential_app/eui-react"
 import { CiSurface } from "@/components/ci/ci-surface"
 import { FREE_STORAGE_MB, MAX_STORAGE_BONUS_GB } from "@/lib/plan-limits"
+
+const ArrowLeft = conceptIcon(`ui-back`)
+const Trash2 = conceptIcon(`ui-delete`)
 
 // Spelled out from the tRPC client, not inferred through `Route`: TanStack
 // Router's loader-data inference via the route tree gives up (falls to `any`)

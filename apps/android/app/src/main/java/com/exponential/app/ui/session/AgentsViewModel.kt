@@ -453,8 +453,14 @@ fun composeDeviceList(
     currentUserId: String?,
     nowMs: Long,
     allTeams: Boolean = false,
+    /** #EXP-2473: the synced cloud_devices rows ([SteerDevice.cloud] by `device_row_id`). */
+    cloudRows: List<com.exponential.app.data.db.CloudDeviceEntity> = emptyList(),
 ): List<SteerDevice> {
     if (currentUserId == null) return emptyList()
+    val cloud = cloudRows
+        .filter { it.state != "deleted" && it.deviceRowId != null }
+        .associate { it.deviceRowId!! to com.exponential.app.domain.CloudDevice.CloudPresenceInput(it.state, it.queued) }
+    fun DeviceEntity.stamp(device: SteerDevice) = cloud[id]?.let { device.copy(cloud = it) } ?: device
     // #EXP-2161 (member-space.json `listed`): a member space is never a device.
     val rows = allRows.listed()
     val usersById = users.associateBy { it.id }
@@ -463,17 +469,19 @@ fun composeDeviceList(
     val own = rows
         .filter { it.userId == currentUserId }
         .sortedWith(stableDeviceOrder(nowMs))
-        .map { it.toSteerDevice(nowMs, currentUserId) }
+        .map { it.stamp(it.toSteerDevice(nowMs, currentUserId)) }
         .filter { allTeams || teamId == null || SessionDeviceMove.deviceUsableInTeam(it, teamId) }
     val shared = rows
         .filter {
             it.userId != currentUserId &&
                 (allTeams || (teamId != null && it.sharedTeamIds.contains(teamId))) &&
-                it.kind == SteerDevice.KIND_SERVER
+                // #EXP-2466 (cloud-device.json THE KIND): a cloud device is
+                // headless like a server, so a teammate's shared one lists too.
+                (it.kind == SteerDevice.KIND_SERVER || it.kind == "cloud")
         }
         .distinctBy { it.id }
         .sortedWith(stableDeviceOrder(nowMs))
-        .map { it.toSteerDevice(nowMs, currentUserId, usersById[it.userId]?.name) }
+        .map { it.stamp(it.toSteerDevice(nowMs, currentUserId, usersById[it.userId]?.name)) }
     return own + shared
 }
 

@@ -349,6 +349,31 @@ public object ExpIcons {
         }.build()
     }
 
+    public val `arrow-up`: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "arrow-up",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                addPathNodes("m5 12 7-7 7 7"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M12 19V5"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
     public val `arrow-up-left`: ImageVector by lazy {
         ImageVector.Builder(
             name = "arrow-up-left",
@@ -2998,6 +3023,130 @@ public object ExpIcons {
         }.build()
     }
 
+    public val `file-archive`: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "file-archive",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                addPathNodes("M10 12v-1"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M10 18v-2"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M10 7V6"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M14 2v4a2 2 0 0 0 2 2h4"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M15.5 22H18a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v16a2 2 0 0 0 .274 1.01"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M8 20A2 2 0 1 0 12 20A2 2 0 1 0 8 20Z"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
+    public val `file-audio`: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "file-audio",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                addPathNodes("M17.5 22h.5a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v3"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M14 2v4a2 2 0 0 0 2 2h4"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M2 19a2 2 0 1 1 4 0v1a2 2 0 1 1-4 0v-4a6 6 0 0 1 12 0v4a2 2 0 1 1-4 0v-1a2 2 0 1 1 4 0"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
+    public val `file-code`: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "file-code",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                addPathNodes("M10 12.5 8 15l2 2.5"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("m14 12.5 2 2.5-2 2.5"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M14 2v4a2 2 0 0 0 2 2h4"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
     public val `file-diff`: ImageVector by lazy {
         ImageVector.Builder(
             name = "file-diff",
@@ -3037,6 +3186,45 @@ public object ExpIcons {
         }.build()
     }
 
+    public val `file-image`: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "file-image",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                addPathNodes("M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M14 2v4a2 2 0 0 0 2 2h4"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M8 12A2 2 0 1 0 12 12A2 2 0 1 0 8 12Z"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("m20 17-1.296-1.296a2.41 2.41 0 0 0-3.408 0L9 22"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
     public val `file-pen-line`: ImageVector by lazy {
         ImageVector.Builder(
             name = "file-pen-line",
@@ -3061,6 +3249,91 @@ public object ExpIcons {
             )
             addPath(
                 addPathNodes("M8 18h1"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
+    public val `file-play`: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "file-play",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                addPathNodes("M14 2v4a2 2 0 0 0 2 2h4"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M15.033 13.44a.647.647 0 0 1 0 1.12l-4.065 2.352a.645.645 0 0 1-.968-.56v-4.704a.645.645 0 0 1 .967-.56z"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
+    public val `file-spreadsheet`: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "file-spreadsheet",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                addPathNodes("M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M14 2v4a2 2 0 0 0 2 2h4"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M8 13h2"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M14 13h2"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M8 17h2"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M14 17h2"),
                 stroke = SolidColor(Color.Black),
                 strokeLineWidth = 2f,
                 strokeLineCap = StrokeCap.Round,
@@ -3107,6 +3380,38 @@ public object ExpIcons {
             )
             addPath(
                 addPathNodes("M16 17H8"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
+    public val `files`: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "files",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                addPathNodes("M15 2a2 2 0 0 1 1.414.586l4 4A2 2 0 0 1 21 8v7a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M15 2v4a2 2 0 0 0 2 2h4"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1"),
                 stroke = SolidColor(Color.Black),
                 strokeLineWidth = 2f,
                 strokeLineCap = StrokeCap.Round,
@@ -4551,6 +4856,45 @@ public object ExpIcons {
         }.build()
     }
 
+    public val `layout-dashboard`: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "layout-dashboard",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                addPathNodes("M4 3H9A1 1 0 0 1 10 4V11A1 1 0 0 1 9 12H4A1 1 0 0 1 3 11V4A1 1 0 0 1 4 3Z"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M15 3H20A1 1 0 0 1 21 4V7A1 1 0 0 1 20 8H15A1 1 0 0 1 14 7V4A1 1 0 0 1 15 3Z"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M15 12H20A1 1 0 0 1 21 13V20A1 1 0 0 1 20 21H15A1 1 0 0 1 14 20V13A1 1 0 0 1 15 12Z"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M4 16H9A1 1 0 0 1 10 17V20A1 1 0 0 1 9 21H4A1 1 0 0 1 3 20V17A1 1 0 0 1 4 16Z"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
     public val `layout-grid`: ImageVector by lazy {
         ImageVector.Builder(
             name = "layout-grid",
@@ -4607,6 +4951,59 @@ public object ExpIcons {
             )
             addPath(
                 addPathNodes("M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
+    public val `life-buoy`: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "life-buoy",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                addPathNodes("M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12Z"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("m4.93 4.93 4.24 4.24"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("m14.83 9.17 4.24-4.24"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("m14.83 14.83 4.24 4.24"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("m9.17 14.83-4.24 4.24"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M8 12A4 4 0 1 0 16 12A4 4 0 1 0 8 12Z"),
                 stroke = SolidColor(Color.Black),
                 strokeLineWidth = 2f,
                 strokeLineCap = StrokeCap.Round,
@@ -5176,6 +5573,45 @@ public object ExpIcons {
         }.build()
     }
 
+    public val `mail-warning`: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "mail-warning",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                addPathNodes("M22 10.5V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h12.5"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M20 14v4"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M20 22v.01"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
     public val `map`: ImageVector by lazy {
         ImageVector.Builder(
             name = "map",
@@ -5701,6 +6137,52 @@ public object ExpIcons {
             )
             addPath(
                 addPathNodes("m2 2 20 20"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
+    public val `monitor-up`: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "monitor-up",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                addPathNodes("m9 10 3-3 3 3"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M12 13V7"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M4 3H20A2 2 0 0 1 22 5V15A2 2 0 0 1 20 17H4A2 2 0 0 1 2 15V5A2 2 0 0 1 4 3Z"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M12 17v4"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M8 21h8"),
                 stroke = SolidColor(Color.Black),
                 strokeLineWidth = 2f,
                 strokeLineCap = StrokeCap.Round,
@@ -6775,6 +7257,52 @@ public object ExpIcons {
         }.build()
     }
 
+    public val `radio`: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "radio",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                addPathNodes("M16.247 7.761a6 6 0 0 1 0 8.478"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M19.075 4.933a10 10 0 0 1 0 14.134"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M4.925 19.067a10 10 0 0 1 0-14.134"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M7.753 16.239a6 6 0 0 1 0-8.478"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M10 12A2 2 0 1 0 14 12A2 2 0 1 0 10 12Z"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
     public val `refresh-cw`: ImageVector by lazy {
         ImageVector.Builder(
             name = "refresh-cw",
@@ -7289,6 +7817,31 @@ public object ExpIcons {
         ).apply {
             addPath(
                 addPathNodes("M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
+    public val `shield-ban`: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "shield-ban",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                addPathNodes("M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("m4.243 5.21 14.39 12.472"),
                 stroke = SolidColor(Color.Black),
                 strokeLineWidth = 2f,
                 strokeLineCap = StrokeCap.Round,
@@ -8329,6 +8882,31 @@ public object ExpIcons {
         }.build()
     }
 
+    public val `trending-up`: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "trending-up",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                addPathNodes("M16 7h6v6"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("m22 7-8.5 8.5-5-5L2 17"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
     public val `triangle-alert`: ImageVector by lazy {
         ImageVector.Builder(
             name = "triangle-alert",
@@ -9276,6 +9854,7 @@ public object ExpIcons {
         "arrow-left" -> `arrow-left`
         "arrow-left-right" -> `arrow-left-right`
         "arrow-right" -> `arrow-right`
+        "arrow-up" -> `arrow-up`
         "arrow-up-left" -> `arrow-up-left`
         "arrow-up-right" -> `arrow-up-right`
         "at-sign" -> `at-sign`
@@ -9353,9 +9932,16 @@ public object ExpIcons {
         "eye-off" -> `eye-off`
         "fast-forward" -> `fast-forward`
         "file" -> `file`
+        "file-archive" -> `file-archive`
+        "file-audio" -> `file-audio`
+        "file-code" -> `file-code`
         "file-diff" -> `file-diff`
+        "file-image" -> `file-image`
         "file-pen-line" -> `file-pen-line`
+        "file-play" -> `file-play`
+        "file-spreadsheet" -> `file-spreadsheet`
         "file-text" -> `file-text`
+        "files" -> `files`
         "fingerprint" -> `fingerprint`
         "flag" -> `flag`
         "flame" -> `flame`
@@ -9398,8 +9984,10 @@ public object ExpIcons {
         "laptop" -> `laptop`
         "layers" -> `layers`
         "layers-2" -> `layers-2`
+        "layout-dashboard" -> `layout-dashboard`
         "layout-grid" -> `layout-grid`
         "leaf" -> `leaf`
+        "life-buoy" -> `life-buoy`
         "lightbulb" -> `lightbulb`
         "link" -> `link`
         "link-2" -> `link-2`
@@ -9416,6 +10004,7 @@ public object ExpIcons {
         "log-out" -> `log-out`
         "mail" -> `mail`
         "mail-open" -> `mail-open`
+        "mail-warning" -> `mail-warning`
         "map" -> `map`
         "map-pin" -> `map-pin`
         "maximize-2" -> `maximize-2`
@@ -9432,6 +10021,7 @@ public object ExpIcons {
         "minus" -> `minus`
         "monitor" -> `monitor`
         "monitor-off" -> `monitor-off`
+        "monitor-up" -> `monitor-up`
         "moon" -> `moon`
         "mountain" -> `mountain`
         "move" -> `move`
@@ -9471,6 +10061,7 @@ public object ExpIcons {
         "puzzle" -> `puzzle`
         "qr-code" -> `qr-code`
         "quote" -> `quote`
+        "radio" -> `radio`
         "refresh-cw" -> `refresh-cw`
         "remove-formatting" -> `remove-formatting`
         "repeat" -> `repeat`
@@ -9486,6 +10077,7 @@ public object ExpIcons {
         "settings" -> `settings`
         "share-2" -> `share-2`
         "shield" -> `shield`
+        "shield-ban" -> `shield-ban`
         "shield-check" -> `shield-check`
         "shield-question-mark" -> `shield-question-mark`
         "shopping-bag" -> `shopping-bag`
@@ -9518,6 +10110,7 @@ public object ExpIcons {
         "terminal" -> `terminal`
         "trash-2" -> `trash-2`
         "tree-pine" -> `tree-pine`
+        "trending-up" -> `trending-up`
         "triangle-alert" -> `triangle-alert`
         "trophy" -> `trophy`
         "truck" -> `truck`
@@ -9553,7 +10146,22 @@ public object ExpIcons {
         "action-repository" -> `git-branch`
         "action-run" -> `play`
         "action-suggestion" -> `lightbulb`
+        "admin-connections" -> `radio`
+        "admin-conversions" -> `trending-up`
+        "admin-email" -> `mail-warning`
+        "admin-overview" -> `layout-dashboard`
+        "admin-performance" -> `activity`
+        "admin-suppress" -> `shield-ban`
+        "admin-suppressed" -> `shield-check`
         "app-editor-chat" -> `message-square`
+        "attachment-archive" -> `file-archive`
+        "attachment-audio" -> `file-audio`
+        "attachment-code" -> `file-code`
+        "attachment-file" -> `file`
+        "attachment-image" -> `file-image`
+        "attachment-spreadsheet" -> `file-spreadsheet`
+        "attachment-text" -> `file-text`
+        "attachment-video" -> `file-play`
         "auth-passkey" -> `fingerprint`
         "automation-off" -> `ban`
         "call-end" -> `phone-off`
@@ -9577,6 +10185,7 @@ public object ExpIcons {
         "coding-needs-input" -> `triangle-alert`
         "coding-plan" -> `clipboard-list`
         "coding-running" -> `play`
+        "coding-start" -> `monitor-up`
         "coding-stop" -> `circle-x`
         "coding-subagent" -> `bot`
         "coding-tool" -> `wrench`
@@ -9735,6 +10344,7 @@ public object ExpIcons {
         "status-in-progress" -> `progress-2-4`
         "status-in-review" -> `progress-3-4`
         "status-todo" -> `circle`
+        "support-help" -> `life-buoy`
         "support-open" -> `circle-dot`
         "support-resolved" -> `circle-check`
         "thread-results" -> `images`
@@ -9762,6 +10372,7 @@ public object ExpIcons {
         "ui-archive" -> `archive`
         "ui-arrow-down" -> `arrow-down`
         "ui-arrow-right" -> `arrow-right`
+        "ui-arrow-up" -> `arrow-up`
         "ui-assignee" -> `circle-user`
         "ui-attach" -> `paperclip`
         "ui-avatar-placeholder" -> `user`
@@ -9796,6 +10407,7 @@ public object ExpIcons {
         "ui-external-link" -> `external-link`
         "ui-favorite-off" -> `heart-off`
         "ui-file" -> `file`
+        "ui-files" -> `files`
         "ui-float" -> `panel-left-close`
         "ui-folder" -> `folder`
         "ui-folder-open" -> `folder-open`
@@ -9824,13 +10436,17 @@ public object ExpIcons {
         "ui-minus" -> `minus`
         "ui-more" -> `ellipsis`
         "ui-more-vertical" -> `ellipsis-vertical`
+        "ui-move-to-backlog" -> `list-todo`
+        "ui-no-action" -> `ban`
         "ui-offline" -> `wifi-off`
         "ui-organization" -> `building-2`
         "ui-owner" -> `crown`
         "ui-pane-collapse" -> `panel-right-close`
         "ui-permission" -> `shield-question-mark`
+        "ui-personal-account" -> `user`
         "ui-photos" -> `images`
         "ui-pin" -> `pin`
+        "ui-preview" -> `eye`
         "ui-print" -> `printer`
         "ui-private" -> `lock`
         "ui-properties" -> `sliders-horizontal`
@@ -9892,8 +10508,38 @@ public object ExpIcons {
     public val actionRun: ImageVector get() = `play`
     /** Concept `action-suggestion`. */
     public val actionSuggestion: ImageVector get() = `lightbulb`
+    /** Concept `admin-connections`. */
+    public val adminConnections: ImageVector get() = `radio`
+    /** Concept `admin-conversions`. */
+    public val adminConversions: ImageVector get() = `trending-up`
+    /** Concept `admin-email`. */
+    public val adminEmail: ImageVector get() = `mail-warning`
+    /** Concept `admin-overview`. */
+    public val adminOverview: ImageVector get() = `layout-dashboard`
+    /** Concept `admin-performance`. */
+    public val adminPerformance: ImageVector get() = `activity`
+    /** Concept `admin-suppress`. */
+    public val adminSuppress: ImageVector get() = `shield-ban`
+    /** Concept `admin-suppressed`. */
+    public val adminSuppressed: ImageVector get() = `shield-check`
     /** Concept `app-editor-chat`. */
     public val appEditorChat: ImageVector get() = `message-square`
+    /** Concept `attachment-archive`. */
+    public val attachmentArchive: ImageVector get() = `file-archive`
+    /** Concept `attachment-audio`. */
+    public val attachmentAudio: ImageVector get() = `file-audio`
+    /** Concept `attachment-code`. */
+    public val attachmentCode: ImageVector get() = `file-code`
+    /** Concept `attachment-file`. */
+    public val attachmentFile: ImageVector get() = `file`
+    /** Concept `attachment-image`. */
+    public val attachmentImage: ImageVector get() = `file-image`
+    /** Concept `attachment-spreadsheet`. */
+    public val attachmentSpreadsheet: ImageVector get() = `file-spreadsheet`
+    /** Concept `attachment-text`. */
+    public val attachmentText: ImageVector get() = `file-text`
+    /** Concept `attachment-video`. */
+    public val attachmentVideo: ImageVector get() = `file-play`
     /** Concept `auth-passkey`. */
     public val authPasskey: ImageVector get() = `fingerprint`
     /** Concept `automation-off`. */
@@ -9940,6 +10586,8 @@ public object ExpIcons {
     public val codingPlan: ImageVector get() = `clipboard-list`
     /** Concept `coding-running`. */
     public val codingRunning: ImageVector get() = `play`
+    /** Concept `coding-start`. */
+    public val codingStart: ImageVector get() = `monitor-up`
     /** Concept `coding-stop`. */
     public val codingStop: ImageVector get() = `circle-x`
     /** Concept `coding-subagent`. */
@@ -10256,6 +10904,8 @@ public object ExpIcons {
     public val statusInReview: ImageVector get() = `progress-3-4`
     /** Concept `status-todo`. */
     public val statusTodo: ImageVector get() = `circle`
+    /** Concept `support-help`. */
+    public val supportHelp: ImageVector get() = `life-buoy`
     /** Concept `support-open`. */
     public val supportOpen: ImageVector get() = `circle-dot`
     /** Concept `support-resolved`. */
@@ -10310,6 +10960,8 @@ public object ExpIcons {
     public val uiArrowDown: ImageVector get() = `arrow-down`
     /** Concept `ui-arrow-right`. */
     public val uiArrowRight: ImageVector get() = `arrow-right`
+    /** Concept `ui-arrow-up`. */
+    public val uiArrowUp: ImageVector get() = `arrow-up`
     /** Concept `ui-assignee`. */
     public val uiAssignee: ImageVector get() = `circle-user`
     /** Concept `ui-attach`. */
@@ -10378,6 +11030,8 @@ public object ExpIcons {
     public val uiFavoriteOff: ImageVector get() = `heart-off`
     /** Concept `ui-file`. */
     public val uiFile: ImageVector get() = `file`
+    /** Concept `ui-files`. */
+    public val uiFiles: ImageVector get() = `files`
     /** Concept `ui-float`. */
     public val uiFloat: ImageVector get() = `panel-left-close`
     /** Concept `ui-folder`. */
@@ -10434,6 +11088,10 @@ public object ExpIcons {
     public val uiMore: ImageVector get() = `ellipsis`
     /** Concept `ui-more-vertical`. */
     public val uiMoreVertical: ImageVector get() = `ellipsis-vertical`
+    /** Concept `ui-move-to-backlog`. */
+    public val uiMoveToBacklog: ImageVector get() = `list-todo`
+    /** Concept `ui-no-action`. */
+    public val uiNoAction: ImageVector get() = `ban`
     /** Concept `ui-offline`. */
     public val uiOffline: ImageVector get() = `wifi-off`
     /** Concept `ui-organization`. */
@@ -10444,10 +11102,14 @@ public object ExpIcons {
     public val uiPaneCollapse: ImageVector get() = `panel-right-close`
     /** Concept `ui-permission`. */
     public val uiPermission: ImageVector get() = `shield-question-mark`
+    /** Concept `ui-personal-account`. */
+    public val uiPersonalAccount: ImageVector get() = `user`
     /** Concept `ui-photos`. */
     public val uiPhotos: ImageVector get() = `images`
     /** Concept `ui-pin`. */
     public val uiPin: ImageVector get() = `pin`
+    /** Concept `ui-preview`. */
+    public val uiPreview: ImageVector get() = `eye`
     /** Concept `ui-print`. */
     public val uiPrint: ImageVector get() = `printer`
     /** Concept `ui-private`. */

@@ -265,7 +265,7 @@ struct ShareComposeView: View {
         Button(action: post) {
             Group {
                 if submitting {
-                    ProgressView().tint(DesignTokens.Palette.primaryForeground)
+                    InlineSpinner(size: InlineSpinner.regular, color: DesignTokens.Palette.primaryForeground)
                 } else {
                     // No board yet: it says what is missing (disabled).
                     Text(board.map { ShareTargets.IssuePage.submit(prefix: $0.prefix) } ?? ScopePicker.Copy.chooseBoard)

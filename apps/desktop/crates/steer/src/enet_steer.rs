@@ -252,11 +252,14 @@ pub fn synced_tail<'r, T>(
                 return false;
             }
             let body = m.body.trim();
-            if let Some(action) = action.filter(|_| body.is_empty()) {
+            // #EXP-2424: blank = transcript-grouping.json `blank` (U+200B,
+            // its entities), never a trim: a lone U+200B drew an empty bubble.
+            let blank = domain::transcript_grouping::is_blank_text(m.body);
+            if let Some(action) = action.filter(|_| blank) {
                 if m.consumed_at.is_none() || presses.iter().any(|press| same_press(press, action)) {
                     return false;
                 }
-            } else if body.is_empty() {
+            } else if blank {
                 return false;
             } else {
                 match m.author_kind {

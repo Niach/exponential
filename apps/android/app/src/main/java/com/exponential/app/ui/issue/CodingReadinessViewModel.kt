@@ -99,7 +99,8 @@ class CodingReadinessViewModel @Inject constructor(
                 CodingReadiness.Device(
                     label = device.deviceLabel.ifBlank { device.deviceId },
                     own = device.owner == null,
-                    online = device.online,
+                    // #EXP-2466: a cloud device a send wakes counts (`pickable`).
+                    online = device.pickable,
                     lastSeenAtMs = device.lastSeenAt?.let(WireTimestamps::parseEpochMs),
                 )
             },

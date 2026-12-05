@@ -334,7 +334,9 @@ struct AgentsView: View {
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
                 .sheet(isPresented: $showAddDevice) {
-                    AddDeviceSheet(accountId: accountId)
+                    // #EXP-2372: the person's first team is the starter team
+                    // (kept by the server only when they own it).
+                    AddDeviceSheet(accountId: accountId, teamId: teamState.orderedTeams.first?.id)
                 }
         )
         .background(
@@ -502,8 +504,10 @@ struct AgentsView: View {
     /// section's content width (`DevicesList.columns`: 1 on a 390pt phone in portrait).
     @ViewBuilder
     private func deviceGrid(_ vm: AgentsViewModel, _ rows: [SteerDevice]) -> some View {
-        let online = rows.filter(\.isOnline)
-        let offline = rows.filter { !$0.isOnline }
+        // #EXP-2369 (`devicePresence`): a cloud device that is not running
+        // is never muted (its state badge says why it is not live).
+        let online = rows.filter { !cloudSource.presence($0).muted }
+        let offline = rows.filter { cloudSource.presence($0).muted }
         let columns = Array(
             repeating: GridItem(.flexible(), spacing: DevicesList.Card.gap, alignment: .top),
             count: DevicesList.columns(width: sectionWidth)
@@ -628,6 +632,7 @@ struct AgentsView: View {
                 noAccount: row.noAccount,
                 attention: row.attention,
                 readOnly: !device.isMine,
+                cloudState: cloud?.state,
                 onSignIn: { signIn(device, agent: $0.agent, profileId: $0.profileId) },
                 onPersistLogin: { persistLogin(device, row: $0) },
                 onRemove: { removeAccountTarget = AccountRemoveTarget(row: $0) },
@@ -637,7 +642,7 @@ struct AgentsView: View {
         .padding(DevicesList.Card.padding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard()
-        .opacity(row.group == .offline ? 0.6 : 1)
+        .opacity(cloudSource.presence(device).muted ? 0.6 : 1)
         .sidebarRowMenu(
             .device, title: deviceName(device), actions: SidebarMenus.deviceMenu(mine: settings),
             onPick: { runMenu($0, device) }
@@ -711,8 +716,11 @@ struct AgentsView: View {
             if isUpdateQueued(device) {
                 Text("Update queued")
             } else if isUpdating(device) {
-                ProgressView().controlSize(.mini).tint(.white)
+                InlineSpinner(size: InlineSpinner.compact, color: .white)
                 Text("Updating…")
+            } else if let badge = cloudSource.presence(device).badge {
+                // #EXP-2369: a cloud device that is not running.
+                CloudStateBadge(badge: badge)
             } else if device.isOnline {
                 DeviceOnlineStatus()
             } else {

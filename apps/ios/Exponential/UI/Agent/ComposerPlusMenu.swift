@@ -152,7 +152,7 @@ struct ComposerPlusMenu: View {
         case .device:
             // THE device picker's rows (`DevicePicker.items`).
             GlassPickerContent(
-                items: DevicePicker<EmptyView>.items(model.candidateDevices.map(DevicePickerDevice.init)),
+                items: DevicePicker<EmptyView>.items(model.candidatePickerRows),
                 mode: .single,
                 value: model.device.map { [$0.deviceId] } ?? [],
                 onChange: { picked in picked.first.map { model.selectDevice($0) } }

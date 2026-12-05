@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { deleteFilePrompt, promptActions, WEB_PROMPTS } from "@/lib/prompts"
 import { Link } from "@tanstack/react-router"
 import { useLiveQuery } from "@tanstack/react-db"
-import { Trash2 } from "lucide-react"
 import type { Issue, Team } from "@/db/schema"
 import { issueCollection } from "@/lib/collections"
 import { trpc } from "@/lib/trpc-client"
@@ -31,6 +30,8 @@ import {
   conceptIcon,
   toast,
 } from "@exp/ui"
+
+const Trash2 = conceptIcon(`ui-delete`)
 
 const CleanIcon = conceptIcon(`ui-clean`)
 

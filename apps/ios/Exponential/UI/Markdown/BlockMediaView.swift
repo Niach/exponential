@@ -175,7 +175,7 @@ struct BlockMediaView: View {
 
     private var uploadingOverlay: some View {
         HStack(spacing: 6) {
-            ProgressView().tint(.white).controlSize(.small)
+            InlineSpinner(size: InlineSpinner.compact, color: .white)
             Text("Uploading…").font(.expCaption).foregroundStyle(.white)
         }
         .padding(.horizontal, 10)

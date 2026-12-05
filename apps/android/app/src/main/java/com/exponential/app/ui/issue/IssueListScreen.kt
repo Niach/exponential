@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -102,6 +101,7 @@ import com.exponential.app.ui.components.UserAvatar
 import com.exponential.app.ui.formatDueDate
 import com.exponential.app.ui.gettingstarted.GettingStartedSection
 import com.exponential.app.ui.components.FailedActionToast
+import com.exponential.app.ui.components.InlineSpinner
 import com.exponential.app.ui.components.SkeletonRows
 import com.exponential.app.ui.components.PageHeader
 import com.exponential.app.ui.icons.ExpIcons
@@ -1035,8 +1035,8 @@ private fun SelectionBar(
                     // the bar's one primary action as a blank white capsule
                     // with a dot in it.
                     if (devicesLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
+                        InlineSpinner(
+                            size = 14.dp,
                             strokeWidth = 2.dp,
                             color = MaterialTheme.colorScheme.onPrimary,
                         )

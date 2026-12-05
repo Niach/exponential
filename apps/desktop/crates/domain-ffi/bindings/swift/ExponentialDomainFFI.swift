@@ -596,6 +596,174 @@ fileprivate struct FfiConverterString: FfiConverter {
     }
 }
 
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterData: FfiConverterRustBuffer {
+    typealias SwiftType = Data
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Data {
+        let len: Int32 = try readInt(&buf)
+        return Data(try readBytes(&buf, count: Int(len)))
+    }
+
+    public static func write(_ value: Data, into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        writeBytes(&buf, value)
+    }
+}
+
+
+
+
+/**
+ * #EXP-2452: the page's rows, held on the core's side of the boundary. A
+ * screen keeps one per page; a recompute ([`Self::snapshot`]) is ONE call
+ * carrying the tab, the filter, the clock and a [`DcCiPagePatch`] of the
+ * rows that changed since the last call (usually none or a few). Same
+ * answers as [`ci_page_snapshot`] over the same rows.
+ */
+public protocol DcCiPageIndexProtocol: AnyObject, Sendable {
+    
+    /**
+     * [`ci_page_snapshot`] over the rows held after `patch`, at `query`'s clock.
+     */
+    func snapshot(query: DcCiPageQuery, patch: DcCiPagePatch) throws  -> DcCiPageSnapshot
+    
+}
+/**
+ * #EXP-2452: the page's rows, held on the core's side of the boundary. A
+ * screen keeps one per page; a recompute ([`Self::snapshot`]) is ONE call
+ * carrying the tab, the filter, the clock and a [`DcCiPagePatch`] of the
+ * rows that changed since the last call (usually none or a few). Same
+ * answers as [`ci_page_snapshot`] over the same rows.
+ */
+open class DcCiPageIndex: DcCiPageIndexProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_domain_ffi_fn_clone_dccipageindex(self.handle, $0) }
+    }
+    /**
+     * An empty page (no rows, no viewer).
+     */
+public convenience init() {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_constructor_dccipageindex_new(uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_domain_ffi_fn_free_dccipageindex(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * [`ci_page_snapshot`] over the rows held after `patch`, at `query`'s clock.
+     */
+open func snapshot(query: DcCiPageQuery, patch: DcCiPagePatch)throws  -> DcCiPageSnapshot  {
+    return try  FfiConverterTypeDcCiPageSnapshot_lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_method_dccipageindex_snapshot(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeDcCiPageQuery_lower(query),
+        FfiConverterTypeDcCiPagePatch_lower(patch),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcCiPageIndex: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = DcCiPageIndex
+
+    public static func lift(_ handle: UInt64) throws -> DcCiPageIndex {
+        return DcCiPageIndex(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: DcCiPageIndex) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPageIndex {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: DcCiPageIndex, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiPageIndex_lift(_ handle: UInt64) throws -> DcCiPageIndex {
+    return try FfiConverterTypeDcCiPageIndex.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiPageIndex_lower(_ value: DcCiPageIndex) -> UInt64 {
+    return FfiConverterTypeDcCiPageIndex.lower(value)
+}
+
+
+
 
 public struct DcCiFailureSummary: Equatable, Hashable {
     public var title: String
@@ -817,6 +985,99 @@ public func FfiConverterTypeDcCiJobListRow_lift(_ buf: RustBuffer) throws -> DcC
 #endif
 public func FfiConverterTypeDcCiJobListRow_lower(_ value: DcCiJobListRow) -> RustBuffer {
     return FfiConverterTypeDcCiJobListRow.lower(value)
+}
+
+
+/**
+ * `ci_jobs`.
+ */
+public struct DcCiJobsPatch: Equatable, Hashable {
+    /**
+     * Every id in the table's new order: the table is `rows` + the
+     * held rows it names (`removed`, `at` empty). `None` = edits.
+     */
+    public var order: [String]?
+    /**
+     * The ids that left the table.
+     */
+    public var removed: [String]
+    /**
+     * The new and the changed rows.
+     */
+    public var rows: [DcCiPageJob]
+    /**
+     * Per row: its index in the new table when it is new (ascending),
+     * -1 when it replaces the held row of its id in place.
+     */
+    public var at: [Int64]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Every id in the table's new order: the table is `rows` + the
+         * held rows it names (`removed`, `at` empty). `None` = edits.
+         */order: [String]?, 
+        /**
+         * The ids that left the table.
+         */removed: [String], 
+        /**
+         * The new and the changed rows.
+         */rows: [DcCiPageJob], 
+        /**
+         * Per row: its index in the new table when it is new (ascending),
+         * -1 when it replaces the held row of its id in place.
+         */at: [Int64]) {
+        self.order = order
+        self.removed = removed
+        self.rows = rows
+        self.at = at
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcCiJobsPatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcCiJobsPatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiJobsPatch {
+        return
+            try DcCiJobsPatch(
+                order: FfiConverterOptionSequenceString.read(from: &buf), 
+                removed: FfiConverterSequenceString.read(from: &buf), 
+                rows: FfiConverterSequenceTypeDcCiPageJob.read(from: &buf), 
+                at: FfiConverterSequenceInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcCiJobsPatch, into buf: inout [UInt8]) {
+        FfiConverterOptionSequenceString.write(value.order, into: &buf)
+        FfiConverterSequenceString.write(value.removed, into: &buf)
+        FfiConverterSequenceTypeDcCiPageJob.write(value.rows, into: &buf)
+        FfiConverterSequenceInt64.write(value.at, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiJobsPatch_lift(_ buf: RustBuffer) throws -> DcCiJobsPatch {
+    return try FfiConverterTypeDcCiJobsPatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiJobsPatch_lower(_ value: DcCiJobsPatch) -> RustBuffer {
+    return FfiConverterTypeDcCiJobsPatch.lower(value)
 }
 
 
@@ -1237,6 +1498,97 @@ public func FfiConverterTypeDcCiPageJob_lower(_ value: DcCiPageJob) -> RustBuffe
 }
 
 
+/**
+ * #EXP-2452: what changed since the index's last call; `None` = unchanged.
+ * A patch that does not fit the rows held fails WHOLE with
+ * [`DcError::Stale`] (nothing applied): the caller sends every table whole.
+ */
+public struct DcCiPagePatch: Equatable, Hashable {
+    public var viewerId: String?
+    public var runs: DcCiRunsPatch?
+    public var jobs: DcCiJobsPatch?
+    public var repos: DcCiReposPatch?
+    public var pullRequests: DcCiPullRequestsPatch?
+    public var sessions: DcCiSessionsPatch?
+    public var runners: DcCiRunnersPatch?
+    public var users: DcCiUsersPatch?
+    public var trains: DcCiTrainsPatch?
+    public var trainEvents: DcCiTrainEventsPatch?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(viewerId: String?, runs: DcCiRunsPatch?, jobs: DcCiJobsPatch?, repos: DcCiReposPatch?, pullRequests: DcCiPullRequestsPatch?, sessions: DcCiSessionsPatch?, runners: DcCiRunnersPatch?, users: DcCiUsersPatch?, trains: DcCiTrainsPatch?, trainEvents: DcCiTrainEventsPatch?) {
+        self.viewerId = viewerId
+        self.runs = runs
+        self.jobs = jobs
+        self.repos = repos
+        self.pullRequests = pullRequests
+        self.sessions = sessions
+        self.runners = runners
+        self.users = users
+        self.trains = trains
+        self.trainEvents = trainEvents
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcCiPagePatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcCiPagePatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPagePatch {
+        return
+            try DcCiPagePatch(
+                viewerId: FfiConverterOptionString.read(from: &buf), 
+                runs: FfiConverterOptionTypeDcCiRunsPatch.read(from: &buf), 
+                jobs: FfiConverterOptionTypeDcCiJobsPatch.read(from: &buf), 
+                repos: FfiConverterOptionTypeDcCiReposPatch.read(from: &buf), 
+                pullRequests: FfiConverterOptionTypeDcCiPullRequestsPatch.read(from: &buf), 
+                sessions: FfiConverterOptionTypeDcCiSessionsPatch.read(from: &buf), 
+                runners: FfiConverterOptionTypeDcCiRunnersPatch.read(from: &buf), 
+                users: FfiConverterOptionTypeDcCiUsersPatch.read(from: &buf), 
+                trains: FfiConverterOptionTypeDcCiTrainsPatch.read(from: &buf), 
+                trainEvents: FfiConverterOptionTypeDcCiTrainEventsPatch.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcCiPagePatch, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.viewerId, into: &buf)
+        FfiConverterOptionTypeDcCiRunsPatch.write(value.runs, into: &buf)
+        FfiConverterOptionTypeDcCiJobsPatch.write(value.jobs, into: &buf)
+        FfiConverterOptionTypeDcCiReposPatch.write(value.repos, into: &buf)
+        FfiConverterOptionTypeDcCiPullRequestsPatch.write(value.pullRequests, into: &buf)
+        FfiConverterOptionTypeDcCiSessionsPatch.write(value.sessions, into: &buf)
+        FfiConverterOptionTypeDcCiRunnersPatch.write(value.runners, into: &buf)
+        FfiConverterOptionTypeDcCiUsersPatch.write(value.users, into: &buf)
+        FfiConverterOptionTypeDcCiTrainsPatch.write(value.trains, into: &buf)
+        FfiConverterOptionTypeDcCiTrainEventsPatch.write(value.trainEvents, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiPagePatch_lift(_ buf: RustBuffer) throws -> DcCiPagePatch {
+    return try FfiConverterTypeDcCiPagePatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiPagePatch_lower(_ value: DcCiPagePatch) -> RustBuffer {
+    return FfiConverterTypeDcCiPagePatch.lower(value)
+}
+
+
 public struct DcCiPagePr: Equatable, Hashable {
     public var id: String
     public var number: Int64
@@ -1336,6 +1688,92 @@ public func FfiConverterTypeDcCiPagePr_lift(_ buf: RustBuffer) throws -> DcCiPag
 #endif
 public func FfiConverterTypeDcCiPagePr_lower(_ value: DcCiPagePr) -> RustBuffer {
     return FfiConverterTypeDcCiPagePr.lower(value)
+}
+
+
+/**
+ * #EXP-2452: what a recompute asks the index: the tab and its filter, and
+ * the clock (it ticks; the rows do not).
+ */
+public struct DcCiPageQuery: Equatable, Hashable {
+    public var tab: DcCiTab
+    public var filter: DcCiRunFilter
+    public var kinds: [DcCiRunKind]?
+    /**
+     * Narrows Running now (the repository page).
+     */
+    public var repositoryId: String?
+    /**
+     * ISO now.
+     */
+    public var now: String
+    public var utcOffsetMinutes: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(tab: DcCiTab, filter: DcCiRunFilter, kinds: [DcCiRunKind]?, 
+        /**
+         * Narrows Running now (the repository page).
+         */repositoryId: String?, 
+        /**
+         * ISO now.
+         */now: String, utcOffsetMinutes: Int64) {
+        self.tab = tab
+        self.filter = filter
+        self.kinds = kinds
+        self.repositoryId = repositoryId
+        self.now = now
+        self.utcOffsetMinutes = utcOffsetMinutes
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcCiPageQuery: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcCiPageQuery: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPageQuery {
+        return
+            try DcCiPageQuery(
+                tab: FfiConverterTypeDcCiTab.read(from: &buf), 
+                filter: FfiConverterTypeDcCiRunFilter.read(from: &buf), 
+                kinds: FfiConverterOptionSequenceTypeDcCiRunKind.read(from: &buf), 
+                repositoryId: FfiConverterOptionString.read(from: &buf), 
+                now: FfiConverterString.read(from: &buf), 
+                utcOffsetMinutes: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcCiPageQuery, into buf: inout [UInt8]) {
+        FfiConverterTypeDcCiTab.write(value.tab, into: &buf)
+        FfiConverterTypeDcCiRunFilter.write(value.filter, into: &buf)
+        FfiConverterOptionSequenceTypeDcCiRunKind.write(value.kinds, into: &buf)
+        FfiConverterOptionString.write(value.repositoryId, into: &buf)
+        FfiConverterString.write(value.now, into: &buf)
+        FfiConverterInt64.write(value.utcOffsetMinutes, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiPageQuery_lift(_ buf: RustBuffer) throws -> DcCiPageQuery {
+    return try FfiConverterTypeDcCiPageQuery.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiPageQuery_lower(_ value: DcCiPageQuery) -> RustBuffer {
+    return FfiConverterTypeDcCiPageQuery.lower(value)
 }
 
 
@@ -1637,6 +2075,131 @@ public func FfiConverterTypeDcCiPageSession_lift(_ buf: RustBuffer) throws -> Dc
 #endif
 public func FfiConverterTypeDcCiPageSession_lower(_ value: DcCiPageSession) -> RustBuffer {
     return FfiConverterTypeDcCiPageSession.lower(value)
+}
+
+
+/**
+ * #EXP-2452: everything ONE tab of the page reads, from one crossing of the
+ * input (a recompute marshals the rows once, not once per section). The
+ * other tabs' parts stay empty.
+ */
+public struct DcCiPageSnapshot: Equatable, Hashable {
+    public var tabCounts: DcCiTabCounts
+    /**
+     * Overview: the Repository picker's options.
+     */
+    public var repoOptions: [DcOption]
+    /**
+     * Overview: the toolbar's runner chip.
+     */
+    public var runnerChip: DcCiRunnerChip?
+    /**
+     * Overview: the finished runs of the filter by day.
+     */
+    public var runGroups: [DcCiRunGroup]
+    /**
+     * Overview: Needs you (every repository; the caller narrows).
+     */
+    public var needsYou: [DcCiNeedsRow]
+    /**
+     * Overview: Running now (of `repository_id` when given).
+     */
+    public var runningNow: [DcCiLiveRow]
+    /**
+     * Merge queue: every repository.
+     */
+    public var queue: [DcCiQueueRepo]
+    /**
+     * Runners.
+     */
+    public var runnerRows: [DcCiRunnerRow]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(tabCounts: DcCiTabCounts, 
+        /**
+         * Overview: the Repository picker's options.
+         */repoOptions: [DcOption], 
+        /**
+         * Overview: the toolbar's runner chip.
+         */runnerChip: DcCiRunnerChip?, 
+        /**
+         * Overview: the finished runs of the filter by day.
+         */runGroups: [DcCiRunGroup], 
+        /**
+         * Overview: Needs you (every repository; the caller narrows).
+         */needsYou: [DcCiNeedsRow], 
+        /**
+         * Overview: Running now (of `repository_id` when given).
+         */runningNow: [DcCiLiveRow], 
+        /**
+         * Merge queue: every repository.
+         */queue: [DcCiQueueRepo], 
+        /**
+         * Runners.
+         */runnerRows: [DcCiRunnerRow]) {
+        self.tabCounts = tabCounts
+        self.repoOptions = repoOptions
+        self.runnerChip = runnerChip
+        self.runGroups = runGroups
+        self.needsYou = needsYou
+        self.runningNow = runningNow
+        self.queue = queue
+        self.runnerRows = runnerRows
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcCiPageSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcCiPageSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPageSnapshot {
+        return
+            try DcCiPageSnapshot(
+                tabCounts: FfiConverterTypeDcCiTabCounts.read(from: &buf), 
+                repoOptions: FfiConverterSequenceTypeDcOption.read(from: &buf), 
+                runnerChip: FfiConverterOptionTypeDcCiRunnerChip.read(from: &buf), 
+                runGroups: FfiConverterSequenceTypeDcCiRunGroup.read(from: &buf), 
+                needsYou: FfiConverterSequenceTypeDcCiNeedsRow.read(from: &buf), 
+                runningNow: FfiConverterSequenceTypeDcCiLiveRow.read(from: &buf), 
+                queue: FfiConverterSequenceTypeDcCiQueueRepo.read(from: &buf), 
+                runnerRows: FfiConverterSequenceTypeDcCiRunnerRow.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcCiPageSnapshot, into buf: inout [UInt8]) {
+        FfiConverterTypeDcCiTabCounts.write(value.tabCounts, into: &buf)
+        FfiConverterSequenceTypeDcOption.write(value.repoOptions, into: &buf)
+        FfiConverterOptionTypeDcCiRunnerChip.write(value.runnerChip, into: &buf)
+        FfiConverterSequenceTypeDcCiRunGroup.write(value.runGroups, into: &buf)
+        FfiConverterSequenceTypeDcCiNeedsRow.write(value.needsYou, into: &buf)
+        FfiConverterSequenceTypeDcCiLiveRow.write(value.runningNow, into: &buf)
+        FfiConverterSequenceTypeDcCiQueueRepo.write(value.queue, into: &buf)
+        FfiConverterSequenceTypeDcCiRunnerRow.write(value.runnerRows, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiPageSnapshot_lift(_ buf: RustBuffer) throws -> DcCiPageSnapshot {
+    return try FfiConverterTypeDcCiPageSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiPageSnapshot_lower(_ value: DcCiPageSnapshot) -> RustBuffer {
+    return FfiConverterTypeDcCiPageSnapshot.lower(value)
 }
 
 
@@ -1956,6 +2519,99 @@ public func FfiConverterTypeDcCiPullRequest_lift(_ buf: RustBuffer) throws -> Dc
 #endif
 public func FfiConverterTypeDcCiPullRequest_lower(_ value: DcCiPullRequest) -> RustBuffer {
     return FfiConverterTypeDcCiPullRequest.lower(value)
+}
+
+
+/**
+ * The pull requests.
+ */
+public struct DcCiPullRequestsPatch: Equatable, Hashable {
+    /**
+     * Every id in the table's new order: the table is `rows` + the
+     * held rows it names (`removed`, `at` empty). `None` = edits.
+     */
+    public var order: [String]?
+    /**
+     * The ids that left the table.
+     */
+    public var removed: [String]
+    /**
+     * The new and the changed rows.
+     */
+    public var rows: [DcCiPagePr]
+    /**
+     * Per row: its index in the new table when it is new (ascending),
+     * -1 when it replaces the held row of its id in place.
+     */
+    public var at: [Int64]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Every id in the table's new order: the table is `rows` + the
+         * held rows it names (`removed`, `at` empty). `None` = edits.
+         */order: [String]?, 
+        /**
+         * The ids that left the table.
+         */removed: [String], 
+        /**
+         * The new and the changed rows.
+         */rows: [DcCiPagePr], 
+        /**
+         * Per row: its index in the new table when it is new (ascending),
+         * -1 when it replaces the held row of its id in place.
+         */at: [Int64]) {
+        self.order = order
+        self.removed = removed
+        self.rows = rows
+        self.at = at
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcCiPullRequestsPatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcCiPullRequestsPatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiPullRequestsPatch {
+        return
+            try DcCiPullRequestsPatch(
+                order: FfiConverterOptionSequenceString.read(from: &buf), 
+                removed: FfiConverterSequenceString.read(from: &buf), 
+                rows: FfiConverterSequenceTypeDcCiPagePr.read(from: &buf), 
+                at: FfiConverterSequenceInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcCiPullRequestsPatch, into buf: inout [UInt8]) {
+        FfiConverterOptionSequenceString.write(value.order, into: &buf)
+        FfiConverterSequenceString.write(value.removed, into: &buf)
+        FfiConverterSequenceTypeDcCiPagePr.write(value.rows, into: &buf)
+        FfiConverterSequenceInt64.write(value.at, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiPullRequestsPatch_lift(_ buf: RustBuffer) throws -> DcCiPullRequestsPatch {
+    return try FfiConverterTypeDcCiPullRequestsPatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiPullRequestsPatch_lower(_ value: DcCiPullRequestsPatch) -> RustBuffer {
+    return FfiConverterTypeDcCiPullRequestsPatch.lower(value)
 }
 
 
@@ -2292,6 +2948,99 @@ public func FfiConverterTypeDcCiQueueRow_lift(_ buf: RustBuffer) throws -> DcCiQ
 #endif
 public func FfiConverterTypeDcCiQueueRow_lower(_ value: DcCiQueueRow) -> RustBuffer {
     return FfiConverterTypeDcCiQueueRow.lower(value)
+}
+
+
+/**
+ * The repositories.
+ */
+public struct DcCiReposPatch: Equatable, Hashable {
+    /**
+     * Every id in the table's new order: the table is `rows` + the
+     * held rows it names (`removed`, `at` empty). `None` = edits.
+     */
+    public var order: [String]?
+    /**
+     * The ids that left the table.
+     */
+    public var removed: [String]
+    /**
+     * The new and the changed rows.
+     */
+    public var rows: [DcCiPageRepo]
+    /**
+     * Per row: its index in the new table when it is new (ascending),
+     * -1 when it replaces the held row of its id in place.
+     */
+    public var at: [Int64]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Every id in the table's new order: the table is `rows` + the
+         * held rows it names (`removed`, `at` empty). `None` = edits.
+         */order: [String]?, 
+        /**
+         * The ids that left the table.
+         */removed: [String], 
+        /**
+         * The new and the changed rows.
+         */rows: [DcCiPageRepo], 
+        /**
+         * Per row: its index in the new table when it is new (ascending),
+         * -1 when it replaces the held row of its id in place.
+         */at: [Int64]) {
+        self.order = order
+        self.removed = removed
+        self.rows = rows
+        self.at = at
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcCiReposPatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcCiReposPatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiReposPatch {
+        return
+            try DcCiReposPatch(
+                order: FfiConverterOptionSequenceString.read(from: &buf), 
+                removed: FfiConverterSequenceString.read(from: &buf), 
+                rows: FfiConverterSequenceTypeDcCiPageRepo.read(from: &buf), 
+                at: FfiConverterSequenceInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcCiReposPatch, into buf: inout [UInt8]) {
+        FfiConverterOptionSequenceString.write(value.order, into: &buf)
+        FfiConverterSequenceString.write(value.removed, into: &buf)
+        FfiConverterSequenceTypeDcCiPageRepo.write(value.rows, into: &buf)
+        FfiConverterSequenceInt64.write(value.at, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiReposPatch_lift(_ buf: RustBuffer) throws -> DcCiReposPatch {
+    return try FfiConverterTypeDcCiReposPatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiReposPatch_lower(_ value: DcCiReposPatch) -> RustBuffer {
+    return FfiConverterTypeDcCiReposPatch.lower(value)
 }
 
 
@@ -3065,6 +3814,136 @@ public func FfiConverterTypeDcCiRunOutcome_lower(_ value: DcCiRunOutcome) -> Rus
 
 
 /**
+ * #EXP-2453: everything ONE draw of the run page reads, from one crossing
+ * of the run and its jobs (the page asked ten functions before, each taking
+ * the jobs across again). `selected` = the job the page shows (`None` = the
+ * default job); `selected_steps` = its steps, `log` = its log as read so far.
+ */
+public struct DcCiRunPage: Equatable, Hashable {
+    /**
+     * The job shown: `selected` when it names one of the run's, else
+     * `defaultJob`.
+     */
+    public var selected: String?
+    public var chips: [DcCiRunChip]
+    public var actions: DcCiRunActions
+    public var jobRows: [DcCiJobListRow]
+    public var jobsCaption: String
+    /**
+     * Per job (input order): `jobStatus`.
+     */
+    public var jobStatuses: [DcCiRunStatus]
+    /**
+     * The shown job's `jobSummary`.
+     */
+    public var selectedSummary: String?
+    /**
+     * `steps` of `selected_steps`.
+     */
+    public var selectedSteps: [DcCiTraceItem]
+    /**
+     * `logView` of the log (empty without one).
+     */
+    public var logView: DcCiLogView
+    /**
+     * `failureSummary` of the shown job when it failed and its log is read.
+     */
+    public var failureSummary: DcCiFailureSummary?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The job shown: `selected` when it names one of the run's, else
+         * `defaultJob`.
+         */selected: String?, chips: [DcCiRunChip], actions: DcCiRunActions, jobRows: [DcCiJobListRow], jobsCaption: String, 
+        /**
+         * Per job (input order): `jobStatus`.
+         */jobStatuses: [DcCiRunStatus], 
+        /**
+         * The shown job's `jobSummary`.
+         */selectedSummary: String?, 
+        /**
+         * `steps` of `selected_steps`.
+         */selectedSteps: [DcCiTraceItem], 
+        /**
+         * `logView` of the log (empty without one).
+         */logView: DcCiLogView, 
+        /**
+         * `failureSummary` of the shown job when it failed and its log is read.
+         */failureSummary: DcCiFailureSummary?) {
+        self.selected = selected
+        self.chips = chips
+        self.actions = actions
+        self.jobRows = jobRows
+        self.jobsCaption = jobsCaption
+        self.jobStatuses = jobStatuses
+        self.selectedSummary = selectedSummary
+        self.selectedSteps = selectedSteps
+        self.logView = logView
+        self.failureSummary = failureSummary
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcCiRunPage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcCiRunPage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRunPage {
+        return
+            try DcCiRunPage(
+                selected: FfiConverterOptionString.read(from: &buf), 
+                chips: FfiConverterSequenceTypeDcCiRunChip.read(from: &buf), 
+                actions: FfiConverterTypeDcCiRunActions.read(from: &buf), 
+                jobRows: FfiConverterSequenceTypeDcCiJobListRow.read(from: &buf), 
+                jobsCaption: FfiConverterString.read(from: &buf), 
+                jobStatuses: FfiConverterSequenceTypeDcCiRunStatus.read(from: &buf), 
+                selectedSummary: FfiConverterOptionString.read(from: &buf), 
+                selectedSteps: FfiConverterSequenceTypeDcCiTraceItem.read(from: &buf), 
+                logView: FfiConverterTypeDcCiLogView.read(from: &buf), 
+                failureSummary: FfiConverterOptionTypeDcCiFailureSummary.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcCiRunPage, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.selected, into: &buf)
+        FfiConverterSequenceTypeDcCiRunChip.write(value.chips, into: &buf)
+        FfiConverterTypeDcCiRunActions.write(value.actions, into: &buf)
+        FfiConverterSequenceTypeDcCiJobListRow.write(value.jobRows, into: &buf)
+        FfiConverterString.write(value.jobsCaption, into: &buf)
+        FfiConverterSequenceTypeDcCiRunStatus.write(value.jobStatuses, into: &buf)
+        FfiConverterOptionString.write(value.selectedSummary, into: &buf)
+        FfiConverterSequenceTypeDcCiTraceItem.write(value.selectedSteps, into: &buf)
+        FfiConverterTypeDcCiLogView.write(value.logView, into: &buf)
+        FfiConverterOptionTypeDcCiFailureSummary.write(value.failureSummary, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiRunPage_lift(_ buf: RustBuffer) throws -> DcCiRunPage {
+    return try FfiConverterTypeDcCiRunPage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiRunPage_lower(_ value: DcCiRunPage) -> RustBuffer {
+    return FfiConverterTypeDcCiRunPage.lower(value)
+}
+
+
+/**
  * The toolbar's runner chip.
  */
 public struct DcCiRunnerChip: Equatable, Hashable {
@@ -3192,6 +4071,285 @@ public func FfiConverterTypeDcCiRunnerRow_lift(_ buf: RustBuffer) throws -> DcCi
 #endif
 public func FfiConverterTypeDcCiRunnerRow_lower(_ value: DcCiRunnerRow) -> RustBuffer {
     return FfiConverterTypeDcCiRunnerRow.lower(value)
+}
+
+
+/**
+ * The runner devices.
+ */
+public struct DcCiRunnersPatch: Equatable, Hashable {
+    /**
+     * Every id in the table's new order: the table is `rows` + the
+     * held rows it names (`removed`, `at` empty). `None` = edits.
+     */
+    public var order: [String]?
+    /**
+     * The ids that left the table.
+     */
+    public var removed: [String]
+    /**
+     * The new and the changed rows.
+     */
+    public var rows: [DcCiPageRunner]
+    /**
+     * Per row: its index in the new table when it is new (ascending),
+     * -1 when it replaces the held row of its id in place.
+     */
+    public var at: [Int64]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Every id in the table's new order: the table is `rows` + the
+         * held rows it names (`removed`, `at` empty). `None` = edits.
+         */order: [String]?, 
+        /**
+         * The ids that left the table.
+         */removed: [String], 
+        /**
+         * The new and the changed rows.
+         */rows: [DcCiPageRunner], 
+        /**
+         * Per row: its index in the new table when it is new (ascending),
+         * -1 when it replaces the held row of its id in place.
+         */at: [Int64]) {
+        self.order = order
+        self.removed = removed
+        self.rows = rows
+        self.at = at
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcCiRunnersPatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcCiRunnersPatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRunnersPatch {
+        return
+            try DcCiRunnersPatch(
+                order: FfiConverterOptionSequenceString.read(from: &buf), 
+                removed: FfiConverterSequenceString.read(from: &buf), 
+                rows: FfiConverterSequenceTypeDcCiPageRunner.read(from: &buf), 
+                at: FfiConverterSequenceInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcCiRunnersPatch, into buf: inout [UInt8]) {
+        FfiConverterOptionSequenceString.write(value.order, into: &buf)
+        FfiConverterSequenceString.write(value.removed, into: &buf)
+        FfiConverterSequenceTypeDcCiPageRunner.write(value.rows, into: &buf)
+        FfiConverterSequenceInt64.write(value.at, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiRunnersPatch_lift(_ buf: RustBuffer) throws -> DcCiRunnersPatch {
+    return try FfiConverterTypeDcCiRunnersPatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiRunnersPatch_lower(_ value: DcCiRunnersPatch) -> RustBuffer {
+    return FfiConverterTypeDcCiRunnersPatch.lower(value)
+}
+
+
+/**
+ * One table's patch ([`DcCiPagePatch`]), `ci_runs`.
+ */
+public struct DcCiRunsPatch: Equatable, Hashable {
+    /**
+     * Every id in the table's new order: the table is `rows` + the
+     * held rows it names (`removed`, `at` empty). `None` = edits.
+     */
+    public var order: [String]?
+    /**
+     * The ids that left the table.
+     */
+    public var removed: [String]
+    /**
+     * The new and the changed rows.
+     */
+    public var rows: [DcCiPageRun]
+    /**
+     * Per row: its index in the new table when it is new (ascending),
+     * -1 when it replaces the held row of its id in place.
+     */
+    public var at: [Int64]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Every id in the table's new order: the table is `rows` + the
+         * held rows it names (`removed`, `at` empty). `None` = edits.
+         */order: [String]?, 
+        /**
+         * The ids that left the table.
+         */removed: [String], 
+        /**
+         * The new and the changed rows.
+         */rows: [DcCiPageRun], 
+        /**
+         * Per row: its index in the new table when it is new (ascending),
+         * -1 when it replaces the held row of its id in place.
+         */at: [Int64]) {
+        self.order = order
+        self.removed = removed
+        self.rows = rows
+        self.at = at
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcCiRunsPatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcCiRunsPatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiRunsPatch {
+        return
+            try DcCiRunsPatch(
+                order: FfiConverterOptionSequenceString.read(from: &buf), 
+                removed: FfiConverterSequenceString.read(from: &buf), 
+                rows: FfiConverterSequenceTypeDcCiPageRun.read(from: &buf), 
+                at: FfiConverterSequenceInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcCiRunsPatch, into buf: inout [UInt8]) {
+        FfiConverterOptionSequenceString.write(value.order, into: &buf)
+        FfiConverterSequenceString.write(value.removed, into: &buf)
+        FfiConverterSequenceTypeDcCiPageRun.write(value.rows, into: &buf)
+        FfiConverterSequenceInt64.write(value.at, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiRunsPatch_lift(_ buf: RustBuffer) throws -> DcCiRunsPatch {
+    return try FfiConverterTypeDcCiRunsPatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiRunsPatch_lower(_ value: DcCiRunsPatch) -> RustBuffer {
+    return FfiConverterTypeDcCiRunsPatch.lower(value)
+}
+
+
+/**
+ * The PRs' root sessions.
+ */
+public struct DcCiSessionsPatch: Equatable, Hashable {
+    /**
+     * Every id in the table's new order: the table is `rows` + the
+     * held rows it names (`removed`, `at` empty). `None` = edits.
+     */
+    public var order: [String]?
+    /**
+     * The ids that left the table.
+     */
+    public var removed: [String]
+    /**
+     * The new and the changed rows.
+     */
+    public var rows: [DcCiPageSession]
+    /**
+     * Per row: its index in the new table when it is new (ascending),
+     * -1 when it replaces the held row of its id in place.
+     */
+    public var at: [Int64]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Every id in the table's new order: the table is `rows` + the
+         * held rows it names (`removed`, `at` empty). `None` = edits.
+         */order: [String]?, 
+        /**
+         * The ids that left the table.
+         */removed: [String], 
+        /**
+         * The new and the changed rows.
+         */rows: [DcCiPageSession], 
+        /**
+         * Per row: its index in the new table when it is new (ascending),
+         * -1 when it replaces the held row of its id in place.
+         */at: [Int64]) {
+        self.order = order
+        self.removed = removed
+        self.rows = rows
+        self.at = at
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcCiSessionsPatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcCiSessionsPatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiSessionsPatch {
+        return
+            try DcCiSessionsPatch(
+                order: FfiConverterOptionSequenceString.read(from: &buf), 
+                removed: FfiConverterSequenceString.read(from: &buf), 
+                rows: FfiConverterSequenceTypeDcCiPageSession.read(from: &buf), 
+                at: FfiConverterSequenceInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcCiSessionsPatch, into buf: inout [UInt8]) {
+        FfiConverterOptionSequenceString.write(value.order, into: &buf)
+        FfiConverterSequenceString.write(value.removed, into: &buf)
+        FfiConverterSequenceTypeDcCiPageSession.write(value.rows, into: &buf)
+        FfiConverterSequenceInt64.write(value.at, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiSessionsPatch_lift(_ buf: RustBuffer) throws -> DcCiSessionsPatch {
+    return try FfiConverterTypeDcCiSessionsPatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiSessionsPatch_lower(_ value: DcCiSessionsPatch) -> RustBuffer {
+    return FfiConverterTypeDcCiSessionsPatch.lower(value)
 }
 
 
@@ -3488,6 +4646,285 @@ public func FfiConverterTypeDcCiTrainEta_lift(_ buf: RustBuffer) throws -> DcCiT
 #endif
 public func FfiConverterTypeDcCiTrainEta_lower(_ value: DcCiTrainEta) -> RustBuffer {
     return FfiConverterTypeDcCiTrainEta.lower(value)
+}
+
+
+/**
+ * The merge queue's history.
+ */
+public struct DcCiTrainEventsPatch: Equatable, Hashable {
+    /**
+     * Every id in the table's new order: the table is `rows` + the
+     * held rows it names (`removed`, `at` empty). `None` = edits.
+     */
+    public var order: [String]?
+    /**
+     * The ids that left the table.
+     */
+    public var removed: [String]
+    /**
+     * The new and the changed rows.
+     */
+    public var rows: [DcCiPageTrainEvent]
+    /**
+     * Per row: its index in the new table when it is new (ascending),
+     * -1 when it replaces the held row of its id in place.
+     */
+    public var at: [Int64]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Every id in the table's new order: the table is `rows` + the
+         * held rows it names (`removed`, `at` empty). `None` = edits.
+         */order: [String]?, 
+        /**
+         * The ids that left the table.
+         */removed: [String], 
+        /**
+         * The new and the changed rows.
+         */rows: [DcCiPageTrainEvent], 
+        /**
+         * Per row: its index in the new table when it is new (ascending),
+         * -1 when it replaces the held row of its id in place.
+         */at: [Int64]) {
+        self.order = order
+        self.removed = removed
+        self.rows = rows
+        self.at = at
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcCiTrainEventsPatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcCiTrainEventsPatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiTrainEventsPatch {
+        return
+            try DcCiTrainEventsPatch(
+                order: FfiConverterOptionSequenceString.read(from: &buf), 
+                removed: FfiConverterSequenceString.read(from: &buf), 
+                rows: FfiConverterSequenceTypeDcCiPageTrainEvent.read(from: &buf), 
+                at: FfiConverterSequenceInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcCiTrainEventsPatch, into buf: inout [UInt8]) {
+        FfiConverterOptionSequenceString.write(value.order, into: &buf)
+        FfiConverterSequenceString.write(value.removed, into: &buf)
+        FfiConverterSequenceTypeDcCiPageTrainEvent.write(value.rows, into: &buf)
+        FfiConverterSequenceInt64.write(value.at, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiTrainEventsPatch_lift(_ buf: RustBuffer) throws -> DcCiTrainEventsPatch {
+    return try FfiConverterTypeDcCiTrainEventsPatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiTrainEventsPatch_lower(_ value: DcCiTrainEventsPatch) -> RustBuffer {
+    return FfiConverterTypeDcCiTrainEventsPatch.lower(value)
+}
+
+
+/**
+ * The merge queue's runs.
+ */
+public struct DcCiTrainsPatch: Equatable, Hashable {
+    /**
+     * Every id in the table's new order: the table is `rows` + the
+     * held rows it names (`removed`, `at` empty). `None` = edits.
+     */
+    public var order: [String]?
+    /**
+     * The ids that left the table.
+     */
+    public var removed: [String]
+    /**
+     * The new and the changed rows.
+     */
+    public var rows: [DcCiPageTrain]
+    /**
+     * Per row: its index in the new table when it is new (ascending),
+     * -1 when it replaces the held row of its id in place.
+     */
+    public var at: [Int64]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Every id in the table's new order: the table is `rows` + the
+         * held rows it names (`removed`, `at` empty). `None` = edits.
+         */order: [String]?, 
+        /**
+         * The ids that left the table.
+         */removed: [String], 
+        /**
+         * The new and the changed rows.
+         */rows: [DcCiPageTrain], 
+        /**
+         * Per row: its index in the new table when it is new (ascending),
+         * -1 when it replaces the held row of its id in place.
+         */at: [Int64]) {
+        self.order = order
+        self.removed = removed
+        self.rows = rows
+        self.at = at
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcCiTrainsPatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcCiTrainsPatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiTrainsPatch {
+        return
+            try DcCiTrainsPatch(
+                order: FfiConverterOptionSequenceString.read(from: &buf), 
+                removed: FfiConverterSequenceString.read(from: &buf), 
+                rows: FfiConverterSequenceTypeDcCiPageTrain.read(from: &buf), 
+                at: FfiConverterSequenceInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcCiTrainsPatch, into buf: inout [UInt8]) {
+        FfiConverterOptionSequenceString.write(value.order, into: &buf)
+        FfiConverterSequenceString.write(value.removed, into: &buf)
+        FfiConverterSequenceTypeDcCiPageTrain.write(value.rows, into: &buf)
+        FfiConverterSequenceInt64.write(value.at, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiTrainsPatch_lift(_ buf: RustBuffer) throws -> DcCiTrainsPatch {
+    return try FfiConverterTypeDcCiTrainsPatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiTrainsPatch_lower(_ value: DcCiTrainsPatch) -> RustBuffer {
+    return FfiConverterTypeDcCiTrainsPatch.lower(value)
+}
+
+
+/**
+ * The people a run names.
+ */
+public struct DcCiUsersPatch: Equatable, Hashable {
+    /**
+     * Every id in the table's new order: the table is `rows` + the
+     * held rows it names (`removed`, `at` empty). `None` = edits.
+     */
+    public var order: [String]?
+    /**
+     * The ids that left the table.
+     */
+    public var removed: [String]
+    /**
+     * The new and the changed rows.
+     */
+    public var rows: [DcCiPageUser]
+    /**
+     * Per row: its index in the new table when it is new (ascending),
+     * -1 when it replaces the held row of its id in place.
+     */
+    public var at: [Int64]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Every id in the table's new order: the table is `rows` + the
+         * held rows it names (`removed`, `at` empty). `None` = edits.
+         */order: [String]?, 
+        /**
+         * The ids that left the table.
+         */removed: [String], 
+        /**
+         * The new and the changed rows.
+         */rows: [DcCiPageUser], 
+        /**
+         * Per row: its index in the new table when it is new (ascending),
+         * -1 when it replaces the held row of its id in place.
+         */at: [Int64]) {
+        self.order = order
+        self.removed = removed
+        self.rows = rows
+        self.at = at
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DcCiUsersPatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDcCiUsersPatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DcCiUsersPatch {
+        return
+            try DcCiUsersPatch(
+                order: FfiConverterOptionSequenceString.read(from: &buf), 
+                removed: FfiConverterSequenceString.read(from: &buf), 
+                rows: FfiConverterSequenceTypeDcCiPageUser.read(from: &buf), 
+                at: FfiConverterSequenceInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DcCiUsersPatch, into buf: inout [UInt8]) {
+        FfiConverterOptionSequenceString.write(value.order, into: &buf)
+        FfiConverterSequenceString.write(value.removed, into: &buf)
+        FfiConverterSequenceTypeDcCiPageUser.write(value.rows, into: &buf)
+        FfiConverterSequenceInt64.write(value.at, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiUsersPatch_lift(_ buf: RustBuffer) throws -> DcCiUsersPatch {
+    return try FfiConverterTypeDcCiUsersPatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDcCiUsersPatch_lower(_ value: DcCiUsersPatch) -> RustBuffer {
+    return FfiConverterTypeDcCiUsersPatch.lower(value)
 }
 
 
@@ -6104,6 +7541,12 @@ enum DcError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
      */
     case Panic(reason: String
     )
+    /**
+     * #EXP-2452: a patch named a row the index does not hold: the caller
+     * sends the whole table.
+     */
+    case Stale(reason: String
+    )
 
     
 
@@ -6139,6 +7582,9 @@ public struct FfiConverterTypeDcError: FfiConverterRustBuffer {
         case 2: return .Panic(
             reason: try FfiConverterString.read(from: &buf)
             )
+        case 3: return .Stale(
+            reason: try FfiConverterString.read(from: &buf)
+            )
 
          default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -6158,6 +7604,11 @@ public struct FfiConverterTypeDcError: FfiConverterRustBuffer {
         
         case let .Panic(reason):
             writeInt(&buf, Int32(2))
+            FfiConverterString.write(reason, into: &buf)
+            
+        
+        case let .Stale(reason):
+            writeInt(&buf, Int32(3))
             FfiConverterString.write(reason, into: &buf)
             
         }
@@ -6375,6 +7826,30 @@ fileprivate struct FfiConverterOptionTypeDcCiFailureSummary: FfiConverterRustBuf
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeDcCiJobsPatch: FfiConverterRustBuffer {
+    typealias SwiftType = DcCiJobsPatch?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcCiJobsPatch.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcCiJobsPatch.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeDcCiPageUser: FfiConverterRustBuffer {
     typealias SwiftType = DcCiPageUser?
 
@@ -6415,6 +7890,54 @@ fileprivate struct FfiConverterOptionTypeDcCiPullRequest: FfiConverterRustBuffer
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiPullRequest.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeDcCiPullRequestsPatch: FfiConverterRustBuffer {
+    typealias SwiftType = DcCiPullRequestsPatch?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcCiPullRequestsPatch.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcCiPullRequestsPatch.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeDcCiReposPatch: FfiConverterRustBuffer {
+    typealias SwiftType = DcCiReposPatch?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcCiReposPatch.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcCiReposPatch.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -6471,6 +7994,78 @@ fileprivate struct FfiConverterOptionTypeDcCiRunnerChip: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeDcCiRunnersPatch: FfiConverterRustBuffer {
+    typealias SwiftType = DcCiRunnersPatch?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcCiRunnersPatch.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcCiRunnersPatch.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeDcCiRunsPatch: FfiConverterRustBuffer {
+    typealias SwiftType = DcCiRunsPatch?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcCiRunsPatch.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcCiRunsPatch.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeDcCiSessionsPatch: FfiConverterRustBuffer {
+    typealias SwiftType = DcCiSessionsPatch?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcCiSessionsPatch.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcCiSessionsPatch.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeDcCiTrainEta: FfiConverterRustBuffer {
     typealias SwiftType = DcCiTrainEta?
 
@@ -6487,6 +8082,78 @@ fileprivate struct FfiConverterOptionTypeDcCiTrainEta: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDcCiTrainEta.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeDcCiTrainEventsPatch: FfiConverterRustBuffer {
+    typealias SwiftType = DcCiTrainEventsPatch?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcCiTrainEventsPatch.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcCiTrainEventsPatch.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeDcCiTrainsPatch: FfiConverterRustBuffer {
+    typealias SwiftType = DcCiTrainsPatch?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcCiTrainsPatch.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcCiTrainsPatch.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeDcCiUsersPatch: FfiConverterRustBuffer {
+    typealias SwiftType = DcCiUsersPatch?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDcCiUsersPatch.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDcCiUsersPatch.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -7563,6 +9230,31 @@ fileprivate struct FfiConverterSequenceTypeDcCiRunKind: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeDcCiRunStatus: FfiConverterRustBuffer {
+    typealias SwiftType = [DcCiRunStatus]
+
+    public static func write(_ value: [DcCiRunStatus], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDcCiRunStatus.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DcCiRunStatus] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DcCiRunStatus]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDcCiRunStatus.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceSequenceString: FfiConverterRustBuffer {
     typealias SwiftType = [[String]]
 
@@ -7833,6 +9525,23 @@ public func ciPageScenario()throws  -> DcCiPageInput  {
 })
 }
 /**
+ * #EXP-2452: one tab's whole read in one call ([`DcCiPageSnapshot`]).
+ * A screen that recomputes keeps a [`DcCiPageIndex`] instead: this crosses
+ * every row on every call.
+ */
+public func ciPageSnapshot(input: DcCiPageInput, tab: DcCiTab, filter: DcCiRunFilter, kinds: [DcCiRunKind]?, repositoryId: String?)throws  -> DcCiPageSnapshot  {
+    return try  FfiConverterTypeDcCiPageSnapshot_lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_func_ci_page_snapshot(
+        FfiConverterTypeDcCiPageInput_lower(input),
+        FfiConverterTypeDcCiTab_lower(tab),
+        FfiConverterTypeDcCiRunFilter_lower(filter),
+        FfiConverterOptionSequenceTypeDcCiRunKind.lower(kinds),
+        FfiConverterOptionString.lower(repositoryId),uniffiCallStatus
+    )
+})
+}
+/**
  * `ciSource`: anything but `github` is ours.
  */
 public func ciPageSource(provider: String)throws  -> DcCiSource  {
@@ -8063,6 +9772,24 @@ public func ciRunLogView(text: String)throws  -> DcCiLogView  {
         uniffiCallStatus in
     uniffi_domain_ffi_fn_func_ci_run_log_view(
         FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+/**
+ * #EXP-2453: the run page's whole read ([`DcCiRunPage`]) in one call.
+ */
+public func ciRunPage(run: DcCiRun, jobs: [DcCiJob], pullRequest: DcCiPullRequest?, author: String?, nowMs: Int64, selected: String?, selectedSteps: [DcCiStep], log: String?)throws  -> DcCiRunPage  {
+    return try  FfiConverterTypeDcCiRunPage_lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_func_ci_run_page(
+        FfiConverterTypeDcCiRun_lower(run),
+        FfiConverterSequenceTypeDcCiJob.lower(jobs),
+        FfiConverterOptionTypeDcCiPullRequest.lower(pullRequest),
+        FfiConverterOptionString.lower(author),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterOptionString.lower(selected),
+        FfiConverterSequenceTypeDcCiStep.lower(selectedSteps),
+        FfiConverterOptionString.lower(log),uniffiCallStatus
     )
 })
 }
@@ -8579,6 +10306,23 @@ public func diffFileTree(files: [DcDiffFile], query: String)throws  -> [DcDiffTr
 })
 }
 /**
+ * #EXP-2453: `fileTree` over bytes both ways (a tree crosses record by
+ * record at ~1 µs a node on iOS, a filter keystroke rebuilds it). In: u32
+ * files, then per file: str path, u32 additions, u32 deletions. Out: u32
+ * roots, then per node in preorder: u8 kind (DcDiffTreeKind order), str path,
+ * str name, u32 additions, u32 deletions, u32 files, i32 index (-1 = a
+ * directory), u32 children (`str` = u32 byte length + UTF-8; little-endian).
+ */
+public func diffFileTreeCompact(files: Data, query: String)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_func_diff_file_tree_compact(
+        FfiConverterData.lower(files),
+        FfiConverterString.lower(query),uniffiCallStatus
+    )
+})
+}
+/**
  * `fromPullFile`: one GitHub PullFile.
  */
 public func diffFromPullFile(filename: String, previousFilename: String?, status: String, additions: Int64, deletions: Int64, patch: String?)throws  -> DcDiffFile  {
@@ -8622,6 +10366,31 @@ public func diffParse(text: String)throws  -> DcDiffParsed  {
     return try  FfiConverterTypeDcDiffParsed_lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
         uniffiCallStatus in
     uniffi_domain_ffi_fn_func_diff_parse(
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+/**
+ * #EXP-2453: `parse` as ONE byte payload, for a screen that renders the
+ * whole diff: a `DcDiffParsed` crosses record by record (~1 µs a line on
+ * iOS), this crosses as one copy. Every per-file and per-hunk label the
+ * renderer asks for rides along, so drawing a diff makes no further call.
+ * Layout (little-endian; `str` = u32 byte length + UTF-8; `opt` = u8 0/1):
+ * i32 truncated lines (-1 = whole), u32 files, then per file:
+ * str path, opt str previous path, u8 status (DcDiffStatus order),
+ * u32 additions, u32 deletions, u8 binary, str additions label,
+ * str deletions label, u32 hunks, then per hunk:
+ * u32 old start, u32 old lines, u32 new start, u32 new lines,
+ * str header, u32 unchanged lines above it (`unchangedBefore` for the
+ * first, else `unchangedBetween` the previous and it), str its
+ * `unchangedLabel` (empty when 0), u32 lines, then per line:
+ * u8 kind (DcDiffLineKind order), i32 old no (-1 = none),
+ * i32 new no (-1 = none), str text.
+ */
+public func diffParseCompact(text: String)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
+        uniffiCallStatus in
+    uniffi_domain_ffi_fn_func_diff_parse_compact(
         FfiConverterString.lower(text),uniffiCallStatus
     )
 })
@@ -8792,6 +10561,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_domain_ffi_checksum_func_ci_page_scenario() != 8525) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_domain_ffi_checksum_func_ci_page_snapshot() != 23033) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_domain_ffi_checksum_func_ci_page_source() != 3145) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8850,6 +10622,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_ci_run_log_view() != 46990) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_domain_ffi_checksum_func_ci_run_page() != 15747) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_ci_run_status() != 58946) {
@@ -8990,6 +10765,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_domain_ffi_checksum_func_diff_file_tree() != 40667) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_domain_ffi_checksum_func_diff_file_tree_compact() != 58458) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_domain_ffi_checksum_func_diff_from_pull_file() != 12312) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -9000,6 +10778,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_diff_parse() != 50138) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_domain_ffi_checksum_func_diff_parse_compact() != 47177) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_diff_parse_patch() != 45442) {
@@ -9024,6 +10805,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_diff_unchanged_label() != 17821) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_domain_ffi_checksum_method_dccipageindex_snapshot() != 6196) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_domain_ffi_checksum_constructor_dccipageindex_new() != 49439) {
         return InitializationResult.apiChecksumMismatch
     }
 

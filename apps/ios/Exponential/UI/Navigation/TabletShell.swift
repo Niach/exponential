@@ -298,7 +298,10 @@ struct TabletSidebar: View {
             do { for try await next in values { ciBadge = next } } catch {}
         }
         .background {
-            Color.clear.sheet(isPresented: $addDevice) { AddDeviceSheet(accountId: accountId) }
+            Color.clear.sheet(isPresented: $addDevice) {
+                // #EXP-2372: the first team the person owns is the starter team.
+                AddDeviceSheet(accountId: accountId, teamId: teamState.orderedTeams.first { tree.isOwner($0.id) }?.id)
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tablet-sidebar")

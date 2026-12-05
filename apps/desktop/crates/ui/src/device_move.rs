@@ -113,7 +113,12 @@ pub(crate) struct MoveCandidate {
     pub device_id: String,
     /// The picker line ([`crate::queries::launch_device_label`]).
     pub label: String,
+    /// #EXP-2473: for a cloud device `devicePresence(...).pickable` (a send
+    /// wakes a suspended one).
     pub online: bool,
+    /// #EXP-2473: the row's line, a cloud device's state badge label
+    /// (`Suspended`, never Offline); `None` = none.
+    pub line: Option<String>,
     /// The device is shared with the SESSION's team.
     pub shared_with_team: bool,
     /// The device has a signed-in, runnable login for the session's agent.
@@ -181,6 +186,8 @@ pub(crate) struct MoveRow {
     pub current: bool,
     /// `None` = offerable; `Some(reason)` = disabled with the reason.
     pub reason: Option<&'static str>,
+    /// #EXP-2473: the candidate's line (a cloud device's state label).
+    pub line: Option<String>,
 }
 
 /// Why `candidate` cannot take the session, in the ×4 order (web
@@ -230,6 +237,7 @@ pub(crate) fn move_rows(
                 } else {
                     refusal(candidate, session)
                 },
+                line: candidate.line.clone(),
             }
         })
         .collect();
@@ -242,6 +250,7 @@ pub(crate) fn move_rows(
                     label: current.to_string(),
                     current: true,
                     reason: None,
+                    line: None,
                 },
             );
         }
@@ -319,8 +328,10 @@ pub(crate) fn candidates(session: &domain::rows::SessionRow, cx: &mut App) -> Ve
             MoveCandidate {
                 device_id: device.device_id.clone(),
                 label: device.label.clone(),
-                // The launch list holds this device and ONLINE remote ones.
+                // The launch list holds this device and the PICKABLE remote
+                // ones (#EXP-2473: online, or a cloud device a send wakes).
                 online: true,
+                line: device.description.clone(),
                 shared_with_team: row.as_ref().is_some_and(|row| row.is_shared_with(&team_id)),
                 has_login: device.agents.contains(&agent),
                 owner_id: candidate_owner(owner_id, &me),
@@ -342,6 +353,10 @@ pub(crate) fn candidates(session: &domain::rows::SessionRow, cx: &mut App) -> Ve
                         .get(user_id)
                         .and_then(|user| user.name.clone())
                 });
+            // #EXP-2473: a cloud device by `devicePresence.pickable`.
+            let presence = row.as_ref().map(|row| {
+                crate::cloud_device::presence(row, crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms), cx)
+            });
             out.push(MoveCandidate {
                 device_id: current.to_string(),
                 label: crate::queries::launch_device_label(
@@ -350,9 +365,8 @@ pub(crate) fn candidates(session: &domain::rows::SessionRow, cx: &mut App) -> Ve
                     owner.as_deref(),
                     false,
                 ),
-                online: row.as_ref().is_some_and(|row| {
-                    crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms)
-                }),
+                online: presence.as_ref().is_some_and(|presence| presence.pickable),
+                line: presence.and_then(|presence| presence.badge).map(|badge| badge.label),
                 shared_with_team: row.as_ref().is_some_and(|row| row.is_shared_with(&team_id)),
                 has_login: true,
                 owner_id: row.as_ref().and_then(|row| row.user_id.clone()),
@@ -550,7 +564,8 @@ fn move_picker(
             name: row.label.clone(),
             icon: Some(crate::launch_options::device_glyph_name(&row.device_id, cx).to_string()),
             server: false,
-            description: row.reason.map(str::to_string),
+            // #EXP-2473: the refusal, else a cloud device's state line.
+            description: row.reason.map(str::to_string).or_else(|| row.line.clone()),
             disabled: row.reason.is_some(),
             // #EXP-2231: THE sandbox badge of a shared device.
             badge: crate::device_sandbox::device_id_badge(&row.device_id, cx),
@@ -658,6 +673,7 @@ mod tests {
             device_id: id.into(),
             label: format!("{id} label"),
             online,
+            line: None,
             shared_with_team: shared,
             has_login: login,
             owner_id: None,
@@ -689,7 +705,7 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(
             rows[0],
-            MoveRow { device_id: "gone".into(), label: "gone".into(), current: true, reason: None }
+            MoveRow { device_id: "gone".into(), label: "gone".into(), current: true, reason: None, line: None }
         );
         assert!(!rows[1].current);
         // No current device at all: nothing is synthesised.
@@ -778,6 +794,7 @@ mod tests {
                 device_id: "target".into(),
                 label: "Target".into(),
                 online: device["online"].as_bool().unwrap(),
+                line: None,
                 shared_with_team: device["targetShared"].as_bool().unwrap(),
                 has_login: device["signedIn"].as_bool().unwrap(),
                 // `deviceOwner: null` = a row without an owner (the viewer's own).

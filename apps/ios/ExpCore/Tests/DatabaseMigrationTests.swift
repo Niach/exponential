@@ -152,7 +152,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
              "v120_device_sandbox", "v121_device_models", "v122_apps_express",
-             "v123_design_systems", "v124_cloud_devices"]
+             "v123_design_systems", "v124_cloud_devices", "v125_cloud_device_starter"]
         )
     }
 
@@ -226,7 +226,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
              "v120_device_sandbox", "v121_device_models", "v122_apps_express",
-             "v123_design_systems", "v124_cloud_devices"]
+             "v123_design_systems", "v124_cloud_devices", "v125_cloud_device_starter"]
         )
     }
 
@@ -772,7 +772,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
              "v120_device_sandbox", "v121_device_models", "v122_apps_express",
-             "v123_design_systems", "v124_cloud_devices"]
+             "v123_design_systems", "v124_cloud_devices", "v125_cloud_device_starter"]
         )
         let teamIdColumn = try pool.read { db in
             try db.columns(in: "notifications").first { $0.name == "team_id" }
@@ -894,7 +894,7 @@ final class DatabaseMigrationTests: XCTestCase {
              "v113_drop_pins", "v114_agent_group_chat", "v115_device_member_spaces",
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
              "v120_device_sandbox", "v121_device_models", "v122_apps_express",
-             "v123_design_systems", "v124_cloud_devices"]
+             "v123_design_systems", "v124_cloud_devices", "v125_cloud_device_starter"]
         )
         let emailColumn = try pool.read { db in
             try db.columns(in: "team_invites").first { $0.name == "email" }
@@ -2021,7 +2021,7 @@ final class DatabaseMigrationTests: XCTestCase {
             try columnNames(pool, "cloud_devices"),
             ["id", "user_id", "device_row_id", "tier", "state", "queued", "step", "image_version",
              "period_start", "active_seconds", "egress_bytes", "disk_bytes", "last_active_at",
-             "created_at", "updated_at"]
+             "created_at", "updated_at", "starter_repository_id"]
         )
         // #EXP-2329: the design system allowlists, column for column.
         XCTAssertEqual(

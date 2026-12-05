@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@exp/ui"
+import { CloudCardHostProvider } from "@/components/devices/cloud-device"
 import {
   buildServerInstallSnippet,
   CopyIconButton,
@@ -37,7 +38,10 @@ export function AddDeviceDialog({
         <DialogHeader>
           <DialogTitle>Add device</DialogTitle>
         </DialogHeader>
-        <DeviceSetup origin={origin} active={open} />
+        {/* #EXP-2372: the cloud device's first prompt leaves the dialog. */}
+        <CloudCardHostProvider host={{ beforeFirstPrompt: async () => onOpenChange(false) }}>
+          <DeviceSetup origin={origin} active={open} />
+        </CloudCardHostProvider>
       </DialogContent>
     </Dialog>
   )

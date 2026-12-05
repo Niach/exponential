@@ -11,6 +11,10 @@ private object CloudEmptyInput
 @Serializable
 private data class CloudIdInput(val id: String)
 
+/** `cloud.create {teamId?}` (#EXP-2372): the starter team, kept only when the caller owns it. */
+@Serializable
+private data class CloudCreateInput(val teamId: String? = null)
+
 /** `cloud.status`'s plan (server-only: `cloud_entitlements`). */
 @Serializable
 data class CloudEntitlement(val tier: String, val source: String? = null, val endsAt: String? = null)
@@ -38,13 +42,14 @@ class CloudApi @Inject constructor(private val trpc: TrpcClient) {
         outputSerializer = CloudStatus.serializer(),
     )
 
-    /** `cloud.create`: no input, the tier is the plan's. */
-    suspend fun create(accountId: String) {
+    /** `cloud.create {teamId?}`: the tier is the plan's; [teamId] = the team
+     *  the card was shown in (the starter team, #EXP-2372; null = none). */
+    suspend fun create(accountId: String, teamId: String? = null) {
         trpc.mutation(
             accountId,
             path = "cloud.create",
-            input = CloudEmptyInput,
-            inputSerializer = CloudEmptyInput.serializer(),
+            input = CloudCreateInput(teamId),
+            inputSerializer = CloudCreateInput.serializer(),
             outputSerializer = JsonElement.serializer(),
         )
     }

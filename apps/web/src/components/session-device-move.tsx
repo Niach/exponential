@@ -2,6 +2,7 @@
 // THE device picker (`@exp/ui` DevicePicker) behind a button, the rows and
 // refusals of `lib/session-device-move.ts` (session-device-move.json ×4), a
 // pick = `sessions.send({ sessionId, deviceId })` (the server's move).
+import { useWakeableDevices } from "@/components/devices/cloud-device"
 import { useMemo, useState } from "react"
 import { Button, conceptIcon, DevicePicker, type DevicePickerDevice } from "@exp/ui"
 import { useSession } from "@/hooks/use-session"
@@ -39,6 +40,9 @@ type MoveSession = Pick<
 const sandboxHint = (device: SandboxDeviceInput | undefined) =>
   device ? <DeviceSandboxBadge device={device} /> : undefined
 
+const wakeLabelOf = (devices: ReadonlyArray<{ deviceId: string; wakeLabel?: string }> | null, id: string) =>
+  devices?.find((device) => device.deviceId === id)?.wakeLabel ?? null
+
 export function SessionDeviceMoveButton({ session, label }: { session: MoveSession; label: string }) {
   const { data: auth } = useSession()
   const viewerId = auth?.user.id ?? null
@@ -47,10 +51,13 @@ export function SessionDeviceMoveButton({ session, label }: { session: MoveSessi
   // conversation) lists their OWN machines, whatever teams they are shared
   // with; every other session keeps the team rule.
   const ownDevices = useSessionOwnDevices(session, viewerId)
-  const { devices } = useSteerDevices({
+  const { devices: steer } = useSteerDevices({
     currentUserId: viewerId ?? undefined,
     ...(ownDevices ? {} : { teamId: session.teamId }),
   })
+  // #EXP-2473 (session-device-move.json): a cloud device's `online` = its
+  // `devicePresence(...).pickable`; its line = the state badge label.
+  const devices = useWakeableDevices(steer)
   const [moving, setMoving] = useState(false)
   const rows = useMemo<DevicePickerDevice[]>(
     () =>
@@ -61,7 +68,11 @@ export function SessionDeviceMoveButton({ session, label }: { session: MoveSessi
         kind: row.kind,
         // #EXP-2231: THE sandbox badge of a shared device.
         hint: sandboxHint(devices?.find((device) => device.deviceId === row.id)),
-        ...(row.reason ? { description: row.reason, disabled: true } : {}),
+        ...(row.reason
+          ? { description: row.reason, disabled: true }
+          : wakeLabelOf(devices, row.id)
+            ? { description: wakeLabelOf(devices, row.id)! }
+            : {}),
       })),
     [devices, session, viewerId]
   )

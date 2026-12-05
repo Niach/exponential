@@ -122,6 +122,23 @@ class SessionDeviceMoveTest {
         assertEquals("A", SessionDeviceMove.pinLabel(rows, "a"))
     }
 
+    /** #EXP-2473: a cloud device's `online` = `devicePresence(...).pickable`;
+     *  a woken-by-send state is a target with its badge label as the line. */
+    @Test
+    fun cloudDeviceMovesByPickable() {
+        fun cloud(id: String, state: String) =
+            device(id, online = false).copy(cloud = CloudDevice.CloudPresenceInput(state, false))
+        val rows = SessionDeviceMove.rows(
+            listOf(device("a"), cloud("s", "suspended"), cloud("r", "resetting"), cloud("f", "failed"), device("o", online = false)),
+            deviceId = "a",
+            teamId = team,
+            shared = false,
+            cli = "claude",
+        )
+        assertEquals(listOf(null, null, null, SessionDeviceMove.REASON_OFFLINE, SessionDeviceMove.REASON_OFFLINE), rows.map { it.reason })
+        assertEquals(listOf(null, "Suspended", "Resetting", "Failed", null), rows.map { it.badge })
+    }
+
     @Test
     fun currentDeviceAlwaysListed() {
         val rows = SessionDeviceMove.rows(listOf(device("b")), "gone", team, false, "claude")

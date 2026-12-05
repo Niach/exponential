@@ -243,6 +243,27 @@ typedef void (*UniffiForeignFutureCompleteVoid)(uint64_t, UniffiForeignFutureRes
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_CLONE_DCCIPAGEINDEX
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_CLONE_DCCIPAGEINDEX
+uint64_t uniffi_domain_ffi_fn_clone_dccipageindex(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FREE_DCCIPAGEINDEX
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FREE_DCCIPAGEINDEX
+void uniffi_domain_ffi_fn_free_dccipageindex(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_CONSTRUCTOR_DCCIPAGEINDEX_NEW
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_CONSTRUCTOR_DCCIPAGEINDEX_NEW
+uint64_t uniffi_domain_ffi_fn_constructor_dccipageindex_new(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SNAPSHOT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_METHOD_DCCIPAGEINDEX_SNAPSHOT
+RustBuffer uniffi_domain_ffi_fn_method_dccipageindex_snapshot(uint64_t ptr, RustBuffer query, RustBuffer patch, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_BADGE
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_BADGE
 RustBuffer uniffi_domain_ffi_fn_func_ci_page_badge(RustBuffer input, RustCallStatus *_Nonnull out_status
@@ -337,6 +358,11 @@ RustBuffer uniffi_domain_ffi_fn_func_ci_page_running_now(RustBuffer input, RustB
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_SCENARIO
 RustBuffer uniffi_domain_ffi_fn_func_ci_page_scenario(RustCallStatus *_Nonnull out_status
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_SNAPSHOT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_SNAPSHOT
+RustBuffer uniffi_domain_ffi_fn_func_ci_page_snapshot(RustBuffer input, RustBuffer tab, RustBuffer filter, RustBuffer kinds, RustBuffer repository_id, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_PAGE_SOURCE
@@ -438,6 +464,11 @@ RustBuffer uniffi_domain_ffi_fn_func_ci_run_link(RustBuffer path, RustCallStatus
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_LOG_VIEW
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_LOG_VIEW
 RustBuffer uniffi_domain_ffi_fn_func_ci_run_log_view(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_PAGE
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_PAGE
+RustBuffer uniffi_domain_ffi_fn_func_ci_run_page(RustBuffer run, RustBuffer jobs, RustBuffer pull_request, RustBuffer author, int64_t now_ms, RustBuffer selected, RustBuffer selected_steps, RustBuffer log, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_STATUS
@@ -676,6 +707,11 @@ RustBuffer uniffi_domain_ffi_fn_func_diff_deletions_label(int32_t n, RustCallSta
 RustBuffer uniffi_domain_ffi_fn_func_diff_file_tree(RustBuffer files, RustBuffer query, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DIFF_FILE_TREE_COMPACT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DIFF_FILE_TREE_COMPACT
+RustBuffer uniffi_domain_ffi_fn_func_diff_file_tree_compact(RustBuffer files, RustBuffer query, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DIFF_FROM_PULL_FILE
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DIFF_FROM_PULL_FILE
 RustBuffer uniffi_domain_ffi_fn_func_diff_from_pull_file(RustBuffer filename, RustBuffer previous_filename, RustBuffer status, int64_t additions, int64_t deletions, RustBuffer patch, RustCallStatus *_Nonnull out_status
@@ -695,6 +731,11 @@ RustBuffer uniffi_domain_ffi_fn_func_diff_merge_files_by_path(RustBuffer files, 
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DIFF_PARSE
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DIFF_PARSE
 RustBuffer uniffi_domain_ffi_fn_func_diff_parse(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DIFF_PARSE_COMPACT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DIFF_PARSE_COMPACT
+RustBuffer uniffi_domain_ffi_fn_func_diff_parse_compact(RustBuffer text, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_DIFF_PARSE_PATCH
@@ -1111,6 +1152,12 @@ uint16_t uniffi_domain_ffi_checksum_func_ci_page_scenario(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_SNAPSHOT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_SNAPSHOT
+uint16_t uniffi_domain_ffi_checksum_func_ci_page_snapshot(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_SOURCE
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_PAGE_SOURCE
 uint16_t uniffi_domain_ffi_checksum_func_ci_page_source(void
@@ -1228,6 +1275,12 @@ uint16_t uniffi_domain_ffi_checksum_func_ci_run_link(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_RUN_LOG_VIEW
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_RUN_LOG_VIEW
 uint16_t uniffi_domain_ffi_checksum_func_ci_run_log_view(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_RUN_PAGE
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_CI_RUN_PAGE
+uint16_t uniffi_domain_ffi_checksum_func_ci_run_page(void
     
 );
 #endif
@@ -1507,6 +1560,12 @@ uint16_t uniffi_domain_ffi_checksum_func_diff_file_tree(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_FILE_TREE_COMPACT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_FILE_TREE_COMPACT
+uint16_t uniffi_domain_ffi_checksum_func_diff_file_tree_compact(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_FROM_PULL_FILE
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_FROM_PULL_FILE
 uint16_t uniffi_domain_ffi_checksum_func_diff_from_pull_file(void
@@ -1528,6 +1587,12 @@ uint16_t uniffi_domain_ffi_checksum_func_diff_merge_files_by_path(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_PARSE
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_PARSE
 uint16_t uniffi_domain_ffi_checksum_func_diff_parse(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_PARSE_COMPACT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_PARSE_COMPACT
+uint16_t uniffi_domain_ffi_checksum_func_diff_parse_compact(void
     
 );
 #endif
@@ -1576,6 +1641,18 @@ uint16_t uniffi_domain_ffi_checksum_func_diff_unchanged_between(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_UNCHANGED_LABEL
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_FUNC_DIFF_UNCHANGED_LABEL
 uint16_t uniffi_domain_ffi_checksum_func_diff_unchanged_label(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SNAPSHOT
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_METHOD_DCCIPAGEINDEX_SNAPSHOT
+uint16_t uniffi_domain_ffi_checksum_method_dccipageindex_snapshot(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_CONSTRUCTOR_DCCIPAGEINDEX_NEW
+#define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_CHECKSUM_CONSTRUCTOR_DCCIPAGEINDEX_NEW
+uint16_t uniffi_domain_ffi_checksum_constructor_dccipageindex_new(void
     
 );
 #endif

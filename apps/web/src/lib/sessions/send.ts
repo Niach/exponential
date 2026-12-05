@@ -1186,7 +1186,9 @@ async function sendSessionAs(
     ? await issueOverlapWarning({ userId: args.userId, sessionId: outcome.sessionId, issueIds: input.issueIds })
     : null
   // #FEED-319: a message into a live session whose host is offline waits; the sender hears it now.
-  const offline = outcome.messageId && outcome.sessionId ? await hostOfflineWarning(outcome.sessionId) : null
+  // #EXP-2466: a cloud device the send woke (or marked active) is not offline.
+  const offline =
+    outcome.messageId && outcome.sessionId && cloudWake === `none` ? await hostOfflineWarning(outcome.sessionId) : null
   // #EXP-2366: a device only known now (an agent's, a root's default) wakes too.
   const cloud =
     cloudWake === `none` && outcome.sessionId ? await wakeSessionDeviceAfterSend(starter, outcome.sessionId, cloudTarget) : null

@@ -83,6 +83,11 @@ fun DeviceSetup(
     instanceOrigin: String?,
     modifier: Modifier = Modifier,
     listDevices: Boolean = true,
+    /** #EXP-2372: the team the block is shown in (the cloud create's starter team). */
+    teamId: String? = null,
+    /** #EXP-2372: the cloud card's first prompt; null = THE composer on the
+     *  starter repository ([EntityTarget.NewChat]). The wizard stamps first. */
+    onFirstPrompt: ((CloudStarter) -> Unit)? = null,
     viewModel: DeviceSetupViewModel = hiltViewModel(),
 ) {
     val devices by viewModel.devices.collectAsStateWithLifecycle()
@@ -104,7 +109,20 @@ fun DeviceSetup(
         // FIRST: shown with a plan (`cloud.status`, read on show) or a device.
         val cloud = LocalCloudDeviceSource.current
         LaunchedEffect(cloud) { cloud.refresh() }
-        if (cloud.enabled) CloudCreateCard(cloud.mine())
+        // #EXP-2372: then the first prompt on the starter repository.
+        val navigator = com.exponential.app.navigation.LocalEntityNavigator.current
+        if (cloud.enabled) {
+            CloudCreateCard(
+                cloud.mine(),
+                teamId = teamId,
+                starter = cloud.starter(),
+                onFirstPrompt = onFirstPrompt ?: { starter ->
+                    navigator.open(
+                        com.exponential.app.navigation.EntityTarget.NewChat(starter.teamId, starter.repositoryId, starter.machineId),
+                    )
+                },
+            )
+        }
         InstallCard(
             icon = ExpIcons.uiDevice,
             title = GettingStartedCopy.DESKTOP_TITLE,
@@ -381,6 +399,9 @@ private fun ServerCard(
 @Composable
 private fun OwnDeviceRow(device: SteerDevice, onClick: () -> Unit) {
     val online = device.online
+    // #EXP-2369 (`devicePresence`): a cloud device that is not running shows
+    // its state badge in place of the dot + Online/Offline line, never muted.
+    val presence = devicePresence(device)
     // EXP-1196: a machine that reports a doctor speaks for itself — its rows
     // that need attention (glyph, label, detail; the action lives in the
     // settings sheet this row opens) replace the "{agents} not signed in"
@@ -403,7 +424,7 @@ private fun OwnDeviceRow(device: SteerDevice, onClick: () -> Unit) {
             contentDescription = null,
             modifier = Modifier.size(18.dp),
             tint = MaterialTheme.colorScheme.onSurface.copy(
-                alpha = if (online && blockedCaption == null && doctorRows.isEmpty()) {
+                alpha = if ((online || presence.badge != null) && blockedCaption == null && doctorRows.isEmpty()) {
                     TextEmphasis.Secondary
                 } else {
                     TextEmphasis.Tertiary
@@ -429,11 +450,14 @@ private fun OwnDeviceRow(device: SteerDevice, onClick: () -> Unit) {
                     labelStyle = MaterialTheme.typography.bodySmall,
                 )
             }
-            if (doctorRows.isEmpty()) Row(
+            val cloudBadge = presence.badge
+            if (doctorRows.isEmpty() && cloudBadge != null) {
+                CloudPresenceBadge(cloudBadge, Modifier.padding(top = 2.dp))
+            } else if (doctorRows.isEmpty()) Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (online) {
+                if (presence.online) {
                     StaticDot(
                         if (blockedCaption != null) NeedsInputAmber else ReviewGreen,
                         size = 6.dp,

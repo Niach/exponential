@@ -700,6 +700,8 @@ export function ComposerPlusMenu({
           kind: candidate.kind,
           // #EXP-2231: THE sandbox badge of a shared device.
           hint: <DeviceSandboxBadge device={candidate} />,
+          // #EXP-2473: a suspended cloud device says so (a send wakes it).
+          ...(`wakeLabel` in candidate && candidate.wakeLabel ? { description: candidate.wakeLabel as string } : {}),
         })),
         onChange: launch.setDeviceId,
       },

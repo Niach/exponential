@@ -51,6 +51,24 @@ class DomainFfiSmokeTest {
     private val unified = "diff --git a/src/café.rs b/src/café.rs\n--- a/src/café.rs\n+++ b/src/café.rs\n$patch\n"
     private val file: DcDiffFile by lazy { diffParsePatch("src/café.rs", DcDiffStatus.MODIFIED, patch) }
 
+    // #EXP-2452: the index (rows patched in, one call per recompute) answers what the one-shot snapshot
+    // answers over the same rows.
+    private val anyFilter = DcCiRunFilter(status = null, repositoryId = null, source = null)
+    private fun query(tab: DcCiTab, input: DcCiPageInput = scenario) = DcCiPageQuery(tab, anyFilter, null, null, input.now, input.utcOffsetMinutes)
+    private fun whole(i: DcCiPageInput) = DcCiPagePatch(
+        viewerId = i.viewerId,
+        runs = DcCiRunsPatch(i.runs.map { it.id }, emptyList(), i.runs, emptyList()),
+        jobs = DcCiJobsPatch(i.jobs.map { it.id }, emptyList(), i.jobs, emptyList()),
+        repos = DcCiReposPatch(i.repos.map { it.id }, emptyList(), i.repos, emptyList()),
+        pullRequests = DcCiPullRequestsPatch(i.pullRequests.map { it.id }, emptyList(), i.pullRequests, emptyList()),
+        sessions = DcCiSessionsPatch(i.sessions.map { it.id }, emptyList(), i.sessions, emptyList()),
+        runners = DcCiRunnersPatch(i.runners.map { it.id }, emptyList(), i.runners, emptyList()),
+        users = DcCiUsersPatch(i.users.map { it.id }, emptyList(), i.users, emptyList()),
+        trains = DcCiTrainsPatch(i.trains.map { it.id }, emptyList(), i.trains, emptyList()),
+        trainEvents = DcCiTrainEventsPatch(i.trainEvents.map { it.id }, emptyList(), i.trainEvents, emptyList()),
+    )
+    private val noPatch = DcCiPagePatch(null, null, null, null, null, null, null, null, null, null)
+
     private val smokes: Map<String, () -> Unit> = linkedMapOf(
         // ── ci_page ──
         "ci_page_copy" to { assertEquals("CI", ciPageCopy("title")) },
@@ -102,6 +120,29 @@ class DomainFfiSmokeTest {
             assertEquals("Testing #211, #212, #213 together", context.title)
         },
         "ci_page_scenario" to { assertEquals("u-me", scenario.viewerId) },
+        "ci_page_snapshot" to {
+            val snap = ciPageSnapshot(scenario, DcCiTab.RUNNERS, DcCiRunFilter(status = null, repositoryId = null, source = null), null, null)
+            assertEquals(scenario.runners.size, snap.runnerRows.size)
+            assertEquals(ciPageTabCounts(scenario), snap.tabCounts)
+            assertTrue(snap.queue.isEmpty() && snap.needsYou.isEmpty())
+        },
+        "DcCiPageIndex.new" to {
+            DcCiPageIndex().use { assertEquals(0L, it.snapshot(query(DcCiTab.RUNNERS), noPatch).tabCounts.runners) }
+        },
+        "DcCiPageIndex.snapshot" to {
+            DcCiPageIndex().use { index ->
+                // Whole, then a clock tick with no rows, then one run changed in place.
+                for (tab in DcCiTab.entries) {
+                    assertEquals(ciPageSnapshot(scenario, tab, anyFilter, null, null), index.snapshot(query(tab), if (tab == DcCiTab.OVERVIEW) whole(scenario) else noPatch))
+                }
+                val later = scenario.copy(now = "2026-11-27T10:31:00.000Z", runs = scenario.runs.mapIndexed { i, r -> if (i == 0) r.copy(state = "failure") else r })
+                val flip = noPatch.copy(runs = DcCiRunsPatch(null, emptyList(), listOf(later.runs[0]), listOf(-1L)))
+                assertEquals(ciPageSnapshot(later, DcCiTab.OVERVIEW, anyFilter, null, null), index.snapshot(query(DcCiTab.OVERVIEW, later), flip))
+                // A row it does not hold: Stale, nothing applied.
+                val stale = noPatch.copy(runs = DcCiRunsPatch(null, listOf("nope"), emptyList(), emptyList()))
+                try { index.snapshot(query(DcCiTab.OVERVIEW, later), stale); throw AssertionError("not stale") } catch (_: DcException.Stale) {}
+            }
+        },
         // ── ci_run ──
         "ci_run_copy" to { assertEquals("Run #{number}", ciRunCopy("title")) },
         "ci_run_test_id" to { assertEquals("ci-run", ciRunTestId("page")) },
@@ -135,6 +176,14 @@ class DomainFfiSmokeTest {
             assertEquals(listOf(DcCiTraceItem(title = "Checkout", status = DcCiTraceStatus.DONE, description = "4s")), items)
         },
         "ci_run_log_view" to { assertEquals(listOf(2L), ciRunLogView("ok\n##[error]boom\n").highlight) },
+        // #EXP-2453: the run page's reads in one call (iOS's run page).
+        "ci_run_page" to {
+            val page = ciRunPage(ciRun, listOf(passed, job), null, "Mara Lind", jobNowMs, null, emptyList(), "ok\n##[error]Error: boom\n")
+            assertEquals("j1", page.selected)
+            assertEquals(listOf(DcCiRunStatus.PASSED, DcCiRunStatus.FAILED), page.jobStatuses)
+            assertEquals("Failed after 8m 25s on mint", page.selectedSummary)
+            assertEquals(DcCiFailureSummary(title = "Failed in test (linux)", message = "Error: boom"), page.failureSummary)
+        },
         "ci_run_actions" to {
             assertEquals(DcCiRunActions(primary = DcCiPrimary.RERUN_FAILED, fix = true, menu = listOf("rerunAll")), ciRunActions(ciRun))
         },
@@ -245,6 +294,16 @@ class DomainFfiSmokeTest {
             assertEquals("src/café.rs", parsed.files.single().path)
             assertEquals(2, parsed.files.single().additions)
         },
+        // #EXP-2453: the same parse as one byte payload (iOS's diff screen).
+        "diff_parse_compact" to {
+            val bytes = diffParseCompact(unified)
+            val path = "src/café.rs".toByteArray()
+            val head = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            assertEquals(-1, head.getInt())
+            assertEquals(1, head.getInt())
+            assertEquals(path.size, head.getInt())
+            assertEquals(path.toList(), bytes.copyOfRange(12, 12 + path.size).toList())
+        },
         "diff_parse_patch" to { assertEquals(listOf(DcDiffLineKind.CONTEXT, DcDiffLineKind.DEL, DcDiffLineKind.ADD, DcDiffLineKind.ADD), file.hunks.single().lines.map { it.kind }) },
         "diff_from_pull_file" to {
             val pulled = diffFromPullFile("b.rs", "a.rs", "renamed", 3, 1, null)
@@ -264,6 +323,15 @@ class DomainFfiSmokeTest {
         "diff_deletions_label" to { assertEquals("−3", diffDeletionsLabel(3)) },
         "diff_summary_label" to { assertEquals("1 file +2 −1", diffSummaryLabel(1, 2, 1)) },
         "diff_render" to { assertTrue(diffRender(diffParse(unified)).isNotEmpty()) },
+        // #EXP-2453: the same tree over bytes (iOS's file sheet).
+        "diff_file_tree_compact" to {
+            val path = file.path.toByteArray()
+            val input = java.nio.ByteBuffer.allocate(16 + path.size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .putInt(1).putInt(path.size).put(path).putInt(file.additions).putInt(file.deletions).array()
+            val out = java.nio.ByteBuffer.wrap(diffFileTreeCompact(input, "")).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            assertEquals(1, out.getInt())
+            assertEquals(0.toByte(), out.get())
+        },
         "diff_file_tree" to {
             val tree = diffFileTree(listOf(file), "")
             assertEquals(DcDiffTreeKind.DIR, tree.single().kind)

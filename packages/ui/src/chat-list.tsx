@@ -1,4 +1,5 @@
 import {
+  useCallback,
   type ComponentProps,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -34,6 +35,7 @@ import { ChatMarks } from "./chat-marks"
 import { conceptIcon } from "./icons.generated"
 import { menuProps } from "./menu"
 import { SkeletonRows } from "./skeleton"
+import { WindowedList } from "@exponential_app/eui-react"
 
 /** #FEED-263: a row's wall as its word reads it (`chatRowWordText`). */
 export interface ChatWallWord {
@@ -621,6 +623,35 @@ export function AppChatRowButton({
 }
 
 /** A section header of the list (`copy.sections`). */
+/** #EXP-2423: past this many chat rows the list is windowed. */
+export const CHAT_LIST_WINDOW_AT = 100
+/** Estimated extents (px) before a row is measured. */
+const CHAT_ROW_EXTENT = 64
+const CHAT_HEADER_EXTENT = 32
+
+interface ChatListItem {
+  key: string
+  node: () => ReactNode
+  /** Estimated extent (px) before it is measured. */
+  extent: number
+}
+
+/** #EXP-2423: a long chat list's rows and headers, windowed (eUI). */
+function WindowedChatItems({ items }: { items: readonly ChatListItem[] }) {
+  const itemKey = useCallback((index: number) => items[index]!.key, [items])
+  const extent = useCallback((index: number) => items[index]!.extent, [items])
+  const renderItem = useCallback((index: number) => items[index]!.node(), [items])
+  return (
+    <WindowedList
+      className="relative w-full shrink-0 [&>.xui-list-item]:absolute [&>.xui-list-item]:inset-x-0 [&>.xui-list-item]:top-0"
+      count={items.length}
+      itemKey={itemKey}
+      estimatedItemHeight={extent}
+      renderItem={renderItem}
+    />
+  )
+}
+
 function ChatSectionHeader({ title }: { title: string }) {
   return (
     <div
@@ -733,6 +764,53 @@ export function ChatList({
   const archivedEntry =
     archived > 0 ? <ChatArchivedRow count={archived} onOpen={onOpenArchived} aligned={aligned} /> : null
   const sections = flat ? [] : chatSections(rows)
+  if (rows.length > CHAT_LIST_WINDOW_AT) {
+    // #EXP-2423: a long list paints only the rows near the viewport (the
+    // eUI WindowedList), the same rows and headers in the same order.
+    const items: ChatListItem[] = []
+    const header = (key: string, title: string) =>
+      items.push({ key: `h:${key}`, node: () => <ChatSectionHeader title={title} />, extent: CHAT_HEADER_EXTENT })
+    if (entry) items.push({ key: `entry`, node: () => entry, extent: CHAT_ROW_EXTENT })
+    if (agentRows.length > 0) {
+      header(`agents`, CHATS_COPY.sections.agents)
+      for (const row of agentRows)
+        items.push({
+          key: `a:${row.agentId}`,
+          node: () => <AgentChatRowButton row={row} onOpen={onOpenAgent} team={agentTeamOf?.(row.agentId) ?? null} aligned={aligned} />,
+          extent: CHAT_ROW_EXTENT,
+        })
+    }
+    if (appRows.length > 0) {
+      header(`apps`, CHATS_COPY.sections.apps)
+      for (const row of appRows)
+        items.push({
+          key: `p:${row.appId}`,
+          node: () => <AppChatRowButton row={row} onOpen={onOpenApp} team={appTeamOf?.(row.appId) ?? null} aligned={aligned} />,
+          extent: CHAT_ROW_EXTENT,
+        })
+    }
+    const pushRows = (own: readonly ChatRowModel[]) => {
+      for (const row of own) items.push({ key: `s:${row.sessionId}`, node: () => paint(row), extent: CHAT_ROW_EXTENT })
+    }
+    if (flat) {
+      if (archivedEntry) items.push({ key: `archived`, node: () => archivedEntry, extent: CHAT_HEADER_EXTENT })
+      pushRows(rows)
+    } else {
+      for (const key of CHAT_SECTION_KEYS) {
+        const own = sections.find((section) => section.key === key)?.rows ?? []
+        const lead = key === `chats` ? archivedEntry : null
+        if (own.length === 0 && !lead) continue
+        header(key, CHATS_COPY.sections[key])
+        if (lead) items.push({ key: `archived`, node: () => lead, extent: CHAT_HEADER_EXTENT })
+        pushRows(own)
+      }
+    }
+    return (
+      <div data-slot="chat-list" data-testid="chat-list" data-windowed="" className={cn(`flex flex-col`, className)}>
+        <WindowedChatItems items={items} />
+      </div>
+    )
+  }
   return (
     <div data-slot="chat-list" data-testid="chat-list" className={cn(`flex flex-col`, className)}>
       {entry}

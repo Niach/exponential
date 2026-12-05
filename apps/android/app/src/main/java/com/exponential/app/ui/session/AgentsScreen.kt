@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -95,9 +94,12 @@ import com.exponential.app.ui.components.PillSize
 import com.exponential.app.ui.components.PromptAlert
 import com.exponential.app.ui.components.SectionHeader
 import com.exponential.app.ui.components.CloudDeviceConfirm
+import com.exponential.app.ui.components.InlineSpinner
 import com.exponential.app.ui.components.LocalCloudDeviceSource
+import com.exponential.app.domain.CloudDevice
 import com.exponential.app.ui.components.cloudMenuItems
 import com.exponential.app.ui.components.isCloudDevice
+import com.exponential.app.ui.components.presence
 import com.exponential.app.ui.components.rememberCloudAction
 import com.exponential.app.ui.components.agentIconPainter
 import com.exponential.app.ui.components.agentIconTint
@@ -268,6 +270,9 @@ fun AgentsScreen(
             } else if (steerOn) {
                 // EXP-1560: the grid's columns come from the section's
                 // content width (the page less its 16 + 16 inset).
+                // #EXP-2369: a cloud device that is not running is never
+                // Offline: it groups by `devicePresence.muted`, not the heartbeat.
+                val presenceSource = LocalCloudDeviceSource.current
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val columns = DevicesList.columns((maxWidth - 32.dp).value.toInt())
                 LazyColumn(
@@ -301,7 +306,7 @@ fun AgentsScreen(
                         else -> {
                             // A-16: online cards first in the list's own order,
                             // then the offline ones under a muted label, dimmed.
-                            val (onlineOwn, offlineOwn) = DevicesList.grouped(ownDevices) { it.online }
+                            val (onlineOwn, offlineOwn) = DevicesList.grouped(ownDevices) { !presenceSource.presence(it).muted }
                             val ownCard: @Composable (SteerDevice) -> Unit = { device ->
                                 DeviceCard(
                                     device = device,
@@ -356,7 +361,7 @@ fun AgentsScreen(
                     // list is cross-team, EXP-1186), which drops that share.
                     if (teamDevices.isNotEmpty()) {
                         item(key = "__team_machines_header__") { SectionHeader(DevicesList.Copy.TEAM) }
-                        val (onlineTeam, offlineTeam) = DevicesList.grouped(teamDevices) { it.online }
+                        val (onlineTeam, offlineTeam) = DevicesList.grouped(teamDevices) { !presenceSource.presence(it).muted }
                         val teamCard: @Composable (SteerDevice) -> Unit = { device ->
                             DeviceCard(
                                 device = device,
@@ -399,7 +404,9 @@ fun AgentsScreen(
     }
 
     if (showAddDevice) {
-        AddDeviceSheet(onDismiss = { showAddDevice = false })
+        // #EXP-2372: the Devices tab is account-wide; a person owning ONE
+        // team creates in it (the starter team), else none.
+        AddDeviceSheet(onDismiss = { showAddDevice = false }, teamId = ownedTeamIds.singleOrNull())
     }
 
     // #EXP-2369 (cloud-device.json `menuCases`): a cloud device's owner gets
@@ -776,6 +783,9 @@ internal fun DeviceCard(
     openAccount: OpenAccountMemory = rememberOpenAccount(device.deviceId),
 ) {
     val online = device.online
+    // #EXP-2369 (`devicePresence`): a cloud device that is not running draws
+    // its state badge, never dimmed, never the live dot.
+    val presence = com.exponential.app.ui.components.devicePresence(device)
     val mine = device.isMine
     val blockedCaption = LaunchDeviceRules.blockedCaption(device)
     val nowMs = rememberUsageClock()
@@ -809,7 +819,10 @@ internal fun DeviceCard(
     // A repair only runs on one of MY machines that is listening — an offline
     // machine would hold the commands until it wakes, which reads as a dead tap.
     val actionable = mine && online
-    val canAdd = actionable && AgentAccountsRows.addableAgents(device).isNotEmpty()
+    // #EXP-2372 (`loginReachable`): a sign-in queues on a suspended own
+    // cloud device too (the `agent_login` queue wakes it).
+    val cloudState = device.rowId?.let { LocalCloudDeviceSource.current.view(it) }?.state
+    val canAdd = mine && CloudDevice.loginReachable(online, cloudState) && AgentAccountsRows.addableAgents(device).isNotEmpty()
     val updateItem = listRow.attention.firstOrNull {
         it.kind == DevicesList.Kind.Update || it.kind == DevicesList.Kind.UpdateQueued
     }
@@ -830,7 +843,7 @@ internal fun DeviceCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (online) 1f else 0.6f)
+            .alpha(if (presence.muted) 0.6f else 1f)
             .glassCard()
             .then(onMenu?.let { Modifier.deviceLongPress(it) } ?: Modifier)
             .padding(DevicesList.Card.PADDING.dp)
@@ -907,15 +920,18 @@ internal fun DeviceCard(
                     // A pending update outranks the presence caption: the daemon is
                     // about to restart, so "Online" would only read as a lie.
                     if (device.updateRequested && !device.updateBlocked) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(10.dp),
+                        InlineSpinner(
+                            size = 10.dp,
                             strokeWidth = 1.5.dp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
                         )
-                    } else if (online && !device.updateQueued) {
+                    } else if (presence.online && !device.updateQueued) {
                         StaticDot(if (blockedCaption != null) NeedsInputAmber else ReviewGreen, size = 6.dp)
                     }
-                    Text(
+                    val cloudBadge = presence.badge
+                    if (cloudBadge != null && !device.updateQueued && !device.updateRequested) {
+                        com.exponential.app.ui.components.CloudPresenceBadge(cloudBadge)
+                    } else Text(
                         when {
                             device.updateQueued -> "Update queued"
                             device.updateRequested -> "Updating…"
@@ -1174,8 +1190,8 @@ private fun DeviceLoginIcon(
         contentAlignment = Alignment.Center,
     ) {
         if (busy) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(DevicesList.Card.MARK_SIZE.dp - 2.dp),
+            InlineSpinner(
+                size = DevicesList.Card.MARK_SIZE.dp - 2.dp,
                 strokeWidth = 1.5.dp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
             )

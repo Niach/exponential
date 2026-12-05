@@ -12,6 +12,14 @@ import PackageDescription
 // apps/desktop/crates/exponential-ui-ffi/build-ios.sh`, a macOS slice; never
 // the mobile build's header-only link stub): the tests then link the SDK's
 // Swift package; without it they skip and the pure cases still run.
+//
+// #EXP-2453: ExpCore's CI page, CI run, code view and diff rules are the
+// shared domain core's (`domain-ffi`, binding Sources/DomainFFI, a symlink to
+// the committed one), so the package links the phones' ONE Rust library:
+// `ExponentialMobileFFI.xcframework`, prebuilt and gitignored. Build it once
+// (and after a Rust change) with `bash
+// apps/desktop/crates/exponential-mobile-ffi/build-ios.sh`; its macOS slice is
+// what `swift test` links.
 import Foundation
 
 let euiPackage = "../../../packages/exponential-ui-swift"
@@ -27,11 +35,18 @@ let package = Package(
     dependencies: [.package(url: "https://github.com/groue/GRDB.swift.git", exact: "7.12.0")]
         + (hasEui ? [.package(path: euiPackage)] : []),
     targets: [
+        .binaryTarget(
+            name: "ExponentialMobileFFI",
+            path: "../../desktop/crates/exponential-mobile-ffi/out/ExponentialMobileFFI.xcframework"
+        ),
         .target(
             name: "ExpCore",
-            dependencies: [.product(name: "GRDB", package: "GRDB.swift")],
+            dependencies: [.product(name: "GRDB", package: "GRDB.swift"), "ExponentialMobileFFI"],
             path: "Sources",
-            swiftSettings: [.enableUpcomingFeature("MemberImportVisibility")]
+            swiftSettings: [.enableUpcomingFeature("MemberImportVisibility")],
+            // iroh's netwatch (the P2P node in the same library) reads the
+            // network paths, as in Project.swift.
+            linkerSettings: [.linkedFramework("Network"), .linkedFramework("SystemConfiguration")]
         ),
         .testTarget(
             name: "ExpCoreTests",

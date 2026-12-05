@@ -3,10 +3,8 @@ import SwiftUI
 
 // THE tag of a device card (web my-machines.tsx `Shared`, device-sandbox.tsx
 // `DEVICE_TAG_CLASS`): a hairline border, a small radius, never a filled
-// pill. #EXP-2231 (device-sandbox.json THE BADGE): ONE size everywhere (web
-// `h-5 text-xs`, 12pt icons): the Shared tag, the sandbox badge (muted with
-// the shield when sandboxed, the warning tone else) and the session header's
-// chip all wear it.
+// pill (web `h-5 text-xs`, 12pt icons). #EXP-2426: the sandbox badge and the
+// session header's chip = THE catalog outline Badge (`CatalogOutlineBadge`).
 
 public enum DeviceTagTokens {
     public static let height: CGFloat = 20
@@ -61,8 +59,42 @@ public struct DeviceTag: View {
     }
 }
 
+/// #EXP-2426 (device-sandbox.json THE BADGE): THE catalog Badge, `outline`
+/// with an icon, no colour of its own, one line that never truncates or
+/// shrinks, exactly the team-setup devices step's (#EXP-2349). The app
+/// registers `paint` (its core-catalog surface); until then (tests, the
+/// extensions) the hairline tag stands in.
+@MainActor
+public enum CatalogBadgeHost {
+    public static var paint: ((_ text: String, _ icon: String) -> AnyView)?
+}
+
+public struct CatalogOutlineBadge: View {
+    let text: String
+    let icon: String
+
+    public init(_ text: String, icon: String) {
+        self.text = text
+        self.icon = icon
+    }
+
+    public var body: some View {
+        if let paint = CatalogBadgeHost.paint {
+            paint(text, icon)
+        } else {
+            DeviceTag(text, icon: AppIcons.conceptOrName(icon))
+        }
+    }
+}
+
+public extension DeviceSandbox.Badge {
+    /// The badge's icon: the shield when sandboxed, the `ui-warning` concept else.
+    var icon: String { self == .sandboxed ? DeviceSandbox.shieldIcon : "ui-warning" }
+}
+
 /// #EXP-2231: THE sandbox badge of a shared device (nothing for an unshared
-/// one): `copy.badge.*`, the shield before `Sandboxed`.
+/// one): `copy.badge.*` in THE catalog outline Badge, the shield before
+/// `Sandboxed`, the `ui-warning` concept before the others.
 public struct SandboxBadgeTag: View {
     let badge: (badge: DeviceSandbox.Badge, tone: DeviceSandbox.Tone)?
 
@@ -76,20 +108,16 @@ public struct SandboxBadgeTag: View {
 
     public var body: some View {
         if let badge {
-            DeviceTag(
-                badge.badge.text,
-                icon: badge.badge == .sandboxed ? DeviceSandbox.shieldIcon : nil,
-                tone: badge.tone == .warning ? .warning : .muted
-            )
-            .accessibilityIdentifier("device-sandbox-badge")
+            CatalogOutlineBadge(badge.badge.text, icon: badge.badge.icon)
+                .accessibilityIdentifier("device-sandbox-badge")
         }
     }
 }
 
-/// #EXP-2231: a sandboxed session's header chip: THE tag, same size, the
-/// shield then `copy.sessionChip`. `compact` (a phone's short header) shows
-/// only the shield, the text its accessibility label, so the title keeps its
-/// room.
+/// #EXP-2231: a sandboxed session's header chip: THE catalog outline Badge
+/// (the shield, then `copy.sessionChip`). `compact` (a phone's short header)
+/// shows only the shield, no badge frame, the text its accessibility label,
+/// so the title keeps its room.
 public struct SandboxSessionChip: View {
     let device: String
     /// nil = the size class decides (a compact width is a phone's header).
@@ -106,22 +134,15 @@ public struct SandboxSessionChip: View {
 
     public var body: some View {
         let text = DeviceSandbox.Copy.sessionChip(device: device)
-        HStack(spacing: DeviceTagTokens.gap) {
-            AppIcon(DeviceSandbox.shieldIcon, size: DeviceTagTokens.icon)
-            if !compact {
-                Text(text)
-                    .font(.exp(size: DeviceTagTokens.font))
-                    .lineLimit(1)
+        Group {
+            if compact {
+                AppIcon(DeviceSandbox.shieldIcon, size: DeviceTagTokens.icon)
+                    .foregroundStyle(DeviceTag.foreground(.muted))
+                    .frame(height: DeviceTagTokens.height)
+            } else {
+                CatalogOutlineBadge(text, icon: DeviceSandbox.shieldIcon)
             }
         }
-        .fixedSize()
-        .foregroundStyle(DeviceTag.foreground(.muted))
-        .padding(.horizontal, compact ? 0 : DeviceTagTokens.hPadding)
-        .frame(height: DeviceTagTokens.height)
-        .overlay(
-            RoundedRectangle(cornerRadius: DeviceTagTokens.radius)
-                .strokeBorder(compact ? Color.clear : DeviceTag.border(.muted), lineWidth: 1)
-        )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
         .accessibilityIdentifier("session-sandbox-chip")

@@ -612,13 +612,15 @@ fn device_card(device_id: &str, cx: &mut App) -> Option<AnyElement> {
                 Icon::new(glyph).small().text_color(cx.theme().muted_foreground),
                 label,
             ))
-            .child(
-                h_flex()
+            .child(match crate::cloud_device::presence(&device, online, cx).badge {
+                // #EXP-2369 (`devicePresence`): a cloud device by its state.
+                Some(badge) => h_flex().child(crate::cloud_device::presence_badge(&badge, cx)),
+                None => h_flex()
                     .items_center()
                     .gap_1p5()
                     .child(crate::surface::live_dot(tone, false))
                     .child(muted_line(if online { "Online" } else { "Offline" }, cx)),
-            )
+            })
             .into_any_element(),
     )
 }

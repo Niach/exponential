@@ -4,7 +4,6 @@
 // Statuses are its sub-pages in the settings nav.
 import { useMemo, useState } from "react"
 import { useLiveQuery, eq } from "@tanstack/react-db"
-import { Ban, ChevronDown } from "lucide-react"
 import type { Team } from "@/db/schema"
 import { teamCollection } from "@/lib/collections"
 import { trpc } from "@/lib/trpc-client"
@@ -25,7 +24,11 @@ import {
   GlassGroup,
   GlassSectionHeader,
   Picker,
+  conceptIcon,
 } from "@exp/ui"
+
+const Ban = conceptIcon(`ui-no-action`)
+const ChevronDown = conceptIcon(`ui-chevron-down`)
 
 // The estimate scale. Owner-only (teams.update); members see the value.
 function EstimatesCard({ team, canEdit }: { team: Team; canEdit: boolean }) {

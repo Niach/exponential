@@ -12,7 +12,11 @@ import SwiftUI
 // fixture's `specimen` views.
 //
 //   CloudDeviceCreateCard — the FIRST card of the device-setup block: the
-//                           tier rows + Create, or the four create steps.
+//                           tier rows + Create, or the four create steps
+//                           (also a running device on a step), or (#EXP-2372)
+//                           the first prompt: the starter repository's row
+//                           and Write the first prompt, which opens THE
+//                           composer on it with the cloud device picked.
 //   CloudDeviceBadges     — a cloud card's status line: icon, tier, state.
 //   CloudDeviceUsage      — the limit Alert (+ its buttons: Upgrade opens
 //                           the pricing page, Use own account the device's
@@ -26,7 +30,9 @@ import SwiftUI
 /// refuses every action.
 struct CloudDeviceSource: Sendable {
     enum Action: Equatable, Sendable {
-        case create(tier: String)
+        /// `teamId` = the team the card was shown in (#EXP-2372: the
+        /// starter team when the caller owns it; nil = none).
+        case create(tier: String, teamId: String?)
         case suspend, restart, reset, delete
 
         /// A menu key (`menu[].key`).
@@ -71,10 +77,16 @@ struct CloudDeviceSource: Sendable {
     /// The plan's tier: the create card's rows preselect it and are not
     /// pickable (nil = pickable, the specimens).
     var planTier: String?
+    /// The caller has a plan (`cloud.status` entitlement): THE PLAN STEP's
+    /// `entitled` (#EXP-2372).
+    var entitled = false
     /// The caller's cloud device (nil = none).
     var mine: @Sendable () -> CloudDevice.View?
     /// A listed device's view by its `devices` ROW id (nil = not a cloud device).
     var view: @Sendable (String) -> CloudDevice.View?
+    /// #EXP-2372: the caller's cloud device's row (its machine id, the
+    /// starter repository, the session count) for the first prompt.
+    var mineEntry: @Sendable () -> CloudDeviceRows.Entry? = { nil }
     var perform: @Sendable (Action) async throws -> Void
     /// Reads the plan again (`cloud.status`): the setup block and the
     /// Devices screen call it when they appear.
@@ -83,9 +95,20 @@ struct CloudDeviceSource: Sendable {
     /// No data; every action fails.
     static let none = CloudDeviceSource(available: false, mine: { nil }, view: { _ in nil }, perform: { _ in throw Unavailable() })
 
-    /// Capture only: the fixture's views.
-    static func specimen(mine: CloudDevice.View?, devices: [String: CloudDevice.View] = [:]) -> CloudDeviceSource {
-        CloudDeviceSource(available: true, mine: { mine }, view: { devices[$0] }, perform: { _ in throw Unavailable() })
+    /// Capture only: the fixture's views; `starter` = the device cloned the
+    /// starter repository (`specimen.starterRemote`) and ran no session yet.
+    static func specimen(mine: CloudDevice.View?, devices: [String: CloudDevice.View] = [:], starter: Bool = false) -> CloudDeviceSource {
+        let entry = mine.map { view in
+            starter
+                ? CloudDeviceRows.Entry(
+                    id: "cloud", view: view, deviceId: "cloud", starterRepositoryId: "starter",
+                    starterRemote: CloudDevice.Specimen.starterRemote
+                )
+                : CloudDeviceRows.Entry(id: "cloud", view: view)
+        }
+        return CloudDeviceSource(
+            available: true, mine: { mine }, view: { devices[$0] }, mineEntry: { entry }, perform: { _ in throw Unavailable() }
+        )
     }
 
     /// Runs `action`; a failure is the failed-action toast (a refusal's
@@ -145,12 +168,14 @@ final class CloudDeviceStore {
         return CloudDeviceSource(
             available: entitlement != nil || snapshot.mine != nil,
             planTier: entitlement?.tier ?? snapshot.mine?.view.tier ?? CloudDevice.defaultTier,
+            entitled: entitlement != nil,
             mine: { snapshot.mine?.view },
             view: { snapshot.byDeviceRow[$0]?.view },
+            mineEntry: { snapshot.mine },
             perform: { action in
                 switch action {
-                case .create:
-                    try await api.create(accountId: accountId)
+                case let .create(_, teamId):
+                    try await api.create(accountId: accountId, teamId: teamId)
                 default:
                     guard let call = action.api, let id = snapshot.mine?.id else { throw CloudDeviceSource.Unavailable() }
                     try await api.run(call, id: id, accountId: accountId)
@@ -196,10 +221,22 @@ enum CloudDeviceTone {
 
 // MARK: - The create card
 
-/// The device-setup block's first card (`createCard(state, step)`): `create`
-/// = the tier rows and the primary Create, `progress` = the bar over the four
-/// steps with the device-readiness marks, `none` = no card.
+/// The device-setup block's first card (`createCard(state, step,
+/// firstPrompt)`): `create` = the tier rows and the primary Create,
+/// `progress` = the bar over the four steps with the device-readiness marks,
+/// `firstPrompt` (#EXP-2372) = the starter repository's row and the primary
+/// Write the first prompt, `none` = no card.
 struct CloudDeviceCreateCard: View {
+    /// The team the card is shown in: `cloud.create {teamId}` (#EXP-2372;
+    /// nil = no starter repository).
+    var teamId: String? = nil
+    /// That team's slug: the starter remote before its repository row synced.
+    var teamSlug: String? = nil
+    /// Write the first prompt: the host opens THE composer with this seed
+    /// (the starter team, repository and the cloud device). nil = inert
+    /// (the specimens).
+    var onFirstPrompt: ((AgentComposerSeed) -> Void)? = nil
+
     @Environment(\.cloudDeviceSource) private var source
     @Environment(\.toaster) private var toaster
     /// The picked tier (nil = `defaultTier`).
@@ -212,13 +249,18 @@ struct CloudDeviceCreateCard: View {
     @ViewBuilder
     private var card: some View {
         let view = source.mine()
+        let entry = source.mineEntry()
         if source.available {
-            switch CloudDevice.createCard(state: view?.state, step: view?.step) {
+            switch CloudDevice.createCard(state: view?.state, step: view?.step, firstPrompt: entry?.firstPrompt ?? false) {
             case "create":
                 chrome { createContent }
             case "progress":
                 if let view {
                     chrome { progressContent(view) }
+                }
+            case "firstPrompt":
+                if let entry {
+                    chrome { firstPromptContent(entry) }
                 }
             default:
                 EmptyView()
@@ -276,11 +318,44 @@ struct CloudDeviceCreateCard: View {
                 .accessibilityIdentifier("cloud-device-tier-\(row.key)")
             }
             GlassPill(CloudDevice.Copy.create, size: .sm, mode: .action {
-                source.run(.create(tier: source.planTier ?? tier ?? CloudDevice.defaultTier), toaster: toaster)
+                source.run(.create(tier: source.planTier ?? tier ?? CloudDevice.defaultTier, teamId: teamId), toaster: toaster)
             }, primary: true)
             .fixedSize()
             .padding(.top, 2)
             .accessibilityIdentifier("cloud-device-create")
+        }
+    }
+
+    /// #EXP-2372: ONE row for the starter repository (its remote) and the
+    /// primary that opens THE composer on it with the cloud device picked.
+    private func firstPromptContent(_ entry: CloudDeviceRows.Entry) -> some View {
+        let remote = entry.starterRemote ?? teamSlug.map { CloudDevice.starterRemote(teamSlug: $0) } ?? ""
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                AppIcon(AppIcons.uiRepository, size: AppIcon.Size.small)
+                    .foregroundStyle(.white.opacity(TextOpacity.secondary))
+                Text(remote)
+                    .font(.expSubheadline)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 8)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .glassRow()
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("cloud-device-starter")
+            GlassPill(CloudDevice.Copy.firstPrompt, size: .sm, mode: .action {
+                onFirstPrompt?(AgentComposerSeed(
+                    deviceId: entry.deviceId,
+                    teamId: entry.starterTeamId ?? teamId,
+                    repositoryId: entry.starterRepositoryId
+                ))
+            }, primary: true)
+            .fixedSize()
+            .padding(.top, 2)
+            .accessibilityIdentifier("cloud-device-first-prompt")
         }
     }
 
@@ -332,6 +407,25 @@ struct CloudDeviceCreateCard: View {
     }
 }
 
+// MARK: - The plan step
+
+/// #EXP-2372 THE PLAN STEP (cloud-device.json `planCases`): the seam for
+/// #EXP-2286's Creem trial in the onboarding flow, shown only when a trial is
+/// offered to a person without a plan. Nothing offers one yet
+/// (`trialOffered` false on every platform), so it draws nothing.
+struct CloudPlanStep: View {
+    @Environment(\.cloudDeviceSource) private var source
+    /// #EXP-2286 turns this on.
+    static let trialOffered = false
+
+    var body: some View {
+        if CloudDevice.planStep(entitled: source.entitled, trialOffered: Self.trialOffered) {
+            // #EXP-2286: the trial offer draws here.
+            EmptyView()
+        }
+    }
+}
+
 // MARK: - The device card's pieces
 
 /// A cloud card's status line under the header (which already wears the
@@ -343,17 +437,42 @@ struct CloudDeviceBadges: View {
         HStack(spacing: 6) {
             DeviceTag(CloudDevice.tiers[view.tier]?.label ?? view.tier.uppercased())
             if let badge = CloudDevice.stateBadge(state: view.state, queued: view.queued) {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(CloudDeviceTone.color(badge.tone))
-                        .frame(width: 6, height: 6)
-                    Text(badge.label)
-                }
-                .font(.expCaption)
-                .foregroundStyle(.white.opacity(TextOpacity.tertiary))
-                .accessibilityIdentifier("cloud-device-state")
+                CloudStateBadge(badge: badge)
             }
         }
+    }
+}
+
+/// THE state badge (`stateBadge`): the tone dot + its label, the card's
+/// status line and, in every device list, a cloud device that is not
+/// running (`devicePresence`) in place of the live dot or `Offline`.
+struct CloudStateBadge: View {
+    let badge: CloudDevice.Badge
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(CloudDeviceTone.color(badge.tone))
+                .frame(width: 6, height: 6)
+            Text(badge.label)
+        }
+        .font(.expCaption)
+        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+        .accessibilityIdentifier("cloud-device-state")
+    }
+}
+
+extension CloudDeviceSource {
+    /// #EXP-2369 (PRESENCE IN LISTS, `devicePresence`): a listed device by
+    /// its cloud state; a device that is not a cloud device (or whose row is
+    /// not synced) keeps the heartbeat. `rowId` = its `devices` row.
+    func presence(rowId: String?, online: Bool) -> CloudDevice.Presence {
+        let cloud = rowId.flatMap { view($0) }
+        return CloudDevice.devicePresence(online: online, cloud: cloud.map { (state: $0.state, queued: $0.queued) })
+    }
+
+    func presence(_ device: SteerDevice) -> CloudDevice.Presence {
+        presence(rowId: device.rowId, online: device.isOnline)
     }
 }
 
@@ -366,6 +485,8 @@ struct CloudDeviceUsage: View {
     var onOwnAccount: () -> Void = {}
 
     static let alertEvent = "cloud-device-alert"
+    /// The limit Alert's testId, here and in the session's composer slot.
+    static let limitTestId = "cloud-device-limit"
 
     var body: some View {
         CiSurface(surfaceId: "cloud-device-usage", tree: Self.tree(view)) { name, context, _ in
@@ -397,7 +518,7 @@ struct CloudDeviceUsage: View {
     static func tree(_ view: CloudDevice.View) -> CardJSON {
         var children: [CardJSON] = []
         if let alert = CloudDevice.limitAlert(tier: view.tier, activeSeconds: view.activeSeconds, periodEnd: view.periodEnd) {
-            children.append(node("cloud-device-limit", "Alert", ["type": .string("warning"), "title": .string(alert.title)]))
+            children.append(node(limitTestId, "Alert", ["type": .string("warning"), "title": .string(alert.title)]))
             children.append(node("cloud-device-limit-actions", "Toolbar", [:], children: alert.actions.enumerated().map { i, action in
                 node("cloud-device-limit-\(action.key)", "Button", [
                     "label": .string(action.label), "size": .string("sm"), "variant": .string(i == 0 ? "default" : "outline"),

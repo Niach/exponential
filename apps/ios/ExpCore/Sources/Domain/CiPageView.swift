@@ -110,7 +110,7 @@ public enum CiPageView {
     /// pickers. #EXP-2247: Kind (copy.kindFilters), status (Any status,
     /// Failed, Mine: the live runs are Running now) and, wide, repository;
     /// wide adds the runner Chip at its end.
-    private static func filters(_ input: CiPage.Input, _ state: State) -> CardJSON {
+    private static func filters(_ snap: CiPage.Snapshot, _ state: State) -> CardJSON {
         let ids = CiPage.TestIds.self
         let copy = CiPage.Copy.self
         func picker(_ id: String, _ label: String, _ value: String, _ options: [CardJSON], _ event: String) -> CardJSON {
@@ -132,9 +132,9 @@ public enum CiPageView {
         )
         let repository = picker(
             ids.repoFilter, copy.filterLabels["repository"] ?? "", state.filter.repositoryId ?? "all",
-            CiPage.repoOptions(input).map { option($0.label, $0.value) }, Events.repository
+            snap.repoOptions.map { option($0.label, $0.value) }, Events.repository
         )
-        let chip = state.phone ? nil : CiPage.runnerChip(input)
+        let chip = state.phone ? nil : snap.runnerChip
         let runners = chip.map { chip in
             node(ids.runnerChip, "Chip", props: [
                 "label": .string(chip.label),
@@ -170,9 +170,9 @@ public enum CiPageView {
 
     /// The finished runs as day Sections, or the EmptyState.
     private static func runSections(
-        _ id: String, _ input: CiPage.Input, filter: CiPage.RunFilter, kind: CiPage.KindFilter, phone: Bool, empty: String
+        _ id: String, _ snap: CiPage.Snapshot, phone: Bool, empty: String
     ) -> CardJSON {
-        let groups = CiPage.runGroups(input, filter: filter, kinds: kind.kinds)
+        let groups = snap.runGroups
         if groups.isEmpty {
             return node(id, "EmptyState", props: ["icon": .string("nav-ci"), "title": .string(empty), "size": .string("list")])
         }
@@ -251,10 +251,10 @@ public enum CiPageView {
     }
 
     /// Needs you (danger tint) and Running now, each only when it has rows.
-    private static func nowSections(_ input: CiPage.Input, repositoryId: String?, phone: Bool) -> [CardJSON] {
+    private static func nowSections(_ input: CiPage.Input, _ snap: CiPage.Snapshot, repositoryId: String?, phone: Bool) -> [CardJSON] {
         let ids = CiPage.TestIds.self
-        let needs = CiPage.needsYou(input).filter { repositoryId == nil || needsRepo(input, $0) == repositoryId }
-        let live = CiPage.runningNow(input, repositoryId: repositoryId)
+        let needs = snap.needsYou.filter { repositoryId == nil || needsRepo(input, $0) == repositoryId }
+        let live = snap.runningNow
         var out: [CardJSON] = []
         if !needs.isEmpty {
             out.append(node(ids.needs, "Section", props: [
@@ -271,12 +271,12 @@ public enum CiPageView {
 
     /// THE OVERVIEW: Needs you, Running now, the filter bar, the finished
     /// runs by day (the filters apply to these only).
-    private static func overviewPanel(_ input: CiPage.Input, _ state: State) -> CardJSON {
+    private static func overviewPanel(_ input: CiPage.Input, _ snap: CiPage.Snapshot, _ state: State) -> CardJSON {
         let copy = CiPage.Copy.self
-        return vstack(CiPage.TestIds.overview, nowSections(input, repositoryId: nil, phone: state.phone) + [
-            filters(input, state),
+        return vstack(CiPage.TestIds.overview, nowSections(input, snap, repositoryId: nil, phone: state.phone) + [
+            filters(snap, state),
             runSections(
-                CiPage.TestIds.runs, input, filter: state.filter, kind: state.kind, phone: state.phone,
+                CiPage.TestIds.runs, snap, phone: state.phone,
                 empty: filtered(state) ? copy.Empty.filtered : copy.Empty.runs
             ),
         ], gap: "lg")
@@ -390,9 +390,9 @@ public enum CiPageView {
         })
     }
 
-    private static func queuePanel(_ input: CiPage.Input, phone: Bool, repositoryId: String?) -> CardJSON {
+    private static func queuePanel(_ snap: CiPage.Snapshot, phone: Bool, repositoryId: String?) -> CardJSON {
         let ids = CiPage.TestIds.self
-        let repos = CiPage.queue(input).filter { repositoryId == nil || $0.repositoryId == repositoryId }
+        let repos = snap.queue.filter { repositoryId == nil || $0.repositoryId == repositoryId }
         if repos.isEmpty {
             return node(ids.queue, "EmptyState", props: [
                 "icon": .string("pr-batch"), "title": .string(CiPage.Copy.Empty.train), "size": .string("list"),
@@ -405,10 +405,10 @@ public enum CiPageView {
 
     // MARK: - Runners
 
-    private static func runnersPanel(_ input: CiPage.Input) -> CardJSON {
+    private static func runnersPanel(_ snap: CiPage.Snapshot) -> CardJSON {
         let ids = CiPage.TestIds.self
         let copy = CiPage.Copy.Runners.self
-        let rows = CiPage.runnerRows(input)
+        let rows = snap.runnerRows
         if rows.isEmpty {
             return node(ids.runners, "EmptyState", props: [
                 "icon": .string("server"), "title": .string(CiPage.Copy.Empty.runners), "size": .string("list"),
@@ -436,12 +436,26 @@ public enum CiPageView {
     /// The tab switcher is the platform's own segmented control (labels
     /// copy.tabs, phones copy.phoneTabs; counts from `CiPage.tabCounts`),
     /// drawn by the host above this tree.
-    public static func ciPageTree(_ input: CiPage.Input, state: State) -> CardJSON {
+    /// #EXP-2453: what the tree reads comes from ONE core call, `index`'s
+    /// (the screen's, holding the rows across recomputes) or a one-shot.
+    public static func ciPageTree(_ input: CiPage.Input, state: State, index: CiPage.Index? = nil) -> CardJSON {
+        ciPageTree(input, state: state, snapshot: snapshot(input, state: state, index: index))
+    }
+
+    /// The tree over a snapshot the host already has (it reads the tab counts too).
+    public static func ciPageTree(_ input: CiPage.Input, state: State, snapshot snap: CiPage.Snapshot) -> CardJSON {
         switch state.tab {
-        case .overview: overviewPanel(input, state)
-        case .train: queuePanel(input, phone: state.phone, repositoryId: nil)
-        case .runners: runnersPanel(input)
+        case .overview: overviewPanel(input, snap, state)
+        case .train: queuePanel(snap, phone: state.phone, repositoryId: nil)
+        case .runners: runnersPanel(snap)
         }
+    }
+
+    /// What `state`'s tab reads (`index` = the screen's, else a one-shot).
+    public static func snapshot(_ input: CiPage.Input, state: State, index: CiPage.Index? = nil) -> CiPage.Snapshot {
+        let kinds = state.kind.kinds
+        return index?.snapshot(input, tab: state.tab, filter: state.filter, kinds: kinds)
+            ?? CiPage.snapshot(input, tab: state.tab, filter: state.filter, kinds: kinds)
     }
 
     /// THE REPO PAGE'S RUNS TAB (#EXP-2247): a `Segmented` of Overview ·
@@ -449,15 +463,20 @@ public enum CiPageView {
     /// value), then that panel for ONE repository: its Needs you, Running now
     /// and finished runs (no filter bar), or its merge queue (no repository
     /// title).
-    public static func ciRepoRunsTree(_ input: CiPage.Input, repositoryId: String, tab: CiPage.Tab, phone: Bool) -> CardJSON {
+    public static func ciRepoRunsTree(
+        _ input: CiPage.Input, repositoryId: String, tab: CiPage.Tab, phone: Bool, index: CiPage.Index? = nil
+    ) -> CardJSON {
         let ids = CiPage.TestIds.self
         let copy = CiPage.Copy.self
         let labels = phone ? copy.phoneTabs : copy.tabs
         let filter = CiPage.RunFilter(status: .all, repositoryId: repositoryId, source: nil)
+        let kinds = CiPage.KindFilter.all.kinds
+        let snap = index?.snapshot(input, tab: tab, filter: filter, kinds: kinds, repositoryId: repositoryId)
+            ?? CiPage.snapshot(input, tab: tab, filter: filter, kinds: kinds, repositoryId: repositoryId)
         let panel: CardJSON = tab == .train
-            ? queuePanel(input, phone: phone, repositoryId: repositoryId)
-            : vstack(ids.overview, nowSections(input, repositoryId: repositoryId, phone: phone) + [
-                runSections("\(ids.runs).history", input, filter: filter, kind: .all, phone: phone, empty: copy.Empty.runs),
+            ? queuePanel(snap, phone: phone, repositoryId: repositoryId)
+            : vstack(ids.overview, nowSections(input, snap, repositoryId: repositoryId, phone: phone) + [
+                runSections("\(ids.runs).history", snap, phone: phone, empty: copy.Empty.runs),
             ], gap: "lg")
         return vstack(ids.runs, [
             node(ids.tabs, "Segmented", props: [

@@ -97,7 +97,10 @@ public enum SessionDeviceMove {
     /// `owner`, else the viewer), no-login. `agent` = the session's agent
     /// (nil skips the login check). `queuedRoot` + `starterId` open
     /// #FEED-177's exception; unset = the strict rule. Old builds are the
-    /// CLIENT_MIN_VERSION floor's job, never a refusal here.
+    /// CLIENT_MIN_VERSION floor's job, never a refusal here. `online` nil =
+    /// the heartbeat (`device.isOnline`); #EXP-2473: a cloud device's =
+    /// cloud-device.json `devicePresence(...).pickable` (a suspended one is
+    /// a target, the send wakes it).
     public static func rowBlockedReason(
         _ device: SteerDevice,
         sessionTeamId: String,
@@ -105,9 +108,10 @@ public enum SessionDeviceMove {
         agent: String?,
         queuedRoot: Bool = false,
         starterId: String? = nil,
-        viewerId: String? = nil
+        viewerId: String? = nil,
+        online: Bool? = nil
     ) -> String? {
-        if !device.isOnline { return reasonOffline }
+        if !(online ?? device.isOnline) { return reasonOffline }
         let ownerId = device.owner?.id ?? viewerId
         let visibility = visibilityMove(
             sessionShared: sessionShared,
@@ -145,7 +149,9 @@ public enum SessionDeviceMove {
     /// refused, every other carrying its refusal. The current device is
     /// ALWAYS listed (web `sessionDeviceMoveRows`): when the list lacks it
     /// (a shared session on a teammate's unshared box), a bare row named
-    /// by its id leads, so the selection always has a row.
+    /// by its id leads, so the selection always has a row. `online` = a
+    /// device's move-rule `online` (nil = the heartbeat; #EXP-2473: a cloud
+    /// device's `devicePresence(...).pickable`).
     public static func rows(
         devices: [SteerDevice],
         currentDeviceId: String,
@@ -154,7 +160,8 @@ public enum SessionDeviceMove {
         agent: String?,
         queuedRoot: Bool = false,
         starterId: String? = nil,
-        viewerId: String? = nil
+        viewerId: String? = nil,
+        online: ((SteerDevice) -> Bool)? = nil
     ) -> [Row] {
         var rows = devices.map { device in
             let current = device.deviceId == currentDeviceId
@@ -168,7 +175,8 @@ public enum SessionDeviceMove {
                     agent: agent,
                     queuedRoot: queuedRoot,
                     starterId: starterId,
-                    viewerId: viewerId
+                    viewerId: viewerId,
+                    online: online?(device)
                 )
             )
         }

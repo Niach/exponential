@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
 import { eq, useLiveQuery } from "@tanstack/react-db"
-import { ListTodo } from "lucide-react"
 import type { Board, Issue, IssueLabel, Team } from "@/db/schema"
 import { formatDateForMutation, type IssueEstimation } from "@/lib/domain"
 import { issueCollection, issueLabelCollection } from "@/lib/collections"
@@ -31,6 +30,7 @@ import {
   issueMenuEntries,
   type IssueMenuCondition,
   type MenuTarget,
+  conceptIcon,
 } from "@exp/ui"
 import type { IssueMenuSelection } from "./selection"
 import { dueDateSlot } from "./due-date-presets"
@@ -42,6 +42,8 @@ import {
   prioritySlot,
   statusSlot,
 } from "./submenus"
+
+const ListTodo = conceptIcon(`ui-move-to-backlog`)
 
 // The rows, their order and their glyphs are `@exp/ui` ISSUE_MENU_LAYOUT's:
 // this session only fills each row's slot (the verb, the current value, the

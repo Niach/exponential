@@ -16,6 +16,7 @@
 // place (the same claim + approve calls as /auth/device); before the copy
 // the card is the command alone. A machine that registers shows up in the
 // onboarding step's list by itself.
+import { CloudPresenceBadge, useDevicePresence } from "@/components/devices/cloud-device"
 import {
   useCallback,
   useEffect,
@@ -137,10 +138,16 @@ export function CopyIconButton({
 export function DeviceStatusLine({
   online,
   lastSeenAt,
+  deviceId,
 }: {
   online: boolean
   lastSeenAt: string | null | undefined
+  /** #EXP-2369 (cloud-device.json `devicePresence`): the device's logical
+   *  id; a cloud device that is not running says its state instead. */
+  deviceId?: string
 }) {
+  const presence = useDevicePresence()(deviceId ?? ``, online)
+  if (deviceId && presence.badge) return <CloudPresenceBadge badge={presence.badge} className="min-w-0" />
   if (!online) {
     return (
       <div className="truncate text-xs text-muted-foreground">
@@ -440,6 +447,7 @@ export function OwnDevicesList({
                     <DeviceStatusLine
                       online={online}
                       lastSeenAt={device.lastSeenAt}
+                      deviceId={device.deviceId}
                     />
                   </div>
                   {!hasDoctor && signInAgent && (

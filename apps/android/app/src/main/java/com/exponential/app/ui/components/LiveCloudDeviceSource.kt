@@ -9,6 +9,7 @@ import com.exponential.app.data.api.TrpcException
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.CloudBusyCount
 import com.exponential.app.data.db.CloudDeviceEntity
+import com.exponential.app.data.db.CloudStarterRow
 import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.data.db.accountDatabaseFlow
 import com.exponential.app.data.db.scopedQuery
@@ -32,6 +33,8 @@ data class CloudDeviceSnapshot(
     val mine: CloudDevice.View? = null,
     /** Every synced cloud device's view by its devices row id. */
     val views: Map<String, CloudDevice.View> = emptyMap(),
+    /** #EXP-2372: set while the person's own card offers the first prompt. */
+    val starter: CloudStarter? = null,
 ) {
     companion object {
         /** The rows → the views ([busy] = busy sessions per `device_row_id`). */
@@ -41,6 +44,7 @@ data class CloudDeviceSnapshot(
             rows: List<CloudDeviceEntity>,
             busy: List<CloudBusyCount>,
             now: Instant = Instant.now(),
+            starters: List<CloudStarterRow> = emptyList(),
         ): CloudDeviceSnapshot {
             val counts = busy.associate { it.deviceRowId to it.busy }
             val live = rows.filter { it.state != "deleted" }
@@ -51,9 +55,23 @@ data class CloudDeviceSnapshot(
                 mineId = own?.id,
                 mine = own?.let(::viewOf),
                 views = live.mapNotNull { row -> row.deviceRowId?.let { it to viewOf(row) } }.toMap(),
+                starter = own?.let { cloudStarter(it, starters) },
             )
         }
     }
+}
+
+/**
+ * #EXP-2372 (`firstPrompt`): the own row's starter repository while no
+ * session (ended ones count) ran on its machine; null = no first prompt.
+ * The remote = `starterRemote(team slug)` (the synced repositories row
+ * carries no remote url).
+ */
+fun cloudStarter(row: CloudDeviceEntity, starters: List<CloudStarterRow>): CloudStarter? {
+    val found = starters.firstOrNull { it.cloudId == row.id && it.repositoryId == row.starterRepositoryId } ?: return null
+    val machine = found.machineId ?: return null
+    if (!CloudDevice.firstPrompt(row.starterRepositoryId, found.sessions)) return null
+    return CloudStarter(found.repositoryId, found.teamId, CloudDevice.starterRemote(found.teamSlug.orEmpty()), machine)
 }
 
 /** One row's view: the row's columns, `periodEnd(period_start)` and the busy count. */
@@ -97,6 +115,8 @@ class LiveCloudDeviceSource @Inject constructor(
 
     override fun view(deviceRowId: String): CloudDevice.View? = snapshot.views[deviceRowId]
 
+    override fun starter(): CloudStarter? = snapshot.starter
+
     /** Mirrors the active account's rows while the app UI lives (the root's LaunchedEffect). */
     suspend fun run() {
         val dbFlow = accountDatabaseFlow(auth, holder)
@@ -105,7 +125,8 @@ class LiveCloudDeviceSource @Inject constructor(
             auth.userId,
             dbFlow.scopedQuery(emptyList<CloudDeviceEntity>()) { it.cloudDeviceDao().observeAll() },
             dbFlow.scopedQuery(emptyList<CloudBusyCount>()) { it.cloudDeviceDao().observeBusySessions() },
-        ) { accountId, userId, rows, busy -> CloudDeviceSnapshot.of(accountId, userId, rows, busy) }
+            dbFlow.scopedQuery(emptyList<CloudStarterRow>()) { it.cloudDeviceDao().observeStarters() },
+        ) { accountId, userId, rows, busy, starters -> CloudDeviceSnapshot.of(accountId, userId, rows, busy, starters = starters) }
             .collect { snapshot = it }
     }
 
@@ -120,13 +141,13 @@ class LiveCloudDeviceSource @Inject constructor(
         }
     }
 
-    override suspend fun act(action: String, tier: String?): Result<Unit> {
+    override suspend fun act(action: String, tier: String?, teamId: String?): Result<Unit> {
         val accountId = auth.activeAccountId.value
             ?: return Result.failure(IllegalStateException(CloudDevice.Copy.TITLE))
         return try {
             when (action) {
                 // The tier is the plan's (the server decides it).
-                "create" -> api.create(accountId)
+                "create" -> api.create(accountId, teamId)
                 in CloudApi.ROW_ACTIONS -> api.act(
                     accountId,
                     action,

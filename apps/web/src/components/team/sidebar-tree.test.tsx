@@ -240,6 +240,14 @@ describe(`#EXP-2027 the root rows`, () => {
     expect(home.getAttribute(`data-active`)).toBe(`true`)
   })
 
+  it(`#EXP-2369 a suspended cloud device: its Suspended badge, no live dot, not muted`, () => {
+    renderRoot(0, 0, [device(`d-c`, `Cloud`, { badge: { label: `Suspended`, tone: `neutral` } })])
+    const row = screen.getByTestId(`sidebar-device-row`)
+    expect(row.querySelector(`[data-slot="live-dot"]`)).toBeNull()
+    expect(row.getAttribute(`data-muted`)).toBeNull()
+    expect(within(row).getByTestId(`cloud-device-presence`).textContent).toBe(`Suspended`)
+  })
+
   it(`Devices folds on a press and lists each device`, () => {
     renderRoot(0, 0, [
       device(`d-1`, `MacBook`, {}),

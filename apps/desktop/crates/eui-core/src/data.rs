@@ -199,6 +199,12 @@ const ITEM_FIELDS: usize = 4;
 /// container with more than `per_container` differences (an array item:
 /// more than [`ITEM_FIELDS`]) counts as changed whole.
 pub(crate) fn changed_pointers(old: &Value, new: &Value, base: &str, out: &mut Vec<String>, per_container: usize) {
+    // #PERF-31: an equal subtree (keys in the same order) changes nothing:
+    // no pointer is formatted for it (a host re-sending its whole document
+    // after one row moved walked and named every node of it).
+    if same(old, new) {
+        return;
+    }
     let from = out.len();
     let key = |k: &str| format!("{base}/{}", k.replace('~', "~0").replace('/', "~1"));
     match (old, new) {
@@ -234,6 +240,16 @@ pub(crate) fn changed_pointers(old: &Value, new: &Value, base: &str, out: &mut V
     if out.len() - from > per_container {
         out.truncate(from);
         out.push(base.to_string());
+    }
+}
+
+/// #PERF-31: `a == b` with every object's keys in the same order (the
+/// order [`changed_pointers`] lays out by; `Value`'s own `==` ignores it).
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Object(a), Value::Object(b)) => a.len() == b.len() && a.iter().zip(b).all(|((ka, va), (kb, vb))| ka == kb && same(va, vb)),
+        (Value::Array(a), Value::Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(va, vb)| same(va, vb)),
+        _ => a == b,
     }
 }
 

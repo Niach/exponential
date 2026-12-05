@@ -21,6 +21,8 @@ final class CodingReadinessModel {
     /// Raw synced rows; nil until the first emission.
     private var deviceRows: [DeviceEntity]?
     private var users: [UserEntity] = []
+    /// #EXP-2466: the cloud devices' states (`CloudDeviceRows.presence`).
+    private var cloudStates: [String: CloudDeviceRows.State] = [:]
     /// Re-stamped every 30s — online-ness is a window against `now`.
     private(set) var now = Date()
 
@@ -74,15 +76,16 @@ final class CodingReadinessModel {
 
     private func startObserving() {
         guard deviceTask == nil, let pool = try? db.pool(forAccountId: accountId) else { return }
-        let observation = ValueObservation.tracking { db -> ([DeviceEntity], [UserEntity]) in
-            (try DeviceEntity.fetchAll(db), try UserEntity.fetchAll(db))
+        let observation = ValueObservation.tracking { db -> ([DeviceEntity], [UserEntity], [String: CloudDeviceRows.State]) in
+            (try DeviceEntity.fetchAll(db), try UserEntity.fetchAll(db), try CloudDeviceRows.fetchStates(db))
         }
         deviceTask = Task { [weak self] in
             do {
-                for try await (rows, users) in observation.values(in: pool) {
+                for try await (rows, users, cloudStates) in observation.values(in: pool) {
                     guard let self else { return }
                     self.deviceRows = rows
                     self.users = users
+                    if cloudStates != self.cloudStates { self.cloudStates = cloudStates }
                 }
             } catch {}
         }
@@ -156,13 +159,15 @@ final class CodingReadinessModel {
     /// Own devices + the servers shared with the team, online or not.
     private var devices: [CodingReadiness.Device]? {
         guard let deviceRows, let teamId else { return nil }
+        let cloudStates = cloudStates
         return DeviceQueries.compose(
             rows: deviceRows, users: users, teamId: teamId, userId: userId, now: now
         ).map { device in
             CodingReadiness.Device(
                 label: device.deviceLabel.isEmpty ? device.deviceId : device.deviceLabel,
                 own: device.isMine,
-                online: device.isOnline,
+                // #EXP-2466: a pickable cloud device (a send wakes it) counts.
+                online: CloudDeviceRows.presence(device, states: cloudStates).pickable,
                 lastSeenAtMs: device.lastSeenAt
                     .flatMap(WireTimestamps.parse)
                     .map { Int64(($0.timeIntervalSince1970 * 1000).rounded()) }

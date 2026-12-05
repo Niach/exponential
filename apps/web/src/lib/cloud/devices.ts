@@ -56,7 +56,7 @@ export interface CloudStore {
 }
 
 export type CloudActionInput =
-  | { action: `create`; callerId: string }
+  | { action: `create`; callerId: string; starterTeamId?: string | null }
   | { action: Exclude<CloudAction, `create`>; callerId: string; id: string }
 
 /** `installToken` (create, reset) = the guest's one-time `expi_` token for
@@ -108,6 +108,8 @@ export async function runCloudAction(store: CloudStore, input: CloudActionInput)
         state: result.state,
         queued: result.queued,
         step: CLOUD_DEVICE.createSteps[0].key,
+        // #EXP-2372: the team whose starter repository the guest clones.
+        starterTeamId: input.starterTeamId ?? null,
         imageVersion: await store.defaultImage(),
         // The member's hours carry over within the period: a delete and a
         // new create never restart the count.

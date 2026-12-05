@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useDevicePresence } from "@/components/devices/cloud-device"
 import { eq, useLiveQuery } from "@tanstack/react-db"
 import { useNavigate } from "@tanstack/react-router"
 import type {
@@ -242,6 +243,8 @@ export function AgentSettingsPage({
   // `resolveSessionDevice`, #EXP-1720): its list is their own machines, never
   // `deviceUsableInTeam(row, <the personal team>)`, which hides a shared one.
   const devices = useAgentDevices(team.id, assistant)
+  // #EXP-2369: a cloud device that is not running says its state, pickable.
+  const presenceOf = useDevicePresence()
   // #EXP-1847: the member's voice settings, every agent's voice fallback
   // (`agentVoiceOf`), read once per page.
   const memberVoice = useMemberVoice(!creating)
@@ -714,7 +717,7 @@ export function AgentSettingsPage({
       mobileTitle="Device"
       value={deviceId}
       onChange={pickDevice}
-      devices={runsOnPickerRows(devices ?? [], deviceId, false)}
+      devices={runsOnPickerRows(devices ?? [], deviceId, false, presenceOf)}
       disabled={readOnly}
       emptyText="No devices online"
       data-testid="agent-device"
@@ -743,7 +746,7 @@ export function AgentSettingsPage({
   if (appSlot) {
     const slotRows: DevicePickerDevice[] = [
       { id: EACH_MEMBER, name: APPS_AGENT_SLOT.copy.eachMember },
-      ...runsOnPickerRows(devices ?? [], deviceId, false).filter((row) =>
+      ...runsOnPickerRows(devices ?? [], deviceId, false, presenceOf).filter((row) =>
         (devices ?? []).some((d) => d.deviceId === row.id && (d.sharedTeamIds ?? []).includes(team.id))
       ),
     ]

@@ -20,8 +20,17 @@ Rules of the surface:
 
 * Pure functions over value records, one call per screen recompute, never per
   row; the clock is an argument.
+* #EXP-2452: a screen that recomputes over many synced rows keeps them on
+  the Rust side: the CI page holds a `DcCiPageIndex` (a UniFFI object), and
+  a recompute is ONE call, `snapshot(query, patch)`, carrying the tab, the
+  filter, the clock and only the rows that changed since the last call
+  (edits by id; the order only when rows moved). A patch that does not fit
+  fails whole with `DcError::Stale` and the caller resends every table.
+  `ci_page_snapshot` is the one-shot form (every row crosses).
 * Every type is `Dc…`: the Swift binding compiles into ExpCore beside the
-  hand ports (`CiRun`, `Diff`, `RunnerSettings`…).
+  thin wrappers that keep the iOS names (`CiRun`, `Diff`, `RunnerSettings`…;
+  #EXP-2453, P4c: the iOS hand ports are gone, and ExpCore's SwiftPM package
+  links the library's macOS slice, `exponential-mobile-ffi/build-ios.sh`).
 * Server JSON the ports keep as Codable/serializable values (the Code tab's
   answers, a job's `steps`, a device's `runner`) crosses as JSON text; genUI
   trees come back as JSON text.

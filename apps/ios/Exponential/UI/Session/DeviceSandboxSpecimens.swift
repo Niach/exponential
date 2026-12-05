@@ -17,11 +17,16 @@ struct DeviceSandboxSpecimens: View {
     var body: some View {
         Form {
             group("shared, sandboxed · shared, full access · shared, sandbox on but unavailable") {
-                HStack(spacing: 6) {
-                    DeviceTag("Shared")
-                    SandboxBadgeTag(Self.badge(true, true, true))
-                    SandboxBadgeTag(Self.badge(true, false, true))
-                    SandboxBadgeTag(Self.badge(true, true, false))
+                // The badges never shrink: two lines on a phone.
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        DeviceTag("Shared")
+                        SandboxBadgeTag(Self.badge(true, true, true))
+                    }
+                    HStack(spacing: 6) {
+                        SandboxBadgeTag(Self.badge(true, false, true))
+                        SandboxBadgeTag(Self.badge(true, true, false))
+                    }
                 }
             }
             group("a teammate's tree on a sandboxed device") {
