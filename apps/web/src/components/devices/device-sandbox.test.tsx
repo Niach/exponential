@@ -23,6 +23,13 @@ const {
   shareNeedsSandboxConfirm,
 } = await import(`./device-sandbox`)
 
+/** A catalog Badge's text (the surface's own stylesheet aside). */
+const badgeText = (el: Element | null) => {
+  const copy = el?.cloneNode(true) as Element | undefined
+  for (const style of copy?.querySelectorAll(`style`) ?? []) style.remove()
+  return copy?.textContent ?? null
+}
+
 const doctor = (state: string | null) => ({ checkedAt: ``, items: state ? [{ key: SANDBOX_DOCTOR_KEY, group: `storage`, state }] : [] })
 
 beforeEach(() => {
@@ -43,8 +50,10 @@ describe(`badgeCases`, () => {
       const badge = container.querySelector(`[data-testid="${IDS.badge}"]`)
       if (c.expected === null) expect(badge).toBeNull()
       else {
-        expect(badge?.textContent).toBe(DEVICE_SANDBOX_COPY.badge[c.expected as keyof typeof DEVICE_SANDBOX_COPY.badge])
+        // #EXP-2426: THE catalog Badge, outline, the icon by tone.
+        expect(badgeText(badge)).toBe(DEVICE_SANDBOX_COPY.badge[c.expected as keyof typeof DEVICE_SANDBOX_COPY.badge])
         expect(badge?.getAttribute(`data-tone`)).toBe(c.tone)
+        expect(badge?.querySelector(`[data-icon="${c.tone === `warning` ? `ui-warning` : `shield-check`}"]`)).not.toBeNull()
       }
       unmount()
     })
@@ -208,6 +217,6 @@ describe(`the allowed hosts`, () => {
 describe(`the session chip`, () => {
   it(`names the device`, () => {
     render(<SandboxSessionChip device="Acme build server" />)
-    expect(screen.getByTestId(IDS.chip).textContent).toBe(DEVICE_SANDBOX_COPY.sessionChip.replace(`{device}`, `Acme build server`))
+    expect(badgeText(screen.getByTestId(IDS.chip))).toBe(DEVICE_SANDBOX_COPY.sessionChip.replace(`{device}`, `Acme build server`))
   })
 })

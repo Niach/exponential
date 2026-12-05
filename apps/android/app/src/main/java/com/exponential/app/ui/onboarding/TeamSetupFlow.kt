@@ -72,11 +72,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.serialization.json.addJsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.putJsonArray
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 import com.exponential.app.data.ARG_TEAM
 import com.exponential.app.data.api.SetupPerson
 import com.exponential.app.data.api.SteerDevice
@@ -768,28 +763,7 @@ private val BADGE_GUESS = 112.dp
 @Composable
 private fun SetupBadge(deviceId: String, kind: String, onWidth: (Dp) -> Unit) {
     val badge = DeviceSandbox.Badge(kind, warning = kind != DeviceSandbox.BADGE_SANDBOXED)
-    val tree = buildJsonObject {
-        put("id", "team-setup-badge-$deviceId")
-        put("component", "Stack")
-        putJsonObject("props") {
-            put("direction", "horizontal")
-            put("gap", "none")
-        }
-        putJsonArray("children") {
-            addJsonObject {
-                put("id", "team-setup-badge-$deviceId-badge")
-                put("component", "Badge")
-                putJsonObject("props") {
-                    put("text", badge.text)
-                    put("variant", "outline")
-                    put("icon", if (badge.warning) "ui-warning" else "shield-check")
-                }
-                putJsonObject("style") {
-                    put("flexShrink", 0)
-                }
-            }
-        }
-    }
+    val tree = com.exponential.app.ui.components.catalogBadgeTree("team-setup-badge-$deviceId", badge.text, com.exponential.app.ui.components.sandboxBadgeIcon(badge.warning))
     val handle = remember(deviceId) { CiSurfaceHandle() }
     CiSurface(
         surfaceId = "team-setup-badge-$deviceId",

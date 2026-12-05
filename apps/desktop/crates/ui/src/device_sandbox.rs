@@ -1,8 +1,8 @@
 //! #EXP-2231 (`fixtures/device-sandbox.json`, UI ×4; web
 //! `components/devices/device-sandbox.tsx`): the sandbox for shared team
-//! devices on the desktop. THE tag on every card / row of a shared device
-//! (the `Shared` tag's look: quiet with the shield when sandboxed, the
-//! warning tone else), the Sandbox group of a server's Device settings (the
+//! devices on the desktop. THE badge on every card / row of a shared device
+//! (the catalog outline Badge: the shield when sandboxed, `ui-warning`
+//! else), the Sandbox group of a server's Device settings (the
 //! toggle, the allowed hosts while on, the off confirm), the first-share
 //! confirm, a team owner's on switch and the session header's chip. Every
 //! string is the fixture's.
@@ -28,9 +28,9 @@ pub(crate) const HOSTS_ID: &str = "device-sandbox-hosts";
 const HOSTS_EVENT: &str = "sandbox-hosts";
 const HOSTS_PATH: &str = "/hosts";
 
-/// THE tag frame, ONE size everywhere (web `DEVICE_TAG_CLASS`: the card's
-/// `Shared` tag, the badge and the session chip): hairline, small radius, 20
-/// high, xs text, 6 horizontal padding, 4 gap, muted; [`sandbox_tag`] tints it.
+/// THE card tag frame (web `DEVICE_TAG_CLASS`: the card's `Shared` tag):
+/// hairline, small radius, 20 high, xs text, 6 horizontal padding, 4 gap,
+/// muted. The sandbox badge is [`catalog_badge`].
 pub(crate) fn tag_frame(cx: &App) -> Div {
     div()
         .flex_shrink_0()
@@ -47,14 +47,64 @@ pub(crate) fn tag_frame(cx: &App) -> Div {
         .text_color(cx.theme().muted_foreground)
 }
 
-/// THE badge (`badgeCases`): quiet with the `shield-check` mark when
-/// sandboxed, the warning tone (yellow text and border) else.
+/// #EXP-2426 (device-sandbox.json THE BADGE, team-setup.json's devices
+/// step, #EXP-2349): THE catalog Badge, `variant: outline`, an icon before
+/// the text, painted from the genUI `Badge` macro + recipe of the built-in
+/// exponential theme in the app's mode (web `sandboxBadgeNode`): 20 high,
+/// a full radius, the hairline `border` stroke, caption text; one line that
+/// never shrinks. No tone or colour of its own.
+pub(crate) fn catalog_badge(text: impl Into<SharedString>, icon: ExpIcon, cx: &App) -> Div {
+    use eui_gpui::paint::{color::color_of, parts::part_visual};
+    let mode = if cx.theme().is_dark() { eui_core::theme::Mode::Dark } else { eui_core::theme::Mode::Light };
+    let theme = eui_core::themes::builtin_theme("exponential");
+    let props = serde_json::Map::from_iter([("variant".to_string(), json!("outline"))]);
+    let part = |name: &str| part_visual(theme.as_deref(), mode, "Badge", name, &props, &[]);
+    let (root, label, glyph) = (part("root"), part("label"), part("icon"));
+    let token = |group: &str, name: &str, fallback: f32| {
+        theme
+            .as_deref()
+            .and_then(|t| match group {
+                "control" => t.tokens.control.get(name),
+                "spacing" => t.tokens.spacing.get(name),
+                "size" => t.tokens.r#type.size.get(name),
+                _ => t.tokens.r#type.line_height.get(name),
+            })
+            .map(|v| *v as f32)
+            .unwrap_or(fallback)
+    };
+    let foreground = cx.theme().foreground;
+    let mut badge = div()
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .gap(px(token("spacing", "xxs", 2.)))
+        .h(px(token("control", "badge", 20.)))
+        .px(px(token("spacing", "sm", 8.)))
+        .whitespace_nowrap()
+        .rounded_full()
+        .border(px(root.border_width.unwrap_or(1.)))
+        .border_color(color_of(root.border_color.as_deref()).unwrap_or(cx.theme().border));
+    if let Some(bg) = color_of(root.background_color.as_deref()) {
+        badge = badge.bg(bg);
+    }
+    badge
+        .child(Icon::from(icon).with_size(px(token("control", "iconSm", 16.))).flex_shrink_0().text_color(color_of(glyph.color.as_deref()).unwrap_or(foreground)))
+        .child(
+            div()
+                .text_size(px(token("size", "xs", 12.)))
+                .line_height(px(token("lineHeight", "xs", 16.)))
+                .font_weight(gpui::FontWeight(label.font_weight.map(f32::from).unwrap_or(500.)))
+                .text_color(color_of(label.color.as_deref()).unwrap_or(foreground))
+                .child(text.into()),
+        )
+}
+
+/// THE badge (`badgeCases`): [`catalog_badge`] with the `shield-check`
+/// icon when sandboxed, the `ui-warning` concept for full access and
+/// unavailable.
 pub(crate) fn sandbox_tag(badge: SandboxBadge, cx: &App) -> Div {
-    let yellow = theme::tokens::YELLOW.to_hsla();
-    let tag = tag_frame(cx);
-    let tag = if badge.warning() { tag.border_color(yellow.opacity(0.4)).text_color(yellow) } else { tag };
-    tag.when(badge == SandboxBadge::Sandboxed, |tag| tag.child(Icon::from(ExpIcon::ShieldCheck).xsmall().flex_shrink_0()))
-        .child(badge.label())
+    let icon = if badge.warning() { crate::icons::registry::UI_WARNING } else { ExpIcon::ShieldCheck };
+    catalog_badge(badge.label(), icon, cx)
 }
 
 /// The viewer's user id (empty = signed out).
@@ -78,21 +128,18 @@ pub(crate) fn device_id_badge(device_id: &str, cx: &App) -> Option<SandboxBadge>
     model::device_badge(row, &me)
 }
 
-/// THE session's chip: THE tag, same size (the shield, then
+/// THE session's chip: THE outline Badge (the shield, then
 /// `copy.sessionChip`); `narrow` (a short header) = the shield alone, the
 /// text its hover hint, so the title keeps its room.
 pub(crate) fn session_chip(device: &str, narrow: bool, cx: &App) -> AnyElement {
     let text = SharedString::from(model::session_chip(device));
     let hint = text.clone();
-    let shield = Icon::from(ExpIcon::ShieldCheck).xsmall().flex_shrink_0();
-    let chip = tag_frame(cx)
-        .id("session-sandbox-chip")
-        .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(hint.clone()).build(window, cx));
+    let tooltip = move |window: &mut Window, cx: &mut App| gpui_component::tooltip::Tooltip::new(hint.clone()).build(window, cx);
     if narrow {
-        // Web `max-md:border-transparent max-md:px-0`.
-        return chip.px_0().border_color(gpui::transparent_black()).child(shield).into_any_element();
+        let shield = Icon::from(ExpIcon::ShieldCheck).xsmall().flex_shrink_0().text_color(cx.theme().muted_foreground);
+        return div().id("session-sandbox-chip").flex_shrink_0().flex().items_center().tooltip(tooltip).child(shield).into_any_element();
     }
-    chip.child(shield).child(text).into_any_element()
+    catalog_badge(text, ExpIcon::ShieldCheck, cx).id("session-sandbox-chip").tooltip(tooltip).into_any_element()
 }
 
 /// The chip of a session row (`sessions.sandboxed`), its device's label;

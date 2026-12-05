@@ -131,7 +131,7 @@ data class PickerItem<T>(
     val searchKeywords: List<String> get() = keywords.ifEmpty { listOf(label) }
 }
 
-/** #EXP-2231: a row's trailing tag ([com.exponential.app.ui.components.DeviceTag]). */
+/** #EXP-2231: a row's trailing tag (#EXP-2426: [com.exponential.app.ui.components.CatalogBadge]; [shield] = sandboxed). */
 data class PickerTag(val text: String, val warning: Boolean = false, val shield: Boolean = false)
 
 /** #EXP-1832: a folder row's state: its item count and whether it is open. */
@@ -831,6 +831,11 @@ fun <T> RowScope.PickerItemBody(item: PickerItem<T>) {
     }
     item.tag?.let { tag ->
         Spacer(Modifier.width(PickerDefaults.LeadingGap))
-        com.exponential.app.ui.components.DeviceTag(tag.text, warning = tag.warning, shield = tag.shield)
+        // #EXP-2426: THE catalog outline Badge (device-sandbox.json THE BADGE).
+        com.exponential.app.ui.components.CatalogBadge(
+            id = "picker-tag-${item.value.hashCode().toUInt().toString(36)}",
+            text = tag.text,
+            icon = com.exponential.app.ui.components.sandboxBadgeIcon(tag.warning),
+        )
     }
 }

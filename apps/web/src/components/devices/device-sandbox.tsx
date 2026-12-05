@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useId, useMemo, useRef, useState } from "react"
+import type { HTMLAttributes } from "react"
 import type { NestedNode } from "@exponential_app/eui"
 import type { SurfaceActionEvent, SurfaceState } from "@exponential_app/eui-react"
 import {
@@ -10,7 +11,7 @@ import {
   validHost,
   type SandboxBadge as SandboxBadgeKind,
 } from "@exp/domain-contract/device-sandbox"
-import { cn, FieldError, GlassGroup, GlassToggleRow, ICON_COMPONENTS, Prompt, type PromptAction } from "@exp/ui"
+import { cn, FieldError, GlassGroup, GlassToggleRow, ICON_COMPONENTS, Prompt, type PromptAction, useIsMobile } from "@exp/ui"
 import { CiSurface } from "@/components/ci/ci-surface"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { deviceCollection } from "@/lib/collections"
@@ -64,12 +65,49 @@ export function deviceSandboxBadge(device: SandboxDeviceInput) {
   })
 }
 
-/** THE tag, ONE size everywhere (the session chip and the card's `Shared`
- *  tag too): hairline, 20px high, the meta text's size; the fixture's tone;
- *  `sandboxed` leads with the shield. */
+/** THE card tag (the device card's `Shared` tag): hairline, 20px high, the
+ *  meta text's size. The sandbox badge is the catalog Badge (below). */
 export const DEVICE_TAG_CLASS = `inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-sm border px-1.5 text-xs leading-none`
 
-/** THE badge (`badgeCases`): quiet when sandboxed, the warning tone else. */
+/** #EXP-2426 (device-sandbox.json THE BADGE, as team-setup.json's devices
+ *  step, #EXP-2349): the catalog Badge, `outline`, no colour of its own,
+ *  its icon the shield when sandboxed and the `ui-warning` concept else;
+ *  one line that never shrinks. */
+export function sandboxBadgeNode(id: string, text: string, icon: `shield-check` | `ui-warning`): NestedNode {
+  // A horizontal Stack, so the Badge hugs its text (a block surface would
+  // stretch it); it never shrinks.
+  return {
+    id,
+    component: `Stack`,
+    props: { direction: `horizontal`, gap: `none` },
+    children: [{ id: `${id}-badge`, component: `Badge`, props: { text, variant: `outline`, icon }, style: { flexShrink: 0 } }],
+  }
+}
+
+/** The catalog Badge painted by the core catalog, its wrapper hugging it
+ *  (a surface is an inline-size container with no intrinsic width: lifted
+ *  here; `!`: the surface's own unlayered sheet outranks the utilities). */
+function CatalogBadge({
+  text,
+  icon,
+  className,
+  ...rest
+}: { text: string; icon: `shield-check` | `ui-warning`; className?: string } & Record<`data-${string}`, string | undefined> &
+  Pick<HTMLAttributes<HTMLSpanElement>, `title` | `aria-label`>) {
+  const surfaceId = `sandbox_badge_${useId().replace(/[^A-Za-z0-9_]/g, `_`)}`
+  const tree = useMemo(() => sandboxBadgeNode(surfaceId, text, icon), [surfaceId, text, icon])
+  return (
+    <span
+      {...rest}
+      className={cn(`inline-block w-max shrink-0 [&_.xui-container]:w-max! [&_.xui-container]:[container-type:normal]!`, className)}
+    >
+      <CiSurface surfaceId={surfaceId} tree={tree} />
+    </span>
+  )
+}
+
+/** THE badge (`badgeCases`): the outline Badge, the shield when sandboxed,
+ *  `ui-warning` for full access / unavailable. */
 export function SandboxBadge({
   badge,
   className,
@@ -78,17 +116,15 @@ export function SandboxBadge({
   className?: string
 }) {
   if (!badge) return null
-  const warning = badge.tone === `warning`
   return (
-    <span
+    <CatalogBadge
       data-testid={DEVICE_SANDBOX_TEST_IDS.badge}
       data-badge={badge.badge}
       data-tone={badge.tone}
-      className={cn(DEVICE_TAG_CLASS, warning ? `border-yellow-400/40 text-yellow-400` : `border-border/60 text-muted-foreground`, className)}
-    >
-      {badge.badge === `sandboxed` && <ShieldCheckIcon aria-hidden className="size-3" />}
-      {COPY.badge[badge.badge]}
-    </span>
+      text={COPY.badge[badge.badge]}
+      icon={badge.badge === `sandboxed` ? `shield-check` : `ui-warning`}
+      className={className}
+    />
   )
 }
 
@@ -97,22 +133,20 @@ export function DeviceSandboxBadge({ device, className }: { device: SandboxDevic
   return <SandboxBadge badge={deviceSandboxBadge(device)} className={className} />
 }
 
-/** THE session's chip: the shield, then `copy.sessionChip` ({device}) in
- *  THE tag's look. Where the header is short (phones) only the shield
- *  shows, its text the label (screen readers, hover). */
+/** THE session's chip: the same outline Badge (the shield, then
+ *  `copy.sessionChip` {device}). Where the header is short (phones) only
+ *  the shield shows, its text the label (screen readers, hover). */
 export function SandboxSessionChip({ device }: { device: string | null | undefined }) {
   const text = fillPromptTemplate(COPY.sessionChip, { device: device ?? `` })
-  return (
-    <span
-      data-testid={DEVICE_SANDBOX_TEST_IDS.chip}
-      title={text}
-      aria-label={text}
-      className={cn(DEVICE_TAG_CLASS, `border-border/60 text-muted-foreground max-md:border-transparent max-md:px-0`)}
-    >
-      <ShieldCheckIcon aria-hidden className="size-3" />
-      <span aria-hidden className="max-md:hidden">{text}</span>
-    </span>
-  )
+  const phone = useIsMobile()
+  if (phone) {
+    return (
+      <span data-testid={DEVICE_SANDBOX_TEST_IDS.chip} title={text} aria-label={text} role="img" className="inline-flex shrink-0 text-muted-foreground">
+        <ShieldCheckIcon aria-hidden className="size-3" />
+      </span>
+    )
+  }
+  return <CatalogBadge data-testid={DEVICE_SANDBOX_TEST_IDS.chip} title={text} text={text} icon="shield-check" />
 }
 
 /** `devices.setShared` adding a team asks first while nobody ever decided
