@@ -1828,10 +1828,10 @@
       },
       "desktop": {
         "file": "shots/cloud-device/desktop.webp",
-        "width": 1800,
-        "height": 1525,
-        "bytes": 48732,
-        "sha256": "d1d666154de3d655324abdad77c873192ac7fad2c67feb4e06f5a7c524300608"
+        "width": 1373,
+        "height": 1800,
+        "bytes": 57552,
+        "sha256": "64242b2ad7f7ce3e9f474520d63eaaea4944809ec7b1e6647a4e39cd5efe536d"
       },
       "ios": {
         "file": "shots/cloud-device/ios.webp",

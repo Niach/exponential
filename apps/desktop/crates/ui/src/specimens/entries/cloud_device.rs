@@ -1,7 +1,8 @@
 //! #EXP-2369: `cloud-device` — the cloud device's pieces, web's
 //! `?dev=cloud-device` in the same order, each the REAL component fed by
 //! the seam with the fixture's `specimen` views: (a) the create card, (b)
-//! the progress card, (c) the queued card, (d) the device page top (header,
+//! the progress card, (c) the queued card, then #EXP-2372's cloning
+//! progress and first-prompt cards, (d) the device page top (header,
 //! the gear menu's rows, Usage), (e) the limit state (Suspended, the Alert,
 //! Usage).
 
@@ -31,6 +32,12 @@ fn caption(text: &str, cx: &App) -> Div {
 fn card(key: &str, view: Option<CloudDeviceView>, window: &mut Window, cx: &mut App) -> gpui::Entity<CloudCard> {
     let id = format!("specimen-cloud-{key}");
     window.use_keyed_state(SharedString::from(id.clone()), cx, move |_, _| CloudCard::specimen(&id, view))
+}
+
+/// #EXP-2372: the `firstPrompt` card (remote = `specimen.starterRemote`).
+fn first_prompt_card(view: Option<CloudDeviceView>, window: &mut Window, cx: &mut App) -> gpui::Entity<CloudCard> {
+    let id = "specimen-cloud-first-prompt".to_string();
+    window.use_keyed_state(SharedString::from(id.clone()), cx, move |_, _| CloudCard::specimen_first_prompt(&id, view))
 }
 
 /// The cloud device's synced row as the specimen shows it.
@@ -67,7 +74,11 @@ pub(crate) fn render(window: &mut Window, cx: &mut App) -> Div {
         .child(caption("progress", cx))
         .child(card("progress", sp.progress.clone(), window, cx))
         .child(caption("queued", cx))
-        .child(card("queued", sp.queued.clone(), window, cx));
+        .child(card("queued", sp.queued.clone(), window, cx))
+        .child(caption("cloning", cx))
+        .child(card("cloning", sp.cloning.clone(), window, cx))
+        .child(caption("firstPrompt", cx))
+        .child(first_prompt_card(sp.first_prompt.clone(), window, cx));
     let mut pages = v_flex().w(px(PAGE_W)).gap_2();
     if let Some(view) = sp.page.as_ref() {
         pages = pages.child(caption("page", cx)).child(page("page", view, true, cx));

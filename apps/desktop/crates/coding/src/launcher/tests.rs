@@ -3269,3 +3269,40 @@ fn an_agent_shell_judges_its_login_like_a_session() {
         }
     }
 }
+
+/// #EXP-2372: the `repo_clone` payload; a repository is required.
+#[test]
+fn a_repo_clone_payload_names_its_repository() {
+    let req = RepoCloneRequest::from_payload(&serde_json::json!({
+        "repositoryId": "r-hello", "remote": "exp://acme/hello", "fullName": "acme/hello", "defaultBranch": "main",
+    }))
+    .unwrap();
+    assert_eq!(
+        req,
+        RepoCloneRequest {
+            repository_id: "r-hello".into(),
+            remote: "exp://acme/hello".into(),
+            full_name: "acme/hello".into(),
+            default_branch: "main".into(),
+        }
+    );
+    let bare = RepoCloneRequest::from_payload(&serde_json::json!({ "repositoryId": "r-1" })).unwrap();
+    assert_eq!(bare.default_branch, "main");
+    assert!(RepoCloneRequest::from_payload(&serde_json::json!({ "remote": "exp://acme/hello" })).is_none());
+    assert!(RepoCloneRequest::from_payload(&serde_json::json!({ "repositoryId": " " })).is_none());
+}
+
+/// #EXP-2372: the clone mints its token first; an unreachable server fails
+/// it before any git runs (nothing on disk).
+#[test]
+fn a_repo_clone_without_a_token_fails_before_git() {
+    let dir = temp_dir("repo-clone");
+    let deps = auth_deps("http://127.0.0.1:1", &dir.0);
+    let req = RepoCloneRequest::from_payload(&serde_json::json!({ "repositoryId": "r-clone-test-2372" })).unwrap();
+    let root = dir.0.join("repos");
+    match clone_repository(&deps.trpc, &root, &req) {
+        Err(CodingError::Api(_)) => {}
+        other => panic!("expected the token mint to fail, got {other:?}"),
+    }
+    assert!(!root.exists());
+}

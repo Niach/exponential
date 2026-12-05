@@ -3774,6 +3774,50 @@ pub enum PreparedAgentShell {
     Disabled(DisabledReason),
 }
 
+/// #EXP-2372 (cloud-device.json ZERO-SETUP ONBOARDING): the `repo_clone`
+/// device command's payload, the starter repository a cloud device clones
+/// after its register.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RepoCloneRequest {
+    pub repository_id: String,
+    pub remote: String,
+    pub full_name: String,
+    pub default_branch: String,
+}
+
+impl RepoCloneRequest {
+    /// `{repositoryId, remote, fullName, defaultBranch}` (strings; the
+    /// branch defaults to `main`). `None` = no repository named.
+    pub fn from_payload(payload: &serde_json::Value) -> Option<Self> {
+        let text = |key: &str| payload[key].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+        Some(Self {
+            repository_id: text("repositoryId")?,
+            remote: text("remote").unwrap_or_default(),
+            full_name: text("fullName").unwrap_or_default(),
+            default_branch: text("defaultBranch").unwrap_or_else(|| "main".to_string()),
+        })
+    }
+}
+
+/// #EXP-2372: clone `req`'s repository into the trunk path the launcher
+/// uses (`<repos_root>/<full_name>`), exactly as a session start would:
+/// JIT token → clone (reused when present) → ambient auth → an EMPTY
+/// repository gets its first commit. Blocking network/git I/O. Returns the
+/// clone's path.
+pub fn clone_repository(trpc: &TrpcClient, repos_root: &Path, req: &RepoCloneRequest) -> Result<PathBuf, CodingError> {
+    let minted = crate::token_cache::token_cache().get_or_mint_with_margin(
+        trpc,
+        &req.repository_id,
+        None,
+        crate::token_refresh::REFRESH_LEAD,
+    )?;
+    let url = minted.url.clone();
+    let clone = ensure_clone(repos_root, url.full_name(), &url)?;
+    git_credentials::ensure(&clone, &url, minted.expires_at.as_deref())?;
+    seed_empty_remote(&clone, &req.default_branch, &url)?;
+    Ok(clone)
+}
+
 /// The EXP-325 promptless prepare — the repo-backed half of a session
 /// launch minus the prompt and the session row (blocking network/git I/O, gpui-free
 /// — run on the background executor): doctor → JIT token → clone/ambient
