@@ -6,8 +6,8 @@ import XCTest
 // packages/domain-contract/fixtures/plan-card.json (TS `plan-card.test.ts`,
 // desktop `domain::plan_card`, Android `PlanCardTest`). `resolveUploadCases`
 // are the server's and the device's; the client replays the rest (#EXP-2324:
-// `answerTextCases` too, for the answer's attachment block) and pins its
-// constants.
+// `answerTextCases` too, for the answer's attachment block; #EXP-2296:
+// `planMarkdownCases`) and pins its constants.
 final class PlanCardTests: XCTestCase {
     private func fixture() throws -> [String: Any] {
         let url = URL(fileURLWithPath: #filePath)
@@ -146,7 +146,8 @@ final class PlanCardTests: XCTestCase {
             let issue: PlanCard.AnswerIssue?
             switch card["kind"] as? String {
             case "plan":
-                let questions = ChatPlanQuestion.list(card["questions"], pictures: PlanCardPicture.list(card["pictures"]))
+                // #EXP-2296: the questions of the card's pages.
+                let questions = PlanCard.questions(card)
                 let answers = (input["answers"] as? [String: [String]])
                 issue = PlanCard.answerIssue(
                     questions: questions,
@@ -198,6 +199,27 @@ final class PlanCardTests: XCTestCase {
             }
             XCTAssertEqual(PlanCard.pages(card), expected, name)
         }
+    }
+
+    /// #EXP-2296 `planMarkdownCases`: the pages as ONE markdown (card →
+    /// string; the sealed fallback's split rejoined, a question card = "").
+    func testPlanMarkdownCases() throws {
+        for testCase in try cases("planMarkdownCases") {
+            let name = try XCTUnwrap(testCase["name"] as? String)
+            let card = try XCTUnwrap(testCase["card"] as? [String: Any])
+            XCTAssertEqual(PlanCard.markdown(card), try XCTUnwrap(testCase["expected"] as? String), name)
+        }
+    }
+
+    /// web `planMarkdown round-trips through the sealed fallback`: a
+    /// text-only page list joined, then split again, is the same pages.
+    func testPlanMarkdownRoundTripsThroughTheSealedFallback() throws {
+        let first = try XCTUnwrap(try cases("planPagesCases")[1]["expected"] as? [[String: Any]])
+        let stored: [[String: Any]] = first.map { page in
+            ["title": page["title"] ?? NSNull(), "text": page["text"] ?? NSNull(), "pictures": [], "question": NSNull()]
+        }
+        let plan = PlanCard.markdown(["kind": "plan", "pages": stored])
+        XCTAssertEqual(PlanCard.pages(["kind": "plan", "plan": plan]), PlanCard.pages(["kind": "plan", "pages": stored]))
     }
 
     func testOptionRowsCases() throws {

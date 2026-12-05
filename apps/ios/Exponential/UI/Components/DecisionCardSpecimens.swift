@@ -26,28 +26,35 @@ struct DecisionCardSpecimens: View {
         ]
     )
 
-    /// THE canonical content (packages/ui ask-dock-specimen.tsx): a legacy
-    /// plan whose h1-only intro is its own titled page, so 5 pages + Review.
-    static let plan = ChatPlanRow(
-        id: "sg-decision-plan",
-        sessionId: "sg-root",
-        plan: [
-            "# Lazy-load the markdown editor",
-            "",
-            "## Where we are",
-            "",
-            "Cold start is down to **740 ms** on the Pixel 6a, under the 800 ms target.",
-            "",
-            "## The markdown editor",
-            "",
-            "It loads eagerly with the first screen. Lazy-loading it saves another ~90 ms but touches the editor entry point.",
-        ].joined(separator: "\n"),
-        questions: [lazy, devices]
-    )
+    /// THE canonical content (packages/ui ask-dock-specimen.tsx): a plan
+    /// whose h1-only intro is its own titled page, so 5 pages + Review
+    /// (#EXP-2296: pages only; `plan` = their markdown).
+    static let plan: ChatPlanRow = {
+        let pages = [
+            ChatPlanPage(title: nil, text: "# Lazy-load the markdown editor"),
+            ChatPlanPage(
+                title: "Where we are",
+                text: "Cold start is down to **740 ms** on the Pixel 6a, under the 800 ms target."
+            ),
+            ChatPlanPage(
+                title: "The markdown editor",
+                text: "It loads eagerly with the first screen. Lazy-loading it saves another ~90 ms but touches the editor entry point."
+            ),
+            ChatPlanPage(title: nil, text: nil, questionId: lazy.id),
+            ChatPlanPage(title: nil, text: nil, questionId: devices.id),
+        ]
+        return ChatPlanRow(
+            id: "sg-decision-plan",
+            sessionId: "sg-root",
+            plan: PlanCard.markdown(pages: pages, title: nil),
+            questions: [lazy, devices],
+            pages: pages
+        )
+    }()
 
     /// A PAGED card (#EXP-2294) read through THE card path
     /// (`SessionChatRow.askCard`): the stored title + pages, page 1's picture
-    /// resolved through `pictures`; the legacy `plan` is never drawn.
+    /// resolved through `pictures`.
     static let paged: ChatPlanRow = {
         func question(_ q: ChatPlanQuestion) -> [String: Any] {
             ["id": q.id, "prompt": q.prompt, "multi": q.multi, "custom": q.custom,
@@ -56,7 +63,6 @@ struct DecisionCardSpecimens: View {
         let card = TreeMessageCard(object: [
             "kind": "plan",
             "title": "Lazy-load the markdown editor",
-            "plan": "## Where we are\n\nCold start is down to 740 ms.\n\n![editor](upload:editor)",
             "pages": [
                 [
                     "title": "Where we are",
@@ -70,7 +76,6 @@ struct DecisionCardSpecimens: View {
                 ["question": question(lazy)],
                 ["question": question(devices)],
             ],
-            "questions": [question(lazy), question(devices)],
             "pictures": [["label": "editor", "attachmentId": "sg-1", "width": 1440, "height": 900]],
         ])
         let message = TreeMessage(
