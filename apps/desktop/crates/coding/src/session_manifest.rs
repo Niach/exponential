@@ -313,7 +313,112 @@ pub enum Outcome {
 /// manifest goes either way (a simulator that cannot be deleted now will not
 /// be deletable by a later sweep either). Blocking.
 pub fn clean(dir: &Path, session: &str, worktree: Option<&Path>) -> Vec<(Entry, Outcome)> {
-    clean_with(dir, session, &dir_roots(worktree), cache_home().as_deref())
+    let mut results = clean_with(dir, session, &dir_roots(worktree), cache_home().as_deref());
+    // 2026-12-05 (9894c609's MacBook audit): what sessions leave behind
+    // without listing it. Linux needs neither: the run's scopes take its
+    // processes, and its temp dirs are a scope's too.
+    if cfg!(target_os = "macos") && valid_session(session) {
+        for dir in session_temp_dirs(&temp_roots(), session) {
+            let entry = Entry::Dir(dir);
+            let outcome = clean_entry(&entry, &temp_roots());
+            log::info!("session manifest [{session}]: unlisted {entry:?} → {outcome:?}");
+            results.push((entry, outcome));
+        }
+        for (pid, outcome) in end_session_processes(session) {
+            log::info!("session manifest [{session}]: leftover process {pid} → {outcome:?}");
+            results.push((Entry::Lane(pid), outcome));
+        }
+    }
+    results
+}
+
+/// The temp roots a session's unlisted build dirs live under.
+fn temp_roots() -> Vec<PathBuf> {
+    let mut roots = vec![PathBuf::from("/tmp"), std::env::temp_dir()];
+    roots.dedup();
+    roots
+}
+
+/// (pure on the listing) The dirs directly under `roots` a session named
+/// after itself: `<id8>`, `<id8>-*`, `exp-<id8>` and `exp-<id8>-*`, where
+/// `<id8>` = the session id's first 8 characters (9894c609 found 9.4 GB of
+/// `/tmp/<id8>-*` DerivedData and logs of ended sessions on the MacBook).
+pub fn session_temp_dirs(roots: &[PathBuf], session: &str) -> Vec<PathBuf> {
+    let id8: String = session.chars().take(8).collect();
+    if id8.len() < 8 {
+        return Vec::new();
+    }
+    let ours = |name: &str| {
+        let rest = name.strip_prefix("exp-").unwrap_or(name);
+        rest == id8 || rest.strip_prefix(id8.as_str()).is_some_and(|tail| tail.starts_with('-'))
+    };
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(root) else { continue };
+        for entry in entries.flatten() {
+            let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            if is_dir && entry.file_name().to_str().is_some_and(ours) && !dirs.contains(&entry.path()) {
+                dirs.push(entry.path());
+            }
+        }
+    }
+    dirs.sort();
+    dirs
+}
+
+/// (pure) The pids of a `ps -A -E -ww -o pid= -o command=` listing whose
+/// environment names `session` (`EXP_MCP_SESSION_ID=<session>` as a whole
+/// word), never `self_pid`.
+pub fn session_pids(listing: &str, session: &str, self_pid: u32) -> Vec<u32> {
+    let wanted = format!("EXP_MCP_SESSION_ID={session}");
+    listing
+        .lines()
+        .filter_map(|line| {
+            let line = line.trim_start();
+            let (pid, rest) = line.split_once(char::is_whitespace)?;
+            let pid: u32 = pid.parse().ok()?;
+            (pid != self_pid && rest.split_whitespace().any(|word| word == wanted)).then_some(pid)
+        })
+        .collect()
+}
+
+/// 2026-12-05: the processes of an ENDED session still running on a Mac
+/// (no scopes there): an `enet_feed_stub` 15 days old, `dev:capture`
+/// stacks. Found by the session id in their environment (`ps -E`, own
+/// processes only), never by name; each with its tree: TERM, then KILL.
+#[cfg(unix)]
+fn end_session_processes(session: &str) -> Vec<(u32, Outcome)> {
+    let Some(listing) = ps(&["-A", "-E", "-ww", "-o", "pid=", "-o", "command="]) else { return Vec::new() };
+    let found = session_pids(&listing, session, std::process::id());
+    if found.is_empty() {
+        return Vec::new();
+    }
+    let table = ps(&["-A", "-o", "pid=", "-o", "ppid="]).unwrap_or_default();
+    let mut pids: Vec<u32> = Vec::new();
+    for pid in &found {
+        for member in tree_pids(&table, *pid) {
+            if !pids.contains(&member) && member != std::process::id() {
+                pids.push(member);
+            }
+        }
+    }
+    signal_all(&pids, libc::SIGTERM);
+    let deadline = std::time::Instant::now() + LANE_KILL_GRACE;
+    while any_running(&pids) && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    if any_running(&pids) {
+        signal_all(&pids, libc::SIGKILL);
+    }
+    found
+        .into_iter()
+        .map(|pid| (pid, if any_running(&[pid]) { Outcome::Kept("survived KILL".to_string()) } else { Outcome::Removed }))
+        .collect()
+}
+
+#[cfg(not(unix))]
+fn end_session_processes(_session: &str) -> Vec<(u32, Outcome)> {
+    Vec::new()
 }
 
 fn clean_with(dir: &Path, session: &str, roots: &[PathBuf], cache: Option<&Path>) -> Vec<(Entry, Outcome)> {
@@ -546,6 +651,35 @@ fn run(argv: &[String]) -> Option<bool> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_sessions_unlisted_temp_dirs_are_named_after_it() {
+        let root = std::env::temp_dir().join(format!("sm-temp-{}", std::process::id()));
+        for name in ["d239f874", "d239f874-dd", "exp-d239f874-stack", "d239f8745", "xd239f874", "d239f87"] {
+            std::fs::create_dir_all(root.join(name)).unwrap();
+        }
+        std::fs::write(root.join("d239f874-log.txt"), b"").unwrap();
+        let names: Vec<String> = super::session_temp_dirs(&[root.clone()], "d239f874-aaaa-4bbb-8ccc-000000000000")
+            .iter()
+            .map(|dir| dir.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["d239f874", "d239f874-dd", "exp-d239f874-stack"]);
+        assert!(super::session_temp_dirs(&[root.clone()], "short").is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_sessions_processes_are_found_by_its_id_in_their_environment() {
+        let session = "38919a1b-aaaa-4bbb-8ccc-000000000000";
+        let listing = format!(
+            "  101 node enet_feed_stub.js HOME=/Users/d EXP_MCP_SESSION_ID={session} PATH=/bin\n\
+               102 node dev:capture EXP_MCP_SESSION_ID={session}x\n\
+               103 bun dev EXP_MCP_SESSION_ID=other\n\
+               104 sh -c x EXP_MCP_SESSION_ID={session}\n"
+        );
+        assert_eq!(super::session_pids(&listing, session, 104), vec![101]);
+        assert_eq!(super::session_pids(&listing, session, 1), vec![101, 104]);
+    }
+
     use super::*;
 
     fn temp(tag: &str) -> PathBuf {
