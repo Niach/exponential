@@ -2,11 +2,12 @@ import Foundation
 import XCTest
 @testable import ExpCore
 
-// #EXP-2227: the Code tab, replayed against packages/domain-contract/
-// fixtures/code-view.json (web `code-view.test.ts`, desktop
-// `domain::code_view`, Android `CodeViewTest`): EVERY case group, comparing
-// the WHOLE output. Inputs are built from `world` the way web's
-// `code-view-replay.ts` builds them.
+// #EXP-2227: the Code tab against packages/domain-contract/fixtures/
+// code-view.json. #EXP-2453: the rules are the domain core's (Rust replays
+// every case group); these replay the screens and the Commits tab THROUGH
+// `CodeView`'s wrappers (ExpCore's Codable values encoded to the core's JSON)
+// and pin the Swift-side copy and Codable reads. Inputs are built from
+// `world` the way web's `code-view-replay.ts` builds them.
 
 private struct World: Decodable {
     var now: String
@@ -152,77 +153,6 @@ final class CodeViewTests: XCTestCase {
             let expected = try XCTUnwrap(CardJSON(any: c["tree"]))
             XCTAssertEqual(expected, got, name)
             if expected != got { XCTFail("\(name): \(got.compactString)") }
-        }
-    }
-
-    func testSplitCases() throws {
-        for c in try XCTUnwrap(try raw()["splitCases"] as? [[String: Any]]) {
-            let expected = try XCTUnwrap(c["expected"] as? [String: String])
-            let got = CodeView.parseSplat(try XCTUnwrap(c["splat"] as? String), refNames: c["refs"] as? [String] ?? [])
-            XCTAssertEqual(got.ref, expected["ref"], "\(c["splat"] ?? "")")
-            XCTAssertEqual(got.path, expected["path"], "\(c["splat"] ?? "")")
-        }
-    }
-
-    func testCandidateCases() throws {
-        let cases = try XCTUnwrap(try raw()["candidateCases"] as? [[String: Any]])
-        XCTAssertFalse(cases.isEmpty)
-        for c in cases {
-            let splat = try XCTUnwrap(c["splat"] as? String)
-            XCTAssertEqual(CodeView.splatCandidates(splat), try XCTUnwrap(c["expected"] as? [String]), splat)
-        }
-    }
-
-    func testHrefCases() throws {
-        for c in try XCTUnwrap(try raw()["hrefCases"] as? [[String: Any]]) {
-            let got = CodeView.href(
-                try XCTUnwrap(c["kind"] as? String), ref: try XCTUnwrap(c["ref"] as? String),
-                path: c["path"] as? String ?? "", selection: c["selection"] as? String
-            )
-            XCTAssertEqual(got, c["expected"] as? String)
-        }
-    }
-
-    func testBytesAgeLocInfoCases() throws {
-        let f = try raw()
-        for c in try XCTUnwrap(f["bytesCases"] as? [[String: Any]]) {
-            XCTAssertEqual(CodeView.formatBytes(try XCTUnwrap(c["bytes"] as? Int)), c["expected"] as? String, "\(c["bytes"] ?? "")")
-        }
-        for c in try XCTUnwrap(f["ageCases"] as? [[String: Any]]) {
-            XCTAssertEqual(
-                CodeView.shortAge(try XCTUnwrap(c["at"] as? String), now: try XCTUnwrap(c["now"] as? String)),
-                c["expected"] as? String, "\(c["at"] ?? "")"
-            )
-        }
-        for c in try XCTUnwrap(f["locCases"] as? [[String: Any]]) {
-            XCTAssertEqual(CodeView.loc(try XCTUnwrap(c["text"] as? String)), c["expected"] as? Int, "\(c["text"] ?? "")")
-        }
-        let world = try world(nil)
-        let infos = try XCTUnwrap(f["infoCases"] as? [[String: Any]])
-        XCTAssertEqual(infos.count, world.blobs.count)
-        for c in infos {
-            let blob = try XCTUnwrap(world.blobs[try XCTUnwrap(c["path"] as? String)])
-            XCTAssertEqual(CodeView.blobInfo(blob), c["expected"] as? String, blob.path)
-        }
-    }
-
-    func testRankCases() throws {
-        let world = try world(nil)
-        let cases = try XCTUnwrap(try raw()["rankCases"] as? [[String: Any]])
-        XCTAssertFalse(cases.isEmpty)
-        for c in cases {
-            let query = try XCTUnwrap(c["query"] as? String)
-            let got = CodeView.rankGotoPaths(c["paths"] as? [String] ?? world.files.paths, query: query)
-            XCTAssertEqual(got, c["expected"] as? [String], "\(query)")
-        }
-    }
-
-    func testTreeItemCases() throws {
-        let world = try world(nil)
-        for c in try XCTUnwrap(try raw()["treeItemCases"] as? [[String: Any]]) {
-            let open = CodeView.treeOpen(try route(c["route"]), expanded: c["expanded"] as? [String] ?? [])
-            XCTAssertEqual(open, c["open"] as? [String])
-            XCTAssertEqual(CardJSON.array(CodeView.treeItems(world.files.paths, open: Set(open))), CardJSON(any: c["items"]))
         }
     }
 

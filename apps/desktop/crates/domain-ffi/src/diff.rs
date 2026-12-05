@@ -290,6 +290,91 @@ pub fn diff_parse(text: String) -> DcResult<DcDiffParsed> {
     guard(|| Ok(d::parse_diff(&text).into()))
 }
 
+/// #EXP-2453: `parse` as ONE byte payload, for a screen that renders the
+/// whole diff: a `DcDiffParsed` crosses record by record (~1 µs a line on
+/// iOS), this crosses as one copy. Every per-file and per-hunk label the
+/// renderer asks for rides along, so drawing a diff makes no further call.
+/// Layout (little-endian; `str` = u32 byte length + UTF-8; `opt` = u8 0/1):
+///   i32 truncated lines (-1 = whole), u32 files, then per file:
+///     str path, opt str previous path, u8 status (DcDiffStatus order),
+///     u32 additions, u32 deletions, u8 binary, str additions label,
+///     str deletions label, u32 hunks, then per hunk:
+///       u32 old start, u32 old lines, u32 new start, u32 new lines,
+///       str header, u32 unchanged lines above it (`unchangedBefore` for the
+///       first, else `unchangedBetween` the previous and it), str its
+///       `unchangedLabel` (empty when 0), u32 lines, then per line:
+///         u8 kind (DcDiffLineKind order), i32 old no (-1 = none),
+///         i32 new no (-1 = none), str text.
+#[uniffi::export]
+pub fn diff_parse_compact(text: String) -> DcResult<Vec<u8>> {
+    guard(|| Ok(compact(&d::parse_diff(&text))))
+}
+
+fn compact(diff: &d::Diff) -> Vec<u8> {
+    fn u32_(out: &mut Vec<u8>, n: u32) {
+        out.extend_from_slice(&n.to_le_bytes());
+    }
+    fn i32_(out: &mut Vec<u8>, n: Option<u32>) {
+        out.extend_from_slice(&n.map_or(-1, |n| n.min(i32::MAX as u32) as i32).to_le_bytes());
+    }
+    fn str_(out: &mut Vec<u8>, s: &str) {
+        u32_(out, u32::try_from(s.len()).unwrap_or(u32::MAX));
+        out.extend_from_slice(s.as_bytes());
+    }
+    let mut out = Vec::with_capacity(64 + diff.files.len() * 64);
+    i32_(&mut out, diff.truncated_lines);
+    u32_(&mut out, u32::try_from(diff.files.len()).unwrap_or(u32::MAX));
+    for file in &diff.files {
+        str_(&mut out, &file.path);
+        match &file.previous_path {
+            Some(previous) => {
+                out.push(1);
+                str_(&mut out, previous);
+            }
+            None => out.push(0),
+        }
+        out.push(match file.status {
+            d::DiffStatus::Added => 0,
+            d::DiffStatus::Removed => 1,
+            d::DiffStatus::Modified => 2,
+            d::DiffStatus::Renamed => 3,
+            d::DiffStatus::Copied => 4,
+        });
+        u32_(&mut out, file.additions);
+        u32_(&mut out, file.deletions);
+        out.push(u8::from(file.binary));
+        str_(&mut out, &d::additions_label(file.additions));
+        str_(&mut out, &d::deletions_label(file.deletions));
+        u32_(&mut out, u32::try_from(file.hunks.len()).unwrap_or(u32::MAX));
+        for (index, hunk) in file.hunks.iter().enumerate() {
+            u32_(&mut out, hunk.old_start);
+            u32_(&mut out, hunk.old_lines);
+            u32_(&mut out, hunk.new_start);
+            u32_(&mut out, hunk.new_lines);
+            str_(&mut out, &hunk.header);
+            let gap = match index {
+                0 => d::unchanged_before(hunk),
+                _ => d::unchanged_between(&file.hunks[index - 1], hunk),
+            };
+            u32_(&mut out, gap);
+            str_(&mut out, &if gap > 0 { d::unchanged_label(gap) } else { String::new() });
+            u32_(&mut out, u32::try_from(hunk.lines.len()).unwrap_or(u32::MAX));
+            for line in &hunk.lines {
+                out.push(match line.kind {
+                    d::DiffLineKind::Add => 0,
+                    d::DiffLineKind::Del => 1,
+                    d::DiffLineKind::Context => 2,
+                    d::DiffLineKind::Meta => 3,
+                });
+                i32_(&mut out, line.old_no);
+                i32_(&mut out, line.new_no);
+                str_(&mut out, &line.text);
+            }
+        }
+    }
+    out
+}
+
 /// `parsePatch`: one file's hunks (a GitHub PullFile's `patch`).
 #[uniffi::export]
 pub fn diff_parse_patch(path: String, status: DcDiffStatus, patch: Option<String>) -> DcResult<DcDiffFile> {
@@ -370,6 +455,79 @@ pub fn diff_render(parsed: DcDiffParsed) -> DcResult<Vec<String>> {
 #[uniffi::export]
 pub fn diff_file_tree(files: Vec<DcDiffFile>, query: String) -> DcResult<Vec<DcDiffTreeNode>> {
     guard(|| Ok(t::diff_file_tree(&files_of(files), &query).into_iter().map(Into::into).collect()))
+}
+
+/// #EXP-2453: `fileTree` over bytes both ways (a tree crosses record by
+/// record at ~1 µs a node on iOS, a filter keystroke rebuilds it). In: u32
+/// files, then per file: str path, u32 additions, u32 deletions. Out: u32
+/// roots, then per node in preorder: u8 kind (DcDiffTreeKind order), str path,
+/// str name, u32 additions, u32 deletions, u32 files, i32 index (-1 = a
+/// directory), u32 children (`str` = u32 byte length + UTF-8; little-endian).
+#[uniffi::export]
+pub fn diff_file_tree_compact(files: Vec<u8>, query: String) -> DcResult<Vec<u8>> {
+    struct Row {
+        path: String,
+        additions: u32,
+        deletions: u32,
+    }
+    impl t::DiffTreeRow for Row {
+        fn path(&self) -> &str {
+            &self.path
+        }
+        fn additions(&self) -> u32 {
+            self.additions
+        }
+        fn deletions(&self) -> u32 {
+            self.deletions
+        }
+    }
+    fn bad() -> crate::DcError {
+        crate::DcError::Json { reason: "malformed file list".into() }
+    }
+    fn write(nodes: &[t::DiffTreeNode], out: &mut Vec<u8>) {
+        out.extend_from_slice(&u32::try_from(nodes.len()).unwrap_or(u32::MAX).to_le_bytes());
+        for node in nodes {
+            out.push(match node.kind {
+                t::DiffTreeKind::Dir => 0,
+                t::DiffTreeKind::File => 1,
+            });
+            for text in [&node.path, &node.name] {
+                out.extend_from_slice(&u32::try_from(text.len()).unwrap_or(u32::MAX).to_le_bytes());
+                out.extend_from_slice(text.as_bytes());
+            }
+            out.extend_from_slice(&node.additions.to_le_bytes());
+            out.extend_from_slice(&node.deletions.to_le_bytes());
+            out.extend_from_slice(&u32::try_from(node.files).unwrap_or(u32::MAX).to_le_bytes());
+            let index = node.index.map_or(-1, |i| i32::try_from(i).unwrap_or(i32::MAX));
+            out.extend_from_slice(&index.to_le_bytes());
+            write(&node.children, out);
+        }
+    }
+    guard(|| {
+        let mut at = 0usize;
+        let mut take = |n: usize| -> DcResult<&[u8]> {
+            let bytes = files.get(at..at + n).ok_or_else(bad)?;
+            at += n;
+            Ok(bytes)
+        };
+        fn word(bytes: &[u8]) -> u32 {
+            u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+        }
+        let count = word(take(4)?) as usize;
+        let mut rows = Vec::with_capacity(count.min(files.len() / 12));
+        for _ in 0..count {
+            let len = word(take(4)?) as usize;
+            let path = String::from_utf8(take(len)?.to_vec()).map_err(|_| bad())?;
+            rows.push(Row { path, additions: word(take(4)?), deletions: word(take(4)?) });
+        }
+        drop(take);
+        if at != files.len() {
+            return Err(bad());
+        }
+        let mut out = Vec::with_capacity(16 + count * 48);
+        write(&t::diff_file_tree(&rows, &query), &mut out);
+        Ok(out)
+    })
 }
 
 /// `render` of a tree: the fixture's canonical lines.

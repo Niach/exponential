@@ -1,0 +1,1 @@
+../../../../desktop/crates/domain-ffi/bindings/swift/ExponentialDomainFFI.swift

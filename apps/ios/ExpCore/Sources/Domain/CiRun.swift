@@ -1,89 +1,64 @@
 import Foundation
 
 /// #EXP-1617 / #EXP-1804 (packages/domain-contract fixtures/ci-run.json and
-/// fixtures/runner-settings.json are the spec; TS reference `src/ci-run.ts`,
-/// desktop `domain::ci_run`, Android `CiRun`): the pure half of the CI run
-/// page and of a device's CI runner section, replayed by `CiRunTests`.
+/// fixtures/runner-settings.json are the spec): the CI run page and a
+/// device's CI runner section. #EXP-2453: the rules are the shared domain
+/// core's (`domain::ci_run` through `domain-ffi`, which replays the
+/// fixtures); this file maps ExpCore's value types onto the binding and back.
+/// The genUI trees (`CiRunView`) stay Swift and are replayed by `CiRunTests`.
 public enum CiRun {
-    // MARK: - Copy (fixture `copy` / `testIds`)
+    // MARK: - Copy (fixture `copy` / `testIds`), read once from the core
 
     public enum Copy {
-        public static let title = "Run #{number}"
-        public static let jobs = "Jobs"
-        public static let steps = "Steps"
-        public static let log = "Log"
-        public static let rerunFailed = "Re-run failed"
-        public static let cancel = "Cancel"
-        public static let rerunAll = "Re-run all jobs"
-        public static let fix = "Fix with an agent"
-        public static let openExternal = "Open on GitHub"
-        public static let breadcrumbRoot = "CI"
-        public static let pullRequest = "Pull request #{number}"
-        public static let sources: [String: String] = ["exponential": "Exponential", "github": "GitHub Actions"]
-        public static let fixPromptHead = "CI run #{number} ({name}) failed on {repository} at {ref} ({sha})."
-        public static let fixPromptJob = "Failing job: {job}."
-        public static let fixPromptRead = "Read its whole log with exponential_repositories {op: \"run_log\", runId: \"{runId}\"}, find the cause, fix it on {ref} and push."
-        public static let fixPromptTail = "The end of its log:"
+        public static let jobs = text("jobs")
+        public static let log = text("log")
+        public static let rerunFailed = text("rerunFailed")
+        public static let cancel = text("cancel")
+        public static let rerunAll = text("rerunAll")
+        public static let fix = text("fix")
+        public static let openExternal = text("openExternal")
+        public static let emptyLog = text("emptyLog")
+        public static let pipelineError = text("pipelineError")
         /// #EXP-2439: the jobs filter field.
-        public static let filterJobs = "Filter jobs"
-        public static let noJobMatches = "No job matches"
-        public static let emptyLog = "No log yet."
-        public static let pipelineError = "The pipeline file did not plan"
-        public static let none = "—"
+        public static let filterJobs = text("filterJobs")
+        public static let noJobMatches = text("noJobMatches")
         /// #EXP-2172: the ⋯ menu's label.
-        public static let more = "More actions"
-        public static let reasons: [String: String] = [
-            "fork": "Not run: a pull request from a fork",
-            "paths": "Skipped: no changed path matches",
-            "needs": "Skipped: a job it needs did not pass",
-            "runner_lost": "The runner stopped answering",
-            "reused": "Kept from the run it re-runs",
-        ]
-        /// The Jobs section's caption parts (by job status).
-        public static let jobsCaption: [Status: String] = [
-            .failed: "{count} failed", .running: "{count} running", .queued: "{count} queued",
-            .passed: "{count} passed", .cancelled: "{count} skipped",
-        ]
-        /// The selected job's card line.
-        public static let jobSummaryFailed = "Failed after {duration}"
-        public static let jobSummaryRunning = "Running for {duration}"
-        public static let jobSummaryPassed = "Passed in {duration}"
-        public static let jobSummaryQueued = "Waiting for a runner"
-        public static let jobSummarySkipped = "Skipped"
-        public static let jobSummaryOn = " on {runner}"
-        /// The failure summary's title.
-        public static let failureTitle = "Failed in {job}"
+        public static let more = text("more")
 
-        public static func title(_ number: Int) -> String {
-            title.replacingOccurrences(of: "{number}", with: "\(number)")
-        }
+        static func text(_ path: String) -> String { dc("") { try ciRunCopy(path: path) } }
     }
 
     public enum TestIds {
-        public static let page = "ci-run"
-        public static let jobRow = "ci-run-job"
-        public static let steps = "ci-run-steps"
-        public static let log = "ci-run-log"
-        public static let rerun = "ci-run-rerun"
-        public static let cancel = "ci-run-cancel"
-        public static let rerunAll = "ci-run-rerun-all"
-        public static let fix = "ci-run-fix"
-        public static let openExternal = "ci-run-open-external"
-        public static let breadcrumb = "ci-run-breadcrumb"
-        public static let source = "ci-run-source"
-        public static let chips = "ci-run-chips"
-        public static let more = "ci-run-more"
-        public static let failure = "ci-run-failure"
-        public static let jobCard = "ci-run-job-card"
+        public static let page = id("page")
+        public static let jobRow = id("jobRow")
+        public static let steps = id("steps")
+        public static let log = id("log")
+        public static let rerun = id("rerun")
+        public static let cancel = id("cancel")
+        public static let rerunAll = id("rerunAll")
+        public static let fix = id("fix")
+        public static let openExternal = id("openExternal")
+        public static let breadcrumb = id("breadcrumb")
+        public static let source = id("source")
+        public static let chips = id("chips")
+        public static let more = id("more")
+        public static let failure = id("failure")
+        public static let jobCard = id("jobCard")
+
+        private static func id(_ key: String) -> String { dc("") { try ciRunTestId(key: key) } }
     }
 
-    public static let liveTailMs = 2000
+    private static let limits = dc(DcCiRunLimits(liveTailMs: 2000, logMaxLinesWide: 32, logMaxLinesPhone: 20, fixLogLines: 40)) {
+        try ciRunLimits()
+    }
+
+    public static let liveTailMs = Int(limits.liveTailMs)
+    public static let logMaxLinesWide = Int(limits.logMaxLinesWide)
+    public static let logMaxLinesPhone = Int(limits.logMaxLinesPhone)
     /// #EXP-2439 ci-run.json `jobFilterAbove`: the jobs filter shows above this many jobs.
     public static let jobFilterAbove = 8
-    public static let logMaxLinesWide = 32
-    public static let logMaxLinesPhone = 20
     /// Fix with an agent quotes this many last log lines.
-    public static let fixLogLines = 40
+    public static let fixLogLines = Int(limits.fixLogLines)
 
     // MARK: - Rows
 
@@ -126,6 +101,14 @@ public enum CiRun {
             self.startedAt = startedAt
             self.completedAt = completedAt
         }
+
+        var dc: DcCiRun {
+            DcCiRun(
+                id: id, number: Int64(number), name: name, state: state, error: error, sha: sha, startedAt: startedAt,
+                completedAt: completedAt, refName: ref, provider: provider, externalUrl: externalUrl,
+                externalAccess: externalAccess, title: title, createdAt: createdAt
+            )
+        }
     }
 
     /// One step of a job (`ci_jobs.steps`, epoch ms).
@@ -142,6 +125,13 @@ public enum CiRun {
             self.conclusion = conclusion
             self.startedAt = startedAt
             self.completedAt = completedAt
+        }
+
+        var dc: DcCiStep {
+            DcCiStep(
+                name: name, status: status, conclusion: conclusion,
+                startedAt: startedAt.map { Int64($0) }, completedAt: completedAt.map { Int64($0) }
+            )
         }
     }
 
@@ -173,8 +163,11 @@ public enum CiRun {
             self.steps = steps
         }
 
-        var asCheck: PrChecks.Check {
-            PrChecks.Check(name: check, status: status, conclusion: conclusion, startedAt: startedAt, completedAt: completedAt)
+        var dc: DcCiJob {
+            DcCiJob(
+                id: id, check: check, position: Int64(position), status: status, conclusion: conclusion, reason: reason,
+                runnerLabel: runnerLabel, startedAt: startedAt, completedAt: completedAt
+            )
         }
     }
 
@@ -245,26 +238,32 @@ public enum CiRun {
         public let menu: [MenuItem]
     }
 
-    // MARK: - Rules
+    // MARK: - The core's rules
 
-    /// A red or cancelled job (#FEED-315: `cancelled` left the PR checks'
-    /// failing conclusions; a run's page still counts it here).
-    public static func isFailing(status: String, conclusion: String?) -> Bool {
+    /// `now` as the core's epoch ms (JS `Date.now()`: whole ms).
+    static func nowMs(_ now: Date) -> Int64 { Int64((now.timeIntervalSince1970 * 1000).rounded(.down)) }
+
+    static func ms(_ value: String?) -> Double? {
+        guard let value, !value.isEmpty, let date = WireTimestamps.parse(value) else { return nil }
+        return date.timeIntervalSince1970 * 1000
+    }
+
+    /// The status labels (`copy.status`).
+    private static let statusLabels: [Status: String] = Dictionary(
+        uniqueKeysWithValues: [Status.queued, .running, .passed, .failed, .cancelled].map { ($0, Copy.text("status.\($0.rawValue)")) }
+    )
+
+    public static func statusLabel(_ status: Status) -> String { statusLabels[status] ?? status.rawValue }
+
+    /// A red or cancelled job (#FEED-315). Swift only for `runStatus`.
+    static func isFailing(status: String, conclusion: String?) -> Bool {
         PrChecks.isFailing(status: status, conclusion: conclusion) || (status == "completed" && conclusion == "cancelled")
     }
 
-    public static func statusLabel(_ status: Status) -> String {
-        switch status {
-        case .queued: "Queued"
-        case .running: "Running"
-        case .passed: "Passed"
-        case .failed: "Failed"
-        case .cancelled: "Cancelled"
-        }
-    }
-
-    /// The run's status and its catalog tone (ci-page.json `statusTones`,
-    /// `CiPage.statusTone`: running is the only `info`).
+    /// The run's status and its catalog tone (ci-run.json `runStatus`).
+    /// Stays Swift: the repo page's Runs tab (`RepoCi`, not in the core yet)
+    /// calls it once PER RUN, and the core answers it per run only; the CI
+    /// page and the run page read their statuses from the core's list calls.
     public static func runStatus(state: String, jobs: [(status: String, conclusion: String?)]) -> (status: Status, tone: String) {
         let status: Status
         if state == "pending" {
@@ -278,185 +277,156 @@ public enum CiRun {
         return (status, CiPage.statusTone(status).tone)
     }
 
-    static func ms(_ value: String?) -> Double? {
-        guard let value, !value.isEmpty, let date = WireTimestamps.parse(value) else { return nil }
-        return date.timeIntervalSince1970 * 1000
-    }
-
     /// A job's status in the run page's terms.
     public static func jobStatus(status: String, conclusion: String?) -> Status {
-        if status == "queued" { return .queued }
-        if status != "completed" { return .running }
-        if isFailing(status: status, conclusion: conclusion), conclusion != "cancelled" { return .failed }
-        if conclusion == "success" { return .passed }
-        return .cancelled
+        Status(dc(.queued) { try ciRunJobStatus(status: status, conclusion: conclusion) })
     }
 
     public static func jobStatus(_ job: Job) -> Status { jobStatus(status: job.status, conclusion: job.conclusion) }
 
-    /// The Jobs section's caption: `1 failed · 3 passed · 1 skipped` (the
-    /// counts that are not zero, in this order).
+    /// The Jobs section's caption: `1 failed · 3 passed · 1 skipped`.
     public static func jobsCaption(_ jobs: [Job]) -> String {
-        var counts: [Status: Int] = [:]
-        for job in jobs { counts[jobStatus(job), default: 0] += 1 }
-        let order: [Status] = [.failed, .running, .queued, .passed, .cancelled]
-        return order.compactMap { status -> String? in
-            guard let count = counts[status], count > 0 else { return nil }
-            return Copy.jobsCaption[status]?.replacingOccurrences(of: "{count}", with: String(count))
-        }.joined(separator: " · ")
+        dc("") { try ciRunJobsCaption(jobs: jobs.map(\.dc)) }
     }
 
     /// The selected job's card line: `Failed after 8m 25s on mint`.
     public static func jobSummary(_ job: Job, now: Date) -> String {
-        let status = jobStatus(job)
-        let duration = PrChecks.checkDuration(job.asCheck, now: now)
-        let template: String
-        switch status {
-        case .queued: return Copy.jobSummaryQueued
-        case .cancelled: return reasonText(job.reason) ?? Copy.jobSummarySkipped
-        case .failed: template = Copy.jobSummaryFailed
-        case .running: template = Copy.jobSummaryRunning
-        case .passed: template = Copy.jobSummaryPassed
-        }
-        let head = template.replacingOccurrences(of: "{duration}", with: duration ?? Copy.none)
-        guard let runner = job.runnerLabel, !runner.isEmpty else { return head }
-        return head + Copy.jobSummaryOn.replacingOccurrences(of: "{runner}", with: runner)
-    }
-
-    /// The colour token of a status chip's dot, by tone.
-    private static func dot(_ tone: String) -> String {
-        switch tone {
-        case "success": "$color.success"
-        case "danger": "$color.destructive"
-        case "info": "$color.info"
-        default: "$color.mutedForeground"
-        }
+        dc("") { try ciRunJobSummary(job: job.dc, nowMs: nowMs(now)) }
     }
 
     /// The chip strip under the title: status (with its dot) · ref → base ·
     /// sha · #PR · author · duration · runners; a chip without data is left out.
     public static func chips(run: Run, jobs: [Job], pullRequest: PullRequest?, author: String?, now: Date) -> [Chip] {
-        let (status, tone) = runStatus(state: run.state, jobs: jobs.map { ($0.status, $0.conclusion) })
-        let started = ms(run.startedAt)
-        let end = ms(run.completedAt) ?? now.timeIntervalSince1970 * 1000
-        var runners: [String] = []
-        for job in jobs {
-            if let label = job.runnerLabel, !label.isEmpty, !runners.contains(label) { runners.append(label) }
-        }
-        var chips = [Chip(id: "status", label: statusLabel(status), icon: nil, dot: dot(tone))]
-        if let ref = run.ref, !ref.isEmpty {
-            chips.append(Chip(id: "ref", label: pullRequest.map { "\(ref) → \($0.base)" } ?? ref, icon: "git-branch", dot: nil))
-        }
-        chips.append(Chip(id: "sha", label: String(run.sha.prefix(7)), icon: "hash", dot: nil))
-        if let pullRequest { chips.append(Chip(id: "pr", label: "#\(pullRequest.number)", icon: "git-pull-request", dot: nil)) }
-        if let author, !author.isEmpty { chips.append(Chip(id: "author", label: author, icon: "user", dot: nil)) }
-        if let started { chips.append(Chip(id: "duration", label: PrChecks.formatDuration(ms: end - started), icon: "clock", dot: nil)) }
-        if !runners.isEmpty { chips.append(Chip(id: "runner", label: runners.joined(separator: ", "), icon: "server", dot: nil)) }
-        return chips
+        dc([]) {
+            try ciRunChips(
+                run: run.dc, jobs: jobs.map(\.dc),
+                pullRequest: pullRequest.map { DcCiPullRequest(number: Int64($0.number), base: $0.base) },
+                author: author, nowMs: nowMs(now)
+            )
+        }.map { Chip(id: $0.id, label: $0.label, icon: $0.icon, dot: $0.dot) }
     }
 
-    /// The failure summary above the jobs, from the failed job's log as
-    /// read: `Failed in {job}` and its first error line. Nil until such a
-    /// line is read (logs are read on demand; no test counting).
+    /// The failure summary above the jobs: `Failed in {job}` and the log's
+    /// first error line; nil until such a line is read.
     public static func failureSummary(check: String?, log: String?) -> FailureSummary? {
-        guard let check, let log, !log.isEmpty else { return nil }
-        let view = logView(log)
-        guard let first = view.highlight.first else { return nil }
-        let lines = view.code.components(separatedBy: "\n")
-        var line = first - 1 < lines.count ? lines[first - 1] : ""
-        if line.hasPrefix("Error: ") { line.removeFirst("Error: ".count) }
-        return FailureSummary(title: Copy.failureTitle.replacingOccurrences(of: "{job}", with: check), message: line)
-    }
-
-    private static func byPosition(_ jobs: [Job]) -> [Job] {
-        jobs.enumerated().sorted { a, b in
-            a.element.position != b.element.position ? a.element.position < b.element.position : a.offset < b.offset
-        }.map(\.element)
-    }
-
-    private static func reasonText(_ reason: String?) -> String? {
-        reason.flatMap { Copy.reasons[$0] }
+        dc(nil) { try ciRunFailureSummary(check: check, log: log) }.map { FailureSummary(title: $0.title, message: $0.message) }
     }
 
     /// The jobs in planner order.
     public static func jobRows(_ jobs: [Job], now: Date) -> [JobRow] {
-        byPosition(jobs).map { job in
-            let (glyph, tone) = PrChecks.checkGlyph(status: job.status, conclusion: job.conclusion)
-            return JobRow(
-                id: job.id, title: job.check,
-                subtitle: job.status == "completed" ? reasonText(job.reason) : nil,
-                glyph: glyph, tone: tone,
-                duration: PrChecks.checkDuration(job.asCheck, now: now),
-                status: jobStatus(job),
-                statusTone: CiPage.statusTone(jobStatus(job)).tone
-            )
-        }
+        dc([]) { try ciRunJobRows(jobs: jobs.map(\.dc), nowMs: nowMs(now)) }.map { JobRow($0) }
     }
 
     /// The selected job: the requested one, else the first failing, running, any.
     public static func defaultJob(_ jobs: [Job], requested: String?) -> String? {
-        let ordered = byPosition(jobs)
-        if let requested, !requested.isEmpty, ordered.contains(where: { $0.id == requested }) { return requested }
-        return (ordered.first { isFailing(status: $0.status, conclusion: $0.conclusion) }
-            ?? ordered.first { $0.status == "in_progress" }
-            ?? ordered.first)?.id
-    }
-
-    private static func traceStatus(_ step: Step) -> TraceStatus {
-        if step.status == "queued" { return .pending }
-        if step.status != "completed" { return .running }
-        if step.conclusion == "success" { return .done }
-        if step.conclusion == "skipped" || step.conclusion == "neutral" { return .skipped }
-        return .error
+        dc(nil) { try ciRunDefaultJob(jobs: jobs.map(\.dc), requested: requested) }
     }
 
     /// A job's steps as trace items.
     public static func steps(_ steps: [Step], now: Date) -> [TraceItem] {
-        let at = now.timeIntervalSince1970 * 1000
-        return steps.map { step in
-            let end: Double? = step.status == "completed" ? step.completedAt : step.status == "in_progress" ? at : nil
-            var description: String?
-            if let started = step.startedAt, let end { description = PrChecks.formatDuration(ms: end - started) }
-            return TraceItem(title: step.name, status: traceStatus(step), description: description)
+        dc([]) { try ciRunSteps(steps: steps.map(\.dc), nowMs: nowMs(now)) }.map {
+            TraceItem(title: $0.title, status: TraceStatus($0.status), description: $0.description)
         }
     }
 
     /// The log as shown: the runner's markers become plain lines; error lines
     /// are highlighted (1-based, displayed lines).
     public static func logView(_ text: String) -> LogView {
-        var lines = text.components(separatedBy: "\n")
-        if lines.last == "" { lines.removeLast() }
-        var out: [String] = []
-        var highlight: [Int] = []
-        for line in lines {
-            if line.hasPrefix("##[endgroup]") { continue }
-            if line.hasPrefix("##[group]") {
-                out.append("▸ " + line.dropFirst("##[group]".count))
-            } else if line.hasPrefix("##[error]") {
-                out.append("Error: " + line.dropFirst("##[error]".count))
-                highlight.append(out.count)
-            } else if line.hasPrefix("##[warning]") {
-                out.append("Warning: " + line.dropFirst("##[warning]".count))
-            } else {
-                out.append(line)
-            }
-        }
-        return LogView(code: out.joined(separator: "\n"), highlight: highlight)
+        let view = dc(DcCiLogView(code: text, highlight: [])) { try ciRunLogView(text: text) }
+        return LogView(code: view.code, highlight: view.highlight.map { Int($0) })
     }
 
-    /// Which actions the run offers (#EXP-2172, the approved redesign; a
-    /// GitHub run re-runs and cancels only once its installation accepted
-    /// Actions: write).
+    /// #EXP-2453: everything ONE draw of the run page reads (`CiRunView`),
+    /// from one core call: the jobs cross once, not once per section.
+    public struct Page: Equatable, Sendable {
+        /// The job shown: the requested one, else `defaultJob`.
+        public let selected: String?
+        public let chips: [Chip]
+        public let actions: Actions
+        public let jobRows: [JobRow]
+        public let jobsCaption: String
+        /// Per job (the model's order): `jobStatus`.
+        public let jobStatuses: [Status]
+        public let selectedSummary: String?
+        /// The shown job's steps (`steps`).
+        public let selectedSteps: [TraceItem]
+        public let logView: LogView
+        public let failureSummary: FailureSummary?
+    }
+
+    /// The run page's reads for `selected` (nil = the default job), whose
+    /// `steps` and `log` (as read so far) the caller passes.
+    public static func page(
+        run: Run, jobs: [Job], pullRequest: PullRequest?, author: String?, now: Date, selected: String?, steps: [Step], log: String?
+    ) -> Page {
+        let key = PageKey(
+            run: run, jobs: jobs, pullRequest: pullRequest, author: author, nowMs: nowMs(now), selected: selected, steps: steps,
+            log: log
+        )
+        return lastPage(key) { makePage(key) }
+    }
+
+    /// A draw with the same data (a body re-evaluation) answers from here.
+    private static let lastPage = LastCall<PageKey, Page>()
+
+    private struct PageKey: Equatable, Sendable {
+        let run: Run
+        let jobs: [Job]
+        let pullRequest: PullRequest?
+        let author: String?
+        let nowMs: Int64
+        let selected: String?
+        let steps: [Step]
+        let log: String?
+    }
+
+    private static func makePage(_ key: PageKey) -> Page {
+        let (run, jobs, pullRequest, author, selected, steps, log) = (key.run, key.jobs, key.pullRequest, key.author, key.selected, key.steps, key.log)
+        let made = dc(nil) {
+            try ciRunPage(
+                run: run.dc, jobs: jobs.map(\.dc),
+                pullRequest: pullRequest.map { DcCiPullRequest(number: Int64($0.number), base: $0.base) },
+                author: author, nowMs: key.nowMs, selected: selected, selectedSteps: steps.map(\.dc), log: log
+            )
+        }
+        guard let made else {
+            return Page(
+                selected: selected, chips: [], actions: Actions(primary: nil, fix: false, menu: []), jobRows: [], jobsCaption: "",
+                jobStatuses: jobs.map { _ in .queued }, selectedSummary: nil, selectedSteps: [],
+                logView: LogView(code: log ?? "", highlight: []), failureSummary: nil
+            )
+        }
+        return Page(
+            selected: made.selected,
+            chips: made.chips.map { Chip(id: $0.id, label: $0.label, icon: $0.icon, dot: $0.dot) },
+            actions: Actions(
+                primary: made.actions.primary.map { Actions.Primary($0) }, fix: made.actions.fix,
+                menu: made.actions.menu.compactMap(Actions.MenuItem.init(rawValue:))
+            ),
+            jobRows: made.jobRows.map { JobRow($0) },
+            jobsCaption: made.jobsCaption,
+            jobStatuses: made.jobStatuses.map { Status($0) },
+            selectedSummary: made.selectedSummary,
+            selectedSteps: made.selectedSteps.map { TraceItem(title: $0.title, status: TraceStatus($0.status), description: $0.description) },
+            logView: LogView(code: made.logView.code, highlight: made.logView.highlight.map { Int($0) }),
+            failureSummary: made.failureSummary.map { FailureSummary(title: $0.title, message: $0.message) }
+        )
+    }
+
+    /// Which actions the run offers (#EXP-2172; a GitHub run re-runs and
+    /// cancels only once its installation accepted Actions: write).
     public static func actions(
         state: String, error: String?, provider: String? = nil, externalAccess: String? = nil, externalUrl: String? = nil
     ) -> Actions {
-        let github = provider == "github"
-        let writable = !github || externalAccess == "write"
-        let primary: Actions.Primary? = !writable ? nil : state == "pending" ? .cancel : state == "failure" ? .rerunFailed : .rerunAll
-        var menu: [Actions.MenuItem] = []
-        if writable, primary != .rerunAll { menu.append(.rerunAll) }
-        if github, !(externalUrl ?? "").isEmpty { menu.append(.openExternal) }
-        return Actions(primary: primary, fix: state == "failure", menu: menu)
+        let run = DcCiRun(
+            id: "", number: 0, name: "", state: state, error: error, sha: "", startedAt: nil, completedAt: nil, refName: nil,
+            provider: provider, externalUrl: externalUrl, externalAccess: externalAccess, title: nil, createdAt: nil
+        )
+        let actions = dc(DcCiRunActions(primary: nil, fix: false, menu: [])) { try ciRunActions(run: run) }
+        return Actions(
+            primary: actions.primary.map { Actions.Primary($0) }, fix: actions.fix,
+            menu: actions.menu.compactMap(Actions.MenuItem.init(rawValue:))
+        )
     }
 
     public static func actions(_ run: Run) -> Actions {
@@ -465,48 +435,25 @@ public enum CiRun {
 
     /// The run's source: `github` for a GitHub run, else ours.
     public static func source(_ provider: String?) -> String {
-        provider == "github" ? "github" : "exponential"
+        CiPage.source(provider ?? "").rawValue
     }
 
     /// The first message of Fix with an agent (the composer's text).
     public static func fixPrompt(run: Run, repository: String, job: String?, log: String?) -> String {
-        let ref = run.ref ?? Copy.none
-        func fill(_ text: String) -> String {
-            text.replacingOccurrences(of: "{number}", with: String(run.number))
-                .replacingOccurrences(of: "{name}", with: run.name)
-                .replacingOccurrences(of: "{repository}", with: repository)
-                .replacingOccurrences(of: "{ref}", with: ref)
-                .replacingOccurrences(of: "{sha}", with: String(run.sha.prefix(7)))
-                .replacingOccurrences(of: "{runId}", with: run.id)
-                .replacingOccurrences(of: "{job}", with: job ?? "")
-        }
-        var lines = [fill(Copy.fixPromptHead)]
-        if let job, !job.isEmpty { lines.append(fill(Copy.fixPromptJob)) }
-        lines.append(fill(Copy.fixPromptRead))
-        let code = log.map { logView($0).code } ?? ""
-        if !code.isEmpty {
-            let tail = code.components(separatedBy: "\n").suffix(fixLogLines)
-            lines.append(contentsOf: ["", Copy.fixPromptTail, "```text"] + tail + ["```"])
-        }
-        return lines.joined(separator: "\n")
+        dc("") { try ciRunFixPrompt(run: run.dc, repository: repository, job: job, log: log) }
     }
+
+    private static func link(_ path: String) -> DcCiRunLink? { dc(nil) { try ciRunLink(path: path) } }
 
     /// `/t/<team>/ci/<runId>` (query + hash ignored) → (team, runId); nil =
     /// another path.
     public static func parsePath(_ path: String) -> (team: String, runId: String)? {
-        let bare = path.prefix { $0 != "#" }.prefix { $0 != "?" }
-        let parts = bare.split(separator: "/").map(String.init)
-        guard parts.count == 4, parts[0] == "t", parts[2] == "ci" else { return nil }
-        return (parts[1], parts[3])
+        link(path).map { (team: $0.teamSlug, runId: $0.runId) }
     }
 
     /// The `job` query parameter of a run link, nil when absent.
     public static func jobParam(_ path: String) -> String? {
-        let noHash = path.prefix { $0 != "#" }
-        guard let q = noHash.firstIndex(of: "?") else { return nil }
-        let query = noHash[noHash.index(after: q)...]
-        let value = query.split(separator: "&").first { $0.hasPrefix("job=") }.map { String($0.dropFirst(4)) }
-        return value.flatMap { $0.isEmpty ? nil : ($0.removingPercentEncoding ?? $0) }
+        link(path)?.jobId.map { $0.removingPercentEncoding ?? $0 }
     }
 
     /// `href` is a run page of OUR CI on this instance (`origin`): a check's
@@ -540,22 +487,103 @@ public enum CiRun {
     }
 }
 
+// MARK: - The binding's values as ExpCore's
+
+extension CiRun.Status {
+    init(_ status: DcCiRunStatus) {
+        switch status {
+        case .queued: self = .queued
+        case .running: self = .running
+        case .passed: self = .passed
+        case .failed: self = .failed
+        case .cancelled: self = .cancelled
+        }
+    }
+}
+
+extension CiRun.TraceStatus {
+    init(_ status: DcCiTraceStatus) {
+        switch status {
+        case .pending: self = .pending
+        case .running: self = .running
+        case .done: self = .done
+        case .skipped: self = .skipped
+        case .error: self = .error
+        }
+    }
+}
+
+extension CiRun.Actions.Primary {
+    init(_ primary: DcCiPrimary) {
+        switch primary {
+        case .rerunFailed: self = .rerunFailed
+        case .rerunAll: self = .rerunAll
+        case .cancel: self = .cancel
+        }
+    }
+}
+
+extension PrChecks.Glyph {
+    init(_ glyph: DcCheckGlyph) {
+        switch glyph {
+        case .failed: self = .failed
+        case .running: self = .running
+        case .queued: self = .queued
+        case .passed: self = .passed
+        case .skipped: self = .skipped
+        }
+    }
+}
+
+extension PrChecks.Tone {
+    init(_ tone: DcCheckTone) {
+        switch tone {
+        case .muted: self = .muted
+        case .green: self = .green
+        case .red: self = .red
+        }
+    }
+}
+
+extension CiRun.JobRow {
+    /// The run page's row (`status` + its catalog tone); `runner` = the
+    /// runner section's (no status, as before the core).
+    init(_ row: DcCiJobListRow, runner: Bool = false) {
+        self.init(
+            id: row.id, title: row.title, subtitle: row.subtitle, glyph: PrChecks.Glyph(row.glyph),
+            tone: PrChecks.Tone(row.tone), duration: row.duration,
+            status: runner ? nil : CiRun.Status(row.status),
+            statusTone: runner ? nil : Self.tone(row.statusTone)
+        )
+    }
+
+    private static func tone(_ tone: DcCiTone) -> String {
+        switch tone {
+        case .neutral: "neutral"
+        case .info: "info"
+        case .success: "success"
+        case .danger: "danger"
+        }
+    }
+}
+
 /// #EXP-1804 (fixtures/runner-settings.json): a device's CI runner section.
 public enum RunnerSettings {
     public enum Copy {
-        public static let section = "CI runner"
-        public static let enabledLabel = "Run CI jobs"
-        public static let enabledDescription = "Runs your team's pipelines on this device."
-        public static let labelsLabel = "Labels"
-        public static let labelsPlaceholder = "gpu, big"
-        public static let labelsInvalid = "Use lowercase letters, digits, dots, dashes or underscores."
-        public static let slots = "Parallel jobs"
-        public static let timeout = "Job timeout"
-        public static let memory = "Memory per job"
-        public static let pause = "Pause for games and full-screen apps"
-        public static let recent = "Recent jobs"
-        public static let noJobs = "No jobs yet."
-        public static let runSubtitle = "Run #{number} · {repo}"
+        public static let section = text("section")
+        public static let enabledLabel = text("enabled.label")
+        public static let enabledDescription = text("enabled.description")
+        public static let labelsLabel = text("labels.label")
+        public static let labelsPlaceholder = text("labels.placeholder")
+        public static let labelsInvalid = text("labels.invalid")
+        public static let slots = text("slots")
+        public static let timeout = text("timeout")
+        public static let memory = text("memory")
+        public static let pause = text("pause")
+        public static let recent = text("recent")
+        public static let noJobs = text("noJobs")
+
+        static func text(_ path: String) -> String { dc("") { try runnerCopy(path: path) } }
     }
 
     public struct Notice: Equatable, Sendable {
@@ -564,36 +592,33 @@ public enum RunnerSettings {
         public let message: String
     }
 
-    public static let notices: [String: Notice] = [
-        "unsupported": Notice(type: "info", title: "Not on this computer yet", message: "A job could read this app's data on macOS and Windows. Run CI on Linux or a server."),
-        "phone": Notice(type: "info", title: "Set up here, runs on the device", message: "A phone never runs CI jobs: this sets up the device's runner."),
-        "update": Notice(type: "warning", title: "Update this device", message: "Its app is too old to run CI jobs."),
-    ]
+    /// `copy.notice`, by key.
+    public static let notices: [String: Notice] = Dictionary(uniqueKeysWithValues: ["unsupported", "phone", "update"].map { key in
+        (key, Notice(
+            type: Copy.text("notice.\(key).type"), title: Copy.text("notice.\(key).title"), message: Copy.text("notice.\(key).message")
+        ))
+    })
 
     public enum TestIds {
-        public static let section = "runner-settings"
-        public static let toggle = "runner-enabled"
-        public static let labels = "runner-labels"
-        public static let slots = "runner-slots"
-        public static let timeout = "runner-timeout"
-        public static let recent = "runner-recent"
-        public static let memory = "runner-memory"
-        public static let pause = "runner-pause"
+        public static let section = id("section")
+        public static let toggle = id("switch")
+        public static let labels = id("labels")
+        public static let slots = id("slots")
+        public static let timeout = id("timeout")
+        public static let recent = id("recent")
+        public static let memory = id("memory")
+        public static let pause = id("pause")
+
+        private static func id(_ key: String) -> String { dc("") { try runnerTestId(key: key) } }
     }
 
-    public static let maxLabels = 16
-    public static let minSlots = 1
-    public static let maxSlots = 16
-    public static let maxRecent = 5
-    public static let minMemoryMb = 1024
-    public static let maxMemoryMb = 262_144
-    public static let memoryStepMb = 1024
-    public static let timeoutOptions: [(value: String, label: String)] = [
-        ("15", "15 min"), ("30", "30 min"), ("60", "1 h"), ("120", "2 h"), ("240", "4 h"), ("360", "6 h"),
-    ]
-    public static let memoryOptions: [(value: String, label: String)] = [
-        ("2048", "2 GB"), ("4096", "4 GB"), ("8192", "8 GB"), ("16384", "16 GB"), ("32768", "32 GB"), ("65536", "64 GB"),
-    ]
+    private static let limits = dc(DcRunnerLimits(labels: 16, minSlots: 1, maxSlots: 16)) { try runnerLimits() }
+
+    public static let maxLabels = Int(limits.labels)
+    public static let minSlots = Int(limits.minSlots)
+    public static let maxSlots = Int(limits.maxSlots)
+    public static let timeoutOptions: [(value: String, label: String)] = dc([]) { try runnerTimeoutOptions() }.map { (value: $0.value, label: $0.label) }
+    public static let memoryOptions: [(value: String, label: String)] = dc([]) { try runnerMemoryOptions() }.map { (value: $0.value, label: $0.label) }
 
     public struct Settings: Equatable, Sendable {
         public var enabled: Bool
@@ -616,52 +641,47 @@ public enum RunnerSettings {
             self.pauseWhenBusy = pauseWhenBusy
         }
 
-        public static let defaults = Settings(
-            enabled: false, labels: [], slots: 1, timeoutMin: 60, memoryMaxMb: 8192, pauseWhenBusy: true
-        )
+        public static let defaults = Settings(json: nil)
 
-        /// The row's `runner` jsonb, `defaults` filling a null one (or a
-        /// missing key).
+        /// The row's `runner` jsonb, the fixture's `defaults` filling a null
+        /// one (or a missing key); unreadable JSON = the defaults.
         public init(json: String?) {
-            let object = json.flatMap { $0.data(using: .utf8) }
-                .flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
-            let d = Settings.defaults
-            enabled = (object?["enabled"] as? Bool) ?? d.enabled
-            labels = (object?["labels"] as? [String]) ?? d.labels
-            slots = (object?["slots"] as? NSNumber)?.intValue ?? d.slots
-            timeoutMin = (object?["timeoutMin"] as? NSNumber)?.intValue ?? d.timeoutMin
-            memoryMaxMb = (object?["memoryMaxMb"] as? NSNumber)?.intValue ?? d.memoryMaxMb
-            pauseWhenBusy = (object?["pauseWhenBusy"] as? Bool) ?? d.pauseWhenBusy
+            let fallback = DcRunnerSettings(enabled: false, labels: [], slots: 1, timeoutMin: 60, memoryMaxMb: 8192, pauseWhenBusy: true)
+            let s = (try? runnerSettings(runnerJson: json)) ?? dc(fallback) { try runnerSettings(runnerJson: nil) }
+            self.init(
+                enabled: s.enabled, labels: s.labels, slots: Int(s.slots), timeoutMin: Int(s.timeoutMin),
+                memoryMaxMb: Int(s.memoryMaxMb), pauseWhenBusy: s.pauseWhenBusy
+            )
         }
     }
 
     /// A typed label as stored, nil = refused.
     public static func normalizeLabel(_ input: String) -> String? {
-        let label = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard label.range(of: "^[a-z0-9][a-z0-9._-]{0,31}$", options: .regularExpression) != nil else { return nil }
-        return label
+        dc(nil) { try runnerNormalizeLabel(input: input) }
     }
-
-    private static let phones: Set<String> = ["ios", "android", "web-mobile"]
 
     /// #EXP-2193: the desktop app on macOS or Windows gets no runner yet (a
     /// job could read the app's data there); a server daemon on any OS keeps it.
     public static func unsupported(kind: String?, platform: String?) -> Bool {
-        kind == "desktop" && (platform == "macos" || platform == "darwin" || platform == "windows")
+        dc(false) { try runnerUnsupported(kind: kind, platform: platform) }
     }
 
-    /// The section's notice key: an unsupported desktop, phones never run
-    /// jobs, an old app cannot.
+    /// The section's notice key (`unsupported` | `phone` | `update`).
     public static func notice(client: String, caps: [String], kind: String?, platform: String?) -> String? {
-        if unsupported(kind: kind, platform: platform) { return "unsupported" }
-        if phones.contains(client) { return "phone" }
-        if !caps.contains("ci-runner") { return "update" }
-        return nil
+        dc(nil) { try runnerNotice(client: client, caps: caps, kind: kind, platform: platform) }.map(noticeKey)
+    }
+
+    static func noticeKey(_ notice: DcRunnerNotice) -> String {
+        switch notice {
+        case .unsupported: "unsupported"
+        case .phone: "phone"
+        case .update: "update"
+        }
     }
 
     /// #EXP-2175 (`onboarding`): the device-setup block's runner switches.
     public enum Onboarding {
-        public static let label = "Run CI on this computer"
+        public static let label = dc("") { try runnerOnboardingLabel() }
 
         /// One synced device as the block sees it (`runnerEnabled` = the
         /// row's `runner.enabled`, a null runner = false).
@@ -680,6 +700,13 @@ public enum RunnerSettings {
                 self.platform = platform
                 self.caps = caps
                 self.runnerEnabled = runnerEnabled
+            }
+
+            var dc: DcRunnerDevice {
+                DcRunnerDevice(
+                    id: id, label: label, kind: kind, platform: platform, caps: caps,
+                    runnerJson: runnerEnabled ? #"{"enabled":true}"# : nil
+                )
             }
         }
 
@@ -706,27 +733,14 @@ public enum RunnerSettings {
 
     /// One switch per desktop or server device, in the block's order.
     public static func runnerOnboardingRows(_ devices: [Onboarding.Device]) -> [Onboarding.Row] {
-        devices
-            .filter { $0.kind == "desktop" || $0.kind == "server" }
-            .map { device in
-                let notice: String? = unsupported(kind: device.kind, platform: device.platform)
-                    ? "unsupported"
-                    : (device.caps.contains("ci-runner") ? nil : "update")
-                return Onboarding.Row(
-                    deviceId: device.id, title: device.label, notice: notice,
-                    checked: device.runnerEnabled, disabled: notice != nil && !device.runnerEnabled
-                )
-            }
+        dc([]) { try ExpCore.runnerOnboardingRows(devices: devices.map(\.dc)) }.map {
+            Onboarding.Row(deviceId: $0.deviceId, title: $0.title, notice: $0.notice.map(noticeKey), checked: $0.checked, disabled: $0.disabled)
+        }
     }
 
     /// The OS label a runner always has.
     public static func osLabel(_ platform: String?) -> String? {
-        switch platform {
-        case "linux": "linux"
-        case "macos", "darwin": "mac"
-        case "windows": "windows"
-        default: nil
-        }
+        dc(nil) { try runnerOsLabel(platform: platform) }
     }
 
     public struct Job: Equatable, Sendable {
@@ -754,34 +768,20 @@ public enum RunnerSettings {
             self.startedAt = startedAt
             self.completedAt = completedAt
         }
+
+        var dc: DcRunnerJob {
+            DcRunnerJob(
+                id: id, runnerDeviceId: runnerDeviceId, check: check, runNumber: Int64(runNumber), repo: repo,
+                status: status, conclusion: conclusion, startedAt: startedAt, completedAt: completedAt
+            )
+        }
     }
 
     /// The runner's newest jobs.
     public static func recentJobs(deviceId: String, jobs: [Job], now: Date) -> [CiRun.JobRow] {
-        jobs.enumerated()
-            .filter { $0.element.runnerDeviceId == deviceId }
-            .sorted { a, b in
-                let am = CiRun.ms(a.element.startedAt) ?? -.infinity
-                let bm = CiRun.ms(b.element.startedAt) ?? -.infinity
-                return am != bm ? am > bm : a.offset < b.offset
-            }
-            .prefix(maxRecent)
-            .map { entry in
-                let job = entry.element
-                let (glyph, tone) = PrChecks.checkGlyph(status: job.status, conclusion: job.conclusion)
-                let check = PrChecks.Check(
-                    name: job.check, status: job.status, conclusion: job.conclusion,
-                    startedAt: job.startedAt, completedAt: job.completedAt
-                )
-                return CiRun.JobRow(
-                    id: job.id, title: job.check,
-                    subtitle: Copy.runSubtitle
-                        .replacingOccurrences(of: "{number}", with: "\(job.runNumber)")
-                        .replacingOccurrences(of: "{repo}", with: job.repo),
-                    glyph: glyph, tone: tone,
-                    duration: PrChecks.checkDuration(check, now: now)
-                )
-            }
+        dc([]) { try runnerRecentJobs(deviceId: deviceId, jobs: jobs.map(\.dc), nowMs: CiRun.nowMs(now)) }.map {
+            CiRun.JobRow($0, runner: true)
+        }
     }
 
     // MARK: - The specimen (fixture `specimen` + `recentJobs[0]`)

@@ -756,6 +756,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_domain_ffi_checksum_func_ci_run_log_view(
     ): Int
+    external fun uniffi_domain_ffi_checksum_func_ci_run_page(
+    ): Int
     external fun uniffi_domain_ffi_checksum_func_ci_run_status(
     ): Int
     external fun uniffi_domain_ffi_checksum_func_ci_run_status_tone(
@@ -848,6 +850,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_domain_ffi_checksum_func_diff_file_tree(
     ): Int
+    external fun uniffi_domain_ffi_checksum_func_diff_file_tree_compact(
+    ): Int
     external fun uniffi_domain_ffi_checksum_func_diff_from_pull_file(
     ): Int
     external fun uniffi_domain_ffi_checksum_func_diff_line_max(
@@ -855,6 +859,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_domain_ffi_checksum_func_diff_merge_files_by_path(
     ): Int
     external fun uniffi_domain_ffi_checksum_func_diff_parse(
+    ): Int
+    external fun uniffi_domain_ffi_checksum_func_diff_parse_compact(
     ): Int
     external fun uniffi_domain_ffi_checksum_func_diff_parse_patch(
     ): Int
@@ -984,6 +990,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_run_log_view(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_ci_run_page(`run`: RustBuffer.ByValue,`jobs`: RustBuffer.ByValue,`pullRequest`: RustBuffer.ByValue,`author`: RustBuffer.ByValue,`nowMs`: Long,`selected`: RustBuffer.ByValue,`selectedSteps`: RustBuffer.ByValue,`log`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_run_status(`state`: RustBuffer.ByValue,`jobs`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_run_status_tone(`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1076,6 +1084,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_diff_file_tree(`files`: RustBuffer.ByValue,`query`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_diff_file_tree_compact(`files`: RustBuffer.ByValue,`query`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_diff_from_pull_file(`filename`: RustBuffer.ByValue,`previousFilename`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,`additions`: Long,`deletions`: Long,`patch`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_diff_line_max(uniffi_out_err: UniffiRustCallStatus, 
@@ -1083,6 +1093,8 @@ internal object UniffiLib {
     external fun uniffi_domain_ffi_fn_func_diff_merge_files_by_path(`files`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_diff_parse(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_domain_ffi_fn_func_diff_parse_compact(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_diff_parse_patch(`path`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,`patch`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1542,6 +1554,25 @@ public object FfiConverterString: FfiConverter<String, RustBuffer.ByValue> {
         val byteBuf = toUtf8(value)
         buf.putInt(byteBuf.limit())
         buf.put(byteBuf)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
+    override fun read(buf: ByteBuffer): ByteArray {
+        val len = buf.getInt()
+        val byteArr = ByteArray(len)
+        buf.get(byteArr)
+        return byteArr
+    }
+    override fun allocationSize(value: ByteArray): ULong {
+        return 4UL + value.size.toULong()
+    }
+    override fun write(value: ByteArray, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        buf.put(value)
     }
 }
 
@@ -4399,6 +4430,109 @@ public object FfiConverterTypeDcCiRunOutcome: FfiConverterRustBuffer<DcCiRunOutc
             FfiConverterString.write(value.`glyph`, buf)
             FfiConverterString.write(value.`tone`, buf)
             FfiConverterOptionalString.write(value.`jobId`, buf)
+    }
+}
+
+
+
+/**
+ * #EXP-2453: everything ONE draw of the run page reads, from one crossing
+ * of the run and its jobs (the page asked ten functions before, each taking
+ * the jobs across again). `selected` = the job the page shows (`None` = the
+ * default job); `selected_steps` = its steps, `log` = its log as read so far.
+ */
+data class DcCiRunPage (
+    /**
+     * The job shown: `selected` when it names one of the run's, else
+     * `defaultJob`.
+     */
+    var `selected`: kotlin.String?
+    , 
+    var `chips`: List<DcCiRunChip>
+    , 
+    var `actions`: DcCiRunActions
+    , 
+    var `jobRows`: List<DcCiJobListRow>
+    , 
+    var `jobsCaption`: kotlin.String
+    , 
+    /**
+     * Per job (input order): `jobStatus`.
+     */
+    var `jobStatuses`: List<DcCiRunStatus>
+    , 
+    /**
+     * The shown job's `jobSummary`.
+     */
+    var `selectedSummary`: kotlin.String?
+    , 
+    /**
+     * `steps` of `selected_steps`.
+     */
+    var `selectedSteps`: List<DcCiTraceItem>
+    , 
+    /**
+     * `logView` of the log (empty without one).
+     */
+    var `logView`: DcCiLogView
+    , 
+    /**
+     * `failureSummary` of the shown job when it failed and its log is read.
+     */
+    var `failureSummary`: DcCiFailureSummary?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDcCiRunPage: FfiConverterRustBuffer<DcCiRunPage> {
+    override fun read(buf: ByteBuffer): DcCiRunPage {
+        return DcCiRunPage(
+            FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceTypeDcCiRunChip.read(buf),
+            FfiConverterTypeDcCiRunActions.read(buf),
+            FfiConverterSequenceTypeDcCiJobListRow.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeDcCiRunStatus.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceTypeDcCiTraceItem.read(buf),
+            FfiConverterTypeDcCiLogView.read(buf),
+            FfiConverterOptionalTypeDcCiFailureSummary.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DcCiRunPage) = (
+            FfiConverterOptionalString.allocationSize(value.`selected`) +
+            FfiConverterSequenceTypeDcCiRunChip.allocationSize(value.`chips`) +
+            FfiConverterTypeDcCiRunActions.allocationSize(value.`actions`) +
+            FfiConverterSequenceTypeDcCiJobListRow.allocationSize(value.`jobRows`) +
+            FfiConverterString.allocationSize(value.`jobsCaption`) +
+            FfiConverterSequenceTypeDcCiRunStatus.allocationSize(value.`jobStatuses`) +
+            FfiConverterOptionalString.allocationSize(value.`selectedSummary`) +
+            FfiConverterSequenceTypeDcCiTraceItem.allocationSize(value.`selectedSteps`) +
+            FfiConverterTypeDcCiLogView.allocationSize(value.`logView`) +
+            FfiConverterOptionalTypeDcCiFailureSummary.allocationSize(value.`failureSummary`)
+    )
+
+    override fun write(value: DcCiRunPage, buf: ByteBuffer) {
+            FfiConverterOptionalString.write(value.`selected`, buf)
+            FfiConverterSequenceTypeDcCiRunChip.write(value.`chips`, buf)
+            FfiConverterTypeDcCiRunActions.write(value.`actions`, buf)
+            FfiConverterSequenceTypeDcCiJobListRow.write(value.`jobRows`, buf)
+            FfiConverterString.write(value.`jobsCaption`, buf)
+            FfiConverterSequenceTypeDcCiRunStatus.write(value.`jobStatuses`, buf)
+            FfiConverterOptionalString.write(value.`selectedSummary`, buf)
+            FfiConverterSequenceTypeDcCiTraceItem.write(value.`selectedSteps`, buf)
+            FfiConverterTypeDcCiLogView.write(value.`logView`, buf)
+            FfiConverterOptionalTypeDcCiFailureSummary.write(value.`failureSummary`, buf)
     }
 }
 
@@ -8810,6 +8944,34 @@ public object FfiConverterSequenceTypeDcCiRunKind: FfiConverterRustBuffer<List<D
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeDcCiRunStatus: FfiConverterRustBuffer<List<DcCiRunStatus>> {
+    override fun read(buf: ByteBuffer): List<DcCiRunStatus> {
+        val len = buf.getInt()
+        return List<DcCiRunStatus>(len) {
+            FfiConverterTypeDcCiRunStatus.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DcCiRunStatus>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDcCiRunStatus.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DcCiRunStatus>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDcCiRunStatus.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceSequenceString: FfiConverterRustBuffer<List<List<kotlin.String>>> {
     override fun read(buf: ByteBuffer): List<List<kotlin.String>> {
         val len = buf.getInt()
@@ -9488,6 +9650,28 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
     
         
         FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * #EXP-2453: the run page's whole read ([`DcCiRunPage`]) in one call.
+         */
+    @Throws(DcException::class) fun `ciRunPage`(`run`: DcCiRun, `jobs`: List<DcCiJob>, `pullRequest`: DcCiPullRequest?, `author`: kotlin.String?, `nowMs`: kotlin.Long, `selected`: kotlin.String?, `selectedSteps`: List<DcCiStep>, `log`: kotlin.String?): DcCiRunPage {
+            return FfiConverterTypeDcCiRunPage.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_ci_run_page(
+    
+        
+        FfiConverterTypeDcCiRun.lower(`run`),
+        FfiConverterSequenceTypeDcCiJob.lower(`jobs`),
+        FfiConverterOptionalTypeDcCiPullRequest.lower(`pullRequest`),
+        FfiConverterOptionalString.lower(`author`),
+        FfiConverterLong.lower(`nowMs`),
+        FfiConverterOptionalString.lower(`selected`),
+        FfiConverterSequenceTypeDcCiStep.lower(`selectedSteps`),
+        FfiConverterOptionalString.lower(`log`),_status)
 }
     )
     }
@@ -10190,6 +10374,27 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
     
 
         /**
+         * #EXP-2453: `fileTree` over bytes both ways (a tree crosses record by
+         * record at ~1 µs a node on iOS, a filter keystroke rebuilds it). In: u32
+         * files, then per file: str path, u32 additions, u32 deletions. Out: u32
+         * roots, then per node in preorder: u8 kind (DcDiffTreeKind order), str path,
+         * str name, u32 additions, u32 deletions, u32 files, i32 index (-1 = a
+         * directory), u32 children (`str` = u32 byte length + UTF-8; little-endian).
+         */
+    @Throws(DcException::class) fun `diffFileTreeCompact`(`files`: kotlin.ByteArray, `query`: kotlin.String): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_diff_file_tree_compact(
+    
+        
+        FfiConverterByteArray.lower(`files`),
+        FfiConverterString.lower(`query`),_status)
+}
+    )
+    }
+    
+
+        /**
          * `fromPullFile`: one GitHub PullFile.
          */
     @Throws(DcException::class) fun `diffFromPullFile`(`filename`: kotlin.String, `previousFilename`: kotlin.String?, `status`: kotlin.String, `additions`: kotlin.Long, `deletions`: kotlin.Long, `patch`: kotlin.String?): DcDiffFile {
@@ -10245,6 +10450,35 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
             return FfiConverterTypeDcDiffParsed.lift(
     uniffiRustCallWithError(DcException) { _status ->
     UniffiLib.uniffi_domain_ffi_fn_func_diff_parse(
+    
+        
+        FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * #EXP-2453: `parse` as ONE byte payload, for a screen that renders the
+         * whole diff: a `DcDiffParsed` crosses record by record (~1 µs a line on
+         * iOS), this crosses as one copy. Every per-file and per-hunk label the
+         * renderer asks for rides along, so drawing a diff makes no further call.
+         * Layout (little-endian; `str` = u32 byte length + UTF-8; `opt` = u8 0/1):
+         * i32 truncated lines (-1 = whole), u32 files, then per file:
+         * str path, opt str previous path, u8 status (DcDiffStatus order),
+         * u32 additions, u32 deletions, u8 binary, str additions label,
+         * str deletions label, u32 hunks, then per hunk:
+         * u32 old start, u32 old lines, u32 new start, u32 new lines,
+         * str header, u32 unchanged lines above it (`unchangedBefore` for the
+         * first, else `unchangedBetween` the previous and it), str its
+         * `unchangedLabel` (empty when 0), u32 lines, then per line:
+         * u8 kind (DcDiffLineKind order), i32 old no (-1 = none),
+         * i32 new no (-1 = none), str text.
+         */
+    @Throws(DcException::class) fun `diffParseCompact`(`text`: kotlin.String): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(DcException) { _status ->
+    UniffiLib.uniffi_domain_ffi_fn_func_diff_parse_compact(
     
         
         FfiConverterString.lower(`text`),_status)

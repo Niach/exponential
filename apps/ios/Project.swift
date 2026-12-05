@@ -119,9 +119,8 @@ let expPushDependencies: [TargetDependency] = [.target(name: "ExpPush")] + enetP
 // VAPP-40 / EXP-1457: the FULL eNet node (iroh) in ExpCore, so every install
 // runs a node and registers it with the install registry. The generated
 // binding (COMMITTED, bindings/swift, module `ExponentialNetFFI`) compiles
-// into ExpCore, and only when its library is built (`ENET_NODE`); without it
-// eNet stays off. Its C module and library are named apart from the push
-// build's, so ExpCore and the extension never collide.
+// into ExpCore (`ENET_NODE`). Its C module and library are named apart from
+// the push build's, so ExpCore and the extension never collide.
 // #PERF-11: that library is the app's ONE Rust library: genUI's, the Engine's
 // and eNet's facades in `ExponentialMobileFFI.xcframework` (gitignored; `bash
 // apps/desktop/crates/exponential-mobile-ffi/build-ios.sh`), linked into
@@ -129,33 +128,24 @@ let expPushDependencies: [TargetDependency] = [.target(name: "ExpPush")] + enetP
 // share. The same script writes header-only link stubs where the SDK packages
 // `ExponentialUI` / `ExponentialEngine` look for their own xcframework, so
 // their bindings resolve against ExpCore instead of linking a second copy.
-let mobileFfiPath = "../desktop/crates/exponential-mobile-ffi/out/ExponentialMobileFFI.xcframework"
-let hasEnetNode = FileManager.default.fileExists(atPath: URL(fileURLWithPath: #filePath)
-    .deletingLastPathComponent()
-    .appendingPathComponent(mobileFfiPath)
-    .standardizedFileURL.path)
+// #EXP-2453: REQUIRED since the domain core (`domain-ffi`, module
+// `ExponentialDomainFFI`, every type `Dc…`) carries ExpCore's CI page, CI run,
+// code view and diff rules: its binding compiles from ExpCore/Sources/DomainFFI
+// (a symlink, shared with the SwiftPM package), so build the library before
+// generating the project.
 // #EDE-114: the chat store's binding (`chat-store-ffi`, module
-// `ExponentialChatStoreFFI`) compiles into ExpCore beside it, from the same library.
-// #EXP-2444: so does the domain core's (`domain-ffi`, module
-// `ExponentialDomainFFI`; every type `Dc…`, beside the hand ports until P4c).
-let enetNodeSources: [SourceFileGlob] = hasEnetNode
-    ? [
-        "../desktop/crates/exponential-net-ffi/bindings/swift/ExponentialNetFFI.swift",
-        "../desktop/crates/chat-store-ffi/bindings/swift/ExponentialChatStoreFFI.swift",
-        "../desktop/crates/domain-ffi/bindings/swift/ExponentialDomainFFI.swift",
-    ]
-    : []
+// `ExponentialChatStoreFFI`) compiles into ExpCore beside eNet's, from the same library.
+let enetNodeSources: [SourceFileGlob] = [
+    "../desktop/crates/exponential-net-ffi/bindings/swift/ExponentialNetFFI.swift",
+    "../desktop/crates/chat-store-ffi/bindings/swift/ExponentialChatStoreFFI.swift",
+]
 // iroh's netwatch reads the network paths (Network, SystemConfiguration).
-let enetNodeBinding: [TargetDependency] = hasEnetNode
-    ? [
-        .xcframework(path: "../desktop/crates/exponential-mobile-ffi/out/ExponentialMobileFFI.xcframework"),
-        .sdk(name: "Network", type: .framework),
-        .sdk(name: "SystemConfiguration", type: .framework),
-    ]
-    : []
-let enetNodeSettings: SettingsDictionary = hasEnetNode
-    ? ["SWIFT_ACTIVE_COMPILATION_CONDITIONS": "$(inherited) ENET_NODE"]
-    : [:]
+let enetNodeBinding: [TargetDependency] = [
+    .xcframework(path: "../desktop/crates/exponential-mobile-ffi/out/ExponentialMobileFFI.xcframework"),
+    .sdk(name: "Network", type: .framework),
+    .sdk(name: "SystemConfiguration", type: .framework),
+]
+let enetNodeSettings: SettingsDictionary = ["SWIFT_ACTIVE_COMPILATION_CONDITIONS": "$(inherited) ENET_NODE"]
 
 let sharedDependencies: [TargetDependency] = [
     .external(name: "GRDB"),

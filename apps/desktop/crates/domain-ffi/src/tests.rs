@@ -775,3 +775,194 @@ fn ci_page_index_is_the_snapshot_over_the_rows_it_holds() {
     }
     same(&index, &next, DcCiPagePatch::default());
 }
+
+// #EXP-2453: `diff_parse_compact` = `diff_parse` + the labels, byte for byte.
+#[test]
+fn diff_parse_compact_matches_parse_and_labels() {
+    struct R<'a>(&'a [u8], usize);
+    impl R<'_> {
+        fn take(&mut self, n: usize) -> &[u8] {
+            self.1 += n;
+            &self.0[self.1 - n..self.1]
+        }
+        fn u8(&mut self) -> u8 {
+            self.take(1)[0]
+        }
+        fn u32(&mut self) -> u32 {
+            u32::from_le_bytes(self.take(4).try_into().unwrap())
+        }
+        fn i32(&mut self) -> Option<i32> {
+            Some(i32::from_le_bytes(self.take(4).try_into().unwrap())).filter(|n| *n >= 0)
+        }
+        fn str(&mut self) -> String {
+            let n = self.u32() as usize;
+            String::from_utf8(self.take(n).to_vec()).unwrap()
+        }
+    }
+    let statuses = [DcDiffStatus::Added, DcDiffStatus::Removed, DcDiffStatus::Modified, DcDiffStatus::Renamed, DcDiffStatus::Copied];
+    let kinds = [DcDiffLineKind::Add, DcDiffLineKind::Del, DcDiffLineKind::Context, DcDiffLineKind::Meta];
+    let cases = fixture("diff/cases.json");
+    let mut inputs: Vec<String> = cases.as_array().unwrap().iter().filter_map(|c| c["input"].as_str().map(String::from)).collect();
+    inputs.push(String::new());
+    for input in inputs {
+        let parsed = diff_parse(input.clone()).unwrap();
+        let bytes = diff_parse_compact(input.clone()).unwrap();
+        let mut r = R(&bytes, 0);
+        assert_eq!(r.i32(), parsed.truncated_lines, "{input}");
+        let files = r.u32() as usize;
+        assert_eq!(files, parsed.files.len(), "{input}");
+        for file in &parsed.files {
+            assert_eq!(r.str(), file.path);
+            let previous = if r.u8() == 1 { Some(r.str()) } else { None };
+            assert_eq!(previous, file.previous_path);
+            assert_eq!(statuses[r.u8() as usize], file.status);
+            assert_eq!(r.u32() as i32, file.additions);
+            assert_eq!(r.u32() as i32, file.deletions);
+            assert_eq!(r.u8() == 1, file.binary);
+            assert_eq!(r.str(), diff_additions_label(file.additions).unwrap());
+            assert_eq!(r.str(), diff_deletions_label(file.deletions).unwrap());
+            assert_eq!(r.u32() as usize, file.hunks.len());
+            for (index, hunk) in file.hunks.iter().enumerate() {
+                assert_eq!(
+                    [r.u32() as i32, r.u32() as i32, r.u32() as i32, r.u32() as i32],
+                    [hunk.old_start, hunk.old_lines, hunk.new_start, hunk.new_lines]
+                );
+                assert_eq!(r.str(), hunk.header);
+                let gap = match index {
+                    0 => diff_unchanged_before(hunk.clone()).unwrap(),
+                    _ => diff_unchanged_between(file.hunks[index - 1].clone(), hunk.clone()).unwrap(),
+                };
+                assert_eq!(r.u32() as i32, gap);
+                let label = r.str();
+                assert_eq!(label, if gap > 0 { diff_unchanged_label(gap).unwrap() } else { String::new() });
+                assert_eq!(r.u32() as usize, hunk.lines.len());
+                for line in &hunk.lines {
+                    assert_eq!(kinds[r.u8() as usize], line.kind);
+                    assert_eq!(r.i32(), line.old_no);
+                    assert_eq!(r.i32(), line.new_no);
+                    assert_eq!(r.str(), line.text);
+                }
+            }
+        }
+        assert_eq!(r.1, bytes.len(), "{input}: trailing bytes");
+    }
+}
+
+// #EXP-2453: `ci_run_page` = the run page's single reads, bundled.
+#[test]
+fn ci_run_page_bundles_the_single_reads() {
+    let job = |id: &str, status: &str, conclusion: Option<&str>| DcCiJob {
+        id: id.into(),
+        check: format!("check {id}"),
+        position: 0,
+        status: status.into(),
+        conclusion: conclusion.map(Into::into),
+        reason: None,
+        runner_label: Some("mint".into()),
+        started_at: Some("2026-11-13T10:00:00.000Z".into()),
+        completed_at: (status == "completed").then(|| "2026-11-13T10:08:25.000Z".into()),
+    };
+    let jobs = vec![job("a", "completed", Some("success")), job("b", "completed", Some("failure")), job("c", "in_progress", None)];
+    let run = DcCiRun {
+        id: "r1".into(),
+        number: 7,
+        name: "ci".into(),
+        state: "failure".into(),
+        error: None,
+        sha: "0123456789abcdef".into(),
+        started_at: Some("2026-11-13T10:00:00.000Z".into()),
+        completed_at: None,
+        ref_name: Some("main".into()),
+        provider: None,
+        external_url: None,
+        external_access: None,
+        title: None,
+        created_at: None,
+    };
+    let steps = vec![DcCiStep { name: "build".into(), status: "completed".into(), conclusion: Some("failure".into()), started_at: Some(0), completed_at: Some(5_000) }];
+    let now = 1_794_564_600_000;
+    let log = Some("##[error]boom\n".to_string());
+    for selected in [None, Some("a".to_string()), Some("b".to_string()), Some("gone".to_string())] {
+        let page = ci_run_page(run.clone(), jobs.clone(), None, Some("Ann".into()), now, selected.clone(), steps.clone(), log.clone()).unwrap();
+        let shown = selected.clone().or(ci_run_default_job(jobs.clone(), None).unwrap());
+        assert_eq!(page.selected, shown);
+        assert_eq!(page.chips, ci_run_chips(run.clone(), jobs.clone(), None, Some("Ann".into()), now).unwrap());
+        assert_eq!(page.actions, ci_run_actions(run.clone()).unwrap());
+        assert_eq!(page.job_rows, ci_run_job_rows(jobs.clone(), now).unwrap());
+        assert_eq!(page.jobs_caption, ci_run_jobs_caption(jobs.clone()).unwrap());
+        let statuses: Vec<_> = jobs.iter().map(|j| ci_run_job_status(j.status.clone(), j.conclusion.clone()).unwrap()).collect();
+        assert_eq!(page.job_statuses, statuses);
+        let at = shown.as_deref().and_then(|id| jobs.iter().position(|j| j.id == id));
+        assert_eq!(page.selected_summary, at.map(|i| ci_run_job_summary(jobs[i].clone(), now).unwrap()));
+        assert_eq!(page.selected_steps, ci_run_steps(steps.clone(), now).unwrap());
+        assert_eq!(page.log_view, ci_run_log_view(log.clone().unwrap()).unwrap());
+        let failed = at.filter(|i| statuses[*i] == DcCiRunStatus::Failed);
+        assert_eq!(
+            page.failure_summary,
+            ci_run_failure_summary(failed.map(|i| jobs[i].check.clone()), failed.and(log.clone())).unwrap(),
+            "{selected:?}"
+        );
+    }
+}
+
+// #EXP-2453: `diff_file_tree_compact` = `diff_file_tree`, node for node.
+#[test]
+fn diff_file_tree_compact_matches_the_tree() {
+    fn read(bytes: &[u8], at: &mut usize) -> Vec<DcDiffTreeNode> {
+        let u32_ = |at: &mut usize| {
+            *at += 4;
+            u32::from_le_bytes(bytes[*at - 4..*at].try_into().unwrap())
+        };
+        let count = u32_(at);
+        (0..count)
+            .map(|_| {
+                *at += 1;
+                let kind = if bytes[*at - 1] == 0 { DcDiffTreeKind::Dir } else { DcDiffTreeKind::File };
+                let text = |at: &mut usize| {
+                    let n = u32::from_le_bytes(bytes[*at..*at + 4].try_into().unwrap()) as usize;
+                    *at += 4 + n;
+                    String::from_utf8(bytes[*at - n..*at].to_vec()).unwrap()
+                };
+                let path = text(at);
+                let name = text(at);
+                let additions = u32_(at) as i32;
+                let deletions = u32_(at) as i32;
+                let files = u32_(at) as i64;
+                let index = u32_(at) as i32;
+                let children = read(bytes, at);
+                DcDiffTreeNode { kind, path, name, additions, deletions, files, index: (index >= 0).then_some(index as i64), children }
+            })
+            .collect()
+    }
+    let cases = fixture("diff/tree.json");
+    for case in cases.as_array().unwrap() {
+        let files: Vec<DcDiffFile> = case["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| DcDiffFile {
+                path: text(&f["path"]),
+                previous_path: None,
+                status: DcDiffStatus::Modified,
+                additions: f["additions"].as_i64().unwrap_or(0) as i32,
+                deletions: f["deletions"].as_i64().unwrap_or(0) as i32,
+                binary: false,
+                hunks: Vec::new(),
+            })
+            .collect();
+        for query in ["", "MOD", "  a  "].map(String::from) {
+        let mut input = (files.len() as u32).to_le_bytes().to_vec();
+        for f in &files {
+            input.extend_from_slice(&(f.path.len() as u32).to_le_bytes());
+            input.extend_from_slice(f.path.as_bytes());
+            input.extend_from_slice(&(f.additions as u32).to_le_bytes());
+            input.extend_from_slice(&(f.deletions as u32).to_le_bytes());
+        }
+        let bytes = diff_file_tree_compact(input, query.clone()).unwrap();
+        let mut at = 0;
+        assert_eq!(read(&bytes, &mut at), diff_file_tree(files.clone(), query).unwrap(), "{}", case["name"]);
+        assert_eq!(at, bytes.len());
+        }
+    }
+    assert!(diff_file_tree_compact(vec![1, 0, 0, 0], String::new()).is_err());
+}
