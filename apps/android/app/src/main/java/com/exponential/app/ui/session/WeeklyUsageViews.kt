@@ -187,6 +187,8 @@ internal fun WeeklyUsageSection(view: WeeklyUsage.View) {
  * and the actions in a row (the first filled, the rest outline). `upgrade` opens [WeeklyUsage.UPGRADE_URL];
  * `ownAccount` = THE session account switch ([onOwnAccount], the Usage
  * sheet's account picker — the usage wall's Switch account).
+ * #EXP-2369: the cloud device's hours-used-up Alert draws through this same
+ * Alert in the same slot ([testTag] `cloud-device-limit`, [actionTagPrefix] `cloud-alert`).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -194,6 +196,8 @@ internal fun WeeklyLimitAlert(
     alert: WeeklyUsage.Alert,
     onOwnAccount: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    testTag: String = WeeklyUsage.TestIds.ALERT,
+    actionTagPrefix: String = "weekly-limit",
 ) {
     val uriHandler = LocalUriHandler.current
     val tone = DesignTokens.Semantic.Yellow
@@ -205,7 +209,7 @@ internal fun WeeklyLimitAlert(
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, tone.copy(alpha = 0.6f), RoundedCornerShape(DesignTokens.Radius.Lg))
             .padding(12.dp)
-            .testTag(WeeklyUsage.TestIds.ALERT),
+            .testTag(testTag),
     ) {
         Icon(ExpIcons.uiWarning, contentDescription = null, tint = tone, modifier = Modifier.size(16.dp))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -244,11 +248,34 @@ internal fun WeeklyLimitAlert(
                             mode = PillMode.Action,
                             primary = index == 0,
                             icon = null,
-                            modifier = Modifier.testTag("weekly-limit-${action.id}"),
+                            modifier = Modifier.testTag("$actionTagPrefix-${action.id}"),
                         )
                     }
                 }
             }
         }
     }
+}
+
+/**
+ * #EXP-2369 (cloud-device.json AT A SESSION): the cloud device's
+ * hours-used-up Alert (`limitAlert`) in the weekly Alert's slot over the
+ * composer, drawn by THE same [WeeklyLimitAlert]: `upgrade` opens the weekly
+ * upgradeUrl, `ownAccount` = [onOwnAccount] (the session account switch).
+ * Nothing when the hours are left.
+ */
+@Composable
+internal fun CloudSessionLimitAlert(
+    view: com.exponential.app.domain.CloudDevice.View,
+    onOwnAccount: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val cloud = com.exponential.app.domain.CloudDevice.limitAlert(view.tier, view.activeSeconds, view.periodEnd) ?: return
+    WeeklyLimitAlert(
+        alert = WeeklyUsage.Alert(cloud.title, null, cloud.actions.map { WeeklyUsage.Action(it.key, it.label) }),
+        onOwnAccount = onOwnAccount,
+        modifier = modifier,
+        testTag = CLOUD_SESSION_ALERT_TAG,
+        actionTagPrefix = "cloud-alert",
+    )
 }

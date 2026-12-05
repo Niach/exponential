@@ -721,7 +721,7 @@ private fun DeviceRow(row: TeamSetup.DeviceRow, device: SteerDevice, model: Team
     SetupRow(
         device.deviceLabel,
         icon = deviceIcon(device, isCloudDevice(device)),
-        subtitle = deviceSubtitle(device),
+        subtitle = deviceSubtitle(device, com.exponential.app.ui.components.devicePresence(device).badge?.label),
         afterTitle = badge?.let { kind -> { onWidth -> SetupBadge(row.deviceId, kind, onWidth) } },
     ) {
         GlassSwitch(
@@ -781,7 +781,9 @@ private fun SetupBadge(deviceId: String, kind: String, onWidth: (Dp) -> Unit) {
     LaunchedEffect(width) { if (width > 0f) onWidth(width.dp) }
 }
 
-private fun deviceSubtitle(device: SteerDevice): String {
+/** [cloudState] (#EXP-2369 `devicePresence`): a cloud device that is not
+ *  running reads its state badge's label in place of Online/Offline. */
+private fun deviceSubtitle(device: SteerDevice, cloudState: String? = null): String {
     val platform = when (device.platform) {
         "macos" -> "macOS"
         "linux" -> "Linux"
@@ -789,7 +791,7 @@ private fun deviceSubtitle(device: SteerDevice): String {
         else -> device.platform?.replaceFirstChar { it.uppercase() }.orEmpty()
     }
     val kind = if (device.isServer) "$platform server".trim() else platform
-    return listOf(kind, if (device.online) "Online" else "Offline").filter { it.isNotEmpty() }.joinToString(" · ")
+    return listOf(kind, cloudState ?: if (device.online) "Online" else "Offline").filter { it.isNotEmpty() }.joinToString(" · ")
 }
 
 /** The catalog Alert (info): the glyph, the title, the body. */

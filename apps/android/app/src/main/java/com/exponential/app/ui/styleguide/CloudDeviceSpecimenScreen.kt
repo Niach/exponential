@@ -101,6 +101,10 @@ fun CloudDeviceSpecimenScreen(part: String? = null) {
                 Caption("limit")
                 Title()
                 CloudDeviceSections(s.limit, SPECIMEN_VERSION)
+                // AT A SESSION (`sessionAlert`): the same Alert in the slot
+                // over a session's composer (Use own account inert here).
+                Caption("session")
+                com.exponential.app.ui.session.CloudSessionLimitAlert(s.limit, onOwnAccount = {}, modifier = Modifier.padding(horizontal = 12.dp))
                 }
             }
         }

@@ -162,8 +162,9 @@ internal fun LaunchOptionsSection(
                 // surface keeps the form row as its trigger. A binding takes
                 // any trigger-capable machine, offline or signed out (the
                 // schedule catches up); only a launch gates on startability.
+                val presenceSource = LocalCloudDeviceSource.current
                 DevicePicker(
-                    devices = devices.map { it.toPickerDevice(startGate = !binding) },
+                    devices = devices.map { it.toPickerDevice(startGate = !binding, presence = presenceSource.presence(it)) },
                     value = device?.deviceId,
                     onChange = onDeviceChange,
                     title = deviceLabel,

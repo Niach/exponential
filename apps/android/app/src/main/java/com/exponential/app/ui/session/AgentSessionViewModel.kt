@@ -390,6 +390,13 @@ class AgentSessionViewModel @AssistedInject constructor(
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    /** #EXP-2369 (cloud-device.json AT A SESSION): the host's devices ROW id,
+     *  the key a cloud_devices row names its device by. */
+    val hostDeviceRowId: StateFlow<String?> = hostDeviceRow
+        .map { it?.id }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     /** The host device's synced launch defaults — the composer's model pin
      *  falls back to them before the relay names the model in force. */
     val hostLaunchDefaults: StateFlow<DeviceLaunchDefaults?> = hostDeviceRow

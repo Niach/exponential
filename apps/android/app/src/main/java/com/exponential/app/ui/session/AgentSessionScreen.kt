@@ -1,6 +1,7 @@
 package com.exponential.app.ui.session
 
 import com.exponential.app.data.steer.tailFeedRow
+import com.exponential.app.domain.CloudDevice
 import com.exponential.app.domain.FindInChat
 import com.exponential.app.domain.MessageDelivery
 import com.exponential.app.domain.TaskQueue
@@ -6278,6 +6279,16 @@ internal fun SessionComposer(
     // opens the sheet when only the week has something to say (web
     // `percent ?? weekly.percent`).
     val weekly = rememberWeeklyUsage(viewModel, poll = true)
+    // #EXP-2369 (cloud-device.json AT A SESSION): a session on a cloud device
+    // with the period's hours used up draws the cloud Alert in the weekly
+    // Alert's slot; ONE Alert (the cloud one wins), Send off while one shows.
+    val hostRowId by viewModel.hostDeviceRowId.collectAsStateWithLifecycle()
+    val cloudSource = com.exponential.app.ui.components.LocalCloudDeviceSource.current
+    val cloudView = hostRowId?.let { cloudSource.view(it) }
+    val sessionAlert = CloudDevice.sessionAlert(
+        cloudView?.let { CloudDevice.CloudLimitInput(it.tier, it.activeSeconds, it.periodEnd) },
+        weekly?.alert != null,
+    )
     val contextPercent = AgentUsagePresentation.contextPercent(sessionUsage) ?: weekly?.percent
     val hasUsage = contextPercent != null
     val hostLaunchDefaults by viewModel.hostLaunchDefaults.collectAsStateWithLifecycle()
@@ -6652,12 +6663,19 @@ internal fun SessionComposer(
             // #EXP-2370: the week used up on the Exponential AI account = THE
             // inline Alert at the composer's top edge (never in the
             // transcript); `ownAccount` = the Usage sheet's account switch.
-            weekly?.alert?.let { alert ->
-                WeeklyLimitAlert(
-                    alert = alert,
-                    onOwnAccount = onOpenUsage,
-                    modifier = Modifier.padding(bottom = 6.dp),
-                )
+            // #EXP-2369: or the cloud device's hours-used-up Alert, same look,
+            // same slot, same account switch (`sessionAlert` picks ONE).
+            when (sessionAlert.alert) {
+                "cloud" -> cloudView?.let {
+                    CloudSessionLimitAlert(it, onOwnAccount = onOpenUsage, modifier = Modifier.padding(bottom = 6.dp))
+                }
+                "weekly" -> weekly?.alert?.let { alert ->
+                    WeeklyLimitAlert(
+                        alert = alert,
+                        onOwnAccount = onOpenUsage,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                }
             }
             // EXP-1211: the quick replies sit directly above the card, and
             // hide whenever the composer does (the ask dock). Web's `/` menu
@@ -6818,7 +6836,8 @@ internal fun SessionComposer(
                     onInterrupt = viewModel::interrupt,
                     // #EXP-2370: walled on the Exponential AI account = no Send
                     // (Stop still stops a running turn).
-                    sendDisabled = weekly?.sendDisabled == true,
+                    // #EXP-2369: or the cloud device's hours used up (`sessionAlert`).
+                    sendDisabled = weekly?.sendDisabled == true || sessionAlert.sendDisabled,
                     expanded = expanded,
                     onExpandedChange = onExpandedChange,
                     attach = attach,
@@ -7901,3 +7920,6 @@ internal fun sentInputBubbles(
         }
     return if (older.isEmpty()) newest else (older + newest).sortedWith(compareBy({ it.createdAt }, { it.key }))
 }
+
+/** #EXP-2369 (cloud-device.json): the session's cloud limit Alert's testId. */
+internal const val CLOUD_SESSION_ALERT_TAG = "cloud-device-limit"

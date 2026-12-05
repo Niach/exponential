@@ -108,6 +108,27 @@ val LocalCloudDeviceSource = staticCompositionLocalOf<CloudDeviceSource> { NoClo
 @Composable
 fun isCloudDevice(device: SteerDevice): Boolean = LocalCloudDeviceSource.current.isCloud(device.rowId)
 
+/**
+ * #EXP-2369 (cloud-device.json PRESENCE IN LISTS, `devicePresence`): how a
+ * device row in a list draws its presence. A cloud device that is not running
+ * = no live dot, not muted, its state badge ([CloudPresenceBadge]) in place
+ * of the online dot / Offline line; every other device keeps the heartbeat.
+ */
+fun CloudDeviceSource.presence(device: SteerDevice): CloudDevice.Presence {
+    val view = device.rowId?.let(::view)
+    return CloudDevice.devicePresence(device.online, view?.let { CloudDevice.CloudPresenceInput(it.state, it.queued) })
+}
+
+/** [CloudDeviceSource.presence] through the composition's seam. */
+@Composable
+fun devicePresence(device: SteerDevice): CloudDevice.Presence = LocalCloudDeviceSource.current.presence(device)
+
+/** The state badge a list row draws where its online dot goes (the header's state badge). */
+@Composable
+fun CloudPresenceBadge(badge: CloudDevice.Badge, modifier: Modifier = Modifier) {
+    GlassPill(badge.label, size = PillSize.Sm, dot = toneColor(badge.tone), modifier = modifier.testTag("cloud-device-presence"))
+}
+
 /** The failed-action toast of an action through the seam. */
 @Composable
 fun rememberCloudAction(): (action: String, tier: String?) -> Unit {

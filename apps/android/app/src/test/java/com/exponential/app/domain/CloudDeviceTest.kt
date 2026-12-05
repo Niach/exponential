@@ -233,4 +233,29 @@ class CloudDeviceTest {
     fun kindCases() {
         for (c in cases("kindCases")) assertEquals(c.name, c.str("expected"), CloudDevice.kindIcon(c.str("kind")))
     }
+
+    @Test
+    fun sessionAlertCases() {
+        for (c in cases("sessionAlertCases")) {
+            val cloud = c["cloud"]!!.takeIf { it !is JsonNull }?.jsonObject?.let {
+                CloudDevice.CloudLimitInput(it.str("tier"), it.long("activeSeconds"), it.str("periodEnd"))
+            }
+            val e = c["expected"]!!.jsonObject
+            val want = CloudDevice.SessionAlert(e.strOrNull("alert"), e.bool("sendDisabled"))
+            assertEquals(c.name, want, CloudDevice.sessionAlert(cloud, c.bool("weeklyAlert")))
+        }
+    }
+
+    @Test
+    fun presenceCases() {
+        for (c in cases("presenceCases")) {
+            val cloud = c["cloud"]!!.takeIf { it !is JsonNull }?.jsonObject?.let {
+                CloudDevice.CloudPresenceInput(it.str("state"), it.bool("queued"))
+            }
+            val e = c["expected"]!!.jsonObject
+            val badge = e["badge"]!!.takeIf { it !is JsonNull }?.jsonObject?.let { CloudDevice.Badge(it.str("label"), it.str("tone")) }
+            val want = CloudDevice.Presence(e.bool("online"), e.bool("muted"), badge)
+            assertEquals(c.name, want, CloudDevice.devicePresence(c.bool("online"), cloud))
+        }
+    }
 }
