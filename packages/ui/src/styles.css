@@ -288,12 +288,14 @@ html {
   --space-lg: 16px;
   --space-xl: 24px;
   --space-xl2: 32px;
+  --type-size-caption: 11px;
   --type-size-xs: 12px;
   --type-size-sm: 14px;
   --type-size-base: 16px;
   --type-size-lg: 18px;
   --type-size-xl: 20px;
   --type-size-xl2: 24px;
+  --type-line-height-caption: 16px;
   --type-line-height-xs: 16px;
   --type-line-height-sm: 20px;
   --type-line-height-base: 24px;
@@ -536,6 +538,14 @@ html {
    custom animation through the `--animate-*` theme namespace, keyframes and
    all; always used behind `motion-safe:`. */
 @theme {
+  /* EXP-2429 — the one type step under text-xs: `text-caption` = tokens.json
+     `type.size.caption` / `lineHeight.caption` (11/16) on the rem ladder
+     like text-xs…2xl, so it grows with the md+ root like its neighbours.
+     Meta lines, timestamps and small badges use it; no arbitrary 10 or
+     11px sizes beside it (design-tokens.test.ts). */
+  --text-caption: 0.6875rem;
+  --text-caption--line-height: calc(1 / 0.6875);
+
   --animate-progress-indeterminate: progress-indeterminate 1.4s
     cubic-bezier(0.65, 0, 0.35, 1) infinite;
 

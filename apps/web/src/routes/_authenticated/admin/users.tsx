@@ -137,7 +137,7 @@ function GithubStatus({ user }: { user: AdminUser }) {
       title={`GitHub connected · ${repos} shared`}
     >
       <Pill className="max-w-full truncate whitespace-nowrap">connected</Pill>
-      <span className="text-[11px] text-muted-foreground">{repos}</span>
+      <span className="text-caption text-muted-foreground">{repos}</span>
     </div>
   )
 }

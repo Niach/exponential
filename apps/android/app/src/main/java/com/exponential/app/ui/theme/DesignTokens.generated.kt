@@ -195,6 +195,7 @@ object DesignTokens {
         const val BaseSize: Int = 16
 
         object Size {
+            const val Caption: Int = 11
             const val Xs: Int = 12
             const val Sm: Int = 14
             const val Base: Int = 16
@@ -204,6 +205,7 @@ object DesignTokens {
         }
 
         object LineHeight {
+            const val Caption: Int = 16
             const val Xs: Int = 16
             const val Sm: Int = 20
             const val Base: Int = 24

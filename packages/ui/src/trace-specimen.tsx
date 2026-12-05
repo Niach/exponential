@@ -80,7 +80,7 @@ function ModelLine({
         <TraceDescription
           className={
             badge
-              ? `rounded-full border border-border px-1.5 text-[0.625rem] leading-4`
+              ? `rounded-full border border-border px-1.5 text-caption leading-4`
               : undefined
           }
         >

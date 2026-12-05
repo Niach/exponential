@@ -235,7 +235,7 @@ function PlanCardLiveSurface({
       data-disabled={disabled || undefined}
       className="mt-3 flex flex-col gap-1.5"
     >
-      {caption && <div className="text-[0.6875rem] font-medium text-muted-foreground">{PLAN_CARD_COPY.surface}</div>}
+      {caption && <div className="text-caption font-medium text-muted-foreground">{PLAN_CARD_COPY.surface}</div>}
       <div
         // `inert`: an answered card's surface takes no input at all.
         inert={disabled || undefined}
@@ -335,7 +335,7 @@ export function PlanCardOptions({
             <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
               <span>{option.label}</span>
               {option.description && (
-                <span className="text-[0.6875rem] font-normal text-muted-foreground">{option.description}</span>
+                <span className="text-caption font-normal text-muted-foreground">{option.description}</span>
               )}
             </span>
             {!multi && selected && <CheckIcon className="ml-auto size-3.5 shrink-0 text-foreground" />}
@@ -370,7 +370,7 @@ export function PlanCardCustomField({
 
 /** The choose caption under a prompt. */
 export function PlanCardCaption({ children }: { children: ReactNode }) {
-  return <div className="text-[0.6875rem] text-muted-foreground">{children}</div>
+  return <div className="text-caption text-muted-foreground">{children}</div>
 }
 
 /** One plan question: the prompt (strong), Choose one / Choose any, the
@@ -559,7 +559,7 @@ export function PlanCardFooter({
         </span>
       </div>
       {decision && !decision.rejecting && blocked && (
-        <div data-testid={PLAN_CARD_TEST_IDS.issue} className="text-[0.6875rem] text-yellow-400">
+        <div data-testid={PLAN_CARD_TEST_IDS.issue} className="text-caption text-yellow-400">
           {PLAN_CARD_COPY.answerIssues[blocked]}
         </div>
       )}

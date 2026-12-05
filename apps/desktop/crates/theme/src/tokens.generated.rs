@@ -208,6 +208,7 @@ pub mod typography {
     pub const BASE_SIZE: f32 = 16.0;
 
     pub mod size {
+        pub const CAPTION: f32 = 11.0;
         pub const XS: f32 = 12.0;
         pub const SM: f32 = 14.0;
         pub const BASE: f32 = 16.0;
@@ -217,6 +218,7 @@ pub mod typography {
     }
 
     pub mod line_height {
+        pub const CAPTION: f32 = 16.0;
         pub const XS: f32 = 16.0;
         pub const SM: f32 = 20.0;
         pub const BASE: f32 = 24.0;

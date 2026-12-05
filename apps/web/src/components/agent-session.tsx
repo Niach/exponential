@@ -3209,7 +3209,7 @@ function QuestionPrompt({
       onAnswer={answer}
     >
       {answerState?.status === `error` && (
-        <div className="mt-1.5 text-[0.6875rem] text-yellow-400">
+        <div className="mt-1.5 text-caption text-yellow-400">
           No confirmation from the desktop. Pick again to retry.
         </div>
       )}
@@ -3728,7 +3728,7 @@ function AskStepperCard({
       label={header ?? (submitStep ? `Review answers` : `Question`)}
       meta={
         view.total > 1 ? (
-          <span className="shrink-0 text-[0.6875rem] text-muted-foreground">
+          <span className="shrink-0 text-caption text-muted-foreground">
             {current && !submitStep
               ? `${view.position} of ${view.total}`
               : `${view.total} questions`}
@@ -3927,7 +3927,7 @@ function PermissionRow({
         </span>
         {detail && (
           <span
-            className="truncate font-mono text-[0.6875rem] text-muted-foreground"
+            className="truncate font-mono text-caption text-muted-foreground"
             title={detail}
           >
             {detail}
@@ -3935,7 +3935,7 @@ function PermissionRow({
         )}
       </div>
       {active && (
-        <div className="pl-5 text-[0.6875rem] text-muted-foreground">
+        <div className="pl-5 text-caption text-muted-foreground">
           Approve on the desktop, or reply below to continue.
         </div>
       )}
@@ -4057,7 +4057,7 @@ function SubagentLineRow({
             tooltip={subagentLabel(summary)}
             description={
               model.description ? (
-                <TraceDescription className="rounded-full border border-border px-1.5 text-[0.625rem] leading-4">
+                <TraceDescription className="rounded-full border border-border px-1.5 text-caption leading-4">
                   {model.description}
                 </TraceDescription>
               ) : null
@@ -4172,16 +4172,16 @@ function AgentConversation({
             {subagentLabel(summary)}
           </span>
           {summary.title && (
-            <span className="shrink-0 text-[0.6875rem]">{summary.agentType}</span>
+            <span className="shrink-0 text-caption">{summary.agentType}</span>
           )}
           {!summary.done && (
             <UiLoadingIcon className="size-3 shrink-0 animate-spin" />
           )}
-          <span className="shrink-0 text-[0.6875rem]">
+          <span className="shrink-0 text-caption">
             {summary.done ? `done` : `running`}
           </span>
           {summary.detail && (
-            <span className="truncate text-[0.6875rem]" title={summary.detail}>
+            <span className="truncate text-caption" title={summary.detail}>
               {summary.detail}
             </span>
           )}
@@ -4538,7 +4538,7 @@ function ExpToolResult({
   if (kind === `pr`) {
     if (!preview.url) return null
     return (
-      <div className="ml-5 min-w-0 pt-0.5 text-[0.6875rem]">
+      <div className="ml-5 min-w-0 pt-0.5 text-caption">
         <a
           href={preview.url}
           target="_blank"
@@ -4554,7 +4554,7 @@ function ExpToolResult({
   if (kind === `list`) {
     if (preview.count === undefined) return null
     return (
-      <div className="ml-5 pt-0.5 text-[0.6875rem] text-muted-foreground">
+      <div className="ml-5 pt-0.5 text-caption text-muted-foreground">
         {`${preview.count} result${preview.count === 1 ? `` : `s`}`}
       </div>
     )

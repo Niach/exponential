@@ -67,7 +67,7 @@ export function UsageWindows({
       >
         {windows.map((window) => (
           <div key={window.key} className="flex items-center gap-1.5">
-            <span className="w-8 shrink-0 truncate text-[10px] leading-none text-muted-foreground">
+            <span className="w-8 shrink-0 truncate text-caption leading-none text-muted-foreground">
               {window.label}
             </span>
             <Meter value={window.percent} tone={tone(window)} className="h-1 min-w-8 flex-1" />
@@ -87,14 +87,14 @@ export function UsageWindows({
         {windows.map((window) => (
           <div key={window.key} className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex min-w-0 items-center gap-1.5">
-              <span className="shrink-0 text-[10px] text-muted-foreground">{window.label}</span>
+              <span className="shrink-0 text-caption text-muted-foreground">{window.label}</span>
               <Meter value={window.percent} tone={tone(window)} className="h-1 min-w-4 flex-1" />
-              <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+              <span className="shrink-0 text-caption tabular-nums text-muted-foreground">
                 {`${window.percent}%`}
               </span>
             </div>
             {window.caption && (
-              <span className="truncate text-center text-[10px] text-muted-foreground">
+              <span className="truncate text-center text-caption text-muted-foreground">
                 {window.caption}
               </span>
             )}
@@ -116,7 +116,7 @@ export function UsageWindows({
             {/* EXP-1627: the title never truncates; the reset caption gives way. */}
             <span className="flex-1 whitespace-nowrap text-xs">{window.label}</span>
             {window.caption && (
-              <span className="min-w-0 truncate text-[11px] text-muted-foreground">
+              <span className="min-w-0 truncate text-caption text-muted-foreground">
                 {window.caption}
               </span>
             )}
@@ -129,7 +129,7 @@ export function UsageWindows({
           </div>
         </div>
       ))}
-      {footnote && <p className="text-[11px] text-muted-foreground">{footnote}</p>}
+      {footnote && <p className="text-caption text-muted-foreground">{footnote}</p>}
     </div>
   )
 }

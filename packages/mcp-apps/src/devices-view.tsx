@@ -225,7 +225,7 @@ function DeviceCard({
               {label}
             </span>
             {device.version && (
-              <span className="shrink-0 text-[10px] text-muted-foreground/60">
+              <span className="shrink-0 text-caption text-muted-foreground/60">
                 v{device.version}
               </span>
             )}
@@ -245,7 +245,7 @@ function DeviceCard({
               <span className="truncate">{deviceStatusText(device)}</span>
             </div>
             {shared && (
-              <span className="shrink-0 rounded-sm border border-border/60 px-1 text-[10px] text-muted-foreground">
+              <span className="shrink-0 rounded-sm border border-border/60 px-1 text-caption text-muted-foreground">
                 Shared
               </span>
             )}

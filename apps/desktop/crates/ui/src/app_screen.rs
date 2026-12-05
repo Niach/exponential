@@ -1428,8 +1428,9 @@ impl AppScreenView {
                 .child(div().flex_1().font_weight(FontWeight::MEDIUM).child(viewing_label(number)))
                 .when(can_write && number != published, |row| {
                     row.child(
+                        // #EXP-2429: outline; the header's Publish is the one primary.
                         Button::new("app-viewing-publish")
-                            .primary()
+                            .outline()
                             .web_sm()
                             .cursor_pointer()
                             .label(APPS.copy.publish.clone())

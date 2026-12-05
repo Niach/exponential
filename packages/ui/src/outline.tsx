@@ -33,7 +33,7 @@ export function Outline({
   return (
     <nav data-testid="outline" className={cn(`flex min-w-0 flex-col gap-0.5`, className)}>
       {caption && (
-        <div className="px-2 pb-2 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">{caption}</div>
+        <div className="px-2 pb-2 text-caption font-medium tracking-wider text-muted-foreground uppercase">{caption}</div>
       )}
       {entries.map((entry) => {
         const on = entry.id === active

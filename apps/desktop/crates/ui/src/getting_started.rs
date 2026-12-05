@@ -3,7 +3,7 @@
 //! specifies ×4: a header row (title, the muted `{done} of {total}`, a
 //! progress meter, a trailing Docs button) in the group band, over flat
 //! flat hairline-divided rows (the fixture's list; EXP-1557), one per visible step: done rows muted with a green
-//! check, the ONE next row expanded (its `why` + a primary `cta` button),
+//! check, the ONE next row expanded (its `why` + an outline `cta` button),
 //! later rows plain with a quiet chevron ([`GettingStartedList`]).
 //!
 //! [`derive_getting_started`] is the pure model (web `deriveGettingStarted`),
@@ -1184,8 +1184,9 @@ fn step_row(
             .text_color(muted)
             .child(NEXT_LABEL);
         let cta_team = team.clone();
+        // #EXP-2429: outline; the screen's one primary is its own (New issue).
         let cta = Button::new(TEST_ID_CTA)
-            .primary()
+            .outline()
             .web_sm()
             .label(step.cta)
             .when_some(cta_team, |this, team| {

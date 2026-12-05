@@ -154,7 +154,7 @@ export function BarStrip({
       {/* The readout sits in this row while hovering, so the caption yields. */}
       <div
         className={cn(
-          `mb-1 flex h-3 items-center justify-end text-[10px] leading-none text-muted-foreground tabular-nums`,
+          `mb-1 flex h-3 items-center justify-end text-caption leading-none text-muted-foreground tabular-nums`,
           hover !== null && `invisible`
         )}
       >

@@ -50,7 +50,7 @@ describe(`UsageWindows`, () => {
     const { getByText } = render(<UsageWindows windows={WINDOWS} />)
     expect(getByText(`Current session`).className).toContain(`text-xs`)
     expect(getByText(`Current session`).className).not.toContain(`font-medium`)
-    expect(getByText(`resets in 1h 4m`).className).toContain(`text-[11px]`)
+    expect(getByText(`resets in 1h 4m`).className).toContain(`text-caption`)
   })
 
   it(`an explicit tone beats the percent's own`, () => {

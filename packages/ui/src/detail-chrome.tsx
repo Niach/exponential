@@ -63,7 +63,7 @@ export function CollapsedTitle({
       )}
     >
       {identifier !== undefined && identifier !== null && (
-        <span className="flex max-w-full items-center font-mono text-[11px] font-normal text-muted-foreground">
+        <span className="flex max-w-full items-center font-mono text-caption font-normal text-muted-foreground">
           {lead}
           <span className="truncate">{identifier}</span>
         </span>

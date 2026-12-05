@@ -227,7 +227,7 @@ function UnreadCard({ title, className }: { title: string | null; className?: st
 }
 
 function SurfaceCardTitle({ title }: { title: string }) {
-  return <div className="truncate text-[0.6875rem] font-medium text-muted-foreground">{title}</div>
+  return <div className="truncate text-caption font-medium text-muted-foreground">{title}</div>
 }
 
 function SurfaceCardBody({
@@ -337,7 +337,7 @@ export function ChatBubble({
       <div className="flex max-w-[94%] min-w-0 flex-col gap-1 rounded-2xl rounded-tl-[6px] border border-glass-stroke-card bg-glass-card-opaque px-3.5 py-2.5 text-sm text-foreground">
         <div className="min-w-0">{children}</div>
         {time && (
-          <div data-slot="chat-bubble-time" className="self-end text-[0.6875rem] text-muted-foreground tabular-nums">
+          <div data-slot="chat-bubble-time" className="self-end text-caption text-muted-foreground tabular-nums">
             {time}
           </div>
         )}

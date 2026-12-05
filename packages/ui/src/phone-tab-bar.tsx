@@ -307,7 +307,7 @@ export function PhoneTab({
           />
         )}
       </span>
-      <span className="min-w-0 max-w-full truncate text-[10px] font-medium leading-none">
+      <span className="min-w-0 max-w-full truncate text-caption font-medium leading-none">
         {label}
       </span>
     </>
