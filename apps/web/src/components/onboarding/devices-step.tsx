@@ -57,6 +57,34 @@ const SANDBOX_ALERT: NestedNode = {
   ],
 }
 
+/** #EXP-2349 (team-setup.json DEVICES): the row's sandbox badge = the
+ *  catalog Badge, `outline`, no colour of its own: the shield when
+ *  sandboxed, the `ui-warning` concept for full access / unavailable; one
+ *  line, never truncating: under the device name on phones, after it (the
+ *  name truncating first) on wide layouts. */
+export function setupBadgeNode(deviceId: string, badge: SandboxBadgeKind): NestedNode {
+  return sandboxBadgeNode(`team-setup-badge-${deviceId}`, DEVICE_SANDBOX_COPY.badge[badge], badge === `sandboxed` ? `shield-check` : `ui-warning`)
+}
+
+export type SharedDevice = { label: string; badge: SandboxBadgeKind | null }
+
+/** A synced own device as the step's rules read it: `sandbox_decided_at` is
+ *  server-only, so "never decided" = no team shared yet and the sandbox off
+ *  (device-sandbox `shareNeedsSandboxConfirm`). */
+export function setupDeviceOf(device: SteerDevice): SetupDevice {
+  return {
+    deviceId: device.deviceId,
+    label: device.deviceLabel || device.deviceId,
+    kind: device.kind ?? `desktop`,
+    platform: device.platform ?? null,
+    online: deviceIsOnline(device),
+    sharedTeamIds: device.sharedTeamIds ?? [],
+    sandbox: Boolean(device.sandbox),
+    sandboxDecided: !shareNeedsSandboxConfirm(device, true),
+    sandboxReady: sandboxDoctorState(device.doctor) === `ok`,
+  }
+}
+
 // The DEVICES step (team-setup.json). With own servers (every entry): one
 // row per server (`deviceRows`: servers only, online first; checked = shared
 // with this team, or newTeam's copy-from source), the sandbox badge for the
