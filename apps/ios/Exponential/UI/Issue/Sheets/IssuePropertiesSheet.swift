@@ -166,7 +166,7 @@ struct IssuePropertiesSheet<Child: View, Pickers: View>: View {
                             // The board's own glyph + color, not a generic
                             // boards nav icon (EXP-449).
                             icon: board.map { BoardTypeDisplay.iconName(for: $0) } ?? AppIcons.navBoards,
-                            iconColor: board.flatMap { Color(hex: $0.color ?? "#888888") }
+                            iconColor: board.flatMap { Color(hex: $0.color ?? BOARD_FALLBACK_COLOR) }
                                 ?? .white.opacity(TextOpacity.secondary),
                             value: board?.name ?? ""
                         ) { activeChild = .moveBoard }

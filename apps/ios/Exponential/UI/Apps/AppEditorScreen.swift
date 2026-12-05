@@ -773,7 +773,7 @@ struct AppSettingsPage: View {
     @FocusState private var descriptionFocused: Bool
 
     /// The web settings tab's defaults for an app with no icon / colour.
-    static let defaultColor = "#6366f1"
+    static let defaultColor = DEFAULT_LABEL_COLOR
 
     private var canManage: Bool { model.canManage(userId: deps.auth.userId) }
 

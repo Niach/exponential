@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { Github, X } from "lucide-react"
 import type { NestedNode } from "@exponential_app/eui"
 import type { SurfaceActionEvent } from "@exponential_app/eui-react"
-import type { BoardIcon } from "@exp/db-schema/domain"
+import { DEFAULT_ACCENT_COLOR, type BoardIcon } from "@exp/db-schema/domain"
 import { slugPreview, TEAM_SETUP_COPY, type SetupEntry } from "@exp/domain-contract/team-setup"
 import { Button, GlassGroup, Pill } from "@exp/ui"
 import { trpc } from "@/lib/trpc-client"
@@ -80,7 +80,7 @@ export function BoardStep({
   const { createBoard } = useCreateBoard()
   const [name, setName] = useState(teamName)
   const [prefix, setPrefix] = useState(derivePrefix(teamName))
-  const [color, setColor] = useState(`#6366f1`)
+  const [color, setColor] = useState(DEFAULT_ACCENT_COLOR)
   const [icon, setIcon] = useState<BoardIcon>(`code`)
   const [repo, setRepo] = useState<PickerRepo | null>(null)
   const [showPicker, setShowPicker] = useState(false)

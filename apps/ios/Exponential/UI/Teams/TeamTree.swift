@@ -620,7 +620,7 @@ struct TeamTreeGlyph: View {
         case .item(.board):
             if let board = teamState.boards.first(where: { $0.id == row.id }) {
                 AppIcon(BoardTypeDisplay.iconName(for: board), size: size)
-                    .foregroundStyle(Color(hex: board.color ?? "#888888") ?? .gray)
+                    .foregroundStyle(Color(hex: board.color ?? BOARD_FALLBACK_COLOR) ?? .gray)
             }
         case .item(.repository):
             AppIcon(AppIcons.conceptOrName(SidebarTree.repositoryGlyph) ?? AppIcons.settingsRepositories, size: size)

@@ -36,22 +36,23 @@ use crate::navigation::{screen_team_id, Navigation};
 use super::doc::{empty_state, hex, mount, not, path, IdeToasts, Ink, PillPaint, XS};
 use super::{parse_hex_color, spawn_trpc};
 
-/// Web `LABEL_COLORS` (packages/ui/src/label-colors.ts) — verbatim.
-pub(crate) const LABEL_COLORS: [&str; 20] = [
-    "#ef4444", "#dc2626", "#f97316", "#f59e0b", "#eab308", "#84cc16", "#22c55e", "#10b981",
-    "#14b8a6", "#06b6d4", "#0ea5e9", "#3b82f6", "#6366f1", "#8b5cf6", "#a855f7", "#ec4899",
-    "#f43f5e", "#78716c", "#64748b", "#a3a3a3",
-];
+/// The swatch grid every colour picker offers: design-tokens `swatch.label`,
+/// the list web, iOS and Android read too (#EXP-2426).
+pub(crate) const LABEL_COLORS: [&str; 20] = theme::tokens::swatch::LABEL;
 
 /// Web `STATUS_COLORS` — the label palette plus white (EXP-685: the retired
 /// builtin Todo was the one white status, so a team that wants it back
 /// recreates it byte-identical). Status-only on purpose: labels and boards
 /// keep [`LABEL_COLORS`].
-pub(crate) const STATUS_COLORS: [&str; 21] = [
-    "#ef4444", "#dc2626", "#f97316", "#f59e0b", "#eab308", "#84cc16", "#22c55e", "#10b981",
-    "#14b8a6", "#06b6d4", "#0ea5e9", "#3b82f6", "#6366f1", "#8b5cf6", "#a855f7", "#ec4899",
-    "#f43f5e", "#78716c", "#64748b", "#a3a3a3", "#fafafa",
-];
+pub(crate) const STATUS_COLORS: [&str; 21] = {
+    let mut colors = [theme::tokens::swatch::STATUS_WHITE; 21];
+    let mut i = 0;
+    while i < LABEL_COLORS.len() {
+        colors[i] = LABEL_COLORS[i];
+        i += 1;
+    }
+    colors
+};
 
 /// The data-model path the projection is written at.
 const PATH: &str = "/pane";

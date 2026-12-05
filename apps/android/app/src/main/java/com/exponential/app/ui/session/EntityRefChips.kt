@@ -1,5 +1,6 @@
 package com.exponential.app.ui.session
 
+import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.data.db.observeFirstTitleRowsByRoot
 import com.exponential.app.data.db.keyedMessages
 import android.text.format.Formatter
@@ -701,7 +702,7 @@ private fun memberTarget(ref: EntityRef, teamId: String?): EntityTarget? = when 
 private const val EXCERPT_MAX = 240
 private const val BOARD_PREVIEW_ROWS = 6
 private val CLOSED_STATUSES = setOf(IssueStatus.Done, IssueStatus.Cancelled, IssueStatus.Duplicate)
-private val OnlineGreen = androidx.compose.ui.graphics.Color(0xFF34D399)
+private val OnlineGreen = DesignTokens.Semantic.Live
 
 private val MD_IMAGE = Regex("""!\[[^\]]*]\([^)]*\)""")
 private val MD_LINK = Regex("""\[([^\]]*)]\([^)]*\)""")

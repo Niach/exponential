@@ -641,7 +641,7 @@ fn row_body(mode: ScopeMode, item: &PickerItem<String>, prefix: Option<SharedStr
             Some(crate::user_avatar::team_avatar(url.as_deref(), 16., cx))
         }
         (ScopeMode::TeamBoard, Some(store)) => store.boards.read(cx).get(&item.value).cloned().map(|board| {
-            let tint = board.color.as_deref().and_then(crate::settings::parse_hex_color).unwrap_or(muted);
+            let tint = board.color.as_deref().and_then(crate::settings::parse_hex_color).unwrap_or_else(crate::issue_header::board_fallback_color);
             crate::icons::board_icon(&board).size(px(14.)).text_color(tint).into_any_element()
         }),
         _ => None,

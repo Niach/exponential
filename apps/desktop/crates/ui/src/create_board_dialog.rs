@@ -57,7 +57,7 @@ use crate::settings::open_url;
 use crate::icons::registry;
 
 /// Web default board color (`create-board-dialog.tsx`).
-const DEFAULT_COLOR: &str = "#6366f1";
+const DEFAULT_COLOR: &str = theme::tokens::swatch::ACCENT_DEFAULT;
 
 /// Default curated icon for a new board (the plain kanban board glyph).
 const DEFAULT_ICON: &str = "square-kanban";

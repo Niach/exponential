@@ -1,16 +1,14 @@
 import SwiftUI
 
-/// Canonical label/board color palette — identical to the web app's
-/// `packages/ui/src/label-colors.ts` so all clients pick from the same set.
-public let LABEL_COLORS: [String] = [
-    "#ef4444", "#dc2626", "#f97316", "#f59e0b", "#eab308",
-    "#84cc16", "#22c55e", "#10b981", "#14b8a6", "#06b6d4",
-    "#0ea5e9", "#3b82f6", "#6366f1", "#8b5cf6", "#a855f7",
-    "#ec4899", "#f43f5e", "#78716c", "#64748b", "#a3a3a3",
-]
+/// Canonical label/board color palette, generated from design-tokens'
+/// `swatch.label` (#EXP-2426) like every other client's.
+public let LABEL_COLORS: [String] = DesignTokens.Swatch.label
 
 /// Default color the server applies to new labels/boards when none is chosen.
-public let DEFAULT_LABEL_COLOR = "#6366f1"
+public let DEFAULT_LABEL_COLOR = DesignTokens.Swatch.accentDefault
+
+/// The colour a board whose own colour is missing is painted in (×4).
+public let BOARD_FALLBACK_COLOR = DesignTokens.Swatch.boardFallback
 
 /// EXP-862: THE colour picker — `IconPicker`'s twin, and the second trigger of
 /// the board form's one row: the same 36pt rounded square (a rounded square is

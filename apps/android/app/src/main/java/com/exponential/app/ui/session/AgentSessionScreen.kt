@@ -418,7 +418,7 @@ import kotlinx.coroutines.launch
 // the title dot and the face tabs belong to the host (`WorkScreen`).
 // Identical UX to the iOS RunFace (glass design system).
 
-private val LiveGreen = Color(0xFF34D399)
+private val LiveGreen = DesignTokens.Semantic.Live
 private val ConnectingYellow = DesignTokens.Semantic.Yellow
 
 /** EXP-1051: how long the Usage sheet's transient notice (a refused account

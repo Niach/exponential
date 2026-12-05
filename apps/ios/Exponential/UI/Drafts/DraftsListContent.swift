@@ -61,7 +61,7 @@ struct DraftsListContent: View {
             // The board chip ×4 (web's drafts row): its glyph + name.
             HStack(spacing: 6) {
                 AppIcon(BoardTypeDisplay.iconName(for: row.board), size: 12)
-                    .foregroundStyle(Color(hex: row.board.color ?? "#888888") ?? .gray)
+                    .foregroundStyle(Color(hex: row.board.color ?? BOARD_FALLBACK_COLOR) ?? .gray)
                 Text(row.board.name)
                     .font(.exp(size: 12))
                     .foregroundStyle(.white.opacity(TextOpacity.secondary))

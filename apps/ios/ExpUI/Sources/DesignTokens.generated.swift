@@ -41,6 +41,7 @@ public enum DesignTokens {
         public static let codeText: Color = Color(red: 0.5412, green: 0.7059, blue: 0.9725, opacity: 1.0000)
         public static let codeFill: Color = Color(red: 0.5412, green: 0.7059, blue: 0.9725, opacity: 0.1216)
         public static let codeStroke: Color = Color(red: 0.5412, green: 0.7059, blue: 0.9725, opacity: 0.2000)
+        public static let live: Color = Color(red: 0.2039, green: 0.8275, blue: 0.6000, opacity: 1.0000)
     }
 
     // Avatar fallback hues (EXP-698 r4) — index = fnv1a32(userId) % hues.count,
@@ -55,6 +56,16 @@ public enum DesignTokens {
         public static let violet: Color = Color(red: 0.6549, green: 0.5451, blue: 0.9804, opacity: 1.0000)
         public static let pink: Color = Color(red: 0.9569, green: 0.4471, blue: 0.7137, opacity: 1.0000)
         public static let hues: [Color] = [red, orange, yellow, green, teal, blue, violet, pink]
+    }
+
+    // #EXP-2426: user-pickable colours as stored hex strings (boards, labels,
+    // statuses, agents, apps). Order is the contract; never reorder.
+    public enum Swatch {
+        public static let accentDefault: String = "#6366f1"
+        public static let boardFallback: String = "#71717a"
+        public static let statusWhite: String = "#fafafa"
+        public static let label: [String] = ["#ef4444", "#dc2626", "#f97316", "#f59e0b", "#eab308", "#84cc16", "#22c55e", "#10b981", "#14b8a6", "#06b6d4", "#0ea5e9", "#3b82f6", "#6366f1", "#8b5cf6", "#a855f7", "#ec4899", "#f43f5e", "#78716c", "#64748b", "#a3a3a3"]
+        public static let labelAuto: [String] = ["#ef4444", "#f97316", "#f59e0b", "#eab308", "#84cc16", "#22c55e", "#10b981", "#14b8a6", "#06b6d4", "#3b82f6", "#6366f1", "#8b5cf6", "#a855f7", "#d946ef", "#ec4899", "#f43f5e", "#64748b", "#6b7280", "#71717a", "#737373"]
     }
 
     // Glass surfaces (EXP-269) — read through ExpUI GlassTokens.swift; the

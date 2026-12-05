@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { MOTION_DURATION_MS } from "@/lib/motion"
+import { DEFAULT_ACCENT_COLOR } from "@exp/db-schema/domain"
+import { BOARD_FALLBACK_COLOR, LABEL_COLORS, STATUS_COLORS } from "@exp/ui"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
@@ -19,6 +21,7 @@ const tokens = JSON.parse(
   palette: Record<string, string>
   semantic: Record<string, string>
   avatar: Record<string, string>
+  swatch: Record<string, string | string[]>
   glass: Record<string, string>
   diff: Record<string, string>
   motion: {
@@ -389,5 +392,19 @@ describe(`design-tokens parity with web styles.css`, () => {
         `@theme inline should alias --ease-${name} to --motion-ease-${name}`
       ).toContain(`--ease-${name}: var(--motion-ease-${name});`)
     }
+  })
+
+  // #EXP-2426: the pickable colours are ONE list ×4. Web reads the swatch
+  // group itself; the server's default lives in db-schema and must agree.
+  it(`the swatch group is what web paints and the server defaults to`, () => {
+    expect(DEFAULT_ACCENT_COLOR).toBe(tokens.swatch.accentDefault)
+    expect(BOARD_FALLBACK_COLOR).toBe(tokens.swatch.boardFallback)
+    expect([...LABEL_COLORS]).toEqual(tokens.swatch.label)
+    expect([...STATUS_COLORS]).toEqual([
+      ...(tokens.swatch.label as string[]),
+      tokens.swatch.statusWhite,
+    ])
+    expect((tokens.swatch.label as string[]).length).toBe(20)
+    expect((tokens.swatch.labelAuto as string[]).length).toBe(20)
   })
 })

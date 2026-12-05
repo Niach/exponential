@@ -150,7 +150,7 @@ struct IssuePropertyChipsBox: View {
                 // search rows and web/desktop draw it.
                 chip(target: .moveBoard, label: board.name) {
                     AppIcon(BoardTypeDisplay.iconName(for: board), size: GlassPillTokens.glyphSm)
-                        .foregroundStyle(Color(hex: board.color ?? "#888888") ?? .gray)
+                        .foregroundStyle(Color(hex: board.color ?? BOARD_FALLBACK_COLOR) ?? .gray)
                 }
             }
         }

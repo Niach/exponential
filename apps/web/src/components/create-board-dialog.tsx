@@ -1,5 +1,5 @@
 import { useState } from "react"
-import type { BoardIcon } from "@exp/db-schema/domain"
+import { DEFAULT_ACCENT_COLOR, type BoardIcon } from "@exp/db-schema/domain"
 import type { Team } from "@/db/schema"
 import {
   Dialog,
@@ -65,7 +65,7 @@ export function CreateBoardForm({
   const { createBoard } = useCreateBoard()
   const [name, setName] = useState(``)
   const [prefix, setPrefix] = useState(``)
-  const [color, setColor] = useState(`#6366f1`)
+  const [color, setColor] = useState(DEFAULT_ACCENT_COLOR)
   const [icon, setIcon] = useState<BoardIcon>(`code`)
   const [submitting, setSubmitting] = useState(false)
 

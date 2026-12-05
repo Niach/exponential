@@ -49,7 +49,7 @@ struct BoardPageView: View {
         .environment(\.gettingStarted, gettingStartedContext)
         .pageHeader(
             board?.name ?? "", pushed: true,
-            glyph: board.map { .icon(BoardTypeDisplay.iconName(for: $0), color: $0.color ?? "#888888") }
+            glyph: board.map { .icon(BoardTypeDisplay.iconName(for: $0), color: $0.color ?? BOARD_FALLBACK_COLOR) }
         ) {
             // header-actions.json `board`: + = New issue, `…` = the board's menu.
             PageHeaderButton(icon: AppIcons.uiAdd, label: SidebarMenus.copy[.newIssue] ?? "", identifier: "board-new-issue") {

@@ -16,6 +16,7 @@ import {
   WORK_COLUMN_CLASS,
   WorkHeader,
   WorkStickyTray,
+  BOARD_FALLBACK_COLOR,
 } from "@exp/ui"
 import {
   scopeOptions,
@@ -742,7 +743,7 @@ export function IssueDraftPage({
           onToggleLabel={editor.toggleLabel}
           dueDate={editor.dueDate}
           onDueDateSelect={editor.setDueDate}
-          boardColor={board?.color ?? `#71717a`}
+          boardColor={board?.color ?? BOARD_FALLBACK_COLOR}
           boardPrefix={board?.prefix ?? ``}
           hideBoard
           creatableOnly

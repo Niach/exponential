@@ -34,6 +34,7 @@ import {
   ListRow,
   UserAvatar,
   BoardGlyph,
+  BOARD_FALLBACK_COLOR,
 } from "@exp/ui"
 import {
   estimateLabel,
@@ -373,7 +374,7 @@ export function IssueEditorMobileProperties({
                 value={
                   <>
                     <BoardGlyph
-                      board={currentBoard ?? { color: `#71717a` }}
+                      board={currentBoard ?? { color: BOARD_FALLBACK_COLOR }}
                       className="!h-3.5 !w-3.5"
                     />
                     <span className="max-w-[8rem] truncate">

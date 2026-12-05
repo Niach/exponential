@@ -647,8 +647,8 @@ impl BoardDetailPane {
             // create form's dashed "nothing picked" placeholder.
             "icon": board.icon.clone().unwrap_or_else(|| if board.repository_id.is_some() { "code" } else { "square-kanban" }.to_string()),
             "color": board.color.clone().unwrap_or_default(),
-            // No colour yet: the swatch shows the muted fill (today's rule).
-            "swatch": board.color.clone().filter(|color| super::parse_hex_color(color).is_some()).unwrap_or_else(|| hex(cx.theme().muted_foreground)[..7].to_string()),
+            // No colour yet: the swatch shows the board fallback (#EXP-2426).
+            "swatch": board.color.clone().filter(|color| super::parse_hex_color(color).is_some()).unwrap_or_else(|| theme::tokens::swatch::BOARD_FALLBACK.to_string()),
             "prefix": board.prefix.clone().unwrap_or_default(),
             "repo": {"ready": label.is_some(), "loading": label.is_none(), "value": board.repository_id.clone().unwrap_or_else(|| REPO_NONE.to_string()), "options": options},
             "hasBranch": branch.is_some(),

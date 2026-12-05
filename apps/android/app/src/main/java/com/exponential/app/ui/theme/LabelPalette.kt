@@ -1,17 +1,12 @@
 package com.exponential.app.ui.theme
 
 /**
- * The 20-swatch label color palette, identical to the iOS `LabelPalette` so a
+ * The 20-swatch label color palette: design-tokens `swatch.labelAuto`
+ * (#EXP-2426), the same generated list iOS's `autoLabelPalette` reads, so a
  * label created or recolored on either client offers the same choices.
  */
 object LabelPalette {
-    val colors: List<String> = listOf(
-        "#ef4444", "#f97316", "#f59e0b", "#eab308",
-        "#84cc16", "#22c55e", "#10b981", "#14b8a6",
-        "#06b6d4", "#3b82f6", "#6366f1", "#8b5cf6",
-        "#a855f7", "#d946ef", "#ec4899", "#f43f5e",
-        "#64748b", "#6b7280", "#71717a", "#737373",
-    )
+    val colors: List<String> = DesignTokens.Swatch.LabelAuto
 
     /**
      * Deterministic quick-create color (EXP-240) — the shared cross-platform

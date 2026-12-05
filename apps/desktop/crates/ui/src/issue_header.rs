@@ -902,6 +902,12 @@ fn format_mutation_date(date: NaiveDate) -> String {
 
 /// `#rrggbb` (leading `#` optional) → Hsla (labels/boards store hex
 /// strings). Shared with the detail view's breadcrumb/banner dots.
+/// The colour a board whose own colour is missing is painted in: design-tokens
+/// `swatch.boardFallback`, the value web, iOS and Android paint (#EXP-2426).
+pub(crate) fn board_fallback_color() -> gpui::Hsla {
+    parse_hex_color(theme::tokens::swatch::BOARD_FALLBACK).expect("swatch.boardFallback is #rrggbb")
+}
+
 pub(crate) fn parse_hex_color(hex: &str) -> Option<gpui::Hsla> {
     let hex = hex.trim();
     let hex = hex.strip_prefix('#').unwrap_or(hex);

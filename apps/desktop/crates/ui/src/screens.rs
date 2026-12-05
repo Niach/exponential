@@ -788,7 +788,7 @@ fn page_chip_content(screen: &Screen, cx: &App) -> ChipContent {
             match boards.get(board_id) {
                 Some(board) => ChipLead::Tinted(
                     crate::icons::board_glyph(board),
-                    board.color.as_deref().and_then(crate::issue_header::parse_hex_color).unwrap_or(cx.theme().muted_foreground),
+                    board.color.as_deref().and_then(crate::issue_header::parse_hex_color).unwrap_or_else(crate::issue_header::board_fallback_color),
                 ),
                 None => ChipLead::None,
             }

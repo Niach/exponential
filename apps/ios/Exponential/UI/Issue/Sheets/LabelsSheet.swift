@@ -2,16 +2,11 @@ import ExpUI
 import ExpCore
 import SwiftUI
 
-/// The auto-color palette — byte-identical to Android's `LabelPalette.colors`
-/// (NOT the legacy `suggestedLabelColors` swatch strip, whose values differ):
-/// the deterministic pick must land on the same hex on both platforms.
-private let autoLabelPalette = [
-    "#ef4444", "#f97316", "#f59e0b", "#eab308",
-    "#84cc16", "#22c55e", "#10b981", "#14b8a6",
-    "#06b6d4", "#3b82f6", "#6366f1", "#8b5cf6",
-    "#a855f7", "#d946ef", "#ec4899", "#f43f5e",
-    "#64748b", "#6b7280", "#71717a", "#737373",
-]
+/// The auto-color palette: design-tokens `swatch.labelAuto`, the list
+/// Android's `LabelPalette.colors` is generated from too (NOT the
+/// `suggestedLabelColors` swatch strip, whose values differ), so the
+/// deterministic pick lands on the same hex on both platforms.
+private let autoLabelPalette = DesignTokens.Swatch.labelAuto
 
 /// Deterministic auto color for one-tap label creation (EXP-240):
 /// `palette[abs(hash(lowercased name)) % palette.count]`, where hash is the
