@@ -6885,22 +6885,22 @@
         "file": "shots/pr-checks/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 35862,
-        "sha256": "5c1140539502bb8f5060665a91b37cf068985c3b51d9a34f6768f1c73381a759"
+        "bytes": 45504,
+        "sha256": "76381485b7eb58ab45fabb09989888a621b6ab5429859b834b5a9848ed073d14"
       },
       "web": {
         "file": "shots/pr-checks/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 53626,
-        "sha256": "bac66ccc715850a073d967534eeee2c6a95ffa9f1040a6ec06b12e30905301aa"
+        "bytes": 61654,
+        "sha256": "558de0970d941556f10c0fcac571659676c2106d5650c4fe1a59457b18f0dcd5"
       },
       "web-mobile": {
         "file": "shots/pr-checks/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 35344,
-        "sha256": "7e772aec5e24c23df2de09f2fcf067f14099ccbbec351ba0e2ce468c31494228"
+        "bytes": 44418,
+        "sha256": "854fb0814a75d057fda98adac004da81be7f9ec2939e31e645dde30f642e6437"
       }
     },
     "pr-row": {
