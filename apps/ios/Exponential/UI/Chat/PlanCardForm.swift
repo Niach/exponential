@@ -595,7 +595,6 @@ struct PlanCardSurfaceView: View {
 
     var body: some View {
         // The `copy.surface` label ABOVE its frame (web `PlanCardSurface`).
-        let shape = RoundedRectangle(cornerRadius: PlanCard.Card.surfaceRadius)
         if !surface.readable {
             // plan-card.json `surfaceReadableCases`: not A2UI 1.0.
             TranscriptMarkerRow(label: ChatExpress.Copy.blockFailed)
@@ -609,12 +608,10 @@ struct PlanCardSurfaceView: View {
                     .font(.expCaption2.weight(.medium))
                     .foregroundStyle(.white.opacity(TextOpacity.tertiary))
             }
+            // #EXP-2440 (one card level): the surface sits IN its card,
+            // no frame of its own (web `PlanCardSurface`).
             content
-                .padding(PlanCard.Card.surfacePadding)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(GlassTokens.fillRow, in: shape)
-                .clipShape(shape)
-                .overlay(shape.strokeBorder(GlassTokens.strokeCard, lineWidth: PlanCard.Card.pictureStroke))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)

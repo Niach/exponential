@@ -3,20 +3,15 @@ package com.exponential.app.ui.chat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import android.content.Context
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -49,7 +44,6 @@ import com.exponential.app.ui.markdown.openCardHref
 import com.exponential.app.ui.markdown.rememberAppLinkHandler
 import com.exponential.app.ui.markdown.rememberChatIssueTextLinks
 import com.exponential.app.ui.theme.DesignTokens
-import com.exponential.app.ui.theme.GlassTokens
 import com.exponential.app.ui.theme.TextEmphasis
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -241,7 +235,7 @@ internal fun rememberCardHostFactory(
 }
 
 /**
- * The surface in its own frame (full card width, `plan-card-surface`) under
+ * The surface (full card width, `plan-card-surface`, no frame: #EXP-2440) under
  * the [PlanCard.Copy.SURFACE] label. A surface the core refuses paints the
  * label over an empty frame; one that is not A2UI 1.0 shows THE inline
  * marker instead (plan-card.json `surfaceReadableCases`).
@@ -268,9 +262,8 @@ fun CardSurfaceView(
     val model = rememberCardSurfaceModel(surface)
     if (handle.model !== model) handle.model = model
     // plan-card.json `card` (web `PlanCardSurface`): the "Preview" label
-    // ABOVE the frame, `surfaceLabelGap` apart; the frame = the row fill
-    // inside a 1dp stroke-card border, `surfaceRadius`, `surfacePadding`.
-    val shape = RoundedCornerShape(PlanCard.Look.SURFACE_RADIUS.dp)
+    // ABOVE the surface, `surfaceLabelGap` apart; #EXP-2440 (one card
+    // level): the surface sits IN its card, no frame of its own.
     Column(
         modifier = modifier.fillMaxWidth().testTag(PlanCard.TestIds.SURFACE),
         verticalArrangement = Arrangement.spacedBy(PlanCard.Look.SURFACE_LABEL_GAP.dp),
@@ -285,10 +278,6 @@ fun CardSurfaceView(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(shape)
-                .background(GlassTokens.RowFill, shape)
-                .border(PlanCard.Look.PICTURE_STROKE.dp, GlassTokens.StrokeCard, shape)
-                .padding(PlanCard.Look.SURFACE_PADDING.dp)
                 .then(if (inert) Modifier.blockTouches() else Modifier),
         ) {
             if (model != null) ExponentialSurface(model)

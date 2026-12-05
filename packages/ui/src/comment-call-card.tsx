@@ -95,10 +95,8 @@ export function CommentCallCard({
                 }
               : undefined
           }
-          className={cn(
-            `mt-2.5 min-w-0 rounded-md border border-glass-stroke bg-glass-row px-3 pt-2.5 pb-3`,
-            onOpen && `cursor-pointer hover:bg-glass-active/50`
-          )}
+          // #EXP-2440 (one card level): the comment sits IN the card, no box of its own.
+          className={cn(`mt-2.5 min-w-0`, onOpen && `cursor-pointer`)}
         >
           <div className="flex min-w-0 items-center gap-2">
             {mark}
