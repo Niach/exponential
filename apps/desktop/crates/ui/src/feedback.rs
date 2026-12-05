@@ -65,11 +65,19 @@ pub(crate) const PENDING_INVITE: &str = "Inviting";
 
 /// `placeholder.*`.
 pub(crate) const SKELETON_ROWS: usize = 3;
-const SKELETON_BAR_H: f32 = 8.;
-const SKELETON_RADIUS: f32 = 4.;
-const SKELETON_DOT: f32 = 12.;
-const SKELETON_PULSE: Duration = Duration::from_millis(1600);
-const SKELETON_OPACITY: (f32, f32) = (0.45, 0.9);
+// #EXP-2426: the ONE skeleton-row geometry. The native rows below and the
+// settings documents' JSON rows (`settings::doc::Ink::skeleton_rows_at`)
+// both read these; the pulse is the genUI Skeleton's (eui-core `layout`).
+pub(crate) const SKELETON_BAR_H: f32 = 8.;
+pub(crate) const SKELETON_RADIUS: f32 = 4.;
+pub(crate) const SKELETON_DOT: f32 = 12.;
+/// A skeleton row's lead bar (where the row's title starts).
+pub(crate) const SKELETON_LEAD_W: f32 = 72.;
+/// A skeleton row's tail bar, by row index (cycled).
+pub(crate) const SKELETON_TAILS: [f32; 3] = [200., 150., 240.];
+const SKELETON_PULSE: Duration = Duration::from_millis(eui_core::layout::SKELETON_PULSE_MS as u64);
+const SKELETON_OPACITY: (f32, f32) =
+    (eui_core::layout::SKELETON_OPACITY_LOW as f32, eui_core::layout::SKELETON_OPACITY_HIGH as f32);
 
 /// `mark.*`.
 pub(crate) const MARK_LOOP: Duration = Duration::from_millis(1200);
@@ -443,7 +451,6 @@ pub(crate) fn skeleton_text(id: impl Into<ElementId>, cx: &App) -> AnyElement {
 /// two bars where its text sits (`ix` varies the second bar's length).
 pub(crate) fn skeleton_row(ix: usize, row_h: f32, cx: &App) -> Div {
     let fill = skeleton_fill(cx);
-    const TAILS: [f32; 3] = [200., 150., 240.];
     h_flex()
         .w_full()
         .h(px(row_h))
@@ -458,8 +465,8 @@ pub(crate) fn skeleton_row(ix: usize, row_h: f32, cx: &App) -> Div {
                 .rounded_full()
                 .bg(fill),
         )
-        .child(skeleton_bar(72., fill))
-        .child(skeleton_bar(TAILS[ix % TAILS.len()], fill))
+        .child(skeleton_bar(SKELETON_LEAD_W, fill))
+        .child(skeleton_bar(SKELETON_TAILS[ix % SKELETON_TAILS.len()], fill))
 }
 
 /// The PLACEHOLDER: `rows` skeleton rows in a list's row geometry, the
