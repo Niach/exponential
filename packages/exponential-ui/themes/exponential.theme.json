@@ -2440,6 +2440,18 @@
         },
         {
           "when": {
+            "type": [
+              "info",
+              "success",
+              "warning"
+            ]
+          },
+          "style": {
+            "borderColor": "$color.border"
+          }
+        },
+        {
+          "when": {
             "type": "error"
           },
           "style": {
