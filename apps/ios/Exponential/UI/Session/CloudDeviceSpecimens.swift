@@ -20,6 +20,7 @@ struct CloudDeviceSpecimens: View {
                 if page {
                     deviceCard(S.page)
                     deviceCard(S.limit)
+                    sessionAlert(S.limit)
                 } else {
                     createCard(S.create)
                     createCard(S.progress)
@@ -40,6 +41,19 @@ struct CloudDeviceSpecimens: View {
     private func createCard(_ mine: CloudDevice.View?, starter: Bool = false) -> some View {
         CloudDeviceCreateCard()
             .environment(\.cloudDeviceSource, .specimen(mine: mine, starter: starter))
+    }
+
+    /// AT A SESSION (`sessionAlert`): the same Alert in THE inline slot over
+    /// a session's composer (AgentSessionView `composerAlert`), inert here.
+    @ViewBuilder
+    private func sessionAlert(_ view: CloudDevice.View) -> some View {
+        if let alert = CloudDevice.limitAlert(tier: view.tier, activeSeconds: view.activeSeconds, periodEnd: view.periodEnd) {
+            CiSurface(
+                surfaceId: "cloud-device-session-limit-specimen",
+                tree: WeeklyUsage.alertTree(alert.composerAlert, testId: CloudDeviceUsage.limitTestId)
+            ) { _, _, _ in }
+            .accessibilityIdentifier("cloud-device-session-limit")
+        }
     }
 
     /// The Devices card's cloud form (AgentsView `deviceCard`).

@@ -11,8 +11,16 @@ impl SteerSessionView {
     pub(super) fn can_send(&self, cx: &App) -> bool {
         let has_content =
             !self.input.read(cx).value().trim().is_empty() || !self.pending_images.is_empty();
-        // #EXP-2370: the week used up on the Exponential AI account walls Send.
-        !self.sending && self.may_message && has_content && !crate::weekly_usage::send_disabled(&self.session_id)
+        // #EXP-2370: the week used up on the Exponential AI account walls Send
+        // (#EXP-2369: so do the hours of the session's cloud device).
+        !self.sending && self.may_message && has_content && !self.send_walled(cx)
+    }
+
+    /// #EXP-2369 (cloud-device.json `sessionAlert.sendDisabled`): the dock's
+    /// limit Alert shows (weekly or cloud), Send is walled; Stop still stops.
+    pub(crate) fn send_walled(&self, cx: &App) -> bool {
+        let device_id = self.session_row().and_then(|row| row.device_id.as_deref());
+        crate::cloud_device::session_send_disabled(&self.session_id, device_id, cx)
     }
 
     /// Whether the run can still take input at all: a live row, not a

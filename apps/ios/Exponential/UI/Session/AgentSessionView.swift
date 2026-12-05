@@ -138,6 +138,8 @@ struct AgentSessionView: View {
     /// EXP-1347: inside a chat, an issue that is one of its tabs opens
     /// that tab (the innermost outlet).
     @Environment(\.chatIssueOutlet) private var chatIssueOutlet
+    /// #EXP-2369: the cloud device seam (the session's device's limit Alert).
+    @Environment(\.cloudDeviceSource) private var cloudSource
     /// A cache of the SteerSessionStore lookup (EXP-621) — the model itself is
     /// app-scoped, so this view neither creates nor tears it down.
     @State private var model: AgentSessionModel?
@@ -417,8 +419,10 @@ struct AgentSessionView: View {
             } else {
                 // #EXP-2370 (weekly-usage.json ALERT): the week used up on the
                 // Exponential AI account, at the composer's top edge.
-                if !bandRetired(model), let alert = model.weeklyView?.alert {
-                    weeklyAlert(alert, model: model)
+                // #EXP-2369 (cloud-device.json AT A SESSION): ONE Alert in
+                // that slot, the cloud device's limit winning over the week.
+                if !bandRetired(model) {
+                    composerAlert(model)
                 }
                 // EXP-1211: the agent's quick replies, directly above the
                 // composer; gone whenever the composer is.
@@ -3044,8 +3048,12 @@ struct AgentSessionView: View {
     /// THE inline Alert (weekly-usage.json): `upgrade` opens the pricing
     /// page, `ownAccount` = THE session account switch (the usage wall's
     /// picker).
-    private func weeklyAlert(_ alert: WeeklyAlert, model: AgentSessionModel) -> some View {
-        CiSurface(surfaceId: "weekly-limit-\(session.id)", tree: WeeklyUsage.alertTree(alert)) { name, context, _ in
+    /// #EXP-2369: the cloud device's limit Alert reuses it (`testId`
+    /// `cloud-device-limit`, the same two keys and handlers).
+    private func weeklyAlert(
+        _ alert: WeeklyAlert, model: AgentSessionModel, testId: String = WeeklyUsage.TestIds.alert
+    ) -> some View {
+        CiSurface(surfaceId: testId == WeeklyUsage.TestIds.alert ? "weekly-limit-\(session.id)" : "\(testId)-\(session.id)", tree: WeeklyUsage.alertTree(alert, testId: testId)) { name, context, _ in
             guard name == WeeklyUsage.alertEvent, case let .string(id)? = context?["id"] else { return }
             switch WeeklyAlertAction.Id(rawValue: id) {
             case .upgrade:
@@ -3064,7 +3072,47 @@ struct AgentSessionView: View {
         .padding(.horizontal, DockMetrics.gutter)
         .frame(maxWidth: DesignTokens.Transcript.maxWidth)
         .frame(maxWidth: .infinity)
-        .accessibilityIdentifier(WeeklyUsage.TestIds.alert)
+        .accessibilityIdentifier(testId)
+    }
+
+    /// #EXP-2369 (cloud-device.json AT A SESSION): THE inline Alert slot
+    /// over the composer: the cloud device's limit Alert, else the weekly one.
+    @ViewBuilder
+    private func composerAlert(_ model: AgentSessionModel) -> some View {
+        switch sessionAlert(model).alert {
+        case "cloud"?:
+            if let alert = cloudLimitAlert(model) {
+                weeklyAlert(alert.composerAlert, model: model, testId: CloudDeviceUsage.limitTestId)
+            }
+        case "weekly"?:
+            if let alert = model.weeklyView?.alert {
+                weeklyAlert(alert, model: model)
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    /// #EXP-2369: the session's device as a cloud device (its
+    /// `cloud_devices` row names the session's host `devices` row); nil =
+    /// not one (or its row is not synced).
+    private func sessionCloudDevice(_ model: AgentSessionModel) -> CloudDevice.View? {
+        model.hostSteerDevice?.rowId.flatMap(cloudSource.view)
+    }
+
+    private func cloudLimitAlert(_ model: AgentSessionModel) -> CloudDevice.LimitAlert? {
+        sessionCloudDevice(model).flatMap {
+            CloudDevice.limitAlert(tier: $0.tier, activeSeconds: $0.activeSeconds, periodEnd: $0.periodEnd)
+        }
+    }
+
+    /// cloud-device.json `sessionAlert`: which Alert the slot draws (the
+    /// cloud one wins) and whether Send is disabled (Stop still stops).
+    private func sessionAlert(_ model: AgentSessionModel) -> CloudDevice.SessionAlert {
+        CloudDevice.sessionAlert(
+            cloud: sessionCloudDevice(model).map { (tier: $0.tier, activeSeconds: $0.activeSeconds, periodEnd: $0.periodEnd) },
+            weeklyAlert: model.weeklyView?.alert != nil
+        )
     }
 
     // MARK: - Device move (#EXP-1703)
@@ -3381,8 +3429,9 @@ struct AgentSessionView: View {
             attach: $attach,
             // EXP-1295: a message is a `messages` row, so sending never waits
             // for the socket — only for a send already in flight.
-            // #EXP-2370: the week used up on the Exponential AI account.
-            sendEnabled: model.canSend && !model.weeklySendDisabled,
+            // #EXP-2370: the week used up on the Exponential AI account;
+            // #EXP-2369: or the cloud device's hours (`sessionAlert`).
+            sendEnabled: model.canSend && !sessionAlert(model).sendDisabled,
             showsStop: showsStop,
             canStop: model.canStop,
             onStop: { model.stop() },
@@ -3441,7 +3490,7 @@ struct AgentSessionView: View {
     }
 
     private func sendMessage(_ model: AgentSessionModel) {
-        guard !model.weeklySendDisabled else { return }
+        guard !sessionAlert(model).sendDisabled else { return }
         // A slash command is the WHOLE message: no attachments around it
         // (the toast refuses, web parity; `/btw` included), and EXP-724:
         // `/clear` discards the whole conversation — ask first, then send

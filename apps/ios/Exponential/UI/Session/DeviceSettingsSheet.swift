@@ -797,7 +797,8 @@ struct DeviceSettingsSheet: View {
             model: draftBinding(\.model),
             effort: draftBinding(\.effort),
             autoRotateAccounts: autoRotateBinding,
-            footerNote: device.isOnline ? nil : "Applies when the device comes online."
+            // #EXP-2466: a pickable cloud device (a send wakes it) counts as online.
+            footerNote: viewModel.presence(device).pickable ? nil : "Applies when the device comes online."
         )
     }
 

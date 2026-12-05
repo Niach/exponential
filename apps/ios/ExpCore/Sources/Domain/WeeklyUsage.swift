@@ -261,7 +261,7 @@ public enum WeeklyUsage {
     /// look (a `card` box, the hairline in `warning`, the `ui-warning` glyph,
     /// the title, the muted detail), with the actions in a row under the
     /// text: the first the filled `default`, the rest `outline`, all `sm`.
-    public static func alertTree(_ alert: WeeklyAlert) -> CardJSON {
+    public static func alertTree(_ alert: WeeklyAlert, testId: String = TestIds.alert) -> CardJSON {
         func node(_ id: String, _ component: String, props: [String: CardJSON] = [:],
                   style: [String: CardJSON]? = nil, children: [CardJSON]? = nil) -> CardJSON {
             var out: [String: CardJSON] = ["id": .string(id), "component": .string(component), "props": .object(props)]
@@ -270,13 +270,13 @@ public enum WeeklyUsage {
             return .object(out)
         }
         var body: [CardJSON] = [
-            node("\(TestIds.alert)-title", "Text", props: ["text": .string(alert.title), "variant": .string("label")]),
+            node("\(testId)-title", "Text", props: ["text": .string(alert.title), "variant": .string("label")]),
         ]
         if let detail = alert.detail {
-            body.append(node("\(TestIds.alert)-detail", "Text", props: ["text": .string(detail), "variant": .string("muted")]))
+            body.append(node("\(testId)-detail", "Text", props: ["text": .string(detail), "variant": .string("muted")]))
         }
         let buttons: [CardJSON] = alert.actions.enumerated().map { index, action in
-            var button = node("\(TestIds.alert)-\(action.id.rawValue)", "Button", props: [
+            var button = node("\(testId)-\(action.id.rawValue)", "Button", props: [
                 "label": .string(action.label),
                 "variant": .string(index == 0 ? "default" : "outline"),
                 "size": .string("sm"),
@@ -289,10 +289,10 @@ public enum WeeklyUsage {
             }
             return button
         }
-        body.append(node("\(TestIds.alert)-actions", "Stack", props: [
+        body.append(node("\(testId)-actions", "Stack", props: [
             "direction": .string("horizontal"), "gap": .string("sm"), "align": .string("center"),
         ], style: ["marginTop": .string("$spacing.xs")], children: buttons))
-        return node(TestIds.alert, "Box", style: [
+        return node(testId, "Box", style: [
             "display": .string("flex"),
             "flexDirection": .string("row"),
             "alignItems": .string("flex-start"),
@@ -303,10 +303,10 @@ public enum WeeklyUsage {
             "borderWidth": .string("$border.hairline"),
             "borderColor": .string("$color.warning"),
         ], children: [
-            node("\(TestIds.alert)-icon", "Icon", props: [
+            node("\(testId)-icon", "Icon", props: [
                 "name": .string("ui-warning"), "size": .string("sm"), "tone": .string("warning"),
             ]),
-            node("\(TestIds.alert)-body", "Box", style: [
+            node("\(testId)-body", "Box", style: [
                 "display": .string("flex"),
                 "flexDirection": .string("column"),
                 "gap": .string("$spacing.xxs"),

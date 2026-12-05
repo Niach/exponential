@@ -399,6 +399,9 @@ private fun ServerCard(
 @Composable
 private fun OwnDeviceRow(device: SteerDevice, onClick: () -> Unit) {
     val online = device.online
+    // #EXP-2369 (`devicePresence`): a cloud device that is not running shows
+    // its state badge in place of the dot + Online/Offline line, never muted.
+    val presence = devicePresence(device)
     // EXP-1196: a machine that reports a doctor speaks for itself — its rows
     // that need attention (glyph, label, detail; the action lives in the
     // settings sheet this row opens) replace the "{agents} not signed in"
@@ -421,7 +424,7 @@ private fun OwnDeviceRow(device: SteerDevice, onClick: () -> Unit) {
             contentDescription = null,
             modifier = Modifier.size(18.dp),
             tint = MaterialTheme.colorScheme.onSurface.copy(
-                alpha = if (online && blockedCaption == null && doctorRows.isEmpty()) {
+                alpha = if ((online || presence.badge != null) && blockedCaption == null && doctorRows.isEmpty()) {
                     TextEmphasis.Secondary
                 } else {
                     TextEmphasis.Tertiary
@@ -447,11 +450,14 @@ private fun OwnDeviceRow(device: SteerDevice, onClick: () -> Unit) {
                     labelStyle = MaterialTheme.typography.bodySmall,
                 )
             }
-            if (doctorRows.isEmpty()) Row(
+            val cloudBadge = presence.badge
+            if (doctorRows.isEmpty() && cloudBadge != null) {
+                CloudPresenceBadge(cloudBadge, Modifier.padding(top = 2.dp))
+            } else if (doctorRows.isEmpty()) Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (online) {
+                if (presence.online) {
                     StaticDot(
                         if (blockedCaption != null) NeedsInputAmber else ReviewGreen,
                         size = 6.dp,

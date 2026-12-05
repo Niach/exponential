@@ -547,7 +547,7 @@ class AppEditorViewModel @Inject constructor(
     ) { devices, session, remembered, me, slot ->
         val all = devices.orEmpty()
         val candidates = all.filter { device ->
-            device.online && (
+            device.pickable && (
                 session == null || device.deviceId == session.deviceId || SessionDeviceMove.targetReason(
                     device,
                     teamId = session.teamId,
@@ -594,7 +594,7 @@ class AppEditorViewModel @Inject constructor(
             val row = all.orEmpty().firstOrNull { it.deviceId == id }
             Apps.EditorHeaderDevice(
                 name = picked.rows.firstOrNull { it.id == id }?.name ?: row?.let(SessionDeviceMove::name) ?: id,
-                online = row?.online == true,
+                online = row?.pickable == true,
             )
         }
     }

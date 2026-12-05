@@ -229,82 +229,39 @@ impl SteerSessionView {
     /// Exponential AI account — the inline Alert (warning glyph, title, the
     /// reset line on M, then its buttons in a row: the first primary, the
     /// rest outline). `upgrade` opens the pricing page; `ownAccount` = THE
-    /// session account switch (the usage wall's picker).
-    pub(super) fn weekly_limit_alert(&self, cx: &mut gpui::Context<Self>) -> Option<AnyElement> {
-        use gpui_component::button::ButtonVariants as _;
-        let alert = crate::weekly_usage::view(&self.session_id)?.alert?;
+    /// session account switch (the usage wall's picker). #EXP-2369
+    /// (cloud-device.json "AT A SESSION"): ONE Alert in this slot,
+    /// `sessionAlert` picks it: the session's cloud device with its hours used
+    /// up draws ITS `limitAlert` (testId `cloud-device-limit`, the same
+    /// buttons) and wins over the weekly one.
+    pub(super) fn limit_alert(&self, cx: &mut gpui::Context<Self>) -> Option<AnyElement> {
         let spec = &*domain::weekly_usage::WEEKLY_USAGE;
+        let device_id = self.session_row().and_then(|row| row.device_id.clone());
+        let (state, cloud) = crate::cloud_device::session_alert(&self.session_id, device_id.as_deref(), cx);
+        if cloud.is_some() {
+            // Redraw on the cloud_devices deltas (hours used up, a new period).
+            crate::cloud_device::CloudDeviceSource::watch(cx);
+        }
+        let (test_id, title, detail, actions): (String, String, Option<String>, Vec<(String, String)>) = match state.alert? {
+            domain::cloud_device::SessionAlertKind::Cloud => {
+                let alert = cloud?.limit_alert()?;
+                let actions = alert.actions.into_iter().map(|action| (action.key, action.label)).collect();
+                (crate::cloud_device::LIMIT_TEST_ID.to_string(), alert.title, None, actions)
+            }
+            domain::cloud_device::SessionAlertKind::Weekly => {
+                let alert = crate::weekly_usage::view(&self.session_id)?.alert?;
+                let actions = alert.actions.into_iter().map(|action| (action.id, action.label)).collect();
+                (spec.test_ids.alert.clone(), alert.title, alert.detail, actions)
+            }
+        };
         let switch = self.builtin_agent().map(|agent| crate::account_switch::SwitchContext {
             session_id: self.session_id.to_string(),
-            device_id: self.session_row().and_then(|row| row.device_id.clone()),
+            device_id,
             local: self.is_local(),
             agent,
             working: self.working_now(),
         });
-        let mut buttons = h_flex().flex_wrap().gap_2().pt_1();
-        for (index, action) in alert.actions.iter().enumerate() {
-            let button = Button::new(SharedString::from(format!("{}-{}", spec.test_ids.alert, action.id)))
-                .small()
-                .cursor_pointer()
-                .label(action.label.clone());
-            let button = if index == 0 { button.primary() } else { button.outline() };
-            let element = if action.id == domain::weekly_usage::ACTION_UPGRADE {
-                let url = spec.upgrade_url.clone();
-                button
-                    .on_click(move |_: &ClickEvent, _, cx| {
-                        cx.stop_propagation();
-                        cx.open_url(&url);
-                    })
-                    .into_any_element()
-            } else {
-                let switch = switch.clone();
-                gpui_component::popover::Popover::new(SharedString::from(format!("{}-switch", spec.test_ids.alert)))
-                    .p_2()
-                    .trigger(button)
-                    .content(move |_, _window, cx| {
-                        switch
-                            .as_ref()
-                            .and_then(|switch| switch.render(cx))
-                            .unwrap_or_else(|| {
-                                div()
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(crate::usage_bar::NO_LOGIN_REPORTED)
-                                    .into_any_element()
-                            })
-                    })
-                    .into_any_element()
-            };
-            buttons = buttons.child(element);
-        }
-        let warning = cx.theme().warning;
-        Some(
-            div()
-                .id(SharedString::from(spec.test_ids.alert.clone()))
-                .w_full()
-                .min_w_0()
-                .child(
-                    crate::controls::alert(
-                        crate::controls::AlertVariant::Default,
-                        Some(Icon::new(registry::UI_WARNING).text_color(warning)),
-                        cx,
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
-                            .child(crate::controls::alert_title(alert.title.clone()))
-                            .children(alert.detail.clone().map(|detail| {
-                                div()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(SharedString::from(detail))
-                            }))
-                            .child(buttons),
-                    ),
-                )
-                .into_any_element(),
-        )
+        Some(crate::weekly_usage::dock_limit_alert(&test_id, title, detail, actions, switch, cx))
     }
 
     /// N-12: the session view's status strips as THE Dock's banner cards
@@ -905,9 +862,10 @@ impl SteerSessionView {
             let _span = tracing::trace_span!("dock.composer").entered();
             self.composer_visible().then(|| self.render_composer_card(window, cx)).flatten()
         };
-        // #EXP-2370 (weekly-usage.json): THE weekly-limit Alert at the
-        // composer's top edge, in the band's slot right above it.
-        let composer = match (composer, self.weekly_limit_alert(cx)) {
+        // #EXP-2370 (weekly-usage.json): THE limit Alert (weekly, or the
+        // cloud device's, #EXP-2369) at the composer's top edge, in the
+        // band's slot right above it.
+        let composer = match (composer, self.limit_alert(cx)) {
             (Some(composer), Some(alert)) => Some(
                 v_flex()
                     .w_full()

@@ -59,6 +59,7 @@ import { ChatTeamsScope } from "@/components/chat/chat-teams-scope"
 import { useSessionAccountSwitch } from "@/components/session-account-switch"
 import { WeeklyLimitAlert, WeeklyUsageBlock } from "@/components/weekly-usage-block"
 import { useWeeklyUsage } from "@/hooks/use-weekly-usage"
+import { useSessionLimitAlert } from "@/components/devices/cloud-device"
 import {
   computerUseOffered,
   computerUseSendKey,
@@ -392,10 +393,12 @@ export function SessionComposerReplies({ sessionId }: { sessionId: string }) {
   // #EXP-2370: the weekly-limit Alert rides over the phones' capsule too.
   const weekly = useWeeklyUsage(sessionId)
   const { row } = useSessionRow(sessionId)
-  if (!quick.replies && !weekly?.alert) return null
+  // #EXP-2369: a cloud device's used-up hours win the same slot.
+  const limit = useSessionLimitAlert(row, weekly?.alert ? <WeeklyLimitAlert view={weekly} session={row} /> : null)
+  if (!quick.replies && !limit.node) return null
   return (
     <div className="flex flex-col gap-1.5">
-      {weekly?.alert && <WeeklyLimitAlert view={weekly} session={row} />}
+      {limit.node}
       {quick.replies && (
         <ComposerReplies
           replies={quick.replies}
@@ -508,7 +511,10 @@ export function SessionComposer({
   // #EXP-2370 (weekly-usage.json): the Exponential AI account's week; the
   // overlay opening refetches it.
   const weekly = useWeeklyUsage(sessionId, usageOpen)
-  const weeklyWalled = weekly?.sendDisabled === true
+  // #EXP-2369 (cloud-device.json `sessionAlert`): ONE Alert in the Dock
+  // band, a cloud device's used-up hours over the week; either disables Send.
+  const limit = useSessionLimitAlert(row, weekly?.alert ? <WeeklyLimitAlert view={weekly} session={row} /> : null)
+  const weeklyWalled = weekly?.sendDisabled === true || limit.sendDisabled
   // EXP-1211: the agent's quick replies, above the card.
   const quick = useComposerReplies(sessionId ?? ``)
   // EXP-1342: a Stop (here or the header's) hands the unread messages' text
@@ -790,7 +796,7 @@ export function SessionComposer({
       replies={
         <>
           {/* The phones' capsule host draws it with the replies. */}
-          {!hideReplies && weekly?.alert && <WeeklyLimitAlert view={weekly} session={row} />}
+          {!hideReplies && limit.node}
           {!hideReplies && quick.replies && (
             <ComposerReplies
               replies={quick.replies}

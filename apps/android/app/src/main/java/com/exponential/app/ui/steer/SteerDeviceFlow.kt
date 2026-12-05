@@ -39,15 +39,19 @@ fun steerDeviceFlow(
     allTeams: Boolean = false,
 ): Flow<List<SteerDevice>?> = combine(
     dbFlow.scopedQuery(emptyList<DeviceEntity>()) { it.deviceDao().observeAll() },
-    dbFlow.scopedQuery(emptyList<UserEntity>()) { it.userDao().observeAll() },
+    // #EXP-2473: the cloud_devices rows ride with the users (a cloud device's state).
+    combine(
+        dbFlow.scopedQuery(emptyList<UserEntity>()) { it.userDao().observeAll() },
+        dbFlow.scopedQuery(emptyList<com.exponential.app.data.db.CloudDeviceEntity>()) { it.cloudDeviceDao().observeAll() },
+    ) { users, cloud -> users to cloud },
     dbFlow.scopedQuery(null as Boolean?) { it.electricOffsetDao().observeIsLive("devices") },
     combine(teamIdFlow, userIdFlow) { teamId, userId -> teamId to userId },
     DeviceLiveness.ticker(),
-) { rows, users, snapshotLive, (teamId, userId), now ->
+) { rows, (users, cloud), snapshotLive, (teamId, userId), now ->
     if (snapshotLive != true && rows.isEmpty()) {
         null
     } else {
-        composeDeviceList(rows, users, teamId, userId, now, allTeams)
+        composeDeviceList(rows, users, teamId, userId, now, allTeams, cloud)
     }
 }
 
@@ -89,5 +93,6 @@ fun onlineStartTargets(
 ): List<SteerDevice>? = when {
     steerEnabled == null -> null
     !steerEnabled -> emptyList()
-    else -> devices?.filter { it.online }
+    // #EXP-2473: a cloud device a send wakes is a start target too (`pickable`).
+    else -> devices?.filter { it.pickable }
 }

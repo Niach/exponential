@@ -1123,6 +1123,10 @@ pub(crate) struct LaunchDevice {
     /// per-run pick, its switch is on and it can drive (#EXP-1899), so the
     /// "+" menu offers Computer use for it.
     pub(crate) computer_use_offered: bool,
+    /// #EXP-2473 (cloud-device.json `devicePresence`): the picker row's line,
+    /// a cloud device's state badge label (`Suspended`) while a send wakes
+    /// it; `None` = none.
+    pub(crate) description: Option<String>,
 }
 
 /// The picker line for a candidate machine — web `launch-options-pane`
@@ -1192,6 +1196,7 @@ pub(crate) fn remote_launch_devices<'a>(
     me_user_id: &str,
     own_device_id: &str,
     owner_name: &dyn Fn(&str) -> Option<String>,
+    presence: &dyn Fn(&domain::rows::DeviceRow, bool) -> domain::cloud_device::DevicePresence,
 ) -> Vec<LaunchDevice> {
     let mut devices: Vec<LaunchDevice> = rows
         // #EXP-2161 (member-space.json `listed`): a member space is never
@@ -1202,9 +1207,13 @@ pub(crate) fn remote_launch_devices<'a>(
             if device_id == own_device_id {
                 return None;
             }
-            if now_ms.is_some_and(|now_ms| {
-                !crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms)
-            }) {
+            // #EXP-2473: by `devicePresence.pickable`: the heartbeat (unknown =
+            // online), a cloud device while a send can wake it.
+            let online = now_ms.is_none_or(|now_ms| {
+                crate::device_settings::row_is_online(row.last_seen_at.as_deref(), now_ms)
+            });
+            let presence = presence(row, online);
+            if !presence.pickable {
                 return None;
             }
             let agents: Vec<coding::CodingAgent> = coding::CodingAgent::ALL
@@ -1249,6 +1258,7 @@ pub(crate) fn remote_launch_devices<'a>(
                 ),
                 defaults,
                 device_id,
+                description: presence.badge.map(|badge| badge.label),
             })
         })
         .collect();
@@ -1538,6 +1548,7 @@ pub(crate) fn launch_devices(team_id: Option<&str>, cx: &mut App) -> Vec<LaunchD
         agents,
         acp_agents: own_acp_agents,
         is_own: true,
+        description: None,
         is_default: own_row
             .as_ref()
             .and_then(|row| row.is_default)
@@ -1572,6 +1583,7 @@ pub(crate) fn launch_devices(team_id: Option<&str>, cx: &mut App) -> Vec<LaunchD
             &me,
             &own_device_id,
             &owner_name,
+            &|row, online| crate::cloud_device::presence(row, online, cx),
         ));
     }
     devices
@@ -1976,6 +1988,30 @@ mod tests {
         assert_eq!(launch_device_label("  ", "dev-1", None, false), "dev-1");
     }
 
+    /// #EXP-2473 (cloud-device.json `devicePresence.pickable`): a suspended
+    /// cloud device without a heartbeat stays a candidate with its badge as
+    /// its line; a failed one is dropped even while it beats.
+    #[test]
+    fn a_cloud_device_is_a_candidate_while_a_send_wakes_it() {
+        let rows = vec![
+            launch_device_row("r-1", "dev-suspended", "Cloud", "me", &["claude"], -600),
+            launch_device_row("r-2", "dev-failed", "Broken", "me", &["claude"], -30),
+            launch_device_row("r-3", "dev-plain", "Plain", "me", &["claude"], -30),
+        ];
+        let owner = |_: &str| None;
+        let presence = |row: &domain::rows::DeviceRow, online: bool| {
+            let cloud = match row.id.as_str() {
+                "r-1" => Some(("suspended", false)),
+                "r-2" => Some(("failed", false)),
+                _ => None,
+            };
+            domain::cloud_device::device_presence(online, cloud)
+        };
+        let devices = remote_launch_devices(rows.iter(), Some(NOW_MS), None, "me", "dev-own", &owner, &presence);
+        let got: Vec<(&str, Option<&str>)> = devices.iter().map(|d| (d.device_id.as_str(), d.description.as_deref())).collect();
+        assert_eq!(got, [("dev-suspended", Some("Suspended")), ("dev-plain", None)]);
+    }
+
     #[test]
     fn remote_candidates_need_online_and_a_runnable_agent() {
         let rows = vec![
@@ -1989,7 +2025,7 @@ mod tests {
             launch_device_row("r-5", "dev-own", "Local", "me", &["claude"], -30),
         ];
         let owner = |user_id: &str| (user_id == "mate").then(|| "Ada".to_string());
-        let devices = remote_launch_devices(rows.iter(), Some(NOW_MS), None, "me", "dev-own", &owner);
+        let devices = remote_launch_devices(rows.iter(), Some(NOW_MS), None, "me", "dev-own", &owner, &no_cloud);
         let ids: Vec<&str> = devices
             .iter()
             .map(|device| device.device_id.as_str())
@@ -2013,7 +2049,7 @@ mod tests {
         let rows = vec![personal, here, theirs];
         let owner = |_: &str| None;
         let ids = |team: Option<&str>| -> Vec<String> {
-            remote_launch_devices(rows.iter(), Some(NOW_MS), team, "me", "dev-own", &owner)
+            remote_launch_devices(rows.iter(), Some(NOW_MS), team, "me", "dev-own", &owner, &no_cloud)
                 .into_iter()
                 .map(|device| device.device_id)
                 .collect()
@@ -2037,7 +2073,7 @@ mod tests {
         let silent = launch_device_row("r-3", "dev-3", "Gamma", "me", &["claude"], -30);
         let rows = vec![ready, none_ready, silent];
         let owner = |_: &str| None;
-        let devices = remote_launch_devices(rows.iter(), Some(NOW_MS), None, "me", "dev-own", &owner);
+        let devices = remote_launch_devices(rows.iter(), Some(NOW_MS), None, "me", "dev-own", &owner, &no_cloud);
 
         assert_eq!(devices[0].device_id, "dev-1");
         assert_eq!(devices[0].acp_agents, vec![coding::CodingAgent::Claude]);
@@ -2071,6 +2107,7 @@ mod tests {
             "me",
             "dev-own",
             &owner,
+            &no_cloud,
         );
         let settings = &devices[0].defaults;
         assert_eq!(settings.default_agent, coding::CodingAgent::Codex);
@@ -2097,6 +2134,10 @@ mod tests {
         );
     }
 
+    fn no_cloud(_: &domain::rows::DeviceRow, online: bool) -> domain::cloud_device::DevicePresence {
+        domain::cloud_device::device_presence(online, None)
+    }
+
     fn candidate(device_id: &str, is_own: bool, is_default: bool) -> LaunchDevice {
         LaunchDevice {
             device_id: device_id.to_string(),
@@ -2108,6 +2149,7 @@ mod tests {
             is_own,
             is_default,
             computer_use_offered: true,
+            description: None,
         }
     }
 

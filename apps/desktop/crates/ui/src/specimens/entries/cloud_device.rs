@@ -4,7 +4,9 @@
 //! the progress card, (c) the queued card, then #EXP-2372's cloning
 //! progress and first-prompt cards, (d) the device page top (header,
 //! the gear menu's rows, Usage), (e) the limit state (Suspended, the Alert,
-//! Usage).
+//! Usage), (f) the same Alert at a session (the dock's limit slot over the
+//! composer, `sessionAlert`) and (g) the Suspended device as a Devices card
+//! (`devicePresence`: its state badge, never Offline, not dimmed).
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{div, px, App, Div, ParentElement as _, SharedString, Styled as _, Window};
@@ -64,6 +66,63 @@ pub(crate) fn page(key: &str, view: &CloudDeviceView, menu: bool, cx: &mut App) 
         .child(crate::cloud_device::page_sections(&format!("specimen-cloud-{key}"), view, None, cx))
 }
 
+/// (f) the dock's limit Alert for a session on the `limit` device (inert:
+/// no session behind it, no account to switch).
+fn session_alert(view: &CloudDeviceView, cx: &App) -> Option<gpui::AnyElement> {
+    let state = domain::cloud_device::session_alert(Some((view.tier.as_str(), view.active_seconds, view.period_end.as_str())), false);
+    debug_assert!(state.send_disabled);
+    let alert = view.limit_alert()?;
+    let actions = alert.actions.into_iter().map(|action| (action.key, action.label)).collect();
+    Some(crate::weekly_usage::dock_limit_alert(crate::cloud_device::LIMIT_TEST_ID, alert.title, None, actions, None, cx))
+}
+
+/// (g) the `limit` device as the Devices page draws it.
+fn list_card(view: &CloudDeviceView, cx: &App) -> gpui::AnyElement {
+    let row = row();
+    let presence = domain::cloud_device::device_presence(false, Some((view.state.as_str(), view.queued)));
+    let device = crate::machines::DeviceCard {
+        row_id: row.id.clone(),
+        device_id: row.id.clone(),
+        label: CLOUD_DEVICE.copy.title.clone().into(),
+        server: true,
+        icon: Some(crate::cloud_device::kind_glyph_name().to_string()),
+        online: presence.online,
+        cloud_badge: presence.badge,
+        own: false,
+        mine: true,
+        owner_tooltip: None,
+        shared_team_ids: Vec::new(),
+        shared: false,
+        sandbox: None,
+        is_default: false,
+        version: Some(VERSION.into()),
+        update_requested: false,
+        update_blocked: false,
+        last_seen_at: None,
+        agents: vec!["claude".into()],
+        unauthed_agents: Vec::new(),
+        logins: Vec::new(),
+        accounts_reported: true,
+    };
+    crate::machines::device_card(
+        crate::machines::DeviceCardProps {
+            index: 0,
+            device,
+            latest: None,
+            login_flags: Vec::new(),
+            update_line: None,
+            no_account: false,
+            inert: true,
+            open_login: None,
+            on_toggle_login: None,
+            accounts_expanded: false,
+            on_expand_accounts: None,
+            on_drop_share: None,
+        },
+        cx,
+    )
+}
+
 pub(crate) fn render(window: &mut Window, cx: &mut App) -> Div {
     let sp = &CLOUD_DEVICE.specimen;
     let cards = v_flex()
@@ -85,6 +144,10 @@ pub(crate) fn render(window: &mut Window, cx: &mut App) -> Div {
     }
     if let Some(view) = sp.limit.as_ref() {
         pages = pages.child(div().h(px(16.))).child(caption("limit", cx)).child(page("limit", view, false, cx));
+        if let Some(alert) = session_alert(view, cx) {
+            pages = pages.child(div().h(px(16.))).child(caption("session", cx)).child(alert);
+        }
+        pages = pages.child(div().h(px(16.))).child(caption("list", cx)).child(div().w(px(CARDS_W)).child(list_card(view, cx)));
     }
     h_flex().items_start().gap_8().child(cards).child(crate::controls::web_rem(pages))
 }

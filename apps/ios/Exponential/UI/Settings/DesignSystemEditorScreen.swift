@@ -561,6 +561,8 @@ final class DesignSystemEditorModel {
     @ObservationIgnored private var composedDevices: [SteerDevice] = []
     @ObservationIgnored private var launchState: LaunchOptionsState?
     @ObservationIgnored private var lastDevices: (rows: [DeviceEntity], owners: [UserEntity]) = ([], [])
+    /// #EXP-2466: the cloud devices' states (`CloudDeviceRows.presence`).
+    @ObservationIgnored private var cloudStates: [String: CloudDeviceRows.State] = [:]
 
     var dirty: Bool {
         guard let system, let edited else { return false }
@@ -623,15 +625,17 @@ final class DesignSystemEditorModel {
                 try DesignSystemQueries.system(db, id: designSystemId),
                 try DesignSystemQueries.teamDefaultId(db, teamId: teamId) == designSystemId,
                 devices,
-                try UserEntity.filter(owners.contains(Column("id"))).fetchAll(db)
+                try UserEntity.filter(owners.contains(Column("id"))).fetchAll(db),
+                try CloudDeviceRows.fetchStates(db)
             )
         }
         Task { [weak self] in await self?.loadEditorSession() }
         task = Task { [weak self] in
             do {
-                for try await (row, isDefault, devices, ownerRows) in observation.values(in: pool) {
+                for try await (row, isDefault, devices, ownerRows, cloudStates) in observation.values(in: pool) {
                     guard let self else { return }
                     self.lastDevices = (devices, ownerRows)
+                    self.cloudStates = cloudStates
                     self.settleDevice()
                     self.isDefault = isDefault
                     if let row {
@@ -752,7 +756,9 @@ final class DesignSystemEditorModel {
         let devices = DeviceQueries.compose(
             rows: lastDevices.rows, users: lastDevices.owners, teamId: teamId, userId: userId, now: Date()
         )
-        let candidates = devices.filter(\.isOnline)
+        // #EXP-2466: a cloud device counts by `devicePresence(...).pickable`.
+        let states = cloudStates
+        let candidates = devices.filter { CloudDeviceRows.presence($0, states: states).pickable }
         let choice = Apps.editorDevice(
             rootStatus: nil,
             rootDeviceId: nil,
@@ -760,7 +766,14 @@ final class DesignSystemEditorModel {
             remembered: UserDefaults.standard.string(forKey: "exp.designSystems.editorDevice"),
             slot: nil
         )
-        deviceRows = candidates.map { DevicePickerDevice($0) }
+        deviceRows = candidates.map { device in
+            let base = DevicePickerDevice(device)
+            guard let badge = CloudDeviceRows.presence(device, states: states).badge else { return base }
+            return DevicePickerDevice(
+                id: base.id, name: base.name, icon: base.icon, description: badge.label,
+                disabled: base.disabled, section: base.section, checked: base.checked, tag: base.tag
+            )
+        }
         deviceId = choice.deviceId
         composedDevices = devices
         launch.reconcile(device: devices.first { $0.deviceId == choice.deviceId })

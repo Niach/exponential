@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
+import { CloudPresenceBadge } from "@/components/devices/cloud-device"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { CHATS_COPY, railAgents } from "@exp/domain-contract/chats"
 import { NEEDS_YOU_COPY, NEEDS_YOU_TEST_IDS } from "@exp/domain-contract/needs-you"
@@ -470,7 +471,11 @@ function SidebarDevicesRows({
             {!editing && (
               <>
                 <SidebarMenuTrailing className="pointer-events-none group-hover/menu-item:opacity-0">
-                  {device.mine && !device.muted && <LiveDot tone="live" className="size-2" />}
+                  {device.badge ? (
+                    <CloudPresenceBadge badge={device.badge} />
+                  ) : (
+                    device.mine && !device.muted && <LiveDot tone="live" className="size-2" />
+                  )}
                 </SidebarMenuTrailing>
                 <SidebarMenuAction asChild showOnHover title={SIDEBAR_TREE_COPY.deviceSettings}>
                   <Link

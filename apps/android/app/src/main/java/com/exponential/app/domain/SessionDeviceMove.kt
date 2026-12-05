@@ -27,6 +27,8 @@ data class SessionDeviceMoveRow(
     val current: Boolean,
     /** Why it cannot take the session, or null = movable. */
     val reason: String?,
+    /** #EXP-2473: a non-running cloud device's state badge label = its line (never Offline). */
+    val badge: String? = null,
 )
 
 /** What a pick does. */
@@ -129,7 +131,8 @@ object SessionDeviceMove {
         starterId: String? = null,
         viewerId: String? = null,
     ): String? {
-        if (!device.online) return REASON_OFFLINE
+        // #EXP-2473: a cloud device's `online` = `devicePresence(...).pickable`.
+        if (!device.pickable) return REASON_OFFLINE
         val ownerId = device.owner?.id ?: viewerId
         val visibility = visibilityMove(
             sessionShared = shared,
@@ -175,6 +178,7 @@ object SessionDeviceMove {
                 } else {
                     targetReason(device, teamId, shared, cli, queuedRoot, starterId, viewerId)
                 },
+                badge = device.presence.badge?.label,
             )
         }
         if (!deviceId.isNullOrEmpty() && rows.none { it.current }) {

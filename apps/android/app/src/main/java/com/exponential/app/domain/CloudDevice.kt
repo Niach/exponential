@@ -287,6 +287,38 @@ object CloudDevice {
         return BADGES[if (state == "creating" && queued) "queued" else state]
     }
 
+    data class CloudLimitInput(val tier: String, val activeSeconds: Long, val periodEnd: String)
+
+    /** `alert` = `cloud`, `weekly` or null. */
+    data class SessionAlert(val alert: String?, val sendDisabled: Boolean)
+
+    /**
+     * At a session (`sessionAlertCases`): which inline Alert the slot over the
+     * composer draws (the cloud one wins) and whether Send is disabled.
+     * `cloud` = null: the session's device is not a cloud device.
+     */
+    fun sessionAlert(cloud: CloudLimitInput?, weeklyAlert: Boolean): SessionAlert {
+        val alert = when {
+            cloud != null && limitAlert(cloud.tier, cloud.activeSeconds, cloud.periodEnd) != null -> "cloud"
+            weeklyAlert -> "weekly"
+            else -> null
+        }
+        return SessionAlert(alert, alert != null)
+    }
+
+    data class CloudPresenceInput(val state: String, val queued: Boolean)
+    /** [pickable] = a device picker offers it (a send wakes a suspended one). */
+    data class Presence(val online: Boolean, val muted: Boolean, val badge: Badge?, val pickable: Boolean)
+
+    /**
+     * A device row in a list (`presenceCases`): a cloud device that is not
+     * running shows its state badge, never online or offline.
+     */
+    fun devicePresence(online: Boolean, cloud: CloudPresenceInput?): Presence {
+        if (cloud == null || cloud.state == "running") return Presence(online, !online, null, online)
+        return Presence(false, false, stateBadge(cloud.state, cloud.queued), ACTIONS.getValue("wake").contains(cloud.state))
+    }
+
     data class ProgressStep(val key: String, val label: String, val status: String, val detail: String?)
     data class CreateProgress(val value: Double, val steps: List<ProgressStep>)
 

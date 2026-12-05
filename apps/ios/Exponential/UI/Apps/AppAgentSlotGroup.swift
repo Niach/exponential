@@ -16,6 +16,8 @@ struct AppAgentSlotGroup: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.accountId) private var accountId
     @Environment(\.toaster) private var toaster
+    /// #EXP-2466: a cloud device by its state (`devicePresence`).
+    @Environment(\.cloudDeviceSource) private var cloudSource
     @State private var draft = AgentSettingsDraft()
     @State private var seeded = false
     @State private var allDevices: [SteerDevice] = []
@@ -79,15 +81,24 @@ struct AppAgentSlotGroup: View {
     private var deviceRow: some View {
         let rows = [DevicePickerDevice(id: Apps.AgentSlot.eachMemberId, name: Apps.AgentSlot.Copy.eachMember)]
             + slotDevices.map { device in
-                device.isOnline
-                    ? DevicePickerDevice(device)
-                    : DevicePickerDevice(
+                // #EXP-2466: a pickable cloud device (a send wakes it) is
+                // offered, its line the state badge's label, never Offline.
+                let presence = cloudSource.presence(device)
+                guard presence.pickable else {
+                    return DevicePickerDevice(
                         id: device.deviceId,
                         name: LaunchVocabulary.deviceName(device),
                         icon: DeviceIconDisplay.iconName(for: device),
-                        description: DevicesList.Copy.offline,
+                        description: presence.badge?.label ?? DevicesList.Copy.offline,
                         disabled: true
                     )
+                }
+                let base = DevicePickerDevice(device)
+                guard let badge = presence.badge else { return base }
+                return DevicePickerDevice(
+                    id: base.id, name: base.name, icon: base.icon, description: badge.label,
+                    disabled: base.disabled, section: base.section, checked: base.checked, tag: base.tag
+                )
             }
         return DevicePicker(
             devices: rows,

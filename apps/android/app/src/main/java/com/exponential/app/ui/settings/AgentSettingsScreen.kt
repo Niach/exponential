@@ -469,12 +469,13 @@ fun AgentSettingsScreen(
         val byId = deviceList.associateBy { it.deviceId }
         AgentSettings.runsOnRows(
             deviceList.map { AgentSettings.RunsOnDevice(it.deviceId, it.kind) },
-            { byId[it]?.online == true },
+            // #EXP-2466: a cloud device a send wakes is not Offline (`pickable`).
+            { byId[it]?.pickable == true },
             deviceId,
             assistant,
         ).map { row ->
             byId[row.id]?.toPickerDevice(startGate = false)
-                ?.copy(description = row.description, disabled = row.disabled)
+                ?.copy(description = row.description ?: byId[row.id]?.presence?.badge?.label, disabled = row.disabled)
                 ?: DevicePickerDevice(id = row.id, name = row.id)
         }
     }

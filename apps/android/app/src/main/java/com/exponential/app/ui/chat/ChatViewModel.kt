@@ -619,7 +619,8 @@ class ChatViewModel @Inject constructor(
      *  #EXP-2079: the Assistant's chat = its member's OWN machines. */
     val startDevices: StateFlow<List<SteerDevice>> =
         steerDeviceFlow(dbFlow, com.exponential.app.ui.steer.sessionDeviceTeamFlow(dbFlow, root, auth.userId), auth.userId)
-            .map { devices -> devices.orEmpty().filter { it.online } }
+            // #EXP-2473: plus a cloud device a send wakes (`pickable`).
+            .map { devices -> devices.orEmpty().filter { it.pickable } }
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** The relay connection behind the live tail, acquired while the root is

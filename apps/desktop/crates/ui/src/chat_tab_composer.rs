@@ -858,7 +858,7 @@ impl SteerSessionView {
             ..Default::default()
         };
         let scope = self.scope_pill(cx).map(|pill| pill.label(cx));
-        ComposerFrame { input, scope, answering: None, placeholder: self.composer_placeholder.to_string(), menu, files, draft, submits_empty: !self.pending_images.is_empty() && !self.sending && self.may_message, send_blocked: crate::weekly_usage::send_disabled(&self.session_id) }
+        ComposerFrame { input, scope, answering: None, placeholder: self.composer_placeholder.to_string(), menu, files, draft, submits_empty: !self.pending_images.is_empty() && !self.sending && self.may_message, send_blocked: self.send_walled(cx) }
     }
 
     /// #EXP-2249 (composer-menu.json `scopePill`): the Assistant's and a plain

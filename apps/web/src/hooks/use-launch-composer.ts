@@ -1,4 +1,5 @@
 import { agentForwardText } from "@exp/domain-contract/session-brief"
+import { useWakeableDevices } from "@/components/devices/cloud-device"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useComposerDraft } from "@/hooks/use-composer-draft"
 import { sendSessionMessage } from "@/lib/enet/send-sealed"
@@ -631,9 +632,11 @@ export function useLaunchComposer({
 
   // EXP-403: the registry lists offline machines too; only online ones with
   // a runnable agent are startable.
+  // #EXP-2473: a suspended cloud device counts (a send wakes it).
+  const wakeable = useWakeableDevices(devices)
   const candidateDevices = useMemo(
-    () => (devices ?? []).filter(deviceIsOnline).filter(deviceHasRunnableAgent),
-    [devices]
+    () => (wakeable ?? []).filter(deviceIsOnline).filter(deviceHasRunnableAgent),
+    [wakeable]
   )
   const mcp = useMcpServers(effectiveTeamId)
   const { skills, isReady: skillsReady } = useSkills(effectiveTeamId)

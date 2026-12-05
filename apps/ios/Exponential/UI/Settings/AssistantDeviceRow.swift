@@ -91,6 +91,8 @@ struct AssistantDeviceRow: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(TeamState.self) private var teamState
     @Environment(\.accountId) private var accountId
+    /// #EXP-2369: a cloud device by its state (`devicePresence`).
+    @Environment(\.cloudDeviceSource) private var cloudSource
     @Environment(\.toaster) private var toaster
     @State private var confirm: MemberSpace.Pick?
 
@@ -104,8 +106,12 @@ struct AssistantDeviceRow: View {
     /// own row, never its raw id.
     private var own: [DevicePickerDevice] {
         let byId = Dictionary(devices.map { ($0.deviceId, $0) }, uniquingKeysWith: { a, _ in a })
+        // #EXP-2369/#EXP-2473 (`devicePresence`): a cloud device that is not
+        // running is listed by `pickable` (a send wakes it; a failed one stays
+        // disabled), its line the state badge's label, never `Offline`.
+        let presence = Dictionary(devices.map { ($0.deviceId, cloudSource.presence($0)) }, uniquingKeysWith: { a, _ in a })
         return AgentSettings.runsOnRows(
-            devices.map { (deviceId: $0.deviceId, kind: $0.kind, online: $0.isOnline) },
+            devices.map { (deviceId: $0.deviceId, kind: $0.kind, online: presence[$0.deviceId]?.pickable ?? $0.isOnline) },
             boundId: bound == nil ? draft.deviceId : nil,
             assistant: true
         ).map { row in
@@ -113,7 +119,7 @@ struct AssistantDeviceRow: View {
             let base = DevicePickerDevice(device)
             return DevicePickerDevice(
                 id: base.id, name: base.name, icon: base.icon,
-                description: row.description ?? base.description, disabled: row.disabled,
+                description: presence[row.id]?.badge?.label ?? row.description ?? base.description, disabled: row.disabled,
                 tag: base.tag
             )
         }

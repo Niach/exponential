@@ -141,6 +141,19 @@ class ComposeDeviceListTest {
     }
 
     @Test
+    fun `a teammate's shared cloud device lists like a server (EXP-2466)`() {
+        val rows = listOf(
+            device("mine", "me", iso(0)),
+            device("their-cloud", "them", iso(0), kind = "cloud", sharedTeamIds = listOf("team-1")),
+            device("their-desktop", "them", iso(0), kind = "desktop", sharedTeamIds = listOf("team-1")),
+            device("other-cloud", "them", iso(0), kind = "cloud", sharedTeamIds = listOf("team-2")),
+        )
+        val list = composeDeviceList(rows, users, "team-1", "me", nowMs)
+        assertEquals(listOf("steer-mine", "steer-their-cloud"), list.map { it.deviceId })
+        assertEquals("Danny", list.last().owner?.name)
+    }
+
+    @Test
     fun `no selected team lists only own rows and signed out lists nothing`() {
         val rows = listOf(
             device("mine", "me", "2026-08-11T10:00:00Z"),

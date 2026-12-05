@@ -203,6 +203,35 @@ export function stateBadge(state: CloudState, queued: boolean): { label: string;
   return fixture.badges[key] as { label: string; tone: CloudTone }
 }
 
+/** At a session (`sessionAlertCases`): which inline Alert the Dock band over
+ *  the composer draws (the cloud one wins) and whether Send is disabled. */
+export function sessionAlert(input: {
+  cloud: { tier: CloudTier; activeSeconds: number; periodEnd: string } | null
+  weeklyAlert: boolean
+}): { alert: `cloud` | `weekly` | null; sendDisabled: boolean } {
+  const alert = input.cloud && limitAlert(input.cloud) ? `cloud` : input.weeklyAlert ? `weekly` : null
+  return { alert, sendDisabled: alert !== null }
+}
+
+/** A device row in a list or sidebar (`presenceCases`): a cloud device that
+ *  is not running shows its state badge, never online or offline. */
+export function devicePresence(input: { online: boolean; cloud: { state: CloudState; queued: boolean } | null }): {
+  online: boolean
+  muted: boolean
+  badge: { label: string; tone: CloudTone } | null
+  /** A device picker offers it (a send wakes a suspended one). */
+  pickable: boolean
+} {
+  if (!input.cloud || input.cloud.state === `running`)
+    return { online: input.online, muted: !input.online, badge: null, pickable: input.online }
+  return {
+    online: false,
+    muted: false,
+    badge: stateBadge(input.cloud.state, input.cloud.queued),
+    pickable: fixture.actions.wake.includes(input.cloud.state),
+  }
+}
+
 export type ProgressStep = { key: string; label: string; status: `done` | `running` | `error` | `pending`; detail: string | null }
 
 /** The create (and reset) card's steps. */

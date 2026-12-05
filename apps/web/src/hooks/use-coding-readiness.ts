@@ -6,6 +6,7 @@
 // coding surface (issue capsule, phone circle, bulk bar, Agent composer,
 // Getting started) reads this ONE hook, so they can never disagree about
 // what is missing.
+import { useWakeableDevices } from "@/components/devices/cloud-device"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { and, eq, inArray, useLiveQuery } from "@tanstack/react-db"
 import type { Board, Device, Issue, User } from "@/db/schema"
@@ -234,9 +235,11 @@ export function useCodingReadiness({
       teamId
     )
   }, [active, deviceRows, userRows, now, currentUserId, teamId])
+  // #EXP-2466: a suspended cloud device counts as online (a send wakes it).
+  const wakeable = useWakeableDevices(composed)
   const devices = useMemo<ReadinessDevice[] | null>(
     () =>
-      composed?.map((device) => ({
+      wakeable?.map((device) => ({
         label: device.deviceLabel || device.deviceId,
         own: deviceIsMine(device),
         online: deviceIsOnline(device),
@@ -244,7 +247,7 @@ export function useCodingReadiness({
           ? new Date(device.lastSeenAt).getTime()
           : null,
       })) ?? null,
-    [composed]
+    [wakeable]
   )
   const ownDevices = useMemo(
     () => composed?.filter(deviceIsMine) ?? null,

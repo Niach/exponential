@@ -104,11 +104,18 @@ impl SteerSessionView {
         let (Some(row), Some(store)) = (self.row.as_ref(), sync::Store::try_global(cx)) else {
             return empty;
         };
-        crate::queries::session_device_presentation(
-            row,
-            store.collections().devices.read(cx).iter(),
-            chrono::Utc::now().timestamp_millis(),
-        )
+        let devices = store.collections().devices.read(cx);
+        let mut presentation = crate::queries::session_device_presentation(row, devices.iter(), chrono::Utc::now().timestamp_millis());
+        // #EXP-2466 (cloud-device.json `devicePresence.pickable`): a cloud
+        // device a send wakes (suspended, creating, resetting) is never the
+        // paused / offline host; a failed one is.
+        if let Some(host) = crate::queries::session_device_row(row, devices.iter()) {
+            let presence = crate::cloud_device::presence(host, presentation.online, cx);
+            if presence.badge.is_some() {
+                presentation.offline = !presence.pickable;
+            }
+        }
+        presentation
     }
 
     /// EXP-550: the host machine went offline — the run is paused, not dead,

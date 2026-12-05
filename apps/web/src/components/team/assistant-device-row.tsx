@@ -13,6 +13,9 @@ import { trpc } from "@/lib/trpc-client"
 import { useMemberTeams } from "@/components/home/use-member-teams"
 import { useNow } from "@/hooks/use-now"
 import { useSession } from "@/hooks/use-session"
+import type { useDevicePresence } from "@/components/devices/cloud-device"
+
+type PresenceOf = ReturnType<typeof useDevicePresence>
 
 // #EXP-2161 (member-space.json, UI ×4): the Assistant page's Runs on device
 // row: the member's own machines (`runsOnRows`), then one section per team
@@ -229,15 +232,34 @@ export function AssistantDeviceRow({
  *  so a bound agent still names it, and a binding the viewer cannot see (a
  *  teammate's private machine) renders by its raw id.
  *  NEW-99: an Assistant's lists desktops only (`runsOnDeviceIds`). */
-export function runsOnPickerRows(all: readonly SteerDevice[], boundId: string | null, assistant: boolean): DevicePickerDevice[] {
+export function runsOnPickerRows(
+  all: readonly SteerDevice[],
+  boundId: string | null,
+  assistant: boolean,
+  /** #EXP-2369 (cloud-device.json `devicePresence`): a cloud device that is
+   *  not running is pickable (a send wakes it) and says its state. */
+  presenceOf?: PresenceOf
+): DevicePickerDevice[] {
   const byId = new Map(all.map((device) => [device.deviceId, device]))
+  const presence = (device: SteerDevice) => presenceOf?.(device.deviceId, deviceIsOnline(device)) ?? null
+  const badge = (device: SteerDevice) => presence(device)?.badge ?? null
   return runsOnRows(
-    all.map((device) => ({ deviceId: device.deviceId, kind: device.kind, online: deviceIsOnline(device) })),
+    all.map((device) => ({ deviceId: device.deviceId, kind: device.kind, online: presence(device)?.pickable ?? deviceIsOnline(device) })),
     boundId,
     assistant
   ).map((row) => {
     const device = byId.get(row.id)
     if (!device) return { id: row.id, name: row.id }
+    const state = badge(device)
+    if (state)
+      return {
+        id: row.id,
+        name: device.deviceLabel || device.deviceId,
+        icon: device.icon,
+        kind: device.kind,
+        description: state.label,
+        disabled: row.disabled,
+      }
     return {
       id: row.id,
       name: device.deviceLabel || device.deviceId,

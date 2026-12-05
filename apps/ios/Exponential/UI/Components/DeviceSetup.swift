@@ -39,6 +39,8 @@ struct DeviceSetup: View {
 
     @Environment(AppDependencies.self) private var deps
     @Environment(\.openURL) private var openURL
+    /// #EXP-2369: a listed cloud device's state (`devicePresence`).
+    @Environment(\.cloudDeviceSource) private var cloudSource
 
     @State private var viewModel: AgentsViewModel?
     /// `teamId`'s slug: the cloud card's starter remote before its
@@ -432,7 +434,10 @@ struct DeviceSetup: View {
         let signedOut = device.doctor == nil ? device.unauthedAgentIds.joined(separator: ", ") : ""
         let signInNeeded = device.doctor == nil && device.needsAgentSignIn
         HStack(spacing: 5) {
-            if device.isOnline {
+            if let badge = cloudSource.presence(device).badge {
+                // #EXP-2369: a cloud device that is not running.
+                CloudStateBadge(badge: badge)
+            } else if device.isOnline {
                 Circle()
                     .fill(signInNeeded ? DesignTokens.Semantic.yellow : DesignTokens.Semantic.green)
                     .frame(width: 6, height: 6)

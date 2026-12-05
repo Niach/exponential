@@ -39,6 +39,8 @@ struct TeamSetupFlow: View {
                                     deps.deepLinkBus.navigateToLaunch(.composer(seed))
                                     onFinish(nil)
                                 }
+                                // #EXP-2369: the listed cloud devices' state.
+                                .liveCloudDevices(accountId: model.accountId)
                             case .done: TeamSetupDoneStep(model: model) { onFinish(model.teamId) }
                             case .join: TeamSetupJoinStep(model: model)
                             }
@@ -532,6 +534,8 @@ struct TeamSetupPeopleStep: View {
 
 struct TeamSetupDevicesStep: View {
     @Bindable var model: TeamSetupModel
+    /// #EXP-2369: a listed cloud device's state (`devicePresence`).
+    @Environment(\.cloudDeviceSource) private var cloudSource
     /// #EXP-2372: the cloud card's Write the first prompt (THE composer).
     var onFirstPrompt: ((AgentComposerSeed) -> Void)? = nil
 
@@ -598,7 +602,10 @@ struct TeamSetupDevicesStep: View {
         default: device.platform?.capitalized ?? ""
         }
         let kind = device.kind == "server" ? "\(platform) server" : platform
-        return [kind, device.isOnline ? "Online" : "Offline"].filter { !$0.isEmpty }.joined(separator: " · ")
+        // #EXP-2369: a cloud device that is not running says its state.
+        let presence = cloudSource.presence(device)
+        let live = presence.badge?.label ?? (presence.online ? "Online" : "Offline")
+        return [kind, live].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// The catalog Alert (info): the glyph, the title, the body.

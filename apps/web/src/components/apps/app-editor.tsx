@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
+import { useWakeableDevices } from "@/components/devices/cloud-device"
 import { useNavigate } from "@tanstack/react-router"
 import {
   APPS_COPY,
@@ -324,14 +325,16 @@ export function AppEditor({
   // sends on: the online devices (with a root: the ones it may move to), the
   // pick remembered per app, a live root's own device (#EXP-1738: a pick moves it).
   const devices = useSteerDevices({ enabled: isMember, currentUserId: me ?? undefined, teamId })
+  // #EXP-2473: a suspended cloud device is a target (a send wakes it).
+  const wakeable = useWakeableDevices(devices.devices)
   const candidates = useMemo(() => {
-    const all = devices.devices ?? []
+    const all = wakeable ?? []
     const online = all.filter(deviceIsOnline)
     if (!root) return online
     const agent = deviceMoveAgent(root.cli, all.find((d) => d.deviceId === root.deviceId))
     const session = { teamId: root.teamId, shared: root.shared, agent, userId: root.userId }
     return online.filter((d) => d.deviceId === root.deviceId || deviceMoveTargetReason(d, session, me) === null)
-  }, [devices.devices, root, me])
+  }, [wakeable, root, me])
   const [pickedDevice, setPickedDevice] = useState<{ appId: string; deviceId: string } | null>(null)
   const remembered = pickedDevice?.appId === app.id ? pickedDevice.deviceId : loadEditorDevice(app.id)
   // #EXP-1849: the app agent's slot (a team-shared device) runs a new root.

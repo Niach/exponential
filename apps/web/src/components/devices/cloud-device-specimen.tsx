@@ -23,6 +23,7 @@ const SettingsIcon = conceptIcon(`nav-settings`)
 const SPECIMEN_SOURCE: CloudDeviceSource = {
   mine: null,
   view: (id) => (id === `starterRemote` ? null : (CLOUD_SPECIMEN[id as Exclude<keyof typeof CLOUD_SPECIMEN, `starterRemote`>] ?? null)),
+  machine: (id) => (id === `starterRemote` ? null : (CLOUD_SPECIMEN[id as Exclude<keyof typeof CLOUD_SPECIMEN, `starterRemote`>] ?? null)),
   enabled: true,
   act: async () => {
     throw new Error(COPY.title)
@@ -87,6 +88,12 @@ export function CloudDeviceSpecimen() {
         <div className="flex min-w-0 flex-col gap-6 md:col-span-2 xl:col-span-1">
           {s.page && <SpecimenPage view={s.page} menuOpen />}
           {s.limit && <SpecimenPage view={s.limit} />}
+          {s.limit && (
+            <div className="flex min-w-0 flex-col gap-2" data-testid="cloud-device-specimen-session">
+              {caption(cloudDeviceFixture.sessionAlertCases.find((c) => c.expected.alert === `cloud`)?.name ?? ``)}
+              <CloudLimitAlert view={s.limit} session={null} />
+            </div>
+          )}
         </div>
       </div>
     </CloudDeviceSourceProvider>

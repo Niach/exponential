@@ -2,6 +2,8 @@ import { useMemo, useSyncExternalStore } from "react"
 import { useParams } from "@tanstack/react-router"
 import { inArray, useLiveQuery } from "@tanstack/react-db"
 import { sidebarTree, type SidebarEntry, type SidebarMove } from "@exp/domain-contract/sidebar-folders"
+import type { CloudTone } from "@exp/domain-contract/cloud-device"
+import { useDevicePresence } from "@/components/devices/cloud-device"
 import { sidebarDeviceRows, type SidebarDeviceRow, type SidebarSessionInput } from "@exp/domain-contract/sidebar-tree"
 import type { Device, IssueDraft } from "@/db/schema"
 import { deviceCollection, issueDraftCollection, pullRequestCollection } from "@/lib/collections"
@@ -130,6 +132,9 @@ export function usePullRequestsByRootForTeams(teamIds: readonly string[]): {
 export interface SidebarDevice extends SidebarDeviceRow {
   name: string
   device: Device
+  /** #EXP-2369 (cloud-device.json `devicePresence`): a cloud device that is
+   *  not running draws this state badge, never the online dot or muted. */
+  badge: { label: string; tone: CloudTone } | null
 }
 
 /** The Devices row's children (`sidebarDeviceRows`): the viewer's own
@@ -139,6 +144,7 @@ export interface SidebarDevice extends SidebarDeviceRow {
 export function useSidebarDevices(me: string | null | undefined, viewerTeamIds: readonly string[]): SidebarDevice[] {
   const { data } = useLiveQuery((query) => query.from({ d: deviceCollection }))
   const now = useNow(30_000)
+  const presenceOf = useDevicePresence()
   const key = viewerTeamIds.join(`,`)
   return useMemo(() => {
     if (!me) return []
@@ -152,12 +158,15 @@ export function useSidebarDevices(me: string | null | undefined, viewerTeamIds: 
       sharedTeamIds: row.sharedTeamIds ?? [],
     }))
     const names = new Map(devices.map((device) => [device.id, device.name]))
+    const online = new Map(devices.map((device) => [device.id, device.online]))
     return sidebarDeviceRows({ devices, viewerTeamIds }).flatMap((row) => {
       const device = byId.get(row.id)
-      return device ? [{ ...row, name: names.get(row.id) ?? row.id, device }] : []
+      if (!device) return []
+      const presence = presenceOf(row.id, online.get(row.id) ?? false)
+      return [{ ...row, muted: presence.muted, name: names.get(row.id) ?? row.id, device, badge: presence.badge }]
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` stands for viewerTeamIds
-  }, [data, me, now, key])
+  }, [data, me, now, key, presenceOf])
 }
 
 /** An Active row dropped on a team's List (`sidebarDropSession`): each

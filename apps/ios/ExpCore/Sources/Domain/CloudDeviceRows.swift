@@ -122,4 +122,40 @@ public enum CloudDeviceRows {
         let sessions = Dictionary(all.map { ($0["device_id"] as String, $0["n"] as Int) }, uniquingKeysWith: { a, _ in a })
         return snapshot(rows: rows, deviceIds: deviceIds, busy: busy, me: me, sessions: sessions, repositories: repositories)
     }
+
+    // MARK: - Presence (#EXP-2466/#EXP-2473)
+
+    /// A listed device's cloud state.
+    public struct State: Equatable, Sendable {
+        public let state: String
+        public let queued: Bool
+
+        public init(state: String, queued: Bool) {
+            self.state = state
+            self.queued = queued
+        }
+    }
+
+    /// The cloud states by the `devices` ROW id they name (deleted dropped).
+    public static func states(_ rows: [CloudDeviceEntity]) -> [String: State] {
+        var out: [String: State] = [:]
+        for row in rows where row.state != "deleted" {
+            if let rowId = row.deviceRowId { out[rowId] = State(state: row.state, queued: row.queued) }
+        }
+        return out
+    }
+
+    /// The states read off the local database.
+    public static func fetchStates(_ db: Database) throws -> [String: State] {
+        states(try CloudDeviceEntity.fetchAll(db))
+    }
+
+    /// cloud-device.json `devicePresence` for a listed device: not a cloud
+    /// device (or its row is not synced) = the heartbeat. `pickable` = a
+    /// device picker offers it, the composers may send to it (a send wakes a
+    /// suspended one) and the move rule's `online`.
+    public static func presence(_ device: SteerDevice, states: [String: State]) -> CloudDevice.Presence {
+        let cloud = device.rowId.flatMap { states[$0] }
+        return CloudDevice.devicePresence(online: device.isOnline, cloud: cloud.map { (state: $0.state, queued: $0.queued) })
+    }
 }

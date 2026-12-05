@@ -21,7 +21,8 @@ import com.exponential.app.data.api.SteerDevice
 object LaunchDeviceRules {
 
     /** Whether a remote start can be delivered to [device] right now. */
-    fun startable(device: SteerDevice): Boolean = device.online && device.hasRunnableAgent
+    /** #EXP-2473: `pickable` = online, or a cloud device a send wakes. */
+    fun startable(device: SteerDevice): Boolean = device.pickable && device.hasRunnableAgent
 
     /**
      * EXP-409: online, but every installed agent is signed out — as unstartable
@@ -78,7 +79,7 @@ object LaunchDeviceRules {
             ?: return "That machine is no longer in your registry."
         val label = row.deviceLabel.ifBlank { row.deviceId }
         return when {
-            !row.online -> "$label is offline."
+            !row.pickable -> "$label is offline."
             !row.hasRunnableAgent -> "No agent is signed in on $label."
             else -> null
         }
@@ -88,7 +89,7 @@ object LaunchDeviceRules {
      *  online machines (EXP-409), else no desktop online (#EXP-2136: another
      *  agent's missing sign-in never blocks this start). */
     fun noDeviceNote(agent: String, devices: List<SteerDevice>): String =
-        if (devices.any { it.online && agent in it.unauthedAgentIds }) {
+        if (devices.any { it.pickable && agent in it.unauthedAgentIds }) {
             "$agent not signed in on your machines. Sign in on the machine first."
         } else {
             "No desktop online. Open the Exponential desktop app to start a session."

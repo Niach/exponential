@@ -30,6 +30,7 @@
 // login that needs it (the row's warning triangle and gear are gone). No play
 // button: the Agent page composer's device picker is the one way to start a
 // run.
+import { useDevicePresence } from "@/components/devices/cloud-device"
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import {
   DEVICE_CARD,
@@ -362,8 +363,11 @@ function DeviceGroups({
   devices: readonly SteerDevice[]
   render: (device: SteerDevice) => ReactNode
 }) {
-  const online = devices.filter(deviceIsOnline)
-  const offline = devices.filter((device) => !deviceIsOnline(device))
+  // #EXP-2369: a cloud device that is not running is never Offline.
+  const presenceOf = useDevicePresence()
+  const muted = (device: SteerDevice) => presenceOf(device.deviceId, deviceIsOnline(device)).muted
+  const online = devices.filter((device) => !muted(device))
+  const offline = devices.filter(muted)
   const grid = {
     gridTemplateColumns: `repeat(auto-fill, minmax(${DEVICE_CARD.minWidth}px, 1fr))`,
     gap: DEVICE_CARD.gap,
@@ -422,6 +426,7 @@ function DeviceCard({
 }) {
   const [updating, setUpdating] = useState(false)
   const online = deviceIsOnline(device)
+  const presence = useDevicePresence()(device.deviceId, online)
   const mine = deviceIsMine(device)
   // EXP-409: a device with nothing runnable greys out; EXP-1196: the doctor
   // report decides when the device sends one.
@@ -503,7 +508,7 @@ function DeviceCard({
       {...menuProps(DEVICE_CARD_MENU, device.deviceId)}
       className={cn(
         `flex min-w-0 flex-col gap-3`,
-        !online && `opacity-60`,
+        presence.muted && `opacity-60`,
         online && !runnable && `opacity-60`
       )}
       style={{ padding: DEVICE_CARD.padding }}
@@ -559,7 +564,7 @@ function DeviceCard({
             )}
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <DeviceStatusLine online={online} lastSeenAt={device.lastSeenAt} />
+            <DeviceStatusLine online={online} lastSeenAt={device.lastSeenAt} deviceId={device.deviceId} />
             {shared && (
               <span
                 className={cn(DEVICE_TAG_CLASS, `border-border/60 text-muted-foreground`)}

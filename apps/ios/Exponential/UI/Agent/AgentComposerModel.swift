@@ -663,8 +663,23 @@ final class AgentComposerModel {
 
     /// The machines a session can be sent to — online with a runnable agent
     /// (EXP-672; EXP-409 drops machines whose every agent is signed out).
+    /// #EXP-2473: a cloud device by `devicePresence(...).pickable` (a
+    /// suspended, creating or resetting one is a target: the send wakes it).
     var candidateDevices: [SteerDevice] {
-        (devicesModel.devices ?? []).filter { $0.isOnline && $0.hasRunnableAgent }
+        (devicesModel.devices ?? []).filter { devicesModel.presence($0).pickable && $0.hasRunnableAgent }
+    }
+
+    /// THE device picker's rows: a cloud device that is not running says
+    /// its state badge's label (e.g. `Suspended`), never Offline.
+    var candidatePickerRows: [DevicePickerDevice] {
+        candidateDevices.map { device in
+            let base = DevicePickerDevice(device)
+            guard let badge = devicesModel.presence(device).badge else { return base }
+            return DevicePickerDevice(
+                id: base.id, name: base.name, icon: base.icon, description: badge.label,
+                disabled: base.disabled, section: base.section, checked: base.checked, tag: base.tag
+            )
+        }
     }
 
     var device: SteerDevice? {

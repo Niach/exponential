@@ -24,6 +24,8 @@ import {
   wakes,
   tierRows,
   createCard,
+  devicePresence,
+  sessionAlert,
   firstPrompt,
   loginReachable,
   nextStep,
@@ -55,6 +57,11 @@ describe(`cloud-device.json`, () => {
     it(`usage: ${c.name}`, () => expect(usageRows({ ...c, tier: c.tier as CloudTier })).toEqual(c.expected as never))
   for (const c of cloudDeviceFixture.alertCases)
     it(`alert: ${c.name}`, () => expect(limitAlert({ ...c, tier: c.tier as CloudTier })).toEqual(c.expected as never))
+  for (const c of cloudDeviceFixture.sessionAlertCases)
+    it(`session alert: ${c.name}`, () =>
+      expect(sessionAlert({ cloud: c.cloud as never, weeklyAlert: c.weeklyAlert })).toEqual(c.expected as never))
+  for (const c of cloudDeviceFixture.presenceCases)
+    it(`presence: ${c.name}`, () => expect(devicePresence({ online: c.online, cloud: c.cloud as never })).toEqual(c.expected as never))
   for (const c of cloudDeviceFixture.badgeCases)
     it(`badge: ${c.name}`, () => expect(stateBadge(c.state as CloudState, c.queued)).toEqual(c.expected as never))
   for (const c of cloudDeviceFixture.progressCases)

@@ -41,6 +41,8 @@ import {
   starterRemote,
   limitAlert,
   menuItems,
+  sessionAlert,
+  devicePresence,
   periodEnd,
   stateBadge,
   tierRows,
@@ -57,6 +59,9 @@ import { trpc } from "@/lib/trpc-client"
 import { SIDEBAR_TREE_COPY } from "@exp/domain-contract/sidebar-tree"
 import { DEVICE_TAG_CLASS } from "@/components/devices/device-sandbox"
 import { WEEKLY_USAGE } from "@exp/domain-contract/weekly-usage"
+import { SessionAccountSwitchButton } from "@/components/session-account-switch"
+
+type SwitchSession = Parameters<typeof SessionAccountSwitchButton>[0][`session`]
 
 const CloudIcon = conceptIcon(`ui-cloud`)
 const CheckIcon = conceptIcon(`ui-check`)
@@ -87,6 +92,9 @@ export interface CloudDeviceSource {
   /** A cloud device's view by its devices row id (null = not a cloud
    *  device: THE source of truth is the cloud_devices row's `device_row_id`). */
   view: (deviceRowId: string) => CloudDeviceView | null
+  /** The same view by the device's LOGICAL id (`devices.device_id`, what
+   *  sessions and the sidebar name): a session's Alert, a list's presence. */
+  machine: (deviceId: string) => CloudDeviceView | null
   /** False = the create card stays hidden (no plan and no device). */
   enabled: boolean
   /** The plan's tier: set, the create card's tier rows are that tier, not
@@ -102,6 +110,7 @@ export interface CloudDeviceSource {
 export const LIVE_CLOUD_SOURCE: CloudDeviceSource = {
   mine: null,
   view: () => null,
+  machine: () => null,
   enabled: false,
   act: async () => {
     throw new Error(COPY.title)
@@ -220,6 +229,10 @@ export function useLiveCloudDeviceSource(userId: string): CloudDeviceSource {
       mine: own ? viewOf(own) : null,
       view: (deviceRowId) => {
         const row = live.find((r) => r.deviceRowId === deviceRowId)
+        return row ? viewOf(row) : null
+      },
+      machine: (deviceId) => {
+        const row = live.find((r) => r.deviceRowId && machineOf.get(r.deviceRowId) === deviceId)
         return row ? viewOf(row) : null
       },
       enabled: plan !== null || own !== null,
@@ -357,26 +370,44 @@ export function CloudDeviceUsage({ view }: { view: CloudDeviceView }) {
  *  as the weekly bar (#EXP-2370), `upgrade` opens the pricing page and
  *  `ownAccount` the device's existing add-account flow (`onOwnAccount`: the
  *  person signs their own subscription into the cloud device). */
-export function CloudLimitAlert({ view, onOwnAccount }: { view: CloudDeviceView; onOwnAccount?: () => void }) {
+export function CloudLimitAlert({
+  view,
+  onOwnAccount,
+  session,
+}: {
+  view: CloudDeviceView
+  onOwnAccount?: () => void
+  /** At a session (`sessionAlert`): THE weekly Alert's Dock look, and
+   *  `ownAccount` = THE session account switch. */
+  session?: SwitchSession | null
+}) {
   const alert = limitAlert(view)
   if (!alert) return null
+  const dock = session !== undefined
   return (
-    <Alert data-testid="cloud-device-limit" className="border-yellow-400/60">
+    <Alert data-testid="cloud-device-limit" className={cn(`border-yellow-400/60`, dock && `bg-glass-card-opaque`)}>
       <WarningIcon className="text-yellow-400" />
       <AlertTitle>{alert.title}</AlertTitle>
       <AlertDescription>
-        <div className="flex flex-wrap gap-2 pt-1">
+        <div className={cn(`flex flex-wrap items-center gap-2`, dock ? `mt-1` : `pt-1`)}>
           {alert.actions.map((action, i) =>
             action.key === `upgrade` ? (
-              <Button key={action.key} size="sm" variant={i === 0 ? `default` : `outline`} asChild>
+              <Button key={action.key} size={dock ? `xs` : `sm`} variant={i === 0 ? `default` : `outline`} asChild>
                 <a href={WEEKLY_USAGE.upgradeUrl} target="_blank" rel="noreferrer" data-action={action.key}>
                   {action.label}
                 </a>
               </Button>
+            ) : dock && session ? (
+              <SessionAccountSwitchButton
+                key={action.key}
+                session={session}
+                label={action.label}
+                variant={i === 0 ? `default` : `outline`}
+              />
             ) : (
               <Button
                 key={action.key}
-                size="sm"
+                size={dock ? `xs` : `sm`}
                 variant={i === 0 ? `default` : `outline`}
                 data-action={action.key}
                 onClick={onOwnAccount}
@@ -388,6 +419,69 @@ export function CloudLimitAlert({ view, onOwnAccount }: { view: CloudDeviceView;
         </div>
       </AlertDescription>
     </Alert>
+  )
+}
+
+/** A session's Dock-band Alert (`sessionAlert`): the cloud device's limit
+ *  wins over the weekly one; `sendDisabled` = an Alert shows. `weekly` =
+ *  the weekly Alert node (null = none). */
+export function useSessionLimitAlert(
+  session: (SwitchSession & { deviceId?: string | null }) | null,
+  weekly: ReactNode | null
+): { node: ReactNode | null; sendDisabled: boolean } {
+  const source = useCloudDeviceSource()
+  const view = session?.deviceId ? source.machine(session.deviceId) : null
+  const verdict = sessionAlert({ cloud: view, weeklyAlert: weekly !== null })
+  const node =
+    verdict.alert === `cloud` && view ? (
+      <CloudLimitAlert view={view} session={session} />
+    ) : verdict.alert === `weekly` ? (
+      weekly
+    ) : null
+  return { node, sendDisabled: verdict.sendDisabled }
+}
+
+/** A device row's presence (`devicePresence`): a cloud device that is not
+ *  running draws its state badge, never online or offline. */
+export function useDevicePresence() {
+  const source = useCloudDeviceSource()
+  return useCallback(
+    (deviceId: string, online: boolean) => {
+      const view = source.machine(deviceId)
+      return devicePresence({ online, cloud: view ? { state: view.state, queued: view.queued } : null })
+    },
+    [source]
+  )
+}
+
+/** #EXP-2473 (`devicePresence(...).pickable`): a device picker's devices with
+ *  a cloud device that is not running counted as online while a send wakes
+ *  it (`online` = pickable), its badge label as `wakeLabel` (the row's line,
+ *  never Offline). Other devices pass through unchanged. */
+export function useWakeableDevices<T extends { deviceId: string; online?: boolean }>(
+  devices: readonly T[] | null | undefined
+): Array<T & { wakeLabel?: string }> | null {
+  const presenceOf = useDevicePresence()
+  return useMemo(() => {
+    if (!devices) return null
+    return devices.map((device) => {
+      const presence = presenceOf(device.deviceId, device.online !== false)
+      return presence.badge ? { ...device, online: presence.pickable, wakeLabel: presence.badge.label } : device
+    })
+  }, [devices, presenceOf])
+}
+
+/** The state badge where a list draws its online dot (tone dot + label). */
+export function CloudPresenceBadge({ badge, className }: { badge: { label: string; tone: CloudTone }; className?: string }) {
+  return (
+    <span
+      data-testid="cloud-device-presence"
+      data-tone={badge.tone}
+      className={cn(`inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground`, className)}
+    >
+      <span aria-hidden className={cn(`size-1.5 shrink-0 rounded-full`, TONE_DOT[badge.tone])} />
+      {badge.label}
+    </span>
   )
 }
 

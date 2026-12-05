@@ -288,6 +288,10 @@ data class SteerDevice(
      *  the DeviceEntity → SteerDevice mapping stamps them. */
     @kotlinx.serialization.Transient val sandbox: Boolean = false,
     @kotlinx.serialization.Transient val sandboxHosts: List<String> = emptyList(),
+    /** #EXP-2473 (cloud-device.json `devicePresence`): its cloud_devices row's
+     *  state, null = not a cloud device (or its row not synced). Only the
+     *  DeviceEntity → SteerDevice composition ([composeDeviceList]) stamps it. */
+    @kotlinx.serialization.Transient val cloud: com.exponential.app.domain.CloudDevice.CloudPresenceInput? = null,
     /** Set only on a TEAMMATE's shared machine — never on the caller's own. */
     @SerialName("owner") val owner: DeviceOwner? = null,
     /**
@@ -379,6 +383,14 @@ data class SteerDevice(
     /** EXP-409: agents installed but signed out — displayed, never offered. */
     val unauthedAgentIds: List<String>
         get() = DomainContract.codingAgentValues.filter { it in unauthedAgents }
+
+    /** #EXP-2473: how a list draws it (`devicePresence`): the heartbeat, or a cloud device's state. */
+    val presence: com.exponential.app.domain.CloudDevice.Presence
+        get() = com.exponential.app.domain.CloudDevice.devicePresence(online, cloud)
+
+    /** #EXP-2473: a picker offers it: online, or a cloud device a send wakes
+     *  (creating, suspended, resetting); a failed cloud device never. */
+    val pickable: Boolean get() = presence.pickable
 
     /**
      * Whether the machine can take a start at all (EXP-409) — an online
