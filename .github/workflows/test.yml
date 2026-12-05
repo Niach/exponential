@@ -150,7 +150,9 @@ jobs:
           # generator that writes Kotlin into it, the fixtures and vectors its
           # unit tests read, the eNet / eUI facades (committed Kotlin bindings +
           # the host library the tests load through JNA).
-          android='^(apps/android/|packages/(domain-contract|ecode|ecore|etalk|exponential-ui-compose|icons|design-tokens|emoji)/|packages/exponential-ui/fixtures/|packages/ui/exponential-ui/extension\.json$|apps/desktop/crates/(exponential-net-ffi|enet-core|exponential-ui-ffi|eengine|eengine-ffi|exponential-mobile-ffi|domain|domain-ffi)/|apps/desktop/Cargo\.lock$|\.github/workflows/test\.yml$)'
+          # #EXP-2499: every crate the five JVM host libs link (cargo metadata's
+          # path deps of each -ffi) and every fixture or sample the suite reads.
+          android='^(apps/android/|packages/(domain-contract|ecode|ecore|etalk|eengine|emcp|exponential-ui-compose|icons|design-tokens|emoji)/|packages/exponential-ui/(fixtures|samples)/|packages/ui/exponential-ui/extension\.json$|samples/apps/|apps/desktop/crates/(exponential-net-ffi|enet-core|exponential-ui-ffi|eui-core|eui-motion|eengine|eengine-core|eengine-express|eengine-ffi|chat-store|chat-store-ffi|exponential-mobile-ffi|domain|domain-ffi|uicore-model)/|apps/desktop/vendor/iroh/|apps/desktop/Cargo\.lock$|\.github/workflows/test\.yml$)'
           echo "android=$(grep -qE "$android" <<<"$rfiles" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # #VAPP-267: the Android runner, the modules it builds from (eUI
           # Compose, the Engine AAR + its facade and core) and the fixtures its
