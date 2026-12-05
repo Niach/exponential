@@ -265,12 +265,12 @@ describe(`notifySessionAsk — a root's question pushes its owner`, () => {
     await notifySessionAsk({
       sessionId: `conv-1`,
       messageId: `m-1`,
-      card: { kind: `plan`, plan: `## Migrate\n1. Add\n\nLater` } as never,
+      card: { kind: `plan`, pages: [{ title: `Migrate`, text: `1. Add\n\nLater`, pictures: [], question: null }] } as never,
     })
 
     const [, payload] = vi.mocked(sendToUsers).mock.calls[0]!
     expect(payload.title).toBe(`Fix the login needs you`)
-    expect(payload.body).toBe(`Plan: Migrate Add`)
+    expect(payload.body).toBe(`Plan: Migrate`)
     expect(payload.data).toMatchObject({ messageId: `m-1`, cardKind: `plan`, planQuestions: `0` })
   })
 

@@ -131,7 +131,7 @@ describe(`#VAPP-292: exponential_show for a client outside any session (a Claude
 
   it(`refuses a question, a plan and pictures (they need a session's chat)`, async () => {
     const show = outside()
-    for (const args of [{ ask: { question: `Ship?`, options: [{ label: `Yes` }] } }, { plan: { text: `Do it` } }, { surface, pictures: [{ label: `web x` }] }]) {
+    for (const args of [{ ask: { question: `Ship?`, options: [{ label: `Yes` }] } }, { plan: { pages: [{ text: `Do it` }] } }, { surface, pictures: [{ label: `web x` }] }]) {
       const answer = await show.handler(args)
       expect(answer.isError).toBe(true)
       expect(answer.content[0]!.text).toContain(SHOW_INLINE_ONLY_ERROR)

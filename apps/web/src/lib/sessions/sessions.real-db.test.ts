@@ -910,7 +910,7 @@ describe.skipIf(!ready.ok)(`sessions.send — children, messages, continuation`,
     const plan = await postAskCard({
       userId: w.owner,
       sessionId: child.sessionId,
-      card: buildPlanCard({ plan: `1. One` } as never),
+      card: buildPlanCard({ pages: [{ text: `1. One` }] }),
     })
     const card = async (id: string) =>
       (await db.select().from(messages).where(eq(messages.id, id)).limit(1))[0]!
@@ -3065,13 +3065,13 @@ describe.skipIf(!ready.ok)(`the plan card (S-3: exponential_show plan)`, async (
     const first = await postAskCard({
       userId: w.mate,
       sessionId: sent.sessionId,
-      card: buildPlanCard({ plan: `1. Old`, questions: [{ id: `q1`, prompt: `Which?`, options: [{ label: `A` }, { label: `B` }] }] }),
+      card: buildPlanCard({ pages: [{ text: `1. Old`, question: { id: `q1`, prompt: `Which?`, options: [{ label: `A` }, { label: `B` }] } }] }),
     })
     expect(first.next).toBe(PLAN_CARD_COPY.proposeNext)
-    const second = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. New` }) })
+    const second = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ pages: [{ text: `1. New` }] }) })
     expect(second.next).toBe(proposeNextWaiting([first.messageId]))
     const old = await message(first.messageId)
-    expect(old.card).toMatchObject({ kind: `plan`, plan: `1. Old`, decision: null })
+    expect(old.card).toMatchObject({ kind: `plan`, pages: [{ text: `1. Old` }], decision: null })
     expect(old.answeredAt).toBeNull()
     expect(old.consumedAt).toBeNull()
     expect(await message(second.messageId)).toMatchObject({ answeredAt: null, consumedAt: null, card: { decision: null } })
@@ -3091,24 +3091,24 @@ describe.skipIf(!ready.ok)(`the plan card (S-3: exponential_show plan)`, async (
     const host = caller(w.owner)
     await host.claim({ sessionId: sent.sessionId, deviceId: w.deviceId })
     await host.claim({ sessionId: other.sessionId, deviceId: w.deviceId })
-    const first = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. Old` }) })
-    const second = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. Mid` }) })
-    const third = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. New` }) })
+    const first = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ pages: [{ text: `1. Old` }] }) })
+    const second = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ pages: [{ text: `1. Mid` }] }) })
+    const third = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ pages: [{ text: `1. New` }] }) })
     expect(third.next).toBe(proposeNextWaiting([first.messageId, second.messageId]))
     // replace: <id> edits THAT earlier card, not the latest.
     const edited = await postShowCard({
       userId: w.mate,
       sessionId: sent.sessionId,
-      card: buildPlanCard({ plan: `1. Old, revised` }),
+      card: buildPlanCard({ pages: [{ text: `1. Old, revised` }] }),
       replace: first.messageId,
     })
     expect(edited).toMatchObject({ messageId: first.messageId, replaced: true })
-    expect((await message(first.messageId)).card).toMatchObject({ plan: `1. Old, revised` })
-    expect((await message(third.messageId)).card).toMatchObject({ plan: `1. New` })
+    expect((await message(first.messageId)).card).toMatchObject({ pages: [{ text: `1. Old, revised` }] })
+    expect((await message(third.messageId)).card).toMatchObject({ pages: [{ text: `1. New` }] })
     // Another session's card is not ours to withdraw or replace.
     await expect(withdrawOwnCard(db, { sessionId: other.sessionId, messageId: second.messageId })).rejects.toThrow(/No question or plan/)
     await expect(
-      postShowCard({ userId: w.mate, sessionId: other.sessionId, card: buildPlanCard({ plan: `x` }), replace: second.messageId })
+      postShowCard({ userId: w.mate, sessionId: other.sessionId, card: buildPlanCard({ pages: [{ text: `x` }] }), replace: second.messageId })
     ).rejects.toThrow(/No question or plan/)
     // Withdraw: dismissed + withdrawn + reason, answered AND consumed.
     await withdrawOwnCard(db, { sessionId: sent.sessionId, messageId: second.messageId, reason: `  Moot now. ` })
@@ -3141,9 +3141,11 @@ describe.skipIf(!ready.ok)(`the plan card (S-3: exponential_show plan)`, async (
     expect(brief).not.toContain(`## Plan`)
 
     const card = buildPlanCard({
-      plan: `1. Tiles\n\n![Grid](upload:grid)`,
+      pages: [
+        { text: `1. Tiles\n\n![Grid](upload:grid)` },
+        { question: { id: `layout`, prompt: `Layout?`, custom: false, options: [{ label: `Grid`, picture: `grid` }, { label: `List` }] } },
+      ],
       pictures: [{ label: `grid` }],
-      questions: [{ id: `layout`, prompt: `Layout?`, custom: false, options: [{ label: `Grid`, picture: `grid` }, { label: `List` }] }],
       surface: { version: `1.0`, root: { id: `r`, component: `Text`, props: { text: { "@path": `/name` } } }, data: { name: `x` } },
     })
     const posted = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card })
@@ -3170,7 +3172,7 @@ describe.skipIf(!ready.ok)(`the plan card (S-3: exponential_show plan)`, async (
       shot
     )
     const resolved = (await message(posted.messageId)).card as Extract<MessageCardRow, { kind: `plan` }>
-    expect(resolved.plan).toBe(`1. Tiles\n\n![Grid](/api/attachments/${shot.attachmentId})`)
+    expect(resolved.pages[0]!.text).toBe(`1. Tiles\n\n![Grid](/api/attachments/${shot.attachmentId})`)
     expect(resolved.pictures).toEqual([
       { label: `grid`, attachmentId: shot.attachmentId, width: 640, height: 400, caption: null },
     ])
@@ -3220,7 +3222,7 @@ describe.skipIf(!ready.ok)(`the plan card (S-3: exponential_show plan)`, async (
     expect((await message(posted.messageId)).consumedAt).not.toBeNull()
 
     // A rejection keeps planning; a new plan may follow once one is answered.
-    const second = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `2. Again` }) })
+    const second = await postAskCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ pages: [{ text: `2. Again` }] }) })
     await caller(w.mate).answer({ messageId: second.messageId, decision: `rejected` })
     expect(await row(sent.sessionId)).toMatchObject({ needsInput: false })
   })
@@ -3416,13 +3418,13 @@ describe.skipIf(!ready.ok)(`S-3: one text + one card per turn, edited in place`,
     const row = (await db.select().from(messages).where(eq(messages.id, first.messageId)))[0]!
     expect(JSON.stringify(row.card)).toContain(`2/3`)
     // A plan is the other family: a new card, then replace edits IT.
-    const plan = await postShowCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. A` }), replace: true })
+    const plan = await postShowCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ pages: [{ text: `1. A` }] }), replace: true })
     expect(plan.replaced).toBe(false)
-    const plan2 = await postShowCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. B` }), replace: true })
+    const plan2 = await postShowCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ pages: [{ text: `1. B` }] }), replace: true })
     expect(plan2).toMatchObject({ messageId: plan.messageId, replaced: true })
     await caller(w.mate).answer({ messageId: plan.messageId, decision: `approved` })
     await expect(
-      postShowCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ plan: `1. C` }), replace: true })
+      postShowCard({ userId: w.mate, sessionId: sent.sessionId, card: buildPlanCard({ pages: [{ text: `1. C` }] }), replace: true })
     ).rejects.toMatchObject({ code: `CONFLICT` })
     // The person's next message delivered: a new turn still edits the
     // latest surface, past the answered plan (#EXP-1446).
