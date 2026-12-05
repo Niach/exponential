@@ -99,7 +99,7 @@ mod tests {
     #[test]
     fn every_status_pill_case_draws() {
         let views = status_pills();
-        assert_eq!(views.len(), 18);
+        assert_eq!(views.len(), 21);
         assert_eq!(views[0].label, "Draft");
         assert!(views.iter().filter(|view| view.primary).all(|view| view.label == "Needs approval"));
         assert!(views.iter().any(|view| view.tap.is_none()));
