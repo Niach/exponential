@@ -234,14 +234,22 @@ object Dock {
 
     /** The cards in the Dock's order (queued, tasks, watches, suggestions,
      *  banners, then the asks oldest first, ties by id). */
-    fun dockRows(sources: List<Source>): List<Row> = dcDockRows(sources.map(::source)).map {
-        Row(it.id, kind(it.kind), tint(it.tint), it.icon, it.label, it.caption, it.meta, it.title, it.expandable, it.action)
+    private val rowMemo = DomainMemo<List<Source>, List<Row>>()
+    private val layouts = DomainMemo<Triple<List<DcDockCard>, Boolean, String?>, at.exponential.domain.ffi.DcDockLayout>()
+    private val autoOpens = DomainMemo<Pair<List<String>, List<DcDockKindCard>>, String?>()
+
+    fun dockRows(sources: List<Source>): List<Row> = rowMemo.get(sources) { list ->
+        dcDockRows(list.map(::source)).map {
+            Row(it.id, kind(it.kind), tint(it.tint), it.icon, it.label, it.caption, it.meta, it.title, it.expandable, it.action)
+        }
     }
 
     /** The band: the pile (or the fan while [expanded]), the front card, the
      *  open sheet. Only the cards' ids cross. */
     fun dock(rows: List<Row>, expanded: Boolean, openId: String?): View {
-        val layout = dockLayout(rows.map { DcDockCard(it.id, it.expandable) }, expanded, openId)
+        val layout = layouts.get(Triple(rows.map { DcDockCard(it.id, it.expandable) }, expanded, openId)) { (cards, fan, open) ->
+            dockLayout(cards, fan, open)
+        }
         val mode = when (layout.mode) {
             DcDockMode.NONE -> Mode.None
             DcDockMode.SINGLE -> Mode.Single
@@ -254,7 +262,7 @@ object Dock {
     /** The ask (plan or question) that just arrived, front-most first, else
      *  null. [previous] = every card id seen before this frame. */
     fun dockAutoOpen(previous: Collection<String>, rows: List<Pair<String, Kind>>): String? =
-        dcDockAutoOpen(previous.toList(), rows.map { (id, kind) -> DcDockKindCard(id, kind(kind)) })
+        autoOpens.get(previous.toList() to rows.map { (id, kind) -> DcDockKindCard(id, kind(kind)) }) { (seen, cards) -> dcDockAutoOpen(seen, cards) }
 
     /** One suggestions row as [suggestionSources] reads it: [items] are (state, title). */
     data class SuggestionRow(val id: String, val header: String, val items: List<Pair<String, String>>)

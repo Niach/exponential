@@ -57,7 +57,9 @@ object Prompts {
 
     private fun DcPrompt.app(): Prompt = Prompt(title, body, actions.map { Action(it.id, it.label, role(it.role)) }, focus)
 
-    private fun render(request: DcPromptRequest): Prompt = promptsRender(request).app()
+    private val rendered = DomainMemo<DcPromptRequest, Prompt>()
+
+    private fun render(request: DcPromptRequest): Prompt = rendered.get(request) { promptsRender(it).app() }
 
     object DeleteIssue {
         fun prompt(identifier: String) = render(DcPromptRequest.DeleteIssue(identifier))

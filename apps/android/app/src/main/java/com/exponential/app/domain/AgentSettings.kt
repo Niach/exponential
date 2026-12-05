@@ -39,6 +39,28 @@ import kotlinx.serialization.json.JsonPrimitive
 /** agent-settings.json minus its cases, read once (#EXP-2493). */
 private val spec by lazy { agentSettingsSpec() }
 
+/** The last answers per export (#EXP-2493): a recomposition over equal rows
+ *  does not cross JNA again. */
+private object Memo {
+    val triggerText = DomainMemo<AgentTrigger, DcTriggerText>()
+    val checkIn = DomainMemo<List<AgentTrigger>, at.exponential.domain.ffi.DcCheckIn>()
+    val form = DomainMemo<AgentSettings.Form, List<AgentSettings.FormError>>()
+    val account = DomainMemo<Triple<List<DcAccountOption>, String?, String?>, UInt?>()
+    val runsOn = DomainMemo<Triple<List<DcRunsOnDevice>, String?, Boolean>, List<AgentSettings.RunsOnRow>>()
+    val model = DomainMemo<Pair<String?, String?>, String>()
+    val mcp = DomainMemo<List<String>, String>()
+    val ordered = DomainMemo<Pair<List<DcAgentRef>, String?>, List<UInt>>()
+    val inTeam = DomainMemo<List<Any?>, List<UInt>>()
+    val pick = DomainMemo<List<Any?>, String?>()
+    val assignee = DomainMemo<List<DcAgentRef>, List<UInt>>()
+    val lead = DomainMemo<List<DcMemberRef>, List<UInt>>()
+    val members = DomainMemo<List<DcMemberRef>, List<UInt>>()
+    val chatTeams = DomainMemo<Triple<String?, List<String>, List<String>?>, List<String>>()
+    val voice = DomainMemo<List<Any?>, ResolvedAgentVoice>()
+    val listeners = DomainMemo<DcWakeInput, List<AgentWake.Listener>>()
+    val wakeRow = DomainMemo<Pair<DcWakeInput, String>, AgentWake.Row>()
+}
+
 /**
  * EXP-1291: Team settings → Agents and the Assistant (fixtures/agent-settings.json).
  * #EXP-2493 (P5a of #EXP-2408): a thin wrapper over the Rust domain core
@@ -131,7 +153,7 @@ object AgentSettings {
     }
 
     /** One Triggers row's sentence and second line in one crossing. */
-    fun triggerText(trigger: AgentTrigger): DcTriggerText = agentTriggerTexts(listOf(dc(trigger))).single()
+    fun triggerText(trigger: AgentTrigger): DcTriggerText = Memo.triggerText.get(trigger) { agentTriggerTexts(listOf(dc(it))).single() }
 
     /** One Triggers row's text (`summaryCases`). */
     fun triggerSummary(trigger: AgentTrigger): String = triggerText(trigger).summary
@@ -140,11 +162,11 @@ object AgentSettings {
     fun triggerDetail(trigger: AgentTrigger): String? = triggerText(trigger).detail
 
     /** The Check in row's value (`checkInCases`): the preset trigger's id, `off`. */
-    fun checkInOf(triggers: List<AgentTrigger>): String = agentCheckIn(triggers.map(::dc)).value
+    fun checkInOf(triggers: List<AgentTrigger>): String = checkIn(triggers).first
 
     /** The Check in row's value and the rows under it, in one crossing. */
     fun checkIn(triggers: List<AgentTrigger>): Pair<String, List<AgentTrigger>> {
-        val checkIn = agentCheckIn(triggers.map(::dc))
+        val checkIn = Memo.checkIn.get(triggers) { agentCheckIn(it.map(::dc)) }
         return checkIn.value to checkIn.listed.map { triggers[it.toInt()] }
     }
 
@@ -165,8 +187,9 @@ object AgentSettings {
     data class FormError(val field: String, val message: String)
 
     /** Field errors in field order; empty = valid (`validationCases`). */
-    fun validateAgentForm(form: Form): List<FormError> =
-        agentValidateForm(form.name, form.deviceId, form.instructions).map { FormError(it.field, it.message) }
+    fun validateAgentForm(form: Form): List<FormError> = Memo.form.get(form) { f ->
+        agentValidateForm(f.name, f.deviceId, f.instructions).map { FormError(it.field, it.message) }
+    }
 
     /** One login the Account row may read ([agentAccountValue]'s input). */
     data class AccountValueOption(val id: String, val agent: String, val email: String, val isLastUsed: Boolean)
@@ -174,8 +197,9 @@ object AgentSettings {
     /** EXP-1306 (`accountValueCases`): the login the Account row reads; null =
      *  no login reported (the row reads [Copy.ACCOUNT_LAST_USED]). */
     fun agentAccountValue(options: List<AccountValueOption>, account: String?, cli: String?): AccountValueOption? =
-        dcAgentAccountValue(options.map { DcAccountOption(it.id, it.agent, it.email, it.isLastUsed) }, account, cli)
-            ?.let { options[it.toInt()] }
+        Memo.account.get(Triple(options.map { DcAccountOption(it.id, it.agent, it.email, it.isLastUsed) }, account, cli)) { (o, a, c) ->
+            dcAgentAccountValue(o, a, c)
+        }?.let { options[it.toInt()] }
 
     /** #EXP-1383: a synced agent row as [issueActor] / the assignee picker read it. */
     data class AgentRowLike(
@@ -209,7 +233,7 @@ object AgentSettings {
 
     /** The team's agents in assignee-picker order: sortOrder, then name, then id. */
     fun <T> sortedAssigneeAgents(agents: List<T>, row: (T) -> AgentRowLike): List<T> =
-        agentAssigneeOrder(agents.map { row(it).let { r -> DcAgentRef(r.id, null, r.name, null, null, r.sortOrder) } })
+        Memo.assignee.get(agents.map { row(it).let { r -> DcAgentRef(r.id, null, r.name, null, null, r.sortOrder) } }) { agentAssigneeOrder(it) }
             .map { agents[it.toInt()] }
 
     /** #EXP-1383: an issue's assignee = ONE of two exclusive columns; every
@@ -233,8 +257,9 @@ object AgentSettings {
 
     /** THE Runs on rows ×4 (`runsOnRowCases`); [online] is per device id. */
     fun runsOnRows(devices: List<RunsOnDevice>, online: (String) -> Boolean, boundId: String?, assistant: Boolean): List<RunsOnRow> =
-        agentRunsOnRows(devices.map { DcRunsOnDevice(it.deviceId, it.kind, online(it.deviceId)) }, boundId, assistant)
-            .map { RunsOnRow(it.id, it.description, it.disabled) }
+        Memo.runsOn.get(Triple(devices.map { DcRunsOnDevice(it.deviceId, it.kind, online(it.deviceId)) }, boundId, assistant)) { (d, b, a) ->
+            agentRunsOnRows(d, b, a).map { RunsOnRow(it.id, it.description, it.disabled) }
+        }
 
     /** #EXP-1793 (agent-settings.json `mcpRow`): the agent page's MCP servers row. */
     object McpRow {
@@ -258,7 +283,7 @@ object AgentSettings {
 
         /** `optionCases`: null (= [NONE]) first, then the members by display name, then id. */
         fun <T> leadOptions(members: List<T>, member: (T) -> MemberLike): List<T?> =
-            listOf<T?>(null) + agentLeadOrder(members.map { member(it).let { m -> DcMemberRef(m.userId, m.name, null) } })
+            listOf<T?>(null) + Memo.lead.get(members.map { member(it).let { m -> DcMemberRef(m.userId, m.name, null) } }) { agentLeadOrder(it) }
                 .map { members[it.toInt()] }
     }
 
@@ -273,7 +298,7 @@ object AgentSettings {
         val SCHEDULES: List<Schedule> by lazy { spec.assistant.schedules.map { Schedule(it.id, it.label, it.cron) } }
 
         /** The Model row's value (`modelValueCases`). */
-        fun modelValue(model: String?, cli: String?): String = agentModelValue(model, cli)
+        fun modelValue(model: String?, cli: String?): String = Memo.model.get(model to cli) { (m, c) -> agentModelValue(m, c) }
 
         fun isAssistant(role: String?): Boolean = role == ROLE
 
@@ -286,8 +311,9 @@ object AgentSettings {
 
         /** The agents a member sees, in order (`orderCases`). */
         fun <T> orderedAgents(agents: List<T>, me: String?, row: (T) -> OrderLike): List<T> =
-            agentOrdered(agents.map { row(it).let { r -> DcAgentRef("", null, r.name, r.role, r.ownerId, r.sortOrder.toDouble()) } }, me)
-                .map { agents[it.toInt()] }
+            Memo.ordered.get(agents.map { row(it).let { r -> DcAgentRef("", null, r.name, r.role, r.ownerId, r.sortOrder.toDouble()) } } to me) { (a, m) ->
+                agentOrdered(a, m)
+            }.map { agents[it.toInt()] }
 
         data class TeamAgentLike(val teamId: String, val role: String?, val ownerId: String?)
 
@@ -296,7 +322,9 @@ object AgentSettings {
 
         /** #EXP-1714 (`teamAgentsCases`): the agents a team lists. */
         fun <T> agentsInTeam(agents: List<T>, teamId: String, teamIds: Collection<String>, me: String?, row: (T) -> TeamAgentLike): List<T> =
-            agentInTeam(refs(agents.map(row)), teamId, teamIds.toList(), me).map { agents[it.toInt()] }
+            Memo.inTeam.get(listOf(refs(agents.map(row)), teamId, teamIds.toList(), me)) {
+                agentInTeam(refs(agents.map(row)), teamId, teamIds.toList(), me)
+            }.map { agents[it.toInt()] }
 
         /** #EXP-1988 (`teamPicks.pickAgentCases`): the agent a team section of
          *  the Assistant's page edits, else the page's. */
@@ -308,15 +336,17 @@ object AgentSettings {
             pageAgentId: String?,
             id: (T) -> String,
             row: (T) -> TeamAgentLike,
-        ): String? = agentPick(refs(agents.map(row), agents.map(id)), teamId, teamIds.toList(), me, pageAgentId)
+        ): String? = refs(agents.map(row), agents.map(id)).let { refs ->
+            Memo.pick.get(listOf(refs, teamId, teamIds.toList(), me, pageAgentId)) { agentPick(refs, teamId, teamIds.toList(), me, pageAgentId) }
+        }
 
         /** #EXP-2079 (`chatTeams.cases`): the teams the lists of a chat read. */
         fun chatTeams(ownTeamId: String?, syncedTeamIds: List<String>, pickedTeamIds: Collection<String>?): List<String> =
-            agentChatTeams(ownTeamId, syncedTeamIds, pickedTeamIds?.toList())
+            Memo.chatTeams.get(Triple(ownTeamId, syncedTeamIds, pickedTeamIds?.toList())) { (o, s, p) -> agentChatTeams(o, s, p) }
 
         /** #EXP-2095 (`chatTeams.memberCases`): the `@` list's ONE order ×4. */
         fun <T> chatMembers(members: List<T>, id: (T) -> String, name: (T) -> String?, email: (T) -> String?): List<T> =
-            agentChatMemberOrder(members.map { DcMemberRef(id(it), name(it), email(it)) }).map { members[it.toInt()] }
+            Memo.members.get(members.map { DcMemberRef(id(it), name(it), email(it)) }) { agentChatMemberOrder(it) }.map { members[it.toInt()] }
 
         /** #EXP-2079 (`chatTeams.deviceCases`): a session in a team the viewer
          *  does not sync, that they started, lists their own machines. */
@@ -347,7 +377,7 @@ object AgentSettings {
 }
 
 /** #EXP-1793 (`mcpValueCases`): the MCP servers row's value. */
-fun agentMcpServersValue(names: List<String>): String = dcAgentMcpServersValue(names)
+fun agentMcpServersValue(names: List<String>): String = Memo.mcp.get(names) { dcAgentMcpServersValue(it) }
 
 /**
  * #EXP-1847 (agent-settings.json `voice`): every agent's own Voice section,
@@ -467,7 +497,10 @@ private fun AgentVoiceLike?.dc(): DcAgentVoice =
 private fun MemberVoiceLike.dc(): DcMemberVoice = DcMemberVoice(language, voiceFile, voiceTranscript, wakePhrase)
 
 /** #EXP-1847 (`voiceOfCases`): the voice an agent speaks with. */
-fun agentVoiceOf(role: String?, name: String, voice: AgentVoiceLike?, member: MemberVoiceLike): ResolvedAgentVoice {
+fun agentVoiceOf(role: String?, name: String, voice: AgentVoiceLike?, member: MemberVoiceLike): ResolvedAgentVoice =
+    Memo.voice.get(listOf(role, name, voice, member)) { resolveVoice(role, name, voice, member) }
+
+private fun resolveVoice(role: String?, name: String, voice: AgentVoiceLike?, member: MemberVoiceLike): ResolvedAgentVoice {
     val resolved = dcAgentVoiceOf(role, name, voice.dc(), member.dc())
     val clip = when (val clip = resolved.clip) {
         is DcVoiceClip.Attachment -> AgentVoiceClip.Attachment(clip.attachmentId)
@@ -519,12 +552,12 @@ object AgentWake {
 
     /** `listenersCases`: who the voice device listens for, in order. */
     fun listeners(input: Input): List<Listener> =
-        agentWakeListeners(input.dc()).map { Listener(it.agentId, it.phrase, it.language) }
+        Memo.listeners.get(input.dc()) { dc -> agentWakeListeners(dc).map { Listener(it.agentId, it.phrase, it.language) } }
 
     /** `rowCases`: a team agent's Wake word row (on, why it does not listen)
      *  and whether it listens, in one crossing. */
     fun row(input: Input, agentId: String): Row =
-        agentWakeRow(input.dc(), agentId).let { Row(it.on, it.error, it.listening) }
+        Memo.wakeRow.get(input.dc() to agentId) { (dc, id) -> agentWakeRow(dc, id).let { Row(it.on, it.error, it.listening) } }
 
     /** `toggleCases`: a flip; refused = unchanged with the copy, not a team
      *  agent = unchanged with no copy (the server's NOT_FOUND). */
