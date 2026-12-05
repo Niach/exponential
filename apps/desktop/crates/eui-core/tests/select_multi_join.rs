@@ -66,11 +66,11 @@ fn a_run_of_picked_rows_is_one_block() {
     assert_eq!(e[2].1, [0.0, 1.0, 0.0, r], "c: the run's bottom");
     assert_eq!(e[3].1, [1.0, 1.0, r, r], "d: unpicked");
     assert_eq!(e[4].1, [1.0, 1.0, r, r], "e: picked alone");
-    // A free edge is the stroke + 3.5 (the device picker's 4.5 inset), a
-    // joined edge the IDE's `PICKER_ROW_PY + 1` = 5 with no stroke: the
-    // label sits 4.5 under a free top, 5 under a joined one.
+    // A free edge is the stroke + 4 (#EXP-2420: the device picker's inset at
+    // rem 16), a joined edge the IDE's `PICKER_ROW_PY + 1` = 5 with no
+    // stroke: the label sits 5 under either.
     let out = s.layout(&mut fixed());
-    let want = [(9.5, 4.5), (10.0, 5.0), (9.5, 5.0), (9.0, 4.5), (9.0, 4.5)];
+    let want = [(10.0, 5.0), (10.0, 5.0), (10.0, 5.0), (10.0, 5.0), (10.0, 5.0)];
     for (i, (extra, inset)) in want.into_iter().enumerate() {
         let item = frame(&s, &out, &format!("sel.item.{i}"));
         let label = frame(&s, &out, &format!("sel.itemLabel.{i}"));

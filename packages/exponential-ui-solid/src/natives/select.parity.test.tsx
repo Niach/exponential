@@ -429,7 +429,7 @@ describe(`select: open popup`, () => {
     } finally {
       so.cleanup()
     }
-    expect(react).toEqual([true, `Clear search`, `17.5px`, `Select.clear`, `10.5`, 1, ``, true, true, 3])
+    expect(react).toEqual([true, `Clear search`, `20px`, `Select.clear`, `12`, 1, ``, true, true, 3])
   })
   it(`a loading Select still opens from the pointer (#EXP-1765)`, async () => {
     for (const searchable of [false, true]) {

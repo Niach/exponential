@@ -647,8 +647,8 @@ describe(`new natives`, () => {
       if (triggerVariant === `field`) expect(clear).toBeNull()
       else {
         expect(clear!.getAttribute(`aria-label`)).toBe(`Clear search`)
-        expect(clear!.style.width).toBe(`17.5px`)
-        expect(clear!.querySelector(`svg`)!.getAttribute(`width`)).toBe(`10.5`)
+        expect(clear!.style.width).toBe(`20px`)
+        expect(clear!.querySelector(`svg`)!.getAttribute(`width`)).toBe(`12`)
         expect(clear!.querySelector(`svg`)!.getAttribute(`data-slot`)).toBe(`Select.clear`)
         fireEvent.click(clear!)
         expect(field.value).toBe(``)

@@ -559,7 +559,9 @@ impl Builder<'_, '_> {
                 // row of parts (the IDE picker's row): the `itemIcon`, the
                 // `itemText` column (`itemLabel` over the muted
                 // `itemDescription`), then the chosen one's `check`.
-                let mut style = json!({"display": "flex", "flexDirection": "row", "alignItems": "center"});
+                // #EXP-2420: a row keeps its height in the scrolling list
+                // (the IDE picker's rows at rem 16 overflow its 256).
+                let mut style = json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "flexShrink": 0});
                 if mono {
                     style["fontFamily"] = json!("$type.family.mono");
                 }
@@ -600,7 +602,7 @@ impl Builder<'_, '_> {
                 if button {
                     props["checkSlot"] = json!("chosen");
                 }
-                let mut style = json!({"display": "flex", "flexDirection": "row", "alignItems": "center"});
+                let mut style = json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "flexShrink": 0});
                 if mono {
                     style["fontFamily"] = json!("$type.family.mono");
                 }
