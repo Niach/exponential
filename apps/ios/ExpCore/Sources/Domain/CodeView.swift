@@ -296,7 +296,7 @@ public enum CodeView {
     /// The left Tree's items from `files` (genUI `TreeItem`s).
     public static func treeItems(_ paths: [String], open: Set<String>) -> [CardJSON] {
         let json = dc("[]") { try codeTreeItems(paths: paths, open: Array(open)) }
-        guard case let .array(items)? = CardJSON(jsonText: json) else { return [] }
+        guard case let .array(items)? = CardJSON(coreJSON: json) else { return [] }
         return items
     }
 
@@ -337,7 +337,7 @@ public enum CodeView {
                 pending: input.pending
             ))
         }
-        return Screen(title: out.title, tabs: out.tabs, tree: CardJSON(jsonText: out.treeJson) ?? .null)
+        return Screen(title: out.title, tabs: out.tabs, tree: CardJSON(coreJSON: out.treeJson) ?? .null)
     }
 
     // MARK: - Commits tab
@@ -390,7 +390,7 @@ public enum CodeView {
                 pending: input.pending
             ))
         }
-        return CardJSON(jsonText: json) ?? .null
+        return CardJSON(coreJSON: json) ?? .null
     }
 }
 
