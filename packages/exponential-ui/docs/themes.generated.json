@@ -1839,9 +1839,9 @@
         "ref": "$control.tabBar",
         "values": {
           "neutral": 56,
-          "exponential": 56,
+          "exponential": 52,
           "playful": 56,
-          "orange": 56
+          "orange": 52
         }
       },
       {
@@ -1872,6 +1872,16 @@
           "exponential": 28,
           "playful": 28,
           "orange": 28
+        }
+      },
+      {
+        "name": "menuItem",
+        "ref": "$control.menuItem",
+        "values": {
+          "neutral": 32,
+          "exponential": 36,
+          "playful": 32,
+          "orange": 36
         }
       }
     ],
@@ -3034,7 +3044,8 @@
         "body"
       ],
       "props": [
-        "pressable"
+        "pressable",
+        "padded"
       ]
     },
     {

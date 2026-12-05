@@ -335,8 +335,9 @@
       "iconXl": 28,
       "hairline": 1,
       "appBar": 48,
-      "tabBar": 56,
-      "toast": 56
+      "tabBar": 52,
+      "toast": 56,
+      "menuItem": 36
     },
     "opacity": {
       "primary": 1,
@@ -405,7 +406,53 @@
       "root": [
         {
           "style": {
-            "boxShadow": "$shadow.none"
+            "boxShadow": "$shadow.none",
+            "backgroundColor": "$color.popover"
+          }
+        }
+      ],
+      "header": [
+        {
+          "style": {
+            "paddingTop": "$spacing.xl",
+            "paddingHorizontal": "$spacing.xl"
+          }
+        }
+      ],
+      "body": [
+        {
+          "style": {
+            "padding": "$spacing.xl"
+          }
+        },
+        {
+          "when": {
+            "padded": false
+          },
+          "style": {
+            "padding": "$spacing.none"
+          }
+        }
+      ]
+    },
+    "Tooltip": {
+      "content": [
+        {
+          "style": {
+            "backgroundColor": "#171717f2",
+            "color": "#fafafa",
+            "borderWidth": "$border.hairline",
+            "borderColor": "#ffffff1a",
+            "borderRadius": "$radius.lg",
+            "paddingVertical": 6,
+            "backdropBlur": "$blur.lg"
+          }
+        }
+      ],
+      "arrow": [
+        {
+          "style": {
+            "backgroundColor": "#171717f2"
           }
         }
       ]
@@ -760,10 +807,24 @@
       ]
     },
     "Section": {
+      "root": [
+        {
+          "style": {
+            "gap": "$spacing.xs"
+          }
+        }
+      ],
       "header": [
         {
           "style": {
             "backgroundColor": "$color.muted"
+          }
+        }
+      ],
+      "title": [
+        {
+          "style": {
+            "opacity": 0.85
           }
         }
       ]
@@ -1550,7 +1611,7 @@
       "item": [
         {
           "style": {
-            "minHeight": "$control.row",
+            "minHeight": "$control.menuItem",
             "borderRadius": "$radius.md"
           }
         },
@@ -2285,10 +2346,18 @@
           }
         }
       ],
+      "content": [
+        {
+          "style": {
+            "minWidth": 180,
+            "borderRadius": "$radius.lg"
+          }
+        }
+      ],
       "item": [
         {
           "style": {
-            "height": "$control.pill"
+            "height": "$control.menuItem"
           }
         },
         {
@@ -2373,7 +2442,7 @@
         {
           "style": {
             "backgroundColor": "$color.popover",
-            "borderRadius": "$radius.xl"
+            "borderRadius": "$radius.xl2"
           }
         }
       ]
@@ -2763,7 +2832,21 @@
           "style": {
             "backgroundColor": "$color.popover",
             "borderColor": "$color.border",
-            "borderRadius": "$radius.xl"
+            "borderRadius": "$radius.lg",
+            "padding": "$spacing.lg"
+          }
+        },
+        {
+          "when": {
+            "type": [
+              "error",
+              "warning",
+              "success",
+              "info"
+            ]
+          },
+          "style": {
+            "borderColor": "$color.border"
           }
         }
       ]

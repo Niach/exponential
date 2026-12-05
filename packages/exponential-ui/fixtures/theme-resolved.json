@@ -401,7 +401,8 @@
           "hairline": 1,
           "appBar": 56,
           "tabBar": 56,
-          "toast": 64
+          "toast": 64,
+          "menuItem": 32
         },
         "opacity": {
           "primary": 1,
@@ -10028,8 +10029,9 @@
           "iconLg": 24,
           "hairline": 1,
           "appBar": 48,
-          "tabBar": 56,
-          "toast": 56
+          "tabBar": 52,
+          "toast": 56,
+          "menuItem": 36
         },
         "opacity": {
           "primary": 1,
@@ -12365,7 +12367,7 @@
             {
               "style": {
                 "backgroundColor": "$color.popover",
-                "borderRadius": "$radius.xl"
+                "borderRadius": "$radius.xl2"
               }
             }
           ],
@@ -12523,12 +12525,28 @@
                 "lineHeight": "$type.lineHeight.xs",
                 "fontFamily": "$type.family.sans"
               }
+            },
+            {
+              "style": {
+                "backgroundColor": "#171717f2",
+                "color": "#fafafa",
+                "borderWidth": "$border.hairline",
+                "borderColor": "#ffffff1a",
+                "borderRadius": "$radius.lg",
+                "paddingVertical": 6,
+                "backdropBlur": "$blur.lg"
+              }
             }
           ],
           "arrow": [
             {
               "style": {
                 "backgroundColor": "$color.primary"
+              }
+            },
+            {
+              "style": {
+                "backgroundColor": "#171717f2"
               }
             }
           ]
@@ -12593,6 +12611,12 @@
                 "borderRadius": "$radius.md",
                 "boxShadow": "$shadow.md",
                 "padding": "$spacing.xs"
+              }
+            },
+            {
+              "style": {
+                "minWidth": 180,
+                "borderRadius": "$radius.lg"
               }
             }
           ],
@@ -12664,7 +12688,7 @@
             },
             {
               "style": {
-                "height": "$control.pill"
+                "height": "$control.menuItem"
               }
             },
             {
@@ -14633,7 +14657,7 @@
             },
             {
               "style": {
-                "minHeight": "$control.row",
+                "minHeight": "$control.menuItem",
                 "borderRadius": "$radius.md"
               }
             },
@@ -16309,7 +16333,8 @@
             },
             {
               "style": {
-                "boxShadow": "$shadow.none"
+                "boxShadow": "$shadow.none",
+                "backgroundColor": "$color.popover"
               }
             }
           ],
@@ -16317,6 +16342,29 @@
             {
               "style": {
                 "color": "$color.cardForeground"
+              }
+            }
+          ],
+          "header": [
+            {
+              "style": {
+                "paddingTop": "$spacing.xl",
+                "paddingHorizontal": "$spacing.xl"
+              }
+            }
+          ],
+          "body": [
+            {
+              "style": {
+                "padding": "$spacing.xl"
+              }
+            },
+            {
+              "when": {
+                "padded": false
+              },
+              "style": {
+                "padding": "$spacing.none"
               }
             }
           ]
@@ -16484,6 +16532,11 @@
               "style": {
                 "color": "$color.info"
               }
+            },
+            {
+              "style": {
+                "opacity": 0.85
+              }
             }
           ],
           "caption": [
@@ -16497,6 +16550,13 @@
             {
               "style": {
                 "color": "$color.mutedForeground"
+              }
+            }
+          ],
+          "root": [
+            {
+              "style": {
+                "gap": "$spacing.xs"
               }
             }
           ]
@@ -17469,7 +17529,21 @@
               "style": {
                 "backgroundColor": "$color.popover",
                 "borderColor": "$color.border",
-                "borderRadius": "$radius.xl"
+                "borderRadius": "$radius.lg",
+                "padding": "$spacing.lg"
+              }
+            },
+            {
+              "when": {
+                "type": [
+                  "error",
+                  "warning",
+                  "success",
+                  "info"
+                ]
+              },
+              "style": {
+                "borderColor": "$color.border"
               }
             }
           ],
@@ -21906,7 +21980,8 @@
           "hairline": 1,
           "appBar": 56,
           "tabBar": 56,
-          "toast": 64
+          "toast": 64,
+          "menuItem": 32
         },
         "opacity": {
           "primary": 1,
@@ -32303,8 +32378,9 @@
           "iconLg": 24,
           "hairline": 1,
           "appBar": 48,
-          "tabBar": 56,
-          "toast": 56
+          "tabBar": 52,
+          "toast": 56,
+          "menuItem": 36
         },
         "opacity": {
           "primary": 1,
@@ -34640,7 +34716,7 @@
             {
               "style": {
                 "backgroundColor": "$color.popover",
-                "borderRadius": "$radius.xl"
+                "borderRadius": "$radius.xl2"
               }
             }
           ],
@@ -34798,12 +34874,28 @@
                 "lineHeight": "$type.lineHeight.xs",
                 "fontFamily": "$type.family.sans"
               }
+            },
+            {
+              "style": {
+                "backgroundColor": "#171717f2",
+                "color": "#fafafa",
+                "borderWidth": "$border.hairline",
+                "borderColor": "#ffffff1a",
+                "borderRadius": "$radius.lg",
+                "paddingVertical": 6,
+                "backdropBlur": "$blur.lg"
+              }
             }
           ],
           "arrow": [
             {
               "style": {
                 "backgroundColor": "$color.primary"
+              }
+            },
+            {
+              "style": {
+                "backgroundColor": "#171717f2"
               }
             }
           ]
@@ -34868,6 +34960,12 @@
                 "borderRadius": "$radius.md",
                 "boxShadow": "$shadow.md",
                 "padding": "$spacing.xs"
+              }
+            },
+            {
+              "style": {
+                "minWidth": 180,
+                "borderRadius": "$radius.lg"
               }
             }
           ],
@@ -34939,7 +35037,7 @@
             },
             {
               "style": {
-                "height": "$control.pill"
+                "height": "$control.menuItem"
               }
             },
             {
@@ -36908,7 +37006,7 @@
             },
             {
               "style": {
-                "minHeight": "$control.row",
+                "minHeight": "$control.menuItem",
                 "borderRadius": "$radius.md"
               }
             },
@@ -38584,7 +38682,8 @@
             },
             {
               "style": {
-                "boxShadow": "$shadow.none"
+                "boxShadow": "$shadow.none",
+                "backgroundColor": "$color.popover"
               }
             }
           ],
@@ -38592,6 +38691,29 @@
             {
               "style": {
                 "color": "$color.cardForeground"
+              }
+            }
+          ],
+          "header": [
+            {
+              "style": {
+                "paddingTop": "$spacing.xl",
+                "paddingHorizontal": "$spacing.xl"
+              }
+            }
+          ],
+          "body": [
+            {
+              "style": {
+                "padding": "$spacing.xl"
+              }
+            },
+            {
+              "when": {
+                "padded": false
+              },
+              "style": {
+                "padding": "$spacing.none"
               }
             }
           ]
@@ -38759,6 +38881,11 @@
               "style": {
                 "color": "$color.info"
               }
+            },
+            {
+              "style": {
+                "opacity": 0.85
+              }
             }
           ],
           "caption": [
@@ -38772,6 +38899,13 @@
             {
               "style": {
                 "color": "$color.mutedForeground"
+              }
+            }
+          ],
+          "root": [
+            {
+              "style": {
+                "gap": "$spacing.xs"
               }
             }
           ]
@@ -39744,7 +39878,21 @@
               "style": {
                 "backgroundColor": "$color.popover",
                 "borderColor": "$color.border",
-                "borderRadius": "$radius.xl"
+                "borderRadius": "$radius.lg",
+                "padding": "$spacing.lg"
+              }
+            },
+            {
+              "when": {
+                "type": [
+                  "error",
+                  "warning",
+                  "success",
+                  "info"
+                ]
+              },
+              "style": {
+                "borderColor": "$color.border"
               }
             }
           ],

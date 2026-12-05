@@ -2410,7 +2410,8 @@
                   "macro": "Card",
                   "part": "body",
                   "props": {
-                    "pressable": false
+                    "pressable": false,
+                    "padded": false
                   }
                 }
               }
@@ -2426,7 +2427,8 @@
               "macro": "Card",
               "part": "root",
               "props": {
-                "pressable": false
+                "pressable": false,
+                "padded": false
               },
               "authored": [
                 "gridArea"
@@ -2460,7 +2462,8 @@
                       "macro": "Card",
                       "part": "title",
                       "props": {
-                        "pressable": false
+                        "pressable": false,
+                        "padded": true
                       }
                     }
                   },
@@ -2476,7 +2479,8 @@
                       "macro": "Card",
                       "part": "description",
                       "props": {
-                        "pressable": false
+                        "pressable": false,
+                        "padded": true
                       }
                     }
                   }
@@ -2492,7 +2496,8 @@
                   "macro": "Card",
                   "part": "header",
                   "props": {
-                    "pressable": false
+                    "pressable": false,
+                    "padded": true
                   }
                 }
               },
@@ -2858,7 +2863,8 @@
                   "macro": "Card",
                   "part": "body",
                   "props": {
-                    "pressable": false
+                    "pressable": false,
+                    "padded": true
                   }
                 }
               }
@@ -2875,7 +2881,8 @@
               "macro": "Card",
               "part": "root",
               "props": {
-                "pressable": false
+                "pressable": false,
+                "padded": true
               },
               "authored": [
                 "gridArea",
@@ -3208,7 +3215,8 @@
                   "macro": "Card",
                   "part": "body",
                   "props": {
-                    "pressable": false
+                    "pressable": false,
+                    "padded": true
                   }
                 }
               }
@@ -3225,7 +3233,8 @@
               "macro": "Card",
               "part": "root",
               "props": {
-                "pressable": false
+                "pressable": false,
+                "padded": true
               },
               "authored": [
                 "gridArea",
@@ -3280,7 +3289,8 @@
                   "macro": "Card",
                   "part": "title",
                   "props": {
-                    "pressable": false
+                    "pressable": false,
+                    "padded": true
                   }
                 }
               }
@@ -3296,7 +3306,8 @@
               "macro": "Card",
               "part": "header",
               "props": {
-                "pressable": false
+                "pressable": false,
+                "padded": true
               }
             }
           },
@@ -3552,7 +3563,8 @@
               "macro": "Card",
               "part": "body",
               "props": {
-                "pressable": false
+                "pressable": false,
+                "padded": true
               }
             }
           }
@@ -3567,7 +3579,8 @@
           "macro": "Card",
           "part": "root",
           "props": {
-            "pressable": false
+            "pressable": false,
+            "padded": true
           }
         },
         "accessibility": {
@@ -3723,7 +3736,8 @@
                       "macro": "Card",
                       "part": "title",
                       "props": {
-                        "pressable": false
+                        "pressable": false,
+                        "padded": true
                       }
                     }
                   }
@@ -3739,7 +3753,8 @@
                   "macro": "Card",
                   "part": "header",
                   "props": {
-                    "pressable": false
+                    "pressable": false,
+                    "padded": true
                   }
                 }
               },
@@ -3768,7 +3783,8 @@
                   "macro": "Card",
                   "part": "body",
                   "props": {
-                    "pressable": false
+                    "pressable": false,
+                    "padded": true
                   }
                 }
               }
@@ -3783,7 +3799,8 @@
               "macro": "Card",
               "part": "root",
               "props": {
-                "pressable": false
+                "pressable": false,
+                "padded": true
               }
             },
             "accessibility": {
@@ -3815,7 +3832,8 @@
                       "macro": "Card",
                       "part": "title",
                       "props": {
-                        "pressable": false
+                        "pressable": false,
+                        "padded": true
                       }
                     }
                   }
@@ -3831,7 +3849,8 @@
                   "macro": "Card",
                   "part": "header",
                   "props": {
-                    "pressable": false
+                    "pressable": false,
+                    "padded": true
                   }
                 }
               },
@@ -3860,7 +3879,8 @@
                   "macro": "Card",
                   "part": "body",
                   "props": {
-                    "pressable": false
+                    "pressable": false,
+                    "padded": true
                   }
                 }
               }
@@ -3875,7 +3895,8 @@
               "macro": "Card",
               "part": "root",
               "props": {
-                "pressable": false
+                "pressable": false,
+                "padded": true
               }
             },
             "accessibility": {
@@ -3907,7 +3928,8 @@
                       "macro": "Card",
                       "part": "title",
                       "props": {
-                        "pressable": false
+                        "pressable": false,
+                        "padded": true
                       }
                     }
                   }
@@ -3923,7 +3945,8 @@
                   "macro": "Card",
                   "part": "header",
                   "props": {
-                    "pressable": false
+                    "pressable": false,
+                    "padded": true
                   }
                 }
               },
@@ -3952,7 +3975,8 @@
                   "macro": "Card",
                   "part": "body",
                   "props": {
-                    "pressable": false
+                    "pressable": false,
+                    "padded": true
                   }
                 }
               }
@@ -3967,7 +3991,8 @@
               "macro": "Card",
               "part": "root",
               "props": {
-                "pressable": false
+                "pressable": false,
+                "padded": true
               }
             },
             "accessibility": {
@@ -4011,7 +4036,8 @@
                   "macro": "Card",
                   "part": "title",
                   "props": {
-                    "pressable": false
+                    "pressable": false,
+                    "padded": true
                   }
                 }
               }
@@ -4027,7 +4053,8 @@
               "macro": "Card",
               "part": "header",
               "props": {
-                "pressable": false
+                "pressable": false,
+                "padded": true
               }
             }
           },
@@ -5027,7 +5054,8 @@
               "macro": "Card",
               "part": "body",
               "props": {
-                "pressable": false
+                "pressable": false,
+                "padded": true
               }
             }
           }
@@ -5042,7 +5070,8 @@
           "macro": "Card",
           "part": "root",
           "props": {
-            "pressable": false
+            "pressable": false,
+            "padded": true
           }
         },
         "accessibility": {
@@ -5074,7 +5103,8 @@
                   "macro": "Card",
                   "part": "title",
                   "props": {
-                    "pressable": false
+                    "pressable": false,
+                    "padded": true
                   }
                 }
               }
@@ -5090,7 +5120,8 @@
               "macro": "Card",
               "part": "header",
               "props": {
-                "pressable": false
+                "pressable": false,
+                "padded": true
               }
             }
           },
@@ -6486,7 +6517,8 @@
                           "macro": "Card",
                           "part": "body",
                           "props": {
-                            "pressable": false
+                            "pressable": false,
+                            "padded": true
                           }
                         }
                       }
@@ -6501,7 +6533,8 @@
                       "macro": "Card",
                       "part": "root",
                       "props": {
-                        "pressable": false
+                        "pressable": false,
+                        "padded": true
                       }
                     },
                     "accessibility": {
@@ -7168,7 +7201,8 @@
               "macro": "Card",
               "part": "body",
               "props": {
-                "pressable": false
+                "pressable": false,
+                "padded": true
               }
             }
           }
@@ -7183,7 +7217,8 @@
           "macro": "Card",
           "part": "root",
           "props": {
-            "pressable": false
+            "pressable": false,
+            "padded": true
           }
         },
         "accessibility": {
@@ -8260,7 +8295,8 @@
                   "macro": "Card",
                   "part": "title",
                   "props": {
-                    "pressable": false
+                    "pressable": false,
+                    "padded": true
                   }
                 }
               }
@@ -8276,7 +8312,8 @@
               "macro": "Card",
               "part": "header",
               "props": {
-                "pressable": false
+                "pressable": false,
+                "padded": true
               }
             }
           },
@@ -8668,7 +8705,8 @@
               "macro": "Card",
               "part": "body",
               "props": {
-                "pressable": false
+                "pressable": false,
+                "padded": true
               }
             }
           }
@@ -8683,7 +8721,8 @@
           "macro": "Card",
           "part": "root",
           "props": {
-            "pressable": false
+            "pressable": false,
+            "padded": true
           }
         },
         "accessibility": {
@@ -9466,7 +9505,8 @@
                           "macro": "Card",
                           "part": "title",
                           "props": {
-                            "pressable": false
+                            "pressable": false,
+                            "padded": true
                           }
                         }
                       }
@@ -9482,7 +9522,8 @@
                       "macro": "Card",
                       "part": "header",
                       "props": {
-                        "pressable": false
+                        "pressable": false,
+                        "padded": true
                       }
                     }
                   },
@@ -9501,7 +9542,8 @@
                       "macro": "Card",
                       "part": "body",
                       "props": {
-                        "pressable": false
+                        "pressable": false,
+                        "padded": true
                       }
                     }
                   }
@@ -9516,7 +9558,8 @@
                   "macro": "Card",
                   "part": "root",
                   "props": {
-                    "pressable": false
+                    "pressable": false,
+                    "padded": true
                   }
                 },
                 "accessibility": {
@@ -9594,7 +9637,8 @@
                   "macro": "Card",
                   "part": "title",
                   "props": {
-                    "pressable": false
+                    "pressable": false,
+                    "padded": true
                   }
                 }
               }
@@ -9610,7 +9654,8 @@
               "macro": "Card",
               "part": "header",
               "props": {
-                "pressable": false
+                "pressable": false,
+                "padded": true
               }
             }
           },
@@ -9648,7 +9693,8 @@
                               "macro": "Card",
                               "part": "title",
                               "props": {
-                                "pressable": false
+                                "pressable": false,
+                                "padded": true
                               }
                             }
                           },
@@ -9664,7 +9710,8 @@
                               "macro": "Card",
                               "part": "description",
                               "props": {
-                                "pressable": false
+                                "pressable": false,
+                                "padded": true
                               }
                             }
                           }
@@ -9680,7 +9727,8 @@
                           "macro": "Card",
                           "part": "header",
                           "props": {
-                            "pressable": false
+                            "pressable": false,
+                            "padded": true
                           }
                         }
                       },
@@ -9709,7 +9757,8 @@
                           "macro": "Card",
                           "part": "body",
                           "props": {
-                            "pressable": false
+                            "pressable": false,
+                            "padded": true
                           }
                         }
                       }
@@ -9724,7 +9773,8 @@
                       "macro": "Card",
                       "part": "root",
                       "props": {
-                        "pressable": false
+                        "pressable": false,
+                        "padded": true
                       }
                     },
                     "accessibility": {
@@ -9756,7 +9806,8 @@
                               "macro": "Card",
                               "part": "title",
                               "props": {
-                                "pressable": false
+                                "pressable": false,
+                                "padded": true
                               }
                             }
                           },
@@ -9772,7 +9823,8 @@
                               "macro": "Card",
                               "part": "description",
                               "props": {
-                                "pressable": false
+                                "pressable": false,
+                                "padded": true
                               }
                             }
                           }
@@ -9788,7 +9840,8 @@
                           "macro": "Card",
                           "part": "header",
                           "props": {
-                            "pressable": false
+                            "pressable": false,
+                            "padded": true
                           }
                         }
                       },
@@ -9817,7 +9870,8 @@
                           "macro": "Card",
                           "part": "body",
                           "props": {
-                            "pressable": false
+                            "pressable": false,
+                            "padded": true
                           }
                         }
                       }
@@ -9832,7 +9886,8 @@
                       "macro": "Card",
                       "part": "root",
                       "props": {
-                        "pressable": false
+                        "pressable": false,
+                        "padded": true
                       }
                     },
                     "accessibility": {
@@ -9864,7 +9919,8 @@
                               "macro": "Card",
                               "part": "title",
                               "props": {
-                                "pressable": false
+                                "pressable": false,
+                                "padded": true
                               }
                             }
                           },
@@ -9880,7 +9936,8 @@
                               "macro": "Card",
                               "part": "description",
                               "props": {
-                                "pressable": false
+                                "pressable": false,
+                                "padded": true
                               }
                             }
                           }
@@ -9896,7 +9953,8 @@
                           "macro": "Card",
                           "part": "header",
                           "props": {
-                            "pressable": false
+                            "pressable": false,
+                            "padded": true
                           }
                         }
                       },
@@ -9925,7 +9983,8 @@
                           "macro": "Card",
                           "part": "body",
                           "props": {
-                            "pressable": false
+                            "pressable": false,
+                            "padded": true
                           }
                         }
                       }
@@ -9940,7 +9999,8 @@
                       "macro": "Card",
                       "part": "root",
                       "props": {
-                        "pressable": false
+                        "pressable": false,
+                        "padded": true
                       }
                     },
                     "accessibility": {
@@ -10949,7 +11009,8 @@
               "macro": "Card",
               "part": "body",
               "props": {
-                "pressable": false
+                "pressable": false,
+                "padded": true
               }
             }
           }
@@ -10964,7 +11025,8 @@
           "macro": "Card",
           "part": "root",
           "props": {
-            "pressable": false
+            "pressable": false,
+            "padded": true
           }
         },
         "accessibility": {
@@ -12621,7 +12683,8 @@
                   "macro": "Card",
                   "part": "title",
                   "props": {
-                    "pressable": false
+                    "pressable": false,
+                    "padded": true
                   }
                 }
               }
@@ -12637,7 +12700,8 @@
               "macro": "Card",
               "part": "header",
               "props": {
-                "pressable": false
+                "pressable": false,
+                "padded": true
               }
             }
           },
@@ -13553,7 +13617,8 @@
                               "macro": "Card",
                               "part": "body",
                               "props": {
-                                "pressable": false
+                                "pressable": false,
+                                "padded": true
                               }
                             }
                           }
@@ -13568,7 +13633,8 @@
                           "macro": "Card",
                           "part": "root",
                           "props": {
-                            "pressable": false
+                            "pressable": false,
+                            "padded": true
                           }
                         },
                         "accessibility": {
@@ -13687,7 +13753,8 @@
                               "macro": "Card",
                               "part": "body",
                               "props": {
-                                "pressable": false
+                                "pressable": false,
+                                "padded": true
                               }
                             }
                           }
@@ -13702,7 +13769,8 @@
                           "macro": "Card",
                           "part": "root",
                           "props": {
-                            "pressable": false
+                            "pressable": false,
+                            "padded": true
                           }
                         },
                         "accessibility": {
@@ -13751,7 +13819,8 @@
               "macro": "Card",
               "part": "body",
               "props": {
-                "pressable": false
+                "pressable": false,
+                "padded": true
               }
             }
           }
@@ -13766,7 +13835,8 @@
           "macro": "Card",
           "part": "root",
           "props": {
-            "pressable": false
+            "pressable": false,
+            "padded": true
           }
         },
         "accessibility": {

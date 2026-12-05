@@ -142,7 +142,9 @@ fn a_vertical_bar_is_a_rail_of_fixed_items() {
         s.set_viewport(800.0, 600.0, None);
         let out = s.layout(&mut fixed());
         let rail = frame(&s, &out, "rail");
-        assert_eq!((rail.w, rail.h), (72.0, 168.0), "{theme}");
+        // #EXP-2420: the exponential chain's `$control.tabBar` is the phones' 52.
+        let item = if matches!(theme, "exponential" | "orange") { 52.0 } else { 56.0 };
+        assert_eq!((rail.w, rail.h), (72.0, 3.0 * item), "{theme}");
         assert_eq!(frame(&s, &out, "body").x, 72.0, "{theme}");
     }
     assert_eq!(eui_core::segmented::rail_item(2, 72.0, 56.0), (0.0, 112.0, 72.0, 56.0));
