@@ -50,15 +50,15 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-04-app-express-clients",
-    date: "2026-12-04",
-    title: "Apps on App Express everywhere, design systems, and files in your answers",
-    summary: "Desktop and CLI 0.14.195, Android 0.14.167 and iOS 0.14.151 (after App Store review): apps run on the App Express engine on every platform, teams get design systems, and you can attach pictures and files when you answer a question or plan.",
-    body: r##"- **Apps on App Express**: every app runs on the new engine on web, desktop, iOS and Android, including apps that start sessions or create issues, after a consent card.
-- **Design systems**: give your team its own look, edit it live, export it to CSS, Tailwind, SwiftUI, Compose or Figma tokens; agents pick it up.
-- **Files in your answers**: attach pictures and files when you answer a question or a plan.
-- **Teams**: leave a team from its settings, and pick several teams at once in the team picker.
-- **Steadier phones**: fewer out-of-memory crashes on Android, and decision cards keep the header, composer and answer field visible."##,
+    id: "2026-12-05-faster-desktop",
+    date: "2026-12-05",
+    title: "A faster, lighter desktop, a calmer CI page, and Waiting on",
+    summary: "Desktop and CLI 0.14.196, Android 0.14.168 and iOS 0.14.152 (after App Store review): the desktop scrolls and updates without lag and uses less memory, the CI run page gets a job filter, and a new Waiting on view on the web lists what needs you.",
+    body: r##"- **Faster desktop**: the sidebar scrolls smoothly, the CI page and long chat lists stay quick, and a session update redraws only what changed.
+- **Less memory**: the desktop app returns freed memory regularly and keeps CI jobs lighter.
+- **CI run page**: filter the job list, see full counts, and open the … menu on desktop; job details no longer sit in nested cards.
+- **Waiting on**: a new view on the web of the questions, plans and checks that wait for you; agents withdraw cards they no longer need.
+- **Updates**: a waiting desktop update stops CI only when the restart is actually due."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored
