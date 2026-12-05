@@ -1,4 +1,4 @@
-import fixture from "@exp/domain-contract/fixtures/detail-chrome.json"
+import fixture from "@exp/domain-contract/fixtures-runtime/detail-chrome.json"
 
 // EXP-1162: the detail chrome, locked ×4 against the ONE contract fixture
 // (desktop domain::detail_chrome, iOS ExpCore DetailChrome, Android

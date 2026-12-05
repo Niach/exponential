@@ -79,7 +79,7 @@ import {
   type TriggerAccountPin,
 } from "@/components/trigger-fields"
 import { accountOptionsOf } from "@/components/launch-dialog/use-launch-options"
-import agentSettingsFixture from "@exp/domain-contract/fixtures/agent-settings.json"
+import agentSettingsFixture from "@exp/domain-contract/fixtures-runtime/agent-settings.json"
 import {
   AGENT_VOICE,
   AGENT_VOICE_COPY,

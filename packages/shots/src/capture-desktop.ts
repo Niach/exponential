@@ -406,9 +406,24 @@ function resolveDesktopVars(
  * next run a stray row, never this run's shots.
  */
 async function pruneStrayDevices(): Promise<void> {
+  await captureHelper(`screenshots:prune-devices`, `prune stray device rows`)
+}
+
+/**
+ * #EXP-2424: clear the capture identities' composer drafts before a launch.
+ * Drafts are synced rows, so the text a capture types (`/`, `Explain #`)
+ * came back in the next view that opened the same composer: the lane
+ * photographed `//` with no `/` menu and `Explain #Explain #/`.
+ */
+async function clearComposerDrafts(): Promise<void> {
+  await captureHelper(`screenshots:clear-drafts`, `clear composer drafts`)
+}
+
+/** One `apps/web` capture helper against the capture DB; best-effort. */
+async function captureHelper(script: string, what: string): Promise<void> {
   try {
     const result = await run({
-      cmd: [`bun`, `run`, `screenshots:prune-devices`, ...sharedDevDbArgs(process.env)],
+      cmd: [`bun`, `run`, script, ...sharedDevDbArgs(process.env)],
       cwd: join(repoRoot(), `apps/web`),
       env: captureDbEnv(),
       timeoutMs: 60_000,
@@ -416,9 +431,7 @@ async function pruneStrayDevices(): Promise<void> {
     const line = result.stdout.trim().split(`\n`).at(-1)
     if (line) console.log(`[desktop] ${line}`)
   } catch (error) {
-    console.warn(
-      `[desktop] could not prune stray device rows: ${error instanceof Error ? error.message : String(error)}`
-    )
+    console.warn(`[desktop] could not ${what}: ${error instanceof Error ? error.message : String(error)}`)
   }
 }
 
@@ -538,6 +551,9 @@ export async function captureDesktop(
     if (desktop.drive.kind === `onboarding` && desktop.drive.value === `devices`) {
       await pruneStrayDevices()
     }
+    // #EXP-2424: every launch starts on empty composers, whatever an earlier
+    // view (or another lane on this instance) typed.
+    await clearComposerDrafts()
 
     try {
       const file = await captureOne({

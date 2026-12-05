@@ -1,0 +1,235 @@
+{
+  "procedures": {
+    "refusal": "{procedure} is not available on a Local desktop",
+    "local": [
+      "public.ping",
+      "teams.getDefault",
+      "teams.update",
+      "teams.getAgentPrompt",
+      "boards.create",
+      "boards.update",
+      "boards.delete",
+      "boards.archive",
+      "boards.unarchive",
+      "boards.listArchived",
+      "boards.listDeleted",
+      "boards.restore",
+      "statuses.create",
+      "statuses.update",
+      "statuses.move",
+      "statuses.referencingCount",
+      "statuses.delete",
+      "labels.create",
+      "labels.update",
+      "labels.delete",
+      "issueLabels.add",
+      "issueLabels.remove",
+      "issueLabels.bulkAdd",
+      "issueLabels.bulkRemove",
+      "issues.create",
+      "issues.update",
+      "issues.delete",
+      "issues.move",
+      "issues.get",
+      "issues.search",
+      "issues.bulkUpdate",
+      "issues.bulkDelete",
+      "issues.listDeleted",
+      "issues.restore",
+      "issues.purge",
+      "issueDrafts.upsert",
+      "issueDrafts.delete",
+      "issueDrafts.listAttachments",
+      "composerDrafts.upsert",
+      "composerDrafts.delete",
+      "sidebarLayout.save",
+      "sidebarLayout.rename",
+      "sidebarLayout.remove",
+      "comments.create",
+      "comments.update",
+      "comments.delete",
+      "attachments.delete",
+      "sessions.send",
+      "sessions.end",
+      "sessions.delete",
+      "sessions.stop",
+      "sessions.configure",
+      "sessions.linkIssues",
+      "sessions.unlinkIssue",
+      "sessions.markRead",
+      "sessions.setRead",
+      "sessions.setArchived",
+      "agents.list",
+      "agents.get",
+      "agents.ensureAssistant",
+      "agents.create",
+      "agents.update",
+      "agents.delete",
+      "prompts.list",
+      "prompts.get",
+      "prompts.create",
+      "prompts.update",
+      "prompts.delete",
+      "apps.records.upsert",
+      "apps.records.delete",
+      "apps.records.batch",
+      "apps.records.history",
+      "repositories.linkFolder",
+      "repositories.listLocal",
+      "repositories.forIssue"
+    ]
+  },
+  "identity": {
+    "emailDomain": "local.desktop"
+  },
+  "seed": {
+    "slugPrefix": "local-",
+    "board": {
+      "name": "General",
+      "slug": "general",
+      "prefix": "GEN",
+      "color": "#6366f1"
+    },
+    "statuses": [
+      {
+        "key": "backlog",
+        "category": "backlog",
+        "name": "Backlog",
+        "color": "#A1A1AA",
+        "sortOrder": 1
+      },
+      {
+        "key": "in_progress",
+        "category": "started",
+        "name": "In Progress",
+        "color": "#EAB308",
+        "sortOrder": 1
+      },
+      {
+        "key": "in_review",
+        "category": "started",
+        "name": "In Review",
+        "color": "#22C55E",
+        "sortOrder": 2
+      },
+      {
+        "key": "done",
+        "category": "completed",
+        "name": "Done",
+        "color": "#3B82F6",
+        "sortOrder": 1
+      },
+      {
+        "key": "cancelled",
+        "category": "cancelled",
+        "name": "Cancelled",
+        "color": "#A1A1AA",
+        "sortOrder": 1
+      },
+      {
+        "key": "duplicate",
+        "category": "duplicate",
+        "name": "Duplicate",
+        "color": "#A1A1AA",
+        "sortOrder": 1
+      }
+    ]
+  },
+  "issues": {
+    "anchorByCategory": {
+      "backlog": "backlog",
+      "unstarted": "backlog",
+      "started": "in_progress",
+      "completed": "done",
+      "cancelled": "cancelled",
+      "duplicate": "duplicate"
+    },
+    "team": {
+      "teamId": "t-1",
+      "identity": {
+        "userId": "u-1",
+        "email": "danny@local.desktop",
+        "name": "Danny"
+      },
+      "boards": [
+        {
+          "id": "b-1",
+          "prefix": "GEN"
+        }
+      ],
+      "statuses": [
+        {
+          "id": "s-backlog",
+          "category": "backlog",
+          "name": "Backlog",
+          "builtin_key": "backlog"
+        },
+        {
+          "id": "s-progress",
+          "category": "started",
+          "name": "In Progress",
+          "builtin_key": "in_progress"
+        },
+        {
+          "id": "s-review",
+          "category": "started",
+          "name": "In Review",
+          "builtin_key": "in_review"
+        },
+        {
+          "id": "s-done",
+          "category": "completed",
+          "name": "Done",
+          "builtin_key": "done"
+        },
+        {
+          "id": "s-blocked",
+          "category": "started",
+          "name": "Blocked",
+          "builtin_key": null
+        }
+      ]
+    },
+    "create": {},
+    "update": {}
+  },
+  "comments": {},
+  "sessions": {
+    "deviceId": "dev-local",
+    "send": {},
+    "wake": {}
+  },
+  "agents": {
+    "assistant": {
+      "id": "ag-assistant",
+      "now": "2026-11-07T01:00:00.000Z",
+      "expected": {
+        "id": "ag-assistant",
+        "team_id": "t-1",
+        "name": "Assistant",
+        "icon": null,
+        "color": null,
+        "triggers": [],
+        "device_id": "dev-local",
+        "cli": null,
+        "account": null,
+        "model": null,
+        "skill_ids": [],
+        "owner_id": "u-1",
+        "sort_order": 0,
+        "role": "assistant",
+        "instructions_updated_at": null,
+        "created_at": "2026-11-07T01:00:00.000Z",
+        "updated_at": "2026-11-07T01:00:00.000Z"
+      }
+    }
+  },
+  "drafts": {
+    "consumedRefusal": "This draft was already created as {identifier}",
+    "upsert": {}
+  },
+  "composerDrafts": {
+    "emptyRefusal": "An empty draft is a delete",
+    "upsert": {}
+  }
+}

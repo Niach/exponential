@@ -1,0 +1,40 @@
+{
+  "dataKeys": {
+    "thread": "thread",
+    "source": "source",
+    "sourceName": "sourceName",
+    "dismissType": "dismiss",
+    "ids": "ids",
+    "threads": "threads",
+    "all": "all",
+    "teamId": "teamId"
+  },
+  "limits": {
+    "maxIds": 60,
+    "maxThreads": 30
+  },
+  "copy": {
+    "toastAction": "Open",
+    "sessionsBand": "Sessions",
+    "assistant": "Personal Assistant",
+    "temporary": "Temporary sessions",
+    "agentsBand": "Team agents"
+  },
+  "channels": {
+    "assistant": {
+      "id": "source-assistant",
+      "name": "Personal Assistant"
+    },
+    "temporary": {
+      "id": "source-temporary",
+      "name": "Temporary sessions"
+    },
+    "agentPrefix": "source-agent-",
+    "agentsGroup": {
+      "id": "team-agents",
+      "name": "Team agents"
+    },
+    "fallback": "issues_default"
+  },
+  "rowsOfRule": "A dismiss case may give `rowsOf` {count, threads? | threadCount?} instead of `rows`: row i (0-based) = {id: `n<i>`, thread: threads[i mod threads.length], or `t<i mod threadCount>`}."
+}

@@ -1,0 +1,93 @@
+{
+  "copy": {
+    "mine": "My devices",
+    "team": "Team devices",
+    "offline": "Offline",
+    "noAccount": "No account",
+    "checking": "Checking…",
+    "addAccount": "Add account",
+    "updateAvailable": "Update available · v{version}",
+    "updateQueued": "Update queued: restarts within 10 minutes.",
+    "needsRelogin": "{label} · Needs re-login",
+    "signedOut": "{label} · Signed out",
+    "update": "Update",
+    "signIn": "Sign in",
+    "signInTitle": "Sign in",
+    "signInWaiting": "Waiting for {device} to publish the {agent} sign-in link…",
+    "limitReached": "{label} · Limit reached",
+    "status": {
+      "needs_relogin": "Needs re-login",
+      "signed_out": "Signed out",
+      "limit": "Limit reached"
+    },
+    "deviceActions": "Device actions",
+    "settings": "Device settings",
+    "removeFromTeam": "Remove from this team",
+    "moreAccounts": "More accounts",
+    "longLivedRefused": "A long-lived login needs a Claude account on this machine.",
+    "persistLogin": "Persist login",
+    "renewPersistedLogin": "Renew persisted login",
+    "persistNote": "Persist login keeps this account's runs signed in for 1 year, even if its browser login expires.",
+    "persistedBrowser": "Persisted · usage from the browser login",
+    "persistedToken": "Persisted · browser login expired, weekly usage only"
+  },
+  "card": {
+    "minWidth": 320,
+    "gap": 12,
+    "padding": 12,
+    "iconSize": 28,
+    "markSize": 16,
+    "maxAccountIcons": 5,
+    "deviceIconSize": 20,
+    "panelGap": 12
+  },
+  "accountIcons": [
+    {
+      "name": "five fit",
+      "input": {
+        "count": 5,
+        "expanded": false
+      },
+      "expect": {
+        "visible": 5,
+        "more": false
+      }
+    },
+    {
+      "name": "six fold behind the more button",
+      "input": {
+        "count": 6,
+        "expanded": false
+      },
+      "expect": {
+        "visible": 4,
+        "more": true
+      }
+    },
+    {
+      "name": "revealed shows all",
+      "input": {
+        "count": 6,
+        "expanded": true
+      },
+      "expect": {
+        "visible": 6,
+        "more": false
+      }
+    },
+    {
+      "name": "none",
+      "input": {
+        "count": 0,
+        "expanded": false
+      },
+      "expect": {
+        "visible": 0,
+        "more": false
+      }
+    }
+  ],
+  "accountRow": {
+    "usageWidth": 288
+  }
+}

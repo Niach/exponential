@@ -1,0 +1,89 @@
+{
+  "copy": {
+    "needsYou": "Needs you",
+    "plan": "Plan",
+    "question": "Question",
+    "separator": " · ",
+    "counter": "{n} / {m}",
+    "stepCompact": "Step {n} of {m} · {label}",
+    "pageN": "Page {n}",
+    "review": "Review",
+    "notAnswered": "Not answered",
+    "notes": "Notes for the agent",
+    "notesPlaceholder": "Optional",
+    "back": "Back",
+    "next": "Next",
+    "approve": "Approve",
+    "approveFresh": "Approve with a fresh context",
+    "requestChanges": "Request changes",
+    "answer": "Send answer",
+    "dismiss": "Dismiss",
+    "fold": "Fold",
+    "openFull": "Open full plan",
+    "counts": {
+      "pages": [
+        "page",
+        "pages"
+      ],
+      "questions": [
+        "question",
+        "questions"
+      ]
+    },
+    "attach": "Attach file or image",
+    "answering": "Answering: {label}",
+    "leaveAnswer": "Stop answering",
+    "answerPlaceholder": "Type your answer",
+    "picked": "Picked: {labels}"
+  },
+  "icons": {
+    "fold": "ui-chevron-down",
+    "openFull": "ui-fullscreen",
+    "answered": "ui-check",
+    "unanswered": "ui-minus",
+    "approveMenu": "ui-chevron-down",
+    "attach": "ui-attach"
+  },
+  "layout": {
+    "radius": 12,
+    "padding": 14,
+    "gap": 12,
+    "statusDot": 6,
+    "headerGap": 6,
+    "optionRowRadius": 8,
+    "optionRowPadding": [
+      6,
+      10
+    ],
+    "optionGap": 2,
+    "radio": 16,
+    "radioDot": 8,
+    "pageDot": 5,
+    "pageDotCurrent": 14,
+    "pageDotGap": 4,
+    "maxBodyFraction": 0.5,
+    "maxTitleHeight": 160,
+    "answerMinBody": 96
+  },
+  "testIds": {
+    "card": "decision-card",
+    "step": "decision-card-step",
+    "counter": "decision-card-counter",
+    "dots": "decision-card-dots",
+    "fold": "decision-card-fold",
+    "openFull": "decision-card-open-full",
+    "back": "decision-card-back",
+    "next": "decision-card-next",
+    "approve": "decision-card-approve",
+    "requestChanges": "decision-card-request-changes",
+    "answer": "decision-card-answer",
+    "dismiss": "decision-card-dismiss",
+    "notes": "decision-card-notes",
+    "reviewRow": "decision-card-review-row",
+    "option": "decision-card-option",
+    "attach": "decision-card-attach",
+    "attachments": "decision-card-attachments",
+    "answerField": "decision-card-answer-field",
+    "answering": "decision-card-answering"
+  }
+}

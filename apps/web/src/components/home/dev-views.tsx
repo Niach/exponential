@@ -1,7 +1,6 @@
 import {
   PrChecksSpecimen,
   ResultsTabSpecimen,
-  NeedsYouSpecimen,
   useIsMobile,
 } from "@exp/ui"
 import {
@@ -30,12 +29,13 @@ import {
   SchedulePickerSpecimen,
   PrRowSpecimen,
   SealedLockedSpecimen,
+  NeedsYouSpecimen,
 } from "@exp/ui/specimens"
 import { CiPageSpecimen } from "@/components/ci/ci-page"
 import { CiRunQueueSpecimen, CiRunSpecimen } from "@/components/ci/ci-run-page"
 import { RunnerSettingsSpecimen } from "@/components/ci/runner-section"
-import { DeviceSandboxSpecimen } from "@/components/devices/device-sandbox"
-import { CloudDeviceSpecimen } from "@/components/devices/cloud-device"
+import { DeviceSandboxSpecimen } from "@/components/devices/device-sandbox-specimen"
+import { CloudDeviceSpecimen } from "@/components/devices/cloud-device-specimen"
 import { PAGE_END_CLEARANCE } from "@/components/team/mobile-tab-bar"
 import type { DevView } from "@/lib/home-dev-views"
 

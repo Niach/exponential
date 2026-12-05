@@ -4,8 +4,8 @@
 // replay the same cases. The imports below the screens are server-only
 // (`design-system-imports.ts`).
 
-import fixture from "../fixtures/design-system-pages.json" with { type: "json" }
-import model from "../fixtures/design-systems.json" with { type: "json" }
+import fixture from "../fixtures-runtime/design-system-pages.json" with { type: "json" }
+import model from "../fixtures-runtime/design-systems.json" with { type: "json" }
 import type { DesignSystemDocument, DesignSystemExtension } from "./design-systems"
 
 export const DESIGN_SYSTEM_PAGES = fixture

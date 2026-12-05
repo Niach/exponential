@@ -199,9 +199,7 @@ struct TeamImageRow: View {
             enabled: canAct
         ) {
             if busy {
-                ProgressView()
-                    .controlSize(.mini)
-                    .tint(.white)
+                InlineSpinner(size: InlineSpinner.compact, color: .white)
             }
         }
         .fixedSize()

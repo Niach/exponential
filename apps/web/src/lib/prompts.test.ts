@@ -130,7 +130,7 @@ describe(`prompts (contract fixture)`, () => {
     expect(Object.keys(CASES).sort()).toEqual(
       Object.keys(fixture.prompts).sort()
     )
-    expect(PROMPT_FIXTURE).toBe(fixture.prompts)
+    expect(PROMPT_FIXTURE).toEqual(fixture.prompts)
   })
 
   for (const [id, raw] of Object.entries(fixture.prompts)) {

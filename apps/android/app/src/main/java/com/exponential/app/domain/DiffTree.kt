@@ -1,25 +1,21 @@
 package com.exponential.app.domain
 
+import at.exponential.domain.ffi.DcDiffTreeKind
+import at.exponential.domain.ffi.DcDiffTreeNode
+import at.exponential.domain.ffi.diffFileTree as dcDiffFileTree
+import at.exponential.domain.ffi.diffRenderTree
+
 /**
- * EXP-916: the file TREE a Changes surface lists beside its file cards — the
- * sidebar on web (≥md) and the desktop, the file sheet on a phone. One pure
- * builder over the shared [Diff.File] model, hand-mirrored ×4 (TS
- * `domain-contract/src/diff-tree.ts`, web `@exp/ui` `FileDiffTree`, desktop
- * `domain::diff_tree`, iOS `ExpCore/Sources/Domain/DiffTree.swift`) and
- * byte-locked by `fixtures/diff/tree.json`.
+ * EXP-916: the file TREE a Changes surface lists beside its file cards (the
+ * file sheet on a phone), byte-locked by `fixtures/diff/tree.json`.
+ * #EXP-2452: a thin wrapper over the Rust domain core (`domain::diff_tree`
+ * through `domain-ffi`'s `diff_file_tree` / `diff_render_tree`).
  *
- * Rules:
- * - a path splits on `/`; every segment but the last is a directory;
- * - per level, directories come before files, each group sorted by the
- *   lower-cased name compared by UTF-16 code unit (never a locale compare — it
- *   is not portable), ties broken by the raw name the same way;
- * - a directory with exactly ONE child, a directory, and no files of its own
- *   compacts into that child — `apps/web/src` is one node (VS Code's compact
- *   folders), and the compaction repeats down the chain;
- * - a directory's additions/deletions/files are its subtree sums;
- * - a non-blank query returns a FLAT list of the FILE nodes whose path contains
- *   it, case-insensitively, in INPUT order — the filter is a search result, not
- *   a pruned tree.
+ * Rules (the core's): directories before files, each sorted by the
+ * lower-cased name then the raw name (code-unit order); a lone child
+ * directory compacts into its parent (`apps/web/src`); a directory's counts
+ * are its subtree sums; a non-blank query returns a FLAT list of the matching
+ * FILE nodes (case-insensitive substring of the path) in INPUT order.
  */
 object DiffTree {
 
@@ -40,106 +36,35 @@ object DiffTree {
         val children: List<Node>,
     )
 
-    private class Building(val path: String, val name: String) {
-        val dirs = LinkedHashMap<String, Building>()
-        val leaves = mutableListOf<Node>()
-    }
-
-    /** Lower-cased code-unit order, then the raw name — portable everywhere. */
-    private val BY_NAME = Comparator<Node> { a, b ->
-        val la = a.name.lowercase()
-        val lb = b.name.lowercase()
-        when {
-            la < lb -> -1
-            la > lb -> 1
-            a.name < b.name -> -1
-            a.name > b.name -> 1
-            else -> 0
-        }
-    }
-
-    private fun finish(dir: Building): Node {
-        var dirs = dir.dirs.values.toList()
-        var leaves: List<Node> = dir.leaves
-        var path = dir.path
-        var name = dir.name
-        // Compact a lone child directory into this one, down the chain.
-        while (dirs.size == 1 && leaves.isEmpty() && path.isNotEmpty()) {
-            val only = dirs[0]
-            path = only.path
-            name = "$name/${only.name}"
-            dirs = only.dirs.values.toList()
-            leaves = only.leaves
-        }
-        val children = dirs.map { finish(it) }.sortedWith(BY_NAME) + leaves.sortedWith(BY_NAME)
-        var additions = 0
-        var deletions = 0
-        var files = 0
-        for (child in children) {
-            additions += child.additions
-            deletions += child.deletions
-            files += child.files
-        }
-        return Node(Kind.DIR, path, name, additions, deletions, files, -1, children)
-    }
-
-    private fun leaf(file: Diff.File, index: Int, name: String): Node = Node(
-        kind = Kind.FILE,
-        path = file.path,
-        name = name,
-        additions = file.additions,
-        deletions = file.deletions,
-        files = 1,
-        index = index,
-        children = emptyList(),
+    private fun of(node: DcDiffTreeNode): Node = Node(
+        kind = if (node.kind == DcDiffTreeKind.DIR) Kind.DIR else Kind.FILE,
+        path = node.path,
+        name = node.name,
+        additions = node.additions,
+        deletions = node.deletions,
+        files = node.files.toInt(),
+        index = node.index?.toInt() ?: -1,
+        children = node.children.map { of(it) },
     )
 
-    fun diffFileTree(files: List<Diff.File>, query: String = ""): List<Node> {
-        val needle = query.trim().lowercase()
-        if (needle.isNotEmpty()) {
-            val out = mutableListOf<Node>()
-            files.forEachIndexed { index, file ->
-                if (!file.path.lowercase().contains(needle)) return@forEachIndexed
-                out.add(leaf(file, index, file.path))
-            }
-            return out
-        }
-        val root = Building("", "")
-        files.forEachIndexed { index, file ->
-            val segments = file.path.split("/")
-            var at = root
-            for (i in 0 until segments.size - 1) {
-                val name = segments[i]
-                val path = segments.subList(0, i + 1).joinToString("/")
-                at = at.dirs.getOrPut(name) { Building(path, name) }
-            }
-            at.leaves.add(leaf(file, index, segments[segments.size - 1]))
-        }
-        return finish(root).children
-    }
+    private fun dc(node: Node): DcDiffTreeNode = DcDiffTreeNode(
+        kind = if (node.kind == Kind.DIR) DcDiffTreeKind.DIR else DcDiffTreeKind.FILE,
+        path = node.path,
+        name = node.name,
+        additions = node.additions,
+        deletions = node.deletions,
+        files = node.files.toLong(),
+        index = node.index.takeIf { it >= 0 }?.toLong(),
+        children = node.children.map { dc(it) },
+    )
+
+    /** The tree never reads a hunk: only paths and counts cross. */
+    fun diffFileTree(files: List<Diff.File>, query: String = ""): List<Node> =
+        dcDiffFileTree(files.map { Diff.dc(it, withHunks = false) }, query).map { of(it) }
 
     /**
      * The byte-lock projection: one line per node, two spaces per depth, a
-     * directory as `name +a -d (files)` and a file as `name +a -d`. ASCII `-`,
-     * like [Diff.render].
+     * directory as `name +a -d (files)` and a file as `name +a -d`.
      */
-    fun renderDiffTree(nodes: List<Node>): List<String> {
-        val out = mutableListOf<String>()
-        fun walk(list: List<Node>, depth: Int) {
-            for (node in list) {
-                val indent = "  ".repeat(depth)
-                val counts = "+${node.additions} -${node.deletions}"
-                out.add(
-                    if (node.kind == Kind.DIR) {
-                        "$indent${node.name} $counts (${node.files})"
-                    } else {
-                        "$indent${node.name} $counts"
-                    },
-                )
-                walk(node.children, depth + 1)
-            }
-        }
-        walk(nodes, 0)
-        return out
-    }
+    fun renderDiffTree(nodes: List<Node>): List<String> = diffRenderTree(nodes.map { dc(it) })
 }

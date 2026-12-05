@@ -1576,6 +1576,16 @@ fn run_daemon(args: &[String]) -> CommandResult {
             had_key_holder = key_holder;
             doctor_soon.store(true, Ordering::SeqCst);
         }
+        // #EXP-2365: a cloud guest's resume ping (SIGUSR1): the control
+        // socket died with the snapshot — redial it now (a fresh `online`
+        // re-announces presence) and beat at once, not at the keepalive.
+        if crate::cloud_guest::take_control_redial() {
+            log::info!("cloud guest resumed: redialing the control channel");
+            if let Some(handle) = &control {
+                handle.redial_now();
+            }
+            check_in.store(true, Ordering::SeqCst);
+        }
         let doctor_due = if pending_advert.is_some() {
             ADVERT_CONFIRM_RECHECK
         } else {

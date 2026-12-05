@@ -1,6 +1,6 @@
 import type * as React from "react"
-import prChecksFixture from "@exp/domain-contract/fixtures/pr-checks.json"
-import mergeTrainFixture from "@exp/domain-contract/fixtures/merge-train.json"
+import prChecksFixture from "@exp/domain-contract/fixtures-runtime/pr-checks.json"
+import mergeTrainFixture from "@exp/domain-contract/fixtures-runtime/merge-train.json"
 import {
   checksList,
   checksSummary,

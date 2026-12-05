@@ -1,0 +1,73 @@
+{
+  "worker": "repository",
+  "reconcile": {
+    "staleMinutes": 60,
+    "batch": 20
+  },
+  "rules": [
+    {
+      "event": "taken",
+      "from": [
+        "backlog",
+        "in_review"
+      ],
+      "to": "in_progress"
+    },
+    {
+      "event": "pr_opened",
+      "from": [
+        "backlog",
+        "in_progress"
+      ],
+      "to": "in_review"
+    },
+    {
+      "event": "pr_merged",
+      "from": [
+        "backlog",
+        "in_progress",
+        "in_review"
+      ],
+      "to": "done"
+    },
+    {
+      "event": "unlinked",
+      "from": [
+        "in_progress"
+      ],
+      "to": "backlog",
+      "when": "no open PR and no other worker holds it"
+    }
+  ],
+  "links": {},
+  "squashTitle": {},
+  "trash": {
+    "retentionDays": 30,
+    "events": {
+      "deleted": "issue.deleted",
+      "restored": "issue.restored",
+      "purged": "issue.purged"
+    },
+    "eventPayload": [
+      "issueId",
+      "identifier",
+      "title",
+      "boardId",
+      "actorUserId",
+      "actorAgentId",
+      "sessionId",
+      "viaMcp"
+    ],
+    "access": {
+      "delete": "member",
+      "restore": "member",
+      "purge": "owner"
+    },
+    "copy": {
+      "band": "Deleted issues",
+      "row": "{identifier} {title}",
+      "restore": "Restore",
+      "purge": "Delete forever"
+    }
+  }
+}

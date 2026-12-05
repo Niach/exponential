@@ -32,7 +32,7 @@ import {
 import type { ScriptCall, ScriptCardInput } from "@exp/domain-contract/script-card"
 import { taskQueue, type TaskQueue } from "@exp/domain-contract/task-queue"
 import { computerToolCaption } from "@exp/domain-contract/trace"
-import scriptCardSpec from "@exp/domain-contract/fixtures/script-card.json"
+import scriptCardSpec from "@exp/domain-contract/fixtures-runtime/script-card.json"
 import {
   entityRefKinds,
   type EntityRef,

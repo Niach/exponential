@@ -21,7 +21,7 @@ import {
   type ExpressSdk,
   type RowSegment,
 } from "@exp/domain-contract/chat-express"
-import fixture from "@exp/domain-contract/fixtures/chat-express.json"
+import fixture from "@exp/domain-contract/fixtures-runtime/chat-express.json"
 import { useColorMode } from "./color-mode"
 import { planCardHost, useCardLinks } from "./plan-card"
 import { SkeletonRows } from "./skeleton"

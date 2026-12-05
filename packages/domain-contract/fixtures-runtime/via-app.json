@@ -1,0 +1,11 @@
+{
+  "copy": {
+    "viaApp": "via {app}",
+    "separator": " · "
+  },
+  "claim": {
+    "header": "X-Exp-Via-App",
+    "recordsFunction": "records_upsert",
+    "mcpFunction": "harness_mcp"
+  }
+}

@@ -3,7 +3,7 @@
 // `$comment` holds the rules); mirrors: iOS ExpCore `SettingsNav` and Android
 // `domain.SettingsNav`, both generated from the fixture.
 
-import fixture from "../fixtures/settings-nav.json" with { type: "json" }
+import fixture from "../fixtures-runtime/settings-nav.json" with { type: "json" }
 
 export type SettingsNavVisibility = `all` | `owner` | `ownerCloud`
 export type SettingsNavCount = `members` | `boards` | `agents`

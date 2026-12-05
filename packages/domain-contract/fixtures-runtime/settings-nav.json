@@ -1,0 +1,379 @@
+{
+  "rows": [
+    {
+      "id": "general",
+      "label": "General",
+      "icon": "settings-general",
+      "group": "team",
+      "visible": "owner",
+      "phone": true
+    },
+    {
+      "id": "members",
+      "label": "Members",
+      "icon": "settings-members",
+      "group": "team",
+      "visible": "all",
+      "phone": true,
+      "count": "members"
+    },
+    {
+      "id": "issues",
+      "label": "Issues",
+      "icon": "settings-issues",
+      "group": "team",
+      "visible": "all",
+      "phone": false
+    },
+    {
+      "id": "labels",
+      "label": "Labels",
+      "icon": "settings-labels",
+      "group": "team",
+      "visible": "all",
+      "phone": true
+    },
+    {
+      "id": "statuses",
+      "label": "Statuses",
+      "icon": "settings-statuses",
+      "group": "team",
+      "visible": "all",
+      "phone": false
+    },
+    {
+      "id": "repositories",
+      "label": "Repositories",
+      "icon": "settings-repositories",
+      "group": "team",
+      "visible": "all",
+      "phone": true
+    },
+    {
+      "id": "prompts",
+      "label": "Prompts",
+      "icon": "nav-actions",
+      "group": "team",
+      "visible": "all",
+      "phone": true
+    },
+    {
+      "id": "design-systems",
+      "label": "Design systems",
+      "icon": "settings-design-systems",
+      "group": "team",
+      "visible": "all",
+      "phone": true
+    },
+    {
+      "id": "widget",
+      "label": "Widget",
+      "icon": "settings-widget",
+      "group": "team",
+      "visible": "owner",
+      "phone": false
+    },
+    {
+      "id": "boards",
+      "label": "Boards",
+      "icon": "settings-boards",
+      "group": "boards",
+      "visible": "all",
+      "phone": true,
+      "count": "boards"
+    },
+    {
+      "id": "agents",
+      "label": "Agents",
+      "icon": "settings-agents",
+      "group": "agents",
+      "visible": "all",
+      "phone": true,
+      "count": "agents"
+    },
+    {
+      "id": "mcp",
+      "label": "MCP",
+      "icon": "settings-mcp",
+      "group": "agents",
+      "visible": "all",
+      "phone": true
+    },
+    {
+      "id": "skills",
+      "label": "Skills",
+      "icon": "ui-docs",
+      "group": "agents",
+      "visible": "all",
+      "phone": true
+    },
+    {
+      "id": "devices",
+      "label": "Devices",
+      "icon": "nav-devices",
+      "group": "devices",
+      "visible": "all",
+      "phone": true
+    }
+  ],
+  "phoneRows": [
+    "general",
+    "members",
+    "labels",
+    "repositories",
+    "prompts",
+    "design-systems",
+    "boards",
+    "agents",
+    "mcp",
+    "skills",
+    "devices"
+  ],
+  "testIds": {
+    "row": "team-settings-row",
+    "page": "team-settings-page"
+  },
+  "nav": {
+    "groups": [
+      {
+        "id": "team",
+        "label": "Team",
+        "items": [
+          "general",
+          "members",
+          "issues",
+          "repositories",
+          "prompts",
+          "design-systems",
+          "widget",
+          "storage",
+          "import"
+        ]
+      },
+      {
+        "id": "boards",
+        "label": "Boards",
+        "items": [
+          "@boards",
+          "@new-board",
+          "all-boards"
+        ]
+      },
+      {
+        "id": "agents",
+        "label": "Agents",
+        "items": [
+          "@agents",
+          "@new-agent",
+          "mcp",
+          "skills"
+        ]
+      },
+      {
+        "id": "apps",
+        "label": "Apps",
+        "items": [
+          "@apps",
+          "@new-app"
+        ]
+      },
+      {
+        "id": "device",
+        "label": "This device",
+        "platforms": [
+          "desktop"
+        ],
+        "items": [
+          "tools",
+          "coding-clis",
+          "worktrees",
+          "sessions",
+          "models"
+        ]
+      },
+      {
+        "id": "personal",
+        "label": "Personal",
+        "items": [
+          "account",
+          "assistant",
+          "notifications",
+          "security",
+          "about"
+        ]
+      }
+    ],
+    "children": {
+      "issues": [
+        "labels",
+        "statuses"
+      ]
+    },
+    "pages": {
+      "storage": {
+        "label": "Storage",
+        "icon": "settings-storage",
+        "visible": "owner"
+      },
+      "import": {
+        "label": "Import",
+        "icon": "settings-import",
+        "visible": "owner",
+        "platforms": [
+          "web"
+        ]
+      },
+      "all-boards": {
+        "label": "All boards",
+        "icon": "settings-boards",
+        "visible": "all"
+      },
+      "tools": {
+        "label": "Tools",
+        "icon": "settings-tools",
+        "visible": "all",
+        "platforms": [
+          "desktop"
+        ]
+      },
+      "coding-clis": {
+        "label": "Coding CLIs",
+        "icon": "settings-agents",
+        "visible": "all",
+        "platforms": [
+          "desktop"
+        ]
+      },
+      "worktrees": {
+        "label": "Worktrees",
+        "icon": "settings-local-repos",
+        "visible": "all",
+        "platforms": [
+          "desktop"
+        ]
+      },
+      "sessions": {
+        "label": "Sessions",
+        "icon": "settings-sessions",
+        "visible": "all",
+        "platforms": [
+          "desktop"
+        ]
+      },
+      "models": {
+        "label": "Models",
+        "icon": "settings-models",
+        "visible": "all",
+        "platforms": [
+          "desktop"
+        ]
+      },
+      "account": {
+        "label": "Account",
+        "icon": "settings-account",
+        "visible": "all"
+      },
+      "assistant": {
+        "label": "Assistant",
+        "icon": "settings-agents",
+        "visible": "all"
+      },
+      "notifications": {
+        "label": "Notifications",
+        "icon": "settings-notifications",
+        "visible": "all"
+      },
+      "security": {
+        "label": "Security",
+        "icon": "settings-api",
+        "visible": "all"
+      },
+      "about": {
+        "label": "About",
+        "icon": "settings-about",
+        "visible": "all",
+        "platforms": [
+          "desktop",
+          "ios",
+          "android"
+        ]
+      }
+    },
+    "rowPlatforms": {
+      "devices": [
+        "ios",
+        "android",
+        "web-mobile"
+      ]
+    },
+    "newEntries": {
+      "@new-board": "owner",
+      "@new-agent": "owner",
+      "@new-app": "owner",
+      "@new-repository": "owner"
+    },
+    "desktopNavs": {
+      "personal": [
+        {
+          "id": "personal",
+          "label": "Personal",
+          "items": [
+            "account",
+            "assistant",
+            "notifications",
+            "security",
+            "about"
+          ]
+        }
+      ],
+      "team": [
+        {
+          "id": "team",
+          "label": "Team",
+          "items": [
+            "general",
+            "members",
+            "issues",
+            "repositories",
+            "prompts",
+            "design-systems",
+            "mcp",
+            "skills",
+            "widget",
+            "storage",
+            "import",
+            "all-boards"
+          ]
+        }
+      ],
+      "device": [
+        "tools",
+        "coding-clis",
+        "worktrees",
+        "sessions",
+        "models"
+      ]
+    },
+    "phone": {
+      "settings": [
+        "account",
+        "assistant",
+        "notifications",
+        "security",
+        "about"
+      ],
+      "team": [
+        "general",
+        "members",
+        "labels",
+        "repositories",
+        "prompts",
+        "design-systems",
+        "boards",
+        "agents",
+        "mcp",
+        "skills"
+      ]
+    }
+  }
+}

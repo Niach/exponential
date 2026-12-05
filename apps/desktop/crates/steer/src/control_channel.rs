@@ -171,6 +171,7 @@ pub type DeletedFn = Arc<dyn Fn(String) + Send + Sync>;
 pub struct ControlChannelHandle {
     stopped: Arc<AtomicBool>,
     stop_tx: flume::Sender<()>,
+    redial_tx: flume::Sender<()>,
 }
 
 impl ControlChannelHandle {
@@ -181,6 +182,15 @@ impl ControlChannelHandle {
 
     pub fn is_stopped(&self) -> bool {
         self.stopped.load(Ordering::SeqCst)
+    }
+
+    /// #EXP-2365: the machine just woke (a cloud guest restored from a
+    /// snapshot): the socket is presumed dead. Drop it and redial NOW with a
+    /// fresh ticket and a fresh `online` (presence re-announced), instead of
+    /// waiting out the keepalive; a pending backoff sleep is cut short too.
+    /// Non-blocking; repeated calls before the loop sees one collapse.
+    pub fn redial_now(&self) {
+        let _ = self.redial_tx.try_send(());
     }
 }
 
@@ -196,9 +206,11 @@ pub fn spawn_control_channel(
 ) -> ControlChannelHandle {
     let stopped = Arc::new(AtomicBool::new(false));
     let (stop_tx, stop_rx) = flume::bounded::<()>(1);
+    let (redial_tx, redial_rx) = flume::bounded::<()>(1);
     let handle = ControlChannelHandle {
         stopped: stopped.clone(),
         stop_tx,
+        redial_tx,
     };
     runtime.handle().spawn(run_control_loop(
         device,
@@ -208,6 +220,7 @@ pub fn spawn_control_channel(
         on_deleted,
         stopped,
         stop_rx,
+        redial_rx,
     ));
     handle
 }
@@ -269,6 +282,7 @@ async fn run_control_loop(
     on_deleted: DeletedFn,
     stopped: Arc<AtomicBool>,
     stop_rx: flume::Receiver<()>,
+    redial_rx: flume::Receiver<()>,
 ) {
     let mut backoff = Backoff::control();
 
@@ -288,7 +302,7 @@ async fn run_control_loop(
                 }
                 Ok(Ok(false)) => {
                     let action = next_action(ControlEvent::Disabled, &mut backoff);
-                    if sleep_action(action, &stop_rx).await.is_break() {
+                    if sleep_action(action, &stop_rx, &redial_rx).await.is_break() {
                         return;
                     }
                     continue;
@@ -296,7 +310,7 @@ async fn run_control_loop(
                 Ok(Err(err)) => {
                     log::debug!("steer control: config check failed: {err}");
                     let action = next_action(ControlEvent::ApiError, &mut backoff);
-                    if sleep_action(action, &stop_rx).await.is_break() {
+                    if sleep_action(action, &stop_rx, &redial_rx).await.is_break() {
                         return;
                     }
                     continue;
@@ -317,7 +331,7 @@ async fn run_control_loop(
                 // Instance flipped to disabled → back to the slow poll.
                 check_config = true;
                 let action = next_action(ControlEvent::Disabled, &mut backoff);
-                if sleep_action(action, &stop_rx).await.is_break() {
+                if sleep_action(action, &stop_rx, &redial_rx).await.is_break() {
                     return;
                 }
                 continue;
@@ -328,7 +342,7 @@ async fn run_control_loop(
                 log::info!("steer control: unauthorized; slow-polling until re-login");
                 check_config = true;
                 let action = next_action(ControlEvent::Disabled, &mut backoff);
-                if sleep_action(action, &stop_rx).await.is_break() {
+                if sleep_action(action, &stop_rx, &redial_rx).await.is_break() {
                     return;
                 }
                 continue;
@@ -336,7 +350,7 @@ async fn run_control_loop(
             Ok(Err(err)) => {
                 log::debug!("steer control: mint failed: {err}");
                 let action = next_action(ControlEvent::ApiError, &mut backoff);
-                if sleep_action(action, &stop_rx).await.is_break() {
+                if sleep_action(action, &stop_rx, &redial_rx).await.is_break() {
                     return;
                 }
                 continue;
@@ -356,10 +370,17 @@ async fn run_control_loop(
                 &on_call_ring,
                 &on_deleted,
                 &stop_rx,
+                &redial_rx,
             )
             .await
         {
             ConnectionOutcome::Stopped => return,
+            // #EXP-2365: a wake — straight back to mint + dial, backoff fresh.
+            ConnectionOutcome::Redial => {
+                log::info!("steer control: wake — redialing now");
+                backoff.reset();
+                continue;
+            }
             ConnectionOutcome::ConnectFailed(reason) => {
                 log::debug!("steer control: connect failed: {reason}");
                 ControlEvent::ConnectFailed
@@ -370,7 +391,7 @@ async fn run_control_loop(
             }
         };
         let action = next_action(event, &mut backoff);
-        if sleep_action(action, &stop_rx).await.is_break() {
+        if sleep_action(action, &stop_rx, &redial_rx).await.is_break() {
             return;
         }
     }
@@ -378,6 +399,7 @@ async fn run_control_loop(
 
 enum ConnectionOutcome {
     Stopped,
+    Redial,
     ConnectFailed(String),
     Dropped { lived: Duration },
 }
@@ -390,7 +412,10 @@ async fn connect_and_listen(
     on_call_ring: &CallRingFn,
     on_deleted: &DeletedFn,
     stop_rx: &flume::Receiver<()>,
+    redial_rx: &flume::Receiver<()>,
 ) -> ConnectionOutcome {
+    // A wake asked for before this socket opened is answered by this dial.
+    while redial_rx.try_recv().is_ok() {}
     let mut ws = match dial(url).await {
         Ok(stream) => stream,
         // A 401 upgrade rejection on the control path is handled like any
@@ -436,6 +461,10 @@ async fn connect_and_listen(
             _ = stop_rx.recv_async() => {
                 let _ = ws.close(None).await;
                 return ConnectionOutcome::Stopped;
+            }
+            _ = redial_rx.recv_async() => {
+                let _ = ws.close(None).await;
+                return ConnectionOutcome::Redial;
             }
             outbound = out_rx.recv_async() => {
                 // `out_tx` lives in this frame, so the channel never closes
@@ -579,9 +608,11 @@ fn tunnel_frame(
 }
 
 /// Interruptible sleep: `Break` when the handle was stopped mid-sleep.
+/// #EXP-2365: a redial request ends the sleep early (Continue).
 async fn sleep_action(
     action: ControlAction,
     stop_rx: &flume::Receiver<()>,
+    redial_rx: &flume::Receiver<()>,
 ) -> std::ops::ControlFlow<()> {
     let delay = match action {
         ControlAction::RecheckAfter(d) | ControlAction::RetryAfter(d) => d,
@@ -589,6 +620,7 @@ async fn sleep_action(
     tokio::select! {
         _ = tokio::time::sleep(delay) => std::ops::ControlFlow::Continue(()),
         _ = stop_rx.recv_async() => std::ops::ControlFlow::Break(()),
+        _ = redial_rx.recv_async() => std::ops::ControlFlow::Continue(()),
     }
 }
 
@@ -681,13 +713,74 @@ mod tests {
     fn stop_handle_flips_stopped() {
         let stopped = Arc::new(AtomicBool::new(false));
         let (stop_tx, stop_rx) = flume::bounded::<()>(1);
+        let (redial_tx, _redial_rx) = flume::bounded::<()>(1);
         let handle = ControlChannelHandle {
             stopped: stopped.clone(),
             stop_tx,
+            redial_tx,
         };
         assert!(!handle.is_stopped());
         handle.stop();
         assert!(handle.is_stopped());
         assert!(stop_rx.try_recv().is_ok(), "sleepers are woken");
+    }
+
+    /// A relay stand-in: every accepted socket reports its first text frame.
+    struct FakeRelayApi(String);
+
+    impl ControlApi for FakeRelayApi {
+        fn config_enabled(&self) -> Result<bool, ApiError> {
+            Ok(true)
+        }
+        fn mint_control(&self) -> Result<Option<String>, ApiError> {
+            Ok(Some(self.0.clone()))
+        }
+    }
+
+    /// #EXP-2365: a cloud guest's resume ping drops the control socket and
+    /// redials at once (a second `online`), long before the 30 s keepalive.
+    #[test]
+    fn redial_now_reconnects_and_reannounces_presence() {
+        let runtime = SteerRuntime::new().unwrap();
+        let (online_tx, online_rx) = flume::unbounded::<String>();
+        let (closed_tx, closed_rx) = flume::unbounded::<()>();
+        let addr = runtime.handle().block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            tokio::spawn(async move {
+                while let Ok((stream, _)) = listener.accept().await {
+                    let online_tx = online_tx.clone();
+                    let closed_tx = closed_tx.clone();
+                    tokio::spawn(async move {
+                        let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await else { return };
+                        while let Some(Ok(msg)) = ws.next().await {
+                            if let Message::Text(text) = msg {
+                                let _ = online_tx.send(text.to_string());
+                            }
+                        }
+                        let _ = closed_tx.send(());
+                    });
+                }
+            });
+            addr
+        });
+        let handle = spawn_control_channel(
+            &runtime,
+            DeviceIdentity { device_id: "dev-1".to_string(), device_label: "guest".to_string() },
+            Arc::new(FakeRelayApi(format!("ws://{addr}/control"))),
+            Arc::new(|| {}),
+            Arc::new(|_ring| {}),
+            Arc::new(|_id| {}),
+        );
+        let first = online_rx.recv_timeout(Duration::from_secs(5)).expect("first online");
+        assert!(first.contains("\"online\"") && first.contains("dev-1"), "{first}");
+
+        let woke = Instant::now();
+        handle.redial_now();
+        closed_rx.recv_timeout(Duration::from_secs(5)).expect("the old socket is dropped");
+        let second = online_rx.recv_timeout(Duration::from_secs(5)).expect("presence re-announced");
+        assert!(second.contains("\"online\"") && second.contains("dev-1"), "{second}");
+        assert!(woke.elapsed() < PING_INTERVAL / 6, "redialed in {:?}", woke.elapsed());
+        handle.stop();
     }
 }

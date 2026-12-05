@@ -1,0 +1,155 @@
+{
+  "input": {
+    "height": 40,
+    "icon": "nav-search"
+  },
+  "row": {
+    "height": 32,
+    "heightPhone": 44
+  },
+  "maxVisibleRows": 8,
+  "fadeHeight": 24,
+  "popoverWidth": 560,
+  "testIds": {
+    "list": "search-list",
+    "input": "search-list-input",
+    "row": "search-list-row",
+    "count": "search-list-count"
+  },
+  "typeaheadPrefill": [
+    {
+      "name": "a bare hash opens with an empty input",
+      "text": "Explain #",
+      "caret": 9,
+      "expected": {
+        "start": 8,
+        "query": ""
+      }
+    },
+    {
+      "name": "the token after the hash prefills the input",
+      "text": "Explain #sid",
+      "caret": 12,
+      "expected": {
+        "start": 8,
+        "query": "sid"
+      }
+    },
+    {
+      "name": "an identifier token keeps its dash",
+      "text": "#EXP-12",
+      "caret": 7,
+      "expected": {
+        "start": 0,
+        "query": "EXP-12"
+      }
+    },
+    {
+      "name": "after an opening parenthesis",
+      "text": "see (#side",
+      "caret": 10,
+      "expected": {
+        "start": 5,
+        "query": "side"
+      }
+    },
+    {
+      "name": "a hash inside a word is not a trigger",
+      "text": "C#sharp",
+      "caret": 7,
+      "expected": null
+    },
+    {
+      "name": "whitespace between the hash and the caret ends the token",
+      "text": "#sid bar",
+      "caret": 8,
+      "expected": null
+    },
+    {
+      "name": "a bare hash at the start of the text waits for a token",
+      "text": "#",
+      "caret": 1,
+      "expected": null
+    },
+    {
+      "name": "a hash at the start of a line opens once a token character follows",
+      "text": "#E",
+      "caret": 2,
+      "expected": {
+        "start": 0,
+        "query": "E"
+      }
+    },
+    {
+      "name": "a markdown heading never opens the search",
+      "text": "# Title",
+      "caret": 7,
+      "expected": null
+    },
+    {
+      "name": "a second hash keeps a heading",
+      "text": "## H",
+      "caret": 4,
+      "expected": null
+    },
+    {
+      "name": "a bare hash at the start of a later line waits too",
+      "text": "Line one\n#",
+      "caret": 10,
+      "expected": null
+    },
+    {
+      "name": "a later line's hash opens with its token",
+      "text": "Line one\n#ab",
+      "caret": 12,
+      "expected": {
+        "start": 9,
+        "query": "ab"
+      }
+    },
+    {
+      "name": "punctuation ends the token",
+      "text": "see #a.",
+      "caret": 7,
+      "expected": null
+    }
+  ],
+  "chats": {
+    "debounceMs": 150,
+    "chatsMax": 20,
+    "row": {
+      "chatHeight": 52,
+      "chatHeightPhone": 64
+    },
+    "icons": {
+      "chat": "search-chat",
+      "agent": "search-agent"
+    },
+    "copy": {
+      "issues": "Issues",
+      "chats": "Chats",
+      "you": "You: ",
+      "noResults": "No results",
+      "placeholder": "Search issues and chats"
+    },
+    "testIds": {
+      "issues": "search-list-issues",
+      "chats": "search-list-chats",
+      "chatRow": "search-list-chat-row"
+    }
+  },
+  "suggestion": {
+    "icon": "nav-search",
+    "label": "Search: {query}",
+    "testId": "search-list-suggestion",
+    "translate": {
+      "label": "Translate to a search",
+      "failed": "Couldn't translate this search",
+      "testId": "search-list-translate",
+      "platforms": [
+        "desktop",
+        "ios"
+      ]
+    }
+  }
+}

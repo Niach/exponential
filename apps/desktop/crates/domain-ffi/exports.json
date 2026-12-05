@@ -1,6 +1,8 @@
 {
   "$comment": "#EXP-2444: every domain-ffi export (the Rust names; the bindings camelCase them). Kept in step with src/*.rs by tests.rs; the Android and iOS smoke suites (DomainFfiSmokeTest) fail when one of these has no smoke case.",
   "functions": [
+    "DcCiPageIndex.new",
+    "DcCiPageIndex.snapshot",
     "ci_page_badge",
     "ci_page_copy",
     "ci_page_day_title",
@@ -20,6 +22,7 @@
     "ci_page_runner_rows",
     "ci_page_running_now",
     "ci_page_scenario",
+    "ci_page_snapshot",
     "ci_page_source",
     "ci_page_status_tone",
     "ci_page_tab_counts",

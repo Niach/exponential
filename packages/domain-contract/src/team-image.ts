@@ -1,4 +1,4 @@
-import fixture from "../fixtures/team-image.json" with { type: "json" }
+import fixture from "../fixtures-runtime/team-image.json" with { type: "json" }
 
 // #EXP-1645 (fixtures/team-image.json): THE team mark and the team image. TS
 // reference; desktop domain::team_image, iOS ExpCore TeamImage.swift and

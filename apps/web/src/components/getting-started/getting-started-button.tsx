@@ -1,5 +1,5 @@
 import { useRef, useState, type CSSProperties } from "react"
-import spec from "@exp/domain-contract/fixtures/getting-started.json"
+import spec from "@exp/domain-contract/fixtures-runtime/getting-started.json"
 import {
   Dialog,
   DialogBody,

@@ -895,9 +895,11 @@ public enum SteerNoFeed {
             let action = m.hasCard && m.authorKind == "user" ? m.action : nil
             if m.hasCard, action == nil { continue }
             let body = trimmed(m.body)
-            if let action, body.isEmpty {
+            // #EXP-2424: blank = transcript-grouping.json `blank` (U+200B, its entities), never a trim.
+            let blank = TranscriptGrouping.isBlankText(m.body)
+            if let action, blank {
                 if m.consumedAt == nil || presses.contains(action) { continue }
-            } else if body.isEmpty {
+            } else if blank {
                 continue
             } else {
                 switch m.authorKind {

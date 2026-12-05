@@ -251,9 +251,7 @@ struct DeviceLoginIcon: View {
         Button(action: onToggle) {
             ZStack {
                 if pending {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .tint(.white)
+                    InlineSpinner(size: InlineSpinner.compact, color: .white)
                 } else {
                     BeatingAgentMark(agent: agent, beating: false)
                         .frame(width: DevicesList.Card.markSize, height: DevicesList.Card.markSize)

@@ -242,7 +242,7 @@ import {
   RunCardsContext,
 } from "@/components/agent-comment-card"
 import { scriptCard } from "@exp/domain-contract/script-card"
-import taskQueueSpec from "@exp/domain-contract/fixtures/task-queue.json"
+import taskQueueSpec from "@exp/domain-contract/fixtures-runtime/task-queue.json"
 import {
   parseSteerCommand,
   runAgentId,

@@ -3,7 +3,7 @@
 // and Android `domain/AppShortcuts.kt`. The fixture's `$comment` holds the
 // rules; this is the reference.
 
-import fixture from "../fixtures/app-shortcuts.json" with { type: "json" }
+import fixture from "../fixtures-runtime/app-shortcuts.json" with { type: "json" }
 
 export const APP_SHORTCUTS = fixture
 

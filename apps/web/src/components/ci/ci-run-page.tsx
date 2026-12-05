@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import runViewFixture from "@exp/domain-contract/fixtures/ci-run-view.json"
+import runViewFixture from "@exp/domain-contract/fixtures-runtime/ci-run-view.json"
 import { pullRequestCollection } from "@/lib/collections"
 import type { SurfaceActionEvent } from "@exponential_app/eui-react"
 import { CI_RUN_SPECIMEN, CI_RUN_TEST_IDS, ciDefaultJob } from "@exp/domain-contract/ci-run"

@@ -7,7 +7,7 @@
 // packages/exponential-ui fixtures/records-query.json).
 
 import { APP_SHARE_COPY } from "./app-share"
-import fixture from "../fixtures/app-records.json" with { type: "json" }
+import fixture from "../fixtures-runtime/app-records.json" with { type: "json" }
 import { APPS_COPY } from "./apps"
 
 /** The keys every record row carries; a kind's schema may not declare them. */

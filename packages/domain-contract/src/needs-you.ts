@@ -3,7 +3,7 @@
 // `domain::needs_you`, iOS ExpCore `NeedsYou.swift`, Android
 // `domain/NeedsYou.kt` replay `cases`.
 
-import fixture from "../fixtures/needs-you.json" with { type: "json" }
+import fixture from "../fixtures-runtime/needs-you.json" with { type: "json" }
 import { askDockLabel, askDockTitle } from "./ask-dock"
 import { askPreview } from "./chats"
 import { planRowLabel } from "./plan-page"

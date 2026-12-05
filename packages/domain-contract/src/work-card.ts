@@ -17,7 +17,7 @@
 // The session-list caption (`workflow-caption.ts`) is a different surface;
 // its cases live under this fixture's `caption` key.
 
-import fixture from "../fixtures/work-card.json" with { type: "json" }
+import fixture from "../fixtures-runtime/work-card.json" with { type: "json" }
 
 export const WORK_CARD_SEPARATOR = ` · `
 export const WORK_CARD_COPY = fixture.copy

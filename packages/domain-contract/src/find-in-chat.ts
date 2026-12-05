@@ -3,7 +3,7 @@
 // counter, the steps, keeping the current stop while answers arrive, what a
 // landing does, the status line and the keys. Mirrors: desktop
 // `domain::find_in_chat` (the IDE and eDE), iOS + Android in #EDE-130.
-import fixture from "../fixtures/find-in-chat.json" with { type: "json" }
+import fixture from "../fixtures-runtime/find-in-chat.json" with { type: "json" }
 
 export const FIND_IN_CHAT_COPY = fixture.copy
 export const FIND_IN_CHAT_TEST_IDS = fixture.testIds

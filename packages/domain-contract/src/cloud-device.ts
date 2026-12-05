@@ -1,7 +1,7 @@
 // Cloud devices (fixtures/cloud-device.json, #EXP-2362): the pure rules of a
 // cloud device's lifecycle, limits, accounting and display, replayed by
 // cloud-device.test.ts and by desktop, iOS and Android.
-import fixture from "../fixtures/cloud-device.json"
+import fixture from "../fixtures-runtime/cloud-device.json"
 
 export const CLOUD_DEVICE = fixture
 export const CLOUD_DEVICE_COPY = fixture.copy

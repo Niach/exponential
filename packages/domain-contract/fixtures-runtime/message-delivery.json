@@ -1,0 +1,41 @@
+{
+  "copy": {
+    "status": {
+      "sending": "Sending",
+      "sent": "Sent",
+      "read": "Read",
+      "failed": "Not sent"
+    },
+    "menu": {
+      "retry": "Retry",
+      "delete": "Delete",
+      "cancel": "Cancel sending"
+    }
+  },
+  "marks": {
+    "sending": {
+      "icon": "ui-clock",
+      "tone": "muted"
+    },
+    "sent": {
+      "icon": "ui-check",
+      "tone": "muted"
+    },
+    "read": {
+      "icon": "ui-read",
+      "tone": "info"
+    },
+    "failed": {
+      "icon": "ui-error",
+      "tone": "danger"
+    }
+  },
+  "markSize": 14,
+  "matchWindowMs": 60000,
+  "handoffMaxMs": 60000,
+  "briefRequestHeading": "## Request\n\n",
+  "testIds": {
+    "status": "message-status",
+    "menu": "message-menu"
+  }
+}

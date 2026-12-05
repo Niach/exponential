@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react"
 import type { SurfaceActionEvent } from "@exponential_app/eui-react"
 import { CI_KIND_FILTERS, CI_PAGE_COPY, CI_PAGE_TEST_IDS, CI_TABS, ciTabCounts, type CiKindFilter, type CiPageInput, type CiRunFilter, type CiTab } from "@exp/domain-contract/ci-page"
-import pageFixture from "@exp/domain-contract/fixtures/ci-page.json"
+import pageFixture from "@exp/domain-contract/fixtures-runtime/ci-page.json"
 import { conceptIcon, SegmentedControl, useIsMobile } from "@exp/ui"
 import { CiSurface } from "@/components/ci/ci-surface"
 import { PageHeading } from "@/components/page-frame"

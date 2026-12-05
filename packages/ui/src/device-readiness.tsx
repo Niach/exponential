@@ -1,4 +1,4 @@
-import deviceDoctorSpec from "@exp/domain-contract/fixtures/device-doctor.json"
+import deviceDoctorSpec from "@exp/domain-contract/fixtures-runtime/device-doctor.json"
 
 import { cn } from "./cn"
 import { GlassSectionHeader, GlassToggleRow, ListRow, SETTINGS_LIST_CLASS } from "./glass-rows"

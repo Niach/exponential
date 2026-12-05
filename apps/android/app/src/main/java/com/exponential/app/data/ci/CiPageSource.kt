@@ -79,19 +79,19 @@ class CiPageSource @Inject constructor(
      *  no clock needed). */
     val badge: Flow<NavBadges.Badge> = input.map { NavBadges.ciBadge(it) }.distinctUntilChanged()
 
-    private fun toInput(rows: Rows, viewerId: String): CiPage.Input = CiPage.Input(
-        runs = rows.runs.map { it.toPageRun() },
-        jobs = rows.jobs.map { it.toPageJob() },
-        repos = rows.repos.map { it.toPageRepo() },
-        pullRequests = rows.prs.map { it.toPagePr() },
-        trains = rows.trains.map { it.toPageTrain() },
-        trainEvents = rows.events.map { it.toPageTrainEvent() },
-        // Only the starters of roots a PR names matter (`mine`).
-        sessions = rows.prs.mapNotNull { it.rootSessionId }.toSet().let { roots ->
-            rows.sessions.filter { it.id in roots }.map { CiPage.Session(it.id, it.userId) }
-        },
-        runners = rows.devices.mapNotNull { device ->
-            val settings = RunnerSettings.parse(device.runner)?.takeIf { it.enabled } ?: return@mapNotNull null
+    // #EXP-2452: an unchanged synced row keeps its page row's instance across
+    // emissions, so the CI page's CiPage.Index sends the core only the rows
+    // that changed.
+    private val runRows = RowMemo(CiRunEntity::id) { it.toPageRun() }
+    private val jobRows = RowMemo(CiJobEntity::id) { it.toPageJob() }
+    private val repoRows = RowMemo(RepositoryEntity::id) { it.toPageRepo() }
+    private val prRows = RowMemo(PullRequestEntity::id) { it.toPagePr() }
+    private val trainRows = RowMemo(MergeTrainEntity::id) { it.toPageTrain() }
+    private val eventRows = RowMemo(MergeTrainEventEntity::id) { it.toPageTrainEvent() }
+    private val sessionRows = RowMemo(SessionEntity::id) { CiPage.Session(it.id, it.userId) }
+    private val userRows = RowMemo(UserEntity::id) { CiPage.User(it.id, it.name?.takeIf(String::isNotBlank) ?: it.email, it.image) }
+    private val runnerRows = RowMemo(DeviceEntity::id) { device ->
+        RunnerSettings.parse(device.runner)?.takeIf { it.enabled }?.let { settings ->
             CiPage.Runner(
                 id = device.id,
                 label = device.label.ifBlank { device.deviceId },
@@ -100,17 +100,50 @@ class CiPageSource @Inject constructor(
                 slots = settings.slots,
                 lastSeenAt = device.lastSeenAt,
             )
+        }
+    }
+
+    private fun toInput(rows: Rows, viewerId: String): CiPage.Input = CiPage.Input(
+        runs = runRows.of(rows.runs),
+        jobs = jobRows.of(rows.jobs),
+        repos = repoRows.of(rows.repos),
+        pullRequests = prRows.of(rows.prs),
+        trains = trainRows.of(rows.trains),
+        trainEvents = eventRows.of(rows.events),
+        // Only the starters of roots a PR names matter (`mine`).
+        sessions = rows.prs.mapNotNull { it.rootSessionId }.toSet().let { roots ->
+            sessionRows.of(rows.sessions.filter { it.id in roots })
         },
+        runners = runnerRows.of(rows.devices).filterNotNull(),
         // Only the people a run names (its author) and (#EXP-2214) the
         // starters of the PRs' chats (the merge queue's members).
         users = rows.prs.mapNotNull { it.rootSessionId }.toSet().let { roots ->
             rows.runs.mapNotNull { it.createdByUserId } + rows.sessions.filter { it.id in roots }.map { it.userId }
         }.toSet().let { ids ->
-            rows.users.filter { it.id in ids }.map { CiPage.User(it.id, it.name?.takeIf(String::isNotBlank) ?: it.email, it.image) }
+            userRows.of(rows.users.filter { it.id in ids })
         },
         viewerId = viewerId,
         utcOffsetMinutes = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000,
     )
+}
+
+/** #EXP-2452: [of] maps a synced table to page rows, reusing the previous
+ *  row of an entity that did not change (data class equality). */
+private class RowMemo<E : Any, R>(private val key: (E) -> String, private val map: (E) -> R) {
+    private var held = HashMap<String, Pair<E, R>>()
+
+    @Synchronized
+    fun of(entities: List<E>): List<R> {
+        val next = HashMap<String, Pair<E, R>>(entities.size * 2)
+        val rows = entities.map { entity ->
+            val id = key(entity)
+            val kept = held[id]?.takeIf { it.first == entity } ?: (entity to map(entity))
+            next[id] = kept
+            kept.second
+        }
+        held = next
+        return rows
+    }
 }
 
 internal fun CiRunEntity.toPageRun(): CiPage.Run = CiPage.Run(

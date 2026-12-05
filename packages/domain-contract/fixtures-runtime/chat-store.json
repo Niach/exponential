@@ -1,0 +1,293 @@
+{
+  "constants": {
+    "queryMaxChars": 200,
+    "hitsMax": 50,
+    "snippetChars": 120,
+    "snippetLeadChars": 40,
+    "retentionDays": {
+      "desktop": null,
+      "phone": 30,
+      "web": 30
+    }
+  },
+  "docs": {},
+  "ingest": {},
+  "search": {
+    "state": {
+      "events": [
+        {
+          "rootId": "r1",
+          "sessionId": "s1",
+          "deviceId": "d1",
+          "seq": 1,
+          "storedAt": 9000,
+          "event": {
+            "kind": "user_message",
+            "text": "Fix the CAFÉ menu please",
+            "at": 1000
+          }
+        },
+        {
+          "rootId": "r1",
+          "sessionId": "s1",
+          "deviceId": "d1",
+          "seq": 2,
+          "storedAt": 9000,
+          "event": {
+            "kind": "thought",
+            "state": "started",
+            "at": 1001
+          }
+        },
+        {
+          "rootId": "r1",
+          "sessionId": "s1",
+          "deviceId": "d1",
+          "seq": 3,
+          "storedAt": 9000,
+          "event": {
+            "kind": "tool",
+            "name": "Grep",
+            "detail": "cafe in src/",
+            "id": "t1",
+            "at": 1002
+          }
+        },
+        {
+          "rootId": "r1",
+          "sessionId": "s1",
+          "deviceId": "d1",
+          "seq": 4,
+          "storedAt": 9000,
+          "event": {
+            "kind": "tool_update",
+            "id": "t1",
+            "output": "src/menu.rs:12: // the café   list\nsrc/menu.rs:40: let cafe = Menu::new();",
+            "at": 1003
+          }
+        },
+        {
+          "rootId": "r1",
+          "sessionId": "s1",
+          "deviceId": "d1",
+          "seq": 5,
+          "storedAt": 9000,
+          "event": {
+            "kind": "narration",
+            "text": "Done: the café menu is fixed.",
+            "at": 1004
+          }
+        },
+        {
+          "rootId": "r1",
+          "sessionId": "s2",
+          "deviceId": "d1",
+          "seq": 1,
+          "storedAt": 9000,
+          "event": {
+            "kind": "tool_update",
+            "id": "t9",
+            "output": "Cafe opened at 9",
+            "at": 1005
+          }
+        },
+        {
+          "rootId": "r2",
+          "sessionId": "s3",
+          "deviceId": "d1",
+          "seq": 1,
+          "storedAt": 9000,
+          "event": {
+            "kind": "narration",
+            "text": "Nothing about coffee shops here, only a long preamble that goes on and on before the word we want, which is Café, and then it keeps going for a while after so the snippet is cut on both ends of the text",
+            "at": 2000
+          }
+        },
+        {
+          "rootId": "r5",
+          "sessionId": "s5",
+          "deviceId": "d1",
+          "seq": 1,
+          "storedAt": 9000,
+          "event": {
+            "kind": "user_message",
+            "text": "[schedule] Schedule `0 * * * *` (Europe/Vienna) fired.",
+            "at": 5001
+          }
+        },
+        {
+          "rootId": "r5",
+          "sessionId": "s5",
+          "deviceId": "d1",
+          "seq": 2,
+          "storedAt": 9000,
+          "event": {
+            "kind": "user_message",
+            "text": "Message from Anna (member u2): is the Vienna rollout done?",
+            "at": 5002
+          }
+        },
+        {
+          "rootId": "r5",
+          "sessionId": "s5",
+          "deviceId": "d1",
+          "seq": 3,
+          "storedAt": 9000,
+          "event": {
+            "kind": "user_message",
+            "text": "Report from Rollout (session c5, ended): Vienna is live.",
+            "at": 5003
+          }
+        },
+        {
+          "rootId": "r5",
+          "sessionId": "s5",
+          "deviceId": "d1",
+          "seq": 4,
+          "storedAt": 9000,
+          "event": {
+            "kind": "user_message",
+            "text": "Ship Vienna first, then Graz",
+            "at": 5004
+          }
+        }
+      ],
+      "messages": [
+        {
+          "id": "m1",
+          "rootId": "r1",
+          "sessionId": "s1",
+          "authorKind": "user",
+          "body": "Fix the  CAFÉ menu please",
+          "createdAt": 999
+        },
+        {
+          "id": "m2",
+          "rootId": "r1",
+          "sessionId": "s1",
+          "authorKind": "agent",
+          "body": "Done: the café menu is fixed.",
+          "createdAt": 1004
+        },
+        {
+          "id": "m3",
+          "rootId": "r1",
+          "sessionId": "s1",
+          "authorKind": "system",
+          "body": "PR #12 checks: café build green",
+          "createdAt": 1006
+        },
+        {
+          "id": "m4",
+          "rootId": "r3",
+          "sessionId": "s4",
+          "authorKind": "agent",
+          "body": null,
+          "createdAt": 3000
+        },
+        {
+          "id": "m5",
+          "rootId": "r5",
+          "sessionId": "s5",
+          "authorKind": "user",
+          "body": "Schedule `0 * * * *` (Europe/Vienna) fired.",
+          "createdAt": 5000
+        }
+      ]
+    }
+  },
+  "retention": {
+    "events": [
+      {
+        "rootId": "r1",
+        "sessionId": "s1",
+        "deviceId": "d1",
+        "seq": 1,
+        "storedAt": 1,
+        "event": {
+          "kind": "user_message",
+          "text": "old input",
+          "at": 0
+        }
+      },
+      {
+        "rootId": "r1",
+        "sessionId": "s1",
+        "deviceId": "d1",
+        "seq": 2,
+        "storedAt": 1,
+        "event": {
+          "kind": "tool",
+          "name": "Bash",
+          "id": "t1",
+          "at": 0
+        }
+      },
+      {
+        "rootId": "r1",
+        "sessionId": "s1",
+        "deviceId": "d1",
+        "seq": 3,
+        "storedAt": 1,
+        "event": {
+          "kind": "tool_update",
+          "id": "t1",
+          "output": "old output",
+          "at": 0
+        }
+      },
+      {
+        "rootId": "r1",
+        "sessionId": "s1",
+        "deviceId": "d1",
+        "seq": 4,
+        "storedAt": 1,
+        "event": {
+          "kind": "narration",
+          "text": "old prose",
+          "at": 0
+        }
+      },
+      {
+        "rootId": "r1",
+        "sessionId": "s1",
+        "deviceId": "d1",
+        "seq": 5,
+        "storedAt": 2592000000,
+        "event": {
+          "kind": "tool",
+          "name": "Read",
+          "id": "t2"
+        }
+      },
+      {
+        "rootId": "r1",
+        "sessionId": "s1",
+        "deviceId": "d1",
+        "seq": 6,
+        "storedAt": 1,
+        "event": {
+          "kind": "tool_update",
+          "id": "t2",
+          "output": "fresh",
+          "at": 2592000001
+        }
+      }
+    ]
+  },
+  "catchUp": {
+    "constants": {
+      "pageMax": 200,
+      "haveRunsMax": 64,
+      "concurrency": 2,
+      "bytesPerSecond": 1048576,
+      "burstBytes": 4194304,
+      "askTimeoutMs": 15000,
+      "passIntervalMs": 300000,
+      "retryMaxMs": 21600000,
+      "endpointBackoffMs": 300000,
+      "idleAfterMs": 300000
+    }
+  },
+  "signOut": {}
+}

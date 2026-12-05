@@ -1,6 +1,6 @@
 // #VAPP-341 (fixtures/send-device.json): the device id a `sessions.send`
 // `deviceId` names, when an app handed it a devices ROW id. Server-only.
-import fixture from "../fixtures/send-device.json"
+import fixture from "../fixtures-runtime/send-device.json"
 
 export const SEND_DEVICE = fixture
 

@@ -3,7 +3,7 @@
 // desktop `domain::notification_delivery`, iOS ExpPush
 // `NotificationDelivery.swift`, Android `domain/NotificationDelivery.kt`.
 
-import fixture from "../fixtures/notification-delivery.json" with { type: "json" }
+import fixture from "../fixtures-runtime/notification-delivery.json" with { type: "json" }
 
 export const NOTIFICATION_DELIVERY_KEYS = fixture.dataKeys
 export const NOTIFICATION_DELIVERY_LIMITS = fixture.limits

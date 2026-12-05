@@ -133,12 +133,23 @@ impl Surface {
     /// it (the binding dependents), else everything. #EXP-2457: a reader
     /// inside a List's row rebuilds that row alone (the List keeps the rest).
     pub(super) fn data_written(&mut self, path: &str) {
-        self.data_version += 1;
+        self.data_written_all(&[path.to_string()]);
+    }
+
+    /// [`Self::data_written`] for every one of `paths` (one write's changed
+    /// pointers), in ONE pass over the readers (#PERF-31: a pass per pointer
+    /// was pointers × readers: a moved row of a 100-row List rewrote ~230
+    /// pointers against ~300 readers, 1.5 ms per write).
+    pub(super) fn data_written_all(&mut self, paths: &[String]) {
+        if paths.is_empty() {
+            return;
+        }
+        self.data_version += paths.len() as u64;
         if self.needs_build || self.reduce_pending || !self.deps_ready || !self.build_issues.is_empty() {
             self.needs_build = true;
             return;
         }
-        match self.data_units(path) {
+        match self.data_units(paths) {
             Some(units) => {
                 for id in units.whole {
                     self.subtree_pending.insert(id.clone());
@@ -159,18 +170,39 @@ impl Surface {
     /// read outside any node, the whole model, no unit up to the root).
     /// #EXP-2457: when that subtree is a List and the reader sits in one of
     /// its rows, the row ([`DataUnits::rows`]).
-    fn data_units(&self, path: &str) -> Option<DataUnits> {
-        let path = path.trim_end_matches('/');
-        if path.is_empty() {
+    fn data_units(&self, paths: &[String]) -> Option<DataUnits> {
+        let paths: std::collections::BTreeSet<&str> = paths.iter().map(|path| path.trim_end_matches('/')).collect();
+        if paths.contains("") {
             return None;
         }
         let root = self.root.as_ref()?;
+        // `at` or a pointer above it was written.
+        let at_or_above = |at: &str| {
+            let mut at = at;
+            loop {
+                if paths.contains(at) {
+                    return true;
+                }
+                match at.rfind('/') {
+                    Some(i) if i > 0 => at = &at[..i],
+                    _ => return false,
+                }
+            }
+        };
+        // The written pointers under `at` (not `at` itself).
+        let below = |at: &str| {
+            let (from, to) = (format!("{at}/"), format!("{at}0"));
+            paths.range::<str, _>((std::ops::Bound::Included(from.as_str()), std::ops::Bound::Excluded(to.as_str()))).copied().collect::<Vec<&str>>()
+        };
+        // A read overlaps a written pointer: the same, above or below it
+        // (a List's shape read: its base or above, or a field it reads of
+        // an item under it).
         let overlaps = |read: &str| {
-            if let Some(shape) = crate::layout_tree::shape_overlaps(read, path) {
-                return shape;
+            if let Some(base) = read.strip_prefix('\u{1}').and_then(|rest| rest.split_once('\u{1}')).map(|(_, base)| base) {
+                return at_or_above(base) || below(base).into_iter().any(|path| crate::layout_tree::shape_overlaps(read, path) == Some(true));
             }
             let read = read.trim_end_matches('/');
-            read.is_empty() || read == path || read.strip_prefix(path).is_some_and(|r| r.starts_with('/')) || path.strip_prefix(read).is_some_and(|r| r.starts_with('/'))
+            read.is_empty() || at_or_above(read) || !below(read).is_empty()
         };
         let mut units = DataUnits::default();
         for (owner, reads) in &self.data_deps {

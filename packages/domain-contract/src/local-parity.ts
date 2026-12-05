@@ -1,4 +1,4 @@
-import fixture from "../fixtures/local-parity.json" with { type: "json" }
+import fixture from "../fixtures-runtime/local-parity.json" with { type: "json" }
 
 // #EDE-55 (fixtures/local-parity.json): the rules a LOCAL DESKTOP replays
 // without a server. TS reference; elocal (Rust, `elocal::parity`) replays

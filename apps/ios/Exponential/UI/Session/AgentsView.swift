@@ -713,7 +713,7 @@ struct AgentsView: View {
             if isUpdateQueued(device) {
                 Text("Update queued")
             } else if isUpdating(device) {
-                ProgressView().controlSize(.mini).tint(.white)
+                InlineSpinner(size: InlineSpinner.compact, color: .white)
                 Text("Updating…")
             } else if let badge = cloudSource.presence(device).badge {
                 // #EXP-2369: a cloud device that is not running.

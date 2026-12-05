@@ -264,10 +264,12 @@ fun <T> steerSyncedTail(
             val action = if (m.hasCard && m.authorKind == "user") m.action else null
             if (m.hasCard && action == null) return@filter false
             val body = m.body.trim()
+            // #EXP-2424: blank = transcript-grouping.json `blank` (U+200B, its entities), never a trim.
+            val blank = com.exponential.app.domain.TranscriptGrouping.isBlankText(m.body)
             when {
-                action != null && body.isEmpty() ->
+                action != null && blank ->
                     if (m.consumedAt == null || presses.any { samePress(it, action) }) return@filter false
-                body.isEmpty() -> return@filter false
+                blank -> return@filter false
                 m.authorKind == "agent" -> {
                     if (!m.authorSessionId.isNullOrEmpty() && "${m.authorSessionId}\n$body" in relays) return@filter false
                     if (narrations.any { it.isNotEmpty() && (it.startsWith(body) || body.startsWith(it)) }) return@filter false

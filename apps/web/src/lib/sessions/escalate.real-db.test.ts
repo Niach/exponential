@@ -11,7 +11,7 @@ import { inSession, sessionConversation, messageWithSession } from "@/lib/sessio
 // #EXP-1399: ESCALATED cards against the REAL migrated Postgres (copied
 // harness from bus.real-db.test.ts). NEW-1 recap: THE server bus. Every
 // transition of a session reaches its PARENT's conversation and every live
-// session whose `wake_on` names it: a turn's reply, an open card (the `ask`
+// session watching it: a turn's reply, an open card (the `ask`
 // mirror), a wall, a PR, its claim and its end (the `report` card). Waking
 // rows are authored BY the child (`author_session_id`) with `consumed_at`
 // NULL; informational ones are pre-consumed; with nobody listening an event
@@ -37,8 +37,8 @@ vi.mock(`@/lib/steer`, async (importOriginal) => ({
 
 const ready = await probeRealDb(`
   SELECT (
-    EXISTS (SELECT 1 FROM information_schema.columns
-      WHERE table_name = 'sessions' AND column_name = 'wake_on')
+    EXISTS (SELECT 1 FROM information_schema.tables
+      WHERE table_name = 'session_watches')
     AND EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'populate_message_session_mirrors')
   ) AS ok
 `)

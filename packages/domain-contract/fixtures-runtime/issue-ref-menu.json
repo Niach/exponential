@@ -1,0 +1,16 @@
+{
+  "teams": [
+    {
+      "id": "t-exp",
+      "name": "Exponential"
+    },
+    {
+      "id": "t-er",
+      "name": "Eregion"
+    },
+    {
+      "id": "t-ops",
+      "name": "Ops"
+    }
+  ]
+}

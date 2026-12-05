@@ -228,8 +228,8 @@
         "file": "shots/app-catalog/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 58808,
-        "sha256": "ac7f3e1e0a05fa45a7b33d0b02ac904ac2a002baab6b61314aac97a04b3b1bd0"
+        "bytes": 61560,
+        "sha256": "233792a4349195f59cdcc96c9de0de8fbf7b0f5911dedd130c8d866fee3217cf"
       },
       "ios": {
         "file": "shots/app-catalog/ios.webp",
@@ -1608,8 +1608,8 @@
         "file": "shots/chat-screen/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 61194,
-        "sha256": "935f7b3848e6e61968e6e76560df8d354fe26f397649c0c9326c30cd3303c6d8"
+        "bytes": 82146,
+        "sha256": "9cbca0a4f26d6140cb1919f75fdc9f1c2490a1294851cf77963c5df0e5e4b7c1"
       },
       "ios": {
         "file": "shots/chat-screen/ios.webp",
@@ -1645,8 +1645,8 @@
         "file": "shots/chat-selection/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 49428,
-        "sha256": "319bb30f38d22d9a15c0c0ec7b95deaf251697367f206027649e12d95179bb9a"
+        "bytes": 48200,
+        "sha256": "52438617c0421309bf9c450ead68f4693c56d7a0e3bcc1fb2e6eac7950665333"
       },
       "ios": {
         "file": "shots/chat-selection/ios.webp",
@@ -2319,8 +2319,8 @@
         "file": "shots/ede-agent-spaces/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 18680,
-        "sha256": "c2b7c0b9591fd3256c522140d1dea78e2b055d195a83e0a1c2d47887e88767b0"
+        "bytes": 18692,
+        "sha256": "ae114c03344a5efe372d1c29f581a42cb24a8128810b48b7b5828426c2ceed5d"
       }
     },
     "ede-applet-battery": {
@@ -2346,8 +2346,8 @@
         "file": "shots/ede-applet-calendar/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 14848,
-        "sha256": "53e4bee833c8bfea86d40ea8fa4ca909e58dbb31b8c0fe711ae5634825e54bba"
+        "bytes": 14602,
+        "sha256": "420dc6569b5f6093badca329d19382dc34fb44ca381de33517668e8506d1f276"
       }
     },
     "ede-applet-drives": {
@@ -2364,8 +2364,8 @@
         "file": "shots/ede-applet-keyboard/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 7616,
-        "sha256": "e365371d2db09fc15c1a15097b88a25a67dd2f21b8813b095f009c019b69078e"
+        "bytes": 8092,
+        "sha256": "544ac510ade5edd94342bb35549708f95235ce23a7949cd4e2e1b142d13ae96c"
       }
     },
     "ede-applet-network": {
@@ -2499,8 +2499,8 @@
         "file": "shots/ede-settings-module/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 13240,
-        "sha256": "f008f02d44ba33811db81d0e212399542fc64c2b2e128d5c73b2958e916b6d30"
+        "bytes": 13236,
+        "sha256": "6e274cebd433d7d2905d0ca919de114f089370de8ce277ef5c27423be297e412"
       }
     },
     "ede-settings-share": {
@@ -2535,8 +2535,8 @@
         "file": "shots/ede-taskbar-menu/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 11546,
-        "sha256": "c629fff69ef9270b8841798b282260770af801c6fb4c9d46da19982171ce8352"
+        "bytes": 11584,
+        "sha256": "874f89096c7cd743e1060e832b7d64f9eba7e2500a9f7f027cf39ec12bfde913"
       }
     },
     "ede-window-menu": {
@@ -2544,8 +2544,8 @@
         "file": "shots/ede-window-menu/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 10626,
-        "sha256": "e9db4c6f84b27fe490e3bd42cdf1e7daa40a2b0127f1768323f43d6e6d655e79"
+        "bytes": 11308,
+        "sha256": "86f142e2c65282447e7313c827ce0888186c0677878ee0634cc30624636d20ba"
       }
     },
     "elicitation-card": {
@@ -5878,8 +5878,8 @@
         "file": "shots/getting-started/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 51614,
-        "sha256": "2c4e53f414e96adeedc06a9c46ff43dc85cd1cd2378837fec0bac368a90e6401"
+        "bytes": 52784,
+        "sha256": "6f12a7433d9a6ff9d71cd8f3276c05489057450c04dfd064bd9221bae6487f79"
       },
       "ios": {
         "file": "shots/getting-started/ios.webp",
@@ -6444,8 +6444,8 @@
         "file": "shots/new-repository/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 43590,
-        "sha256": "9121adc33057ca559bdfb74a962586e5324cf9077c93f9e23e07f6681e029a29"
+        "bytes": 41474,
+        "sha256": "629631dc71cf9e2b2007ddd95279b4973d571346887ed8b78a2a837aec23744a"
       },
       "ios": {
         "file": "shots/new-repository/ios.webp",
@@ -7432,8 +7432,8 @@
         "file": "shots/search-list/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 50412,
-        "sha256": "fb2c6c8242388a10693c1afb0dea1ee8e9e011aacb244ba862af2b94ec8c0d49"
+        "bytes": 53704,
+        "sha256": "a7413813e531926d576179502c5280578912a78ab3086938c6c879d4748f5c73"
       },
       "ios": {
         "file": "shots/search-list/ios.webp",
@@ -7566,8 +7566,8 @@
         "file": "shots/session-slash-menu/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 53544,
-        "sha256": "666bc1252b5ee3850727dc547b4a0933afe5aded23f330826cdb153ea4f7be3e"
+        "bytes": 55614,
+        "sha256": "80bac32e336cded2e087907c2505c4044dafa7344048d13f64911a4a71230f7d"
       },
       "ios": {
         "file": "shots/session-slash-menu/ios.webp",
@@ -7774,8 +7774,8 @@
         "file": "shots/settings-assistant-meeting/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 25860,
-        "sha256": "7d89c2d798a3f8c2d86db4d6ac8e860057f7b60215d32b8984d876fb0c9002e7"
+        "bytes": 24496,
+        "sha256": "8922ade6dcebcacd6ecb7366f560f97d5b0224aea36cb94e6017a1b141dd4b77"
       },
       "ios": {
         "file": "shots/settings-assistant-meeting/ios.webp",
@@ -8150,8 +8150,8 @@
         "file": "shots/settings-prompt/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 18628,
-        "sha256": "b9bc35b685210950201704d8e831556330ddacd8c7dfa734fcdc48ade6ae3920"
+        "bytes": 16688,
+        "sha256": "7ffd13745d60781f5e69491690aaf974bbebc2e34e2b495e73b99f2883a84646"
       },
       "ios": {
         "file": "shots/settings-prompt/ios.webp",
@@ -8284,8 +8284,8 @@
         "file": "shots/settings-skill/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 37042,
-        "sha256": "9819e41685f6055e1c167ec7d115381d16d552f130773735e6f7765108ff5943"
+        "bytes": 36032,
+        "sha256": "3e9c5f91d0dbaa45b35c4a0ee5cef898cb88dae6ce034e14ea0afe197f8f77de"
       },
       "ios": {
         "file": "shots/settings-skill/ios.webp",

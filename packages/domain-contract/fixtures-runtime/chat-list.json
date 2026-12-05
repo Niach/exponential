@@ -1,0 +1,42 @@
+{
+  "copy": {
+    "title": "Chats",
+    "agents": "Agents",
+    "groups": {
+      "needs_you": "Needs you",
+      "running": "Working",
+      "recent": "Recent"
+    },
+    "empty": "No sessions yet",
+    "rail": "Active",
+    "words": {
+      "stack": "stack",
+      "readyToMerge": "ready to merge",
+      "question": "question",
+      "needsInput": "needs input",
+      "waiting": "waiting on {labels}"
+    },
+    "walls": {
+      "device_offline": "{device} offline",
+      "unclaimed": "not picked up",
+      "start_failed": "couldn't start",
+      "rate_limit": "usage limit",
+      "stuck": "stuck"
+    },
+    "wallDevice": "device"
+  },
+  "agentDefaults": {
+    "icon": "bot",
+    "color": "#6366f1"
+  },
+  "testIds": {
+    "list": "chats-list",
+    "row": "chats-row",
+    "agentRow": "agents-row"
+  },
+  "recent": {
+    "hours": 24,
+    "max": 20
+  },
+  "recentChildMinutes": 120
+}

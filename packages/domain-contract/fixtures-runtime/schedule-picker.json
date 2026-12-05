@@ -1,0 +1,101 @@
+{
+  "repeatValues": [
+    "minutes",
+    "hourly",
+    "daily",
+    "weekly",
+    "monthly"
+  ],
+  "dayOfMonthMax": 28,
+  "defaults": {
+    "repeat": "daily",
+    "minute": 0,
+    "hour": 9,
+    "weekdays": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "dayOfMonth": 1,
+    "every": 10
+  },
+  "copy": {
+    "rows": {
+      "repeat": "Repeat",
+      "days": "Days",
+      "day": "Day",
+      "minute": "Minute",
+      "time": "Time",
+      "timeZone": "Time zone",
+      "cron": "Cron",
+      "every": "Every"
+    },
+    "repeat": {
+      "minutes": "Every few minutes",
+      "hourly": "Every hour",
+      "daily": "Every day",
+      "weekly": "Every week",
+      "monthly": "Every month",
+      "custom": "Custom"
+    },
+    "weekdays": [
+      "Monday",
+      "Tuesday",
+      "Wednesday",
+      "Thursday",
+      "Friday",
+      "Saturday",
+      "Sunday"
+    ],
+    "weekdaysShort": [
+      "Mon",
+      "Tue",
+      "Wed",
+      "Thu",
+      "Fri",
+      "Sat",
+      "Sun"
+    ],
+    "weekdaysAll": "Every day",
+    "weekdaysWork": "Weekdays",
+    "weekdaysWeekend": "Weekends",
+    "dayOfMonth": "Day {day}",
+    "minuteOfHour": ":{minute}",
+    "timeZonePlaceholder": "Search time zones",
+    "cronPlaceholder": "0 9 * * 1-5",
+    "summary": {
+      "minutes": "Every {n} minutes",
+      "hourly": "Every hour at :{minute}",
+      "daily": "Every day at {time}",
+      "weekly": "{days} at {time}",
+      "weeklyOne": "Every {weekday} at {time}",
+      "monthly": "Every month on day {day} at {time}",
+      "custom": "Cron {cron}",
+      "zoned": "{summary} ({tz})"
+    },
+    "errors": {
+      "noDays": "Pick a day",
+      "cron": "Use five fields: minute hour day month weekday"
+    },
+    "every": "{n} minutes"
+  },
+  "testIds": {
+    "repeat": "schedule-repeat",
+    "days": "schedule-days",
+    "day": "schedule-day",
+    "minute": "schedule-minute",
+    "time": "schedule-time",
+    "timeZone": "schedule-time-zone",
+    "cron": "schedule-cron",
+    "every": "schedule-every"
+  },
+  "everyValues": [
+    5,
+    10,
+    15,
+    20,
+    30
+  ]
+}

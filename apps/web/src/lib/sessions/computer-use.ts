@@ -2,7 +2,7 @@ import { TRPCError } from "@trpc/server"
 import { and, eq, ne } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { devices, sessions } from "@/db/schema"
-import composerMenu from "@exp/domain-contract/fixtures/composer-menu.json"
+import composerMenu from "@exp/domain-contract/fixtures-runtime/composer-menu.json"
 import { sandboxComputerUse } from "@exp/domain-contract/device-sandbox"
 
 // #EXP-1899: the device's Computer use switch is the gate. A session's

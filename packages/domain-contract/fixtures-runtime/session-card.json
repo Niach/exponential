@@ -1,0 +1,75 @@
+{
+  "copy": {
+    "states": {
+      "working": "Working",
+      "needs_you": "Needs you",
+      "idle": "Idle",
+      "done": "Done"
+    },
+    "blockedKinds": {
+      "rate_limit": "Usage limit",
+      "unclaimed": "Not picked up",
+      "stuck": "Stuck",
+      "start_failed": "Couldn't start",
+      "device_offline": "Device offline"
+    },
+    "waiting": "Waiting on {labels}",
+    "waitingMore": " +{count}"
+  },
+  "icons": {
+    "working": "coding-running",
+    "needs_you": "coding-needs-input",
+    "idle": "coding-assistant",
+    "done": "coding-ended"
+  },
+  "tones": {
+    "working": "foreground",
+    "needs_you": "amber",
+    "idle": "muted",
+    "done": "muted"
+  },
+  "testIds": {
+    "card": "session-card"
+  },
+  "banner": {
+    "background": "The turn is over; background tasks still run on its device.",
+    "queued": "Waiting for its device to pick it up. It starts by itself once the device is online.",
+    "offline": "{device} is offline. This session continues when it's back."
+  },
+  "bannerIcons": {
+    "background": "trace-background",
+    "queued": "ui-clock",
+    "offline": "ui-device-offline"
+  },
+  "bannerLabels": {
+    "background": "Background task",
+    "queued": "Queued",
+    "offline": "Device offline"
+  },
+  "bannerActions": {
+    "offline": "Move"
+  },
+  "bannerDevice": "Its device",
+  "waitingMax": 3,
+  "call": {
+    "icon": "voice-call",
+    "tone": "foreground",
+    "running": "In a call · {timer}",
+    "ended": "Call ended after {duration}",
+    "seconds": "{count} sec",
+    "minutes": "{count} min",
+    "hours": "{hours} h {minutes} min",
+    "viewTitle": "Call · {duration}",
+    "viewRunning": "Call · {timer}",
+    "subtitle": "{when} · {agent}",
+    "when": "{day} {start} – {end}",
+    "whenRunning": "{day} {start}",
+    "today": "Today",
+    "summary": "Summary",
+    "prompts": {
+      "request": "The person is calling you and the phone is ringing. Answer with ONE short opening line in your own words that fits where the chat stands, in {language}, then wait for them to speak.",
+      "resume": "The person called back. Open again with ONE short line in {language}, then wait.",
+      "ended": "The call ended after {minutes}. Reply with the call's summary for the main chat, nothing else: what was said and decided, what you did, and what you handed to the chat. Plain sentences, no greeting."
+    }
+  }
+}

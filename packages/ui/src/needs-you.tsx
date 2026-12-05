@@ -1,14 +1,10 @@
 import { type ComponentProps, type ReactNode } from "react"
 import { CHATS_SHELL } from "@exp/domain-contract/chats"
 import { NEEDS_YOU_COPY, NEEDS_YOU_TEST_IDS, type NeedsYouRow } from "@exp/domain-contract/needs-you"
-import fixture from "@exp/domain-contract/fixtures/needs-you.json"
 import { WAITING_CARDS_COPY, WAITING_CARDS_ICONS } from "@exp/domain-contract/waiting-cards"
-import mergeTrain from "@exp/domain-contract/fixtures/merge-train.json"
 import {
   MERGE_TRAIN_COPY,
   MERGE_TRAIN_TEST_IDS,
-  stuckRow,
-  type StuckInput,
   type StuckRow,
 } from "@exp/domain-contract/merge-train"
 import { Badge } from "./badge"
@@ -28,8 +24,7 @@ import { conceptIcon } from "./icons.generated"
 //   NeedsYouEntryRow  the phones' first row of Chats (the Archived row's box)
 //   NeedsYouStuckButtons  a row's THE Button sm row: a stuck PR's (merge-train
 //                     `stuckRow`), a plan's or question's Dismiss (#FEED-298)
-//   NeedsYouSpecimen  the styleguide's `needs-you`: `cases[1]` + one stuck row
-//                     (merge-train `stuckRow` cases[0]) + the entry row
+//   NeedsYouSpecimen  (./needs-you-specimen) the styleguide's `needs-you`
 
 const NEEDS_YOU_TONE = `text-yellow-400`
 const EntryIcon = conceptIcon(`nav-needs-you`)
@@ -165,53 +160,6 @@ export function NeedsYouStuckButtons<A extends NeedsYouAction>({
         </Button>
       ))}
       {children}
-    </div>
-  )
-}
-
-type SpecimenRow = NeedsYouRow & { actions?: readonly StuckAction[] }
-
-const SPECIMEN_STUCK = stuckRow(mergeTrain.stuckRow[0]!.input as StuckInput)!
-
-// `cases[1]`'s rows, then ONE stuck PR row (merge-train `stuckRow` cases[0])
-// under them: PR rows sit under every decision.
-const SPECIMEN_ROWS: SpecimenRow[] = [
-  ...(fixture.cases[1]!.expected as unknown as NeedsYouRow[]),
-  {
-    messageId: `pr12`,
-    sessionId: `r2`,
-    rootId: `r2`,
-    kind: `pr`,
-    opens: `results`,
-    title: SPECIMEN_STUCK.title,
-    chat: `Palette`,
-    meta: SPECIMEN_STUCK.meta,
-    age: `3h`,
-    createdAt: `2027-01-15T05:00:00.000Z`,
-    actions: SPECIMEN_STUCK.actions,
-  },
-]
-
-/** THE styleguide specimen ×4: `cases[1]`'s rows + one stuck row and the
- *  phone entry row. */
-export function NeedsYouSpecimen({ width = 560 }: { width?: number }) {
-  return (
-    <div
-      data-testid="needs-you-specimen"
-      className="flex flex-col gap-4 rounded-3xl border border-glass-stroke-card bg-background p-5 max-md:rounded-none max-md:border-0 max-md:p-4"
-      style={{ width, maxWidth: `100%` }}
-    >
-      <NeedsYouEntryRow count={SPECIMEN_ROWS.length} />
-      <NeedsYouList
-        rows={SPECIMEN_ROWS}
-        actions={(row) =>
-          row.actions ? (
-            <NeedsYouStuckButtons actions={row.actions} />
-          ) : row.kind !== `pr` ? (
-            <NeedsYouStuckButtons actions={NEEDS_YOU_CARD_ACTIONS} />
-          ) : null
-        }
-      />
     </div>
   )
 }

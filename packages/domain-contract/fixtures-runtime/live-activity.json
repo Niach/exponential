@@ -1,0 +1,22 @@
+{
+  "copy": {
+    "encryptedTitle": "Encrypted session",
+    "phases": {
+      "starting": "Starting",
+      "working": "Working",
+      "needsYou": "Needs you",
+      "blocked": "Blocked",
+      "done": "Done"
+    },
+    "prBadge": "PR #{n}"
+  },
+  "segments": [
+    "Working",
+    "Needs you",
+    "PR opened",
+    "Done"
+  ],
+  "maxActivities": 3,
+  "dismissMinutes": 15,
+  "minUpdateSeconds": 30
+}

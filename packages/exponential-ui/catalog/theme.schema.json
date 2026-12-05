@@ -170,6 +170,12 @@
                 },
                 "matchCurrent": {
                   "$ref": "#/$defs/hex"
+                },
+                "secondaryFill": {
+                  "$ref": "#/$defs/hex"
+                },
+                "destructiveFill": {
+                  "$ref": "#/$defs/hex"
                 }
               }
             },
@@ -337,6 +343,12 @@
                   "$ref": "#/$defs/hex"
                 },
                 "matchCurrent": {
+                  "$ref": "#/$defs/hex"
+                },
+                "secondaryFill": {
+                  "$ref": "#/$defs/hex"
+                },
+                "destructiveFill": {
                   "$ref": "#/$defs/hex"
                 }
               }
@@ -513,6 +525,12 @@
                 },
                 "matchCurrent": {
                   "$ref": "#/$defs/hex"
+                },
+                "secondaryFill": {
+                  "$ref": "#/$defs/hex"
+                },
+                "destructiveFill": {
+                  "$ref": "#/$defs/hex"
                 }
               }
             },
@@ -680,6 +698,12 @@
                   "$ref": "#/$defs/hex"
                 },
                 "matchCurrent": {
+                  "$ref": "#/$defs/hex"
+                },
+                "secondaryFill": {
+                  "$ref": "#/$defs/hex"
+                },
+                "destructiveFill": {
                   "$ref": "#/$defs/hex"
                 }
               }

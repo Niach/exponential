@@ -8,7 +8,7 @@
 // the tests the same over the committed wasm. Everything that reads an
 // agent text WITHOUT drawing it (previews, notifications, search,
 // read-aloud, copy) uses the pure `plainProse` instead, no SDK needed.
-import fixture from "../fixtures/chat-express.json" with { type: "json" }
+import fixture from "../fixtures-runtime/chat-express.json" with { type: "json" }
 
 export const EXPRESS_LIMITS = fixture.limits
 export const EXPRESS_COPY = fixture.copy

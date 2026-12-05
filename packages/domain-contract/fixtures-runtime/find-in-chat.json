@@ -1,0 +1,34 @@
+{
+  "queryMaxChars": 200,
+  "hitsMax": 50,
+  "debounceMs": 150,
+  "copy": {
+    "menu": "Search in chat",
+    "placeholder": "Search in chat",
+    "counter": "{n} of {m}",
+    "counterCompact": "{n}/{m}",
+    "noResults": "No results",
+    "searchingOlder": "Searching older messages…",
+    "searchingDevice": "Searching older messages on {device}…",
+    "deviceOffline": "{device} is offline: older tool output not searched",
+    "outputHintOne": "1 match in output",
+    "outputHintMany": "{n} matches in output",
+    "previous": "Previous match",
+    "next": "Next match",
+    "close": "Close search"
+  },
+  "shortcut": {
+    "mac": "⌘F",
+    "other": "Ctrl F"
+  },
+  "testIds": {
+    "bar": "find-in-chat",
+    "input": "find-in-chat-input",
+    "counter": "find-in-chat-counter",
+    "previous": "find-in-chat-previous",
+    "next": "find-in-chat-next",
+    "close": "find-in-chat-close",
+    "status": "find-in-chat-status",
+    "outputHint": "find-in-chat-output-hint"
+  }
+}

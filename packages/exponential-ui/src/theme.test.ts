@@ -30,7 +30,11 @@ describe(`built-in themes`, () => {
     expect(t.tokens.spacing.md).toBe(12)
     expect(t.tokens.radius.lg).toBe(12)
     expect(t.tokens.type.family.sans).toBe(`Inter`)
-    expect(t.tokens.control.buttonMd).toBe(32)
+    // #EXP-2419: the app's Button ladder (shadcn h-8/h-9/h-10, icon size-9).
+    expect([t.tokens.control.buttonSm, t.tokens.control.buttonMd, t.tokens.control.buttonLg, t.tokens.control.buttonIcon]).toEqual([32, 36, 40, 36])
+    expect(t.modes.dark.color.secondaryFill).toBe(`#262626`)
+    expect(t.modes.dark.color.destructiveFill).toBe(`#ff646799`)
+    expect(t.modes.dark.color.destructiveForeground).toBe(`#ffffff`)
     expect(t.modes.dark.color.background).toBe(`#0a0a0a`)
     expect(t.modes.light.color.background).toBe(`#ffffff`)
     expect(t.modes.dark.color.card).toMatch(/^#ffffff[0-9a-f]{2}$/)

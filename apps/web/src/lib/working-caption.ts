@@ -10,7 +10,7 @@ import {
   workflowCaption,
   type WorkflowCaptionInput,
 } from "@exp/domain-contract"
-import fixture from "@exp/domain-contract/fixtures/working-caption.json" with { type: "json" }
+import fixture from "@exp/domain-contract/fixtures-runtime/working-caption.json" with { type: "json" }
 
 /** The verbs a turn cycles through, in contract order. */
 export const WORKING_VERBS: readonly string[] = contract.steerWorking.verbs

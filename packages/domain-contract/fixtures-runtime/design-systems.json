@@ -1,0 +1,190 @@
+{
+  "title": "Design systems",
+  "permissions": {
+    "member": {
+      "read": true,
+      "create": true,
+      "edit": true,
+      "publish": true,
+      "setDefault": true
+    },
+    "capability": {
+      "read": "read",
+      "write": "mutate_resources"
+    }
+  },
+  "limits": {
+    "nameMax": 64,
+    "descriptionMax": 1024,
+    "documentMaxBytes": 65536,
+    "guidanceMaxBytes": 8192,
+    "extensionsMax": 32,
+    "sourcesMax": 16,
+    "warningsMax": 50,
+    "refMax": 512,
+    "extensionNamePattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+    "versionPattern": "^\\d+\\.\\d+\\.\\d+$",
+    "requiresPattern": "^\\^\\d+(\\.\\d+)?$",
+    "hashPattern": "^sha256:[0-9a-f]{64}$",
+    "colorPattern": "^#[0-9a-f]{6}([0-9a-f]{2})?$",
+    "iconStrokeMin": 1,
+    "iconStrokeMax": 3,
+    "promptGuidanceMax": 1500,
+    "promptColorsMax": 8
+  },
+  "format": 1,
+  "catalogMajor": 1,
+  "builtinThemes": [
+    "neutral",
+    "exponential",
+    "playful",
+    "orange"
+  ],
+  "defaultTheme": "exponential",
+  "themeKeys": [
+    "extends",
+    "modes",
+    "contrast",
+    "tokens",
+    "fonts"
+  ],
+  "modes": [
+    "light",
+    "dark"
+  ],
+  "densities": [
+    "compact",
+    "default",
+    "comfortable"
+  ],
+  "iconSets": [
+    "lucide"
+  ],
+  "iconStyles": [
+    "outline",
+    "filled"
+  ],
+  "platforms": [
+    "web",
+    "desktop",
+    "ios",
+    "android"
+  ],
+  "sourceKinds": [
+    "manual",
+    "app",
+    "css",
+    "tailwind",
+    "screenshot",
+    "erechner",
+    "app-express-package"
+  ],
+  "colorNames": [
+    "background",
+    "foreground",
+    "card",
+    "cardForeground",
+    "popover",
+    "popoverForeground",
+    "primary",
+    "primaryForeground",
+    "secondary",
+    "secondaryForeground",
+    "muted",
+    "mutedForeground",
+    "accent",
+    "accentForeground",
+    "destructive",
+    "destructiveForeground",
+    "success",
+    "successForeground",
+    "warning",
+    "warningForeground",
+    "info",
+    "infoForeground",
+    "border",
+    "input",
+    "ring",
+    "chart1",
+    "chart2",
+    "chart3",
+    "chart4",
+    "chart5",
+    "chart6",
+    "chart7",
+    "chart8"
+  ],
+  "emptyDocument": {
+    "format": 1,
+    "theme": {
+      "extends": "exponential"
+    },
+    "density": "default",
+    "icons": {
+      "set": "lucide",
+      "style": "outline",
+      "stroke": 2
+    },
+    "guidance": "",
+    "extensions": [],
+    "sources": [
+      {
+        "kind": "manual",
+        "ref": "manual",
+        "linked": false,
+        "warnings": []
+      }
+    ]
+  },
+  "errors": {
+    "documentTooLarge": "The design system is larger than 64 KB",
+    "format": "Unknown document format",
+    "unknownKey": "Unknown field",
+    "themeRequired": "A theme is required",
+    "themeKey": "Not a design system theme field",
+    "extendsUnknown": "Extends an unknown theme",
+    "modeUnknown": "Unknown mode",
+    "colorInvalid": "Expected a lowercase #rrggbb or #rrggbbaa colour",
+    "densityInvalid": "Unknown density",
+    "iconsInvalid": "Unknown icon style",
+    "guidanceTooLong": "Guidance is longer than 8 KB",
+    "extensionsTooMany": "Too many extensions",
+    "extensionInvalid": "Invalid extension",
+    "extensionDuplicate": "Extension listed twice",
+    "sourcesTooMany": "Too many sources",
+    "sourceInvalid": "Invalid source",
+    "warningsTooMany": "Too many warnings on one source",
+    "linkedSourceDropped": "A linked source can only be removed by unlinking it",
+    "revisionConflict": "Someone else changed this design system; reload and try again",
+    "nothingToPublish": "There is no draft to publish",
+    "invalidDocument": "The draft has errors",
+    "versionUnknown": "No such published version",
+    "systemNotInTeam": "That design system is not in this team",
+    "theme": "Theme issue"
+  },
+  "pickup": {
+    "when": "firstBrief",
+    "children": "inheritParentPin",
+    "layer": "teamPrompt",
+    "precedence": [
+      "repository",
+      "team",
+      "none"
+    ]
+  },
+  "promptBlock": {
+    "heading": "## Design system",
+    "lead": "This session's design system is **{name}** v{version} (id {id}, the {source} default). Use it for genUI drafts, plan pictures and UI work. exponential_design_systems {op: \"get\", id, version} reads all of it; {op: \"render_draft\"} previews a surface with it.",
+    "sourceLabels": {
+      "repository": "repository",
+      "team": "team"
+    },
+    "tokens": "Theme: extends {extends}, density {density}, icons {iconSet} {iconStyle} {iconStroke}.",
+    "colors": "Colours (light/dark): {list}.",
+    "fonts": "Fonts: {list}.",
+    "radius": "Radius: {list}.",
+    "extensions": "Extensions: {list}.",
+    "guidance": "Guidance:",
+    "ellipsis": "…"
+  }
+}

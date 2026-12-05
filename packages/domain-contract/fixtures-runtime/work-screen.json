@@ -1,0 +1,54 @@
+{
+  "copy": {
+    "row": "Work screen",
+    "auto": "Auto",
+    "display": "Display {number}",
+    "primary": "Primary",
+    "notConnected": "Not connected",
+    "refusals": {
+      "screenLocked": "The person's screen is locked, or its screensaver is on, so nothing is done. Say so, and if you end, name it in your summary.",
+      "noWorkScreen": "Every display has a fullscreen app, so there is no work screen right now. Wait, or ask the person to leave fullscreen.",
+      "pickedGone": "The work screen picked in Device settings is not connected. Nothing is done until it is back or the setting changes.",
+      "noWindowList": "The window list can't be read right now, so nothing is done. Try again.",
+      "notWorkScreen": "Display {display} is not a work screen. Agents work on display {work}.",
+      "unknownWindow": "Window {id} is not one list_windows names on a work screen. Agents work on display {work}.",
+      "windowElsewhere": "That window is on display {display}, not a work screen. Agents work on display {work}.",
+      "gaming": "The person is in a fullscreen app on display {display}. Acting now would take their pointer and keyboard; wait until they leave it.",
+      "keysElsewhere": "The focused window is on display {display}, not a work screen. Activate a window on display {work} first.",
+      "spaceOnly": "This device keeps agents in agent spaces. Nothing is done on its screen."
+    }
+  },
+  "space": {
+    "value": "space",
+    "label": "Agent space",
+    "only": "Agent space only"
+  },
+  "testIds": {
+    "row": "device-settings-work-screen"
+  },
+  "pickerKeys": {
+    "auto": "auto",
+    "display": "id:",
+    "space": "space"
+  },
+  "inputTools": [
+    "left_click",
+    "right_click",
+    "middle_click",
+    "double_click",
+    "mouse_move",
+    "drag",
+    "scroll",
+    "type",
+    "key",
+    "activate_window",
+    "paste_text",
+    "copy_selection"
+  ],
+  "keyTools": [
+    "type",
+    "key",
+    "paste_text",
+    "copy_selection"
+  ]
+}

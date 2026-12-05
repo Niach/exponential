@@ -3,7 +3,7 @@
 // imports `templateImportFile(file, includeRecords)` exactly like an
 // `.app.json` import. The clients mirror only the list and the copy.
 
-import fixture from "../fixtures/app-templates.json" with { type: "json" }
+import fixture from "../fixtures-runtime/app-templates.json" with { type: "json" }
 
 export interface AppTemplate {
   id: string

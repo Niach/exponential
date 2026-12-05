@@ -2,9 +2,10 @@
 // #EXP-2369 (cloud-device.json THE CREATE CARD + THE DEVICE PAGE): the card
 // per state, the tier pick, the badges, the Usage rows, the limit Alert and
 // the seam's failed-action toast.
+import cloudDeviceFixture from "@exp/domain-contract/fixtures/cloud-device.json" with { type: "json" }
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { CLOUD_DEVICE, CLOUD_DEVICE_COPY as COPY, CLOUD_SPECIMEN } from "@exp/domain-contract/cloud-device"
+import { CLOUD_DEVICE_COPY as COPY, CLOUD_SPECIMEN } from "@exp/domain-contract/cloud-device"
 import { WEEKLY_USAGE } from "@exp/domain-contract/weekly-usage"
 
 const calls = vi.hoisted(() => ({ failedAction: vi.fn() }))
@@ -149,7 +150,7 @@ describe(`cloud device`, () => {
   it(`the menu = menuItems in order (disabled where not allowed), then settings`, () => {
     const entries = cloudMenuEntries(CLOUD_SPECIMEN.limit!, () => {}, () => {})
     const items = entries.filter((e) => e.kind === `item`) as Array<{ id: string; disabled: boolean }>
-    const expected = CLOUD_DEVICE.menuCases.find((c) => c.state === `suspended`)!.expected
+    const expected = cloudDeviceFixture.menuCases.find((c) => c.state === `suspended`)!.expected
     expect(items.slice(0, 4).map((e) => [e.id, !e.disabled])).toEqual(expected.map((m) => [m.key, m.enabled]))
     expect(items.at(-1)!.id).toBe(`settings`)
   })

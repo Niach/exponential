@@ -5,9 +5,9 @@
 // Mirrors: crates/steer `enet_steer.rs` (device + desktop viewer), the web
 // steer store, iOS and Android.
 
-import fixture from "../fixtures/steer-enet.json" with { type: "json" }
+import fixture from "../fixtures-runtime/steer-enet.json" with { type: "json" }
 import { parseActionInput, type ActionCard } from "./chat-express"
-import { crossSessionInput } from "./transcript-grouping"
+import { crossSessionInput, isBlankText } from "./transcript-grouping"
 
 export const STEER_ENET_TAG = fixture.tag
 export const STEER_ENET_VERSION = fixture.version
@@ -302,9 +302,11 @@ export function steerSyncedTail<T extends SteerSyncedMessage>(input: {
       const action = carded && m.authorKind === `user` ? readActionCard(m.card) : null
       if (carded && !action) return false
       const body = m.body.trim()
-      if (action && body === ``) {
+      // #EXP-2424: blank = transcript-grouping.json `blank` (U+200B, its entities), never a trim.
+      const blank = isBlankText(m.body)
+      if (action && blank) {
         if (m.consumedAt === null || presses.some((press) => samePress(press, action))) return false
-      } else if (body === ``) {
+      } else if (blank) {
         return false
       } else if (m.authorKind === `agent`) {
         if (m.authorSessionId && relays.has(`${m.authorSessionId}\n${body}`)) return false
