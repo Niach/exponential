@@ -1,0 +1,442 @@
+{
+  "mode": {
+    "release1": "record",
+    "release2": "mandatory"
+  },
+  "copy": {
+    "newInstall": "New install",
+    "reset": "Reset",
+    "approve": "Approve",
+    "remove": "Remove",
+    "waiting": "Waiting for approval"
+  },
+  "icon": "ui-private",
+  "code": {
+    "label": "exp/enet/install-code/1",
+    "alphabet": "0123456789ABCDEFGHJKMNPQRSTVWXYZ",
+    "bits": 50,
+    "vectors": [
+      {
+        "endpointId": "7776e870b93354f2a0b24c23f2a36cc4e80e223218c1b97926fdd018396a2b9b",
+        "code": "1YNQ9 20192"
+      },
+      {
+        "endpointId": "8bb04e1c1b83dddf311f5bcddf7c50ede3c0802f47ec796e2a131cf41298d9f3",
+        "code": "17AKY P0N9H"
+      },
+      {
+        "endpointId": "3f7708d5f5cc2bc633b59d2b3a2ed92e7479220c6f08ade208bebcd8580ab93b",
+        "code": "HNMBN A0319"
+      },
+      {
+        "endpointId": "1ce56a48c82ff99162a14bc544612674e5d61fb9317e65d4055780fdbcb4dc35",
+        "code": "TEZ8Y WZ6TN"
+      },
+      {
+        "endpointId": "d2eb993b63143528e70dcdc7eb9ca21010dd769be95250c2c5babfad15d458e2",
+        "code": "4BKW5 1V8YV"
+      }
+    ]
+  },
+  "approval": {
+    "label": "exp/enet/install-approval/1",
+    "messageBytes": 125,
+    "kinds": {
+      "root": 1,
+      "approve": 2,
+      "reset": 3,
+      "decline": 4
+    },
+    "layout": {
+      "label": 28,
+      "kind": 1,
+      "userHash": 32,
+      "endpoint": 32,
+      "x25519": 32
+    },
+    "vector": {
+      "kind": "approve",
+      "subject": {
+        "userId": "user-me",
+        "endpointId": "3f7708d5f5cc2bc633b59d2b3a2ed92e7479220c6f08ade208bebcd8580ab93b",
+        "x25519Public": "PbB-GkxA7krd2bEZGR-Truy2WAXRGc9-zaIlAHlTA00"
+      },
+      "approverEndpointId": "7776e870b93354f2a0b24c23f2a36cc4e80e223218c1b97926fdd018396a2b9b",
+      "message": "6578702f656e65742f696e7374616c6c2d617070726f76616c2f310002d408139dd54d5fe1972b3b26a08bff4e4ec1603122e1a99a98bc0ad602000a3c3f7708d5f5cc2bc633b59d2b3a2ed92e7479220c6f08ade208bebcd8580ab93b3db07e1a4c40ee4addd9b119191f93aeecb65805d119cf7ecda225007953034d",
+      "signature": "CXBCTfBXwj7OU4ik09KFJK6V_49gwXpA8OwoCh5tvTtqasADTZB64hc5K5UORa50eTW6EvYfLt2WT1ag2DHQAw"
+    }
+  },
+  "people": {
+    "me": "user-me",
+    "mate": "user-mate",
+    "other": "user-other"
+  },
+  "keys": {
+    "A": {
+      "identity": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "userId": "user-me",
+      "endpointId": "7776e870b93354f2a0b24c23f2a36cc4e80e223218c1b97926fdd018396a2b9b",
+      "installSecret": "0728b94fc2d1a08a42ee4fea6178412f09d5243b5ed5d07249ff75da80dc881e",
+      "x25519Public": "xkzTe9eFk2NU-hQIOGvCZ32SgeeTCNmDFuXdMX3S2jk",
+      "signedAt": "2026-11-24T12:00:00.000Z",
+      "registrationSignature": "P8d5I1ne9nrgJBRJgN15PKynD5Ht_ZFlPi-jx20Lp84on23Y0Mt79v7o7qTKjzd9-YDbJjl2Z-LtfdmcP4SgBg",
+      "code": "1YNQ9 20192",
+      "label": "MacBook"
+    },
+    "B": {
+      "identity": "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
+      "userId": "user-me",
+      "endpointId": "8bb04e1c1b83dddf311f5bcddf7c50ede3c0802f47ec796e2a131cf41298d9f3",
+      "installSecret": "c7e594bf575b7994314e2229d0a16259de11b1a752ebb1ff0ef0fc8211e6af6f",
+      "x25519Public": "tuFWlX5DSwzgopLj8jL8N3YovTzVLh-aqztf79QN-go",
+      "signedAt": "2026-11-24T12:00:00.000Z",
+      "registrationSignature": "JJwY7oJS0fZYrihFAHZSCML8yjv1jgAUzqb3t656lD3NhFm8o8IV6URC0wmgmjUe7xlj95VTLit76gBzZmuLDA",
+      "code": "17AKY P0N9H",
+      "label": "Firefox"
+    },
+    "N": {
+      "identity": "505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f",
+      "userId": "user-me",
+      "endpointId": "3f7708d5f5cc2bc633b59d2b3a2ed92e7479220c6f08ade208bebcd8580ab93b",
+      "installSecret": "3211150fd1cdc406da70e8a685b57fb4a0adb0345243ce9e9691de0b00dd5b66",
+      "x25519Public": "PbB-GkxA7krd2bEZGR-Truy2WAXRGc9-zaIlAHlTA00",
+      "signedAt": "2026-11-24T12:00:00.000Z",
+      "registrationSignature": "3RFE39DOELNK8NyJRkTzzOJtZ2aHMHgNUfOEW3EB9z_kTe9a0ehWowqj_UB7vadnyzUGagWzAqZCxKXkbO7ICA",
+      "code": "HNMBN A0319",
+      "label": "Pixel 9"
+    },
+    "L": {
+      "identity": "707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f",
+      "userId": "user-me",
+      "endpointId": "1ce56a48c82ff99162a14bc544612674e5d61fb9317e65d4055780fdbcb4dc35",
+      "installSecret": "88c0969adc48f22727e9dfa1bf2a686e97516a125ac0d52917db3586e0951f3d",
+      "x25519Public": "u-zZJbBjhY9iRbwN4vrdfriMMx-UUZccs_ezZomGrkw",
+      "signedAt": "2026-11-24T12:00:00.000Z",
+      "registrationSignature": "w-oYRfuHmsaiZtS4ajZ5pz36dn21rk04eksPIvOkP7N5uXEI9A0j6a0_igwHnVefs0vxyFqcsHtLpNhyfiIcCQ",
+      "code": "TEZ8Y WZ6TN",
+      "label": "iPhone (older build)"
+    },
+    "T1": {
+      "identity": "909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+      "userId": "user-mate",
+      "endpointId": "d2eb993b63143528e70dcdc7eb9ca21010dd769be95250c2c5babfad15d458e2",
+      "installSecret": "2ff901ffbd92c3c7b39585ec586f41d40aa556a2ff3c087e5f17dfecd055ff27",
+      "x25519Public": "7lmjkcRgzbfvYmcaUVQt8yJud5qSkF9KXXfL8o9TaxE",
+      "signedAt": "2026-11-24T12:00:00.000Z",
+      "registrationSignature": "b0Kj1yGoqSYr11L5jZtw-g1KrLPJVtQrezKWPQJJ30nORlJeYOA-_LAiGnBrtdEHAVuskwHRJXcZauCJcRC1BA",
+      "code": "4BKW5 1V8YV",
+      "label": "Mira's MacBook"
+    },
+    "T2": {
+      "identity": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "userId": "user-mate",
+      "endpointId": "4fd099ccd47d7893dfe9ec24414ecb0d9b5420232aad30d91c465be33cbe65c4",
+      "installSecret": "cd820fee6b20fdfb661311c59e4bbb2dd57bf4bddbe696e3246afaeb04507aed",
+      "x25519Public": "EmOPlvGU6Ju_ZhVxGZST6yDZ5qm_kHU_p-1DCHkn3iU",
+      "signedAt": "2026-11-24T12:00:00.000Z",
+      "registrationSignature": "zvJbc10IJKZNJq9UMsoXdKwcDyve5XeEoeZzf4X8HgMBSF5i82OXsK_LI8cY5Lh-0RF6vcxsSO1zai4V429IAg",
+      "code": "2A3KZ VTW2N",
+      "label": "Mira's iPhone"
+    },
+    "T3": {
+      "identity": "b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+      "userId": "user-mate",
+      "endpointId": "74fca2a3b389fb1a64d9bf52cc0dd4c2964f3804c0cf7c755e8513c6db8198dc",
+      "installSecret": "c1385b0fad5016be2a103ff6140df2c0f6d97028114770a784486edada99e734",
+      "x25519Public": "VI8sGhPIo-BcllRUmJl3WRCae1A_eBqsu-uGOheG4H0",
+      "signedAt": "2026-11-24T12:00:00.000Z",
+      "registrationSignature": "UW6GJx3E_GHeLc0AwZjbgfw1hwxC4b4lsPrVWeQKr9x_4BmR-l_6sFBDByvvOI2tJDA2w2yvPGZJ_sZJl24PBg",
+      "code": "776AF T3NNF",
+      "label": "Mira's new iPhone"
+    },
+    "O1": {
+      "identity": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+      "userId": "user-other",
+      "endpointId": "dde3bccec7f3a66a1115f45d720f4dc135c3ae7c4e22dca38fdb1efd6a495ff8",
+      "installSecret": "2523d74e1421eaab738cb64866de1007efe585bf27831e3a3f6b07d8bc50e62c",
+      "x25519Public": "VqKOson-51nzfkWks_1dDCbpWwzjXa1u9YgFVGBKqSo",
+      "signedAt": "2026-11-24T12:00:00.000Z",
+      "registrationSignature": "IvMWht5tijsZtnsti6r_f3hpj-HLyArBobKbCE1lBejjDGVU8SL9lkG31p9dL1cMAB2_-pthqQGAbx1XgacdAQ",
+      "code": "79YH2 2ZZRJ",
+      "label": "Sam's laptop"
+    },
+    "Z": {
+      "identity": "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "userId": "user-me",
+      "endpointId": "13d9908a70925992ed546007d27f50da68ba7217ef62ac3cca784529ff10471c",
+      "installSecret": "353ce52280041c5696803ac625a33eba8b46543a2aa99810d282463b9a2257b8",
+      "x25519Public": "8bYU6kW59Vigc4fNlrDLgEn-I5NpQMIBGG2z7eKkVHw",
+      "signedAt": "2026-11-24T12:00:00.000Z",
+      "registrationSignature": "4OeKyfLYMjZ5d3UFmFlRaaMNDFBJ5E7XWGnR0FcWArrvLJYw3GMXzyKGODEEIlqNQoLtFFXPrFzwdNwZU9luCg",
+      "code": "D75P0 8KGMA",
+      "label": "Pixel 9"
+    }
+  },
+  "stores": {
+    "victim": {
+      "viewer": "A",
+      "joined": true,
+      "pins": {
+        "A": [
+          "self",
+          null
+        ],
+        "B": [
+          "approved",
+          "A"
+        ],
+        "T1": [
+          "first",
+          null
+        ]
+      },
+      "members": [
+        "user-mate"
+      ],
+      "roots": {
+        "01234567-89ab-4def-8123-456789abcdef": {
+          "verifiedEpoch": 1,
+          "epochs": {
+            "1": "verified"
+          }
+        },
+        "21234567-89ab-4def-8123-456789abcdef": {
+          "verifiedEpoch": 2,
+          "epochs": {
+            "1": "verified",
+            "2": "verified"
+          }
+        }
+      }
+    },
+    "waiting": {
+      "viewer": "N",
+      "joined": false,
+      "pins": {
+        "N": [
+          "self",
+          null
+        ]
+      }
+    },
+    "adopted": {
+      "viewer": "A",
+      "joined": true,
+      "pins": {
+        "A": [
+          "self",
+          null
+        ],
+        "B": [
+          "existing",
+          null
+        ],
+        "L": [
+          "existing",
+          null
+        ]
+      }
+    }
+  },
+  "rules": {},
+  "newRoot": {
+    "rule": "A seal whose root the same send creates (sessions.send {seal}, voice.callConversation {seal}) cannot be signed: the signature covers the root id, which the server assigns in that send. Its wraps go UNSIGNED, for the readers wrapTarget allows (pinned + legacy in record mode); the maker keeps its own key as verified (it made it), and as soon as the send answers the root id it signs them through sessionKeys.resign (wrap-signature.json resign), again on every holder pass until done. Until then a reader records unsigned. Once mandatory, a reader refuses the unsigned wrap and waits (noKey) for the resign, which follows within one pass.",
+    "makerRecord": "verified",
+    "readerRecordBeforeResign": {
+      "now": "unsigned",
+      "mandatory": "refused"
+    },
+    "readerRecordAfterResign": "verified"
+  },
+  "maliciousServer": [
+    {
+      "attack": 1,
+      "threat": "False epoch: the server makes a key pair, wraps it for the victim, sets the root's key and serves the wrap in sessionKeys.mine"
+    },
+    {
+      "attack": 2,
+      "threat": "False public key before any wrap: publicKeys / sendTarget / the synced row name a key the server made, for a root the victim holds nothing of"
+    },
+    {
+      "attack": 3,
+      "threat": "False reader: the server registers its own install Z (a valid self-signed registration) and lists it in sessionKeys.pending and installs.list"
+    },
+    {
+      "attack": 4,
+      "threat": "False call key: sessions.sendTarget names a planted (root, epoch) and the server plants a wrap"
+    }
+  ],
+  "row": {
+    "minWidthPt": 320,
+    "tree": {
+      "component": "Section",
+      "children": [
+        {
+          "id": "install-<id>",
+          "component": "Stack",
+          "props": {
+            "direction": "vertical",
+            "gap": "sm"
+          },
+          "children": [
+            {
+              "id": "install-<id>-row",
+              "component": "Row",
+              "props": {
+                "title": "label",
+                "subtitle": "code"
+              },
+              "slots": {
+                "trailing": {
+                  "id": "install-<id>-badge",
+                  "component": "Badge",
+                  "props": {
+                    "text": "kind",
+                    "variant": "secondary"
+                  }
+                }
+              }
+            },
+            {
+              "id": "install-<id>-actions",
+              "component": "Stack",
+              "style": {
+                "paddingHorizontal": "$spacing.md",
+                "paddingBottom": "$spacing.md"
+              },
+              "props": {
+                "direction": "horizontal",
+                "gap": "sm"
+              },
+              "children": [
+                {
+                  "id": "install-<id>-approve",
+                  "component": "Button",
+                  "props": {
+                    "label": "approve",
+                    "size": "sm"
+                  }
+                },
+                {
+                  "id": "install-<id>-remove",
+                  "component": "Button",
+                  "props": {
+                    "label": "remove",
+                    "size": "sm",
+                    "variant": "ghost"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "neverTruncated": "code"
+  },
+  "waiting": {
+    "topOffset": 0.2,
+    "maxWidth": 448,
+    "listGap": 12
+  },
+  "keyMaker": {
+    "refusal": "An install waiting for approval makes no chat key",
+    "code": "FORBIDDEN"
+  },
+  "space": {
+    "registrationLabel": "exp-install-space-v1",
+    "kind": "space",
+    "kindByte": 5,
+    "keys": {
+      "S": {
+        "identity": "2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40",
+        "userId": "user-me",
+        "endpointId": "e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f0",
+        "installSecret": "b7188b3e8b1c62d598a21aeda5239a5886ee5304c4d694258bbdd16f568433d2",
+        "x25519Public": "OVNNcW-SUOW65g45WIEjlzc3UNDSK8AcvupehhCshWU",
+        "signedAt": "2026-11-24T12:00:00.000Z",
+        "registrationSignature": "nMZhUF9_QjXB6giPhSf4lHnSSsO7nBS8RobpSeSvGIL5TvPppUkpJ9KLFw6ktA1J7-lHSYMGRQc_K_ikv_uXDA",
+        "code": "B0ME9 WYQ4D",
+        "label": "unraid"
+      },
+      "X": {
+        "identity": "6162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80",
+        "userId": "user-mate",
+        "endpointId": "882d0ea3b2864e7a587f3e698cea4459998312e655e05fa5e8b5119d8baac8cd",
+        "installSecret": "ce4820c6d241991eda34d6b7a68a7bbd2b2c0222306708e1ba37278b7f9ee33e",
+        "x25519Public": "DmrjugTXHG_M7ICZlvt5tb9jaqKUeLrSxz3x27VKKkI",
+        "signedAt": "2026-11-24T12:00:00.000Z",
+        "registrationSignature": "bagFnc1GEchJBSqf_k3Tjh8PS-AO6O2nX-Ieeig_AHPP0SYYJ3ni89LmSTEUuAwCdRT68OJrZykKbfdifZqZBA",
+        "code": "00BWT WSD16",
+        "label": "unraid"
+      }
+    },
+    "approval": {
+      "kind": "space",
+      "subject": {
+        "userId": "user-me",
+        "endpointId": "e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f0",
+        "x25519Public": "OVNNcW-SUOW65g45WIEjlzc3UNDSK8AcvupehhCshWU"
+      },
+      "approverEndpointId": "7776e870b93354f2a0b24c23f2a36cc4e80e223218c1b97926fdd018396a2b9b",
+      "message": "6578702f656e65742f696e7374616c6c2d617070726f76616c2f310005d408139dd54d5fe1972b3b26a08bff4e4ec1603122e1a99a98bc0ad602000a3ce7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f039534d716f9250e5bae60e3958812397373750d0d22bc01cbeea5e8610ac8565",
+      "signature": "HE0m6t25wN1oaheoog1GR_-3liOhpbu7eIW4XKqPh0BXvgcu3qO6shRrv3Eu-wJb3XKZOtHqUcMT4-bLCKeFDQ"
+    },
+    "stores": {
+      "withSpace": {
+        "viewer": "A",
+        "joined": true,
+        "pins": {
+          "A": [
+            "self",
+            null
+          ],
+          "S": [
+            "approved",
+            "A",
+            "space"
+          ]
+        }
+      },
+      "withoutSpace": {
+        "viewer": "A",
+        "joined": true,
+        "pins": {
+          "A": [
+            "self",
+            null
+          ]
+        }
+      },
+      "spaceItself": {
+        "viewer": "S",
+        "space": true,
+        "joined": true,
+        "pins": {
+          "S": [
+            "self",
+            null,
+            "space"
+          ],
+          "A": [
+            "chain",
+            null
+          ]
+        }
+      },
+      "knewSpace": {
+        "viewer": "A",
+        "joined": true,
+        "pins": {
+          "A": [
+            "self",
+            null
+          ]
+        },
+        "knownSpaces": [
+          "S"
+        ]
+      }
+    }
+  }
+}

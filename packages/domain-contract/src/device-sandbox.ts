@@ -1,7 +1,7 @@
 // The sandbox for shared team devices (fixtures/device-sandbox.json): the
 // pure rules, replayed by device-sandbox.test.ts and by desktop, iOS and
 // Android.
-import fixture from "../fixtures/device-sandbox.json"
+import fixture from "../fixtures-runtime/device-sandbox.json"
 
 export const DEVICE_SANDBOX = fixture
 export const DEVICE_SANDBOX_COPY = fixture.copy

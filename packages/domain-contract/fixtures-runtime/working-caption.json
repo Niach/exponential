@@ -1,0 +1,7 @@
+{
+  "copy": {
+    "fallback": "Working…",
+    "writing": "Writing {tool}…",
+    "writingBlank": "Writing a tool call…"
+  }
+}

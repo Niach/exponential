@@ -3,7 +3,7 @@
 // the server (`issues.move`, `issues.movePreview`) applies this plan, elocal
 // replays the same-team cases.
 
-import fixture from "../fixtures/issue-move.json" with { type: "json" }
+import fixture from "../fixtures-runtime/issue-move.json" with { type: "json" }
 
 export type IssueMoveRefusal = keyof typeof fixture.refusals
 
@@ -123,12 +123,6 @@ export function issueMovePlan({ issue, target }: IssueMoveInput): IssueMovePlan 
     clearedDuplicateIds: [...issue.duplicateIds],
   }
 }
-
-export const ISSUE_MOVE_CASES = fixture.cases as {
-  name: string
-  input: IssueMoveInput
-  expected: IssueMovePlan
-}[]
 
 /** One `board_moved` event of an issue the viewer sees. */
 export interface IssueMoveRow {

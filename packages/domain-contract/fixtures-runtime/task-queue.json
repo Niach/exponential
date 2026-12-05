@@ -1,0 +1,20 @@
+{
+  "copy": {
+    "todo": "{count} to do",
+    "completed": "{count} completed",
+    "waiting": "Waiting on {subject}"
+  },
+  "icons": {
+    "todo": "trace-todo",
+    "completed": "trace-completed",
+    "running": "trace-task-running",
+    "pending": "trace-task-pending",
+    "done": "trace-task-done",
+    "background": "trace-background"
+  },
+  "testIds": {
+    "queue": "session-task-queue",
+    "todo": "session-task-queue-todo",
+    "completed": "session-task-queue-completed"
+  }
+}

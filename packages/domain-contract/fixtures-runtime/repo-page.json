@@ -1,0 +1,106 @@
+{
+  "tabs": [
+    {
+      "id": "code",
+      "label": "Code"
+    },
+    {
+      "id": "pulls",
+      "label": "Pull requests"
+    },
+    {
+      "id": "commits",
+      "label": "Commits"
+    },
+    {
+      "id": "runs",
+      "label": "Runs"
+    },
+    {
+      "id": "branches",
+      "label": "Branches"
+    },
+    {
+      "id": "settings",
+      "label": "Settings"
+    }
+  ],
+  "copy": {
+    "provider": {
+      "github": "GitHub",
+      "ecode": "Exponential"
+    },
+    "add": {
+      "title": "Add repository",
+      "github": "GitHub",
+      "ecode": "Exponential",
+      "name": "Name",
+      "defaultBranch": "Default branch",
+      "mirror": "Mirror to GitHub",
+      "mirrorUrl": "Mirror URL",
+      "cancel": "Cancel",
+      "create": "Create"
+    },
+    "new": {
+      "title": "New repository",
+      "hosted": "Host on Exponential",
+      "hostedHint": "Git hosted by Exponential. Nothing else to set up.",
+      "github": "Link from GitHub",
+      "githubHint": "The code stays on GitHub.",
+      "description": "Description",
+      "runCi": "Run CI",
+      "create": "Create repository",
+      "link": "Link repository",
+      "connectGithub": "Connect GitHub",
+      "sync": "Sync with GitHub"
+    },
+    "pulls": {
+      "empty": "No open pull requests"
+    },
+    "runs": {
+      "empty": "No runs yet"
+    },
+    "branches": {
+      "empty": "No branches yet",
+      "default": "Default"
+    },
+    "settings": {
+      "provider": "Provider",
+      "defaultBranch": "Default branch",
+      "cloneUrl": "Clone URL",
+      "backups": "Backups",
+      "noBackups": "No backups yet",
+      "restore": "Restore…",
+      "restoreTitle": "Restore this backup?",
+      "restoreConfirm": "Restore",
+      "sync": "Sync with GitHub",
+      "syncMode": "Sync",
+      "syncUrl": "URL",
+      "syncToken": "Token",
+      "lastSynced": "Last synced",
+      "remove": "Remove repository"
+    },
+    "sync": {
+      "none": "Off",
+      "mirror": "Mirror to GitHub",
+      "import": "Import once",
+      "never": "Never",
+      "failed": "Sync failed",
+      "tokenSaved": "Saved"
+    },
+    "checks": {
+      "success": {
+        "label": "Passing",
+        "tone": "green"
+      },
+      "pending": {
+        "label": "Running",
+        "tone": "amber"
+      },
+      "failure": {
+        "label": "Failing",
+        "tone": "red"
+      }
+    }
+  }
+}

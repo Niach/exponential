@@ -2,9 +2,9 @@
 // (fixtures/apps.json is the spec; desktop `domain::apps`, iOS
 // `Apps.swift`, Android `domain/Apps.kt` replay its cases).
 
-import fixture from "../fixtures/apps.json" with { type: "json" }
+import fixture from "../fixtures-runtime/apps.json" with { type: "json" }
 import contract from "../contract.json" with { type: "json" }
-import skillsFixture from "../fixtures/skills.json" with { type: "json" }
+import skillsFixture from "../fixtures-runtime/skills.json" with { type: "json" }
 import { triggerSummary, type AgentTriggerLike } from "./agent-settings"
 
 export const APPS_COPY = fixture.copy

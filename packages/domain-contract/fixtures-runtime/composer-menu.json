@@ -1,0 +1,321 @@
+{
+  "testIds": {
+    "plus": "agent-composer-plus-button",
+    "menu": "agent-composer-menu",
+    "row": "agent-composer-menu-{id}",
+    "implementSubmit": "agent-composer-implement",
+    "submenuSearch": "agent-composer-submenu-search"
+  },
+  "plusLabel": "Add",
+  "rows": [
+    {
+      "id": "add-file",
+      "kind": "item",
+      "label": "Photo or file",
+      "icon": "ui-attach",
+      "surfaces": [
+        "launch",
+        "session",
+        "agent",
+        "answer"
+      ]
+    },
+    {
+      "id": "implement-issue",
+      "kind": "submenu",
+      "label": "Issue",
+      "icon": "editor-issue-ref",
+      "surfaces": [
+        "launch",
+        "session",
+        "agent"
+      ]
+    },
+    {
+      "id": "prompts",
+      "kind": "submenu",
+      "label": "Prompts",
+      "icon": "coding-command",
+      "surfaces": [
+        "launch",
+        "session",
+        "agent"
+      ],
+      "when": "prompts"
+    },
+    {
+      "id": "teams",
+      "kind": "submenu",
+      "label": "Teams",
+      "icon": "ui-team",
+      "surfaces": [
+        "launch",
+        "session",
+        "agent"
+      ],
+      "when": [
+        "assistant",
+        "teams"
+      ]
+    },
+    {
+      "kind": "separator"
+    },
+    {
+      "id": "device",
+      "kind": "submenu",
+      "label": "Device",
+      "icon": "nav-devices",
+      "surfaces": [
+        "launch",
+        "session",
+        "agent"
+      ],
+      "when": "device"
+    },
+    {
+      "id": "account",
+      "kind": "submenu",
+      "label": "Account",
+      "icon": "settings-account",
+      "surfaces": [
+        "launch",
+        "session",
+        "agent"
+      ],
+      "when": "account"
+    },
+    {
+      "id": "model",
+      "kind": "submenu",
+      "label": "Model",
+      "icon": "coding-assistant",
+      "surfaces": [
+        "launch",
+        "session",
+        "agent"
+      ],
+      "when": "model"
+    },
+    {
+      "id": "repository",
+      "kind": "submenu",
+      "label": "Repository",
+      "icon": "settings-repositories",
+      "surfaces": [
+        "launch"
+      ],
+      "when": [
+        "temporary",
+        "repositories"
+      ]
+    },
+    {
+      "kind": "separator"
+    },
+    {
+      "id": "effort",
+      "kind": "submenu",
+      "label": "Effort",
+      "codexLabel": "Reasoning",
+      "icon": "ui-estimate",
+      "surfaces": [
+        "launch"
+      ],
+      "when": "temporary"
+    },
+    {
+      "kind": "separator"
+    },
+    {
+      "id": "mcp-servers",
+      "kind": "submenu",
+      "label": "MCP servers",
+      "icon": "ui-mcp",
+      "surfaces": [
+        "launch",
+        "agent"
+      ],
+      "when": [
+        "mcpPick",
+        "mcp"
+      ]
+    },
+    {
+      "id": "skills",
+      "kind": "submenu",
+      "label": "Skills",
+      "icon": "ui-docs",
+      "surfaces": [
+        "launch"
+      ],
+      "when": [
+        "temporary",
+        "skills"
+      ]
+    },
+    {
+      "id": "computer-use",
+      "kind": "toggle",
+      "label": "Computer use",
+      "icon": "nav-computer",
+      "surfaces": [
+        "launch",
+        "agent"
+      ],
+      "when": [
+        "computerUsePick",
+        "computerUse"
+      ]
+    }
+  ],
+  "conditions": {
+    "temporary": "launch: the agent row (composer-home.json `agentRow`) picks Temporary session (no agent)",
+    "device": "the device can change here: launch while temporary; an app editor's composer (#FEED-204, apps.json EDITOR DEVICE: its row reads the device, disabled while the editor root is live); never in any other session or an agent chat",
+    "account": "the login can change here: launch while temporary; an app editor's composer, always (#EXP-1729, apps.json `editorHeader`: no root or an ended root = the pick rides the next send; a live root = the session account switch); a session or an agent chat while its device is online and the viewer canSteerSession (the pick = the session account switch)",
+    "model": "the model can change here: launch while temporary; an app editor's composer, always (#EXP-1729: no root or an ended root = the pick rides the next send; a live root = the session's model switch); a session or an agent chat whose agent switches models (always for claude and codex)",
+    "repositories": "the team has more than one repository",
+    "mcp": "the team has at least one MCP server",
+    "mcpPick": "the MCP servers pick can change here (#EXP-1793): launch while temporary; an agent chat, always (its conversation's pick, seeded from `sessions.mcpPicks`, else the agent's `mcpServerIds`; a pick rides the next send as `mcpServerIds`)",
+    "skills": "the team has at least one skill (skills.json `menuRow`)",
+    "computerUse": "the picked device (#FEED-316: for a message to an agent, the launch composer's with an agent picked or an agent chat's, THE agent's own device, where its conversation runs and its new roots start by default) can take the pick and computer use runs there (#EXP-1899, `computerUse.offered`): it advertises the `computerUse.cap` capability AND its doctor's computer_use row is `ok` or `action` (the switch is on and it can drive a screen; `action` = an OS permission still missing); a device with no doctor: its launch_defaults.computerUse is true. Switch off (`off`) or cannot drive (`missing`) = no row. #EXP-1514: a device whose Work screen is Agent space only and that offers no space reports the row `missing` (device-doctor.json BLOCKED PICK), so the toggle is not offered there.",
+    "computerUsePick": "the computer use pick can change here (#FEED-316): launch while temporary (the run's) or while the agent row picks an agent (that message's turn); an agent chat, always (each send's turn); never a session's composer",
+    "prompts": "the team has at least one prompt (the `/` menu lists it)",
+    "assistant": "the composer has the Teams pick (`teamsPick`): the message goes to the viewer's Assistant (launch: the agent row picks it; agent: its chat) or a plain chat of theirs (#EXP-2122: launch, session)",
+    "teams": "the viewer belongs to more than one team"
+  },
+  "addFile": {
+    "phoneChoices": [
+      {
+        "id": "camera",
+        "label": "Camera",
+        "icon": "ui-camera"
+      },
+      {
+        "id": "photos",
+        "label": "Photos",
+        "icon": "ui-photos"
+      },
+      {
+        "id": "file",
+        "label": "File",
+        "icon": "ui-file"
+      }
+    ]
+  },
+  "implementButton": {
+    "one": "Implement 1 issue",
+    "many": "Implement {n} issues"
+  },
+  "computerUse": {
+    "payloadKey": "computerUse",
+    "cap": "computer-use-run",
+    "switchCap": "computer-use-switch",
+    "offered": [
+      {
+        "name": "switch on, can drive",
+        "caps": [
+          "computer-use-run"
+        ],
+        "doctorState": "ok",
+        "launchDefault": true,
+        "offered": true
+      },
+      {
+        "name": "switch on, an OS permission missing",
+        "caps": [
+          "computer-use-run"
+        ],
+        "doctorState": "action",
+        "launchDefault": true,
+        "offered": true
+      },
+      {
+        "name": "switch off",
+        "caps": [
+          "computer-use-run"
+        ],
+        "doctorState": "off",
+        "launchDefault": false,
+        "offered": false
+      },
+      {
+        "name": "switch on, a Wayland session",
+        "caps": [
+          "computer-use-run"
+        ],
+        "doctorState": "missing",
+        "launchDefault": true,
+        "offered": false
+      },
+      {
+        "name": "an older build without the cap",
+        "caps": [],
+        "doctorState": "ok",
+        "launchDefault": true,
+        "offered": false
+      },
+      {
+        "name": "no doctor, switch on",
+        "caps": [
+          "computer-use-run"
+        ],
+        "doctorState": null,
+        "launchDefault": true,
+        "offered": true
+      },
+      {
+        "name": "no doctor, switch off",
+        "caps": [
+          "computer-use-run"
+        ],
+        "doctorState": null,
+        "launchDefault": false,
+        "offered": false
+      },
+      {
+        "name": "#EXP-1514: switch on, the Work screen is Agent space only and no space is offered",
+        "caps": [
+          "computer-use-run"
+        ],
+        "doctorState": "missing",
+        "launchDefault": true,
+        "offered": false
+      }
+    ],
+    "agentStart": {
+      "refusals": {
+        "running": "Computer use cannot be turned on for a running session over MCP, only off. Start a new session with computerUse: true instead.",
+        "caller": "Only a session can start another with computer use: this connection is not a session.",
+        "owner": "Computer use starts only on a device of the person this session works for, from a tree that person owns.",
+        "switch": "Computer use is off on this device: its owner turns on the Computer use switch in the device's settings."
+      },
+      "log": "Computer use is on: session {session} started this one with it."
+    }
+  },
+  "implementLabels": [
+    {
+      "count": 1,
+      "expected": "Implement 1 issue"
+    },
+    {
+      "count": 3,
+      "expected": "Implement 3 issues"
+    }
+  ],
+  "submenuRowHeight": 32,
+  "submenuMaxRows": 8,
+  "teamsPick": {
+    "scopePill": {
+      "placement": "controls",
+      "replacesRow": "teams",
+      "fixture": "scope-picker.json",
+      "mode": "team",
+      "surface": "chat"
+    },
+    "copy": {
+      "all": "All teams",
+      "many": "{n} teams"
+    }
+  }
+}

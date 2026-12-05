@@ -3,7 +3,7 @@
 // search per chat and across chats, how it dedups what it is fed and what
 // retention drops. The Rust crate `chat-store` (apps/desktop/crates/chat-store)
 // replays the same cases over its in-memory core and its SQLite adapter.
-import fixture from "../fixtures/chat-store.json" with { type: "json" }
+import fixture from "../fixtures-runtime/chat-store.json" with { type: "json" }
 
 export const CHAT_STORE_QUERY_MAX_CHARS = fixture.constants.queryMaxChars
 export const CHAT_STORE_HITS_MAX = fixture.constants.hitsMax

@@ -3,6 +3,7 @@
 // situation that raises the event, every `suspendCases` input as a running
 // device on a live host. Then placement, host lost, wake, restore, reset,
 // restart, delete, the period, backups and the capacity alert.
+import cloudDeviceFixture from "@exp/domain-contract/fixtures/cloud-device.json" with { type: "json" }
 import { describe, expect, it } from "vitest"
 import { CLOUD_DEVICE, type CloudState, type CloudTier } from "@exp/domain-contract/cloud-device"
 import { firstFit, fleetRam } from "./placement"
@@ -85,7 +86,7 @@ function situation(state: CloudState, event: string): Partial<ReconcileInput> {
 describe(`the spec's transitions, through the reducer`, () => {
   // `restoreFailed` comes from a host's result, not a tick: the store
   // raises it (scheduler.real-db.test.ts replays `restoreCases`).
-  it.each(CLOUD_DEVICE.transitionCases.filter((c) => c.event !== `restoreFailed`))(`$name`, ({ state, event, expected }) => {
+  it.each(cloudDeviceFixture.transitionCases.filter((c) => c.event !== `restoreFailed`))(`$name`, ({ state, event, expected }) => {
     const out = run(situation(state as CloudState, event))
     const next = out.patches.get(`d1`)?.state ?? state
     expect(next).toBe(expected ?? state)
@@ -93,7 +94,7 @@ describe(`the spec's transitions, through the reducer`, () => {
 })
 
 describe(`the spec's idle suspend, through the reducer`, () => {
-  it.each(CLOUD_DEVICE.suspendCases)(`$name`, (c) => {
+  it.each(cloudDeviceFixture.suspendCases)(`$name`, (c) => {
     const out = run({
       now: new Date(c.now),
       hosts: [host({ lastSeenAt: new Date(Date.parse(c.now) - 30_000) })],

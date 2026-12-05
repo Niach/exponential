@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { eq, useLiveQuery } from "@tanstack/react-db"
-import closePrCopy from "@exp/domain-contract/fixtures/close-pr.json"
+import closePrCopy from "@exp/domain-contract/fixtures-runtime/close-pr.json"
 import type { Issue } from "@/db/schema"
 import { pullRequestIssueCollection } from "@/lib/collections"
 import { useIssuePullRequests } from "@/hooks/use-session-tree"

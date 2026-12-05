@@ -1,0 +1,31 @@
+{
+  "copy": {
+    "row": "Team image",
+    "upload": "Upload",
+    "remove": "Remove image"
+  },
+  "testIds": {
+    "row": "team-image",
+    "upload": "team-image-upload",
+    "remove": "team-image-remove"
+  },
+  "mark": {
+    "radiusFraction": 0.25,
+    "glyph": "ui-team"
+  },
+  "row": {
+    "markSize": 28
+  },
+  "upload": {
+    "path": "/api/teams/{teamId}/icon",
+    "maxBytes": 10485760,
+    "side": 512,
+    "accept": [
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "image/gif",
+      "image/svg+xml"
+    ]
+  }
+}

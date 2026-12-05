@@ -1,4 +1,4 @@
-import fixture from "../fixtures/team-zone.json" with { type: "json" }
+import fixture from "../fixtures-runtime/team-zone.json" with { type: "json" }
 
 // VAPP-201 (fixtures/team-zone.json): the TEAM TIME ZONE every app host
 // reads dates in. TS reference; desktop domain::team_zone, iOS ExpCore

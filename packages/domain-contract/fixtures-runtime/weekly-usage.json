@@ -1,0 +1,94 @@
+{
+  "copy": {
+    "title": "Weekly limit",
+    "alertTitle": "Weekly limit reached",
+    "upgrade": "Upgrade to M",
+    "ownAccount": "Use own account",
+    "resets": "Resets {day} {time}"
+  },
+  "testIds": {
+    "section": "weekly-usage",
+    "bar": "weekly-usage-bar",
+    "row": "weekly-usage-row",
+    "alert": "weekly-limit-alert"
+  },
+  "upgradeUrl": "https://exponential.at/pricing",
+  "tones": [
+    "blue",
+    "violet",
+    "teal",
+    "orange",
+    "pink",
+    "yellow",
+    "green"
+  ],
+  "thresholds": {
+    "warning": 75,
+    "danger": 95
+  },
+  "stubs": {
+    "s-blocked": {
+      "tier": "s",
+      "gateway": true,
+      "periodStart": "2026-11-30T08:00:00Z",
+      "usage": {
+        "windowStart": "2026-11-30T08:00:00Z",
+        "limit": 1000,
+        "models": [
+          {
+            "id": "glm-5.3-flash",
+            "label": "GLM-5.3-Flash",
+            "used": 720
+          },
+          {
+            "id": "deepseek-v4.1-flash",
+            "label": "DeepSeek V4.1 Flash",
+            "used": 280
+          }
+        ]
+      }
+    },
+    "m-blocked": {
+      "tier": "m",
+      "gateway": true,
+      "periodStart": "2026-11-30T08:00:00Z",
+      "usage": {
+        "windowStart": "2026-11-30T08:00:00Z",
+        "limit": 1000,
+        "models": [
+          {
+            "id": "glm-5.3-flash",
+            "label": "GLM-5.3-Flash",
+            "used": 720
+          },
+          {
+            "id": "deepseek-v4.1-flash",
+            "label": "DeepSeek V4.1 Flash",
+            "used": 280
+          }
+        ]
+      }
+    },
+    "s-partial": {
+      "tier": "s",
+      "gateway": true,
+      "periodStart": "2026-11-30T08:00:00Z",
+      "usage": {
+        "windowStart": "2026-11-30T08:00:00Z",
+        "limit": 1000,
+        "models": [
+          {
+            "id": "glm-5.3-flash",
+            "label": "GLM-5.3-Flash",
+            "used": 410
+          },
+          {
+            "id": "deepseek-v4.1-flash",
+            "label": "DeepSeek V4.1 Flash",
+            "used": 150
+          }
+        ]
+      }
+    }
+  }
+}

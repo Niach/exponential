@@ -1,0 +1,5137 @@
+{
+  "limits": {
+    "batchMax": 8,
+    "reruns": 1,
+    "bounces": 3,
+    "hours": 24,
+    "offlineHours": 2
+  },
+  "copy": {
+    "pill": {
+      "draft": "Draft",
+      "checksRunning": "Checks running",
+      "sessionWorking": "Session working",
+      "queued": "Queued",
+      "queuedAt": "Queued · {position}",
+      "testing": "Testing",
+      "testingWith": "Testing with {count}",
+      "merged": "Merged",
+      "conflict": "Conflict",
+      "failing": "Checks failing",
+      "onHold": "On hold",
+      "stuck": "Auto-merge stuck",
+      "needsApproval": "Needs approval",
+      "forgeError": "GitHub error, retrying"
+    },
+    "menu": {
+      "mergeNow": "Merge now",
+      "hold": "Hold auto-merge",
+      "resume": "Resume auto-merge"
+    },
+    "needsYou": {
+      "title": "Auto-merge stuck on #{number}",
+      "bounces": "{count} bounces",
+      "timeout": "24 hours",
+      "offline": "Device offline",
+      "retry": "Retry",
+      "mergeNow": "Merge now",
+      "close": "Close PR"
+    },
+    "settings": {
+      "label": "Merge",
+      "auto": "Automatic",
+      "approval": "After approval"
+    },
+    "events": {
+      "merged": "Merged PR {pr}",
+      "conflict": "Conflict on PR {pr}",
+      "failing": "Checks failing on PR {pr}",
+      "held": "Auto-merge stopped on PR {pr}"
+    }
+  },
+  "testIds": {
+    "statusPill": "pr-merge-status",
+    "mergeNow": "pr-merge-now",
+    "hold": "pr-merge-hold",
+    "resume": "pr-merge-resume",
+    "stuckRow": "needs-you-merge-stuck",
+    "settingsRow": "settings-merge-mode"
+  },
+  "mergeNowPrompt": {
+    "id": "merge-now-pr",
+    "title": "Merge PR #{number} now?",
+    "titleStack": "Merge the stack now?",
+    "body": "It skips the merge queue's tests.",
+    "variants": "titleStack when the PR sits in an open stack (it lands the whole stack, bottom first).",
+    "params": [
+      {
+        "name": "number",
+        "meaning": "the GitHub pull request number"
+      }
+    ],
+    "actions": [
+      {
+        "id": "cancel",
+        "label": "Cancel",
+        "role": "cancel"
+      },
+      {
+        "id": "merge",
+        "label": "Merge",
+        "role": "destructive"
+      }
+    ],
+    "focus": "cancel"
+  },
+  "readiness": [
+    {
+      "name": "a draft waits as a draft",
+      "input": {
+        "draft": true,
+        "checksState": "success",
+        "subtreeIdle": true,
+        "mode": "auto",
+        "approved": false
+      },
+      "expected": "draft"
+    },
+    {
+      "name": "draft wins over red checks",
+      "input": {
+        "draft": true,
+        "checksState": "failure",
+        "subtreeIdle": true,
+        "mode": "auto",
+        "approved": false
+      },
+      "expected": "draft"
+    },
+    {
+      "name": "own checks red",
+      "input": {
+        "draft": false,
+        "checksState": "failure",
+        "subtreeIdle": true,
+        "mode": "auto",
+        "approved": false
+      },
+      "expected": "failing"
+    },
+    {
+      "name": "own checks running",
+      "input": {
+        "draft": false,
+        "checksState": "pending",
+        "subtreeIdle": false,
+        "mode": "auto",
+        "approved": false
+      },
+      "expected": "checks"
+    },
+    {
+      "name": "green but the opener's subtree still works",
+      "input": {
+        "draft": false,
+        "checksState": "success",
+        "subtreeIdle": false,
+        "mode": "auto",
+        "approved": false
+      },
+      "expected": "session"
+    },
+    {
+      "name": "green, idle, auto = ready",
+      "input": {
+        "draft": false,
+        "checksState": "success",
+        "subtreeIdle": true,
+        "mode": "auto",
+        "approved": false
+      },
+      "expected": null
+    },
+    {
+      "name": "no checks at all = ready",
+      "input": {
+        "draft": false,
+        "checksState": "none",
+        "subtreeIdle": true,
+        "mode": "auto",
+        "approved": false
+      },
+      "expected": null
+    },
+    {
+      "name": "approval mode waits for a person",
+      "input": {
+        "draft": false,
+        "checksState": "success",
+        "subtreeIdle": true,
+        "mode": "approval",
+        "approved": false
+      },
+      "expected": "approval"
+    },
+    {
+      "name": "approval mode, approved = ready",
+      "input": {
+        "draft": false,
+        "checksState": "success",
+        "subtreeIdle": true,
+        "mode": "approval",
+        "approved": true
+      },
+      "expected": null
+    },
+    {
+      "name": "#FEED-307: stacked on a live PR, green or without checks: waits for its parent",
+      "input": {
+        "draft": false,
+        "checksState": "none",
+        "subtreeIdle": true,
+        "mode": "auto",
+        "approved": false,
+        "stacked": true,
+        "withStack": false
+      },
+      "expected": "stack"
+    },
+    {
+      "name": "#FEED-307: its own merge request does not lift the stack wait",
+      "input": {
+        "draft": false,
+        "checksState": "success",
+        "subtreeIdle": true,
+        "mode": "auto",
+        "approved": true,
+        "stacked": true,
+        "withStack": false
+      },
+      "expected": "stack"
+    },
+    {
+      "name": "#FEED-307: the stack was asked for: ready",
+      "input": {
+        "draft": false,
+        "checksState": "success",
+        "subtreeIdle": true,
+        "mode": "auto",
+        "approved": true,
+        "stacked": true,
+        "withStack": true
+      },
+      "expected": null
+    },
+    {
+      "name": "#FEED-307: approval comes first, so the stack confirm stays reachable",
+      "input": {
+        "draft": false,
+        "checksState": "success",
+        "subtreeIdle": true,
+        "mode": "approval",
+        "approved": false,
+        "stacked": true,
+        "withStack": false
+      },
+      "expected": "approval"
+    },
+    {
+      "name": "#FEED-307: a stacked PR's red checks are still red",
+      "input": {
+        "draft": false,
+        "checksState": "failure",
+        "subtreeIdle": true,
+        "mode": "auto",
+        "approved": false,
+        "stacked": true,
+        "withStack": false
+      },
+      "expected": "failing"
+    }
+  ],
+  "baseChecks": [
+    {
+      "name": "never retargeted: every row counts",
+      "input": {
+        "required": [
+          "gate"
+        ],
+        "baseChangedAt": null,
+        "checks": [
+          {
+            "name": "gate",
+            "startedAt": "2027-01-15T08:00:00.000Z"
+          },
+          {
+            "name": "ios",
+            "startedAt": null
+          }
+        ]
+      },
+      "expected": {
+        "counted": [
+          "gate",
+          "ios"
+        ],
+        "reported": true
+      }
+    },
+    {
+      "name": "#FEED-307: a required run from before the retarget says nothing about the new base",
+      "input": {
+        "required": [
+          "gate"
+        ],
+        "baseChangedAt": "2027-01-15T09:00:00.000Z",
+        "checks": [
+          {
+            "name": "gate",
+            "startedAt": "2027-01-15T08:00:00.000Z"
+          },
+          {
+            "name": "ios",
+            "startedAt": "2027-01-15T08:00:00.000Z"
+          }
+        ]
+      },
+      "expected": {
+        "counted": [
+          "ios"
+        ],
+        "reported": false
+      }
+    },
+    {
+      "name": "a required run started after the retarget counts",
+      "input": {
+        "required": [
+          "gate"
+        ],
+        "baseChangedAt": "2027-01-15T09:00:00.000Z",
+        "checks": [
+          {
+            "name": "gate",
+            "startedAt": "2027-01-15T09:05:00.000Z"
+          }
+        ]
+      },
+      "expected": {
+        "counted": [
+          "gate"
+        ],
+        "reported": true
+      }
+    },
+    {
+      "name": "another run after the retarget: CI is on its way, the required one not there yet",
+      "input": {
+        "required": [
+          "gate"
+        ],
+        "baseChangedAt": "2027-01-15T09:00:00.000Z",
+        "checks": [
+          {
+            "name": "typecheck",
+            "startedAt": "2027-01-15T09:05:00.000Z"
+          }
+        ]
+      },
+      "expected": {
+        "counted": [
+          "typecheck"
+        ],
+        "reported": true
+      }
+    },
+    {
+      "name": "no required names: every row counts",
+      "input": {
+        "required": [],
+        "baseChangedAt": "2027-01-15T09:00:00.000Z",
+        "checks": [
+          {
+            "name": "test",
+            "startedAt": "2027-01-15T08:00:00.000Z"
+          }
+        ]
+      },
+      "expected": {
+        "counted": [
+          "test"
+        ],
+        "reported": true
+      }
+    },
+    {
+      "name": "no rows",
+      "input": {
+        "required": [
+          "gate"
+        ],
+        "baseChangedAt": null,
+        "checks": []
+      },
+      "expected": {
+        "counted": [],
+        "reported": false
+      }
+    }
+  ],
+  "gating": {},
+  "steps": [
+    {
+      "name": "ready: checks → queued starts the 24 h clock",
+      "pr": {
+        "state": "checks",
+        "attempts": 0,
+        "queuedSince": null,
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "readiness",
+        "wait": null,
+        "at": "2027-01-15T08:00:00.000Z"
+      },
+      "expected": {
+        "pr": {
+          "state": "queued",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "re-queued keeps the first clock",
+      "pr": {
+        "state": "conflict",
+        "attempts": 1,
+        "queuedSince": "2027-01-15T01:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "readiness",
+        "wait": null,
+        "at": "2027-01-15T08:00:00.000Z"
+      },
+      "expected": {
+        "pr": {
+          "state": "queued",
+          "attempts": 1,
+          "queuedSince": "2027-01-15T01:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "readiness never touches testing",
+      "pr": {
+        "state": "testing",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "readiness",
+        "wait": "session",
+        "at": "2027-01-15T08:00:00.000Z"
+      },
+      "expected": {
+        "pr": {
+          "state": "testing",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "readiness never releases held",
+      "pr": {
+        "state": "held",
+        "attempts": 3,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": "bounces",
+        "mergeNow": false
+      },
+      "event": {
+        "type": "readiness",
+        "wait": null,
+        "at": "2027-01-15T08:00:00.000Z"
+      },
+      "expected": {
+        "pr": {
+          "state": "held",
+          "attempts": 3,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": "bounces",
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "own checks red before the train: failing, no bounce, no post",
+      "pr": {
+        "state": "checks",
+        "attempts": 0,
+        "queuedSince": null,
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "readiness",
+        "wait": "failing",
+        "at": "2027-01-15T08:00:00.000Z"
+      },
+      "expected": {
+        "pr": {
+          "state": "failing",
+          "attempts": 0,
+          "queuedSince": null,
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "back to draft",
+      "pr": {
+        "state": "queued",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "readiness",
+        "wait": "draft",
+        "at": "2027-01-15T08:00:00.000Z"
+      },
+      "expected": {
+        "pr": {
+          "state": "draft",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "queued → testing",
+      "pr": {
+        "state": "queued",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "train_start"
+      },
+      "expected": {
+        "pr": {
+          "state": "testing",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "green train: merged",
+      "pr": {
+        "state": "testing",
+        "attempts": 1,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "train_landed"
+      },
+      "expected": {
+        "pr": {
+          "state": "merged",
+          "attempts": 1,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": "merged"
+      }
+    },
+    {
+      "name": "innocent unit of a red batch re-queues",
+      "pr": {
+        "state": "testing",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "train_requeued"
+      },
+      "expected": {
+        "pr": {
+          "state": "queued",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "first conflict bounces to the agent",
+      "pr": {
+        "state": "testing",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "train_conflict"
+      },
+      "expected": {
+        "pr": {
+          "state": "conflict",
+          "attempts": 1,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": "conflict"
+      }
+    },
+    {
+      "name": "second failing bounces",
+      "pr": {
+        "state": "testing",
+        "attempts": 1,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "train_failing"
+      },
+      "expected": {
+        "pr": {
+          "state": "failing",
+          "attempts": 2,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": "failing"
+      }
+    },
+    {
+      "name": "third bounce = held, not conflict",
+      "pr": {
+        "state": "testing",
+        "attempts": 2,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "train_conflict"
+      },
+      "expected": {
+        "pr": {
+          "state": "held",
+          "attempts": 3,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": "bounces",
+          "mergeNow": false
+        },
+        "post": "held"
+      }
+    },
+    {
+      "name": "a push brings conflict back to checks and resets the bounces",
+      "pr": {
+        "state": "conflict",
+        "attempts": 2,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "push"
+      },
+      "expected": {
+        "pr": {
+          "state": "checks",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "a push pulls a testing unit out",
+      "pr": {
+        "state": "testing",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "push"
+      },
+      "expected": {
+        "pr": {
+          "state": "checks",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "a push never releases a person's hold",
+      "pr": {
+        "state": "held",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": "person",
+        "mergeNow": false
+      },
+      "event": {
+        "type": "push"
+      },
+      "expected": {
+        "pr": {
+          "state": "held",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": "person",
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "a push revives a PR held after 3 bounces",
+      "pr": {
+        "state": "held",
+        "attempts": 3,
+        "holdReason": "bounces",
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "mergeNow": false
+      },
+      "event": {
+        "type": "push"
+      },
+      "expected": {
+        "pr": {
+          "state": "checks",
+          "attempts": 0,
+          "holdReason": null,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "a push leaves a 24 h timeout hold held",
+      "pr": {
+        "state": "held",
+        "attempts": 1,
+        "holdReason": "timeout",
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "mergeNow": false
+      },
+      "event": {
+        "type": "push"
+      },
+      "expected": {
+        "pr": {
+          "state": "held",
+          "attempts": 1,
+          "holdReason": "timeout",
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "23 h queued: nothing",
+      "pr": {
+        "state": "queued",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "tick",
+        "now": "2027-01-16T07:00:00.000Z"
+      },
+      "expected": {
+        "pr": {
+          "state": "queued",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "24 h without landing: held (timeout)",
+      "pr": {
+        "state": "failing",
+        "attempts": 1,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "tick",
+        "now": "2027-01-16T08:00:00.000Z"
+      },
+      "expected": {
+        "pr": {
+          "state": "held",
+          "attempts": 1,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": "timeout",
+          "mergeNow": false
+        },
+        "post": "held"
+      }
+    },
+    {
+      "name": "the clock waits for a run in flight",
+      "pr": {
+        "state": "testing",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "tick",
+        "now": "2027-01-17T08:00:00.000Z"
+      },
+      "expected": {
+        "pr": {
+          "state": "testing",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "never queued = no clock",
+      "pr": {
+        "state": "checks",
+        "attempts": 0,
+        "queuedSince": null,
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "tick",
+        "now": "2027-01-17T08:00:00.000Z"
+      },
+      "expected": {
+        "pr": {
+          "state": "checks",
+          "attempts": 0,
+          "queuedSince": null,
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "a person holds a queued PR",
+      "pr": {
+        "state": "queued",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "hold"
+      },
+      "expected": {
+        "pr": {
+          "state": "held",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": "person",
+          "mergeNow": false
+        },
+        "post": "held"
+      }
+    },
+    {
+      "name": "hold never applies to a draft",
+      "pr": {
+        "state": "draft",
+        "attempts": 0,
+        "queuedSince": null,
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "hold"
+      },
+      "expected": {
+        "pr": {
+          "state": "draft",
+          "attempts": 0,
+          "queuedSince": null,
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "resume (Retry) resets bounces and the clock",
+      "pr": {
+        "state": "held",
+        "attempts": 3,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": "bounces",
+        "mergeNow": false
+      },
+      "event": {
+        "type": "resume"
+      },
+      "expected": {
+        "pr": {
+          "state": "checks",
+          "attempts": 0,
+          "queuedSince": null,
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "Merge now on a held PR: front of the queue",
+      "pr": {
+        "state": "held",
+        "attempts": 3,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": "bounces",
+        "mergeNow": false
+      },
+      "event": {
+        "type": "merge_now",
+        "at": "2027-01-17T09:00:00.000Z"
+      },
+      "expected": {
+        "pr": {
+          "state": "queued",
+          "attempts": 3,
+          "queuedSince": "2027-01-17T09:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": true
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "#FEED-233: a Merge now's bounce on a restarted clock is no timeout",
+      "pr": {
+        "state": "conflict",
+        "attempts": 2,
+        "queuedSince": "2027-01-17T09:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "tick",
+        "now": "2027-01-17T09:00:01.000Z"
+      },
+      "expected": {
+        "pr": {
+          "state": "conflict",
+          "attempts": 2,
+          "queuedSince": "2027-01-17T09:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "a Merge now PR is queued whatever it waits for",
+      "pr": {
+        "state": "checks",
+        "attempts": 0,
+        "queuedSince": null,
+        "holdReason": null,
+        "mergeNow": true
+      },
+      "event": {
+        "type": "readiness",
+        "wait": "session",
+        "at": "2027-01-15T08:00:00.000Z"
+      },
+      "expected": {
+        "pr": {
+          "state": "queued",
+          "attempts": 0,
+          "queuedSince": null,
+          "holdReason": null,
+          "mergeNow": true
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "a Merge now PR has no 24 h clock",
+      "pr": {
+        "state": "queued",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": true
+      },
+      "event": {
+        "type": "tick",
+        "now": "2027-01-17T08:00:00.000Z"
+      },
+      "expected": {
+        "pr": {
+          "state": "queued",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": true
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "merged is final",
+      "pr": {
+        "state": "merged",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "hold"
+      },
+      "expected": {
+        "pr": {
+          "state": "merged",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "an unconfirmed landing re-queues, attempt counted, never merged",
+      "pr": {
+        "state": "testing",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": true
+      },
+      "event": {
+        "type": "train_unlanded"
+      },
+      "expected": {
+        "pr": {
+          "state": "queued",
+          "attempts": 1,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": true
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "the unconfirmed landing that reaches the limit holds",
+      "pr": {
+        "state": "testing",
+        "attempts": 2,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "train_unlanded"
+      },
+      "expected": {
+        "pr": {
+          "state": "held",
+          "attempts": 3,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": "bounces",
+          "mergeNow": false
+        },
+        "post": "held"
+      }
+    },
+    {
+      "name": "unlanded outside a run is a no-op",
+      "pr": {
+        "state": "queued",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "train_unlanded"
+      },
+      "expected": {
+        "pr": {
+          "state": "queued",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "#FEED-222: a PR an earlier unconfirmed run landed is merged from any live state",
+      "pr": {
+        "state": "conflict",
+        "attempts": 1,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "landed_earlier"
+      },
+      "expected": {
+        "pr": {
+          "state": "merged",
+          "attempts": 1,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": "merged"
+      }
+    },
+    {
+      "name": "#EXP-2438: landed earlier merges a PR a re-run is testing again",
+      "pr": {
+        "state": "testing",
+        "attempts": 1,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "landed_earlier"
+      },
+      "expected": {
+        "pr": {
+          "state": "merged",
+          "attempts": 1,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": "merged"
+      }
+    },
+    {
+      "name": "#FEED-222: landed earlier clears a bounces hold",
+      "pr": {
+        "state": "held",
+        "attempts": 3,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": "bounces",
+        "mergeNow": false
+      },
+      "event": {
+        "type": "landed_earlier"
+      },
+      "expected": {
+        "pr": {
+          "state": "merged",
+          "attempts": 3,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": "merged"
+      }
+    },
+    {
+      "name": "#FEED-222: landed earlier on a merged PR is a no-op",
+      "pr": {
+        "state": "merged",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "landed_earlier"
+      },
+      "expected": {
+        "pr": {
+          "state": "merged",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "a queued PR stays queued while its opener works: the session wait gates the entry only",
+      "pr": {
+        "state": "queued",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "readiness",
+        "wait": "session",
+        "at": "2027-01-15T09:00:00.000Z"
+      },
+      "expected": {
+        "pr": {
+          "state": "queued",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "no CI ran on a queued head: held out of the line",
+      "pr": {
+        "state": "queued",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "forge_hold",
+        "reason": "no_checks"
+      },
+      "expected": {
+        "pr": {
+          "state": "held",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": "no_checks",
+          "mergeNow": false
+        },
+        "post": "held"
+      }
+    },
+    {
+      "name": "a head that conflicts, no CI ran: held out of the line",
+      "pr": {
+        "state": "checks",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "forge_hold",
+        "reason": "conflict"
+      },
+      "expected": {
+        "pr": {
+          "state": "held",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": "conflict",
+          "mergeNow": false
+        },
+        "post": "held"
+      }
+    },
+    {
+      "name": "a Merge now is never held for missing CI",
+      "pr": {
+        "state": "queued",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": true
+      },
+      "event": {
+        "type": "forge_hold",
+        "reason": "no_checks"
+      },
+      "expected": {
+        "pr": {
+          "state": "queued",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": true
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "a run in flight is never held for missing CI",
+      "pr": {
+        "state": "testing",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": null,
+        "mergeNow": false
+      },
+      "event": {
+        "type": "forge_hold",
+        "reason": "no_checks"
+      },
+      "expected": {
+        "pr": {
+          "state": "testing",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "a push revives a no-CI hold",
+      "pr": {
+        "state": "held",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": "no_checks",
+        "mergeNow": false
+      },
+      "event": {
+        "type": "push"
+      },
+      "expected": {
+        "pr": {
+          "state": "checks",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "a push revives a conflict hold",
+      "pr": {
+        "state": "held",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": "conflict",
+        "mergeNow": false
+      },
+      "event": {
+        "type": "push"
+      },
+      "expected": {
+        "pr": {
+          "state": "checks",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "CI showing up releases a no-CI hold",
+      "pr": {
+        "state": "held",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": "no_checks",
+        "mergeNow": false
+      },
+      "event": {
+        "type": "checks_appeared"
+      },
+      "expected": {
+        "pr": {
+          "state": "checks",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": null,
+          "mergeNow": false
+        },
+        "post": null
+      }
+    },
+    {
+      "name": "CI showing up never releases a person's hold",
+      "pr": {
+        "state": "held",
+        "attempts": 0,
+        "queuedSince": "2027-01-15T08:00:00.000Z",
+        "holdReason": "person",
+        "mergeNow": false
+      },
+      "event": {
+        "type": "checks_appeared"
+      },
+      "expected": {
+        "pr": {
+          "state": "held",
+          "attempts": 0,
+          "queuedSince": "2027-01-15T08:00:00.000Z",
+          "holdReason": "person",
+          "mergeNow": false
+        },
+        "post": null
+      }
+    }
+  ],
+  "noChecks": [
+    {
+      "name": "a repo without required checks lands as before",
+      "input": {
+        "expected": false,
+        "mergeable": false,
+        "ageMinutes": 90
+      },
+      "expected": null
+    },
+    {
+      "name": "#FEED-282: no required checks, the repo has CI, PR seconds old: waits as checks",
+      "input": {
+        "expected": false,
+        "ciSeen": true,
+        "mergeable": true,
+        "ageMinutes": 0
+      },
+      "expected": "wait"
+    },
+    {
+      "name": "#FEED-282: no required checks, the repo has CI, past the grace: lands as before",
+      "input": {
+        "expected": false,
+        "ciSeen": true,
+        "mergeable": true,
+        "ageMinutes": 5
+      },
+      "expected": null
+    },
+    {
+      "name": "no required checks, a repo without CI: lands at once",
+      "input": {
+        "expected": false,
+        "ciSeen": false,
+        "mergeable": true,
+        "ageMinutes": 0
+      },
+      "expected": null
+    },
+    {
+      "name": "#EXP-2090: no required checks, no other PR reported CI yet, the forge shows runs at this head: waits as checks",
+      "input": {
+        "expected": false,
+        "ciSeen": false,
+        "headRuns": true,
+        "mergeable": true,
+        "ageMinutes": 0
+      },
+      "expected": "wait"
+    },
+    {
+      "name": "#EXP-2090: runs at this head, past the grace: lands as before",
+      "input": {
+        "expected": false,
+        "ciSeen": false,
+        "headRuns": true,
+        "mergeable": true,
+        "ageMinutes": 5
+      },
+      "expected": null
+    },
+    {
+      "name": "#EXP-2090: no runs at this head either: lands at once",
+      "input": {
+        "expected": false,
+        "ciSeen": false,
+        "headRuns": false,
+        "mergeable": true,
+        "ageMinutes": 0
+      },
+      "expected": null
+    },
+    {
+      "name": "conflicting: held at once",
+      "input": {
+        "expected": true,
+        "mergeable": false,
+        "ageMinutes": 0
+      },
+      "expected": "conflict"
+    },
+    {
+      "name": "fresh, no runs yet: waits as checks",
+      "input": {
+        "expected": true,
+        "mergeable": true,
+        "ageMinutes": 4
+      },
+      "expected": "wait"
+    },
+    {
+      "name": "mergeability still computing: waits as checks",
+      "input": {
+        "expected": true,
+        "mergeable": null,
+        "ageMinutes": 1
+      },
+      "expected": "wait"
+    },
+    {
+      "name": "past the grace, no runs: held",
+      "input": {
+        "expected": true,
+        "mergeable": true,
+        "ageMinutes": 5
+      },
+      "expected": "no_checks"
+    },
+    {
+      "name": "past the grace, mergeability unknown: held",
+      "input": {
+        "expected": true,
+        "mergeable": null,
+        "ageMinutes": 30
+      },
+      "expected": "no_checks"
+    }
+  ],
+  "landing": [
+    {
+      "name": "base fast-forwarded onto the landed commit",
+      "input": {
+        "from": "b0",
+        "landed": "c1",
+        "contains": true
+      },
+      "expected": true
+    },
+    {
+      "name": "race: a later landing moved the base on, still containing it",
+      "input": {
+        "from": "b0",
+        "landed": "c1",
+        "contains": true
+      },
+      "expected": true
+    },
+    {
+      "name": "race: the base moved to a commit without it",
+      "input": {
+        "from": "b0",
+        "landed": "c1",
+        "contains": false
+      },
+      "expected": false
+    },
+    {
+      "name": "an empty compose (head = base_sha) landed nothing",
+      "input": {
+        "from": "b0",
+        "landed": "b0",
+        "contains": true
+      },
+      "expected": false
+    },
+    {
+      "name": "the forge returned no commit",
+      "input": {
+        "from": "b0",
+        "landed": null,
+        "contains": null
+      },
+      "expected": false
+    },
+    {
+      "name": "the base is unreadable after the push",
+      "input": {
+        "from": "b0",
+        "landed": "c1",
+        "contains": null
+      },
+      "expected": false
+    }
+  ],
+  "batches": [
+    {
+      "name": "queue order by readyAt, ties by number",
+      "units": [
+        {
+          "members": [
+            {
+              "number": 14,
+              "ready": true,
+              "readyAt": "2027-01-15T09:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "members": [
+            {
+              "number": 12,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "members": [
+            {
+              "number": 11,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            }
+          ]
+        }
+      ],
+      "expected": [
+        [
+          11
+        ],
+        [
+          12
+        ],
+        [
+          14
+        ]
+      ]
+    },
+    {
+      "name": "a stack's ready bottom is a unit; a waiting top stays behind",
+      "units": [
+        {
+          "members": [
+            {
+              "number": 20,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            },
+            {
+              "number": 21,
+              "ready": false,
+              "readyAt": null
+            }
+          ]
+        },
+        {
+          "members": [
+            {
+              "number": 30,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            },
+            {
+              "number": 31,
+              "ready": true,
+              "readyAt": "2027-01-15T07:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "members": [
+            {
+              "number": 5,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            }
+          ]
+        }
+      ],
+      "expected": [
+        [
+          5
+        ],
+        [
+          20
+        ],
+        [
+          30,
+          31
+        ]
+      ]
+    },
+    {
+      "name": "a tree-shaped stack: the ready prefix follows parents, not order",
+      "units": [
+        {
+          "members": [
+            {
+              "number": 40,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            },
+            {
+              "number": 41,
+              "ready": true,
+              "readyAt": "2027-01-15T08:01:00.000Z",
+              "parent": 40
+            },
+            {
+              "number": 42,
+              "ready": false,
+              "readyAt": null,
+              "parent": 40
+            },
+            {
+              "number": 43,
+              "ready": true,
+              "readyAt": "2027-01-15T08:02:00.000Z",
+              "parent": 42
+            },
+            {
+              "number": 44,
+              "ready": true,
+              "readyAt": "2027-01-15T08:03:00.000Z",
+              "parent": 41
+            }
+          ]
+        }
+      ],
+      "expected": [
+        [
+          40,
+          41,
+          44
+        ]
+      ]
+    },
+    {
+      "name": "a stack whose bottom still waits is not eligible",
+      "units": [
+        {
+          "members": [
+            {
+              "number": 50,
+              "ready": false,
+              "readyAt": null
+            },
+            {
+              "number": 51,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "members": [
+            {
+              "number": 6,
+              "ready": true,
+              "readyAt": "2027-01-15T09:00:00.000Z"
+            }
+          ]
+        }
+      ],
+      "expected": [
+        [
+          6
+        ]
+      ]
+    },
+    {
+      "name": "at most 8 PRs; the first unit that does not fit ends the batch",
+      "units": [
+        {
+          "members": [
+            {
+              "number": 1,
+              "ready": true,
+              "readyAt": "2027-01-15T01:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "members": [
+            {
+              "number": 2,
+              "ready": true,
+              "readyAt": "2027-01-15T02:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "members": [
+            {
+              "number": 3,
+              "ready": true,
+              "readyAt": "2027-01-15T03:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "members": [
+            {
+              "number": 4,
+              "ready": true,
+              "readyAt": "2027-01-15T04:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "members": [
+            {
+              "number": 5,
+              "ready": true,
+              "readyAt": "2027-01-15T05:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "members": [
+            {
+              "number": 6,
+              "ready": true,
+              "readyAt": "2027-01-15T06:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "members": [
+            {
+              "number": 7,
+              "ready": true,
+              "readyAt": "2027-01-15T07:00:00.000Z"
+            },
+            {
+              "number": 8,
+              "ready": true,
+              "readyAt": "2027-01-15T07:00:00.000Z"
+            },
+            {
+              "number": 9,
+              "ready": true,
+              "readyAt": "2027-01-15T07:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "members": [
+            {
+              "number": 10,
+              "ready": true,
+              "readyAt": "2027-01-15T09:00:00.000Z"
+            }
+          ]
+        }
+      ],
+      "expected": [
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ],
+        [
+          5
+        ],
+        [
+          6
+        ]
+      ]
+    },
+    {
+      "name": "an oversized stack rides alone",
+      "units": [
+        {
+          "members": [
+            {
+              "number": 40,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            },
+            {
+              "number": 41,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            },
+            {
+              "number": 42,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            },
+            {
+              "number": 43,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            },
+            {
+              "number": 44,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            },
+            {
+              "number": 45,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            },
+            {
+              "number": 46,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            },
+            {
+              "number": 47,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            },
+            {
+              "number": 48,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            },
+            {
+              "number": 49,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "members": [
+            {
+              "number": 2,
+              "ready": true,
+              "readyAt": "2027-01-15T09:00:00.000Z"
+            }
+          ]
+        }
+      ],
+      "expected": [
+        [
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49
+        ]
+      ]
+    },
+    {
+      "name": "Merge now rides first and alone",
+      "units": [
+        {
+          "members": [
+            {
+              "number": 1,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "members": [
+            {
+              "number": 9,
+              "ready": true,
+              "readyAt": "2027-01-15T10:00:00.000Z"
+            }
+          ],
+          "mergeNow": true
+        },
+        {
+          "members": [
+            {
+              "number": 2,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            }
+          ]
+        }
+      ],
+      "expected": [
+        [
+          9
+        ]
+      ]
+    },
+    {
+      "name": "nothing ready",
+      "units": [
+        {
+          "members": [
+            {
+              "number": 1,
+              "ready": false,
+              "readyAt": null
+            }
+          ]
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "a server cap of 4 ends the batch at 4 PRs",
+      "batchMax": 4,
+      "units": [
+        {
+          "members": [
+            {
+              "number": 21,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "members": [
+            {
+              "number": 22,
+              "ready": true,
+              "readyAt": "2027-01-15T08:01:00.000Z"
+            }
+          ]
+        },
+        {
+          "members": [
+            {
+              "number": 23,
+              "ready": true,
+              "readyAt": "2027-01-15T08:02:00.000Z"
+            }
+          ]
+        },
+        {
+          "members": [
+            {
+              "number": 24,
+              "ready": true,
+              "readyAt": "2027-01-15T08:03:00.000Z"
+            }
+          ]
+        },
+        {
+          "members": [
+            {
+              "number": 25,
+              "ready": true,
+              "readyAt": "2027-01-15T08:04:00.000Z"
+            }
+          ]
+        }
+      ],
+      "expected": [
+        [
+          21
+        ],
+        [
+          22
+        ],
+        [
+          23
+        ],
+        [
+          24
+        ]
+      ]
+    },
+    {
+      "name": "under a cap of 4 a 3-stack after two PRs waits for the next batch",
+      "batchMax": 4,
+      "units": [
+        {
+          "members": [
+            {
+              "number": 31,
+              "ready": true,
+              "readyAt": "2027-01-15T08:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "members": [
+            {
+              "number": 32,
+              "ready": true,
+              "readyAt": "2027-01-15T08:01:00.000Z"
+            }
+          ]
+        },
+        {
+          "members": [
+            {
+              "number": 33,
+              "ready": true,
+              "readyAt": "2027-01-15T08:02:00.000Z"
+            },
+            {
+              "number": 34,
+              "ready": true,
+              "readyAt": "2027-01-15T08:02:00.000Z"
+            },
+            {
+              "number": 35,
+              "ready": true,
+              "readyAt": "2027-01-15T08:02:00.000Z"
+            }
+          ]
+        }
+      ],
+      "expected": [
+        [
+          31
+        ],
+        [
+          32
+        ]
+      ]
+    }
+  ],
+  "bisect": [
+    {
+      "name": "green batch lands at once",
+      "input": {
+        "batch": [
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ],
+        "culprits": []
+      },
+      "expected": {
+        "runs": [
+          [
+            1,
+            2,
+            3
+          ]
+        ],
+        "landed": [
+          1,
+          2,
+          3
+        ],
+        "failing": []
+      }
+    },
+    {
+      "name": "a flake: red once, green on the re-run",
+      "input": {
+        "batch": [
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ],
+        "culprits": [],
+        "flaky": 1
+      },
+      "expected": {
+        "runs": [
+          [
+            1,
+            2,
+            3
+          ],
+          [
+            1,
+            2,
+            3
+          ]
+        ],
+        "landed": [
+          1,
+          2,
+          3
+        ],
+        "failing": []
+      }
+    },
+    {
+      "name": "one culprit among four",
+      "input": {
+        "batch": [
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ],
+          [
+            4
+          ]
+        ],
+        "culprits": [
+          3
+        ]
+      },
+      "expected": {
+        "runs": [
+          [
+            1,
+            2,
+            3,
+            4
+          ],
+          [
+            1,
+            2,
+            3,
+            4
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ],
+          [
+            3
+          ],
+          [
+            4
+          ]
+        ],
+        "landed": [
+          1,
+          2,
+          4
+        ],
+        "failing": [
+          3
+        ]
+      }
+    },
+    {
+      "name": "the culprit is in the left half",
+      "input": {
+        "batch": [
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ],
+        "culprits": [
+          1
+        ]
+      },
+      "expected": {
+        "runs": [
+          [
+            1,
+            2,
+            3
+          ],
+          [
+            1,
+            2,
+            3
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ],
+        "landed": [
+          2,
+          3
+        ],
+        "failing": [
+          1
+        ]
+      }
+    },
+    {
+      "name": "two culprits",
+      "input": {
+        "batch": [
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ],
+          [
+            4
+          ]
+        ],
+        "culprits": [
+          1,
+          4
+        ]
+      },
+      "expected": {
+        "runs": [
+          [
+            1,
+            2,
+            3,
+            4
+          ],
+          [
+            1,
+            2,
+            3,
+            4
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3,
+            4
+          ],
+          [
+            3
+          ],
+          [
+            4
+          ]
+        ],
+        "landed": [
+          2,
+          3
+        ],
+        "failing": [
+          1,
+          4
+        ]
+      }
+    },
+    {
+      "name": "a stack unit fails as one",
+      "input": {
+        "batch": [
+          [
+            1
+          ],
+          [
+            2,
+            3
+          ]
+        ],
+        "culprits": [
+          3
+        ]
+      },
+      "expected": {
+        "runs": [
+          [
+            1,
+            2,
+            3
+          ],
+          [
+            1,
+            2,
+            3
+          ],
+          [
+            1
+          ],
+          [
+            2,
+            3
+          ]
+        ],
+        "landed": [
+          1
+        ],
+        "failing": [
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "name": "a lone unit red twice is failing",
+      "input": {
+        "batch": [
+          [
+            7
+          ]
+        ],
+        "culprits": [
+          7
+        ]
+      },
+      "expected": {
+        "runs": [
+          [
+            7
+          ],
+          [
+            7
+          ]
+        ],
+        "landed": [],
+        "failing": [
+          7
+        ]
+      }
+    }
+  ],
+  "repoPolicy": {
+    "setup": "bun install --ignore-scripts",
+    "ci": {
+      "workflows": [
+        "test.yml"
+      ]
+    },
+    "generated": [
+      {
+        "name": "changelog",
+        "paths": [
+          "apps/web/src/lib/changelog.ts"
+        ],
+        "strategy": "prepend-union"
+      },
+      {
+        "name": "desktop changelog",
+        "paths": [
+          "apps/desktop/crates/ui/src/changelog.rs"
+        ],
+        "strategy": "take-later"
+      },
+      {
+        "name": "migrations",
+        "paths": [
+          "apps/web/src/db/out/*.sql",
+          "apps/web/src/db/out/meta/**"
+        ],
+        "strategy": "renumber",
+        "command": "bun run migrate:generate",
+        "verify": [
+          "apps/web/src/db/out/*.sql"
+        ]
+      },
+      {
+        "name": "contract bindings",
+        "paths": [
+          "**/DomainContract.generated.*",
+          "**/contract.generated.rs",
+          "**/SettingsNav.generated.*"
+        ],
+        "strategy": "regenerate",
+        "command": "bun run --filter @exp/domain-contract generate"
+      },
+      {
+        "name": "icon bindings",
+        "paths": [
+          "packages/icons/src/generated.ts",
+          "**/icons.generated.*",
+          "**/AppIcons.generated.swift",
+          "**/ExpIcons.generated.kt",
+          "apps/desktop/assets/icons/**",
+          "apps/ios/Exponential/Assets.xcassets/lucide-*/**"
+        ],
+        "strategy": "regenerate",
+        "command": "bun run --filter @exp/icons generate"
+      },
+      {
+        "name": "eUI catalog and skills",
+        "paths": [
+          "packages/exponential-ui/src/catalog.generated.ts",
+          "packages/exponential-ui/generated/**",
+          "packages/exponential-ui/docs/*.generated.json",
+          "packages/exponential-ui/catalog/*.schema.json",
+          "packages/exponential-ui/conformance/manifest.json",
+          "packages/exponential-ui/skills/**",
+          "apps/desktop/crates/eui-core/src/generated/**",
+          "packages/exponential-ui/fixtures/catalog-components.json",
+          "packages/exponential-ui/fixtures/catalog-macros.json",
+          "packages/exponential-ui/fixtures/catalog-basic-map.json",
+          "packages/exponential-ui/fixtures/catalog-extension.json",
+          "packages/exponential-ui/fixtures/kitchen-sink.expanded.json",
+          "packages/exponential-ui/fixtures/prompt-budget.json",
+          "packages/exponential-ui/fixtures/bind-time.json",
+          "packages/exponential-ui/fixtures/style-conditions.json",
+          "packages/exponential-ui/fixtures/code-tokens.json",
+          "packages/exponential-ui/fixtures/text-shimmer.json",
+          "packages/exponential-ui/fixtures/voice-wave.json",
+          "packages/exponential-ui/fixtures/qr-code.json",
+          "packages/exponential-ui/fixtures/zoom.json",
+          "packages/exponential-ui/fixtures/specimens.json"
+        ],
+        "strategy": "regenerate",
+        "command": "bun run --filter @exponential_app/eui generate && bun run --filter @exponential_app/eui generate:skills"
+      },
+      {
+        "name": "lockfiles",
+        "paths": [
+          "bun.lock",
+          "apps/desktop/Cargo.lock",
+          "apps/ede/Cargo.lock"
+        ],
+        "strategy": "regenerate",
+        "command": "bun install --lockfile-only --ignore-scripts && cargo update --workspace --manifest-path apps/desktop/Cargo.toml && cargo update --workspace --manifest-path apps/ede/Cargo.toml"
+      },
+      {
+        "name": "shots index",
+        "paths": [
+          "shots/index.json"
+        ],
+        "strategy": "json-union"
+      },
+      {
+        "name": "shots",
+        "paths": [
+          "shots/**/*.webp"
+        ],
+        "strategy": "take-later"
+      },
+      {
+        "name": "npm licence inventory",
+        "paths": [
+          "packages/licenses/inventory/npm-*.json"
+        ],
+        "strategy": "regenerate",
+        "command": "bun install --ignore-scripts && bun run notices:collect:npm"
+      },
+      {
+        "name": "rust licence inventory",
+        "paths": [
+          "packages/licenses/inventory/rust.json",
+          "packages/licenses/inventory/rust-excluded.json",
+          "packages/licenses/inventory/rust-runner-*.json"
+        ],
+        "strategy": "regenerate",
+        "command": "CARGO_HTTP_MULTIPLEXING=false CARGO_NET_RETRY=10 bun run notices:collect:rust"
+      },
+      {
+        "name": "licence notices",
+        "paths": [
+          "**/NOTICES.txt"
+        ],
+        "strategy": "regenerate",
+        "command": "bun run notices"
+      }
+    ],
+    "lockfiles": {
+      "paths": [
+        "**/Cargo.lock",
+        "bun.lock",
+        "**/package-lock.json",
+        "**/Package.resolved",
+        "**/gradle.lockfile",
+        "**/libs.versions.toml"
+      ],
+      "manifests": [
+        {
+          "paths": [
+            "**/Cargo.toml"
+          ],
+          "lock": "Cargo.lock"
+        },
+        {
+          "paths": [
+            "**/package.json"
+          ],
+          "lock": "bun.lock"
+        },
+        {
+          "paths": [
+            "**/package.json"
+          ],
+          "lock": "package-lock.json"
+        },
+        {
+          "paths": [
+            "**/Package.swift"
+          ],
+          "lock": "Package.resolved"
+        },
+        {
+          "paths": [
+            "**/build.gradle.kts"
+          ],
+          "lock": "gradle.lockfile"
+        },
+        {
+          "paths": [
+            "**/build.gradle.kts"
+          ],
+          "lock": "libs.versions.toml"
+        }
+      ]
+    }
+  },
+  "resolver": [
+    {
+      "name": "changelog + bindings resolve",
+      "paths": [
+        "apps/web/src/lib/changelog.ts",
+        "apps/ios/ExpCore/Sources/Domain/DomainContract.generated.swift",
+        "apps/desktop/crates/ui/src/changelog.rs",
+        "apps/desktop/crates/domain/src/contract.generated.rs"
+      ],
+      "expected": {
+        "ok": true,
+        "steps": [
+          {
+            "name": "changelog",
+            "strategy": "prepend-union",
+            "paths": [
+              "apps/web/src/lib/changelog.ts"
+            ],
+            "command": null
+          },
+          {
+            "name": "desktop changelog",
+            "strategy": "take-later",
+            "paths": [
+              "apps/desktop/crates/ui/src/changelog.rs"
+            ],
+            "command": null
+          },
+          {
+            "name": "contract bindings",
+            "strategy": "regenerate",
+            "paths": [
+              "apps/ios/ExpCore/Sources/Domain/DomainContract.generated.swift",
+              "apps/desktop/crates/domain/src/contract.generated.rs"
+            ],
+            "command": "bun run --filter @exp/domain-contract generate"
+          }
+        ]
+      }
+    },
+    {
+      "name": "migrations renumber",
+      "paths": [
+        "apps/web/src/db/out/0042_brave_owl.sql",
+        "apps/web/src/db/out/meta/_journal.json"
+      ],
+      "expected": {
+        "ok": true,
+        "steps": [
+          {
+            "name": "migrations",
+            "strategy": "renumber",
+            "paths": [
+              "apps/web/src/db/out/0042_brave_owl.sql",
+              "apps/web/src/db/out/meta/_journal.json"
+            ],
+            "command": "bun run migrate:generate"
+          }
+        ]
+      }
+    },
+    {
+      "name": "lockfiles + shots + licences",
+      "paths": [
+        "apps/desktop/Cargo.lock",
+        "shots/index.json",
+        "shots/plan-card/web.webp",
+        "apps/web/public/NOTICES.txt",
+        "packages/licenses/inventory/npm-web.json",
+        "packages/licenses/inventory/rust-runner-web.json",
+        "bun.lock"
+      ],
+      "expected": {
+        "ok": true,
+        "steps": [
+          {
+            "name": "lockfiles",
+            "strategy": "regenerate",
+            "paths": [
+              "apps/desktop/Cargo.lock",
+              "bun.lock"
+            ],
+            "command": "bun install --lockfile-only --ignore-scripts && cargo update --workspace --manifest-path apps/desktop/Cargo.toml && cargo update --workspace --manifest-path apps/ede/Cargo.toml"
+          },
+          {
+            "name": "shots index",
+            "strategy": "json-union",
+            "paths": [
+              "shots/index.json"
+            ],
+            "command": null
+          },
+          {
+            "name": "shots",
+            "strategy": "take-later",
+            "paths": [
+              "shots/plan-card/web.webp"
+            ],
+            "command": null
+          },
+          {
+            "name": "npm licence inventory",
+            "strategy": "regenerate",
+            "paths": [
+              "packages/licenses/inventory/npm-web.json"
+            ],
+            "command": "bun install --ignore-scripts && bun run notices:collect:npm"
+          },
+          {
+            "name": "rust licence inventory",
+            "strategy": "regenerate",
+            "paths": [
+              "packages/licenses/inventory/rust-runner-web.json"
+            ],
+            "command": "CARGO_HTTP_MULTIPLEXING=false CARGO_NET_RETRY=10 bun run notices:collect:rust"
+          },
+          {
+            "name": "licence notices",
+            "strategy": "regenerate",
+            "paths": [
+              "apps/web/public/NOTICES.txt"
+            ],
+            "command": "bun run notices"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an inventory the train runner cannot collect (iOS, Android, Gradle) bounces",
+      "paths": [
+        "packages/licenses/inventory/ios.json",
+        "packages/licenses/inventory/android.json",
+        "packages/licenses/inventory/gradle-runner-android.json",
+        "apps/android/app/src/main/assets/NOTICES.txt"
+      ],
+      "expected": {
+        "ok": false,
+        "files": [
+          "packages/licenses/inventory/ios.json",
+          "packages/licenses/inventory/android.json",
+          "packages/licenses/inventory/gradle-runner-android.json"
+        ]
+      }
+    },
+    {
+      "name": "a source conflict bounces, naming only the unmatched files",
+      "paths": [
+        "packages/domain-contract/contract.json",
+        "apps/android/app/src/main/java/com/exponential/app/domain/DomainContract.generated.kt",
+        "apps/web/src/lib/sessions/send.ts"
+      ],
+      "expected": {
+        "ok": false,
+        "files": [
+          "packages/domain-contract/contract.json",
+          "apps/web/src/lib/sessions/send.ts"
+        ]
+      }
+    },
+    {
+      "name": "no conflict = nothing to do",
+      "paths": [],
+      "expected": {
+        "ok": true,
+        "steps": []
+      }
+    }
+  ],
+  "pipeline": {
+    "ref": "exp-train/<train_id>",
+    "check": "exp-train",
+    "inputs": [
+      "train_id",
+      "base",
+      "base_sha",
+      "mode",
+      "units"
+    ],
+    "example": {
+      "inputs": {
+        "train_id": "t42",
+        "base": "master",
+        "base_sha": "aaa111",
+        "mode": "test",
+        "units": [
+          {
+            "prs": [
+              {
+                "number": 12,
+                "head_sha": "b12",
+                "title": "EXP-1: one",
+                "author": "Ada <ada@example.com>"
+              }
+            ]
+          },
+          {
+            "prs": [
+              {
+                "number": 14,
+                "head_sha": "b14",
+                "title": "EXP-2: stack bottom"
+              },
+              {
+                "number": 15,
+                "head_sha": "b15",
+                "title": "EXP-3: stack top"
+              }
+            ]
+          }
+        ]
+      },
+      "outcome": {
+        "train": "t42",
+        "base_sha": "aaa111",
+        "head": "ccc333",
+        "checks": "dispatched",
+        "units": [
+          {
+            "prs": [
+              12
+            ],
+            "outcome": "composed",
+            "files": [],
+            "resolved": [
+              "changelog"
+            ]
+          },
+          {
+            "prs": [
+              14,
+              15
+            ],
+            "outcome": "conflict",
+            "files": [
+              "apps/web/src/lib/sessions/send.ts"
+            ],
+            "resolved": []
+          }
+        ],
+        "error": null
+      }
+    },
+    "verdicts": [
+      {
+        "name": "no result yet",
+        "outcome": null,
+        "checks": [],
+        "required": [
+          "gate"
+        ],
+        "expected": {
+          "state": "pending",
+          "head": null,
+          "composed": [],
+          "conflicts": []
+        }
+      },
+      {
+        "name": "required checks green",
+        "outcome": {
+          "train": "t1",
+          "base_sha": "aaa",
+          "head": "h1",
+          "checks": "dispatched",
+          "units": [
+            {
+              "prs": [
+                1
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            },
+            {
+              "prs": [
+                2,
+                3
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            }
+          ],
+          "error": null
+        },
+        "checks": [
+          {
+            "name": "gate",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "ios-core",
+            "status": "completed",
+            "conclusion": "failure"
+          }
+        ],
+        "required": [
+          "gate"
+        ],
+        "expected": {
+          "state": "green",
+          "head": "h1",
+          "composed": [
+            [
+              1
+            ],
+            [
+              2,
+              3
+            ]
+          ],
+          "conflicts": []
+        }
+      },
+      {
+        "name": "a required check still running",
+        "outcome": {
+          "train": "t1",
+          "base_sha": "aaa",
+          "head": "h1",
+          "checks": "dispatched",
+          "units": [
+            {
+              "prs": [
+                1
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            },
+            {
+              "prs": [
+                2,
+                3
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            }
+          ],
+          "error": null
+        },
+        "checks": [
+          {
+            "name": "gate",
+            "status": "in_progress",
+            "conclusion": null
+          }
+        ],
+        "required": [
+          "gate"
+        ],
+        "expected": {
+          "state": "pending",
+          "head": "h1",
+          "composed": [
+            [
+              1
+            ],
+            [
+              2,
+              3
+            ]
+          ],
+          "conflicts": []
+        }
+      },
+      {
+        "name": "a required check not reported yet",
+        "outcome": {
+          "train": "t1",
+          "base_sha": "aaa",
+          "head": "h1",
+          "checks": "dispatched",
+          "units": [
+            {
+              "prs": [
+                1
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            },
+            {
+              "prs": [
+                2,
+                3
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            }
+          ],
+          "error": null
+        },
+        "checks": [
+          {
+            "name": "web",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ],
+        "required": [
+          "gate"
+        ],
+        "expected": {
+          "state": "pending",
+          "head": "h1",
+          "composed": [
+            [
+              1
+            ],
+            [
+              2,
+              3
+            ]
+          ],
+          "conflicts": []
+        }
+      },
+      {
+        "name": "a required check red ends it at once",
+        "outcome": {
+          "train": "t1",
+          "base_sha": "aaa",
+          "head": "h1",
+          "checks": "dispatched",
+          "units": [
+            {
+              "prs": [
+                1
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            },
+            {
+              "prs": [
+                2,
+                3
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            }
+          ],
+          "error": null
+        },
+        "checks": [
+          {
+            "name": "gate",
+            "status": "completed",
+            "conclusion": "failure"
+          },
+          {
+            "name": "lint",
+            "status": "queued",
+            "conclusion": null
+          }
+        ],
+        "required": [
+          "gate",
+          "lint"
+        ],
+        "expected": {
+          "state": "red",
+          "head": "h1",
+          "composed": [
+            [
+              1
+            ],
+            [
+              2,
+              3
+            ]
+          ],
+          "conflicts": []
+        }
+      },
+      {
+        "name": "skipped and neutral pass",
+        "outcome": {
+          "train": "t1",
+          "base_sha": "aaa",
+          "head": "h1",
+          "checks": "dispatched",
+          "units": [
+            {
+              "prs": [
+                1
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            },
+            {
+              "prs": [
+                2,
+                3
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            }
+          ],
+          "error": null
+        },
+        "checks": [
+          {
+            "name": "gate",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "name": "lint",
+            "status": "completed",
+            "conclusion": "neutral"
+          }
+        ],
+        "required": [
+          "gate",
+          "lint"
+        ],
+        "expected": {
+          "state": "green",
+          "head": "h1",
+          "composed": [
+            [
+              1
+            ],
+            [
+              2,
+              3
+            ]
+          ],
+          "conflicts": []
+        }
+      },
+      {
+        "name": "proven lone unit lands without a run",
+        "outcome": {
+          "train": "t1",
+          "base_sha": "aaa",
+          "head": "h1",
+          "checks": "proven",
+          "units": [
+            {
+              "prs": [
+                7
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            }
+          ],
+          "error": null
+        },
+        "checks": [],
+        "required": [
+          "gate"
+        ],
+        "expected": {
+          "state": "green",
+          "head": "h1",
+          "composed": [
+            [
+              7
+            ]
+          ],
+          "conflicts": []
+        }
+      },
+      {
+        "name": "merge now composes untested",
+        "outcome": {
+          "train": "t1",
+          "base_sha": "aaa",
+          "head": "h1",
+          "checks": "skipped",
+          "units": [
+            {
+              "prs": [
+                7
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            }
+          ],
+          "error": null
+        },
+        "checks": [],
+        "required": [
+          "gate"
+        ],
+        "expected": {
+          "state": "green",
+          "head": "h1",
+          "composed": [
+            [
+              7
+            ]
+          ],
+          "conflicts": []
+        }
+      },
+      {
+        "name": "merge now with a resolved conflict waits for its CI",
+        "outcome": {
+          "train": "t1",
+          "base_sha": "aaa",
+          "head": "h1",
+          "checks": "dispatched",
+          "units": [
+            {
+              "prs": [
+                7
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": [
+                "changelog"
+              ]
+            }
+          ],
+          "error": null
+        },
+        "checks": [
+          {
+            "name": "gate",
+            "status": "in_progress",
+            "conclusion": null
+          }
+        ],
+        "required": [
+          "gate"
+        ],
+        "expected": {
+          "state": "pending",
+          "head": "h1",
+          "composed": [
+            [
+              7
+            ]
+          ],
+          "conflicts": []
+        }
+      },
+      {
+        "name": "#FEED-340: no required checks, nothing reported yet = pending (never lands untested)",
+        "outcome": {
+          "train": "t1",
+          "base_sha": "aaa",
+          "head": "h1",
+          "checks": "dispatched",
+          "units": [
+            {
+              "prs": [
+                1
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            },
+            {
+              "prs": [
+                2,
+                3
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            }
+          ],
+          "error": null
+        },
+        "checks": [],
+        "required": [],
+        "expected": {
+          "state": "pending",
+          "head": "h1",
+          "composed": [
+            [
+              1
+            ],
+            [
+              2,
+              3
+            ]
+          ],
+          "conflicts": []
+        }
+      },
+      {
+        "name": "#FEED-340: no required checks, a check of the train's run red = red (erechner #4: `test` failed, `desktop` queued)",
+        "outcome": {
+          "train": "t1",
+          "base_sha": "aaa",
+          "head": "h1",
+          "checks": "dispatched",
+          "units": [
+            {
+              "prs": [
+                3
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            },
+            {
+              "prs": [
+                4
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            }
+          ],
+          "error": null
+        },
+        "checks": [
+          {
+            "name": "test",
+            "status": "completed",
+            "conclusion": "failure"
+          },
+          {
+            "name": "desktop",
+            "status": "queued",
+            "conclusion": null
+          }
+        ],
+        "required": [],
+        "expected": {
+          "state": "red",
+          "head": "h1",
+          "composed": [
+            [
+              3
+            ],
+            [
+              4
+            ]
+          ],
+          "conflicts": []
+        }
+      },
+      {
+        "name": "#FEED-340: no required checks, a check of the train's run still queued = pending",
+        "outcome": {
+          "train": "t1",
+          "base_sha": "aaa",
+          "head": "h1",
+          "checks": "dispatched",
+          "units": [
+            {
+              "prs": [
+                3
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            },
+            {
+              "prs": [
+                4
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            }
+          ],
+          "error": null
+        },
+        "checks": [
+          {
+            "name": "test",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "desktop",
+            "status": "queued",
+            "conclusion": null
+          }
+        ],
+        "required": [],
+        "expected": {
+          "state": "pending",
+          "head": "h1",
+          "composed": [
+            [
+              3
+            ],
+            [
+              4
+            ]
+          ],
+          "conflicts": []
+        }
+      },
+      {
+        "name": "#FEED-340: no required checks, only the pipeline's own result = pending (the run's checks not reported yet)",
+        "outcome": {
+          "train": "t1",
+          "base_sha": "aaa",
+          "head": "h1",
+          "checks": "dispatched",
+          "units": [
+            {
+              "prs": [
+                3
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            },
+            {
+              "prs": [
+                4
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            }
+          ],
+          "error": null
+        },
+        "checks": [
+          {
+            "name": "exp-train",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ],
+        "required": [],
+        "expected": {
+          "state": "pending",
+          "head": "h1",
+          "composed": [
+            [
+              3
+            ],
+            [
+              4
+            ]
+          ],
+          "conflicts": []
+        }
+      },
+      {
+        "name": "#FEED-340: no required checks, every check of the run green = green",
+        "outcome": {
+          "train": "t1",
+          "base_sha": "aaa",
+          "head": "h1",
+          "checks": "dispatched",
+          "units": [
+            {
+              "prs": [
+                3
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            },
+            {
+              "prs": [
+                4
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            }
+          ],
+          "error": null
+        },
+        "checks": [
+          {
+            "name": "exp-train",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "test",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "name": "desktop",
+            "status": "completed",
+            "conclusion": "skipped"
+          }
+        ],
+        "required": [],
+        "expected": {
+          "state": "green",
+          "head": "h1",
+          "composed": [
+            [
+              3
+            ],
+            [
+              4
+            ]
+          ],
+          "conflicts": []
+        }
+      },
+      {
+        "name": "a conflicting unit bounces, the rest rides",
+        "outcome": {
+          "train": "t1",
+          "base_sha": "aaa",
+          "head": "h1",
+          "checks": "dispatched",
+          "units": [
+            {
+              "prs": [
+                1
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            },
+            {
+              "prs": [
+                2,
+                3
+              ],
+              "outcome": "conflict",
+              "files": [
+                "src/a.ts"
+              ],
+              "resolved": []
+            }
+          ],
+          "error": null
+        },
+        "checks": [
+          {
+            "name": "gate",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ],
+        "required": [
+          "gate"
+        ],
+        "expected": {
+          "state": "green",
+          "head": "h1",
+          "composed": [
+            [
+              1
+            ]
+          ],
+          "conflicts": [
+            {
+              "prs": [
+                2,
+                3
+              ],
+              "files": [
+                "src/a.ts"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "nothing composed",
+        "outcome": {
+          "train": "t1",
+          "base_sha": "aaa",
+          "head": "m1",
+          "checks": "none",
+          "units": [
+            {
+              "prs": [
+                1
+              ],
+              "outcome": "conflict",
+              "files": [
+                "src/a.ts",
+                "src/b.ts"
+              ],
+              "resolved": []
+            }
+          ],
+          "error": null
+        },
+        "checks": [],
+        "required": [
+          "gate"
+        ],
+        "expected": {
+          "state": "conflict",
+          "head": "m1",
+          "composed": [],
+          "conflicts": [
+            {
+              "prs": [
+                1
+              ],
+              "files": [
+                "src/a.ts",
+                "src/b.ts"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "pipeline error",
+        "outcome": {
+          "train": "t1",
+          "base_sha": "aaa",
+          "head": null,
+          "checks": "none",
+          "units": [],
+          "error": "fetch b12: not found"
+        },
+        "checks": [],
+        "required": [
+          "gate"
+        ],
+        "expected": {
+          "state": "error",
+          "head": null,
+          "composed": [],
+          "conflicts": []
+        }
+      },
+      {
+        "name": "the newest run of a check wins",
+        "outcome": {
+          "train": "t1",
+          "base_sha": "aaa",
+          "head": "h1",
+          "checks": "dispatched",
+          "units": [
+            {
+              "prs": [
+                1
+              ],
+              "outcome": "composed",
+              "files": [],
+              "resolved": []
+            }
+          ],
+          "error": null
+        },
+        "checks": [
+          {
+            "name": "gate",
+            "status": "completed",
+            "conclusion": "failure"
+          },
+          {
+            "name": "gate",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ],
+        "required": [
+          "gate"
+        ],
+        "expected": {
+          "state": "green",
+          "head": "h1",
+          "composed": [
+            [
+              1
+            ]
+          ],
+          "conflicts": []
+        }
+      }
+    ],
+    "lockfileDuplicates": [
+      {
+        "name": "erechner #3 + #4: both added the workspace crate einvoice-bigint, git merged Cargo.lock cleanly into two entries",
+        "path": "Cargo.lock",
+        "base": "version = 4\n\n[[package]]\nname = \"anyhow\"\nversion = \"0.1.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"84106828\"\n\n[[package]]\nname = \"einvoice-cli\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"einvoice-xml\"\nversion = \"0.1.0\"\ndependencies = [\n \"einvoice-cli\",\n \"num-traits\",\n]\n\n[[package]]\nname = \"zeta\"\nversion = \"0.1.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"58867093\"\ndependencies = [\n \"einvoice-core\",\n \"num-traits\",\n]\n",
+        "ours": "version = 4\n\n[[package]]\nname = \"anyhow\"\nversion = \"0.1.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"84106828\"\n\n[[package]]\nname = \"einvoice-bigint\"\nversion = \"0.1.0\"\ndependencies = [\n \"num-traits\",\n \"serde\",\n]\n\n[[package]]\nname = \"einvoice-cli\"\nversion = \"0.1.0\"\ndependencies = [\n \"einvoice-bigint\",\n]\n\n[[package]]\nname = \"einvoice-xml\"\nversion = \"0.1.0\"\ndependencies = [\n \"einvoice-cli\",\n \"num-traits\",\n]\n\n[[package]]\nname = \"zeta\"\nversion = \"0.1.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"58867093\"\ndependencies = [\n \"einvoice-bigint\",\n \"einvoice-core\",\n \"num-traits\",\n]\n",
+        "theirs": "version = 4\n\n[[package]]\nname = \"anyhow\"\nversion = \"0.1.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"84106828\"\ndependencies = [\n \"einvoice-bigint\",\n]\n\n[[package]]\nname = \"einvoice-bigint\"\nversion = \"0.1.0\"\ndependencies = [\n \"anyhow\",\n]\n\n[[package]]\nname = \"einvoice-cli\"\nversion = \"0.1.0\"\ndependencies = [\n \"einvoice-bigint\",\n]\n\n[[package]]\nname = \"einvoice-xml\"\nversion = \"0.1.0\"\ndependencies = [\n \"einvoice-cli\",\n \"num-traits\",\n]\n\n[[package]]\nname = \"serde\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"zeta\"\nversion = \"0.1.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"58867093\"\ndependencies = [\n \"einvoice-bigint\",\n \"einvoice-core\",\n \"num-traits\",\n]\n",
+        "text": "version = 4\n\n[[package]]\nname = \"anyhow\"\nversion = \"0.1.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"84106828\"\ndependencies = [\n \"einvoice-bigint\",\n]\n\n[[package]]\nname = \"einvoice-bigint\"\nversion = \"0.1.0\"\ndependencies = [\n \"anyhow\",\n]\n\n[[package]]\nname = \"einvoice-bigint\"\nversion = \"0.1.0\"\ndependencies = [\n \"num-traits\",\n \"serde\",\n]\n\n[[package]]\nname = \"einvoice-cli\"\nversion = \"0.1.0\"\ndependencies = [\n \"einvoice-bigint\",\n]\n\n[[package]]\nname = \"einvoice-xml\"\nversion = \"0.1.0\"\ndependencies = [\n \"einvoice-cli\",\n \"num-traits\",\n]\n\n[[package]]\nname = \"serde\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"zeta\"\nversion = \"0.1.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"58867093\"\ndependencies = [\n \"einvoice-bigint\",\n \"einvoice-core\",\n \"num-traits\",\n]\n",
+        "expected": [
+          "einvoice-bigint 0.1.0"
+        ]
+      },
+      {
+        "name": "a sound lock",
+        "path": "crates/x/Cargo.lock",
+        "text": "version = 4\n\n[[package]]\nname = \"anyhow\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"abc\"\n\n[[package]]\nname = \"einvoice-bigint\"\nversion = \"0.1.0\"\ndependencies = [\n \"anyhow\",\n]\n\n",
+        "expected": []
+      },
+      {
+        "name": "two versions of one crate are legal",
+        "path": "Cargo.lock",
+        "text": "version = 4\n\n[[package]]\nname = \"syn\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"abc\"\n\n[[package]]\nname = \"syn\"\nversion = \"2.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"abc\"\n\n",
+        "expected": []
+      },
+      {
+        "name": "one version from two sources is legal",
+        "path": "Cargo.lock",
+        "text": "version = 4\n\n[[package]]\nname = \"smithay\"\nversion = \"0.7.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"abc\"\n\n[[package]]\nname = \"smithay\"\nversion = \"0.7.0\"\nsource = \"git+https://github.com/Smithay/smithay#abc\"\nchecksum = \"abc\"\n\n",
+        "expected": []
+      },
+      {
+        "name": "a registry crate listed twice",
+        "path": "Cargo.lock",
+        "text": "version = 4\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"abc\"\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"abc\"\n\n",
+        "expected": [
+          "serde 1.0.0 (registry+https://github.com/rust-lang/crates.io-index)"
+        ]
+      },
+      {
+        "name": "not a lockfile this knows",
+        "path": "bun.lock",
+        "text": "[[package]]\nname = \"a\"\n[[package]]\nname = \"a\"\n",
+        "expected": []
+      }
+    ],
+    "checksModes": [
+      {
+        "name": "merge now, clean compose = skipped (instant)",
+        "input": {
+          "mode": "untested",
+          "composed": true,
+          "resolved": false,
+          "proven": false,
+          "drifted": false,
+          "behind": false,
+          "workflows": [
+            "ci.yml"
+          ]
+        },
+        "expected": "skipped"
+      },
+      {
+        "name": "merge now, a clean lockfile merge onto a moved base = dispatched",
+        "input": {
+          "mode": "untested",
+          "composed": true,
+          "resolved": false,
+          "proven": false,
+          "drifted": true,
+          "behind": false,
+          "workflows": [
+            "ci.yml"
+          ]
+        },
+        "expected": "dispatched"
+      },
+      {
+        "name": "merge now, the same lockfile unit onto an unmoved base = skipped",
+        "input": {
+          "mode": "untested",
+          "composed": true,
+          "resolved": false,
+          "proven": false,
+          "drifted": false,
+          "behind": false,
+          "workflows": [
+            "ci.yml"
+          ]
+        },
+        "expected": "skipped"
+      },
+      {
+        "name": "merge now, a clean compose of a PR behind the base (its checks ran on an older base) = dispatched",
+        "input": {
+          "mode": "untested",
+          "composed": true,
+          "resolved": false,
+          "proven": false,
+          "drifted": false,
+          "behind": true,
+          "workflows": [
+            "ci.yml"
+          ]
+        },
+        "expected": "dispatched"
+      },
+      {
+        "name": "merge now behind the base, no workflows = none",
+        "input": {
+          "mode": "untested",
+          "composed": true,
+          "resolved": false,
+          "proven": false,
+          "drifted": false,
+          "behind": true,
+          "workflows": []
+        },
+        "expected": "none"
+      },
+      {
+        "name": "merge now, a resolved conflict = dispatched",
+        "input": {
+          "mode": "untested",
+          "composed": true,
+          "resolved": true,
+          "proven": false,
+          "drifted": false,
+          "behind": false,
+          "workflows": [
+            "ci.yml"
+          ]
+        },
+        "expected": "dispatched"
+      },
+      {
+        "name": "merge now, a resolved conflict, no workflows = none",
+        "input": {
+          "mode": "untested",
+          "composed": true,
+          "resolved": true,
+          "proven": false,
+          "drifted": false,
+          "behind": false,
+          "workflows": []
+        },
+        "expected": "none"
+      },
+      {
+        "name": "test, a proven lone unit = proven",
+        "input": {
+          "mode": "test",
+          "composed": true,
+          "resolved": false,
+          "proven": true,
+          "drifted": false,
+          "behind": false,
+          "workflows": [
+            "ci.yml"
+          ]
+        },
+        "expected": "proven"
+      },
+      {
+        "name": "test = dispatched",
+        "input": {
+          "mode": "test",
+          "composed": true,
+          "resolved": true,
+          "proven": false,
+          "drifted": false,
+          "behind": false,
+          "workflows": [
+            "ci.yml"
+          ]
+        },
+        "expected": "dispatched"
+      },
+      {
+        "name": "nothing composed = none",
+        "input": {
+          "mode": "untested",
+          "composed": false,
+          "resolved": false,
+          "proven": false,
+          "drifted": false,
+          "behind": false,
+          "workflows": [
+            "ci.yml"
+          ]
+        },
+        "expected": "none"
+      }
+    ]
+  },
+  "texts": [
+    {
+      "kind": "merged",
+      "input": {
+        "numbers": [
+          12
+        ],
+        "base": "master"
+      },
+      "expected": "Merged #12 into master."
+    },
+    {
+      "kind": "merged",
+      "input": {
+        "numbers": [
+          12,
+          13,
+          15
+        ],
+        "base": "master",
+        "issues": [
+          "EXP-1",
+          "EXP-2",
+          "EXP-1"
+        ]
+      },
+      "expected": "Merged #12, #13, #15 into master (issues: EXP-1, EXP-2)."
+    },
+    {
+      "kind": "merged",
+      "input": {
+        "numbers": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "base": "master",
+        "issues": [
+          "A-1",
+          "A-2",
+          "A-3",
+          "A-4",
+          "A-5",
+          "A-6",
+          "A-7"
+        ]
+      },
+      "expected": "Merged #1, #2, #3, #4, #5, #6 into master (issues: A-1, A-2, A-3, A-4, A-5 +2)."
+    },
+    {
+      "kind": "conflict",
+      "input": {
+        "number": 12,
+        "base": "master",
+        "files": [
+          "apps/web/src/lib/sessions/send.ts",
+          "packages/domain-contract/contract.json"
+        ],
+        "attempts": 1
+      },
+      "expected": "Auto-merge of #12 hit a conflict with master in apps/web/src/lib/sessions/send.ts, packages/domain-contract/contract.json. Rebase onto master, resolve and push: it re-queues by itself (bounce 1 of 3)."
+    },
+    {
+      "kind": "failing",
+      "input": {
+        "number": 12,
+        "failing": [
+          {
+            "name": "gate",
+            "detailsUrl": "https://github.com/o/r/actions/runs/1"
+          },
+          {
+            "name": "e2e"
+          }
+        ],
+        "attempts": 2
+      },
+      "expected": "Auto-merge of #12 failed in the merge train: gate (https://github.com/o/r/actions/runs/1), e2e. Fix and push: it re-queues by itself (bounce 2 of 3)."
+    },
+    {
+      "kind": "held",
+      "input": {
+        "number": 12,
+        "reason": "bounces"
+      },
+      "expected": "Auto-merge of #12 stopped after 3 bounces. It waits for a person (Needs you); do not retry."
+    },
+    {
+      "kind": "held",
+      "input": {
+        "number": 12,
+        "reason": "timeout"
+      },
+      "expected": "Auto-merge of #12 stopped: not merged within 24 hours. It waits for a person (Needs you); do not retry."
+    },
+    {
+      "kind": "held",
+      "input": {
+        "number": 12,
+        "reason": "person"
+      },
+      "expected": "A person put #12 on hold. It does not merge until they resume it."
+    },
+    {
+      "kind": "stuck",
+      "input": {
+        "number": 12,
+        "reason": "bounces"
+      },
+      "expected": "Auto-merge stuck on #12 (3 bounces)."
+    },
+    {
+      "kind": "stuck",
+      "input": {
+        "number": 12,
+        "reason": "timeout"
+      },
+      "expected": "Auto-merge stuck on #12 (24 hours)."
+    },
+    {
+      "kind": "merged_now",
+      "input": {
+        "number": 3315,
+        "base": "master",
+        "by": "Danny",
+        "red": [
+          "gate"
+        ]
+      },
+      "expected": "Merged #3315 into master by Merge now (Danny), past red checks: gate."
+    },
+    {
+      "kind": "merged_now",
+      "input": {
+        "number": 12,
+        "base": "master",
+        "by": "Danny",
+        "red": []
+      },
+      "expected": "Merged #12 into master by Merge now (Danny)."
+    },
+    {
+      "kind": "merged_side",
+      "input": {
+        "numbers": [
+          3937
+        ],
+        "base": "exp/EXP-2374-pages",
+        "target": "master"
+      },
+      "expected": "Merged #3937 into exp/EXP-2374-pages. No open pull request takes exp/EXP-2374-pages to master, so this change is not on master yet: open one, or retarget your next PR to master."
+    },
+    {
+      "kind": "merge_now_queued",
+      "input": {
+        "number": 3315,
+        "red": [
+          "gate"
+        ],
+        "behind": [
+          3319,
+          3321
+        ]
+      },
+      "expected": "Merge now: #3315 lands next, untested, past red checks: gate, once the live run of #3319, #3321 finishes."
+    },
+    {
+      "kind": "merge_now_queued",
+      "input": {
+        "number": 12,
+        "red": [],
+        "behind": []
+      },
+      "expected": "Merge now: #12 lands next, untested."
+    }
+  ],
+  "mergeNowRules": {
+    "refusals": [
+      {
+        "name": "a red required check is no refusal: Merge now lands past it",
+        "input": {
+          "number": 3315,
+          "draft": false,
+          "personHold": false
+        },
+        "expected": null
+      },
+      {
+        "name": "a draft never lands",
+        "input": {
+          "number": 12,
+          "draft": true,
+          "personHold": false
+        },
+        "expected": "Can't merge #12 now: it is a draft. Mark it ready for review first."
+      },
+      {
+        "name": "a person's Hold stays theirs",
+        "input": {
+          "number": 12,
+          "draft": false,
+          "personHold": true
+        },
+        "expected": "Can't merge #12 now: a person put it on hold. Only their Resume lifts it."
+      },
+      {
+        "name": "draft first",
+        "input": {
+          "number": 12,
+          "draft": true,
+          "personHold": true
+        },
+        "expected": "Can't merge #12 now: it is a draft. Mark it ready for review first."
+      },
+      {
+        "name": "#FEED-307: a stacked PR never lands its parent unasked",
+        "input": {
+          "number": 12,
+          "draft": false,
+          "personHold": false,
+          "stackedOn": 11
+        },
+        "expected": "Can't merge #12 now: it is stacked on #11. Merge #11 first, or pass stack: true to land the whole stack."
+      }
+    ],
+    "followUps": [
+      {
+        "name": "a red batch's re-run yields to a queued Merge now",
+        "input": {
+          "followUp": true,
+          "mergeNowQueued": true,
+          "runIsMergeNow": false
+        },
+        "expected": "merge_now"
+      },
+      {
+        "name": "no Merge now queued: the re-run or next bisect half starts at once",
+        "input": {
+          "followUp": true,
+          "mergeNowQueued": false,
+          "runIsMergeNow": false
+        },
+        "expected": "follow_up"
+      },
+      {
+        "name": "a Merge now run's own re-run goes on",
+        "input": {
+          "followUp": true,
+          "mergeNowQueued": true,
+          "runIsMergeNow": true
+        },
+        "expected": "follow_up"
+      },
+      {
+        "name": "no follow-up: the queue picks (Merge now first)",
+        "input": {
+          "followUp": false,
+          "mergeNowQueued": true,
+          "runIsMergeNow": false
+        },
+        "expected": "queue"
+      }
+    ]
+  },
+  "routing": [
+    {
+      "name": "conflict goes to the live opener only",
+      "input": {
+        "outcome": "conflict",
+        "holdReason": null,
+        "opener": {
+          "id": "o1",
+          "live": true
+        },
+        "root": {
+          "id": "r1",
+          "ended": false
+        },
+        "assistant": "a1"
+      },
+      "expected": [
+        {
+          "sessionId": "o1",
+          "line": "pr",
+          "wakes": true
+        }
+      ]
+    },
+    {
+      "name": "failing falls back to the root once the opener ended",
+      "input": {
+        "outcome": "failing",
+        "holdReason": null,
+        "opener": {
+          "id": "o1",
+          "live": false
+        },
+        "root": {
+          "id": "r1",
+          "ended": false
+        },
+        "assistant": "a1"
+      },
+      "expected": [
+        {
+          "sessionId": "r1",
+          "line": "pr",
+          "wakes": true
+        }
+      ]
+    },
+    {
+      "name": "an ended root keeps the line unwoken",
+      "input": {
+        "outcome": "conflict",
+        "holdReason": null,
+        "opener": {
+          "id": "o1",
+          "live": false
+        },
+        "root": {
+          "id": "r1",
+          "ended": true
+        },
+        "assistant": "a1"
+      },
+      "expected": [
+        {
+          "sessionId": "r1",
+          "line": "pr",
+          "wakes": false
+        }
+      ]
+    },
+    {
+      "name": "merged: the opener and the starter's Assistant",
+      "input": {
+        "outcome": "merged",
+        "holdReason": null,
+        "opener": {
+          "id": "o1",
+          "live": true
+        },
+        "root": {
+          "id": "r1",
+          "ended": false
+        },
+        "assistant": "a1"
+      },
+      "expected": [
+        {
+          "sessionId": "o1",
+          "line": "pr",
+          "wakes": true
+        },
+        {
+          "sessionId": "a1",
+          "line": "assistant",
+          "wakes": true
+        }
+      ]
+    },
+    {
+      "name": "merged into an ended chat still tells the Assistant",
+      "input": {
+        "outcome": "merged",
+        "holdReason": null,
+        "opener": {
+          "id": "o1",
+          "live": false
+        },
+        "root": {
+          "id": "r1",
+          "ended": true
+        },
+        "assistant": "a1"
+      },
+      "expected": [
+        {
+          "sessionId": "r1",
+          "line": "pr",
+          "wakes": false
+        },
+        {
+          "sessionId": "a1",
+          "line": "assistant",
+          "wakes": true
+        }
+      ]
+    },
+    {
+      "name": "no Assistant = no second line",
+      "input": {
+        "outcome": "merged",
+        "holdReason": null,
+        "opener": {
+          "id": "o1",
+          "live": true
+        },
+        "root": {
+          "id": "r1",
+          "ended": false
+        },
+        "assistant": null
+      },
+      "expected": [
+        {
+          "sessionId": "o1",
+          "line": "pr",
+          "wakes": true
+        }
+      ]
+    },
+    {
+      "name": "the Assistant opened it: one line",
+      "input": {
+        "outcome": "merged",
+        "holdReason": null,
+        "opener": {
+          "id": "a1",
+          "live": true
+        },
+        "root": {
+          "id": "a1",
+          "ended": false
+        },
+        "assistant": "a1"
+      },
+      "expected": [
+        {
+          "sessionId": "a1",
+          "line": "pr",
+          "wakes": true
+        }
+      ]
+    },
+    {
+      "name": "stuck (bounces) reaches the Assistant",
+      "input": {
+        "outcome": "held",
+        "holdReason": "bounces",
+        "opener": {
+          "id": "o1",
+          "live": true
+        },
+        "root": {
+          "id": "r1",
+          "ended": false
+        },
+        "assistant": "a1"
+      },
+      "expected": [
+        {
+          "sessionId": "o1",
+          "line": "pr",
+          "wakes": true
+        },
+        {
+          "sessionId": "a1",
+          "line": "assistant",
+          "wakes": true
+        }
+      ]
+    },
+    {
+      "name": "a person's Hold never reaches the Assistant",
+      "input": {
+        "outcome": "held",
+        "holdReason": "person",
+        "opener": {
+          "id": "o1",
+          "live": true
+        },
+        "root": {
+          "id": "r1",
+          "ended": false
+        },
+        "assistant": "a1"
+      },
+      "expected": [
+        {
+          "sessionId": "o1",
+          "line": "pr",
+          "wakes": true
+        }
+      ]
+    }
+  ],
+  "assistantBatch": [
+    {
+      "name": "one line per Assistant per batch",
+      "base": "master",
+      "landed": [
+        {
+          "number": 12,
+          "assistant": "a1",
+          "issues": [
+            "EXP-1"
+          ]
+        },
+        {
+          "number": 13,
+          "assistant": "a2",
+          "issues": []
+        },
+        {
+          "number": 14,
+          "assistant": "a1",
+          "issues": [
+            "EXP-2",
+            "EXP-1"
+          ]
+        },
+        {
+          "number": 15,
+          "assistant": null,
+          "issues": [
+            "EXP-9"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "sessionId": "a1",
+          "text": "Merged #12, #14 into master (issues: EXP-1, EXP-2)."
+        },
+        {
+          "sessionId": "a2",
+          "text": "Merged #13 into master."
+        }
+      ]
+    }
+  ],
+  "stuckRow": [
+    {
+      "name": "held after 3 bounces, owner",
+      "input": {
+        "number": 12,
+        "state": "held",
+        "holdReason": "bounces",
+        "deviceOfflineSince": null,
+        "now": "2027-01-15T10:00:00.000Z",
+        "owner": true
+      },
+      "expected": {
+        "title": "Auto-merge stuck on #12",
+        "meta": "3 bounces",
+        "actions": [
+          "retry",
+          "merge-now",
+          "close-pr"
+        ]
+      }
+    },
+    {
+      "name": "held after 24 h, member: no Merge now",
+      "input": {
+        "number": 12,
+        "state": "held",
+        "holdReason": "timeout",
+        "deviceOfflineSince": null,
+        "now": "2027-01-15T10:00:00.000Z",
+        "owner": false
+      },
+      "expected": {
+        "title": "Auto-merge stuck on #12",
+        "meta": "24 hours",
+        "actions": [
+          "retry",
+          "close-pr"
+        ]
+      }
+    },
+    {
+      "name": "a person's Hold is no row",
+      "input": {
+        "number": 12,
+        "state": "held",
+        "holdReason": "person",
+        "deviceOfflineSince": null,
+        "now": "2027-01-15T10:00:00.000Z",
+        "owner": true
+      },
+      "expected": null
+    },
+    {
+      "name": "conflict, device offline 2 h",
+      "input": {
+        "number": 12,
+        "state": "conflict",
+        "holdReason": null,
+        "deviceOfflineSince": "2027-01-15T08:00:00.000Z",
+        "now": "2027-01-15T10:00:00.000Z",
+        "owner": true
+      },
+      "expected": {
+        "title": "Auto-merge stuck on #12",
+        "meta": "Device offline",
+        "actions": [
+          "retry",
+          "merge-now",
+          "close-pr"
+        ]
+      }
+    },
+    {
+      "name": "failing, device offline 1 h: waits",
+      "input": {
+        "number": 12,
+        "state": "failing",
+        "holdReason": null,
+        "deviceOfflineSince": "2027-01-15T09:00:00.000Z",
+        "now": "2027-01-15T10:00:00.000Z",
+        "owner": true
+      },
+      "expected": null
+    },
+    {
+      "name": "conflict, device online: the agent fixes it",
+      "input": {
+        "number": 12,
+        "state": "conflict",
+        "holdReason": null,
+        "deviceOfflineSince": null,
+        "now": "2027-01-15T10:00:00.000Z",
+        "owner": true
+      },
+      "expected": null
+    },
+    {
+      "name": "queued is never stuck",
+      "input": {
+        "number": 12,
+        "state": "queued",
+        "holdReason": null,
+        "deviceOfflineSince": null,
+        "now": "2027-01-15T10:00:00.000Z",
+        "owner": true
+      },
+      "expected": null
+    },
+    {
+      "name": "a no-CI hold is the agent's: no row",
+      "input": {
+        "number": 12,
+        "state": "held",
+        "holdReason": "no_checks",
+        "deviceOfflineSince": null,
+        "now": "2027-01-15T10:00:00.000Z",
+        "owner": true
+      },
+      "expected": null
+    },
+    {
+      "name": "a conflict hold is the agent's: no row",
+      "input": {
+        "number": 12,
+        "state": "held",
+        "holdReason": "conflict",
+        "deviceOfflineSince": null,
+        "now": "2027-01-15T10:00:00.000Z",
+        "owner": true
+      },
+      "expected": null
+    }
+  ],
+  "offlineSince": [
+    {
+      "name": "online: none",
+      "input": {
+        "opener": true,
+        "device": {
+          "online": true,
+          "lastSeenAt": "2027-01-15T09:59:00.000Z"
+        },
+        "updatedAt": "2027-01-15T07:00:00.000Z"
+      },
+      "expected": null
+    },
+    {
+      "name": "offline, last seen known: since the last heartbeat",
+      "input": {
+        "opener": true,
+        "device": {
+          "online": false,
+          "lastSeenAt": "2027-01-15T07:30:00.000Z"
+        },
+        "updatedAt": "2027-01-15T08:00:00.000Z"
+      },
+      "expected": "2027-01-15T07:30:00.000Z"
+    },
+    {
+      "name": "offline, last seen unknown: since the PR went conflict/failing",
+      "input": {
+        "opener": true,
+        "device": {
+          "online": false,
+          "lastSeenAt": null
+        },
+        "updatedAt": "2027-01-15T08:00:00.000Z"
+      },
+      "expected": "2027-01-15T08:00:00.000Z"
+    },
+    {
+      "name": "no device row synced: never online, since the PR went conflict/failing",
+      "input": {
+        "opener": true,
+        "device": null,
+        "updatedAt": "2027-01-15T08:00:00.000Z"
+      },
+      "expected": "2027-01-15T08:00:00.000Z"
+    },
+    {
+      "name": "no opener (or no device on it): none",
+      "input": {
+        "opener": false,
+        "device": null,
+        "updatedAt": "2027-01-15T08:00:00.000Z"
+      },
+      "expected": null
+    }
+  ],
+  "statusPill": [
+    {
+      "name": "draft",
+      "input": {
+        "state": "draft",
+        "wait": "draft",
+        "position": null,
+        "batchSize": null,
+        "holdReason": null,
+        "stack": false,
+        "checks": 3
+      },
+      "expected": {
+        "label": "Draft",
+        "glyph": "pr-draft",
+        "tone": "muted",
+        "primary": false,
+        "tap": "checks"
+      }
+    },
+    {
+      "name": "checks running",
+      "input": {
+        "state": "checks",
+        "wait": "checks",
+        "position": null,
+        "batchSize": null,
+        "holdReason": null,
+        "stack": false,
+        "checks": 3
+      },
+      "expected": {
+        "label": "Checks running",
+        "glyph": "spinner",
+        "tone": "muted",
+        "primary": false,
+        "tap": "checks"
+      }
+    },
+    {
+      "name": "the opener's subtree still works",
+      "input": {
+        "state": "checks",
+        "wait": "session",
+        "position": null,
+        "batchSize": null,
+        "holdReason": null,
+        "stack": false,
+        "checks": 3
+      },
+      "expected": {
+        "label": "Session working",
+        "glyph": "spinner",
+        "tone": "muted",
+        "primary": false,
+        "tap": "checks"
+      }
+    },
+    {
+      "name": "queued 2nd",
+      "input": {
+        "state": "queued",
+        "wait": null,
+        "position": 2,
+        "batchSize": null,
+        "holdReason": null,
+        "stack": false,
+        "checks": 3
+      },
+      "expected": {
+        "label": "Queued · 2nd",
+        "glyph": "ci-queued",
+        "tone": "muted",
+        "primary": false,
+        "tap": "checks"
+      }
+    },
+    {
+      "name": "queued 1st",
+      "input": {
+        "state": "queued",
+        "wait": null,
+        "position": 1,
+        "batchSize": null,
+        "holdReason": null,
+        "stack": false,
+        "checks": 3
+      },
+      "expected": {
+        "label": "Queued · 1st",
+        "glyph": "ci-queued",
+        "tone": "muted",
+        "primary": false,
+        "tap": "checks"
+      }
+    },
+    {
+      "name": "queued 11th",
+      "input": {
+        "state": "queued",
+        "wait": null,
+        "position": 11,
+        "batchSize": null,
+        "holdReason": null,
+        "stack": false,
+        "checks": 3
+      },
+      "expected": {
+        "label": "Queued · 11th",
+        "glyph": "ci-queued",
+        "tone": "muted",
+        "primary": false,
+        "tap": "checks"
+      }
+    },
+    {
+      "name": "queued 23rd",
+      "input": {
+        "state": "queued",
+        "wait": null,
+        "position": 23,
+        "batchSize": null,
+        "holdReason": null,
+        "stack": false,
+        "checks": 3
+      },
+      "expected": {
+        "label": "Queued · 23rd",
+        "glyph": "ci-queued",
+        "tone": "muted",
+        "primary": false,
+        "tap": "checks"
+      }
+    },
+    {
+      "name": "testing with 3",
+      "input": {
+        "state": "testing",
+        "wait": null,
+        "position": null,
+        "batchSize": 4,
+        "holdReason": null,
+        "stack": false,
+        "checks": 3
+      },
+      "expected": {
+        "label": "Testing with 3",
+        "glyph": "spinner",
+        "tone": "muted",
+        "primary": false,
+        "tap": "checks"
+      }
+    },
+    {
+      "name": "testing alone",
+      "input": {
+        "state": "testing",
+        "wait": null,
+        "position": null,
+        "batchSize": 1,
+        "holdReason": null,
+        "stack": false,
+        "checks": 3
+      },
+      "expected": {
+        "label": "Testing",
+        "glyph": "spinner",
+        "tone": "muted",
+        "primary": false,
+        "tap": "checks"
+      }
+    },
+    {
+      "name": "merged",
+      "input": {
+        "state": "merged",
+        "wait": null,
+        "position": null,
+        "batchSize": null,
+        "holdReason": null,
+        "stack": false,
+        "checks": 3
+      },
+      "expected": {
+        "label": "Merged",
+        "glyph": "pr-merged",
+        "tone": "muted",
+        "primary": false,
+        "tap": "checks"
+      }
+    },
+    {
+      "name": "conflict",
+      "input": {
+        "state": "conflict",
+        "wait": null,
+        "position": null,
+        "batchSize": null,
+        "holdReason": null,
+        "stack": false,
+        "checks": 3
+      },
+      "expected": {
+        "label": "Conflict",
+        "glyph": "pr-conflict",
+        "tone": "red",
+        "primary": false,
+        "tap": "checks"
+      }
+    },
+    {
+      "name": "checks failing",
+      "input": {
+        "state": "failing",
+        "wait": "failing",
+        "position": null,
+        "batchSize": null,
+        "holdReason": null,
+        "stack": false,
+        "checks": 3
+      },
+      "expected": {
+        "label": "Checks failing",
+        "glyph": "ci-failed",
+        "tone": "red",
+        "primary": false,
+        "tap": "checks"
+      }
+    },
+    {
+      "name": "on hold (a person)",
+      "input": {
+        "state": "held",
+        "wait": null,
+        "position": null,
+        "batchSize": null,
+        "holdReason": "person",
+        "stack": false,
+        "checks": 3
+      },
+      "expected": {
+        "label": "On hold",
+        "glyph": "pr-hold",
+        "tone": "muted",
+        "primary": false,
+        "tap": "checks"
+      }
+    },
+    {
+      "name": "stuck (the limits)",
+      "input": {
+        "state": "held",
+        "wait": null,
+        "position": null,
+        "batchSize": null,
+        "holdReason": "bounces",
+        "stack": false,
+        "checks": 3
+      },
+      "expected": {
+        "label": "Auto-merge stuck",
+        "glyph": "pr-hold",
+        "tone": "red",
+        "primary": false,
+        "tap": "checks"
+      }
+    },
+    {
+      "name": "no check rows = readonly",
+      "input": {
+        "state": "queued",
+        "wait": null,
+        "position": 3,
+        "batchSize": null,
+        "holdReason": null,
+        "stack": false,
+        "checks": 0
+      },
+      "expected": {
+        "label": "Queued · 3rd",
+        "glyph": "ci-queued",
+        "tone": "muted",
+        "primary": false,
+        "tap": null
+      }
+    },
+    {
+      "name": "approval mode: Needs approval, the only action",
+      "input": {
+        "state": "checks",
+        "wait": "approval",
+        "position": null,
+        "batchSize": null,
+        "holdReason": null,
+        "stack": false,
+        "checks": 0
+      },
+      "expected": {
+        "label": "Needs approval",
+        "glyph": "pr-merged",
+        "tone": "muted",
+        "primary": true,
+        "tap": "approve",
+        "confirm": "merge"
+      }
+    },
+    {
+      "name": "approval mode on a stack member",
+      "input": {
+        "state": "checks",
+        "wait": "approval",
+        "position": null,
+        "batchSize": null,
+        "holdReason": null,
+        "stack": true,
+        "checks": 3
+      },
+      "expected": {
+        "label": "Needs approval",
+        "glyph": "pr-merged",
+        "tone": "muted",
+        "primary": true,
+        "tap": "approve",
+        "confirm": "stack"
+      }
+    },
+    {
+      "name": "queued, the forge refused its landing: retrying (#FEED-314)",
+      "input": {
+        "state": "queued",
+        "wait": "forge",
+        "position": 1,
+        "batchSize": null,
+        "holdReason": null,
+        "stack": false,
+        "checks": 3
+      },
+      "expected": {
+        "label": "GitHub error, retrying",
+        "glyph": "ci-queued",
+        "tone": "red",
+        "primary": false,
+        "tap": "checks"
+      }
+    }
+  ],
+  "menu": [
+    {
+      "name": "no PR = no menu",
+      "input": {
+        "state": null,
+        "member": true,
+        "owner": false,
+        "checks": 2,
+        "mergeState": null
+      },
+      "expected": []
+    },
+    {
+      "name": "owner, queued: checks, Merge now, Hold, Close",
+      "input": {
+        "state": "open",
+        "member": true,
+        "owner": true,
+        "checks": 2,
+        "mergeState": "queued"
+      },
+      "expected": [
+        "checks",
+        "merge-now",
+        "hold",
+        "close-pr"
+      ]
+    },
+    {
+      "name": "member, queued: no Merge now",
+      "input": {
+        "state": "open",
+        "member": true,
+        "owner": false,
+        "checks": 2,
+        "mergeState": "queued"
+      },
+      "expected": [
+        "checks",
+        "hold",
+        "close-pr"
+      ]
+    },
+    {
+      "name": "viewer: checks only",
+      "input": {
+        "state": "open",
+        "member": false,
+        "owner": false,
+        "checks": 2,
+        "mergeState": "queued"
+      },
+      "expected": [
+        "checks"
+      ]
+    },
+    {
+      "name": "held: Resume",
+      "input": {
+        "state": "open",
+        "member": true,
+        "owner": true,
+        "checks": 2,
+        "mergeState": "held"
+      },
+      "expected": [
+        "checks",
+        "merge-now",
+        "resume",
+        "close-pr"
+      ]
+    },
+    {
+      "name": "conflict: no Merge now (it cannot land)",
+      "input": {
+        "state": "open",
+        "member": true,
+        "owner": true,
+        "checks": 0,
+        "mergeState": "conflict"
+      },
+      "expected": [
+        "hold",
+        "close-pr"
+      ]
+    },
+    {
+      "name": "draft: no Merge now, no Hold",
+      "input": {
+        "state": "draft",
+        "member": true,
+        "owner": true,
+        "checks": 2,
+        "mergeState": "draft"
+      },
+      "expected": [
+        "checks",
+        "close-pr"
+      ]
+    },
+    {
+      "name": "merged: checks only",
+      "input": {
+        "state": "merged",
+        "member": true,
+        "owner": true,
+        "checks": 2,
+        "mergeState": "merged"
+      },
+      "expected": [
+        "checks"
+      ]
+    },
+    {
+      "name": "closed: checks only",
+      "input": {
+        "state": "closed",
+        "member": true,
+        "owner": true,
+        "checks": 2,
+        "mergeState": "checks"
+      },
+      "expected": [
+        "checks"
+      ]
+    }
+  ]
+}

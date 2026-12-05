@@ -1,0 +1,329 @@
+{
+  "copy": {
+    "header": "New issue",
+    "titlePlaceholder": "Issue title",
+    "descriptionPlaceholder": "Add description...",
+    "create": "Create",
+    "untitled": "Untitled draft",
+    "leave": {
+      "title": "Save this issue as a draft?",
+      "discard": "Discard",
+      "keep": "Save draft",
+      "create": "Create issue"
+    },
+    "discardedElsewhere": "Draft discarded elsewhere"
+  },
+  "autosave": {
+    "debounceMs": 800
+  },
+  "concurrency": {
+    "discardedGraceMs": 3000
+  },
+  "exitPrompt": [
+    {
+      "case": "an empty draft leaves silently",
+      "hasContent": false,
+      "reopened": false,
+      "prompt": "none"
+    },
+    {
+      "case": "an emptied reopened draft leaves silently (deleted)",
+      "hasContent": false,
+      "reopened": true,
+      "prompt": "none"
+    },
+    {
+      "case": "a fresh New issue with content asks",
+      "hasContent": true,
+      "reopened": false,
+      "prompt": "leave"
+    },
+    {
+      "case": "a reopened draft with content saves and leaves",
+      "hasContent": true,
+      "reopened": true,
+      "prompt": "keep"
+    }
+  ],
+  "inboxDot": [
+    {
+      "case": "nothing unread, no drafts",
+      "unread": 0,
+      "drafts": 0,
+      "lit": false
+    },
+    {
+      "case": "unread only",
+      "unread": 2,
+      "drafts": 0,
+      "lit": true
+    },
+    {
+      "case": "a draft only",
+      "unread": 0,
+      "drafts": 1,
+      "lit": true
+    },
+    {
+      "case": "both",
+      "unread": 1,
+      "drafts": 3,
+      "lit": true
+    }
+  ],
+  "boards": [
+    {
+      "case": "two teams: by name, boards by sortOrder, ties by id, each row with its team",
+      "teams": [
+        {
+          "id": "t-2",
+          "name": "Zen",
+          "kind": "team"
+        },
+        {
+          "id": "t-1",
+          "name": "acme",
+          "kind": "team"
+        },
+        {
+          "id": "t-p",
+          "name": "A personal",
+          "kind": "personal"
+        }
+      ],
+      "boards": [
+        {
+          "id": "b-4",
+          "teamId": "t-2",
+          "sortOrder": 0
+        },
+        {
+          "id": "b-2",
+          "teamId": "t-1",
+          "sortOrder": 0
+        },
+        {
+          "id": "b-1",
+          "teamId": "t-1",
+          "sortOrder": 0
+        },
+        {
+          "id": "b-3",
+          "teamId": "t-1",
+          "sortOrder": -1
+        },
+        {
+          "id": "b-p",
+          "teamId": "t-p",
+          "sortOrder": 0
+        },
+        {
+          "id": "b-x",
+          "teamId": "t-x",
+          "sortOrder": 0
+        }
+      ],
+      "only": null,
+      "expected": {
+        "boards": [
+          "b-3",
+          "b-1",
+          "b-2",
+          "b-4"
+        ],
+        "showTeam": true
+      }
+    },
+    {
+      "case": "the second team holds no board: no team names",
+      "teams": [
+        {
+          "id": "t-1",
+          "name": "acme",
+          "kind": "team"
+        },
+        {
+          "id": "t-2",
+          "name": "Zen",
+          "kind": "team"
+        }
+      ],
+      "boards": [
+        {
+          "id": "b-1",
+          "teamId": "t-1",
+          "sortOrder": 1
+        },
+        {
+          "id": "b-2",
+          "teamId": "t-1",
+          "sortOrder": 0
+        }
+      ],
+      "only": null,
+      "expected": {
+        "boards": [
+          "b-2",
+          "b-1"
+        ],
+        "showTeam": false
+      }
+    },
+    {
+      "case": "held to one team (a chat's, a parent's, a share's)",
+      "teams": [
+        {
+          "id": "t-1",
+          "name": "acme",
+          "kind": "team"
+        },
+        {
+          "id": "t-2",
+          "name": "Zen",
+          "kind": "team"
+        }
+      ],
+      "boards": [
+        {
+          "id": "b-1",
+          "teamId": "t-1",
+          "sortOrder": 0
+        },
+        {
+          "id": "b-2",
+          "teamId": "t-2",
+          "sortOrder": 0
+        }
+      ],
+      "only": "t-2",
+      "expected": {
+        "boards": [
+          "b-2"
+        ],
+        "showTeam": false
+      }
+    },
+    {
+      "case": "nothing to offer",
+      "teams": [],
+      "boards": [
+        {
+          "id": "b-1",
+          "teamId": "t-1",
+          "sortOrder": 0
+        }
+      ],
+      "only": null,
+      "expected": {
+        "boards": [],
+        "showTeam": false
+      }
+    }
+  ],
+  "picks": [
+    {
+      "case": "another board of the same team: the board alone",
+      "draft": {
+        "teamId": "t-1",
+        "boardId": "b-1",
+        "statusId": "s-1",
+        "labelIds": [
+          "l-1"
+        ],
+        "assigneeId": "u-2",
+        "assigneeAgentId": null,
+        "priority": "high",
+        "dueDate": "2026-12-01",
+        "title": "Fix it",
+        "description": "Body"
+      },
+      "board": {
+        "id": "b-2",
+        "teamId": "t-1"
+      },
+      "soleMemberId": null,
+      "expected": {
+        "teamId": "t-1",
+        "boardId": "b-2",
+        "statusId": "s-1",
+        "labelIds": [
+          "l-1"
+        ],
+        "assigneeId": "u-2",
+        "assigneeAgentId": null,
+        "priority": "high",
+        "dueDate": "2026-12-01",
+        "title": "Fix it",
+        "description": "Body"
+      }
+    },
+    {
+      "case": "another team's board: the team's things go",
+      "draft": {
+        "teamId": "t-1",
+        "boardId": "b-1",
+        "statusId": "s-1",
+        "labelIds": [
+          "l-1"
+        ],
+        "assigneeId": "u-2",
+        "assigneeAgentId": null,
+        "priority": "high",
+        "dueDate": "2026-12-01",
+        "title": "Fix it",
+        "description": "Body"
+      },
+      "board": {
+        "id": "b-9",
+        "teamId": "t-2"
+      },
+      "soleMemberId": null,
+      "expected": {
+        "teamId": "t-2",
+        "boardId": "b-9",
+        "statusId": null,
+        "labelIds": [],
+        "assigneeId": null,
+        "assigneeAgentId": null,
+        "priority": "high",
+        "dueDate": "2026-12-01",
+        "title": "Fix it",
+        "description": "Body"
+      }
+    },
+    {
+      "case": "another team's board with one member: theirs",
+      "draft": {
+        "teamId": "t-1",
+        "boardId": "b-1",
+        "statusId": "s-1",
+        "labelIds": [
+          "l-1"
+        ],
+        "assigneeId": null,
+        "assigneeAgentId": "a-1",
+        "priority": "high",
+        "dueDate": "2026-12-01",
+        "title": "Fix it",
+        "description": "Body"
+      },
+      "board": {
+        "id": "b-9",
+        "teamId": "t-2"
+      },
+      "soleMemberId": "u-1",
+      "expected": {
+        "teamId": "t-2",
+        "boardId": "b-9",
+        "statusId": null,
+        "labelIds": [],
+        "assigneeId": "u-1",
+        "assigneeAgentId": null,
+        "priority": "high",
+        "dueDate": "2026-12-01",
+        "title": "Fix it",
+        "description": "Body"
+      }
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 // (`sessions.brief`). Pure and byte-locked by `fixtures/session-brief.json`.
 // The server is the only caller; the device reads the result.
 
-import fixture from "../fixtures/session-brief.json" with { type: "json" }
+import fixture from "../fixtures-runtime/session-brief.json" with { type: "json" }
 import contractJson from "../contract.json" with { type: "json" }
 
 /** EXP-1584: an issue as a brief names it (its description rides along). */

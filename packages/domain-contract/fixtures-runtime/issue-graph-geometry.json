@@ -1,0 +1,261 @@
+{
+  "constants": {
+    "nodeWidth": 176,
+    "nodeHeight": 28,
+    "waveGap": 24,
+    "laneGap": 12,
+    "inset": 4,
+    "maxViewWidth": 520,
+    "maxViewHeight": 320,
+    "edgeStroke": 1.25,
+    "ringWidth": 1,
+    "nodeRadius": 6,
+    "railGutter": 8,
+    "railNodeWidth": 24,
+    "railDot": 10,
+    "railDotRing": 2,
+    "compactNodeWidth": 112
+  },
+  "sizes": [
+    {
+      "name": "no node draws nothing",
+      "waves": 0,
+      "lanes": 0,
+      "width": 0,
+      "height": 0,
+      "viewWidth": 0,
+      "viewHeight": 0
+    },
+    {
+      "name": "one node",
+      "waves": 1,
+      "lanes": 1,
+      "width": 184,
+      "height": 36,
+      "viewWidth": 184,
+      "viewHeight": 36
+    },
+    {
+      "name": "two waves stack",
+      "waves": 2,
+      "lanes": 1,
+      "width": 184,
+      "height": 88,
+      "viewWidth": 184,
+      "viewHeight": 88
+    },
+    {
+      "name": "three lanes scroll sideways",
+      "waves": 1,
+      "lanes": 3,
+      "width": 560,
+      "height": 36,
+      "viewWidth": 520,
+      "viewHeight": 36
+    },
+    {
+      "name": "seven waves scroll down",
+      "waves": 7,
+      "lanes": 1,
+      "width": 184,
+      "height": 348,
+      "viewWidth": 184,
+      "viewHeight": 320
+    }
+  ],
+  "origins": [
+    {
+      "wave": 0,
+      "lane": 0,
+      "x": 4,
+      "y": 4
+    },
+    {
+      "wave": 1,
+      "lane": 0,
+      "x": 4,
+      "y": 56
+    },
+    {
+      "wave": 2,
+      "lane": 3,
+      "x": 568,
+      "y": 108
+    }
+  ],
+  "edges": [
+    {
+      "name": "a forward edge bends on the gap's middle",
+      "from": {
+        "wave": 0,
+        "lane": 0
+      },
+      "to": {
+        "wave": 1,
+        "lane": 1
+      },
+      "start": {
+        "x": 92,
+        "y": 32
+      },
+      "control1": {
+        "x": 92,
+        "y": 44
+      },
+      "control2": {
+        "x": 280,
+        "y": 44
+      },
+      "end": {
+        "x": 280,
+        "y": 56
+      }
+    },
+    {
+      "name": "a skipping edge stays level",
+      "from": {
+        "wave": 0,
+        "lane": 0
+      },
+      "to": {
+        "wave": 2,
+        "lane": 0
+      },
+      "start": {
+        "x": 92,
+        "y": 32
+      },
+      "control1": {
+        "x": 92,
+        "y": 70
+      },
+      "control2": {
+        "x": 92,
+        "y": 70
+      },
+      "end": {
+        "x": 92,
+        "y": 108
+      }
+    },
+    {
+      "name": "a backward cycle edge bows by half its run",
+      "from": {
+        "wave": 1,
+        "lane": 0
+      },
+      "to": {
+        "wave": 0,
+        "lane": 1
+      },
+      "start": {
+        "x": 92,
+        "y": 84
+      },
+      "control1": {
+        "x": 92,
+        "y": 124
+      },
+      "control2": {
+        "x": 280,
+        "y": -36
+      },
+      "end": {
+        "x": 280,
+        "y": 4
+      }
+    }
+  ],
+  "compact": {
+    "sizes": [
+      {
+        "name": "three lanes fit compact",
+        "waves": 1,
+        "lanes": 3,
+        "width": 368,
+        "height": 36,
+        "viewWidth": 368,
+        "viewHeight": 36
+      },
+      {
+        "name": "three waves stack compact",
+        "waves": 3,
+        "lanes": 1,
+        "width": 120,
+        "height": 140,
+        "viewWidth": 120,
+        "viewHeight": 140
+      }
+    ],
+    "origins": [
+      {
+        "wave": 0,
+        "lane": 1,
+        "x": 128,
+        "y": 4
+      },
+      {
+        "wave": 2,
+        "lane": 2,
+        "x": 252,
+        "y": 108
+      }
+    ],
+    "edges": [
+      {
+        "name": "a compact edge leaves the narrow box",
+        "from": {
+          "wave": 0,
+          "lane": 0
+        },
+        "to": {
+          "wave": 1,
+          "lane": 0
+        },
+        "start": {
+          "x": 60,
+          "y": 32
+        },
+        "control1": {
+          "x": 60,
+          "y": 44
+        },
+        "control2": {
+          "x": 60,
+          "y": 44
+        },
+        "end": {
+          "x": 60,
+          "y": 56
+        }
+      },
+      {
+        "name": "a compact cycle edge bows by half its run",
+        "from": {
+          "wave": 1,
+          "lane": 0
+        },
+        "to": {
+          "wave": 0,
+          "lane": 1
+        },
+        "start": {
+          "x": 60,
+          "y": 84
+        },
+        "control1": {
+          "x": 60,
+          "y": 124
+        },
+        "control2": {
+          "x": 184,
+          "y": -36
+        },
+        "end": {
+          "x": 184,
+          "y": 4
+        }
+      }
+    ]
+  }
+}

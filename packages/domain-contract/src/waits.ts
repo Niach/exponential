@@ -5,7 +5,7 @@
 // host already syncs (the watch's stored `label` is only the fallback), so a
 // session that got its name or issue after the watch was set reads right.
 
-import fixture from "../fixtures/waits.json" with { type: "json" }
+import fixture from "../fixtures-runtime/waits.json" with { type: "json" }
 
 export const WAITS = {
   copy: fixture.copy,

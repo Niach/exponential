@@ -22,12 +22,13 @@
 //     with that team's picks before and after the move;
 //   * #EXP-1989: on a member who already moved, and with nobody to move, the
 //     file changes only the index; the index refuses a second Assistant row.
+import agentSettingsFixture from "@exp/domain-contract/fixtures/agent-settings.json" with { type: "json" }
 import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterAll, describe, expect, it, vi } from "vitest"
 import { and, eq, inArray, sql } from "drizzle-orm"
-import { ASSISTANT_MOVE, assistantMoveOf } from "@exp/domain-contract/agent-settings"
+import { assistantMoveOf } from "@exp/domain-contract/agent-settings"
 import {
   b64urlEncode,
   generateTreeKey,
@@ -313,7 +314,7 @@ describe.skipIf(!ready.ok)(`the Assistant move's migration (#EXP-1986, #EXP-1989
   }, 60_000)
 
   it(`replays keepCases on SQL rows (no conversation = the newest row; ties to the lower id)`, async () => {
-    for (const c of ASSISTANT_MOVE.keepCases) {
+    for (const c of agentSettingsFixture.assistant.move.keepCases) {
       const owners = new Map<string, string>()
       for (const a of c.assistants) if (!owners.has(a.ownerId)) owners.set(a.ownerId, await user())
       const deskOf = new Map<string, string>()

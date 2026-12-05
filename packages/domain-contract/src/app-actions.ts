@@ -4,7 +4,7 @@
 // `exponential_<noun>_<op>` functions exist, what a name resolves to, what a
 // package declares, what an app's grants allow, and the consent card's words.
 
-import fixture from "../fixtures/app-actions.json" with { type: "json" }
+import fixture from "../fixtures-runtime/app-actions.json" with { type: "json" }
 import contract from "../contract.json" with { type: "json" }
 
 export const APP_ACTION_PREFIX = fixture.prefix

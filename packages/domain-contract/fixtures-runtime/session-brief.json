@@ -1,0 +1,44 @@
+{
+  "headings": {
+    "request": "Request",
+    "issues": "Issues",
+    "parent": "Parent",
+    "call": "Call",
+    "recent": "Recent messages",
+    "work": "Open work",
+    "ci": "CI"
+  },
+  "parent": "You are a sub-session (depth {depth} of {maxDepth}) of \"{title}\". Base your work on its branch: `git fetch origin {branch} && git reset --hard origin/{branch}` before any edit, then open your PR with `pr_open({base: \"{branch}\"})`.",
+  "parentNoBranch": "You are a sub-session (depth {depth} of {maxDepth}) of \"{title}\".",
+  "empty": "Wait for the next message.",
+  "call": "You are on a voice call with the person, answering for their chat \"{title}\" (session {chatId}). Read it with exponential_sessions {op: \"get\", id: \"{chatId}\"}; hand bigger work to it as a message: exponential_sessions_send {sessionId: \"{chatId}\", text}.",
+  "recentMax": 12,
+  "recentLineMax": 300,
+  "starterCi": "This repository has no CI yet. In your pull request, add `.exponential/ci.json` with one job that runs the project's checks (tests, a typecheck or a build), keeping `runsOn: [\"linux\"]`. Start from:\n\n```json\n{pipeline}\n```",
+  "starterPipeline": {
+    "version": 1,
+    "name": "ci",
+    "on": {
+      "push": {
+        "branches": [
+          "main"
+        ]
+      },
+      "pull_request": {},
+      "merge_train": {}
+    },
+    "jobs": {
+      "test": {
+        "runsOn": [
+          "linux"
+        ],
+        "steps": [
+          {
+            "name": "Test",
+            "run": "echo \"Replace with the project's test command\""
+          }
+        ]
+      }
+    }
+  }
+}

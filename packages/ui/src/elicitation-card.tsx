@@ -6,7 +6,7 @@ import {
 } from "@exp/domain-contract/elicitation-card"
 import { askDockTitle } from "@exp/domain-contract/ask-dock"
 import type { SessionChatRow } from "@exp/domain-contract/session-tree"
-import fixture from "@exp/domain-contract/fixtures/elicitation-card.json"
+import fixture from "@exp/domain-contract/fixtures-runtime/elicitation-card.json"
 import { AskAnsweredLine, AskCard, AskDismissedCard, AskPrompt } from "./ask-card"
 import { Button } from "./button"
 import { conceptIcon } from "./icons.generated"

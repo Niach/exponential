@@ -1,0 +1,561 @@
+{
+  "cardClearFields": [
+    "kind",
+    "messageId",
+    "sessionId",
+    "issueId",
+    "pullRequestId",
+    "event",
+    "status",
+    "final",
+    "decision",
+    "fresh",
+    "answered",
+    "pictures",
+    "story",
+    "result"
+  ],
+  "tree": {
+    "epoch": 1,
+    "secret": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "publicKey": "NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQ"
+  },
+  "rotatedTree": {
+    "epoch": 2,
+    "secret": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "publicKey": "Z13VdO13iTELPS52gfN5C0ZsdzsVIf7PNld5WDcepS8"
+  },
+  "install": {
+    "secret": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+    "x25519Public": "YFpyXSpK3-6xop4X7dYhwbdZPujNvESsbEq24vgF0jw"
+  },
+  "wrap": {
+    "ephemeralSecret": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "treeSecret": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "installPublic": "YFpyXSpK3-6xop4X7dYhwbdZPujNvESsbEq24vgF0jw",
+    "wrapped": "AdwsyjHo5Du9kd_35HXMozR-tHgQfVvXZaukrkoww11E6EeH8uSz-edwQGZU1jJHdByTUhciGDkq1xHI7GPNYW3UWrIZNugvynIC4Y-pvPtA",
+    "bytes": 81
+  },
+  "body": {
+    "ephemeralSecret": "e0dfdedddcdbdad9d8d7d6d5d4d3d2d1d0cfcecdcccbcac9c8c7c6c5c4c3c2c1",
+    "treePublicKey": "NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQ",
+    "epoch": 1,
+    "text": "Ship it — grüße ✓!",
+    "envelope": "exp-sealed:v1:1:AYsCOx8lBRJ8LRTDp3GD6_0qIFYbGL2LLz7KMCv4ZNw79u6Or0A27_5T2Yk8R8VUm_tezSyH7hoTYUIe7d8Wqv7CMvNs7OEffg"
+  },
+  "card": {
+    "ephemeralSecret": "9f9e9d9c9b9a999897969594939291908f8e8d8c8b8a89888786858483828180",
+    "treePublicKey": "NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQ",
+    "epoch": 1,
+    "splits": [
+      {
+        "name": "question (open)",
+        "card": {
+          "custom": true,
+          "kind": "question",
+          "multi": false,
+          "optionDescriptions": [
+            "The server",
+            null
+          ],
+          "options": [
+            "Postgres",
+            "SQLite"
+          ],
+          "question": "Which database?"
+        },
+        "clear": {
+          "kind": "question"
+        },
+        "plaintext": "{\"custom\":true,\"kind\":\"question\",\"multi\":false,\"optionDescriptions\":[\"The server\",null],\"options\":[\"Postgres\",\"SQLite\"],\"question\":\"Which database?\"}",
+        "envelope": {
+          "kind": "question",
+          "sealed": "v1:1:Af-MHZkKC6Lyhoz6H0VpfYpPYW9FCZ4jTvJ4iAQCYc5pLxZM2AJriJcdhMisLfh21tMlDmrEfktdI15eESxl28XTBFJi8zr2Az5YTLu9ab9OZmLqBiyUobS-DSTjJj7AWH3FN2VltYJyOS4mxEiNFaFHY_AWaazy40nl4z45iYm97hQUar85L1HmqyrZR9JdutyuztVoNhxN8Gbu-OyyW8JfIqa5l6nv5JsYtawT7tPrX0kjb6iJZNEHdgJHEIgIvyp_K3Hi"
+        }
+      },
+      {
+        "name": "question (answered)",
+        "card": {
+          "answer": "Postgres",
+          "answers": [
+            "Postgres"
+          ],
+          "kind": "question",
+          "options": [
+            "Postgres",
+            "SQLite"
+          ],
+          "question": "Which database?"
+        },
+        "clear": {
+          "kind": "question",
+          "answered": true
+        },
+        "plaintext": "{\"answer\":\"Postgres\",\"answers\":[\"Postgres\"],\"kind\":\"question\",\"options\":[\"Postgres\",\"SQLite\"],\"question\":\"Which database?\"}",
+        "envelope": {
+          "kind": "question",
+          "answered": true,
+          "sealed": "v1:1:Af-MHZkKC6Lyhoz6H0VpfYpPYW9FCZ4jTvJ4iAQCYc5pLxZOwwJogogdhJ6ON-4uk8opEyzKZghCJUxIFzYoj7zddlBk6yntRHcccPvsZ_oCbTCkTTKPgKK5BznkdGaLWGPCfDBQ5PQgBywFzkmPF6EAPLxPJ5P-gwL-9mgNysW_uUs8PIY5Mge7-xjCDJ0XyemD08BvdTIE7TXmki23A5y6jU2JfA60IfftTg"
+        }
+      },
+      {
+        "name": "plan (waiting)",
+        "card": {
+          "fresh": false,
+          "kind": "plan",
+          "pictures": [
+            {
+              "attachmentId": "00000000-0000-4000-8000-0000000000a1",
+              "height": 600,
+              "label": "web-before",
+              "width": 800
+            }
+          ],
+          "plan": "## Plan\n1. Schema\n2. Router",
+          "questions": [
+            {
+              "id": "scope",
+              "options": [
+                {
+                  "label": "All"
+                }
+              ],
+              "prompt": "Scope?"
+            }
+          ]
+        },
+        "clear": {
+          "kind": "plan",
+          "fresh": false,
+          "pictures": [
+            {
+              "label": "web-before",
+              "attachmentId": "00000000-0000-4000-8000-0000000000a1"
+            }
+          ]
+        },
+        "plaintext": "{\"fresh\":false,\"kind\":\"plan\",\"pictures\":[{\"attachmentId\":\"00000000-0000-4000-8000-0000000000a1\",\"height\":600,\"label\":\"web-before\",\"width\":800}],\"plan\":\"## Plan\\n1. Schema\\n2. Router\",\"questions\":[{\"id\":\"scope\",\"options\":[{\"label\":\"All\"}],\"prompt\":\"Scope?\"}]}",
+        "envelope": {
+          "kind": "plan",
+          "fresh": false,
+          "pictures": [
+            {
+              "label": "web-before",
+              "attachmentId": "00000000-0000-4000-8000-0000000000a1"
+            }
+          ],
+          "sealed": "v1:1:Af-MHZkKC6Lyhoz6H0VpfYpPYW9FCZ4jTvJ4iAQCYc5pLxZJ3xRsj9gF2N2yK_h21tMlDmrEfktcOlpDR2koxY6cUkpl-j29G19FD7a6ePIPYX_7ATezgfP3TGa6ZnqZByOGOG8Op-Y3aD5lkRfDQONVYq5TNfCf_1u6o3ox18Xi7kYqIYg-KAe773-aSdwTiO-Hy4M3NjYEsDr5-PmpQMgTLL7sqaXy79EC6f1X8uymDlxwLLvO0TIzRknfMnseFSvtzoL9fEhkVtwUmYEy1x8g-_KzXuWleKmkSJRz_xEKzunNBrVXP8kf1O1VAaXjxl4pGteUeT3ng0sA_9L-Tl0RfKj5BMS4G8m52gIZgnJV_ZwhQ2Xivt6lXEqAx4R2gL_Hcq2n-Rrx_Ece9n2mLjo1pw"
+        }
+      },
+      {
+        "name": "plan (approved)",
+        "card": {
+          "answers": {
+            "scope": [
+              "All"
+            ]
+          },
+          "decision": "approved",
+          "feedback": "Go",
+          "fresh": true,
+          "kind": "plan",
+          "plan": "## Plan\n1. Schema"
+        },
+        "clear": {
+          "kind": "plan",
+          "decision": "approved",
+          "fresh": true,
+          "answered": true
+        },
+        "plaintext": "{\"answers\":{\"scope\":[\"All\"]},\"decision\":\"approved\",\"feedback\":\"Go\",\"fresh\":true,\"kind\":\"plan\",\"plan\":\"## Plan\\n1. Schema\"}",
+        "envelope": {
+          "kind": "plan",
+          "decision": "approved",
+          "fresh": true,
+          "answered": true,
+          "sealed": "v1:1:Af-MHZkKC6Lyhoz6H0VpfYpPYW9FCZ4jTvJ4iAQCYc5pLxZOwwJogohMnIaleu45m8gpQjS9ZihAOhlwGGko0YKcT0x-8CC9GyZfXae8Y-UJbTCyTSWfgLWvDzXhdHCLcHyUOX1Y5bNpNCxv1UiOFf9HJPcNYeKV7Rvm8iRyysW-oE8hatV0fwahiSPLC6IR2KPC9MJlcSwA8GoEddXv-vUn1PjqJ3FdIdIl"
+        }
+      },
+      {
+        "name": "subagent",
+        "card": {
+          "kind": "subagent",
+          "status": "running",
+          "summary": "Found three callers",
+          "title": "Explore the router"
+        },
+        "clear": {
+          "kind": "subagent",
+          "status": "running"
+        },
+        "plaintext": "{\"kind\":\"subagent\",\"status\":\"running\",\"summary\":\"Found three callers\",\"title\":\"Explore the router\"}",
+        "envelope": {
+          "kind": "subagent",
+          "status": "running",
+          "sealed": "v1:1:Af-MHZkKC6Lyhoz6H0VpfYpPYW9FCZ4jTvJ4iAQCYc5pLxZExB97xcAdzcm8Ofo_msxuTCyVMAhYI0gPX2d4wImRT1FwvWK9UnFTQLa8dbFWK1TxGi2exaWlHDPvdinIW3_TZywcu_RuNXo5xBjBUpYdP_IMd6WPuwPvszg_k5OrvgwynXjPTol0DfFdh9AY6PJotA"
+        }
+      },
+      {
+        "name": "session",
+        "card": {
+          "kind": "session",
+          "sessionId": "00000000-0000-4000-8000-000000000001"
+        },
+        "clear": {
+          "kind": "session",
+          "sessionId": "00000000-0000-4000-8000-000000000001"
+        },
+        "plaintext": "{\"kind\":\"session\",\"sessionId\":\"00000000-0000-4000-8000-000000000001\"}",
+        "envelope": {
+          "kind": "session",
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "sealed": "v1:1:Af-MHZkKC6Lyhoz6H0VpfYpPYW9FCZ4jTvJ4iAQCYc5pLxZExB97xcAdzdmtK_Q1mppgQn2DNxpFOVVkAWcwl9fPFg8nr36vDDQOHefjOKNcOT-mX3PKyOH9Xma6ZnqZByOGJH1DXDVX6_2-BpP0v7HjIiqLJA"
+        }
+      },
+      {
+        "name": "picture",
+        "card": {
+          "attachmentId": "00000000-0000-4000-8000-0000000000a2",
+          "caption": "The new dock",
+          "height": 720,
+          "kind": "picture",
+          "width": 1280
+        },
+        "clear": {
+          "kind": "picture"
+        },
+        "plaintext": "{\"attachmentId\":\"00000000-0000-4000-8000-0000000000a2\",\"caption\":\"The new dock\",\"height\":720,\"kind\":\"picture\",\"width\":1280}",
+        "envelope": {
+          "kind": "picture",
+          "sealed": "v1:1:Af-MHZkKC6Lyhoz6H0VpfYpPYW9FCZ4jTvJ4iAQCYc5pLxZO2QV-hJJS29KqEfl4zpp8UD7WdFkcZhYdVXU6mNPPFg86p36vESkOHef-PKNcOSKuDnHYyfOuDyb-PyXHFSmUQTdbt7h_Ky4xzlmQUv9HJ_sKYqjb7VG9oXp8xIynokptcs0mNUb1rD3PR9JdnuSG08kvLnBT6ifmNUG50iQJXSq-hXKtccYy8Q"
+        }
+      },
+      {
+        "name": "event",
+        "card": {
+          "event": "pr_merge_refused",
+          "headSha": "0a1b2c3d",
+          "issueId": "00000000-0000-4000-8000-000000000011",
+          "kind": "event",
+          "pullRequestId": "00000000-0000-4000-8000-000000000021",
+          "sessionId": "00000000-0000-4000-8000-000000000001"
+        },
+        "clear": {
+          "kind": "event",
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "issueId": "00000000-0000-4000-8000-000000000011",
+          "pullRequestId": "00000000-0000-4000-8000-000000000021",
+          "event": "pr_merge_refused"
+        },
+        "plaintext": "{\"event\":\"pr_merge_refused\",\"headSha\":\"0a1b2c3d\",\"issueId\":\"00000000-0000-4000-8000-000000000011\",\"kind\":\"event\",\"pullRequestId\":\"00000000-0000-4000-8000-000000000021\",\"sessionId\":\"00000000-0000-4000-8000-000000000001\"}",
+        "envelope": {
+          "kind": "event",
+          "sessionId": "00000000-0000-4000-8000-000000000001",
+          "issueId": "00000000-0000-4000-8000-000000000011",
+          "pullRequestId": "00000000-0000-4000-8000-000000000021",
+          "event": "pr_merge_refused",
+          "sealed": "v1:1:Af-MHZkKC6Lyhoz6H0VpfYpPYW9FCZ4jTvJ4iAQCYc5pLxZK2xRxk9gFnMysB_A_ht8pP3yDIhxfM18PSWdi0IabdVd2vXS9EWUPT-WtP_dOJTD3HDCPgJipTGyoZnqZByOGJW8Tp-YqbCNhkQrLXetVf65ONfCf_1u6o3pg1tb_7gJtI4Y4OAe7-yrcAJALy6HA19RheBMEo2L-7uuPVo8LIqyr8PG2t8MI_P1Xv4GnGBwsffjU2yAgSFm_bipAeXXs0JKcLgItGc4thMB1mCMG6qTsDve5aujhHdc3u05Ujfvaaf5FZoAF3v8WT_qjk0w1CIjUPWS43BpfbmKyqW4qhtDv3RAxbGJgnQ"
+        }
+      },
+      {
+        "name": "thread_started",
+        "card": {
+          "kind": "thread_started",
+          "sessionId": "00000000-0000-4000-8000-000000000002"
+        },
+        "clear": {
+          "kind": "thread_started",
+          "sessionId": "00000000-0000-4000-8000-000000000002"
+        },
+        "plaintext": "{\"kind\":\"thread_started\",\"sessionId\":\"00000000-0000-4000-8000-000000000002\"}",
+        "envelope": {
+          "kind": "thread_started",
+          "sessionId": "00000000-0000-4000-8000-000000000002",
+          "sealed": "v1:1:Af-MHZkKC6Lyhoz6H0VpfYpPYW9FCZ4jTvJ4iAQCYc5pLxZExB97xcAdytSsPfw-q8s4AXySIQ0OehleADZ53IiRb1s1pWyvETQOHef-PL5cOSKuQnfK1eHgVma6ZmeZByOGJW8Op-YqbDx33FfVRSPb2078jkzKvwgxWSQ"
+        }
+      },
+      {
+        "name": "report",
+        "card": {
+          "final": true,
+          "kind": "report",
+          "sessionId": "00000000-0000-4000-8000-000000000003",
+          "summary": "Merged #1400; tests green"
+        },
+        "clear": {
+          "kind": "report",
+          "sessionId": "00000000-0000-4000-8000-000000000003",
+          "final": true
+        },
+        "plaintext": "{\"final\":true,\"kind\":\"report\",\"sessionId\":\"00000000-0000-4000-8000-000000000003\",\"summary\":\"Merged #1400; tests green\"}",
+        "envelope": {
+          "kind": "report",
+          "sessionId": "00000000-0000-4000-8000-000000000003",
+          "final": true,
+          "sealed": "v1:1:Af-MHZkKC6Lyhoz6H0VpfYpPYW9FCZ4jTvJ4iAQCYc5pLxZJxB9-i9gFys6rPbF4n9EiBCzcZhtJJlRfEWcml5SaVUx-8CDWRSYED-f-PKNcOSKuQnPK1eHgWma6ZmeRByOGOG8Op-YqbD5lkQrLQ_FJbe0WaK3OvRKoqWgdg5WpqUpva95ibBW6-TvPFooMyeqQwsRjNjyt1N1fE9cAgQVMmp_87106"
+        }
+      },
+      {
+        "name": "ask",
+        "card": {
+          "kind": "ask",
+          "messageId": "00000000-0000-4000-8000-000000000031",
+          "sessionId": "00000000-0000-4000-8000-000000000003"
+        },
+        "clear": {
+          "kind": "ask",
+          "messageId": "00000000-0000-4000-8000-000000000031",
+          "sessionId": "00000000-0000-4000-8000-000000000003"
+        },
+        "plaintext": "{\"kind\":\"ask\",\"messageId\":\"00000000-0000-4000-8000-000000000031\",\"sessionId\":\"00000000-0000-4000-8000-000000000003\"}",
+        "envelope": {
+          "kind": "ask",
+          "messageId": "00000000-0000-4000-8000-000000000031",
+          "sessionId": "00000000-0000-4000-8000-000000000003",
+          "sealed": "v1:1:Af-MHZkKC6Lyhoz6H0VpfYpPYW9FCZ4jTvJ4iAQCYc5pLxZExB97xcAd38-1erF4md0_E2-BISBIdAEPVXU6hdfPFg86r36vESkKHef-IatcOSKzX3PK1eH9Xma6ZnmYFT-UZjpN5L91MkcxgwDZQONVf65TNfCC_1u6o2dk1tf-4RZ_eN97bBWx6X-aVc5P2b3RhdwJdK5cogFxOOmbNfUVAC8L"
+        }
+      },
+      {
+        "name": "suggestions",
+        "card": {
+          "items": [
+            {
+              "id": "s1",
+              "issueId": "00000000-0000-4000-8000-000000000012",
+              "text": "Cover the readers rule",
+              "title": "Add tests"
+            }
+          ],
+          "kind": "suggestions"
+        },
+        "clear": {
+          "kind": "suggestions"
+        },
+        "plaintext": "{\"items\":[{\"id\":\"s1\",\"issueId\":\"00000000-0000-4000-8000-000000000012\",\"text\":\"Cover the readers rule\",\"title\":\"Add tests\"}],\"kind\":\"suggestions\"}",
+        "envelope": {
+          "kind": "suggestions",
+          "sealed": "v1:1:Af-MHZkKC6Lyhoz6H0VpfYpPYW9FCZ4jTvJ4iAQCYc5pLxZG2RRylNgF5cf8Mfl4zpo_USzKZgBfJU5ILCEoj8XPFg8nr36vESkOHef-IadcOSKzV3PK1fz9Xma6ZnqZByOGJG0cu_RuOXYhgwDZM7wTKuxDcajK7xnv8i41lJTuvlsjLc16flHorSPPR8RdqOmGh9VoZzUS8GrGsb2tW8NVIqa5s7Th4JZLpaQI4cKoUSIwLgKlsd6p9IcEUQmPPJ8"
+        }
+      },
+      {
+        "name": "replies",
+        "card": {
+          "items": [
+            {
+              "id": "r1",
+              "sent": false,
+              "text": "Yes, ship it"
+            }
+          ],
+          "kind": "replies"
+        },
+        "clear": {
+          "kind": "replies"
+        },
+        "plaintext": "{\"items\":[{\"id\":\"r1\",\"sent\":false,\"text\":\"Yes, ship it\"}],\"kind\":\"replies\"}",
+        "envelope": {
+          "kind": "replies",
+          "sealed": "v1:1:Af-MHZkKC6Lyhoz6H0VpfYpPYW9FCZ4jTvJ4iAQCYc5pLxZG2RRylNgF5cf8Mfl4zpo-USzKZhpJOE8PXyNr2ZSaCh1j-jbrAz4cdLK9ILMfYXvuTyqOx6yQQnThPyTNFSmUZzpO-79_LywozCEUyZlrqjMsIRntm_8dPA"
+        }
+      },
+      {
+        "name": "surface",
+        "card": {
+          "description": "Before and after",
+          "kind": "surface",
+          "story": true,
+          "surface": {
+            "root": {
+              "component": "Stack",
+              "id": "s"
+            }
+          },
+          "title": "Results"
+        },
+        "clear": {
+          "kind": "surface",
+          "story": true
+        },
+        "plaintext": "{\"description\":\"Before and after\",\"kind\":\"surface\",\"story\":true,\"surface\":{\"root\":{\"component\":\"Stack\",\"id\":\"s\"}},\"title\":\"Results\"}",
+        "envelope": {
+          "kind": "surface",
+          "story": true,
+          "sealed": "v1:1:Af-MHZkKC6Lyhoz6H0VpfYpPYW9FCZ4jTvJ4iAQCYc5pLxZLyAJ8lZNPytWxNr9g1vopBmGUIUlNOF8NBCN-0JXdCh189iD7Az4cXqK8avIPbDCyTTCOiqO0TGz-JD_MGzHFYC1Y9rV_fjQug0iUH6dHdeVBZq_CvwTk9iQkxN3sn1ouK4R0cAfovW2QR41dlPDOhdVkYC0E8C25z_q1R8FFc77mTvKlKvJR7N7Wpd1u-7N0aQ"
+        }
+      },
+      {
+        "name": "action",
+        "card": {
+          "block": "m:00000000-0000-4000-8000-000000000035#1",
+          "context": {
+            "choice": "ship"
+          },
+          "kind": "action",
+          "messageId": "00000000-0000-4000-8000-000000000035",
+          "name": "approve",
+          "surfaceId": "m:00000000-0000-4000-8000-000000000035#1"
+        },
+        "clear": {
+          "kind": "action",
+          "messageId": "00000000-0000-4000-8000-000000000035"
+        },
+        "plaintext": "{\"block\":\"m:00000000-0000-4000-8000-000000000035#1\",\"context\":{\"choice\":\"ship\"},\"kind\":\"action\",\"messageId\":\"00000000-0000-4000-8000-000000000035\",\"name\":\"approve\",\"surfaceId\":\"m:00000000-0000-4000-8000-000000000035#1\"}",
+        "envelope": {
+          "kind": "action",
+          "messageId": "00000000-0000-4000-8000-000000000035",
+          "sealed": "v1:1:Af-MHZkKC6Lyhoz6H0VpfYpPYW9FCZ4jTvJ4iAQCYc5pLxZNwR58jNgFnNHkaK1qxIh8UD7LdFkcZhYZVXU6mN_PFg86r36vETQOHef-PKBZKiO8Q2GZir-5Cy7-dHDSFXDeejZd8vQgfn09yErZDf9HJPcNYeKV7Qrp5yM_iMXi7kMqO5w3O0DIvW2QR85P2b3Sl5E9OXFR4ie2qa_2AoAJMKyr7fG2t8MI4f1Xv4G5GQ4wb7uNhnUyX0vuLmoCJjO5wo6MbFVzXdwrkvp41Xdt47zmHPe5aujhHco3pk5UkP_Hbf5Ybp0N3uIWUvqjk0w1CIjUPmGr3Bpff_XKk6oX60y7REmHQzkmIg"
+        }
+      },
+      {
+        "name": "sealed show in the chat only (story false, one picture uploaded, one still to upload)",
+        "card": {
+          "kind": "surface",
+          "pictures": [
+            {
+              "attachmentId": "00000000-0000-4000-8000-0000000000a4",
+              "caption": "Chat only",
+              "height": 844,
+              "label": "ios chats",
+              "width": 390
+            },
+            {
+              "caption": "Later",
+              "label": "web chats"
+            }
+          ],
+          "story": false,
+          "surface": {
+            "root": {
+              "component": "Stack",
+              "id": "s"
+            }
+          },
+          "title": "Scratch"
+        },
+        "clear": {
+          "kind": "surface",
+          "pictures": [
+            {
+              "label": "ios chats",
+              "attachmentId": "00000000-0000-4000-8000-0000000000a4"
+            },
+            {
+              "label": "web chats"
+            }
+          ],
+          "story": false
+        },
+        "plaintext": "{\"kind\":\"surface\",\"pictures\":[{\"attachmentId\":\"00000000-0000-4000-8000-0000000000a4\",\"caption\":\"Chat only\",\"height\":844,\"label\":\"ios chats\",\"width\":390},{\"caption\":\"Later\",\"label\":\"web chats\"}],\"story\":false,\"surface\":{\"root\":{\"component\":\"Stack\",\"id\":\"s\"}},\"title\":\"Scratch\"}",
+        "envelope": {
+          "kind": "surface",
+          "pictures": [
+            {
+              "label": "ios chats",
+              "attachmentId": "00000000-0000-4000-8000-0000000000a4"
+            },
+            {
+              "label": "web chats"
+            }
+          ],
+          "story": false,
+          "sealed": "v1:1:Af-MHZkKC6Lyhoz6H0VpfYpPYW9FCZ4jTvJ4iAQCYc5pLxZExB97xcAdzcmsPvw5kZpgQn6PJx1ZJF5eR39RzsWeUkt2_CbyRGpKZLPsNrFcOSKuX3PK1fz9Xma6e36ZByObLW8Op_sqbD5lkQrLQONVLqpBKeLMrhv--iU-xN3sj0YuPM85Mkn4-2OIDZsWjuWWhZs1IHVN8Hv6__qqEJcTafPo4KLu5odL8-FF-NjuWEQ-d-bV2208HkvsP2oEICqywpiMU0F1Xs9q25Fwli8q4qTsDrDsOPiyRYZz5VwZ4OfVLroaJNQf1KlHDrn2j152TcqCbDftzwJZ5_vqA0VSJLa3RZH3Ksq7nREwjGoH3IctUHriqN6fWwfKgMh2gJ-WxZqauanMpaiQp1a3VCGF4cNAZEyvxMtrpUNIzkjcALrhpA"
+        }
+      },
+      {
+        "name": "plan with a picture still to upload",
+        "card": {
+          "fresh": false,
+          "kind": "plan",
+          "pictures": [
+            {
+              "caption": "After",
+              "label": "web-after"
+            }
+          ],
+          "plan": "## Plan\n![After](upload:web-after)"
+        },
+        "clear": {
+          "kind": "plan",
+          "fresh": false,
+          "pictures": [
+            {
+              "label": "web-after"
+            }
+          ]
+        },
+        "plaintext": "{\"fresh\":false,\"kind\":\"plan\",\"pictures\":[{\"caption\":\"After\",\"label\":\"web-after\"}],\"plan\":\"## Plan\\n![After](upload:web-after)\"}",
+        "envelope": {
+          "kind": "plan",
+          "fresh": false,
+          "pictures": [
+            {
+              "label": "web-after"
+            }
+          ],
+          "sealed": "v1:1:Af-MHZkKC6Lyhoz6H0VpfYpPYW9FCZ4jTvJ4iAQCYc5pLxZJ3xRsj9gF2N2yK_h21tMlDmrEfktcOlpDR2koxY6cUkpl-j29G19FD7SvfOcFZny8VWG7g6WoHHSmdCbIVXbaN2Uc4LN4cW8z1V-JUq44Y7wTaaHB7VGosGlwtouvonIhabQXOlHkqxKCEI4ThuyGndZodmwAtGP-77bkT_AyoYUdJ19t9aS3anV1ARg"
+        }
+      }
+    ]
+  },
+  "keys": {
+    "1": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+  },
+  "inlineImageTypes": [
+    "image/png",
+    "image/jpeg",
+    "image/webp",
+    "image/gif",
+    "image/avif"
+  ],
+  "placeholder": {
+    "icon": "ui-private",
+    "copy": {
+      "noKey": "Waiting for the key",
+      "unreadable": "Can't be opened here"
+    },
+    "reasons": {
+      "noKey": "noKey",
+      "unsupported": "unreadable",
+      "malformed": "unreadable",
+      "refused": "unreadable"
+    }
+  },
+  "coldStart": {},
+  "staleTree": {
+    "refusal": "This chat's encryption key changed. Try again in a moment."
+  },
+  "dedupedSend": {},
+  "clearTree": {
+    "holderWaitMs": 20000,
+    "keyWaitMs": 20000,
+    "deviceMinVersion": "0.14.96",
+    "createAttempts": 3,
+    "createRetryMs": 500,
+    "wrapRefusal": "A wrap names an install that is not a reader",
+    "noKeyRefusal": "This chat is end-to-end encrypted and this device holds no key for it yet. Try again in a moment.",
+    "clearRefusal": "This chat stays in clear: an MCP client outside Exponential started it",
+    "resealDefaults": {
+      "caller": "executing",
+      "tree": "keyed",
+      "stored": "plain",
+      "position": "first",
+      "agentReplied": false,
+      "epoch": "current",
+      "body": "envelope"
+    }
+  },
+  "serverComposed": {},
+  "cardStamps": {
+    "fields": [
+      "sent",
+      "here",
+      "dismissed",
+      "sessionId",
+      "issueId"
+    ]
+  },
+  "rotation": {
+    "rotatedWrap": "AdwsyjHo5Du9kd_35HXMozR-tHgQfVvXZaukrkoww11EqAfHsqTzuacwACYUlnIHNFzTEldiWHlql1GIrCONIS0FyO9DPwtwX1Z3TiAofndu",
+    "foreignWrap": "AdwsyjHo5Du9kd_35HXMozR-tHgQfVvXZaukrkoww11Ec-rzM7mW5j5jflC24xq_M2-lFDmzTHu_Bqce8SCaKymAS-s9xvf9y0f2QFF6iULY"
+  }
+}

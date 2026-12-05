@@ -1,6 +1,6 @@
-import fixture from "@exp/domain-contract/fixtures/prompts.json"
+import fixture from "@exp/domain-contract/fixtures-runtime/prompts.json"
 import { MEMBER_SPACE_COPY } from "@exp/domain-contract/member-space"
-import deviceModelsFixture from "@exp/domain-contract/fixtures/device-models.json"
+import deviceModelsFixture from "@exp/domain-contract/fixtures-runtime/device-models.json"
 import type { PromptAction, PromptActionRole } from "@exp/ui"
 
 // EXP-1215: the wording of every confirm/choice prompt, locked ×3 (iOS

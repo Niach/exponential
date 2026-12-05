@@ -1,0 +1,24 @@
+{
+  "copy": {
+    "approve": "Approve",
+    "requestChanges": "Request changes…",
+    "requestChangesPlaceholder": "What should change?",
+    "answer": "Answer…",
+    "answerPlaceholder": "Answer",
+    "reply": "Reply",
+    "replyPlaceholder": "Reply",
+    "send": "Send",
+    "open": "Open",
+    "failed": "Couldn't send. Open Exponential to retry."
+  },
+  "dataKeys": {
+    "messageId": "messageId",
+    "cardKind": "cardKind",
+    "options": "options",
+    "custom": "custom",
+    "planQuestions": "planQuestions",
+    "sealed": "sealed",
+    "questionId": "questionId"
+  },
+  "maxOptionButtons": 3
+}

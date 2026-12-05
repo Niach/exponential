@@ -1,0 +1,151 @@
+{
+  "frame": {
+    "maxWidth": 560,
+    "phonePadding": 16
+  },
+  "maxSuggestions": 8,
+  "teamImage": {
+    "markSize": 40
+  },
+  "testIds": {
+    "frame": "team-setup",
+    "stepper": "team-setup-stepper",
+    "advance": "onboarding-advance",
+    "skip": "team-setup-skip",
+    "back": "team-setup-back",
+    "close": "team-setup-close"
+  },
+  "steps": {
+    "first": [
+      "welcome",
+      "team",
+      "board",
+      "people",
+      "devices",
+      "done"
+    ],
+    "newTeam": [
+      "team",
+      "board",
+      "people",
+      "devices",
+      "done"
+    ],
+    "join": [
+      "join",
+      "devices",
+      "done"
+    ]
+  },
+  "stepper": {
+    "first": [
+      "team",
+      "board",
+      "people",
+      "devices"
+    ],
+    "newTeam": [
+      "team",
+      "board",
+      "people",
+      "devices"
+    ],
+    "join": [
+      "join",
+      "devices"
+    ]
+  },
+  "skippable": [
+    "board",
+    "people",
+    "devices"
+  ],
+  "copy": {
+    "stepLabels": {
+      "team": "Team",
+      "board": "Board",
+      "people": "People",
+      "devices": "Devices",
+      "join": "Join"
+    },
+    "progress": "Step {n} of {total}",
+    "skip": "Skip for now",
+    "continue": "Continue",
+    "back": "Back",
+    "close": "Close",
+    "signedIn": "Signed in as {email}",
+    "signOut": "Sign out",
+    "welcome": {
+      "title": "Welcome to Exponential",
+      "create": "Create a team",
+      "createHint": "Your own boards, devices and agents",
+      "join": "Join a team",
+      "joinHint": "Paste an invite link"
+    },
+    "team": {
+      "title": "Create a team",
+      "newTitle": "New team",
+      "name": "Team name",
+      "namePlaceholder": "e.g. Acme Inc",
+      "image": "Team image",
+      "copyFrom": "Use my devices and repositories from {team}",
+      "copyFromHint": "Repositories are linked, devices are pre-selected",
+      "create": "Create team"
+    },
+    "board": {
+      "title": "Create your first board",
+      "subtitle": "Boards hold your issues. Connect a GitHub repository to code on them. Everything can be changed later.",
+      "repo": "Code",
+      "repoUse": "Use {repository}",
+      "repoHosted": "New repository on Exponential",
+      "repoGithub": "Link a GitHub repository",
+      "repoNone": "No code yet",
+      "create": "Create board"
+    },
+    "people": {
+      "title": "Invite your teammates",
+      "subtitle": "Teammates share boards, reviews and the inbox. You can also invite people later from team settings.",
+      "emails": "Invite by email",
+      "emailsPlaceholder": "name@company.com",
+      "suggestions": "From your other teams",
+      "link": "Invite link",
+      "generate": "Generate invite link",
+      "copy": "Copy link",
+      "copied": "Copied",
+      "sendOne": "Send 1 invite",
+      "sendMany": "Send {n} invites"
+    },
+    "devices": {
+      "title": "Set up your devices",
+      "shareTitle": "Share your devices with {team}",
+      "yours": "Your devices",
+      "none": "No devices yet. Sign in on the desktop app or a server and it shows up here.",
+      "sandboxTitle": "Teammates run sandboxed",
+      "sandboxBody": "Their sessions see only their worktree and the public internet. Change it per device in Devices.",
+      "shareOne": "Share 1 device",
+      "shareMany": "Share {n} devices"
+    },
+    "done": {
+      "title": "{team} is ready",
+      "setUp": "Set up",
+      "next": "Next in Getting started",
+      "open": "Open {team}",
+      "board": "Board {prefix}",
+      "invitesOne": "1 invite sent",
+      "invitesMany": "{n} invites sent",
+      "devicesOne": "{device} shared",
+      "devicesMany": "{n} devices shared",
+      "sandboxed": "Sandboxed",
+      "joined": "Joined {team}"
+    },
+    "join": {
+      "title": "Join {team}",
+      "invitedBy": "{inviter} invited you",
+      "accept": "Join {team}",
+      "expired": "This invite has expired",
+      "used": "This invite has already been used",
+      "link": "Invite link",
+      "linkPlaceholder": "Paste an invite link"
+    }
+  }
+}

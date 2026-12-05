@@ -1,0 +1,18 @@
+{
+  "copy": {
+    "subIssues": "Sub-issues",
+    "subIssueOf": "Sub-issue of",
+    "addSubIssues": "Add sub-issues",
+    "relations": "Relations",
+    "add": "Add",
+    "blockedBy": "Blocked by",
+    "blocking": "Blocking",
+    "duplicateOf": "Duplicate of",
+    "duplicatedBy": "Duplicated by",
+    "related": "Related",
+    "showLess": "Show less",
+    "showMore(4)": "Show 4 more",
+    "progress(2,5)": "2/5",
+    "cap": "3"
+  }
+}

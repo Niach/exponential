@@ -10,6 +10,7 @@
 // processes (two hubs, one database): a command queued by one reaches a
 // host connected to the other, on its NOTIFY and on its tick, and two
 // concurrent passes never double a command.
+import cloudDeviceFixture from "@exp/domain-contract/fixtures/cloud-device.json" with { type: "json" }
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
 import { and, eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
@@ -52,7 +53,6 @@ const { runCloudAction, sqlCloudStore } = await import(`@/lib/cloud/devices`)
 const { wakeCloudDeviceForSend } = await import(`@/lib/cloud/wake`)
 const { cloudDiskKeySlot, openSecret, sealSecret } = await import(`@/lib/emcp/vault`)
 const { listenCommands } = await import(`@/lib/cloud/listen`)
-const { CLOUD_DEVICE } = await import(`@exp/domain-contract/cloud-device`)
 const { sendSession } = await import(`@/lib/sessions/send`)
 
 const id8 = () => crypto.randomUUID().slice(0, 8)
@@ -365,7 +365,7 @@ describe.skipIf(!ready.ok)(`the cloud scheduler on the real database (#EXP-2366)
     }
     const restores = () => host.received.filter((c) => c.type === `restoreBackup`).length
     let t = clock
-    for (const c of CLOUD_DEVICE.restoreCases.filter((x) => x.failures <= 4)) {
+    for (const c of cloudDeviceFixture.restoreCases.filter((x) => x.failures <= 4)) {
       host.failNext.restoreBackup = `restic: repository unreachable`
       const before = restores()
       await tick(t)

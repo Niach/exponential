@@ -1,0 +1,8 @@
+{
+  "titles": {
+    "issue": "#{identifier} {title}",
+    "issues": "#{identifier} {title} + {more}"
+  },
+  "titleMax": 80,
+  "untitled": "Untitled"
+}

@@ -14,9 +14,10 @@
 //   * THE MOVE: a private conversation ends, is detached and turns private
 //     (a teammate's wrap of it dropped), readable only by its member; an
 //     Assistant's conversation and an app's editor root stay (`moveCases`).
+import agentSettingsFixture from "@exp/domain-contract/fixtures/agent-settings.json" with { type: "json" }
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm"
-import { GROUP_CHAT, groupChatMoveOf } from "@exp/domain-contract/agent-settings"
+import { groupChatMoveOf } from "@exp/domain-contract/agent-settings"
 import {
   b64urlEncode,
   generateTreeKey,
@@ -493,7 +494,7 @@ describe.skipIf(!ready.ok)(`team agents as group chats (#EXP-1990)`, () => {
     const others = [await user(), await user()]
     const teamId = await team([[owner, `owner`], ...others.map((id): [string, `member`] => [id, `member`])])
     const box = await device(owner, [teamId])
-    for (const c of GROUP_CHAT.moveCases) {
+    for (const c of agentSettingsFixture.groupChat.moveCases) {
       await inRollback(async (tx: RealDbTx) => {
         const uuidOf = new Map<string, string>()
         const uuid = (fid: string): string => uuidOf.get(fid) ?? (uuidOf.set(fid, crypto.randomUUID()), uuidOf.get(fid)!)

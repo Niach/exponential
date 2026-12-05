@@ -1,0 +1,34 @@
+{
+  "decisions": {
+    "layout": "split: prose bubbles and block frames in the agent's column, one sender group",
+    "multiTurn": "selfContained: every block is its own surface; a living view = exponential_show replace",
+    "events": "forwardAll: every action posts a person message with an action card (reply = its text as the body); exponential_show follows the same rule",
+    "prompt": "everySession: every launch, start and resume",
+    "failedFeedback": "engineNote: one line per failed block, prepended to the agent's next input",
+    "compiler": "the eui SDK everywhere (unwrap + ExpressDecoder), never a re-implementation"
+  },
+  "gate": "^[ \\t]*<a2ui(?:[ \\t][^>\\n]*)?>",
+  "replyEvent": "reply",
+  "limits": {
+    "blocksPerRowMax": 8,
+    "blockMaxBytes": 32768,
+    "blockMaxSurfaces": 4,
+    "blockMaxComponents": 200,
+    "actionContextMaxBytes": 4096,
+    "actionNameMax": 64,
+    "noteLineMax": 120
+  },
+  "layout": {
+    "blockGap": 8
+  },
+  "copy": {
+    "blockFailed": "This view could not be drawn",
+    "blockOnly": "Sent a view",
+    "actionMarker": "{author} pressed {name}",
+    "you": "You",
+    "actionTooLarge": "That action carries too much data to send"
+  },
+  "prompt": {
+    "preamble": "## Views in the Exponential chat\nPeople read your text in the Exponential chat. To show a view, write an A2UI Express block (the format below) between a line `<a2ui>` and a line `</a2ui>` anywhere in your text: it renders where it stands, live as you write it; the text around it stays markdown. Use one when a view says more than prose (status, a comparison, a choice); answer in prose otherwise. Each block is its own view: it cannot change an earlier one (for a view you update, use exponential_show with replace). A button that answers you: on={press: Event(\"reply\", userMessage=\"<the answer>\")}: a press sends that text as the person's next message. Every other event reaches you too, as an input line `[action] {name, surfaceId, block, messageId, context}` (then the userMessage, if any). If a block fails to render, your next input starts with a `[view]` line naming it, the error and the line. At most 8 blocks per message and 200 components per block. Never write the tags anywhere else: not quoted, not in code."
+  }
+}

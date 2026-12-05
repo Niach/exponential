@@ -3,7 +3,7 @@
 // which sections show, the chat rows, what a pick opens and where find in
 // chat starts. Mirrors: desktop `domain::search_list` (the IDE and eDE),
 // iOS ExpCore, Android `domain/SearchList.kt`.
-import fixture from "../fixtures/search-list.json" with { type: "json" }
+import fixture from "../fixtures-runtime/search-list.json" with { type: "json" }
 import type { ChatHit } from "./chat-store"
 import { chatTimeLabel } from "./chats"
 import { findEventKey, findInChatQuery, findMessageKey, type FindStop } from "./find-in-chat"

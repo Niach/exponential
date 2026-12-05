@@ -1,0 +1,109 @@
+{
+  "copy": {
+    "answers": "Answers",
+    "feedback": "Feedback",
+    "chooseOne": "Choose one",
+    "chooseAny": "Choose any",
+    "custom": "Other…",
+    "surface": "Preview",
+    "answer": "Answer",
+    "answered": "Answered",
+    "answering": "Answering…",
+    "feedbackLine": "Feedback: {feedback}",
+    "specimen": {
+      "pending": "A plan waiting on you: pictures, a surface, two questions",
+      "answered": "A question answered with several picks",
+      "approved": "An approved plan",
+      "dismissed": "A question and a plan dismissed"
+    },
+    "answerIssues": {
+      "decision": "Pick a decision",
+      "missing": "Answer every question to approve",
+      "multi": "This question takes one answer",
+      "unknown": "Pick one of the options"
+    },
+    "planModeGate": "Plan first: post your plan with exponential_show (plan) and end your turn; the answer arrives as your next message.",
+    "proposeNext": "Posted. End your turn now: the answer arrives as your next message.",
+    "uploadsPending": "Posted, but {n} picture(s) are NOT uploaded yet ({labels}): each shows as a placeholder until its upload lands. Run every upload's curl below NOW; each must exit 0 (a refused or expired upload exits non-zero: post again with replace: true for fresh links).",
+    "proposeNextWaiting": "Posted. {n} earlier card(s) of yours still wait on an answer and stay open ({ids}): a new card never closes one. Revise one in place with replace: <messageId>; withdraw a moot one with withdraw: <messageId> (+ reason). End your turn now: each answer arrives as a message.",
+    "stepLabel": "Question {n} of {m}",
+    "back": "Back",
+    "next": "Next",
+    "decide": "Your decision",
+    "cancel": "Cancel",
+    "answerAttachmentsLimit": "Attach at most four pictures and four files"
+  },
+  "testIds": {
+    "card": "plan-card",
+    "question": "plan-card-question",
+    "option": "plan-card-option",
+    "tile": "plan-card-tile",
+    "custom": "plan-card-custom",
+    "surface": "plan-card-surface",
+    "feedback": "plan-card-feedback",
+    "issue": "plan-card-issue",
+    "step": "plan-card-step",
+    "stepBack": "plan-card-step-back",
+    "stepNext": "plan-card-step-next",
+    "decision": "plan-card-decision"
+  },
+  "tiles": {
+    "columns": 2,
+    "phoneColumns": 2,
+    "gap": 8,
+    "pictureAspect": 1.6,
+    "radius": 10,
+    "selectedRing": 2,
+    "padding": 8,
+    "pictureRadius": 6,
+    "stroke": 1,
+    "placeholderGlyph": 20,
+    "labelGap": 4,
+    "inertOpacity": 0.5
+  },
+  "card": {
+    "pictureRadius": 12,
+    "pictureStroke": 1,
+    "surfaceRadius": 12,
+    "surfacePadding": 12,
+    "surfaceLabelGap": 6,
+    "blockGap": 12,
+    "blockInnerGap": 2,
+    "optionsGap": 6,
+    "rowMinHeight": 32,
+    "rowRadius": 10,
+    "fieldMinHeight": 36,
+    "inertOpacity": 0.5,
+    "listIndent": 24,
+    "headingScale": 1.2
+  },
+  "uploadScheme": "upload:",
+  "answerText": {
+    "approved": "Plan approved. Go ahead.",
+    "approvedFresh": "Plan approved. Implement the following plan:\n\n{plan}",
+    "rejected": "Plan not approved. Keep planning.",
+    "answers": "Answers:",
+    "answerLine": "- {prompt}: {answer}",
+    "feedback": "Feedback: {feedback}",
+    "surfaceData": "Form data: {json}",
+    "question": "Answer to \"{question}\": {answer}",
+    "joiner": ", ",
+    "dismissedQuestion": "Dismissed: \"{question}\" no longer needs an answer. Don't wait for it; carry on.",
+    "dismissedPlan": "Plan dismissed: it no longer needs a decision. Don't wait for it; carry on.",
+    "attachmentImage": "![image](/api/attachments/{id})",
+    "attachmentFile": "[{name}](/api/attachments/{id})"
+  },
+  "stepper": {
+    "minQuestions": 2,
+    "buttonGap": 8
+  },
+  "linkOrigin": "https://app.exponential.at",
+  "linkTeam": "acme",
+  "pages": {
+    "questionId": "question"
+  },
+  "answerAttachmentsCaps": {
+    "images": 4,
+    "files": 4
+  }
+}

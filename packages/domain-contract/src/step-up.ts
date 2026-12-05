@@ -3,7 +3,7 @@
 // The TS reference of the reducer every client replays (web lib/step-up,
 // desktop domain::step_up, iOS ExpCore StepUp, Android domain/StepUp) and of
 // the server's method order (lib/auth/step-up.ts).
-import fixture from "../fixtures/step-up.json" with { type: "json" }
+import fixture from "../fixtures-runtime/step-up.json" with { type: "json" }
 
 export type StepUpMethod = `passkey` | `email` | `password`
 export type StepUpSheet = `closed` | `open` | `busy`

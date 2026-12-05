@@ -3,7 +3,7 @@
 // (`lib/sessions/issue-lifecycle.ts`) is the only writer, the natives
 // mirror the table only where they render it.
 
-import fixture from "../fixtures/issue-lifecycle.json" with { type: "json" }
+import fixture from "../fixtures-runtime/issue-lifecycle.json" with { type: "json" }
 
 export type IssueLifecycleEvent = `taken` | `pr_opened` | `pr_merged` | `unlinked` | `filed`
 
@@ -43,12 +43,6 @@ export function issueLifecycleTarget(
   if (event === `unlinked` && (state.openPr || state.workers > 0)) return null
   return rule.to as IssueLifecycleTarget
 }
-
-export const ISSUE_LIFECYCLE_CASES = fixture.cases as {
-  name: string
-  input: { event: IssueLifecycleEvent } & IssueLifecycleState
-  expected: IssueLifecycleTarget | null
-}[]
 
 /** EXP-1706: the watchdog's live-PR reconciler (fixture `reconcile`). */
 export const PR_RECONCILE = {
@@ -135,18 +129,6 @@ export function squashTitle(identifier: string | null, title: string, number: nu
   return identifier ? `${identifier}: ${title} (#${number})` : `${title} (#${number})`
 }
 
-export const PR_LINK_CASES = fixture.links.cases as {
-  name: string
-  input: PrLinksInput
-  expected: { link: string[]; close: string[] }
-}[]
-
-export const SQUASH_TITLE_CASES = fixture.squashTitle.cases as {
-  name: string
-  input: { identifier: string | null; title: string; number: number }
-  expected: string
-}[]
-
 // ── #EXP-1797: the issue trash (fixture `trash`) ──────────────────────────
 
 export const ISSUE_TRASH = fixture.trash
@@ -188,18 +170,3 @@ export function isIssuePurgeDue(deletedAt: Date | string | null, now: Date = new
   return new Date(deletedAt).getTime() + ISSUE_TRASH_RETENTION_MS <= now.getTime()
 }
 
-export const ISSUE_TRASH_CAPTION_CASES = fixture.trash.captionCases as {
-  name: string
-  input: { purgeAt: string | null; now: string }
-  expected: string
-}[]
-export const ISSUE_TRASH_ACTION_CASES = fixture.trash.actionCases as {
-  name: string
-  input: { role: string }
-  expected: string[]
-}[]
-export const ISSUE_PURGE_DUE_CASES = fixture.trash.purgeDueCases as {
-  name: string
-  input: { deletedAt: string | null; now: string }
-  expected: boolean
-}[]

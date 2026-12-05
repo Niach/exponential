@@ -1,7 +1,7 @@
 // #EXP-2138: deleting a chat, its agent or its team removes what a device
 // holds of it. fixtures/held-gone.json is the spec; mirrors: the server's
 // `sessions.heldGone` (the first half), desktop `domain::held_gone` (the rest).
-import fixture from "../fixtures/held-gone.json" with { type: "json" }
+import fixture from "../fixtures-runtime/held-gone.json" with { type: "json" }
 
 export const HELD_GONE_BATCH = fixture.limits.batch
 export const HELD_GONE_ASK_EVERY_HOURS = fixture.limits.askEveryHours

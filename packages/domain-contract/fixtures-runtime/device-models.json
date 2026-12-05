@@ -1,0 +1,125 @@
+{
+  "cap": "models",
+  "commands": {
+    "download": "model_download",
+    "retry": "model_retry",
+    "remove": "model_remove",
+    "activate": "model_activate"
+  },
+  "kinds": [
+    {
+      "kind": "voice",
+      "icon": "audio-lines",
+      "tone": "primary",
+      "managed": true
+    },
+    {
+      "kind": "ui",
+      "icon": "sparkles",
+      "tone": "info",
+      "managed": false
+    },
+    {
+      "kind": "llm",
+      "icon": "brain",
+      "tone": "warning",
+      "managed": false
+    },
+    {
+      "kind": "runtime",
+      "icon": "package",
+      "tone": "neutral",
+      "managed": true
+    }
+  ],
+  "roleIcons": {
+    "stt": "mic",
+    "vad": "voice-level",
+    "tts": "volume-2",
+    "wake": "ear",
+    "runtime": "package",
+    "ui": "layout-grid",
+    "llm": "cpu",
+    "voice": "audio-lines"
+  },
+  "actions": {
+    "download": {
+      "label": "Download",
+      "icon": "download",
+      "destructive": false
+    },
+    "retry": {
+      "label": "Retry",
+      "icon": "refresh-cw",
+      "destructive": false
+    },
+    "activate": {
+      "label": "Make active",
+      "icon": "check",
+      "destructive": false
+    },
+    "reveal": {
+      "label": "Show in folder",
+      "icon": "folder-open",
+      "destructive": false
+    },
+    "remove": {
+      "label": "Remove",
+      "icon": "trash-2",
+      "destructive": true
+    }
+  },
+  "copy": {
+    "title": "Models",
+    "reveal": "Open folder",
+    "used": "{size} of models",
+    "ram": "{gb} GB RAM",
+    "needsGpu": "GPU {gb} GB",
+    "needsRam": "RAM {gb} GB",
+    "progress": "{received} of {total}",
+    "failed": "Download failed",
+    "failedUnknown": "The download stopped. Retry starts it again.",
+    "removeConfirm": "Remove {name}? It downloads again when you need it.",
+    "groups": {
+      "voice": "Voice",
+      "ui": "UI generation",
+      "llm": "Local LLM",
+      "runtime": "Runtimes"
+    },
+    "roles": {
+      "stt": "Speech to text",
+      "vad": "Voice activity",
+      "tts": "Speech",
+      "wake": "Wake word",
+      "runtime": "Speech runtime"
+    },
+    "badges": {
+      "active": "Active",
+      "installed": "Installed",
+      "bundled": "Bundled",
+      "queued": "Waiting",
+      "absent": "Not downloaded",
+      "unsupported": "Not on this device",
+      "unsupportedGpu": "Needs a GPU",
+      "unknown": "Unknown"
+    },
+    "notices": {
+      "update": {
+        "type": "warning",
+        "title": "Update {device}",
+        "message": "Its app is too old to manage models from here."
+      },
+      "offline": {
+        "type": "info",
+        "title": "{device} is offline",
+        "message": "This is what it last reported."
+      }
+    }
+  },
+  "testIds": {
+    "section": "device-models",
+    "row": "device-model-{id}",
+    "menu": "device-model-menu-{id}",
+    "button": "device-model-button-{id}"
+  }
+}

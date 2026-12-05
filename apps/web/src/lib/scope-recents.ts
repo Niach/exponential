@@ -1,4 +1,4 @@
-import fixture from "@exp/domain-contract/fixtures/scope-picker.json"
+import fixture from "@exp/domain-contract/fixtures-runtime/scope-picker.json"
 import { recordScopeUse, scopeRecentKey, type ScopeEntry, type ScopeSurface } from "@exp/domain-contract/scope-picker"
 import { issueCollection, sessionCollection } from "@/lib/collections"
 import { readLastVisited } from "@/lib/last-visited"

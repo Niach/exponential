@@ -1,0 +1,78 @@
+{
+  "copy": {
+    "tray": "Screen memory",
+    "paused": "Paused",
+    "none": "No screenshots between {from} and {to}.",
+    "off": "Screen memory is off on this device.",
+    "trimmed": "{count} more screenshots in this range were left out to keep the reply small."
+  },
+  "capture": {
+    "intervalMs": 1000,
+    "focusPollMs": 250
+  },
+  "dedupe": {
+    "maxDistance": 5
+  },
+  "store": {
+    "webpQuality": 80,
+    "encodePercent": 1
+  },
+  "retentionMs": 600000,
+  "tool": {
+    "server": "screen",
+    "name": "get_screenshots",
+    "description": "Screenshots of the person's screen from the last 10 minutes, up to 4, cropped to the window they were in. Match them to what was said by time.",
+    "descriptionMaxChars": 300,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string",
+          "description": "RFC 3339 start (default: 60 s before `to`)"
+        },
+        "to": {
+          "type": "string",
+          "description": "RFC 3339 end (default: now)"
+        },
+        "filter": {
+          "type": "string",
+          "description": "Only frames whose app or window title contains this"
+        }
+      }
+    },
+    "defaultSpanSeconds": 60,
+    "maxFrames": 4,
+    "maxEdge": 1568,
+    "minCrop": 200,
+    "maxImageBytes": 1000000,
+    "maxTotalBytes": 3000000
+  },
+  "denylist": {
+    "apps": [
+      "1password",
+      "bitwarden",
+      "keepassxc",
+      "keepass",
+      "dashlane",
+      "lastpass",
+      "enpass",
+      "proton pass",
+      "keeper",
+      "keychain access",
+      "com.apple.passwords",
+      "passwords"
+    ],
+    "titles": [
+      "private browsing",
+      "inprivate",
+      "incognito",
+      "private window",
+      "online banking",
+      "onlinebanking",
+      "sparkasse",
+      "paypal",
+      "revolut",
+      "george"
+    ]
+  }
+}

@@ -7,7 +7,7 @@
 // Android `domain/DevicesList.kt`. The fixture's `$comment` holds the rules;
 // this is the reference.
 
-import fixture from "../fixtures/devices-list.json" with { type: "json" }
+import fixture from "../fixtures-runtime/devices-list.json" with { type: "json" }
 
 export const DEVICES_LIST_COPY = fixture.copy
 /** EXP-1560: the card grid's geometry (`fixture.card`), ×4. */

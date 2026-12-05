@@ -7,7 +7,7 @@
 // `domain/ToastStack.kt` replay toast-stack.json's cases with the toast's
 // constants and draw the Dock with dock.json's.
 
-import toastFixture from "../fixtures/toast-stack.json" with { type: "json" }
+import toastFixture from "../fixtures-runtime/toast-stack.json" with { type: "json" }
 
 export interface StackConstants {
   /** How far an older item peeks out behind the one in front of it. */

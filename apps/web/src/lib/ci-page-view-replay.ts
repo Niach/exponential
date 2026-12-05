@@ -2,7 +2,7 @@
 // computed by the web reference from each case's inputs. Its test replays
 // the fixture; `scripts/bless-ci-page-view.ts` rewrites the trees after a
 // deliberate change.
-import pageFixture from "@exp/domain-contract/fixtures/ci-page.json"
+import pageFixture from "@exp/domain-contract/fixtures-runtime/ci-page.json"
 import type { CiKindFilter, CiPageInput, CiRunFilter, CiTab } from "@exp/domain-contract/ci-page"
 import type { CiRepoTab } from "@/lib/ci-page-view"
 import { ciPageTree, ciRepoRunsTree } from "@/lib/ci-page-view"

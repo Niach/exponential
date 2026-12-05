@@ -1,3 +1,4 @@
+import feedbackStatesFixture from "@exp/domain-contract/fixtures/feedback-states.json" with { type: "json" }
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { FEEDBACK_STATES, markStripeSpan } from "@exp/domain-contract/feedback-mark"
@@ -255,14 +256,14 @@ describe(`BlockingOverlay`, () => {
 // FEED-79: the error rule (toast, inline line, quiet), feedback-states.json `errors`.
 describe(`errors`, () => {
   it(`renders each case where the fixture says (background work stays quiet)`, () => {
-    for (const c of FEEDBACK_STATES.errors.cases) {
+    for (const c of feedbackStatesFixture.errors.cases) {
       expect(errorSurface(c.kind as `action` | `input` | `background`)).toBe(c.render)
     }
-    expect(FEEDBACK_STATES.errors.cases.some((c) => c.kind === `background`)).toBe(true)
+    expect(feedbackStatesFixture.errors.cases.some((c) => c.kind === `background`)).toBe(true)
   })
 
   it(`titles a failed action per the pattern`, () => {
-    for (const c of FEEDBACK_STATES.errors.cases.filter((c) => c.kind === `action`)) {
+    for (const c of feedbackStatesFixture.errors.cases.filter((c) => c.kind === `action`)) {
       expect(actionErrorTitle(c.verb!, c.thing!)).toBe(c.title)
     }
   })

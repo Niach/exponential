@@ -1,0 +1,36 @@
+{
+  "copy": {
+    "planReady": "Plan ready",
+    "question": "Question",
+    "back": "Back to all cards",
+    "feedbackPlaceholder": "Tell the agent what to change…",
+    "cancel": "Cancel",
+    "superseded": "Replaced by a newer plan",
+    "dismissed": "Dismissed"
+  },
+  "icons": {
+    "plan": "coding-plan",
+    "question": "ui-help"
+  },
+  "planOptions": [
+    {
+      "key": "approve",
+      "label": "Yes",
+      "decision": "approved",
+      "fresh": false
+    },
+    {
+      "key": "approve-fresh",
+      "label": "Yes, and start with a fresh context",
+      "decision": "approved",
+      "fresh": true
+    },
+    {
+      "key": "reject",
+      "label": "No, keep planning",
+      "description": "Your feedback goes back with it",
+      "decision": "rejected",
+      "fresh": false
+    }
+  ]
+}

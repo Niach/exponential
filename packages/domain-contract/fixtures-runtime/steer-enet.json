@@ -1,0 +1,671 @@
+{
+  "tag": "exp-steer",
+  "version": 1,
+  "batchMaxBytes": 262144,
+  "chatMaxBytes": 1048576,
+  "keepaliveMs": 30000,
+  "staleMs": 75000,
+  "joinTimeoutMs": 8000,
+  "storedTail": 200,
+  "storedTailMaxSessions": 100,
+  "storedTailMaxAgeDays": 30,
+  "sendTimeoutMs": 20000,
+  "viewerFrames": [
+    "join",
+    "leave",
+    "input",
+    "answer",
+    "interrupt",
+    "unqueue",
+    "set_config",
+    "set_mode",
+    "kill",
+    "history_page",
+    "search"
+  ],
+  "deviceFrames": [
+    "activity_reset",
+    "activity",
+    "activity_synced",
+    "history_chunk",
+    "search_result",
+    "keepalive",
+    "bye",
+    "error"
+  ],
+  "errorCodes": [
+    "no_such_session",
+    "unauthorized"
+  ],
+  "lostBanner": {
+    "graceMs": 5000,
+    "failedRedials": 2
+  },
+  "noFeedIdle": {
+    "title": "No live transcript",
+    "text": "The device holding this session isn't publishing right now. Its conversation stays in the chat."
+  },
+  "noFeedAway": {
+    "title": "{device} is offline",
+    "text": "This session continues when it's back. Its transcript loads then.",
+    "device": "Its device"
+  },
+  "access": [
+    {
+      "name": "the starter",
+      "viewerUserId": "u1",
+      "starterUserId": "u1",
+      "shared": false,
+      "allowed": true
+    },
+    {
+      "name": "the starter of a shared session",
+      "viewerUserId": "u1",
+      "starterUserId": "u1",
+      "shared": true,
+      "allowed": true
+    },
+    {
+      "name": "a teammate, private session",
+      "viewerUserId": "u2",
+      "starterUserId": "u1",
+      "shared": false,
+      "allowed": false
+    },
+    {
+      "name": "a teammate, shared session",
+      "viewerUserId": "u2",
+      "starterUserId": "u1",
+      "shared": true,
+      "allowed": true
+    },
+    {
+      "name": "an endpoint the registry does not know",
+      "viewerUserId": null,
+      "starterUserId": "u1",
+      "shared": true,
+      "allowed": false
+    },
+    {
+      "name": "#EXP-2079 no list for the session's team (a personal team): the starter's own install",
+      "viewerUserId": null,
+      "starterUserId": "u1",
+      "shared": false,
+      "teamListed": false,
+      "anyTeamUserId": "u1",
+      "allowed": true
+    },
+    {
+      "name": "no list for the team: another user, even on a shared row",
+      "viewerUserId": null,
+      "starterUserId": "u1",
+      "shared": true,
+      "teamListed": false,
+      "anyTeamUserId": "u2",
+      "allowed": false
+    },
+    {
+      "name": "no list for the team: an endpoint no list knows",
+      "viewerUserId": null,
+      "starterUserId": "u1",
+      "shared": false,
+      "teamListed": false,
+      "anyTeamUserId": null,
+      "allowed": false
+    },
+    {
+      "name": "the team HAS a list that lacks the endpoint: refused, the starter too (they left the team)",
+      "viewerUserId": null,
+      "starterUserId": "u1",
+      "shared": false,
+      "teamListed": true,
+      "anyTeamUserId": "u1",
+      "allowed": false
+    }
+  ],
+  "parse": [
+    {
+      "name": "a join",
+      "body": {
+        "t": "exp-steer",
+        "v": 1,
+        "sessionId": "s1",
+        "frames": [
+          {
+            "t": "join",
+            "channel": "activity"
+          }
+        ]
+      },
+      "ok": true,
+      "sessionId": "s1",
+      "types": [
+        "join"
+      ]
+    },
+    {
+      "name": "a composer message: text chunk then the submitting CR",
+      "body": {
+        "t": "exp-steer",
+        "v": 1,
+        "sessionId": "s1",
+        "frames": [
+          {
+            "t": "input",
+            "data": "hello"
+          },
+          {
+            "t": "input",
+            "data": "\r"
+          }
+        ]
+      },
+      "ok": true,
+      "sessionId": "s1",
+      "types": [
+        "input",
+        "input"
+      ]
+    },
+    {
+      "name": "a replay batch",
+      "body": {
+        "t": "exp-steer",
+        "v": 1,
+        "sessionId": "s1",
+        "frames": [
+          {
+            "t": "activity_reset"
+          },
+          {
+            "t": "activity",
+            "seq": 0,
+            "event": {
+              "kind": "narration",
+              "text": "hi"
+            }
+          },
+          {
+            "t": "activity_synced",
+            "firstSeq": 0,
+            "lastSeq": 0
+          }
+        ]
+      },
+      "ok": true,
+      "sessionId": "s1",
+      "types": [
+        "activity_reset",
+        "activity",
+        "activity_synced"
+      ]
+    },
+    {
+      "name": "an unknown frame type is kept by parse (the receiver skips it)",
+      "body": {
+        "t": "exp-steer",
+        "v": 1,
+        "sessionId": "s1",
+        "frames": [
+          {
+            "t": "from_the_future"
+          },
+          {
+            "t": "leave"
+          }
+        ]
+      },
+      "ok": true,
+      "sessionId": "s1",
+      "types": [
+        "from_the_future",
+        "leave"
+      ]
+    },
+    {
+      "name": "another tag (an agent-to-agent message)",
+      "body": {
+        "t": "exp-msg",
+        "v": 1,
+        "sessionId": "s1",
+        "frames": [
+          {
+            "t": "join"
+          }
+        ]
+      },
+      "ok": false
+    },
+    {
+      "name": "another version",
+      "body": {
+        "t": "exp-steer",
+        "v": 2,
+        "sessionId": "s1",
+        "frames": [
+          {
+            "t": "join"
+          }
+        ]
+      },
+      "ok": false
+    },
+    {
+      "name": "no session",
+      "body": {
+        "t": "exp-steer",
+        "v": 1,
+        "sessionId": "",
+        "frames": [
+          {
+            "t": "join"
+          }
+        ]
+      },
+      "ok": false
+    },
+    {
+      "name": "no frames",
+      "body": {
+        "t": "exp-steer",
+        "v": 1,
+        "sessionId": "s1",
+        "frames": []
+      },
+      "ok": false
+    },
+    {
+      "name": "frames as strings",
+      "body": {
+        "t": "exp-steer",
+        "v": 1,
+        "sessionId": "s1",
+        "frames": [
+          "{\"t\":\"join\"}"
+        ]
+      },
+      "ok": false
+    },
+    {
+      "name": "a frame without a type",
+      "body": {
+        "t": "exp-steer",
+        "v": 1,
+        "sessionId": "s1",
+        "frames": [
+          {
+            "channel": "activity"
+          }
+        ]
+      },
+      "ok": false
+    },
+    {
+      "name": "the eNet ping",
+      "bodyText": "exp-enet-ping/1",
+      "ok": false
+    },
+    {
+      "name": "not JSON",
+      "bodyText": "{not json",
+      "ok": false
+    }
+  ],
+  "batch": [
+    {
+      "name": "everything fits",
+      "overhead": 50,
+      "batchMaxBytes": 1000,
+      "chatMaxBytes": 4000,
+      "sizes": [
+        100,
+        100,
+        100
+      ],
+      "groups": [
+        [
+          0,
+          1,
+          2
+        ]
+      ],
+      "dropped": []
+    },
+    {
+      "name": "split at the budget (overhead + sizes + commas)",
+      "overhead": 50,
+      "batchMaxBytes": 300,
+      "chatMaxBytes": 4000,
+      "sizes": [
+        100,
+        100,
+        100,
+        100
+      ],
+      "groups": [
+        [
+          0,
+          1
+        ],
+        [
+          2,
+          3
+        ]
+      ],
+      "dropped": []
+    },
+    {
+      "name": "exactly the budget fits",
+      "overhead": 49,
+      "batchMaxBytes": 300,
+      "chatMaxBytes": 4000,
+      "sizes": [
+        125,
+        125
+      ],
+      "groups": [
+        [
+          0,
+          1
+        ]
+      ],
+      "dropped": []
+    },
+    {
+      "name": "a big frame goes alone",
+      "overhead": 50,
+      "batchMaxBytes": 300,
+      "chatMaxBytes": 4000,
+      "sizes": [
+        100,
+        2000,
+        100
+      ],
+      "groups": [
+        [
+          0
+        ],
+        [
+          1
+        ],
+        [
+          2
+        ]
+      ],
+      "dropped": []
+    },
+    {
+      "name": "a frame over the chat cap is dropped",
+      "overhead": 50,
+      "batchMaxBytes": 300,
+      "chatMaxBytes": 4000,
+      "sizes": [
+        100,
+        5000,
+        100
+      ],
+      "groups": [
+        [
+          0,
+          2
+        ]
+      ],
+      "dropped": [
+        1
+      ]
+    }
+  ],
+  "noFeed": [
+    {
+      "name": "an ended row",
+      "ended": true,
+      "busy": false,
+      "needsInput": false,
+      "state": "offline"
+    },
+    {
+      "name": "#EXP-2119: an ended row whose device is online (it has no transcript): the idle copy",
+      "ended": true,
+      "busy": false,
+      "needsInput": false,
+      "deviceOnline": true,
+      "state": "idle"
+    },
+    {
+      "name": "a running turn",
+      "ended": false,
+      "busy": true,
+      "needsInput": false,
+      "state": "starting"
+    },
+    {
+      "name": "an idle chat",
+      "ended": false,
+      "busy": false,
+      "needsInput": false,
+      "state": "idle"
+    },
+    {
+      "name": "an idle chat waiting on its open question",
+      "ended": false,
+      "busy": false,
+      "needsInput": true,
+      "state": "idle"
+    },
+    {
+      "name": "#EXP-1703: an idle row on an offline device",
+      "ended": false,
+      "busy": false,
+      "needsInput": true,
+      "deviceOffline": true,
+      "state": "away"
+    },
+    {
+      "name": "#EXP-1703: a busy row on an offline device",
+      "ended": false,
+      "busy": true,
+      "needsInput": false,
+      "deviceOffline": true,
+      "state": "away"
+    },
+    {
+      "name": "#EXP-1703: an ended row keeps its own copy",
+      "ended": true,
+      "busy": false,
+      "needsInput": false,
+      "deviceOffline": true,
+      "state": "offline"
+    },
+    {
+      "name": "#EXP-1703: an online device stays idle",
+      "ended": false,
+      "busy": false,
+      "needsInput": false,
+      "deviceOffline": false,
+      "state": "idle"
+    },
+    {
+      "name": "#EXP-2000: a fresh chat no device picked up yet says nothing",
+      "ended": false,
+      "busy": false,
+      "needsInput": false,
+      "started": false,
+      "state": "waiting"
+    },
+    {
+      "name": "#EXP-2000: a fresh chat on an offline device names it",
+      "ended": false,
+      "busy": false,
+      "needsInput": false,
+      "started": false,
+      "deviceOffline": true,
+      "state": "away"
+    },
+    {
+      "name": "#EXP-2000: a fresh busy chat is starting",
+      "ended": false,
+      "busy": true,
+      "needsInput": false,
+      "started": false,
+      "state": "starting"
+    },
+    {
+      "name": "#EXP-2000: a held idle chat keeps the idle copy",
+      "ended": false,
+      "busy": false,
+      "needsInput": false,
+      "started": true,
+      "state": "idle"
+    }
+  ],
+  "noFeedInputsMax": 10,
+  "syncedTailMax": 50,
+  "storedTailWaitMs": 300,
+  "offlineRedial": [
+    {
+      "name": "the device comes back",
+      "phase": "offline",
+      "trigger": "presenceOnline",
+      "redial": true
+    },
+    {
+      "name": "the stale timer while the offline copy shows",
+      "phase": "offline",
+      "trigger": "staleTimer",
+      "redial": true
+    },
+    {
+      "name": "a wakeup on the offline copy",
+      "phase": "offline",
+      "trigger": "wakeup",
+      "redial": true
+    },
+    {
+      "name": "the device going offline dials nothing",
+      "phase": "offline",
+      "trigger": "presenceOffline",
+      "redial": false
+    },
+    {
+      "name": "a bye-ended transcript stays put on a presence flip",
+      "phase": "ended",
+      "trigger": "presenceOnline",
+      "redial": false
+    },
+    {
+      "name": "a bye-ended transcript has no stale timer",
+      "phase": "ended",
+      "trigger": "staleTimer",
+      "redial": false
+    },
+    {
+      "name": "a bye-ended transcript ignores a wakeup",
+      "phase": "ended",
+      "trigger": "wakeup",
+      "redial": false
+    },
+    {
+      "name": "a starting backoff is cut short by the device coming back",
+      "phase": "starting",
+      "trigger": "presenceOnline",
+      "redial": true
+    },
+    {
+      "name": "a starting backoff is cut short by a wakeup",
+      "phase": "starting",
+      "trigger": "wakeup",
+      "redial": true
+    },
+    {
+      "name": "a starting row redials on its backoff, not the stale timer",
+      "phase": "starting",
+      "trigger": "staleTimer",
+      "redial": false
+    },
+    {
+      "name": "a starting row ignores the device going offline",
+      "phase": "starting",
+      "trigger": "presenceOffline",
+      "redial": false
+    }
+  ],
+  "fallback": {
+    "stallMs": 2500,
+    "tunnelMaxDataBytes": 1572864,
+    "relayRetryMs": [
+      1000,
+      3000,
+      10000,
+      30000
+    ],
+    "tunnelErrorCodes": [
+      "device_offline",
+      "device_unsupported"
+    ],
+    "startingRetry": {
+      "baseMs": 3000,
+      "maxMs": 30000
+    }
+  },
+  "connStats": {
+    "kinds": [
+      "steer.view",
+      "steer.serve"
+    ],
+    "sources": [
+      "steer-viewer",
+      "steer-device"
+    ],
+    "phases": [
+      "settled",
+      "ended"
+    ],
+    "platforms": [
+      "web",
+      "desktop",
+      "ios",
+      "android",
+      "cli"
+    ],
+    "paths": [
+      "direct",
+      "iroh_relay",
+      "server_fallback"
+    ],
+    "outcomes": [
+      "ok",
+      "failed"
+    ],
+    "errorClasses": [
+      "no_endpoint",
+      "no_node",
+      "refused",
+      "unauthorized",
+      "join_timeout",
+      "stale",
+      "send_failed",
+      "closed",
+      "no_key",
+      "device_offline",
+      "device_unsupported",
+      "ticket_failed",
+      "relay_closed",
+      "other",
+      "dialing",
+      "background"
+    ],
+    "settleAfterMs": 10000,
+    "flushMs": 60000,
+    "batchMax": 50,
+    "retentionDays": 30,
+    "versionMax": 64,
+    "$aggregateRule": "views = settled rows; successRate = ok settled / views; percentiles = nearest-rank over ok settled firstFrameMs (rank = ceil(p * n), 1-based); fallbackRate = (settled rows with path server_fallback + ended rows with fallbacks > 0 whose path is not server_fallback) / views; every value null when views = 0."
+  },
+  "search": {
+    "queryMaxChars": 200,
+    "hitsMax": 50,
+    "scanMaxBytes": 1048576,
+    "snippetChars": 120,
+    "snippetLeadChars": 40
+  }
+}

@@ -5,7 +5,7 @@
 // the TS reference; desktop `steer::trace`, iOS ExpCore `Trace.swift` and
 // Android `domain/Trace.kt` mirror it and replay the fixture's cases.
 
-import fixture from "../fixtures/trace.json" with { type: "json" }
+import fixture from "../fixtures-runtime/trace.json" with { type: "json" }
 import contract from "../contract.json" with { type: "json" }
 import { workDurationLong } from "./work-card"
 

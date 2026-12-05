@@ -1,6 +1,6 @@
 import { useState } from "react"
 import type { ScriptCard as ScriptCardModel } from "@exp/domain-contract/script-card"
-import fixture from "@exp/domain-contract/fixtures/script-card.json"
+import fixture from "@exp/domain-contract/fixtures-runtime/script-card.json"
 
 import { cn } from "./cn"
 import { ExponentialLogo } from "./exponential-logo"

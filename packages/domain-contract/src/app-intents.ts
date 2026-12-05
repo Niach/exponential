@@ -3,7 +3,7 @@
 // and Android `domain/AppIntents.kt`. The fixture's `$comment` holds the
 // rules; this is the reference.
 
-import fixture from "../fixtures/app-intents.json" with { type: "json" }
+import fixture from "../fixtures-runtime/app-intents.json" with { type: "json" }
 import { orderedAgents, type AgentRoleLike } from "./agent-settings"
 
 export const APP_INTENTS = fixture

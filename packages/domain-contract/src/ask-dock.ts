@@ -5,7 +5,7 @@
 // waiting cards. TS reference; desktop `domain::ask_dock`, iOS ExpCore
 // `AskDock.swift`, Android `domain/AskDock.kt` replay `fixtures/ask-dock.json`.
 
-import fixture from "../fixtures/ask-dock.json" with { type: "json" }
+import fixture from "../fixtures-runtime/ask-dock.json" with { type: "json" }
 import { EXP_TOOL_PREFIX, expToolRowName } from "./exp-tool-group"
 
 export type AskDockKind = `plan` | `question`

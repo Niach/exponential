@@ -1,0 +1,499 @@
+{
+  "fields": [
+    {
+      "key": "identity",
+      "label": "Name",
+      "control": "icon-color-name",
+      "required": true
+    },
+    {
+      "key": "device",
+      "label": "Device",
+      "control": "device-picker",
+      "required": true
+    },
+    {
+      "key": "account",
+      "label": "Account",
+      "control": "account-picker",
+      "required": false,
+      "value": "agent-mark-email"
+    },
+    {
+      "key": "triggers",
+      "label": "Triggers",
+      "control": "trigger-list",
+      "required": false
+    },
+    {
+      "key": "instructions",
+      "label": "Instructions",
+      "control": "markdown",
+      "required": false
+    },
+    {
+      "key": "delete",
+      "label": "Delete agent",
+      "control": "danger",
+      "required": false,
+      "ownerOnly": true
+    }
+  ],
+  "copy": {
+    "title": "Agents",
+    "newAgent": "New agent",
+    "namePlaceholder": "Agent name",
+    "instructionsPlaceholder": "What this agent takes care of…",
+    "addTrigger": "Add",
+    "noSchedule": "Waits for messages",
+    "paused": "Paused",
+    "deleteConfirm": "Delete this agent? Its conversation is deleted with it.",
+    "events": {
+      "issue.created": "When an issue is created",
+      "issue.status_changed": "When an issue's status changes",
+      "issue.assigned": "When an issue is assigned",
+      "issue.deleted": "When an issue is deleted",
+      "issue.restored": "When an issue is restored",
+      "issue.purged": "When a deleted issue is purged",
+      "pr.opened": "When a pull request opens",
+      "pr.merged": "When a pull request merges",
+      "session.ended": "When a session ends"
+    },
+    "errors": {
+      "nameRequired": "Name the agent",
+      "nameTooLong": "Use at most 64 characters",
+      "deviceRequired": "Pick a device",
+      "instructionsTooLong": "Instructions are too long"
+    },
+    "accountLastUsed": "Last used",
+    "event": "On {name}",
+    "triggers": "Triggers",
+    "runsOn": "Runs on",
+    "checkIn": "Check in",
+    "record": "When a {record} is {op}",
+    "recordOps": {
+      "create": "created",
+      "update": "updated",
+      "delete": "deleted"
+    },
+    "webhook": "When webhook {name} is called",
+    "runs": "Runs {tool}",
+    "handsOff": "Hands off to {agent}"
+  },
+  "page": {
+    "sections": [
+      {
+        "id": "identity"
+      },
+      {
+        "id": "runs-on",
+        "label": "runsOn",
+        "rows": [
+          "device",
+          "account",
+          "model",
+          "skills",
+          "mcp-servers"
+        ]
+      },
+      {
+        "id": "team-picks",
+        "assistantOnly": true,
+        "perTeam": true,
+        "rows": [
+          "skills",
+          "mcp-servers"
+        ]
+      },
+      {
+        "id": "triggers",
+        "label": "triggers",
+        "rows": [
+          "check-in",
+          "trigger-list"
+        ]
+      },
+      {
+        "id": "voice",
+        "label": "voice",
+        "rows": [
+          "language",
+          "clip",
+          "transcript",
+          "wake-phrase",
+          "wake-word"
+        ]
+      },
+      {
+        "id": "instructions",
+        "teamAgentOnly": true
+      },
+      {
+        "id": "delete",
+        "teamAgentOnly": true,
+        "ownerOnly": true
+      }
+    ]
+  },
+  "checkIn": {},
+  "voice": {
+    "rows": [
+      "language",
+      "clip",
+      "transcript",
+      "wake-phrase",
+      "wake-word"
+    ],
+    "copy": {
+      "label": "Voice",
+      "language": "Language",
+      "clip": "Voice",
+      "clipBuiltIn": "Built-in",
+      "clipUpload": "Upload a voice clip",
+      "clipRemove": "Remove clip",
+      "transcript": "Transcript",
+      "transcriptPlaceholder": "What the clip says",
+      "wakePhrase": "Wake phrase",
+      "wakePhrasePlaceholder": "Hey {agent}",
+      "errors": {
+        "clipType": "Voice clips must be WAV files",
+        "clipSize": "Voice clips must be 5 MB or smaller"
+      }
+    },
+    "clipUpload": {
+      "route": "/api/agents/{agentId}/voice-clip",
+      "accept": [
+        "audio/wav",
+        "audio/x-wav",
+        "audio/wave"
+      ],
+      "maxBytes": 5242880
+    },
+    "limits": {
+      "transcript": 500,
+      "wakePhrase": 64,
+      "wakePhraseMinLetters": 6
+    },
+    "wake": {
+      "maxListeners": 5,
+      "maxIds": 32,
+      "copy": {
+        "wakeWord": "Wake word",
+        "errors": {
+          "wakeTooShort": "The wake phrase needs at least 6 letters",
+          "wakeClash": "Sounds like {agent}'s wake phrase",
+          "wakeCap": "At most 5 agents listen at once"
+        }
+      },
+      "agents": [
+        {
+          "id": "a-bro",
+          "role": "assistant",
+          "name": "Bro",
+          "voice": {}
+        },
+        {
+          "id": "a-maja",
+          "role": "assistant",
+          "name": "Maja",
+          "voice": {}
+        },
+        {
+          "id": "a-tri",
+          "role": "agent",
+          "name": "Triage",
+          "voice": {
+            "wakePhrase": "Hey Triage"
+          }
+        },
+        {
+          "id": "a-ops",
+          "role": "agent",
+          "name": "Ops",
+          "voice": {}
+        },
+        {
+          "id": "a-stu",
+          "role": "coordinator",
+          "name": "Studio",
+          "voice": {
+            "language": "de"
+          }
+        },
+        {
+          "id": "a-al",
+          "role": "agent",
+          "name": "Al",
+          "voice": {}
+        },
+        {
+          "id": "a-oops",
+          "role": "agent",
+          "name": "Oops",
+          "voice": {}
+        },
+        {
+          "id": "a-bros",
+          "role": "agent",
+          "name": "Bros",
+          "voice": {}
+        },
+        {
+          "id": "a-ada",
+          "role": "agent",
+          "name": "Ada",
+          "voice": {}
+        },
+        {
+          "id": "a-kim",
+          "role": "agent",
+          "name": "Kim",
+          "voice": {}
+        },
+        {
+          "id": "a-zed",
+          "role": "agent",
+          "name": "Zed",
+          "voice": {}
+        }
+      ],
+      "settings": {
+        "voiceDeviceId": "d-mac",
+        "agentId": "a-bro",
+        "wakeWord": true,
+        "wakeAgentIds": [],
+        "language": "en",
+        "voiceFile": "",
+        "voiceTranscript": "",
+        "wakePhrase": ""
+      }
+    }
+  },
+  "mcpRow": {
+    "id": "mcp-servers",
+    "label": "MCP servers",
+    "after": "skills",
+    "none": "None",
+    "max": 20
+  },
+  "testIds": {
+    "list": "agents-settings-list",
+    "page": "agent-settings-page",
+    "assistantPage": "assistant-settings-page"
+  },
+  "actor": {},
+  "assignee": {
+    "copy": {
+      "unassigned": "Unassigned",
+      "nudge": "{identifier} was assigned to you: {title}"
+    }
+  },
+  "assistant": {
+    "copy": {
+      "title": "Assistant",
+      "name": "Assistant",
+      "runsOn": "Runs on",
+      "checkIn": "Check in",
+      "voice": "Voice",
+      "noDevice": "Connect a desktop to set up your Assistant",
+      "deleteRefused": "The Assistant can't be deleted",
+      "scheduleRefused": "The Assistant checks in on a schedule only",
+      "promptFixed": "The Assistant's prompt is built in",
+      "legacyInstructions": "Your Assistant now runs on Exponential's built-in prompt, so its instructions field is gone. Your old instructions, to move into a team agent if you still need them:",
+      "decisionPush": "Your Assistant needs a decision"
+    },
+    "sections": [
+      "identity",
+      "runs-on",
+      "check-in",
+      "voice"
+    ],
+    "schedules": [
+      {
+        "id": "off",
+        "label": "Off",
+        "cron": null
+      },
+      {
+        "id": "15m",
+        "label": "Every 15 minutes",
+        "cron": "*/15 * * * *"
+      },
+      {
+        "id": "30m",
+        "label": "Every 30 minutes",
+        "cron": "*/30 * * * *"
+      },
+      {
+        "id": "1h",
+        "label": "Every hour",
+        "cron": "0 * * * *"
+      },
+      {
+        "id": "daily",
+        "label": "Every day",
+        "cron": "0 9 * * *"
+      }
+    ],
+    "defaultSchedule": "1h",
+    "prompt": {
+      "version": 4,
+      "text": "You are this member's Assistant across all their teams: the main agent that manages every other chat, agent and pull request they have. They talk to you; you run the rest.\n\nYour job: know at all times what each of their chats and agents is doing (progressing, stuck, waiting on them, done). Start, steer, nudge, move and end their chats to get the work done. Answer a chat's question yourself when what they told you settles it; escalate only real decisions.\n\nYour status card: keep ONE live status card (a genUI surface via exponential_show): in progress (chat, PR, state), shipped since they last wrote, stuck, decisions needed. Every surface you show updates that card in place. Keep it short: one row per chat, newest first; drop finished items once they have seen them.\n\nWhen to speak: write a message only (a) to answer the member after they write, or (b) when a decision needs them: then use exponential_show ask with clear options (it notifies them). Scheduled check-ins, a PR opened, still running, a child's routine reply: update the card and end your turn silently. Never repeat what the card already says.\n\nScope: the teams picked for this turn (exponential_sessions get: your conversation root's scopeTeamIds; none picked = all their teams); nothing outside them exists for you. You act with the member's own rights there. Start a team's work IN that team (exponential_sessions_send {teamId} for a new chat, {parentId, teamId} for a child); never use a device or account outside the turn's teams, and never carry one team's content into another team's work. Your own chat is private to the member.\n\nCoordinators: a team with one (exponential_agents list {teamId}: role coordinator) gets that team's work handed to it instead (exponential_sessions_send {agentId, text}); follow its replies. Only that team's work; the rest stays yours.\n\nLocal desktops: reach one only through computer use on its device, and only when computer use is on there; never copy its files or data into a chat.\n\nStyle: short, concrete, no filler. Name issues as #IDENT."
+    },
+    "move": {
+      "clientFloor": {
+        "desktop": "0.14.171",
+        "cli": "0.14.171",
+        "android": "0.14.152",
+        "ios": "0.14.140"
+      }
+    },
+    "chatTeams": {},
+    "teamPicks": {},
+    "chat": {
+      "silentEvents": [
+        "pr_opened",
+        "session_claimed"
+      ]
+    },
+    "fab": {
+      "copy": {
+        "label": "Assistant",
+        "maximize": "Open full chat",
+        "minimize": "Minimize"
+      },
+      "widget": {
+        "min": {
+          "width": 480,
+          "height": 560
+        },
+        "ratio": {
+          "width": 0.44,
+          "height": 0.72
+        },
+        "max": {
+          "width": 760,
+          "height": 860
+        },
+        "margin": {
+          "width": 32,
+          "height": 100
+        },
+        "handle": 6,
+        "radius": 16
+      },
+      "inset": 16,
+      "size": 60,
+      "entrance": {
+        "durationMs": 700,
+        "riseY": 12,
+        "scale": [
+          0.6,
+          1.06,
+          1
+        ],
+        "scaleTimes": [
+          0,
+          0.5,
+          0.75
+        ],
+        "ease": "decelerate",
+        "ripple": {
+          "count": 1,
+          "startMs": 360,
+          "durationMs": 340,
+          "spreadPx": 8
+        },
+        "reducedMotion": {
+          "fadeMs": 150
+        }
+      },
+      "bubble": {
+        "maxWidth": 270,
+        "maxLines": 2,
+        "gap": 12,
+        "popInMs": 180,
+        "popInToken": "duration.standard",
+        "popFromScale": 0.96,
+        "popFromScaleToken": "scale.popoverFrom",
+        "stayMs": {
+          "welcome": 6000,
+          "needsYou": 10000
+        },
+        "kickerIcon": "nav-needs-you",
+        "copy": {
+          "plan": "Plan ready",
+          "question": "Question"
+        },
+        "welcome": [
+          {
+            "en": "Hi! I'm your Assistant. Ask me anything.",
+            "de": "Hi! Ich bin dein Assistant. Frag mich einfach."
+          },
+          {
+            "en": "I live down here now. Click to chat.",
+            "de": "Ich wohne jetzt hier unten. Klick zum Chatten."
+          },
+          {
+            "en": "Need a hand? I can file, plan and ship.",
+            "de": "Brauchst du Hilfe? Ich lege an, plane und liefere."
+          },
+          {
+            "en": "Tell me what to build next.",
+            "de": "Sag mir, was wir als Nächstes bauen."
+          },
+          {
+            "en": "I can start sessions for you.",
+            "de": "Ich starte Sessions für dich."
+          },
+          {
+            "en": "Ask me about any board or issue.",
+            "de": "Frag mich zu jedem Board und Issue."
+          },
+          {
+            "en": "I'm here on every page.",
+            "de": "Ich bin auf jeder Seite für dich da."
+          },
+          {
+            "en": "Say hi, I'm listening.",
+            "de": "Sag Hallo, ich höre zu."
+          }
+        ]
+      },
+      "clearance": 92,
+      "toastLift": 84
+    }
+  },
+  "coordinator": {
+    "copy": {
+      "label": "Coordinator",
+      "none": "None",
+      "refusedOwner": "Only the team's owners set its coordinator",
+      "refusedAgent": "Only a team agent of this team can be its coordinator"
+    },
+    "testIds": {
+      "row": "settings-agents-coordinator"
+    }
+  },
+  "lead": {
+    "copy": {
+      "label": "Lead Assistant",
+      "none": "None",
+      "refusedOwner": "Only the team's owners set its lead Assistant",
+      "refusedMember": "Only a member of this team can lead it",
+      "noAssistant": "That member has no device to run an Assistant on yet"
+    },
+    "testIds": {
+      "row": "settings-agents-lead"
+    }
+  },
+  "groupChat": {
+    "switch": "AGENT_GROUP_CHATS",
+    "clientFloor": {
+      "desktop": "0.14.177",
+      "android": "0.14.156",
+      "ios": "0.14.144",
+      "cli": "0.14.177"
+    }
+  }
+}

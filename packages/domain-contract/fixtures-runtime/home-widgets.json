@@ -1,0 +1,49 @@
+{
+  "kinds": [
+    "board",
+    "my-issues",
+    "needs-you"
+  ],
+  "copy": {
+    "myIssues": "My issues",
+    "needsYou": "Needs you",
+    "emptyIssues": "No open issues",
+    "emptyNeedsYou": "Nothing needs you",
+    "signedOut": "Sign in to Exponential",
+    "sealedRow": "Encrypted chat",
+    "pickBoard": "Board",
+    "pickTeams": "Teams",
+    "boardGallery": "Board",
+    "boardGalleryDescription": "A board's open issues.",
+    "myIssuesGalleryDescription": "Your open issues.",
+    "needsYouGalleryDescription": "Plans and questions waiting on you."
+  },
+  "icons": {
+    "myIssues": "nav-my-issues",
+    "needsYou": "nav-needs-you",
+    "plan": "coding-plan",
+    "question": "ui-help",
+    "pr": "pr-open"
+  },
+  "openCategories": [
+    "started",
+    "unstarted",
+    "backlog"
+  ],
+  "categoryOrder": [
+    "started",
+    "unstarted",
+    "backlog"
+  ],
+  "capacity": {
+    "small": 3,
+    "medium": 3,
+    "large": 8
+  },
+  "look": {
+    "padding": 14,
+    "headerGap": 8,
+    "rowHeight": 28,
+    "glyph": 16
+  }
+}
