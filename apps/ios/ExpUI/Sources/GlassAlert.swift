@@ -87,8 +87,8 @@ public enum GlassAlertMetrics {
     public static let maxWidth: CGFloat = 384
     /// `max-sm:p-5`.
     public static let padding: CGFloat = 20
-    /// `rounded-2xl`.
-    public static let cornerRadius: CGFloat = DesignTokens.Radius.xl
+    /// `rounded-2xl` = 20 (web's `--radius` 12 + 8; #EXP-2428: was 16).
+    public static let cornerRadius: CGFloat = DesignTokens.Radius.xl2
     /// `gap-4` between the title and the button row.
     public static let sectionGap: CGFloat = DesignTokens.Spacing.lg
     /// `gap-2`: title↔body and between buttons.
