@@ -180,7 +180,7 @@ function AdminUserDetail() {
         {detail.teams.length === 0 ? (
           <ListEmpty>No memberships</ListEmpty>
         ) : (
-          <div className="rounded-md border">
+          <div>
             <div className="hidden md:grid grid-cols-[1fr_90px_110px_120px] items-center gap-3 border-b px-3 py-2 text-xs font-medium text-muted-foreground">
               <div>Team</div>
               <div>Role</div>
@@ -249,7 +249,7 @@ function AdminUserDetail() {
           </p>
         )}
         {detail.github.sharedRepos.length > 0 && (
-          <div className="rounded-md border">
+          <div>
             <div className="grid grid-cols-[1fr_1fr_100px] items-center gap-3 border-b px-3 py-2 font-medium text-muted-foreground">
               <div>Repository</div>
               <div>Team</div>
@@ -300,7 +300,7 @@ function AdminUserDetail() {
           {detail.platforms.length === 0 ? (
             <ListEmpty>No client activity recorded yet</ListEmpty>
           ) : (
-            <div className="rounded-md border">
+            <div>
               <div className="grid grid-cols-[90px_1fr_1fr_80px] items-center gap-3 border-b px-3 py-2 text-xs font-medium text-muted-foreground">
                 <div>Client</div>
                 <div>First seen</div>
@@ -334,7 +334,7 @@ function AdminUserDetail() {
           {detail.devices.length === 0 ? (
             <ListEmpty>No devices</ListEmpty>
           ) : (
-            <div className="rounded-md border">
+            <div>
               <div className="grid grid-cols-[1fr_70px_80px_70px_80px] items-center gap-3 border-b px-3 py-2 text-xs font-medium text-muted-foreground">
                 <div>Device</div>
                 <div>Kind</div>
@@ -381,7 +381,7 @@ function AdminUserDetail() {
         {detail.sessions.length === 0 ? (
           <ListEmpty>No sessions</ListEmpty>
         ) : (
-          <div className="rounded-md border overflow-x-auto">
+          <div className="overflow-x-auto">
             <div className="min-w-[560px]">
               <div className="grid grid-cols-[120px_140px_130px_1fr] items-center gap-3 border-b px-3 py-2 text-xs font-medium text-muted-foreground">
                 <div>Last active</div>
@@ -423,7 +423,7 @@ function AdminUserDetail() {
         {detail.emailDeliveries.length === 0 ? (
           <ListEmpty>No emails sent</ListEmpty>
         ) : (
-          <EmailDeliveriesTable rows={detail.emailDeliveries} showSubject />
+          <EmailDeliveriesTable rows={detail.emailDeliveries} showSubject bare />
         )}
       </AdminCard>
 

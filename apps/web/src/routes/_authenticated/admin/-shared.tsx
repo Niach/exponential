@@ -71,7 +71,8 @@ export function StatCard({
 }
 
 // The admin console's ONE card: the glass card with a title + description
-// head over its body.
+// head over its body. #EXP-2502 (one card level): its tables and lists sit
+// in it without a bordered box of their own.
 export function AdminCard({
   title,
   description,
@@ -407,15 +408,19 @@ export interface EmailDeliveryRow {
 export function EmailDeliveriesTable({
   rows,
   showSubject = false,
+  bare = false,
 }: {
   rows: EmailDeliveryRow[]
   showSubject?: boolean
+  /** #EXP-2502 (one card level): inside an AdminCard the grid has no frame
+   *  of its own. */
+  bare?: boolean
 }) {
   const cols = showSubject
     ? `grid-cols-[minmax(160px,1fr)_minmax(160px,1.2fr)_130px_80px_90px_140px]`
     : `grid-cols-[1fr_130px_80px_90px_140px]`
   return (
-    <div className="rounded-md border overflow-x-auto">
+    <div className={bare ? `overflow-x-auto` : `rounded-md border overflow-x-auto`}>
       <div className={showSubject ? `min-w-[780px]` : `min-w-[580px]`}>
         <div
           className={`grid ${cols} items-center gap-3 border-b px-3 py-2 text-xs font-medium text-muted-foreground`}

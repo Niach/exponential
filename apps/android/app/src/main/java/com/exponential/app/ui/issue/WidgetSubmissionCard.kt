@@ -1,6 +1,5 @@
 package com.exponential.app.ui.issue
 
-import androidx.compose.foundation.background
 import com.exponential.app.ui.theme.ExpMono
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,8 +24,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.exponential.app.data.api.WidgetSubmissionResult
 import com.exponential.app.ui.icons.ExpIcons
-import com.exponential.app.ui.theme.DesignTokens
-import com.exponential.app.ui.theme.GlassTokens
 import com.exponential.app.ui.theme.TextEmphasis
 import com.exponential.app.ui.theme.glassRow
 import kotlinx.serialization.json.Json
@@ -130,10 +126,8 @@ fun WidgetSubmissionCard(
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = ExpMono,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
-                            modifier = Modifier
-                                .weight(1f)
-                                .background(GlassTokens.SectionFill, RoundedCornerShape(DesignTokens.Radius.Sm))
-                                .padding(8.dp),
+                            // #EXP-2502 (one card level): plain mono lines in the card, no box.
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }

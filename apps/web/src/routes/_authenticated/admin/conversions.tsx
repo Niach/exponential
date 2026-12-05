@@ -187,7 +187,7 @@ function AdminConversions() {
         {overview.sources.length === 0 ? (
           <ListEmpty>No signups yet</ListEmpty>
         ) : (
-          <div className="rounded-md border">
+          <div>
             <div className="hidden md:grid grid-cols-[1fr_1fr_1fr_90px] items-center gap-3 border-b px-4 py-2 text-xs font-medium text-muted-foreground">
               <div>ref</div>
               <div>utm_source</div>
@@ -223,7 +223,7 @@ function AdminConversions() {
         {overview.recentEvents.length === 0 ? (
           <ListEmpty>No events yet</ListEmpty>
         ) : (
-          <div className="rounded-md border">
+          <div>
             {overview.recentEvents.map((event) => (
               <div
                 key={event.id}
@@ -409,7 +409,7 @@ function RecentSignupsCard({
       {rows.length === 0 ? (
         <ListEmpty>No signups yet</ListEmpty>
       ) : (
-        <div className="rounded-md border overflow-x-auto">
+        <div className="overflow-x-auto">
           <div className="min-w-[980px]">
             <div
               className={`grid ${JOURNEY_GRID} items-center gap-2 border-b px-3 py-2 text-xs font-medium text-muted-foreground`}
