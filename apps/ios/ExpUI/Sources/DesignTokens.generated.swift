@@ -116,6 +116,7 @@ public enum DesignTokens {
         public static let controlSm: CGFloat = 24
         public static let inputHeight: CGFloat = 36
         public static let rowHeight: CGFloat = 32
+        public static let hairline: CGFloat = 1
         public static let pillPaddingSm: CGFloat = 8
         public static let pillPaddingMd: CGFloat = 12
         public static let pillGapSm: CGFloat = 4
