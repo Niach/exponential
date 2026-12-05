@@ -258,8 +258,8 @@
         "file": "shots/app-connect/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 21298,
-        "sha256": "1d9d93be609e11c7c0792d7bde7faa6ec0f78ebfcd7521e3060ddfc0de2bc231"
+        "bytes": 22450,
+        "sha256": "71ef639e4bd63cb22d87c3a6381d8babe65daaca02a5683c1a73f2134fd8d2f7"
       },
       "desktop": {
         "file": "shots/app-connect/desktop.webp",
@@ -7150,8 +7150,8 @@
         "file": "shots/repo-runs/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 51394,
-        "sha256": "c63f3cf41b55450af5ed995faaf5b6f697efe6653cd7781bdbe5c79437a54f58"
+        "bytes": 54484,
+        "sha256": "f54319306003335b9d62db9e1964c0e0ae6bd6336fb359e564376b42690f04cd"
       },
       "desktop": {
         "file": "shots/repo-runs/desktop.webp",
